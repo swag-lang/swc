@@ -38,8 +38,9 @@ func checkPaneBar(bar: *PaneBar)
     {
         let rect = button.surfaceRect()
         Swag.require(area.contains(rect) and rect.x >= edge and rect.width >= Explorer.ControlSize)
-        Swag.require(button.text().count == 0 and button.toolTip.count != 0 and rect.width == Explorer.ControlSize)
-        Swag.require(button.checkIndicator == .Frame)
+        Swag.require(button.text().count == 0 and button.toolTip.count != 0)
+        Swag.require(button.checkIndicator == (bar.form.folded ? .Ink : .Frame))
+        Swag.require(button.arrowPosition == (bar.form.folded ? .RightDownward : .None))
         edge = rect.right()
         count += 1
         if button.isChecked
@@ -49,6 +50,8 @@ func checkPaneBar(bar: *PaneBar)
     }
 
     Swag.require(checked == 1 and count == (bar.form.folded ? 1 : 3))
+    Swag.require(bar.address.surfaceRect().x >= edge + PaneSelector.DividerSpace)
+    Swag.require(bar.choices.text().count == 0)
     for control in [ref bar.back.wnd, ref bar.address.wnd, ref bar.choices.wnd, ref bar.more.wnd, ref bar.close.wnd] where control.isLocallyVisible()
     {
         let rect = control.surfaceRect()

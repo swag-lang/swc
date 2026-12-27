@@ -638,15 +638,11 @@ func shipFrame(host: *Testing.HeadlessHost)
 }
 
 // Builds the shipped frame at the test viewport, ready to open a document.
-func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
+func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600)->*ViewerWindow
 {
     // A new window opens models as a first run of Scope does, with the factory settings.
     Viewers.Model.g_ModelMemory = {}
     host.setup(width, height)
-    if fallbackFaces.count
-    {
-        host.app.renderer.fontCache().setFallbackTypeFaces(fallbackFaces, false)
-    }
 
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     host.app.setAppIcon(expect Image.decode(".png", AppIcon))
@@ -669,9 +665,9 @@ func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 
 }
 
 // Opens `fileName` in the shipped frame and lets the viewer finish loading.
-func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
+func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600)->*ViewerWindow
 {
-    let window = createFramedViewerWindow(host, light, width, height, fallbackFaces)
+    let window = createFramedViewerWindow(host, light, width, height)
     window.openFile(fileName)
     completeQueuedViewerFile(host, window)
     window.applyLayout()
@@ -707,9 +703,9 @@ func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.Mod
 func goldenTempFile(name: string)->String => Path.combine(privateReadingFolder("scope-golden-"), name)
 
 // Also paints the initial frame for tests that inspect rendered content or its caches.
-func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
+func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600)->*ViewerWindow
 {
-    let window = openFramedViewerWindow(host, fileName, light, width, height, fallbackFaces)
+    let window = openFramedViewerWindow(host, fileName, light, width, height)
     host.settleAnimations(window, 4)
     return window
 }

@@ -77,7 +77,7 @@ being compiled by it.
 ### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
 
 - Tags: #test #build #tooling
-- Evidence: `tools/linux-tests.py` records a JSON stage plan and report. The shared `tools/tool.py`
+- Evidence: `tools/host/linux-tests.py` records a JSON stage plan and report. The shared `tools/tool.py`
   builds stage commands for both hosts, but its normal Windows launch prints stage outcomes only
   to the terminal. [CTest JUnit reports](https://cmake.org/cmake/help/latest/manual/ctest.1.html#cmdoption-ctest-output-junit)
 - Next: expose the same optional machine-readable stage report through the shared launcher and
@@ -97,7 +97,7 @@ being compiled by it.
 - Next: make the test programs obey these two arguments, natively and with the JIT. Build with all the tests, and fail
   when the batches together do not run them all.
 - Evidence: on 2026-12-24 the session "Release officielle GitHub" saw the same on Windows, and changed
-  `tools/test-batches.py` in a local commit that is not pushed yet: each batch builds its own tests, and one that runs
+  `tools/repo/test-batches.py` in a local commit that is not pushed yet: each batch builds its own tests, and one that runs
   none fails. Do not correct it a second time. The same session takes app.scope.043, app.scope.video.023 and
   app.scope.viewers.024.
 - Done when: the tool runs the 252 tests, and fails when a batch chooses nothing.

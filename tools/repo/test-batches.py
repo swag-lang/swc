@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, vulkan_environment
 
 WORKSPACES = ('std', 'apps')
@@ -337,7 +338,7 @@ def main(arguments=None):
         args.workers = default_workers(os.cpu_count() or 1, total_memory(), args.build_cfg, vulkan=args.vulkan)
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     default = root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') / \
         ('swc.exe' if sys.platform == 'win32' else 'swc')
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()

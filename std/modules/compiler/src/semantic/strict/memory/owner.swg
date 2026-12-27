@@ -62,6 +62,13 @@ impl MemoryChecker
         return inst.a == word.address or .graph.isOne(word.region) and not .isShared(word.region, word.offset, 8)
     }
 
+    // Returns whether the function is the end of the object that has a field.
+    private mtd isLastUse(word: *const OwnedWord)->bool =>
+        .info!.symbol != 0 and
+        .program!.names.get(.program.symbols[.info.symbol].name) == "opDrop" and
+        .info.paramCount != 0 and
+        .graph.find(.paramPlace[0].region) == word.region
+
     // Returns whether an instruction can read a field, or lets something else do it.
     private mtd readsWord(at: u32, word: *const OwnedWord)->bool
     {
@@ -79,11 +86,17 @@ impl MemoryChecker
             return meets(word.offset, 8, place.first, place.size)
 
         case .Return:
-            let isDropper = .info!.symbol != 0 and .program!.names.get(.program.symbols[.info.symbol].name) == "opDrop"
-            return not (isDropper and .info.paramCount != 0 and .graph.find(.paramPlace[0].region) == word.region)
+            return not .isLastUse(word)
 
         case .Call, .CallHost, .CallIndirect:
             if .callees[at] != NoValue and .signatures!.of(.callees[at]).isRuntime
+            {
+                return false
+            }
+
+            // Nobody waits for the lock of an object that ends, and a lock runs nothing of the program.
+            let receiver = .callees[at] != NoValue ? .program!.functions[.callees[at]].receiver : cast(TypeId, Native.Invalid)
+            if receiver != Native.Invalid and isLock(unwrap .program, .program.types.plainOf(receiver)) and .isLastUse(word)
             {
                 return false
             }

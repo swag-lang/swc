@@ -97,6 +97,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
+- Decided: a part of guarded storage given to a call that asks for no lock stays hidden, whatever parts the call ends (`memory.guarded_part.swg`). The
+  `opDrop` of an object can also delete a guarded field and leave it, although its lock is released after this.
+- Decided: a wait on a condition ends the views of what its lock guards (`memory.guarded_wait.swg`). Before, only the lock was looked for in the
+  condition itself, and a view taken before the wait was read after it.
+- Open: `old = .face`, `.face = new`, `Memory.delete(old)` owes `ends .face`, although nothing shows this private field. Expected: no clause.
+- Open: the same storage without a lock is shown by such a call, since a variable of another module, as the callbacks of a window, can lead back to
+  the object. A function that ends several parts of it owes a clause.
+- Decided: a call does not receive a view of a variable of the module that it ends (`memory.global_argument.swg`). Before, a text of a variable
+  given to a function that says `ends` with this variable was accepted, and the function read freed storage.
+- Decided: an object given to a call shows nothing of what this call ends, also where neither function reads the view (`memory.view_passed.swg`).
+  Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
+- Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
+  every source strict, and none in the strict sources.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is
@@ -178,7 +191,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: what a view kept in one element of a block shows is known for all the elements together (`memory.element_places.swg`). An element with
   a constant place after the first one was read as if nothing had come there, so `s[1].text` was accepted after the end of what it showed, and so was
   an element that a call had moved. A value given to one element repairs none, unless the function names no other element.
-- Next: `tools/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
+- Next: `tools/repo/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
   places it does not tell apart. They are `.tess keeps me` where `Painter` cuts polygons (`fillRect`, `fillRoundRect`, `fillCircle`, `fillEllipse`,
   `fillPath`, `fillPolygon`, `drawTexture`, `drawMath`, `drawMathCenter`, and `BackdropEffect.draw`, `ImageCanvas.toImage`, `Svg.Drawing.paint`);
   `font keeps font` where a text looks for a fallback font (`measureString`, `measureStringSnapped`, `elideString`, `elideStringMiddle`, `shapeRun`, `drawString`,

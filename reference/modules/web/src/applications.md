@@ -75,7 +75,9 @@ swc examples/scripts/snake.swgs
 ```
 
 The [Flappy Bird walkthrough](flappy.html) reads one complete script from imports to
-audio, line by line.
+audio, line by line. Another script shows
+[six scenes drawn by GPU shaders](https://github.com/swag-lang/swc/blob/master/examples/scripts/shaders.swgs),
+written in Swag in the same file.
 
 ## Build the applications
 

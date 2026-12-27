@@ -54,6 +54,9 @@ impl ViewNode
     mtd const buildCamera(name: string, meters: f32)->Camera fail
         => try .camera.build(name, meters)
 
+    mtd const focalFov(focalMillimeters: f32)->f32
+        => .camera.fovOf(focalMillimeters)
+
     mtd const buildLight(name: string, degrees: f32)->Light
     {
         var result = Light{name: name, color: .light.color, intensity: Math.max(.light.intensity, 0)}
@@ -119,9 +122,16 @@ private impl CameraAttributes
         }
     }
 
+    mtd const fovOf(focalMillimeters: f32)->f32
+    {
+        let aperture = cast(f64, .apertureInches.y) * 25.4_f64
+        let slope    = aperture / (2 * cast(f64, Math.max(focalMillimeters, 1e-5)))
+        let fov      = cast(f32, 2 * Math.atan(slope))
+        return Math.clamp(fov, 1e-5, Math.ConstF32.Pi - 1e-5)
+    }
+
     mtd const build(name: string, meters: f32)->Camera fail
     {
-        const MillimetersPerInch = 25.4_f32
         let aperture = .apertureInches
         if aperture.x <= 0 or aperture.y <= 0
         {
@@ -166,9 +176,7 @@ private impl CameraAttributes
                 fail InvalidFormatError{"Maya camera focal length must be positive"}
             }
 
-            let slope = cast(f64, aperture.y) * MillimetersPerInch / (2 * cast(f64, .focalMillimeters))
-            let fov   = cast(f32, 2 * Math.atan(slope))
-            result.verticalFov = Angle.fromRadians(Math.clamp(fov, 1e-5, Math.ConstF32.Pi - 1e-5))
+            result.verticalFov = Angle.fromRadians(.fovOf(.focalMillimeters))
         }
 
         return result

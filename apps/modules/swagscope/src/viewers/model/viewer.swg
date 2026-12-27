@@ -51,10 +51,10 @@ struct ViewerSettings
     renderDebugView:       Prism.ProbeDebugView
 }
 
-// The renderer settings new views start with: Prism's defaults when Scope starts, which the
-// general options may change until it quits. Scope saves no render state between two runs, so
-// every run renders as its tests do. Each new view starts with its own copy.
-var g_RendererDefaults: Prism.ViewOptions
+// Keep warnings and changes of mode visible. Performance counters and the shader
+// log can cover a whole grid cell, so leave them to the renderer's Overlay options.
+private const ScopeHud = Prism.ViewHud{log: false, frameRate: false, memory: false, resolution: false}
+var g_RendererDefaults = Prism.ViewOptions{options: {hud: ScopeHud}}
 
 private var g_RendererDefaultsReady: bool
 
@@ -576,6 +576,9 @@ private struct LoadedModel
     missingUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
+    unrealSkyIntensity: f32 = -1
+    unrealFog: bool
+    unrealFixedExposure: Prism.Exposure = {scale: 0}
 }
 
 private impl LoadedModel
@@ -688,7 +691,7 @@ struct ModelView
     sharedSlot:      u32     // Texture held by OpenGL until its replacement arrives.
     frameWidth:      u32
     frameHeight:     u32
-    hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
+    hudDensity:      f32     // Zero until the first frame applies the overlay, even on a 1× display.
     cameraRevision:  u64
     frameCameras:    [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
     requestedCamera: u64
@@ -711,6 +714,9 @@ struct ModelView
     missingUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
+    unrealSkyIntensity: f32 = -1
+    unrealFog: bool
+    unrealFixedExposure: Prism.Exposure = {scale: 0}
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -918,6 +924,9 @@ impl ModelView
         .missingUnrealMeshes = model.missingUnrealMeshes
         .missingUnrealMaterials = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
+        .unrealSkyIntensity = model.unrealSkyIntensity
+        .unrealFog = model.unrealFog
+        .unrealFixedExposure = model.unrealFixedExposure
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
@@ -984,6 +993,22 @@ impl ModelView
     private mtd frameSettings()->Prism.RenderSettings
     {
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
+        if not result.neutralLighting and .renderView() == .None
+        {
+            if .unrealSkyIntensity >= 0 and .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty()
+            {
+                result.environmentIntensity = .unrealSkyIntensity
+            }
+            if .unrealFog
+            {
+                result.volumetricFog.enabled = true
+            }
+            if .unrealFixedExposure.scale > 0
+            {
+                result.exposure = .unrealFixedExposure.compensated(.settings.exposureStops)
+                result.autoExposure.enabled = false
+            }
+        }
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -1546,7 +1571,7 @@ impl ModelView
     // Restores Scope's factory rendering and inspection options for this view.
     mtd resetOptions()
     {
-        .prism.options = Prism.RenderOptions{}
+        .prism.options = Prism.RenderOptions{hud: ScopeHud}
         .resetRendering(remember: false)
         .prism.apply()
 
@@ -2741,6 +2766,13 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.missingUnrealMeshes = unreal.missing
         result.missingUnrealMaterials = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
+        result.unrealSkyIntensity = unreal.skyIntensity
+        result.unrealFog = result.scene.fog.density > 0
+        let meter = result.scene.metering
+        if meter.enabled and meter.minEv100 == meter.maxEv100
+        {
+            result.unrealFixedExposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
+        }
     }
     else
     {

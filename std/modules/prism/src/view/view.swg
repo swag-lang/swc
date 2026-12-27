@@ -340,6 +340,7 @@ impl View
             .wanted.settings.volumetricFog.maxDistance   = .sceneFog.maxDistance
             .wanted.settings.volumetricFog.horizon       = .sceneFog.horizon
             .wanted.settings.volumetricFog.noiseStrength = .sceneFog.noiseStrength
+            .wanted.settings.volumetricFog.inscattering  = .sceneFog.inscattering
         }
 
         .requested = true

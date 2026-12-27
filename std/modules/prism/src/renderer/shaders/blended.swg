@@ -274,13 +274,23 @@ func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F
     }
 
     medium *= cast(F32x4, [256, 256, 256, 1])
-    if frame.fogExtra.w > far and depth > far
+    let tail   = FogTail{frame.fogProfile, frame.fogExtra, frame.fogRadiance, frame.fogAmbient, frame.fogLights}
+    let extend = frame.fogExtra.w > far and depth > far
+    if extend or tail.hasAuthoredInscattering()
     {
         let delta = frame.isOrthographic() ? frame.fogView.xyz * depth : away
-        let past  = 1 - far / depth
         let whole = Swag.sqrt(Swag.vecDot(delta, delta))
-        let tail  = FogTail{frame.fogProfile, frame.fogExtra, frame.fogRadiance.xyz, frame.fogAmbient, frame.fogLights}
-        medium = tail.extend(medium, place - delta * past, delta * (1 / whole), whole * past, far)
+        let ray   = delta * (1 / Swag.max(whole, 1e-6))
+        if extend
+        {
+            let past = 1 - far / depth
+            medium = tail.extend(medium, place - delta * past, ray, whole * past, far)
+        }
+
+        if tail.hasAuthoredInscattering()
+        {
+            medium = tail.scatterAuthored(medium, place - delta, ray, whole)
+        }
     }
 
     return color * medium.w + medium.xyz

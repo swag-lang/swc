@@ -8,6 +8,51 @@ private const Slices  = 24_u32
 private const Far     = 12.0_f32
 private const Cells   = Columns * Rows * Slices
 
+struct AuthoredFogPush
+{
+    image: u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+func authoredFogColors(push: AuthoredFogPush)
+{
+    using Shading
+    let index    = Swag.Gpu.globalInvocationId().x
+    let distances: [4] f32 = [2, 4, 4, 8]
+    let distance = distances[index]
+    let tail     = FogTail{profile: [0.2, 0, 0, 0], extra: [0, 0, 1, 20], radiance: [0, 0.75, 0, 4],
+                           ambient: [0, 0, 0.25, 3], lights: [0, 0, FogAuthoredInscattering, 0]}
+    let ray: F32x3 = index == 2 ? [0, 0, -1] : [0, 0, 1]
+    var medium     = withAlpha(splat3(0), Swag.exp(-0.2 * Swag.min(distance, 4)))
+    if distance > 4
+    {
+        medium = tail.extend(medium, ray * 4, ray, distance - 4, 4)
+    }
+
+    let light = tail.scatterAuthored(medium, splat3(0), ray, distance)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], light)
+}
+
+#test
+{
+    var trial: StageTrial
+    trial.addImage(4, 1, .Rgba16Float)
+    trial.run!{AuthoredFogPush}({compute: Swag.shaderOf(authoredFogColors)}, {}, func(push: *AuthoredFogPush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    })
+
+    let pixels = cast([*] const Vector4, trial.results[0].storage())
+    for distance, index in [2.0_f32, 4, 4, 8]
+    {
+        let passes = Math.exp(-0.2 * distance)
+        let toward = index == 1 or index == 3
+        let green  = toward ? 0.75 * (1 - Math.exp(-0.2 * (distance - 3))) : 0
+        let wanted = Vector4{0, green, 0.25 * (1 - passes), passes}
+        Swag.require((pixels[index] - wanted).length() < 0.001)
+    }
+}
+
 // Finds how deep the columns are seen, with their neighbors or not.
 #test
 {

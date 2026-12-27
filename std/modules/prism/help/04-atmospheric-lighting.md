@@ -19,6 +19,11 @@ atmospheric turbidity. The sun color tints its direct illumination. Directional 
 additional direct sources; their `Light.color` sets each source's linear RGB color. Prism keeps
 the four brightest directional sources for raster lighting, shadows, and global illumination.
 
+Set [[Prism.VolumetricFogSettings.inscattering]] to use [[Prism.FogInscattering]] colors in
+the fog. The ambient color appears with the opacity of the medium. The directional color
+appears when the ray travels past its start distance and approaches the direction of the
+brightest directional light. Both colors apply to opaque and blended surfaces and to the sky.
+
 ## Attach an irradiance atlas
 
 Add one [[Prism.BakedIrradiance]] for each mapping from mesh UVs to the atlas. Assign its index to

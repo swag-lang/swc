@@ -136,26 +136,27 @@ struct VolumetricFogSettings
 {
     public
     {
-        enabled:       bool               // Enables integration when the view has height fog, local fog or volumetric particles.
-        density:       f32                // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
-        baseHeight:    f32                // World-space height where the density is `density`.
-        heightFalloff: f32     = 0.08     // Density decay above `baseHeight`; zero keeps it uniform.
-        albedo:        f32     = 0.9      // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
-        anisotropy:    f32     = 0.65     // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
-        ambient:       f32     = 1        // Scale of the surrounding light the medium scatters, from the probes or the sky.
-        maxDistance:   f32     = 120      // Depth of the far end of the volume, in world units.
-        horizon:       f32     = 4000     // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
-        dimsSunlight:  bool               // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
-        tileSize:      u32     = 16       // Scene pixels per cell column along each axis, from 4 to 32.
-        slices:        u32     = 64       // Cells along the depth of each column, from 16 to 128.
-        temporalBlend: f32     = 0.08     // Minimum current-frame share after reprojection, from 0 to 1.
-        noiseStrength: f32     = 0.35     // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
-        wind:          Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
-        localLights:   u32     = 8        // Most point, spot and area lights each cell scatters, up to 32; zero for none.
-        localShadows:  bool    = true     // Whether local lights read their shadow views in the medium.
-        particleLimit: u32     = 16       // Most visible volumetric particles per view, from 0 to 16.
-        particleSelfShadows: bool = true  // Attenuates the dominant direct light through visible particle media.
-        particleDepthSamples: u32 = 1      // Stable samples through the depth of an occupied cell, one or two.
+        enabled:              bool                        // Enables integration when the view has height fog, local fog or volumetric particles.
+        density:              f32                         // Extinction per world unit at `baseHeight`; zero leaves the medium to the world's fog volumes.
+        baseHeight:           f32                         // World-space height where the density is `density`.
+        heightFalloff:        f32     = 0.08              // Density decay above `baseHeight`; zero keeps it uniform.
+        albedo:               f32     = 0.9               // Share of the extinction that scatters light rather than absorbing it, from 0 to 1.
+        anisotropy:           f32     = 0.65              // Henyey-Greenstein bias toward light, from -0.95 to 0.95.
+        ambient:              f32     = 1                 // Scale of the surrounding light the medium scatters, from the probes or the sky.
+        maxDistance:          f32     = 120               // Depth of the far end of the volume, in world units.
+        horizon:              f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
+        dimsSunlight:         bool                        // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
+        tileSize:             u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
+        slices:               u32     = 64                // Cells along the depth of each column, from 16 to 128.
+        temporalBlend:        f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.
+        noiseStrength:        f32     = 0.35              // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
+        wind:                 Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.
+        localLights:          u32     = 8                 // Most point, spot and area lights each cell scatters, up to 32; zero for none.
+        localShadows:         bool    = true              // Whether local lights read their shadow views in the medium.
+        particleLimit:        u32     = 16                // Most visible volumetric particles per view, from 0 to 16.
+        particleSelfShadows:  bool    = true              // Attenuates the dominant direct light through visible particle media.
+        particleDepthSamples: u32     = 1                 // Stable samples through the depth of an occupied cell, one or two.
+        inscattering:         FogInscattering             // Scene-authored light for the fog, when enabled.
     }
 }
 
@@ -165,6 +166,21 @@ impl VolumetricFogSettings
     // profile holds a density or the world holds `volumes` fog volumes. A fog that is enabled
     // without a medium costs nothing.
     mtd const hasMedium(volumes: u64)->bool => .enabled and (.density > 0 or volumes != 0)
+}
+
+// Scene-authored fog light as linear RGB radiance.
+//
+// The ambient color replaces sky and probe lighting in the fog. The directional color
+// replaces directional lighting there with a lobe toward the brightest directional light.
+// The view applies both colors over the integrated fog, including its continuation beyond the grid.
+// Local lights and particle emission still contribute to the volume.
+struct FogInscattering
+{
+    public enabled:                  bool        // Uses these colors for fog inscattering.
+    public color:                    Vector3     // Ambient light the medium scatters in every direction.
+    public directionalColor:         Vector3     // Light scattered along the lobe toward the brightest directional light.
+    public directionalExponent:      f32 = 4     // Cosine lobe exponent, clamped to 0.001 through 128.
+    public directionalStartDistance: f32         // Distance along a view ray before it gathers directional light, in world units.
 }
 
 // Exposure metered from the frame itself, as the eye or a camera adapts to the light of a scene.

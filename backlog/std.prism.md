@@ -806,12 +806,6 @@ window samples the scene texture directly. Headless callers can request CPU read
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
   The cube background control kept the output pass near 0.11 ms when switching from a clear
   color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
-- Evidence: Treatment Station supplies separate fog inscattering and directional inscattering
-  colors. Prism can carry its reference height and density falloff while the fog color comes
-  from the renderer's sky and lights.
-- Next: add scene-level inputs for authored inscattering color and a directional lobe driven
-  by the imported sun. Check color versus depth for opaque, translucent and sky pixels at
-  fixed height and density.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
   which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure

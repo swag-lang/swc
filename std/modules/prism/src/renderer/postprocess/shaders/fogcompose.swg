@@ -12,9 +12,9 @@ struct FogComposePush
     far:           f32
     exposure:      f32
     medium:        F32x4     // Density, base height, height falloff, anisotropy.
-    extra:         F32x4     // Unit direction toward a light outside the light data, then the horizon, zero for none.
-    extraRadiance: F32x4     // Scattered share of that light, zero for none.
-    ambient:       F32x4     // Texture of the light of the sky in float bits, its scattered share, then the one of the lights.
+    extra:         F32x4     // Unit direction toward the extra or authored light, then the horizon, zero for none.
+    extraRadiance: F32x4     // Extra light radiance, or the authored directional color and lobe exponent.
+    ambient:       F32x4     // Sky texture and light scales, or the authored ambient color and directional start distance.
     lights:        U32x4     // Light data, then the flags in Z.
 }
 
@@ -42,15 +42,22 @@ func composeFog(push: FogComposePush)->F32x4
     }
 
     medium *= cast(F32x4, [FogScale, FogScale, FogScale, 1])
-    if push.extra.w > push.far and depth >= push.far
+    let tail      = FogTail{push.medium, push.extra, push.extraRadiance, push.ambient, push.lights}
+    let mayExtend = push.extra.w > push.far and depth >= push.far
+    if mayExtend or tail.hasAuthoredInscattering()
     {
         let ray   = FogRay.through(ref view, uv)
         let start = push.far * ray.stretch
-        let end   = surface < 1 ? depth * ray.stretch : push.extra.w
-        if end > start
+        let end   = surface < 1 ? depth * ray.stretch : Swag.max(start, push.extra.w)
+        let unit  = ray.toward / ray.stretch
+        if mayExtend and end > start
         {
-            let tail = FogTail{push.medium, push.extra, push.extraRadiance.xyz, push.ambient, push.lights}
-            medium = tail.extend(medium, ray.origin + ray.toward * push.far, ray.toward / ray.stretch, end - start, push.far)
+            medium = tail.extend(medium, ray.origin + ray.toward * push.far, unit, end - start, push.far)
+        }
+
+        if tail.hasAuthoredInscattering()
+        {
+            medium = tail.scatterAuthored(medium, ray.origin, unit, end)
         }
     }
 

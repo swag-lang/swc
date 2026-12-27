@@ -506,13 +506,14 @@ impl FogLightPush
     // Returns the light of the light data that a point scatters toward the camera, by unit of extinction.
     mtd const sceneLight(view: *const ScreenView, point: *const FogPoint, jitter: f32, dominant: *DominantFogLight)->F32x3
     {
-        let texels  = .texels()
-        let header  = bufferAt!{LightDataHeader}(.lights)
-        let counts  = header[0].clusterCounts
-        let places  = header[0].sections
-        let sampler = view.samplers.x
-        var result  = splat3(0)
-        for i in counts.w
+        let texels      = .texels()
+        let header      = bufferAt!{LightDataHeader}(.lights)
+        let counts      = header[0].clusterCounts
+        let places      = header[0].sections
+        let sampler     = view.samplers.x
+        var result      = splat3(0)
+        let directional = .has(FogAuthoredInscattering) ? 0_u32 : counts.w
+        for i in directional
         {
             let light   = cast(*const LightRecord, ref texels[places.x + header[0].directional[i].x * 6])
             let toward  = -light.direction

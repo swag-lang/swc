@@ -3,26 +3,53 @@
 
 // The fog past the end of the volumetric grid, whose density decays with the height. The opaque and the blended surfaces share it.
 
-// The fog that goes on past the grid.
+const FogAuthoredInscattering = 1_u32 << 17
+
+// Composites the fog past the grid and applies any authored scattering colors.
 struct FogTail
 {
     profile:  F32x4     // Density, base height and falloff, then the anisotropy of the phase.
     extra:    F32x4     // Direction to another light, then the distance where the fog ends.
-    radiance: F32x3     // Of this light.
-    ambient:  F32x4     // Texture of the light of the sky in float bits, its strength, then the one of the lights of the scene.
+    radiance: F32x4     // Radiance of this light, or the authored directional radiance and its lobe exponent.
+    ambient:  F32x4     // Sky texture and light scales, or the authored ambient radiance and directional start distance.
     lights:   U32x4     // Light data in X; bit 0 of Z tells whether the lights of the scene count.
 }
 
 impl FogTail
 {
+    mtd const hasAuthoredInscattering()->bool => (.lights.z & FogAuthoredInscattering) != 0
+
+    // Adds the authored radiance once, after integrating the grid and any analytic continuation.
+    mtd const scatterAuthored(medium: F32x4, origin, ray: F32x3, distance: f32)->F32x4
+    {
+        let start = .ambient.w
+        var light = medium.xyz + .ambient.xyz * (1 - medium.w)
+        if distance > start and Swag.vecReduceAdd(.radiance.xyz) > 0
+        {
+            let alignment = Swag.min(Swag.vecDot(ray, .extra.xyz), 1)
+            if alignment > 0
+            {
+                let depth = heightOpticalDepth(.profile.xyz, origin.y + ray.y * start, ray.y, distance - start)
+                light += .radiance.xyz * (Swag.pow(alignment, .radiance.w) * (1 - Swag.exp(-depth)))
+            }
+        }
+
+        return withAlpha(light, medium.w)
+    }
+
     // Returns the light and the transmittance of `medium` after `distance` more meters of fog along the unit direction `ray`, from
     // `origin`. `reach` is the length of the grid.
     mtd const extend(medium: F32x4, origin, ray: F32x3, distance, reach: f32)->F32x4
     {
         let profile = .profile
+        let segment = Swag.exp(-heightOpticalDepth(profile.xyz, origin.y, ray.y, distance))
+        if .hasAuthoredInscattering()
+        {
+            return withAlpha(medium.xyz, medium.w * segment)
+        }
+
         let ambient = .ambient
         let bias    = clamp(profile.w, -0.95_f32, 0.95_f32)
-        let segment = Swag.exp(-heightOpticalDepth(profile.xyz, origin.y, ray.y, distance))
         var light: F32x3
         if ambient.y > 0
         {
@@ -44,9 +71,9 @@ impl FogTail
             }
         }
 
-        if Swag.vecReduceAdd(.radiance) > 0
+        if Swag.vecReduceAdd(.radiance.xyz) > 0
         {
-            light += .radiance * fogPhase(Swag.vecDot(ray, normalize(.extra.xyz)), bias)
+            light += .radiance.xyz * fogPhase(Swag.vecDot(ray, normalize(.extra.xyz)), bias)
         }
 
         return withAlpha(medium.xyz + medium.w * (1 - segment) * light, medium.w * segment)

@@ -366,14 +366,22 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
     const ToNaturalPerMeter = 0.069314718_f32
     var fog = Prism.VolumetricFogSettings{density: 0.02 * ToNaturalPerMeter,
                                           heightFalloff: 0.2 * ToNaturalPerMeter, noiseStrength: 0}
+
+    // Editor packages omit properties equal to the engine defaults.
+    fog.inscattering = {enabled: true, color: {0.447, 0.638, 1}, directionalColor: {0.25, 0.25, 0.125},
+                        directionalExponent: 4, directionalStartDistance: 100}
     var visible  = true
     var property = Property{}
     while try package.readProperty(reader, ref property)
     {
         switch package.name(property.nameIndex)
         {
-        case "FogDensity":       fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
-        case "FogHeightFalloff": fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogDensity":                           fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogHeightFalloff":                     fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogInscatteringColor":                 fog.inscattering.color = try fogColor(property.data)
+        case "DirectionalInscatteringColor":         fog.inscattering.directionalColor = try fogColor(property.data)
+        case "DirectionalInscatteringExponent":      fog.inscattering.directionalExponent = try lightFloat(property.data)
+        case "DirectionalInscatteringStartDistance": fog.inscattering.directionalStartDistance = Math.max(0, try lightFloat(property.data)) * 0.01
 
         case "RelativeLocation": var value = Archive{bytes: property.data}
             fog.baseHeight = (try readVector(ref value)).z * 0.01
@@ -389,6 +397,18 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
     }
 
     return fog
+}
+
+private func fogColor(bytes: [..] const u8)->Vector3 fail
+{
+    var value = Archive{bytes: bytes}
+    let color = Vector3{try value.float32(), try value.float32(), try value.float32()}
+    if not color.isFinite()
+    {
+        fail InvalidFormatError{"Non-finite Unreal fog color."}
+    }
+
+    return color
 }
 
 private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->{meter: Prism.AutoExposure, priority: f32} fail

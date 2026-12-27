@@ -25,24 +25,26 @@ Rules:
 1. **One device in a program.** An image drawn by Prism is a texture of the interface: no exchange between two APIs, no copy.
 2. **Shaders are compiled with the program.** Only Prism plugs `swc` in, for the material variants known while it runs.
 3. **`gpu` stays small.** It declares what it needs, such as "give me this shader" or "keep this pipeline", and Prism answers.
-4. **Pixel asks little of the device.** Its needs are a level below those of Prism, so that a window opens on more computers than
-   a 3D scene does.
-5. **Speed on the GPU comes first.** No step makes a frame slower on a real device to simplify the code.
+4. **Vulkan 1.3 is required.** A computer without a suitable device is not supported: the program stops with a clear error. No
+   other renderer takes over. `RenderCpu`, `CpuDevice` and `SoftGpu` serve the tests, the drawing without a window and the code that asks
+   for them.
+5. **The GPU comes first.** No step makes the work of a device heavier to simplify the code.
+6. **Everything is done and checked in the cloud.** No step waits for a graphics card. The checks run on Linux with lavapipe, the Vulkan
+   driver that draws on the processor, under Xvfb and with the validation layers. The code for Windows is checked by `sema --os windows`, which runs
+   nothing.
 
 ## Order
 
 Each step leaves `master` working and is useful alone. The entries follow the order: 001 and 002 untangle Prism, 003 makes the module,
-004 to 007 bring Pixel and GUI to it, 008 is the gate, 009 to 011 remove what is left.
+004 to 007 bring Pixel and GUI to it, 008 makes it the default, 009 to 011 remove what is left.
 
 ## Entries
 
 ### design.gpu.001 — Take the embedded compiler out of the device
 
 - Tags: #refactor #optim #gpu #build
-- Evidence: on 2026-12-27, a release build of a 13-line script of `Prism.Canvas` takes 5.1 s, 44,334 functions and 15.3 MB. With the call of
-  the compiler removed from `stagecompiler.swg`, it takes 2.8 s, 22,988 functions and 9.1 MB. The script never compiles a text.
-- Evidence: importing Prism without using it costs 0.1 s and 0.1 MB more than importing GUI, so a smaller module gives no speed by
-  itself.
+- Evidence: a script of `Prism.Canvas` contains the whole compiler through `stagecompiler.swg`, although its shaders are already compiled and it
+  never compiles a text.
 - Next: make the device take the compiler of texts from its caller, as an interface that the renderer of Prism gives when it opens a device. A
   device without one refuses a text with a clear message.
 - Done when: a script of `Prism.Canvas` contains no function of `std/compiler`, and the materials of Prism cook as before.
@@ -74,11 +76,12 @@ Each step leaves `master` working and is useful alone. The entries follow the or
   that WGL fills through Direct3D 11 (`surfacecomposition.win32.swg`), which keeps the shadow and the transparency of a window.
 - Evidence: two graphics cards in one computer refuse the exchange between Vulkan and OpenGL, and `Canvas` then copies each image
   (`67b43f2825`).
-- Next: on Windows, test Vulkan drawing in the texture of the DirectComposition swap chain, imported as external memory, against a Vulkan
-  swap chain, whose transparency a driver may not offer. On Linux, use a Vulkan swap chain on XCB.
-- Done when: a window with transparency opens, resizes, moves between two screens and two graphics cards, and survives a device loss, on both
-  systems, without a flash or a stale image.
-- Related: design.gpu.003, platform.portability.066, std.gui.056
+- Decided: on Windows, Vulkan draws in the texture of the DirectComposition swap chain, imported as external memory, since a driver may not
+  offer transparency in a Vulkan swap chain. On Linux, it uses a Vulkan swap chain on XCB.
+- Next: write the output on Linux first, then the one of Windows behind the same interface.
+- Done when: on Linux, a test under Xvfb opens a window, resizes it, closes it and compares what it shows, with no message of the validation
+  layers. The path for Windows passes `sema --os windows` and keeps the shadow and the transparency by construction.
+- Related: design.gpu.003
 
 ### design.gpu.005 — Write the shaders of Pixel in Swag
 
@@ -94,7 +97,7 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Evidence: `RenderOgl` is 5,800 lines without its bindings, behind `Pixel.IRenderer`, which `RenderCpu` also implements. The painter does not
   know which one draws.
 - Next: write `RenderGpu` for `IRenderer`: first rectangles and text, then clipping, layers, blur and backdrop, video planes and HDR, compressed
-  textures and readback. Keep `RenderOgl` beside it for comparison until design.gpu.008.
+  textures and readback. Keep `RenderOgl` beside it until design.gpu.008.
 - Done when: `RenderGpu` passes every test tagged `integration.renderer.opengl`, renamed for it, within the tolerances of today.
 - Related: design.gpu.004, design.gpu.005, std.pixel.034, std.pixel.038
 
@@ -107,26 +110,24 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Done when: Swag Scope and the scripts of `Canvas` draw 3D with one device, no external image and no copy.
 - Related: design.gpu.006, std.prism.004
 
-### design.gpu.008 — Compare both renderers on real devices, then switch
+### design.gpu.008 — Make the new renderer the default of GUI
 
-- Tags: #validate #optim #gpu #startup #memory #windows #linux
-- Evidence: no measure says that Vulkan draws the interface faster. The sure gain is the end of the exchange between two APIs. Opening a small
-  window could become slower.
-- Next: measure both renderers on Intel, NVIDIA and AMD devices and on a computer with two of them: time to the first image, time of a frame on the
-  processor and on the device, memory, and a long scroll. Fix what is slower.
-- Done when: `RenderGpu` is no slower than `RenderOgl` in the time of a frame, any loss at the opening is explained and accepted by the
-  owner, and it is the default of GUI on both systems.
+- Tags: #refactor #gpu #ui #windows #linux
+- Next: once the tests of design.gpu.006 and design.gpu.007 pass on lavapipe, let `Application` create `RenderGpu`, and run the integrations, the
+  goldens and the journeys of the three applications with it.
+- Done when: GUI opens its windows with `RenderGpu` on both systems, and those suites pass in the cloud.
 - Related: design.gpu.006, design.gpu.007
 
-### design.gpu.009 — Decide what a computer without a suitable device shows
+### design.gpu.009 — Refuse a computer without a suitable device
 
-- Tags: #design #robustness #gpu #ui
-- Evidence: Prism asks for Vulkan 1.3 with dynamic rendering, timeline semaphores, descriptor indexing and depth clip control. An old driver, a
-  virtual machine or a remote session may have less. OpenGL is no longer the way out once it is removed.
-- Next: list what Pixel really needs from the device, and try `RenderCpu` as the way out for windows on such a computer, with its time for a full
-  window at 4K. Direct3D 12 (std.prism.011) is the other candidate on Windows.
-- Done when: the owner has chosen, and an application opens and stays usable where no suitable device exists.
-- Related: design.gpu.004, std.prism.011
+- Tags: #robustness #gpu #ui
+- Evidence: `Canvas` goes to `CpuDevice` by itself when Vulkan does not open, and GUI has no message for this case.
+- Decided: such a computer is not supported, and nothing takes over for now.
+- Next: make `Canvas` and GUI stop with an error that names what is missing: no Vulkan loader, no device, a version older than 1.3 or the absent
+  feature. Show it in a message box of the system on Windows, since a program without a console shows nothing else, and on the error output
+  everywhere. Keep the software device when the caller asks for it.
+- Done when: a test without any Vulkan driver gets this error from a window and from `Canvas`, with no other renderer started.
+- Related: design.gpu.008
 
 ### design.gpu.010 — Remove OpenGL
 

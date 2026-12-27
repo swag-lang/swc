@@ -165,7 +165,8 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
         completeViewerBackgroundLoad(ref host, ref button.statisticsLoad)
     }
 
-    Swag.require(Utf8.startsWith(window.readingLine.details.text(), "Markdown · UTF-8 · 2 lines · 4 words · 23 characters · "))
+    Swag.require(window.readingLine.details.text() == "Markdown · 2 lines")
+    Swag.require(Utf8.startsWith(window.readingLine.details.toolTip, "Markdown · UTF-8 · 2 lines · 4 words · 23 characters · "))
     window.applyLayout()
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.markdown.information")
@@ -173,7 +174,8 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     window.applyLayout()
-    Swag.require(Utf8.startsWith(window.readingLine.details.text(), "Markdown · UTF-8 · 2 lignes · 4 mots · 23 caractères · "))
+    Swag.require(window.readingLine.details.text() == "Markdown · 2 lignes")
+    Swag.require(Utf8.startsWith(window.readingLine.details.toolTip, "Markdown · UTF-8 · 2 lignes · 4 mots · 23 caractères · "))
 }
 
 #[Swag.TestTag("golden")]

@@ -138,6 +138,7 @@ private func captureXlsxFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     host.keyPress(.End, .Control)
     Swag.require(grid.selected == last and grid.selectedText() == "12.5")
     Swag.require(grid.selectionLabel() == "XFD1")
+    Swag.require(Utf8.startsWith(window.readingLine.details.text(), "XFD1"))
 }
 
 // The grid admits a large worksheet and keeps the final row addressable.

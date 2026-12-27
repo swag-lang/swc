@@ -51,10 +51,10 @@ struct ViewerSettings
     renderDebugView:       Prism.ProbeDebugView
 }
 
-// The renderer settings new views start with: Prism's defaults when Scope starts, which the
-// general options may change until it quits. Scope saves no render state between two runs, so
-// every run renders as its tests do. Each new view starts with its own copy.
-var g_RendererDefaults: Prism.ViewOptions
+// Keep warnings and changes of mode visible. Performance counters and the shader
+// log can cover a whole grid cell, so leave them to the renderer's Overlay options.
+private const ScopeHud = Prism.ViewHud{log: false, frameRate: false, memory: false, resolution: false}
+var g_RendererDefaults = Prism.ViewOptions{options: {hud: ScopeHud}}
 
 private var g_RendererDefaultsReady: bool
 
@@ -688,7 +688,7 @@ struct ModelView
     sharedSlot:      u32     // Texture held by OpenGL until its replacement arrives.
     frameWidth:      u32
     frameHeight:     u32
-    hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
+    hudDensity:      f32     // Zero until the first frame applies the overlay, even on a 1× display.
     cameraRevision:  u64
     frameCameras:    [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
     requestedCamera: u64
@@ -1546,7 +1546,7 @@ impl ModelView
     // Restores Scope's factory rendering and inspection options for this view.
     mtd resetOptions()
     {
-        .prism.options = Prism.RenderOptions{}
+        .prism.options = Prism.RenderOptions{hud: ScopeHud}
         .resetRendering(remember: false)
         .prism.apply()
 

@@ -1473,13 +1473,14 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.activeChoiceIndex = 0
     window.updateFileInfo("UTF-8 · streamed")
 
-    // The readings and the size share the faint line; the name is the title of the window.
+    // The size stays available without repeating it on the line.
     Swag.require(window.readingLine.isLocallyVisible())
-    Swag.require(window.readingLine.details.text() == "UTF-8 · streamed · 1.2 KiB")
+    Swag.require(window.readingLine.details.text() == "UTF-8 · streamed")
+    Swag.require(window.readingLine.details.toolTip == "UTF-8 · streamed · 1.2 KiB")
     Swag.require(window.readingLine.details.position.width >= Math.ceil(window.readingLine.details.itf.measureContent({}).x))
     Swag.require(window.surface!.wnd.name.text == (Path.fileName(viewerFixturePath()) orelse ""))
 
-    // A long line keeps its start and ends in an ellipsis at the narrowest window.
+    // A long line drops complete fields at the narrowest window.
     let wideDetails = "3840 × 2160 · 120000 frames · 59.94 fps · 01:02:03 · AAC-LC · 48000 Hz · 6 channels · 24 bit · Swag CPU decoder · 3840 × 2160 · 120000 frames · 59.94 fps"
     window.resize(1600, 680)
     window.updateFileInfo(wideDetails)
@@ -1489,7 +1490,28 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.resize(ViewerWindow.MinWidth, 680)
     window.updateFileInfo(wideDetails)
     Swag.require(window.readingLine.details.position.width < wideWidth)
+    Swag.require(Utf8.startsWith(wideDetails, window.readingLine.details.text()))
+    Swag.require(window.readingLine.details.position.width >= Math.ceil(window.readingLine.details.itf.measureContent({}).x))
+    window.resize(1600, 680)
+    Swag.require(window.readingLine.details.text() == wideDetails)
     Swag.require(window.readingLine.details.position.right() <= window.readingLine.clientRect().right())
+}
+
+// Removing format facts must leave the active reading and any warnings intact.
+#test
+{
+    Swag.require(essentialReading("code", "C++ · UTF-8 · 9 lines · main()") == "C++ · 9 lines · main()")
+    Swag.require(essentialReading("markdown", "Markdown · UTF-8 · 3 lignes · 5 mots") == "Markdown · 3 lignes")
+    Swag.require(essentialReading("text", "UTF-8 · line 2 · column 8 · byte 0x9") == "line 2 · column 8")
+    Swag.require(essentialReading("image", "256 × 64 px · 8 bit · Red") == "256 × 64 px · Red")
+    Swag.require(essentialReading("model", "20 triangles, 2 meshes, 2 nodes, 1 curve omitted") == "20 triangles · 1 curve omitted")
+    Swag.require(essentialReading("video", "640 × 360 · 25 fps · 2×") == "2×")
+    Swag.require(essentialReading("sound", "48000 Hz · stereo · 16 bit · loop") == "stereo · loop")
+    Swag.require(essentialReading("sound", "No picture · 44100 Hz · mono · 8 bit") == "No picture · mono")
+    Swag.require(essentialReading("table", "3 rows · 2 columns · CSV · UTF-8 · row 2") == "3 rows · 2 columns · row 2")
+    Swag.require(essentialReading("docx", "Word document · 4 paragraphs · 1 image not shown") == "4 paragraphs · 1 image not shown")
+    Swag.require(essentialReading("pdf", "PDF · A4 · Title").isEmpty())
+    Swag.require(essentialReading("font", "Unreadable face") == "Unreadable face")
 }
 
 // Full screen preserves the exact window state around a content-only presentation. Moving the

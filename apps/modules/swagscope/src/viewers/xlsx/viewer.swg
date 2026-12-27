@@ -310,7 +310,8 @@ private impl Panel
 
                 if .grid.hasSelection
                 {
-                    details += Format.toString(" · %", .grid.selectionLabel())
+                    // The active cell survives when the pane drops trailing fields.
+                    details = Format.toString("% · %", .grid.selectionLabel(), details)
                 }
             }
 

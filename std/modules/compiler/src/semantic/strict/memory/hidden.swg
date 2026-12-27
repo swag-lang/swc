@@ -1204,6 +1204,9 @@ impl MemoryChecker
     // What the function lets out
 
     // Notes the hidden storage that a call which can come back to the module receives a view of: the callee would not know that it ends.
+    //
+    // The end of what a lock guards needs this lock, which the function has during the call and which no thread takes twice. Only a callee that asks
+    // for a lock, or that runs code of its caller, can do it.
     private mtd readShownByCalls()
     {
         // What runs at the end of a value receives it, but nobody has a view of it after this.
@@ -1214,6 +1217,7 @@ impl MemoryChecker
             let callee = .callees[at]
             let info   = callee != NoValue ? .program!.functions.opIndexPtr(callee) : null
             var place  = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0
+            .keepsLocks = info and not .canUseLock(info)
             for i in info ? info.paramCount : cast(u32, args.count) where place < args.count
             {
                 let given = info ? .program!.params[info.firstParam + i].type : .typeOf[args[place]]
@@ -1225,7 +1229,28 @@ impl MemoryChecker
                 place += info and TypeTable.isPair(.program!.types.storageKind(given)) ? 2_u64 : 1
             }
         }
+
+        .keepsLocks = false
     }
+
+    // Returns whether a function asks for a lock, or receives code, which its caller can have made with a lock.
+    private mtd canUseLock(info: *const FunctionInfo)->bool
+    {
+        for ref clause in .program!.clauses.toSlice()[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Holds
+        {
+            return true
+        }
+
+        for i in info.paramCount where .hasCode(.program.params[info.firstParam + i].type)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the key of a search, which is another one when guarded storage stays hidden.
+    private mtd const shownKeyOf(key: u64)->u64 => .keepsLocks ? mixed(key, 1) : key
 
     // Notes the hidden storage that a view of a store shows, once it leaves the function.
     private mtd showStored(store: *const MemoryStore, goal: *const MemoryRoot)
@@ -1275,7 +1300,7 @@ impl MemoryChecker
         }
 
         .showPlace(.graph.find(start), first, type)
-        if not .shownFrom.add(shownKey(.graph.find(start), NoValue), 1)
+        if not .shownFrom.add(.shownKeyOf(shownKey(.graph.find(start), NoValue)), 1)
         {
             return
         }
@@ -1303,7 +1328,7 @@ impl MemoryChecker
                 let next = .graph.find(word.target)
                 at = word.next
                 let from = word.use == .Owned ? region : NoValue
-                if word.use != .None and .shownFrom.add(shownKey(next, from), 1)
+                if word.use != .None and .shownFrom.add(.shownKeyOf(shownKey(next, from)), 1)
                 {
                     // What an object owns goes with it: only a view of something else shows where this is.
                     if word.use != .Owned
@@ -1327,7 +1352,7 @@ impl MemoryChecker
     {
         // A walk for a view of the same type noted all that is around a region that it met.
         let goal = .graph.regions[region].type
-        let key  = cast(u64, goal) << 32 | owner
+        let key  = .shownKeyOf(cast(u64, goal) << 32 | owner)
         var walk = .shownAround.find(key)
         if walk == Swag.U64.Max
         {
@@ -1361,7 +1386,7 @@ impl MemoryChecker
                     let place = .tolds[link.told - 1]
                     let given = .graph.find(place.region)
                     .showPlace(given, place.first, place.type)
-                    if .shownFrom.add(shownKey(given, NoValue), 1)
+                    if .shownFrom.add(.shownKeyOf(shownKey(given, NoValue)), 1)
                     {
                         list.add(given)
                         owners.add(NoValue)
@@ -1426,7 +1451,7 @@ impl MemoryChecker
     // not behind what the part owns.
     private mtd showFields(type: TypeId, first, size: u64, goal: TypeId, isPlace: bool)
     {
-        if .isShownWhole(.hidersOfPart(type, first, size)) or not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
+        if .isShownWhole(.hidersOfPart(type, first, size)) or not .fieldsShown.add(.shownKeyOf(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace))), 1)
         {
             return
         }
@@ -1527,8 +1552,10 @@ impl MemoryChecker
 
     private mtd showField(type: TypeId, index: u32)
     {
-        let place = SelfPlace{type, .program!.types.fields[index].offset}
-        if .signatures!.hidden.canHide(.program, type, index)
+        let field     = ref .program!.types.fields[index]
+        let place     = SelfPlace{type, field.offset}
+        let isGuarded = .keepsLocks and .effects!.levels.guardOf(.program, field.uses) != 0
+        if .signatures!.hidden.canHide(.program, type, index) and not isGuarded
         {
             addHidden(ref .program.types, ref .hiddenShown, ref .shownKnown, ref place)
         }

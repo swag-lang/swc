@@ -54,8 +54,16 @@ impl MemoryChecker
             let callee = program.owners[inst.a]
             switch effects.callOf(callee)
             {
-            case .Unlock, .WaitLimited, .WaitUntil:
+            case .Unlock, .WaitUntil:
                 .endGuarded(at, callee, .placeAt(code.arguments[inst.b], 0, 0))
+
+            case .Wait, .WaitLimited:
+                // A condition receives the lock that it gives back.
+                let info = ref program.functions[callee]
+                for k in info.paramCount where k < inst.imm and isLock(program, .types.targetOf(program.params[info.firstParam + k].type))
+                {
+                    .endGuarded(at, callee, .placeAt(code.arguments[inst.b + k], 0, 0))
+                }
 
             case .UnlockTwo:
                 .endGuarded(at, callee, .placeAt(code.arguments[inst.b], 0, 0))

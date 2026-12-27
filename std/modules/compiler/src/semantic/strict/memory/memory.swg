@@ -82,6 +82,7 @@ struct MemoryEvent
     innerCount:  u32
     firstCase:   u32     // The same for the parts with a union that a call ends in hidden storage, in [[Compiler.Semantic.MemoryChecker.heldCases]]
     caseCount:   u32
+    madeAt:      u32    = NoValue            // Call that made the object that the place is in, when nothing was put in it since
     guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
 }
 

@@ -41,6 +41,8 @@ struct MemoryFlow
     waiting:     Array!{u32}
     flags:       MemoryFlags
     fresh:       MemoryFresh
+    turns:       MemoryTurns
+    lastWrite:   Array!{u32}     // By value: the last instruction that writes it, once an object that the function made ends something
     isWaiting:   Array!{bool}
     isAfter:     Array!{bool}     // By block: the code can reach it after one where something ends or moves
     indexed:     RegionVisits     // The regions of blocks whose elements are not told apart
@@ -63,6 +65,9 @@ impl MemoryFlow
         .low[bit / 64]  &= ~(1_u64 << (bit % 64))
         .high[bit / 64] &= ~(1_u64 << (bit % 64))
     }
+
+    // Makes an address in a region good again.
+    mtd renewWord(word: u32) => .clear(.firstWord + word)
 
     // Returns whether a mistake about a holder is a new one: the first read is where it must be corrected.
     mtd isNew(bit: u64)->bool
@@ -422,6 +427,8 @@ impl MemoryChecker
         }
 
         .findCases()
+        .readTurns()
+        .readNewEnds()
         .keepNewObjects()
         flow.isOuter.clear()
         flow.isLeft.clear()
@@ -471,6 +478,7 @@ impl MemoryChecker
                 {
                     let holder = .flow.holders[h]
                     if .isEndedWith(event, holder) and
+                       not .isOlder(event, holder) and
                        not .flow.fresh.isFresh(holder) and
                        not (endsContent and .flow.fresh.isPlaced(holder)) and
                        not .isRenewed(event, holder)
@@ -538,6 +546,7 @@ impl MemoryChecker
         let code = unwrap .code
         let inst = ref code.code[at]
         .applyEvents(at, true)
+        .applyTurns(at)
         if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
             // What the call puts in a variable can be there before it ends something.

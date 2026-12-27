@@ -44,7 +44,7 @@ struct LightRecord
     intensity: F32x3     // Lux, candela, or nits for a rectangle and a disk.
     shadow:    u32       // First shadow view, or [[NoShadowView]].
     cone:      F32x2     // Scale and offset of the falloff of a spot.
-    shadows:   U32x2     // Shadow views, then the faces of a cube that have one, or the index of a directional light.
+    shadows:   U32x2     // In X, count in the low byte and the baked light key above it. Y is the cube face mask or the directional light slot.
     axisX:     F32x4     // Axis of a tube or of the width, then its half extent, a radius, or the sine of the angular radius of the sun.
     axisY:     F32x4     // Axis of the height, then its half extent, the radius of a tube, or the cosine of the angular radius of the sun.
 }
@@ -53,10 +53,12 @@ struct LightRecord
 
 impl LightRecord
 {
-    mtd const shape()->LightShape   => cast #bit (LightShape, .kind & 0xFF)
-    mtd const isTwoSided()->bool    => (.kind & 0x100) != 0
-    mtd const isDirectional()->bool => .shape() == .Directional
-    mtd const isFlat()->bool        => .shape() == .Rect or .shape() == .Disk
+    mtd const shape()->LightShape    => cast #bit (LightShape, .kind & 0xFF)
+    mtd const isTwoSided()->bool     => (.kind & 0x100) != 0
+    mtd const isDirectional()->bool  => .shape() == .Directional
+    mtd const isFlat()->bool         => .shape() == .Rect or .shape() == .Disk
+    mtd const shadowViewCount()->u32 => .shadows.x & 0xFF
+    mtd const bakedShadowKey()->u32  => .shadows.x >> 8
 
     // Reports whether the light has a size: an angular one for the sun.
     mtd const isSized()->bool => cast(u32, .shape()) >= cast(u32, LightShape.Tube) or .axisX.w > 0
@@ -175,7 +177,8 @@ impl SceneLights
         let record = .recordAt(list, bufferAt!{u32}(.descriptor)[list.first + position])
         if .onlyPoints
         {
-            return {position: record.position, kind: cast(u32, LightShape.Point), intensity: record.intensity, shadow: record.shadow}
+            return {position: record.position, kind: cast(u32, LightShape.Point), intensity: record.intensity, shadow: record.shadow,
+                    shadows: [record.shadows.x, 0]}
         }
 
         return deref record

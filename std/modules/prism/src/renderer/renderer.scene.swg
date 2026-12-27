@@ -1031,6 +1031,17 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
         }
     }
 
+    for ref shadow in scene.bakedShadowMaps
+    {
+        let image = scene.imageOf({texture: shadow.texture})
+        if image < scene.images.count
+        {
+            result[image].data      = true
+            result[image].nonRed    = true
+            result[image].nonNormal = true
+        }
+    }
+
     return result
 }
 

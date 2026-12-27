@@ -5,26 +5,62 @@ const BakedIrradianceStride = 3_u32
 
 struct IrradianceSample
 {
-    u, v:             F32x3
-    texture, sampler: u32
-    set:              u32
-    strength:         f32
+    u, v:              F32x3
+    texture, sampler:  u32
+    set:               u32
+    strength:          f32
     coefficientRecord: u32
+    shadowRecord:      u32
 }
 
 func irradianceSample(table, index: u32)->IrradianceSample
 {
+    let rows     = bufferAt!{F32x4}(table)
+    let first    = (index - 1) * BakedIrradianceStride
+    let binding  = rows[first + 2]
+    let entries  = cast #bit(U32x3, binding.xyz)
+    let second   = rows[first + 1]
+    let firstRow = rows[first]
+    return {firstRow.xyz, second.xyz, cast #bit(u32, rows[entries.x].x), entries.y, entries.z, binding.w,
+            cast #bit(u32, second.w), cast #bit(u32, firstRow.w)}
+}
+
+struct BakedShadowVisibility
+{
+    keys:  U32x4
+    value: F32x4
+}
+
+impl BakedShadowVisibility
+{
+    mtd const forLight(key: u32)->f32
+    {
+        return key != 0 ? Swag.vecReduceMin(Swag.vecSelect(.keys == key, .value, splat4(1))) : 1
+    }
+}
+
+// Reads the optional shadow atlas coordinates and its shared texture entry.
+func bakedShadowSample(table, record: u32)->IrradianceSample
+{
     let rows = bufferAt!{F32x4}(table)
-    let first = (index - 1) * BakedIrradianceStride
-    let binding = rows[first + 2]
-    let entries = cast #bit(U32x3, binding.xyz)
-    let second = rows[first + 1]
-    return {rows[first].xyz, second.xyz, cast #bit(u32, rows[entries.x].x), entries.y, entries.z, binding.w, cast #bit(u32, second.w)}
+    let u    = rows[record]
+    let v    = rows[record + 1]
+    let slot = cast #bit(u32, u.w)
+    return {u: u.xyz, v: v.xyz, texture: cast #bit(u32, rows[slot].x), sampler: cast #bit(u32, v.w)}
+}
+
+func bakedShadowVisibility(table, record: u32, distance: F32x4)->BakedShadowVisibility
+{
+    let rows       = bufferAt!{F32x4}(table)
+    let keys       = cast #bit(U32x4, rows[record + 2])
+    let inverse    = rows[record + 3]
+    let visibility = clamp((distance - 0.5) * inverse + 0.5, splat4(0), splat4(1))
+    return {keys, visibility * visibility}
 }
 
 impl IrradianceSample
 {
-    mtd const position(at: F32x2)->F32x2 => [Swag.vecDot(.u.xy, at) + .u.z, Swag.vecDot(.v.xy, at) + .v.z]
+    mtd const position(at: F32x2)->F32x2  => [Swag.vecDot(.u.xy, at) + .u.z, Swag.vecDot(.v.xy, at) + .v.z]
     mtd const direction(by: F32x2)->F32x2 => [Swag.vecDot(.u.xy, by), Swag.vecDot(.v.xy, by)]
 }
 

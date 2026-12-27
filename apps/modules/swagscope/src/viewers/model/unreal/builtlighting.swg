@@ -24,6 +24,15 @@ private struct LightmapPlacement
     bake: MeshLightmap
 }
 
+private struct MeshShadowmap
+{
+    atlas:     s32
+    lights:    [4] Guid128
+    channels:  [4] bool
+    penumbra:  Vector4
+    transform: Prism.TextureTransform
+}
+
 private struct BuiltCapture
 {
     side:       u32
@@ -34,13 +43,16 @@ private struct BuiltCapture
 
 private struct BuiltLighting
 {
-    mesh:     HashTable!{Guid128, MeshLightmap}
-    captures: HashTable!{Guid128, BuiltCapture}
-    atlases:  HashTable!{s32, Array!{LightmapPlacement}}
-    bytes:    u64
+    mesh:           HashTable!{Guid128, MeshLightmap}
+    captures:       HashTable!{Guid128, BuiltCapture}
+    atlases:        HashTable!{s32, Array!{LightmapPlacement}}
+    bytes:          u64
+    shadows:        HashTable!{Guid128, MeshShadowmap}
+    lightChannels:  HashTable!{Guid128, u32}
+    shadowTextures: HashTable!{s32, u32}
 }
 
-func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32) fail
+func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, lights: *const HashTable!{Guid128, u32}) fail
 {
     if map.version or map.renderingVersion != RenderingVersion426
     {
@@ -86,7 +98,7 @@ func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package
         try package.skipObjectProperties(ref reader)
         var lighting: BuiltLighting
         try lighting.readRegistry(ref reader)
-        try lighting.attachToScene(scene, map, nodes, uvSets, ref package)
+        try lighting.attachToScene(scene, map, nodes, uvSets, ref package, lights)
         return
     }
 }
@@ -138,8 +150,7 @@ private impl BuiltLighting
             let shadow = try reader.number!{u32}()
             if shadow == 2
             {
-                try skipArray(reader, 16)
-                try reader.skip(52)     // Texture, UV transform, four flags, penumbra.
+                try .readShadowmap(reader, id)
             }
             else if shadow
             {
@@ -155,7 +166,7 @@ private impl BuiltLighting
             try skipArray(reader, 16)
         }
 
-        // Skip light volumes and stationary-light shadow depth data without allocating copies.
+        // Skip light volumes without allocating copies.
         let lightVolumeCount = try reader.count(MaximumBuildEntries)
         for lightVolumeCount
         {
@@ -192,7 +203,14 @@ private impl BuiltLighting
         let lightCount = try reader.count(MaximumBuildEntries)
         for lightCount
         {
-            try reader.skip(92)     // GUID, channel, matrix, sample dimensions.
+            let id      = Guid128.fromBytes(try reader.read(16))
+            let channel = try reader.number!{u32}()
+            if channel < 4
+            {
+                .lightChannels[id] = channel
+            }
+
+            try reader.skip(72)     // Static shadow depth matrix and sample dimensions.
             try skipArray(reader, 2)
         }
 
@@ -217,8 +235,48 @@ private impl BuiltLighting
         }
     }
 
-    mtd attachToScene(scene: *Prism.Scene, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, package: *const Package) fail
+    mtd readShadowmap(reader: *Archive, id: Guid128) fail
     {
+        let count = try reader.count(MaximumBuildEntries)
+        let guids = try reader.read(cast(u64, count) * 16)
+        var result: MeshShadowmap
+        result.atlas = try reader.number!{s32}()
+        let scale  = Vector2{try reader.float32(), try reader.float32()}
+        let offset = Vector2{try reader.float32(), try reader.float32()}
+        for ref channel in result.channels
+        {
+            deref channel = (try reader.number!{u32}()) != 0
+        }
+
+        result.penumbra = try readVector4(reader)
+        if not count or
+           count > result.lights.count or
+           result.atlas <= 0 or
+           not result.penumbra.isFinite() or
+           not scale.isFinite() or
+           not offset.isFinite() or
+           scale.x <= 0 or
+           scale.y <= 0 or
+           offset.x < 0 or
+           offset.y < 0 or
+           offset.x + scale.x > 1 or
+           offset.y + scale.y > 1
+        {
+            return
+        }
+
+        for i in count
+        {
+            result.lights[i] = Guid128.fromBytes(guids[i * 16 until (i + 1) * 16])
+        }
+
+        result.transform = {scale: scale, offset: offset}
+        .shadows[id]     = result
+    }
+
+    mtd attachToScene(scene: *Prism.Scene, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, package: *const Package, lights: *const HashTable!{Guid128, u32}) fail
+    {
+        var shadowPlacements: Array!{{node: u32, id: Guid128}}
         for object, index in map.exports where not (object.flags & 0x30)
         {
             try checkCancellation()
@@ -251,6 +309,10 @@ private impl BuiltLighting
                         }
 
                         .atlases[found.value.atlas].add({node, cast(u32, uv), found.value})
+                        if .shadows.contains(id)
+                        {
+                            shadowPlacements.add({node, id})
+                        }
                     }
                 }
             }
@@ -275,6 +337,93 @@ private impl BuiltLighting
                 }
             }
         }
+
+        for placement in shadowPlacements where scene.nodes[placement.node].bakedIrradiance != Prism.NoBakedIrradiance
+        {
+            try checkCancellation()
+            catch .placeShadowmap(scene, package, placement.node, .shadows[placement.id], lights)
+            {
+                try checkCancellation()
+            }
+        }
+    }
+
+    mtd placeShadowmap(scene: *Prism.Scene, package: *const Package, node: u32, source: MeshShadowmap, lights: *const HashTable!{Guid128, u32}) fail
+    {
+        var binding: Prism.BakedShadowMap
+        binding.transform       = source.transform
+        binding.inversePenumbra = source.penumbra
+        let widths = [source.penumbra.x, source.penumbra.y, source.penumbra.z, source.penumbra.w]
+        for id in source.lights where id != Guid128{}
+        {
+            let channel = .lightChannels.tryFind(id)?.value orelse 4
+            let light   = lights.tryFind(id)?.value orelse Prism.NoLight
+            if channel < 4 and
+               source.channels[channel] and
+               widths[channel] > 0 and
+               light < scene.lights.count and
+               light < 0xFF_FFFF
+            {
+                if binding.lightKeys[channel] != 0
+                {
+                    return
+                }
+
+                binding.lightKeys[channel] = light + 1
+            }
+        }
+
+        if binding.lightKeys == [0_u32, 0, 0, 0]
+        {
+            return
+        }
+
+        binding.texture = try .shadowTexture(scene, package, source.atlas)
+        if binding.texture == Prism.NoTexture
+        {
+            return
+        }
+
+        for key in binding.lightKeys where key != 0
+        {
+            scene.lights[key - 1].bakedShadowKey = key
+        }
+
+        scene.bakedIrradiance[scene.nodes[node].bakedIrradiance].shadowMap = cast(u32, scene.bakedShadowMaps.count)
+        scene.bakedShadowMaps.add(binding)
+    }
+
+    mtd shadowTexture(scene: *Prism.Scene, package: *const Package, atlas: s32)->u32 fail
+    {
+        if let texture = .shadowTextures.tryFind(atlas)
+        {
+            return texture.value
+        }
+
+        .shadowTextures[atlas] = Prism.NoTexture
+        if cast(u64, atlas) > package.exports.count
+        {
+            return Prism.NoTexture
+        }
+
+        let object = package.exports[cast(u64, atlas - 1)]
+        if package.className(object) != "ShadowMapTexture2D"
+        {
+            return Prism.NoTexture
+        }
+
+        var source = try readTexture(package, object, (MaximumBakedBytes - .bytes) / 4)
+        if source.image.pixelFormat != .RGBA8
+        {
+            source.image = source.image.convertedSamplesTo(.RGBA8)
+        }
+
+        .bytes += source.image.pixels.count
+        let texture = cast(u32, scene.textures.count)
+        scene.textures.add({name: String.from(package.name(object.nameIndex)), image: cast(u32, scene.images.count)})
+        scene.images.add(#move source.image)
+        .shadowTextures[atlas] = texture
+        return texture
     }
 
     mtd placeAtlas(scene: *Prism.Scene, package: *const Package, object: ObjectExport, placements: [..] const LightmapPlacement) fail

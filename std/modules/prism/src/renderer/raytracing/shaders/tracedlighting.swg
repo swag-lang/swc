@@ -18,7 +18,7 @@ impl Tracer
     // Returns the part of a light that a surface sends back toward `view`, with its shadow.
     mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample)->F32x3
     {
-        let value = surface.reflected(view, light.direction) * light.radiance
+        let value = surface.reflected(view, light.direction) * light.radiance * surface.bakedShadows.forLight(light.bakedShadowKey)
         if Swag.vecAll(value == 0)
         {
             return value

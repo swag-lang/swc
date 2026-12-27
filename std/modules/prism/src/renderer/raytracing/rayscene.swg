@@ -301,7 +301,7 @@ impl TracedLight
         }
 
         let intensity = area > 0 ? light.radiance * area : light.radiance
-        return {light.position, light.range, light.direction, cast(u32, light.kind),
+        return {light.position, light.range, light.direction, cast(u32, light.kind) | (light.bakedShadowKey << 8),
                 intensity, area, light.spotScale, light.spotOffset, light.indirectScale - 1, light.twoSided ? 1 : 0}
     }
 }

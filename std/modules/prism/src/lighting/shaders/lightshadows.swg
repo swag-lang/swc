@@ -419,7 +419,8 @@ impl SceneLights
     private mtd const cascadeVisibility!{IsPunctual: bool, HasFilters: bool}(light: *const LightRecord, surface: *const ShadowSurface, radius: f32)->F32x3
     {
         let splits = .header().splits[light.shadows.y]
-        if surface.depth > splits[light.shadows.x - 1]
+        let count  = light.shadowViewCount()
+        if surface.depth > splits[count - 1]
         {
             return splat3(1)
         }
@@ -427,7 +428,7 @@ impl SceneLights
         let texel      = .shadowView(light.shadow).texelSize
         var visibility = splat3(0)
         var remaining  = 1.0_f32
-        for cascade in light.shadows.x
+        for cascade in count
         {
             if remaining <= 0
             {

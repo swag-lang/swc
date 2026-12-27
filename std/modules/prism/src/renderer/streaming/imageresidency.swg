@@ -1084,14 +1084,16 @@ internal impl Renderer
         for slot, binding in world.irradianceSlots where binding <= bindings.count
         {
             let map = ref bindings[binding - 1]
-            if (map.image == NoImage and map.coefficients == NoImage) or planes.classify(world.boxes[slot]) == .Outside
+            if (map.image == NoImage and map.coefficients == NoImage and map.shadows == NoImage) or
+               planes.classify(world.boxes[slot]) == .Outside
             {
                 continue
             }
 
-            let mesh = world.meshes[slot]
-            var demand   = UnseenDemand
-            var coverage = 0_f32
+            let mesh         = world.meshes[slot]
+            var demand       = UnseenDemand
+            var shadowDemand = UnseenDemand
+            var coverage     = 0_f32
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
                 let view = .screenMeasure(world, slot, cast(u32, primitive), eye, depth, pixels, screenArea)
@@ -1103,7 +1105,14 @@ internal impl Renderer
                 let density = map.set < 2 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
                 let texels  = map.scale * (density > 0 ? density : 1)
                 let level   = Math.clamp(Math.log2(view.scale / Math.max(texels, 1e-8)), MinDemand, MaxDemand)
-                demand   = Math.max(demand, level)
+                demand = Math.max(demand, level)
+                if map.shadows != NoImage
+                {
+                    let shadowTexels = map.shadowScale * (density > 0 ? density : 1)
+                    let shadowLevel  = Math.clamp(Math.log2(view.scale / Math.max(shadowTexels, 1e-8)), MinDemand, MaxDemand)
+                    shadowDemand = Math.max(shadowDemand, shadowLevel)
+                }
+
                 coverage = Math.min(coverage + view.coverage, 1)
             }
 
@@ -1117,6 +1126,11 @@ internal impl Renderer
                 if map.coefficients != NoImage and map.coefficients != map.image
                 {
                     streaming.addDemand(map.coefficients, demand, coverage * weight)
+                }
+
+                if map.shadows != NoImage
+                {
+                    streaming.addDemand(map.shadows, shadowDemand, coverage * weight)
                 }
             }
         }

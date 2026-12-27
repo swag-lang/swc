@@ -49,6 +49,48 @@ func checkAtlas(image: *const Pixel.Image)
     var rig = expect GoldenRig.open(checked: true)
     defer rig.close()
     var scene = paintedPlacements()
+    scene.images[0] = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255])
+    let folder = CookDirectory.create("prism-baked-shadow-streaming")
+    let path   = folder.file("shadow.png")
+    let mask   = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 255, 255, 255])
+    let bytes  = expect mask.encode(".png")
+    expect File.writeAllBytes(path, bytes)
+    scene.images.resize(2)
+    scene.imageFiles.resize(2)
+    scene.imageFiles[1] = {path, size: bytes.count()}
+    scene.textures.add({image: 1})
+    scene.bakedShadowMaps.add([{texture: 1, lightKeys: [2, 1, 0, 0]}, {texture: 1, lightKeys: [1, 2, 0, 0]}])
+    scene.bakedIrradiance[0].shadowMap         = 0
+    scene.bakedIrradiance[1].shadowMap         = 1
+    rig.renderer.settings.environmentIntensity = 0
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, color: {1, 0, 0}, intensity: 4, bakedShadowKey: 1}, Matrix4x4.createIdentity())
+    discard world.addLight({kind: .Directional, color: {0, 1, 0}, intensity: 4, bakedShadowKey: 2}, Matrix4x4.createIdentity())
+    let target = expect rig.gpu.createTarget({width: Width, height: Height})
+    defer rig.gpu.destroyTarget(target)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+
+    for visibility in [false, true]
+    {
+        rig.renderer.settings.visibilityBuffer = visibility
+        let image = expect rig.frame(ref world, Camera, Width, Height)
+        checkAtlas(ref image)
+    }
+
+    rig.renderer.setImageStreamingActive(1, false)
+    let absent = expect rig.frame(ref world, Camera, Width, Height)
+    let left   = absent.pixelColor(18, 20)
+    let right  = absent.pixelColor(46, 20)
+    Swag.require(left.r > 70 and left.g > 70 and right.r > 70 and right.g > 70)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
     var world: RenderWorld

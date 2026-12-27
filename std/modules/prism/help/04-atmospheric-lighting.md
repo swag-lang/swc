@@ -50,6 +50,12 @@ Its RGB and alpha supply the world-space normal coefficients and the constant te
 irradiance multiplier. When that texture streams, Prism uses the diffuse atlas on its own
 until the coefficient map becomes resident.
 
+Set [[Prism.BakedIrradiance.shadowMap]] to bind a [[Prism.BakedShadowMap]] on the same UV set.
+The shadow map can have its own atlas transform and can stream independently of the lightmap.
+Each linear signed-distance channel attenuates only the light with the matching
+[[Prism.Light.bakedShadowKey]]. Dynamic shadows still apply. If the atlas has no resident
+level, the light uses its dynamic visibility alone.
+
 ## Place reflection captures
 
 Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] and reference it

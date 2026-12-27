@@ -420,7 +420,7 @@ impl FogLightPush
     // Returns the share of a directional light that reaches a point, from the finest of its cascades that covers it.
     private mtd const cascadeLight(light: *const LightRecord, index, sampler: u32, point: *const FogPoint)->f32
     {
-        let count  = light.shadows.x
+        let count  = light.shadowViewCount()
         let splits = bufferAt!{LightDataHeader}(.lights)[0].splits[index]
         if point.depth <= splits[count - 1]
         {

@@ -96,7 +96,7 @@ func load(fileName: string)->OpenedScene fail
     reader.result.skyIntensity         = reader.lighting.skyIntensity
     if reader.result.skyIntensity > 0
     {
-        try addDaylight(ref reader.result.scene, reader.lighting.sky)
+        try reader.lighting.addDaylight(ref reader.result.scene)
     }
 
     reader.result.scene.generateTangents()
@@ -407,7 +407,7 @@ private impl SceneReader
 
         if kind != .None
         {
-            try addLight(ref .result.scene, nodeIndex, source)
+            try .lighting.addLight(ref .result.scene, nodeIndex, source)
         }
 
         nodeIndices[index] = cast(s32, nodeIndex)

@@ -214,6 +214,12 @@ func encode(format: TextureFormat, value: [4] f32)->[16] u8
             result[channel] = cast(u8, unorm(value[channel], 255))
         }
 
+    case .Bgra8:
+        result[0] = cast(u8, unorm(value[2], 255))
+        result[1] = cast(u8, unorm(value[1], 255))
+        result[2] = cast(u8, unorm(value[0], 255))
+        result[3] = cast(u8, unorm(value[3], 255))
+
     case .Rgba8Srgb:
         for channel in 3
         {

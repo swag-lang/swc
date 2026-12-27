@@ -53,6 +53,7 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
     switch state
     {
     case .Undefined: result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_UNDEFINED}
+    case .Present:   result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_PRESENT_SRC_KHR}
 
     case .VertexInput: result = {.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | .VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
                                  .VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | .VK_ACCESS_2_INDEX_READ_BIT,
@@ -95,6 +96,11 @@ func stateInfo(state: ResourceState, stages: ShaderStages, meshShaders: bool)->V
 func imageLayout(image: *const VulkanImage, state: ResourceState, info: VulkanStateInfo)->VkImageLayout
 {
     if (image.storage or image.sharedRead) and (state == .ShaderRead or state == .ShaderWrite)
+    {
+        return .VK_IMAGE_LAYOUT_GENERAL
+    }
+
+    if image.presentExternal and state == .Present
     {
         return .VK_IMAGE_LAYOUT_GENERAL
     }
@@ -342,6 +348,17 @@ impl VulkanDevice
                 {
                     barrier.srcStageMask  |= .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
                     barrier.srcAccessMask |= .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
+                if image.presentExternal and after == .Present
+                {
+                    barrier.srcQueueFamilyIndex = .queues[0].family
+                    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL
+                }
+                else if image.presentExternal and (state == .Present or state == .Undefined)
+                {
+                    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL
+                    barrier.dstQueueFamilyIndex = .queues[0].family
                 }
 
                 // Neighbors that move from the same state merge into one barrier.

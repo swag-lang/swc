@@ -189,6 +189,7 @@ enum TextureFormat
     Etc2RgbSrgb      // sRGB-encoded opaque ETC2 RGB blocks.
     Etc2Rgba         // Linear ETC2 RGBA blocks of 16 bytes: EAC alpha, then ETC2 color.
     Etc2RgbaSrgb     // sRGB-encoded ETC2 RGBA blocks with linear alpha.
+    Bgra8            // Blue, green, red and alpha in four 8-bit channels, for native window targets.
 }
 
 impl TextureFormat
@@ -201,7 +202,7 @@ impl TextureFormat
         case .R8:       return 1
         case .R16Float: return 2
 
-        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float,
+        case .Rgba8, .Rgba8Srgb, .Bgra8, .Rg16Float, .Depth32Float,
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
             return 4
 
@@ -265,7 +266,7 @@ impl TextureFormat
     }
 
     // Reports whether shaders can write the format as a storage image.
-    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Depth32Float and not me.isCompressed()
+    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Bgra8 and me != .Depth32Float and not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
     func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
@@ -416,10 +417,10 @@ struct TexelReadback
 {
     public
     {
-        width:  u32            // Width of the image, in texels.
-        height: u32            // Height of the image, in texels.
-        format: TextureFormat  // Native encoding of one texel.
-        bytes:  Array!{u8}     // Owned rows, in the order documented by the read operation.
+        width:  u32               // Width of the image, in texels.
+        height: u32               // Height of the image, in texels.
+        format: TextureFormat     // Native encoding of one texel.
+        bytes:  Array!{u8}        // Owned rows, in the order documented by the read operation.
     }
 }
 

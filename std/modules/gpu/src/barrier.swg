@@ -33,6 +33,7 @@ enum ResourceState
     AccelerationInput     // A buffer read by the builds and updates of acceleration structures.
     AccelerationWrite     // An acceleration structure written by a build or an update.
     AccelerationRead      // An acceleration structure traced by ray queries of the stages of the barrier, or read by the build of a top level.
+    Present               // An acquired window image ready for its presentation engine.
 }
 
 impl ResourceState

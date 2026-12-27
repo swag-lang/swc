@@ -148,6 +148,11 @@ impl IDevice for VulkanDevice
     mtd impl destroyTexture(texture: TextureHandle)
     {
         let owned = catch .texture(texture) { return; }
+        if owned.windowOwned
+        {
+            return
+        }
+
         var garbage: VulkanGarbage
         garbage.afterStream   = owned.lastStream
         garbage.preparedImage = owned.prepared
@@ -703,130 +708,7 @@ impl IDevice for VulkanDevice
 
     mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
     {
-        if let reload = .reload
-        {
-            .pollShaderReload(reload)
-        }
-
-        // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
-        .publishCompletedPipelines()
-
-        // The parts of a split pass run as one pass: a suspended list is followed by the list that
-        // resumes it, within the submission.
-        for list, index in desc.lists
-        {
-            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
-            if list.isSuspended() != resumable
-            {
-                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
-            }
-
-            if list.isResumed() and not index
-            {
-                fail Errors.BadParameterError{"a resumed command list starts its submission"}
-            }
-        }
-
-        try .flushUploads()
-        let queueIndex = .kindQueue[cast(u32, desc.queue)]
-        let queue      = ref .queues[queueIndex]
-        var buffers: Array!{VkCommandBuffer}
-        var lanes:   Array!{u32}
-        buffers.reserve(desc.lists.count)
-        lanes.reserve(desc.lists.count)
-        defer #fail
-        {
-            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
-            {
-                .recycle(queue, buffer, lanes[index])
-            }
-        }
-
-        // Lists read and write no record while they are translated, so several of them translate
-        // in parallel, each into a command buffer of its own lane, once they hold enough commands
-        // to pay for the jobs.
-        var commands = 0_u64
-        for list in desc.lists
-        {
-            commands += list.commands.count
-        }
-
-        let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
-        var timings: [..] ListTiming = desc.timings
-        let timed      = timings.count != 0
-        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
-
-        if not inParallel
-        {
-            for list, index in desc.lists
-            {
-                let begin = timed ? Time.monotonicTicks() : 0
-                buffers.add(try .beginCommands(queue))
-                lanes.add(0)
-                var encoder = .encoder(list, queueIndex, buffers.back())
-                try .recordList(list)
-                try encoder.run()
-                .addCounts(encoder.counts)
-                if timed
-                {
-                    timings[index] = {begin, Time.monotonicTicks()}
-                }
-            }
-        }
-        else
-        {
-            // Each job resets and begins the command buffer of its own lane: on some drivers,
-            // resetting a buffer that held a large list costs as much as a part of its translation.
-            try .createLanes(queue, cast(u32, desc.lists.count))
-            for list, index in desc.lists
-            {
-                try .recordList(list)
-                lanes.add(cast(u32, index))
-            }
-
-            buffers.resize(desc.lists.count)
-
-            // Jobs start longest first, the number of commands standing for the cost of a list:
-            // the runners that take the last, short lists finish close together.
-            Swag.assert(desc.lists.count <= 0xFFFF, "submit at most 65535 lists at once")
-            .encodeOrder.clear()
-            for list, index in desc.lists
-            {
-                .encodeOrder.add((cast(u64, list.commands.count) << 16) | index)
-            }
-
-            .encodeOrder.sortReverse()
-
-            var counts: Array!{VulkanDeviceStats}
-            counts.resize(desc.lists.count)
-            var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
-                            commands: buffers.toSlice(), counts: counts.toSlice(), timings: timings}
-            try parallel for |ref encoding| job in desc.lists.count
-            {
-                let index    = encoding.order[job] & 0xFFFF
-                let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
-                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
-                encoding.commands[index] = commands
-                var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
-                try encoder.run()
-                encoding.counts[index] = encoder.counts
-                if encoding.timings.count
-                {
-                    encoding.timings[index] = {begin, Time.monotonicTicks()}
-                }
-            }
-
-            for counted in counts
-            {
-                .addCounts(counted)
-            }
-
-            .counters.parallelLists += desc.lists.count
-        }
-
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), lists: desc.lists)
-        .collect(false)
-        return {desc.queue, value}
+        return try .submitForPresentation(desc, cast(VkSemaphore, 0), cast(VkSemaphore, 0))
     }
 
     mtd impl isComplete(ticket: SubmitTicket)->bool
@@ -854,7 +736,7 @@ impl IDevice for VulkanDevice
 
     mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
-        let owned = try .target(target)
+        let owned  = try .target(target)
         let width  = owned.desc.width
         let height = owned.desc.height
         let format = owned.desc.format
@@ -1793,5 +1675,136 @@ internal impl VulkanDevice
         }
 
         return result
+    }
+}
+
+internal impl VulkanDevice
+{
+    mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, timeline: bool = false)->SubmitTicket fail
+    {
+        if let reload = .reload
+        {
+            .pollShaderReload(reload)
+        }
+
+        // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
+        .publishCompletedPipelines()
+
+        // The parts of a split pass run as one pass: a suspended list is followed by the list that
+        // resumes it, within the submission.
+        for list, index in desc.lists
+        {
+            let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
+            if list.isSuspended() != resumable
+            {
+                fail Errors.BadParameterError{"a suspended command list is not followed by a resumed one in its submission"}
+            }
+
+            if list.isResumed() and not index
+            {
+                fail Errors.BadParameterError{"a resumed command list starts its submission"}
+            }
+        }
+
+        try .flushUploads()
+        let queueIndex = .kindQueue[cast(u32, desc.queue)]
+        let queue      = ref .queues[queueIndex]
+        var buffers: Array!{VkCommandBuffer}
+        var lanes:   Array!{u32}
+        buffers.reserve(desc.lists.count)
+        lanes.reserve(desc.lists.count)
+        defer #fail
+        {
+            for buffer, index in buffers where buffer != cast(VkCommandBuffer, 0)
+            {
+                .recycle(queue, buffer, lanes[index])
+            }
+        }
+
+        // Lists read and write no record while they are translated, so several of them translate
+        // in parallel, each into a command buffer of its own lane, once they hold enough commands
+        // to pay for the jobs.
+        var commands = 0_u64
+        for list in desc.lists
+        {
+            commands += list.commands.count
+        }
+
+        let inParallel = desc.lists.count > 1 and commands >= .parallelCommands
+        var timings: [..] ListTiming = desc.timings
+        let timed      = timings.count != 0
+        Swag.assert(not timed or desc.timings.count == desc.lists.count, "give one timing per submitted list")
+
+        if not inParallel
+        {
+            for list, index in desc.lists
+            {
+                let begin = timed ? Time.monotonicTicks() : 0
+                buffers.add(try .beginCommands(queue))
+                lanes.add(0)
+                var encoder = .encoder(list, queueIndex, buffers.back())
+                try .recordList(list)
+                try encoder.run()
+                .addCounts(encoder.counts)
+                if timed
+                {
+                    timings[index] = {begin, Time.monotonicTicks()}
+                }
+            }
+        }
+        else
+        {
+            // Each job resets and begins the command buffer of its own lane: on some drivers,
+            // resetting a buffer that held a large list costs as much as a part of its translation.
+            try .createLanes(queue, cast(u32, desc.lists.count))
+            for list, index in desc.lists
+            {
+                try .recordList(list)
+                lanes.add(cast(u32, index))
+            }
+
+            buffers.resize(desc.lists.count)
+
+            // Jobs start longest first, the number of commands standing for the cost of a list:
+            // the runners that take the last, short lists finish close together.
+            Swag.assert(desc.lists.count <= 0xFFFF, "submit at most 65535 lists at once")
+            .encodeOrder.clear()
+            for list, index in desc.lists
+            {
+                .encodeOrder.add((cast(u64, list.commands.count) << 16) | index)
+            }
+
+            .encodeOrder.sortReverse()
+
+            var counts: Array!{VulkanDeviceStats}
+            counts.resize(desc.lists.count)
+            var encoding = {device: me, queue, queueIndex, lists: desc.lists, order: .encodeOrder.toSlice(),
+                            commands: buffers.toSlice(), counts: counts.toSlice(), timings: timings}
+            try parallel for |ref encoding| job in desc.lists.count
+            {
+                let index    = encoding.order[job] & 0xFFFF
+                let begin    = encoding.timings.count ? Time.monotonicTicks() : 0
+                let commands = try encoding.device.beginCommands(encoding.queue, cast(u32, index))
+                encoding.commands[index] = commands
+                var encoder = encoding.device.encoder(encoding.lists[index], encoding.queueIndex, commands)
+                try encoder.run()
+                encoding.counts[index] = encoder.counts
+                if encoding.timings.count
+                {
+                    encoding.timings[index] = {begin, Time.monotonicTicks()}
+                }
+            }
+
+            for counted in counts
+            {
+                .addCounts(counted)
+            }
+
+            .counters.parallelLists += desc.lists.count
+        }
+
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, timeline: timeline)
+        .collect(false)
+        return {desc.queue, value}
     }
 }

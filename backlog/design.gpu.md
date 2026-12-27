@@ -64,15 +64,11 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.004 — Show a window with the device
 
 - Tags: #feature #gpu #ui #windows #linux
-- Evidence: Vulkan draws no window today: Prism gives its image to OpenGL. On Windows, the GUI presents through a DirectComposition swap chain
-  that WGL fills through Direct3D 11 (`surfacecomposition.win32.swg`), which keeps the shadow and the transparency of a window.
-- Evidence: two graphics cards in one computer refuse the exchange between Vulkan and OpenGL, and `Canvas` then copies each image
-  (`67b43f2825`).
-- Decided: on Windows, Vulkan draws in the texture of the DirectComposition swap chain, imported as external memory, since a driver may not
-  offer transparency in a Vulkan swap chain. On Linux, it uses a Vulkan swap chain on XCB.
-- Next: write the output on Linux first, then the one of Windows behind the same interface.
-- Done when: on Linux, a test under Xvfb opens a window, resizes it, closes it and compares what it shows, with no message of the validation
-  layers. The path for Windows passes `sema --os windows` and keeps the shadow and the transparency by construction.
+- Done: `Gpu.VulkanWindow` presents an XCB swapchain on Linux. An Xvfb test compares the displayed colors before and after resize,
+  closes the window, and checks for Vulkan validation errors and state mismatches.
+- Done: the Windows backend imports DirectComposition buffers from the matching D3D11 adapter and presents after a shared GPU fence.
+  The layer keeps the native window frame, shadow and premultiplied transparency. Windows semantic checking passes.
+- Requires: Windows 11 build 22000 and WDDM 2.0 for the composition swapchain API. A native Windows driver run is still needed.
 - Related: design.gpu.003
 
 ### design.gpu.005 — Write the shaders of Pixel in Swag

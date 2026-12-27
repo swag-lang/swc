@@ -83,6 +83,15 @@ struct VulkanDeviceStats
     }
 }
 
+#static if #os == Swag.TargetOs.Windows
+{
+    alias VulkanWindowComposition = CompositionStorageDevice
+}
+else
+{
+    struct VulkanWindowComposition {}
+}
+
 // Reports a Vulkan allocation that would exceed [[Gpu.VulkanDeviceOptions.memoryBudget]].
 struct GpuMemoryBudgetError
 {
@@ -120,6 +129,11 @@ struct VulkanDevice
     instance:                   VkInstance
     vki:                        InstanceTable
     messenger:                  VkDebugUtilsMessengerEXT
+    windowPresentation:         bool
+    windowMaintenanceSurface:   bool
+    windowPresentFences:        bool
+    windowComposition:          maybe *VulkanWindowComposition
+    windowCompositionFence:     VkSemaphore
     debugNames:                 bool     // Whether the instance has VK_EXT_debug_utils, which labels GPU objects and graph passes.
     physical:                   VkPhysicalDevice
     device:                     VkDevice
@@ -305,6 +319,9 @@ impl VulkanDevice
     // the process when it is given: the tests lend devices to one another through theirs.
     // The device takes ownership of the supplied stores.
     func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
+        => try openWithPresentation(options, shaderCache, directory, profile, loader, pipelineStore)
+
+    internal func openWithPresentation(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null, presentation: maybe *const void = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field but a unit of work, which holds its identity.
@@ -332,9 +349,9 @@ impl VulkanDevice
             }
         }
 
-        try result.createInstance(profile, loader)
+        try result.createInstance(profile, loader, presentation != null)
         endStage("Create Vulkan instance")
-        try result.pickPhysicalDevice()
+        try result.pickPhysicalDevice(presentation)
         endStage("Select graphics adapter")
 
         scope
@@ -353,7 +370,7 @@ impl VulkanDevice
                 })
             }
 
-            try result.createDevice()
+            try result.createDevice(presentation)
             endStage("Create graphics device and queues")
             result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
             result.imageExecutor.start("Prism Upload")
@@ -423,6 +440,11 @@ impl VulkanDevice
             .collectImagePreparations(true)
             .destroyEverything()
             .imageExecutor.close()
+            #static if #os == Swag.TargetOs.Windows
+            {
+                .closeWindowsComposition()
+            }
+
             .vkd.vkDestroyDevice(.device, null)
         }
 
@@ -478,7 +500,7 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
 internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
-    mtd createInstance(profile: maybe IDeviceProfile, loader: maybe *const Loader) fail
+    mtd createInstance(profile: maybe IDeviceProfile, loader: maybe *const Loader, presentation: bool = false) fail
         where .loader keeps loader
     {
         var stageStart = profile ? deviceProfileNow() : 0
@@ -529,7 +551,7 @@ internal impl VulkanDevice
         }
 
         let layerNames:     [1] maybe [*] const u8 = [ValidationLayerName.buffer]
-        let extensionNames: [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
+        var extensionNames: Array!{maybe [*] const u8}
         with var info:      VkInstanceCreateInfo
         {
             .pApplicationInfo = ref application
@@ -537,10 +559,37 @@ internal impl VulkanDevice
 
         if .options.validation or .debugNames
         {
-            info.enabledExtensionCount   = 1
-            info.ppEnabledExtensionNames = extensionNames.buffer
+            extensionNames.add(VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer)
         }
 
+        if presentation
+        {
+            #static if #os == Swag.TargetOs.Linux
+            {
+                if not hasExtension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) or
+                   not hasExtension(extensions, VK_KHR_XCB_SURFACE_EXTENSION_NAME)
+                {
+                    fail Swag.SystemError{"the Vulkan loader needs VK_KHR_surface and VK_KHR_xcb_surface for an XCB window"}
+                }
+
+                extensionNames.add(VK_KHR_SURFACE_EXTENSION_NAME.buffer)
+                extensionNames.add(VK_KHR_XCB_SURFACE_EXTENSION_NAME.buffer)
+                .windowMaintenanceSurface = hasExtension(extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) and
+                                            hasExtension(extensions, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
+                if .windowMaintenanceSurface
+                {
+                    extensionNames.add(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME.buffer)
+                    extensionNames.add(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME.buffer)
+                }
+            }
+            else if #os != Swag.TargetOs.Windows
+            {
+                fail Swag.SystemError{"Vulkan presentation is unavailable on this platform"}
+            }
+        }
+
+        info.enabledExtensionCount   = cast(u32, extensionNames.count)
+        info.ppEnabledExtensionNames = extensionNames.buffer
         if .options.validation
         {
             info.pNext = ref messengerInfo
@@ -560,15 +609,35 @@ internal impl VulkanDevice
         discard (profile?.startup("Resolve Vulkan instance functions", stageStart) orelse 0)
     }
 
+    mtd supportsWindowQueue(physical: VkPhysicalDevice, family: u32, presentation: maybe *const void)->bool
+    {
+        if not presentation
+        {
+            return true
+        }
+
+        #static if #os == Swag.TargetOs.Linux
+        {
+            let drawable = cast(*const Env.XcbDrawable, presentation)
+            return .vki.vkGetPhysicalDeviceXcbPresentationSupportKHR!(physical, family, drawable.connection, drawable.visual) != 0
+        }
+        else
+        {
+            discard physical
+            discard family
+            return #os == Swag.TargetOs.Windows
+        }
+    }
+
     // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
-    mtd pickPhysicalDevice() fail
+    mtd pickPhysicalDevice(presentation: maybe *const void = null) fail
     {
         let vki          = ref .vki
         let instance     = .instance
         let devices      = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
         var best: VkPhysicalDevice
         var bestDiscrete = false
-        for physical in devices where .isSuitable(physical)
+        for physical in devices where .isSuitable(physical, presentation)
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
@@ -583,6 +652,18 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
+            if presentation
+            {
+                #static if #os == Swag.TargetOs.Windows
+                {
+                    fail Swag.SystemError{"Windows composition needs a Vulkan 1.3 adapter with a DXGI LUID and importable D3D11 textures and fence timelines"}
+                }
+                else
+                {
+                    fail Swag.SystemError{"no suitable Vulkan 1.3 device has an XCB presentation queue and VK_KHR_swapchain"}
+                }
+            }
+
             fail Swag.SystemError{"no Vulkan 1.3 device offers dynamic rendering, timeline semaphores, descriptor indexing and depth clip control"}
         }
 
@@ -590,7 +671,7 @@ internal impl VulkanDevice
     }
 
     // Returns whether `physical` has every feature and extension Prism needs.
-    mtd isSuitable(physical: VkPhysicalDevice)->bool
+    mtd isSuitable(physical: VkPhysicalDevice, presentation: maybe *const void = null)->bool
     {
         var properties: VkPhysicalDeviceProperties
         .vki.vkGetPhysicalDeviceProperties(physical, ref properties)
@@ -631,16 +712,33 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, families.buffer)
         let wanted   = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
         var graphics = false
-        for family in families where (family.queueFlags & wanted) == wanted
+        for family, index in families where family.queueCount and (family.queueFlags & wanted) == wanted
         {
-            graphics = true
+            if .supportsWindowQueue(physical, cast(u32, index), presentation)
+            {
+                graphics = true
+                break
+            }
+        }
+
+        if graphics and presentation
+        {
+            let extensions = catch .deviceExtensions(physical) { return false; }
+            #static if #os == Swag.TargetOs.Windows
+            {
+                return .supportsWindowsComposition(physical, extensions)
+            }
+            else
+            {
+                return hasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)
+            }
         }
 
         return graphics
     }
 
     // Creates the device with one queue of each distinct family Prism uses.
-    mtd createDevice() fail
+    mtd createDevice(presentation: maybe *const void = null) fail
     {
         var properties: VkPhysicalDeviceProperties
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
@@ -666,7 +764,9 @@ internal impl VulkanDevice
         for family, index in families
         {
             let flags = family.queueFlags
-            if graphics == Swag.U32.Max and (flags & graphicsBits) == graphicsBits
+            if graphics == Swag.U32.Max and
+               (flags & graphicsBits) == graphicsBits and
+               .supportsWindowQueue(.physical, cast(u32, index), presentation)
             {
                 graphics = cast(u32, index)
             }
@@ -684,6 +784,7 @@ internal impl VulkanDevice
             }
         }
 
+        .windowPresentation = presentation != null
         var priority   = 1.0_f32
         var queueInfos: [3] VkDeviceQueueCreateInfo
         var queueCount = 0_u32
@@ -697,7 +798,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceFeatures(.physical, ref supported)
 
         // The structures of an extension join the chain only when the device has the extension.
-        let extensions    = try .deviceExtensions()
+        let extensions    = try .deviceExtensions(.physical)
         let rayExtensions = hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
@@ -709,12 +810,19 @@ internal impl VulkanDevice
         var probe12       = VkPhysicalDeviceVulkan12Features{pNext: ref probe13}
         probe13.pNext = meshExtension ? ref probeMesh : probeMesh.pNext
 
+        var presentFeatures = VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT{pNext: probe13.pNext}
+        if .windowMaintenanceSurface and hasExtension(extensions, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
+        {
+            probe13.pNext = ref presentFeatures
+        }
+
         var probe = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
-        .deviceAddress = probe12.bufferDeviceAddress != 0
-        .indirectCount = probe12.drawIndirectCount != 0 and
-                         supported.multiDrawIndirect != 0 and
-                         supported.drawIndirectFirstInstance != 0
+        .windowPresentFences = presentFeatures.swapchainMaintenance1 != 0
+        .deviceAddress       = probe12.bufferDeviceAddress != 0
+        .indirectCount       = probe12.drawIndirectCount != 0 and
+                               supported.multiDrawIndirect != 0 and
+                               supported.drawIndirectFirstInstance != 0
         .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
                                 probe.features.fragmentStoresAndAtomics != 0 and
                                 probe12.shaderBufferInt64Atomics != 0
@@ -816,6 +924,12 @@ internal impl VulkanDevice
             clipControl.pNext = ref meshFeatures
         }
 
+        if .windowPresentFences
+        {
+            presentFeatures.pNext = clipControl.pNext
+            clipControl.pNext     = ref presentFeatures
+        }
+
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
         features.features.samplerAnisotropy                 = supported.samplerAnisotropy
         features.features.multiDrawIndirect                 = supported.multiDrawIndirect
@@ -858,6 +972,19 @@ internal impl VulkanDevice
 
         var enabled: Array!{maybe [*] const u8}
         enabled.add(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer)
+        #static if #os == Swag.TargetOs.Linux
+        {
+            if .windowPresentation
+            {
+                enabled.add(VK_KHR_SWAPCHAIN_EXTENSION_NAME.buffer)
+            }
+        }
+
+        if .windowPresentFences
+        {
+            enabled.add(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME.buffer)
+        }
+
         let khrCalibration = hasExtension(extensions, VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
         let calibration    = khrCalibration ? VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME :
                              VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME
@@ -1079,10 +1206,9 @@ internal impl VulkanDevice
     }
 
     // Returns the extensions the physical device offers.
-    mtd deviceExtensions()->Array!{VkExtensionProperties} fail
+    mtd deviceExtensions(physical: VkPhysicalDevice)->Array!{VkExtensionProperties} fail
     {
-        let vki      = ref .vki
-        let physical = .physical
+        let vki = ref .vki
         return try enumerate!{VkExtensionProperties}(func|enumerateExtensions = vki.vkEnumerateDeviceExtensionProperties, physical|(count: *u32, items: maybe [*] VkExtensionProperties)->VkResult => enumerateExtensions(physical, null, count, items))
     }
 

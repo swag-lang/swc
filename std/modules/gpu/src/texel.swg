@@ -71,6 +71,11 @@ public func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[
             result[channel] = cast(f32, bytes[texel * 4 + channel]) / 255
         }
 
+    case .Bgra8:
+        let at = texel * 4
+        result = [cast(f32, bytes[at + 2]) / 255, cast(f32, bytes[at + 1]) / 255,
+                  cast(f32, bytes[at]) / 255, cast(f32, bytes[at + 3]) / 255]
+
     case .Rgba16Float:
         let halves = cast([*] const u16, bytes)
         for channel in 4

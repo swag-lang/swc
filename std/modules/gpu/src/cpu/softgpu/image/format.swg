@@ -43,6 +43,7 @@ enum Format
     Etc2RgbSrgb      // ETC2 RGB blocks holding sRGB color.
     Etc2Rgba         // ETC2 RGBA blocks of 16 bytes: EAC alpha, then ETC2 color.
     Etc2RgbaSrgb     // ETC2 RGBA blocks holding sRGB color.
+    Bgra8            // Blue, green, red and alpha as 8-bit normalized channels.
 }
 
 impl Format
@@ -55,7 +56,7 @@ impl Format
         case .R8:       return 1
         case .R16Float: return 2
 
-        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float,
+        case .Rgba8, .Rgba8Srgb, .Bgra8, .Rg16Float, .Depth32Float,
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
             return 4
 
@@ -144,6 +145,12 @@ impl Format
             unorm8ToFloat(cast(u32, texel[2])),
             unorm8ToFloat(cast(u32, texel[3]))}
 
+        case .Bgra8: return {
+            unorm8ToFloat(cast(u32, texel[2])),
+            unorm8ToFloat(cast(u32, texel[1])),
+            unorm8ToFloat(cast(u32, texel[0])),
+            unorm8ToFloat(cast(u32, texel[3]))}
+
         case .Rgba8Srgb: return {
             srgbToLinear(cast(u32, texel[0])),
             srgbToLinear(cast(u32, texel[1])),
@@ -199,6 +206,12 @@ impl Format
             texel[0] = cast #wrap (u8, toUnorm(value.x, 255))
             texel[1] = cast #wrap (u8, toUnorm(value.y, 255))
             texel[2] = cast #wrap (u8, toUnorm(value.z, 255))
+            texel[3] = cast #wrap (u8, toUnorm(value.w, 255))
+
+        case .Bgra8:
+            texel[0] = cast #wrap (u8, toUnorm(value.z, 255))
+            texel[1] = cast #wrap (u8, toUnorm(value.y, 255))
+            texel[2] = cast #wrap (u8, toUnorm(value.x, 255))
             texel[3] = cast #wrap (u8, toUnorm(value.w, 255))
 
         case .Rgba8Srgb:

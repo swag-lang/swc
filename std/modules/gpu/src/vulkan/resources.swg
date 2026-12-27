@@ -73,21 +73,22 @@ struct VulkanBuffer
 // or a 3D image. A storage image rests in `GENERAL` for both `ShaderRead` and `ShaderWrite`.
 struct VulkanImage
 {
-    image:      VkImage
-    allocation: VulkanAllocation
-    view:       VkImageView
-    format:     VkFormat
-    aspect:     VkImageAspectFlags
-    width:      u32
-    height:     u32
-    depth:      u32     // Slices of a 3D image, else one.
-    levels:     u32
-    faces:      u32
-    samples:    u32
-    storage:    bool
-    sharedRead: bool
-    concurrent: bool
-    states:     Array!{ResourceState}     // By level, then face.
+    image:           VkImage
+    allocation:      VulkanAllocation
+    view:            VkImageView
+    format:          VkFormat
+    aspect:          VkImageAspectFlags
+    width:           u32
+    height:          u32
+    depth:           u32     // Slices of a 3D image, else one.
+    levels:          u32
+    faces:           u32
+    samples:         u32
+    storage:         bool
+    sharedRead:      bool
+    presentExternal: bool     // A Win32 composition image returns to external ownership in GENERAL.
+    concurrent:      bool
+    states:          Array!{ResourceState}     // By level, then face.
 }
 
 impl VulkanImage
@@ -117,6 +118,7 @@ struct VulkanTexture
     format:       TextureFormat
     dimension:    TextureDimension
     renderable:   bool
+    windowOwned:  bool     // The swapchain owns the image and the window owns its render view.
     passViews:    Array!{VkImageView}
     storageViews: Array!{VkImageView}
     prepared:     bool
@@ -315,6 +317,7 @@ func vulkanFormat(format: TextureFormat)->VkFormat
 {
     switch format
     {
+    case .Bgra8:        return .VK_FORMAT_B8G8R8A8_UNORM
     case .Rgba8:        return .VK_FORMAT_R8G8B8A8_UNORM
     case .Rgba8Srgb:    return .VK_FORMAT_R8G8B8A8_SRGB
     case .Rgba16Float:  return .VK_FORMAT_R16G16B16A16_SFLOAT
@@ -918,7 +921,7 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer")->u64 fail
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", timeline: bool = false)->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
@@ -991,8 +994,8 @@ impl VulkanDevice
             }
 
             let signals: [2] VkSemaphoreSubmitInfo = [
-                {semaphore: queue.timeline, value: submitted, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
-                {semaphore: signalBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
+                {semaphore: queue.timeline, value: submitted,                stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
+                {semaphore: signalBinary,   value: timeline ? submitted : 0, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
             with var info: VkSubmitInfo2
             {
                 .waitSemaphoreInfoCount   = cast(u32, waitInfos.count)

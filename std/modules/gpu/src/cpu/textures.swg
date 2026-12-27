@@ -22,6 +22,7 @@ impl CpuDevice
     {
         switch format
         {
+        case .Bgra8:        return .Bgra8
         case .Rgba8:        return .Rgba8
         case .Rgba8Srgb:    return .Rgba8Srgb
         case .Rgba16Float:  return .Rgba16Float

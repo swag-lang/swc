@@ -576,6 +576,9 @@ private struct LoadedModel
     missingUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
+    unrealSkyIntensity: f32 = -1
+    unrealFog: bool
+    unrealFixedExposure: Prism.Exposure = {scale: 0}
 }
 
 private impl LoadedModel
@@ -711,6 +714,9 @@ struct ModelView
     missingUnrealMeshes: u32
     missingUnrealMaterials: u32
     approximateUnrealMaterials: u32
+    unrealSkyIntensity: f32 = -1
+    unrealFog: bool
+    unrealFixedExposure: Prism.Exposure = {scale: 0}
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -918,6 +924,9 @@ impl ModelView
         .missingUnrealMeshes = model.missingUnrealMeshes
         .missingUnrealMaterials = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
+        .unrealSkyIntensity = model.unrealSkyIntensity
+        .unrealFog = model.unrealFog
+        .unrealFixedExposure = model.unrealFixedExposure
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
@@ -984,6 +993,22 @@ impl ModelView
     private mtd frameSettings()->Prism.RenderSettings
     {
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
+        if not result.neutralLighting and .renderView() == .None
+        {
+            if .unrealSkyIntensity >= 0 and .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty()
+            {
+                result.environmentIntensity = .unrealSkyIntensity
+            }
+            if .unrealFog
+            {
+                result.volumetricFog.enabled = true
+            }
+            if .unrealFixedExposure.scale > 0
+            {
+                result.exposure = .unrealFixedExposure.compensated(.settings.exposureStops)
+                result.autoExposure.enabled = false
+            }
+        }
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -2741,6 +2766,13 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.missingUnrealMeshes = unreal.missing
         result.missingUnrealMaterials = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
+        result.unrealSkyIntensity = unreal.skyIntensity
+        result.unrealFog = result.scene.fog.density > 0
+        let meter = result.scene.metering
+        if meter.enabled and meter.minEv100 == meter.maxEv100
+        {
+            result.unrealFixedExposure = Prism.Exposure.fromEv100(meter.minEv100).compensated(meter.compensation)
+        }
     }
     else
     {

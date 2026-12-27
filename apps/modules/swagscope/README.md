@@ -138,17 +138,20 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
 Use the model viewer's free camera to look around and move through the scene. The native reader
-handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Prism
-renders the geometry under its own lighting. Scope assigns materials by mesh slot, applies placed
-component overrides and follows material instances to their parents. The preview reads local
-texture source pixels, including PNG, JPEG and supported raw formats, and translates base color,
-normals, metallic, roughness, occlusion, emission and opacity to Prism. Swag Scope reduces
-texture resolution when needed to keep the preview within its memory budget. The information
-bar reports unresolved references and materials whose shader graphs required approximation.
+handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Scope
+assigns materials by mesh slot, applies placed component overrides and follows inherited material
+parameters and static switches. It reads local texture source pixels and evaluates supported graph
+operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
+color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
+resolution to fit the preview memory budget. The information bar reports unresolved references
+and materials that required approximation.
 
-The reader resolves `/Game/` assets under `Content`. Engine material functions, custom shaders,
-layered and world-dependent material effects, generated actors, terrain, foliage instances and
-cooked archives are outside the current preview coverage.
+Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
+and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
+When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
+direction and uses serialized sky colors where available. Blueprint scripts, built lighting atlases, reflection captures, custom shaders,
+world-dependent material layers, terrain, foliage instances and cooked archives are outside the
+current coverage. The reader resolves `/Game/` assets under `Content`.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed

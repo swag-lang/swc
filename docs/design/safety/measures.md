@@ -553,4 +553,16 @@ sources as the measure before, in millions of instructions:
 | `swagvault` | 25,287 / 25,390 | 10,290 / 10,375 |
 
 With every source strict, these rules add 7 errors in `core`, 16 in the compiler, 101 in `swagvault` and 430 in `gui`, and take 0, 2, 0 and 4 away. Time
-of three runs each, in ms: `gui` 14,275, 14,880 and 13,904 before, 14,332, 14,166 and 13,657 after.
+of three runs each, in ms: `gui` 14,275, 14,880 and 13,904 before, 14,332, 14,166 and 13,657 after. `strictwatch` with 25 seeds accepts no
+fault, and refuses 4,518 of the right programs for 7,632 accepted, in 1 min 23 s.
+
+**Guarded storage that a function without the lock receives, and the views that a wait on a condition ends.** Same commands and sources, in millions
+of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,050 / 7,063 | 1,885 / 1,897 |
+| the compiler | 30,233 / 30,311 | 17,908 / 17,987 |
+| `swagvault` | 25,390 / 25,395 | 10,375 / 10,381 |
+
+No error more or less with every source strict. Time of three runs each, in ms: `gui` 13,725, 13,992 and 13,688 before, 14,057, 14,174 and 13,726 after.

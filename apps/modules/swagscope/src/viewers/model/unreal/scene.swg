@@ -550,16 +550,7 @@ private impl SceneReader
             }
         }
 
-        var uv = -1_s32
-        catch
-        {
-            uv = try meshLightmapUv(package, package.exports[index])
-        }
-        {
-            // A missing chart never prevents the mesh itself from being shown.
-        }
-
-        return try .recordMesh(#move imported.mesh, imported.slots.toSlice(), uv)
+        return try .recordMesh(#move imported.mesh, imported.slots.toSlice(), imported.lightmapUv)
     }
 
     mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail

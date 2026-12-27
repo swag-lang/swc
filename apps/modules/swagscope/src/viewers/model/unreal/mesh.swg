@@ -28,9 +28,10 @@ struct StaticMaterialSlot
 
 struct ImportedMesh
 {
-    mesh:      Prism.Mesh
-    slots:     Array!{u32}
-    materials: Array!{StaticMaterialSlot}
+    mesh:       Prism.Mesh
+    slots:      Array!{u32}
+    materials:  Array!{StaticMaterialSlot}
+    lightmapUv: s32 = -1
 }
 
 private struct MeshPart
@@ -45,7 +46,22 @@ func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
     if package.version == 0
     {
         var description = try readLegacyMesh(package, source)
-        return try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        var uv = -1_s32
+        if package.renderingVersion == RenderingVersion426
+        {
+            catch
+            {
+                let settings = try readLightmapLayoutSettings(package, source)
+                uv = description.prepareLightmapUv(settings)
+            }
+            {
+                // Optional lighting settings do not affect the mesh itself.
+            }
+        }
+
+        var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        imported.lightmapUv = uv
+        return #move imported
     }
 
     for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
@@ -95,6 +111,55 @@ private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
 
 private impl MeshDescription
 {
+    mtd prepareLightmapUv(settings: LightmapLayoutSettings)->s32
+    {
+        let coordinate = settings.coordinate
+        if coordinate < 0 or coordinate > 3
+        {
+            return -1
+        }
+
+        let channel  = cast(u32, coordinate)
+        let channels = cast(u32, .uv.count)
+        if not settings.generate or settings.destination < 0
+        {
+            return channel < channels ? coordinate : -1
+        }
+
+        // The editor appends a missing destination channel after the source channels.
+        let destination = Math.min(cast(u32, settings.destination), channels)
+        if destination != channel
+        {
+            return channel < channels ? coordinate : -1
+        }
+
+        if not channels or settings.source < 0
+        {
+            return -1
+        }
+
+        let source = cast(u32, settings.source) < channels ? cast(u32, settings.source) : 0
+        var packed = repackSingleLightmapChart({
+            positions: .positions.toSlice(), vertices: .vertices.toSlice(),
+            triangles: .triangles.toSlice(), coordinates: .uv[source].toSlice()},
+                                               settings)
+        if packed.isEmpty()
+        {
+            return -1
+        }
+
+        if channel == channels
+        {
+            .uv.add(#move packed)
+        }
+        else
+        {
+            .uv[channel] = #move packed
+        }
+
+        return coordinate
+    }
+
     mtd readAttributes(reader: *Archive, element: string, modern: bool) fail
     {
         discard try reader.count(MaximumMeshElements)     // Owning element count.
@@ -188,7 +253,10 @@ private impl MeshDescription
                         for i in size
                         {
                             let color = Vector4{try source.float32(), try source.float32(), try source.float32(), try source.float32()}
-                            if not Math.isFinite(color.x) or not Math.isFinite(color.y) or not Math.isFinite(color.z) or not Math.isFinite(color.w)
+                            if not Math.isFinite(color.x) or
+                               not Math.isFinite(color.y) or
+                               not Math.isFinite(color.z) or
+                               not Math.isFinite(color.w)
                             {
                                 fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
                             }

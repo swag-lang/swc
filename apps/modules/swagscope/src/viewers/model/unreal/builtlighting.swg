@@ -3,7 +3,6 @@
 
 using Core, Core.Math, Core.Errors
 
-private const RenderingVersion426 = 44
 private const MaximumBuildEntries = 65536_u32
 private const MaximumBakedBytes   = 64 * 1024 * 1024_u64
 
@@ -39,70 +38,6 @@ private struct BuiltLighting
     captures: HashTable!{Guid128, BuiltCapture}
     atlases:  HashTable!{s32, Array!{LightmapPlacement}}
     bytes:    u64
-}
-
-func meshLightmapUv(package: *const Package, object: ObjectExport)->s32 fail
-{
-    if package.version or package.renderingVersion != RenderingVersion426
-    {
-        return -1
-    }
-
-    var reader = try package.objectData(object)
-    try package.beginObjectProperties(ref reader)
-    var property: Property
-    var uv        = 0_s32
-    var generated = -1_s32
-    while try package.readProperty(ref reader, ref property)
-    {
-        var value = Archive{bytes: property.data}
-        switch package.name(property.nameIndex)
-        {
-        case "LightMapCoordinateIndex": uv = try value.number!{s32}()
-        case "SourceModels": generated = try generatedLightmapUv(package, ref value)
-        default: break
-        }
-    }
-
-    return uv == generated ? -1 : uv
-}
-
-private func generatedLightmapUv(package: *const Package, lods: *Archive)->s32 fail
-{
-    if not (try package.beginStructArray(lods, 64))
-    {
-        return -1
-    }
-
-    var property: Property
-    while try package.readProperty(lods, ref property)
-    {
-        if package.name(property.nameIndex) != "BuildSettings"
-        {
-            continue
-        }
-
-        // LOD 0 is built from the editor mesh. The destination can overwrite a stored channel.
-        var settings    = Archive{bytes: property.data}
-        var generate    = true
-        var destination = 1_s32
-        while try package.readProperty(ref settings, ref property)
-        {
-            switch package.name(property.nameIndex)
-            {
-            case "bGenerateLightmapUVs": generate = property.truth
-
-            case "DstLightmapIndex": var value = Archive{bytes: property.data}
-                destination = try value.number!{s32}()
-
-            default: break
-            }
-        }
-
-        return generate ? destination : -1
-    }
-
-    return 1
 }
 
 func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32) fail

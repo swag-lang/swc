@@ -112,6 +112,9 @@ struct Renderer
     clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
     clampEntry:                          Descriptor        // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
     baker:                               EnvironmentBaker
+    fallbackEnvironment:                 maybe *Environment
+    lightingFallbacks:                   bool = true
+    brdfRetryAt, studioRetryAt:           u64
     panoramaSelected:                    bool     // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
@@ -260,6 +263,10 @@ impl Renderer
     // illumination, and no solar sky, shadows or screen-space lighting. The caller chooses the
     // camera and target. The first frame uses the studio unless an environment is set with
     // [[Prism.Renderer.setEnvironment]] or the solar sky is enabled.
+    //
+    // In [[Prism.RendererMode.Standard]], memory pressure can cause approximate reflectance,
+    // with the last usable environment or neutral lighting for the first frame. Rendering
+    // retries the requested table and automatic sky as memory becomes available.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
         let thumbnail = options.mode == .Thumbnail
@@ -285,7 +292,8 @@ impl Renderer
         let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
                                   options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
         var result = Renderer{device: device,
-                              baker: try EnvironmentBaker.create(device, bakerOptions(options, cookCache)),
+                              baker: try EnvironmentBaker.create(device, bakerOptions(options, cookCache), allowApproximation: not thumbnail),
+                              lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
                               streamOnUpload: options.streamOnUpload,
@@ -532,6 +540,7 @@ impl Renderer
             Memory.delete(cached.environment)
         }
 
+        Memory.delete(.fallbackEnvironment)
         if let streaming = .imageStreaming
         {
             ImageStreaming.close(streaming)

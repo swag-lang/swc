@@ -214,7 +214,7 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
     => reportViewCookProblem(log, .Meshes, name, message)
 
-internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string)
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever)
 {
     if not log
     {
@@ -225,7 +225,7 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
-        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, lifetime)
     }
 }
 

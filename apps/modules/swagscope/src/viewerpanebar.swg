@@ -39,6 +39,12 @@ func configurePanePath(path: *BreadcrumbCtrl)
     path.maxVisibleItems = 3
     path.overflowIcon    = .PathRoot
     path.overflowAlways  = true
+    path.overflowCommand = ViewerCommands.ChooseFolder
+    path.sigFillOverflowMenu += func(_, menu)
+    {
+        menu.addItem(ViewerCommands.Places)
+        menu.addSeparator()
+    }
     path.setLayoutMetrics(2, 5, 2)
 }
 
@@ -201,9 +207,9 @@ impl PaneBar
             .focusPolicy     = .Click
             configurePanePath(.breadcrumb)
             .breadcrumb.ancestorReserve = 36
-            .breadcrumb.overflowCommand = ViewerCommands.Locate
             .breadcrumb.sigFillOverflowMenu += func(_, menu)
             {
+                menu.addItem(ViewerCommands.Locate)
                 menu.addItem(ViewerCommands.CopyPath)
             }
 

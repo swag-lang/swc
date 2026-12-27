@@ -1,0 +1,420 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Errors
+
+const PackageSignature    = 0x9E2A83C1_u32
+const MaximumPackageBytes = 256 * 1024 * 1024_u64
+
+struct ObjectExport
+{
+    classIndex: s32
+    outer:      s32
+    nameIndex:  u32
+    flags:      u32
+    size:       u64
+    offset:     u64
+}
+
+struct ObjectImport
+{
+    outer:     s32
+    nameIndex: u32
+    number:    u32
+}
+
+struct Property
+{
+    nameIndex: u32
+    typeIndex: u32
+    data:      [..] const u8 = []
+    truth:     bool
+}
+
+struct Package
+{
+    data:      Array!{u8}
+    path:      String
+    version:   u32
+    bulkStart: u64
+    names:     Array!{String}
+    imports:   Array!{ObjectImport}
+    exports:   Array!{ObjectExport}
+}
+
+impl Package
+{
+    func load(path: string)->Package fail
+    {
+        var result = try decode(File.readAllBytes(path, MaximumPackageBytes))
+        result.path = String.from(path)
+        return #move result
+    }
+
+    func decode(data: #move Array!{u8})->Package fail
+    {
+        var result: Package
+        result.data = #move data
+        var reader = Archive{bytes: result.data.toSlice()}
+        if (try reader.number!{u32}()) != PackageSignature
+        {
+            fail InvalidFormatError{"This file is not an Unreal package."}
+        }
+
+        let legacy = try reader.number!{s32}()
+        if legacy < -9 or legacy > -7
+        {
+            fail UnsupportedFormatError{"Unsupported Unreal package header version."}
+        }
+
+        try reader.skip(4)     // Legacy UE3 version.
+        if (try reader.number!{u32}()) != 522
+        {
+            fail UnsupportedFormatError{"This Unreal object version is outside the preview's supported range."}
+        }
+
+        result.version = legacy <= -8 ? try reader.number!{u32}() : 0
+        let version = result.version
+        if version and (version < 1004 or version > 1018)
+        {
+            fail UnsupportedFormatError{"This UE5 object version is outside the preview's supported range."}
+        }
+
+        try reader.skip(4)     // Licensee file version.
+        if version >= 1016
+        {
+            try reader.skip(24)     // Saved hash and total header size moved ahead of custom versions.
+        }
+
+        let customVersions = try reader.count(1024)
+        try reader.skip(cast(u64, customVersions) * 20)
+        if version < 1016
+        {
+            try reader.skip(4)
+        }
+
+        discard try reader.text()
+        let flags = try reader.number!{u32}()
+        if flags & 0x80002200
+        {
+            fail UnsupportedFormatError{"Unreal preview requires a versioned editor package."}
+        }
+
+        let nameCount = try reader.count(262144)
+        let nameAt    = try reader.number!{u32}()
+        if version >= 1008
+        {
+            try reader.skip(8)     // Soft object paths.
+        }
+
+        discard try reader.text()     // Localization id.
+        try reader.skip(8)            // Gatherable text.
+        let exportCount = try reader.count(262144)
+        let exportAt    = try reader.number!{u32}()
+        let importCount = try reader.count(262144)
+        let importAt    = try reader.number!{u32}()
+        if version >= 1015
+        {
+            try reader.skip(16)     // Verse cell tables.
+        }
+
+        if version >= 1014
+        {
+            try reader.skip(4)     // Metadata offset.
+        }
+
+        try reader.skip(20)     // Dependencies, soft references, searchable names and thumbnails.
+        if version >= 1018
+        {
+            try reader.skip(8)     // Import type hierarchies.
+        }
+
+        if version < 1016
+        {
+            try reader.skip(16)     // Package GUID.
+        }
+
+        try reader.skip(16)     // Persistent GUID.
+        let generations = try reader.count(65536)
+        try reader.skip(cast(u64, generations) * 8)
+        for 2
+        {
+            try reader.skip(10)     // Major, minor, patch and changelist.
+            discard try reader.text()
+        }
+
+        try reader.skip(4)     // Package compression flags.
+        if (try reader.number!{u32}()) != 0
+        {
+            fail UnsupportedFormatError{"Compressed Unreal package tables are unsupported."}
+        }
+
+        try reader.skip(4)     // Package source.
+        let extraPackages = try reader.count(65536)
+        for extraPackages
+        {
+            discard try reader.text()
+        }
+
+        try reader.skip(4)     // Asset registry offset.
+        result.bulkStart = try reader.number!{u64}()
+
+        reader.offset = nameAt
+        for nameCount
+        {
+            var name = try reader.text()
+            try reader.skip(4)     // Legacy name hashes.
+            result.names.add(#move name)
+        }
+
+        reader.offset = importAt
+        for importCount
+        {
+            try reader.skip(16)     // Class package and class name.
+            let outer  = try reader.number!{s32}()
+            let name   = try result.readNameIndex(ref reader)
+            let number = try reader.number!{u32}()
+            try reader.skip(version >= 1003 ? 12 : 8)     // Package name and optional import flag.
+            result.imports.add({outer: outer, nameIndex: name, number: number})
+        }
+
+        reader.offset = exportAt
+        for exportCount
+        {
+            let classIndex = try reader.number!{s32}()
+            try reader.skip(8)     // Super and template indices.
+            let outer = try reader.number!{s32}()
+            let name  = try result.readName(ref reader)
+            let flags = try reader.number!{u32}()
+            let size  = try reader.number!{u64}()
+            let start = try reader.number!{u64}()
+            try reader.skip(12)     // Forced export and client/server flags.
+            if version < 1005
+            {
+                try reader.skip(16)
+            }
+
+            if version >= 1006
+            {
+                try reader.skip(4)
+            }
+
+            try reader.skip(12)     // Package flags, editor and asset flags.
+            if version >= 1003
+            {
+                try reader.skip(4)     // Public hash flag.
+            }
+
+            try reader.skip(20)     // Preload dependencies.
+            if version >= 1010
+            {
+                try reader.skip(16)     // Script serialization start and end.
+            }
+
+            result.exports.add({classIndex: classIndex, outer: outer, nameIndex: name,
+                                flags: flags, size: size, offset: start})
+        }
+
+        return #move result
+    }
+
+    mtd const readName(reader: *Archive)->u32 fail
+    {
+        let index = try .readNameIndex(reader)
+        try reader.skip(4)     // Instance number.
+        return index
+    }
+
+    private mtd const readNameIndex(reader: *Archive)->u32 fail
+    {
+        let index = try reader.number!{u32}()
+        if index >= .names.count
+        {
+            fail InvalidFormatError{"Invalid Unreal name reference."}
+        }
+
+        return index
+    }
+
+    mtd const name(index: u32)->string => .names[index].toString()
+
+    mtd const className(object: ObjectExport)->string
+    {
+        let index = cast(s64, object.classIndex)
+        if index < 0 and cast(u64, -index) <= .imports.count
+        {
+            return .name(.imports[cast(u64, -index - 1)].nameIndex)
+        }
+
+        return ""
+    }
+
+    mtd const objectData(object: ObjectExport)->Archive fail
+    {
+        var reader = Archive{bytes: .data.toSlice(), offset: object.offset}
+        return {bytes: try reader.read(object.size)}
+    }
+
+    mtd const readNumberedName(reader: *Archive)->String fail
+    {
+        let index  = try .readNameIndex(reader)
+        let number = try reader.number!{u32}()
+        let name   = .name(index)
+        return number ? Format.toString("%_%", name, number - 1) : String.from(name)
+    }
+
+    mtd const importPath(reference: s32)->String
+    {
+        var index = -cast(s64, reference) - 1
+        for 64
+        {
+            if index < 0 or cast(u64, index) >= .imports.count
+            {
+                break
+            }
+
+            let imported = .imports[cast(u64, index)]
+            let name     = .name(imported.nameIndex)
+            if Utf8.startsWith(name, "/")
+            {
+                return imported.number ? Format.toString("%_%", name, imported.number - 1) : String.from(name)
+            }
+
+            index = -cast(s64, imported.outer) - 1
+        }
+
+        return ""
+    }
+
+    mtd const beginStructArray(reader: *Archive, maximum: u32)->u32 fail
+    {
+        let count = try reader.count(maximum)
+        if count and .version < 1012
+        {
+            var inner = Property{}
+            let tag   = try .readPropertyHeader(reader, ref inner)
+            if not tag.present or .name(inner.typeIndex) != "StructProperty"
+            {
+                fail InvalidFormatError{"Invalid Unreal struct array tag."}
+            }
+        }
+
+        return count
+    }
+
+    mtd const readProperty(reader: *Archive, result: *Property)->bool fail
+    {
+        let header = try .readPropertyHeader(reader, result)
+        if not header.present
+        {
+            return false
+        }
+
+        result.data = try reader.read(header.size)
+        return true
+    }
+
+    private mtd const readPropertyHeader(reader: *Archive, result: *Property)->{present: bool, size: u32} fail
+    {
+        let name = try .readName(reader)
+        if .name(name) == "None"
+        {
+            return {false, 0}
+        }
+
+        var kind: u32
+        var size: u32
+        var truth = false
+        if .version >= 1012
+        {
+            // Names and arities form a preorder tree with one node per type parameter.
+            kind = try .readName(reader)
+            var pending = try reader.count(64)
+            var visited = 0
+            while pending
+            {
+                discard try .readName(reader)
+                pending += (try reader.count(64))
+                pending -= 1
+                visited += 1
+                if visited > 64
+                {
+                    fail InvalidFormatError{"Unreal property type tree is too large."}
+                }
+            }
+
+            size = try reader.number!{u32}()
+            let flags = try reader.number!{u8}()
+            truth = (flags & 0x10) != 0
+            if flags & 1
+            {
+                try reader.skip(4)
+            }
+
+            if flags & 2
+            {
+                try reader.skip(16)
+            }
+
+            if flags & 4
+            {
+                try readPropertyExtensions(reader)
+            }
+        }
+        else
+        {
+            kind = try .readName(reader)
+            size = try reader.number!{u32}()
+            try reader.skip(4)     // Array index.
+            switch .name(kind)
+            {
+            case "StructProperty": try reader.skip(24)
+            case "BoolProperty":   truth = (try reader.number!{u8}()) != 0
+            case "ByteProperty", "EnumProperty", "ArrayProperty", "SetProperty": try reader.skip(8)
+            case "MapProperty":    try reader.skip(16)
+            default: break
+            }
+
+            if try reader.number!{u8}()
+            {
+                try reader.skip(16)
+            }
+
+            if .version >= 1011
+            {
+                try readPropertyExtensions(reader)
+            }
+        }
+
+        deref result = {nameIndex: name, typeIndex: kind, truth: truth}
+        return {true, size}
+    }
+
+    mtd const beginObjectProperties(reader: *Archive) fail
+    {
+        if .version >= 1011 and ((try reader.number!{u8}()) & 2)
+        {
+            try reader.skip(1)     // Object override operation.
+        }
+    }
+
+    mtd const skipObjectProperties(reader: *Archive) fail
+    {
+        try .beginObjectProperties(reader)
+        var property = Property{}
+        while try .readProperty(reader, ref property) {}
+        if try reader.number!{u32}()
+        {
+            try reader.skip(16)     // UObject GUID.
+        }
+    }
+}
+
+private func readPropertyExtensions(reader: *Archive) fail
+{
+    let extension = try reader.number!{u8}()
+    if extension & 2
+    {
+        try reader.skip(5)     // Override mode and experimental override flag.
+    }
+}

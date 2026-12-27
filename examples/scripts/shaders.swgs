@@ -1379,8 +1379,19 @@ func choose(scene: u32)
 // Chooses a scene from a digit, wherever the focus is.
 func onEvent(_: *Wnd, evt: IEvent)->bool
 {
+    // The view is there once a key can be pressed; other events arrive while the window is still being made.
     let key = catch cast(maybe *KeyEvent, evt) orelse null
-    if not key or key.kind != .Pressed or key.key < Input.Key.D1
+    if not key or key.kind != .Pressed
+    {
+        return false
+    }
+
+    if g_View.onWindowKey(evt)
+    {
+        return true
+    }
+
+    if key.key < Input.Key.D1
     {
         return false
     }
@@ -1412,9 +1423,10 @@ func onViewEvent(view: *Wnd, evt: IEvent)->bool
     var app: Gui.Application
     let surface = expect app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
     surface.setTitle("Shaders")
-    g_View = Canvas.View.create(surface.wnd, func(canvas: *Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
+    g_View = Canvas.View.create(surface.view(), func(canvas: *Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
     g_View.dockStyle   = .Center
     g_View.hookOnEvent = ref onViewEvent
+    g_View.offerFullScreen()
 
     g_Bar = MiniBar.create(g_View)
     for scene, index in Scenes

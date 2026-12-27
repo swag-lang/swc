@@ -37,8 +37,10 @@ func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions
     var app: Application
     let surface = expect app.createSurface(100, 100, options.width, options.height)
     surface.setTitle(title)
-    let view = View.create(surface.wnd, fragment, options.view)
+    let view = View.create(surface.view(), fragment, options.view)
     view.dockStyle = .Center
+    view.offerFullScreen()
+    surface.view().hookOnEvent = func|view|(_, evt) => view.onWindowKey(evt)
     surface.show()
     app.run()
 }
@@ -52,8 +54,10 @@ func run(title: string, draw: DrawImage, options: WindowOptions = {})
     var app: Application
     let surface = expect app.createSurface(100, 100, options.width, options.height)
     surface.setTitle(title)
-    let view = View.create(surface.wnd, draw, options.view)
+    let view = View.create(surface.view(), draw, options.view)
     view.dockStyle = .Center
+    view.offerFullScreen()
+    surface.view().hookOnEvent = func|view|(_, evt) => view.onWindowKey(evt)
     surface.show()
     app.run()
 }

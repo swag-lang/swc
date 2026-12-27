@@ -1058,19 +1058,20 @@ impl SurfaceWnd
     {
         .computeStyle()
 
-        // The view is the first child, so the window buttons and the popups joined to them are
-        // drawn above the part of it the strip floats over.
         if userView
         {
             .view = userView
             .view.hookOnEvent = hook
             .view.setParent(me)
-            .view.sendToBack()
         }
         else
         {
             .createView!{Wnd}(hook)
         }
+
+        // The view is the first child, so the window buttons and the popups joined to them are
+        // drawn above the part of it the strip floats over.
+        .view.sendToBack()
 
         .applySurfaceFlags()
     }

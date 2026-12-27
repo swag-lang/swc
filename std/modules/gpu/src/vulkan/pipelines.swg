@@ -39,9 +39,11 @@ func vertexFormat(format: VertexFormat)->VkFormat
 {
     switch format
     {
-    case .Float2: return .VK_FORMAT_R32G32_SFLOAT
-    case .Float3: return .VK_FORMAT_R32G32B32_SFLOAT
-    case .Float4: return .VK_FORMAT_R32G32B32A32_SFLOAT
+    case .Float2:   return .VK_FORMAT_R32G32_SFLOAT
+    case .Float3:   return .VK_FORMAT_R32G32B32_SFLOAT
+    case .Float4:   return .VK_FORMAT_R32G32B32A32_SFLOAT
+    case .Unorm8x4: return .VK_FORMAT_R8G8B8A8_UNORM
+    case .Float1:   return .VK_FORMAT_R32_SFLOAT
     }
 }
 
@@ -318,24 +320,18 @@ impl VulkanDevice
         }
 
         var blendAttachment: VkPipelineColorBlendAttachmentState
-        if pipeline.colorWrite
-        {
-            blendAttachment.colorWriteMask = .VK_COLOR_COMPONENT_R_BIT |
-                                             .VK_COLOR_COMPONENT_G_BIT |
-                                             .VK_COLOR_COMPONENT_B_BIT |
-                                             .VK_COLOR_COMPONENT_A_BIT
-        }
-
+        blendAttachment.colorWriteMask = cast(VkColorComponentFlags, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
-            let destination = pipeline.blend == .Alpha ? VkBlendFactor.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : VkBlendFactor.VK_BLEND_FACTOR_ONE
-            blendAttachment.blendEnable         = VK_TRUE
-            blendAttachment.srcColorBlendFactor = .VK_BLEND_FACTOR_ONE
+            let destination = pipeline.blend == .Additive or pipeline.blend == .Maximum ? VkBlendFactor.VK_BLEND_FACTOR_ONE : VkBlendFactor.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+            blendAttachment.blendEnable = VK_TRUE
+            let source = pipeline.blend == .DestinationOut ? VkBlendFactor.VK_BLEND_FACTOR_ZERO : VkBlendFactor.VK_BLEND_FACTOR_ONE
+            blendAttachment.srcColorBlendFactor = pipeline.blend == .StraightAlpha ? .VK_BLEND_FACTOR_SRC_ALPHA : source
             blendAttachment.dstColorBlendFactor = destination
-            blendAttachment.colorBlendOp        = .VK_BLEND_OP_ADD
-            blendAttachment.srcAlphaBlendFactor = .VK_BLEND_FACTOR_ONE
+            blendAttachment.colorBlendOp        = pipeline.blend == .Maximum ? .VK_BLEND_OP_MAX : .VK_BLEND_OP_ADD
+            blendAttachment.srcAlphaBlendFactor = source
             blendAttachment.dstAlphaBlendFactor = destination
-            blendAttachment.alphaBlendOp        = .VK_BLEND_OP_ADD
+            blendAttachment.alphaBlendOp        = blendAttachment.colorBlendOp
         }
 
         // A depth pass has no color image: its variant has no color format and draws none. Every

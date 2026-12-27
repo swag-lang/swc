@@ -148,7 +148,7 @@ enum IndexFormat
 // uploaded as one native-endian 32-bit word per texel, first channel in the lowest bits. Channels
 // a format lacks read as zero, and alpha as one.
 //
-// `Rgba8Srgb` and `Depth32Float` cannot be storage images ([[Gpu.TextureFormat.supportsStorage]]).
+// `Rgba8Srgb`, `Bgra8`, `Depth32Float` and `R16Unorm` cannot be storage images ([[Gpu.TextureFormat.supportsStorage]]).
 //
 // Block-compressed formats store four-by-four texel blocks, a row of blocks per four rows of
 // texels, the last row and column of blocks covering whatever texels remain. Shaders only sample
@@ -190,6 +190,7 @@ enum TextureFormat
     Etc2Rgba         // Linear ETC2 RGBA blocks of 16 bytes: EAC alpha, then ETC2 color.
     Etc2RgbaSrgb     // sRGB-encoded ETC2 RGBA blocks with linear alpha.
     Bgra8            // Blue, green, red and alpha in four 8-bit channels, for native window targets.
+    R16Unorm         // Red as a normalized unsigned 16-bit sample.
 }
 
 impl TextureFormat
@@ -199,8 +200,8 @@ impl TextureFormat
     {
         switch me
         {
-        case .R8:       return 1
-        case .R16Float: return 2
+        case .R8: return 1
+        case .R16Float, .R16Unorm: return 2
 
         case .Rgba8, .Rgba8Srgb, .Bgra8, .Rg16Float, .Depth32Float,
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
@@ -266,7 +267,11 @@ impl TextureFormat
     }
 
     // Reports whether shaders can write the format as a storage image.
-    func supportsStorage(me)->bool => me != .Rgba8Srgb and me != .Bgra8 and me != .Depth32Float and not me.isCompressed()
+    func supportsStorage(me)->bool => me != .Rgba8Srgb and
+                                      me != .Bgra8 and
+                                      me != .Depth32Float and
+                                      me != .R16Unorm and
+                                      not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
     func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
@@ -312,9 +317,25 @@ enum MipFilterMode
 // Type of one vertex attribute in its buffer.
 enum VertexFormat
 {
-    Float2     // Two 32-bit floats.
-    Float3     // Three 32-bit floats.
-    Float4     // Four 32-bit floats.
+    Float2       // Two 32-bit floats.
+    Float3       // Three 32-bit floats.
+    Float4       // Four 32-bit floats.
+    Unorm8x4     // Four unsigned eight-bit components, each read as a float between zero and one.
+    Float1       // One 32-bit float.
+}
+
+internal impl VertexFormat
+{
+    func byteCount(me)->u32
+    {
+        switch #complete me
+        {
+        case .Float2: return 8
+        case .Float3: return 12
+        case .Float4: return 16
+        case .Unorm8x4, .Float1: return 4
+        }
+    }
 }
 
 // Faces a pipeline discards.
@@ -350,9 +371,24 @@ enum CompareOp
 // How a pipeline combines the colors it draws with those of the target.
 enum BlendMode
 {
-    Opaque       // The drawn color replaces the target color.
-    Alpha        // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
-    Additive     // The draw adds its color and alpha to the target.
+    Opaque             // The drawn color replaces the target color.
+    Alpha              // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
+    Additive           // The draw adds its color and alpha to the target.
+    StraightAlpha      // Multiplies the source RGB by its alpha before adding the uncovered target color and alpha.
+    DestinationOut     // Keeps the target color and alpha outside the source's coverage.
+    Maximum            // Keeps the larger value of the source and target in each channel.
+}
+
+// Selects the channels a pipeline writes in each color attachment.
+#[Swag.EnumFlags]
+enum ColorWriteMask: u32
+{
+    None = 0     // Preserve every channel.
+    Red          // Write red.
+    Green        // Write green.
+    Blue         // Write blue.
+    Alpha        // Write alpha.
+    All = Red | Green | Blue | Alpha     // Write every channel.
 }
 
 // Describes the pixels of a texture created by [[Gpu.IDevice.createTexture]].
@@ -708,6 +744,25 @@ struct PassRegion
     }
 }
 
+internal impl PassRegion
+{
+    // Intersects this rectangle with the pass bounds, including an empty intersection.
+    mtd const clippedTo(bounds: PassRegion)->PassRegion
+    {
+        let boundRight  = cast(u64, bounds.x) + bounds.width
+        let boundBottom = cast(u64, bounds.y) + bounds.height
+        let left        = Math.clamp(cast(u64, .x), cast(u64, bounds.x), boundRight)
+        let top         = Math.clamp(cast(u64, .y), cast(u64, bounds.y), boundBottom)
+        let right       = Math.min(cast(u64, .x) + .width, boundRight)
+        let bottom      = Math.min(cast(u64, .y) + .height, boundBottom)
+        return {
+            x: cast(u32, left),
+            y: cast(u32, top),
+            width: right > left ? cast(u32, right - left) : 0,
+            height: bottom > top ? cast(u32, bottom - top) : 0}
+    }
+}
+
 // Describes a pipeline state created by [[Gpu.IDevice.createPipeline]].
 //
 // Slices are borrowed during the call. A pipeline reads its per-draw values from push constants
@@ -743,10 +798,13 @@ struct PipelineDesc
 
     public dynamicDepthBias: bool     // The Vulkan shadow passes supply the bias when recording.
     public dynamicFrontFace: bool     // Vulkan material draws select the winding when binding.
+    public colorWriteMask:   ColorWriteMask = .All     // Channels written when `colorWrite` is enabled.
 }
 
 internal impl PipelineDesc
 {
+    mtd const writtenChannels()->ColorWriteMask => .colorWrite ? .colorWriteMask : .None
+
     // Checks the stages given as code and returns the description with what they tell in the fields left empty.
     public mtd const resolved()->PipelineDesc fail
         where result from me

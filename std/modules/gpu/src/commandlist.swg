@@ -32,6 +32,7 @@ enum CommandKind
     DrawMeshTasksIndirect
     DrawMeshTasksIndirectCount
     SetRegion
+    SetScissor
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -102,12 +103,12 @@ struct CommandList
 {
     public passName: string = ""     // Graph pass recorded in this list, for GPU debug labels.
     public readonly commands: Array!{Command}
-    data:        Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
-    barrierData: Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
-    viewData:    Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
-    resumed:     bool                    // Whether the first pass of the list continues the last pass of the previous list.
-    suspended:   bool                    // Whether the next list continues the last pass of the list.
-    builds:      u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
+    data:            Array!{u8}              // Push constants of the `SetPushConstants` commands, which give their range.
+    barrierData:     Array!{Barrier}         // Barriers of the `Barrier` commands, which give their range.
+    viewData:        Array!{TextureView}     // Color images of the texture passes that draw into several, which give their range.
+    resumed:         bool                    // Whether the first pass of the list continues the last pass of the previous list.
+    suspended:       bool                    // Whether the next list continues the last pass of the list.
+    builds:          u32                     // Acceleration structure builds and updates, which a backend checks in list order with the barriers.
 
     statisticsPool:  QueryPoolHandle
     statisticsIndex: u32
@@ -117,6 +118,9 @@ impl CommandList
 {
     // Byte alignment of the push constants in `data`: that of a `vec4`, so readers copy them whole.
     internal const PushAlignment = 16_u64
+
+    // Reports whether this list contains no recorded commands.
+    mtd const isEmpty()->bool => .commands.isEmpty()
 
     // Forgets every recorded command.
     mtd clear()
@@ -304,6 +308,16 @@ impl CommandList
         .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, clearColor: clearColor})
     }
 
+    // Starts a depth-free pass that keeps the color previously stored in `view`.
+    //
+    // The view must be in `.ColorTarget` state. The viewport covers the whole level.
+    // The pass is independent of any previous pass. Its draws must not sample this texture.
+    mtd resumeTexturePass(view: TextureView)
+        where ends .commands
+    {
+        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, keep: true})
+    }
+
     // Starts drawing into several color images at once, after clearing each to `clearColor`.
     //
     // Fragment output `i` goes to `views[i]`; the views name renderable textures of one size, at
@@ -350,6 +364,16 @@ impl CommandList
         where ends .commands
     {
         .commands.add(Command{kind: .SetRegion, region: region})
+    }
+
+    // Clips following draws to `region` in target pixels without changing the viewport.
+    //
+    // Only valid within a pass. The rectangle is intersected with the pass's render area.
+    // An empty rectangle suppresses all color and depth writes. The next pass restores its own scissor.
+    mtd setScissor(region: PassRegion)
+        where ends .commands
+    {
+        .commands.add(Command{kind: .SetScissor, region: region})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.
@@ -521,6 +545,19 @@ impl CommandList
         .commands.add(Command{kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture, level: view.level, face: view.face, layer: view.layer})
     }
 
+    // Copies tightly packed texel rows into a rectangle of an uncompressed color texture view.
+    //
+    // The rectangle is positive and fits the view. Record outside a pass, with `source` in
+    // `.CopySource` and the view in `.CopyDest`. The source offset is a multiple of 16.
+    mtd copyBufferToTextureRegion(source: BufferHandle, sourceOffset: u64, view: TextureView, region: PassRegion)
+        where ends .commands
+    {
+        Swag.assert(region.width > 0 and region.height > 0, "a texture copy needs a positive region")
+        .commands.add(Command{
+            kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture,
+            level: view.level, face: view.face, layer: view.layer, region: region})
+    }
+
     // Writes the GPU time into query `index` of `pool` once every earlier command has run.
     //
     // Read it with [[Gpu.IDevice.readTimestamps]] after the submission is complete.
@@ -573,4 +610,31 @@ private impl CommandList
         Memory.copy(.data.storage() + dataOffset, source, size)
         return dataOffset
     }
+}
+
+internal func textureCopyArea(format: TextureFormat, width, height: u32, region: PassRegion, offset, capacity: u64)->{area: PassRegion, bytes: u64} fail
+{
+    var area = region
+    if not area.width and not area.height
+    {
+        area = {0, 0, width, height}
+    }
+    else if not area.width or
+            not area.height or
+            format.isCompressed() or
+            format == .Depth32Float or
+            cast(u64, area.x) + area.width > width or
+            cast(u64, area.y) + area.height > height or
+            offset % 16
+    {
+        fail Errors.BadParameterError{"a texture copy region or source alignment is invalid"}
+    }
+
+    let bytes = format.byteCount(area.width, area.height)
+    if offset > capacity or bytes > capacity - offset
+    {
+        fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
+    }
+
+    return {area, bytes}
 }

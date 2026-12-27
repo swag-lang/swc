@@ -1475,6 +1475,34 @@ internal impl Cache
         return committed == .Committed
     }
 
+    mtd publishGraph(cooker: Cooker, key: Key, pack: #move Array!{u8}, manifest: Manifest, memory: Shared!{MemoryCharge})
+    {
+        var metadata = manifest.encode()
+        let bytes = addWorkingBytes(pack.capacity, metadata.capacity, 1)
+        if let charge = memory.getMutable() where bytes <= charge.bytes
+        {
+            charge.shrink(bytes)
+            .putOwned(fileName(cooker, key), #move pack, memory)
+            .putOwned(resultName(manifest.cooker, manifest.sourceKey, ManifestExtension), #move metadata, memory)
+        }
+        else
+        {
+            .publish(cooker, key, pack.toSlice())
+            .writeManifest(manifest)
+        }
+    }
+
+    private mtd putOwned(name: string, bytes: #move Array!{u8}, memory: Shared!{MemoryCharge})
+    {
+        discard .putLocal(name, bytes.toSlice())
+        for tier in .tiers where tier.shared and tier.access != .Read
+        {
+            let upload = Shared!{SharedPackPayload}.create({bytes: #move bytes, memory})
+            .putShared(name, upload, false)
+            return
+        }
+    }
+
     mtd putLocal(name: string, bytes: [..] const u8)->PublicationState
     {
         var result = PublicationState.Failed

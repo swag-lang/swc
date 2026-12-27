@@ -85,6 +85,7 @@ public struct RenderGpu
     vertexCapacity: [Gpu.FrameRing.MaxFramesInFlight] u64
     tables:         [Gpu.FrameRing.MaxFramesInFlight] GpuPaintTables
     masks:          Array!{GpuMask}
+    targetClips:    HashTable!{u64, GpuTargetClip}
     blendScratch:   Array!{GpuBlendScratch}
 }
 
@@ -380,6 +381,7 @@ internal impl RenderGpu
             .hdrTextures.remove(id)
         }
 
+        .forgetTargetClip(id)
         .dropNativeTexture(entry.value)
         .textures.remove(id)
     }

@@ -3,14 +3,14 @@
 
 using Swag, Core, Ogl
 
-const AaContractWidth     = 240
-const AaContractHeight    = 160
-const AaStressWidth       = 640
-const AaStressHeight      = 360
-const AaStressLineCount   = 512
-const AaStressCircleCount = 96
+internal const AaContractWidth  = 240
+internal const AaContractHeight = 160
+internal const AaStressWidth    = 640
+internal const AaStressHeight   = 360
+const AaStressLineCount         = 512
+const AaStressCircleCount       = 96
 
-private func paintAaContractScene(painter: *Painter)
+internal func paintAaContractScene(painter: *Painter, pixelOffset = 0.0_f32)
 {
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
@@ -23,7 +23,7 @@ private func paintAaContractScene(painter: *Painter)
 
     for index in 11
     {
-        let offset = cast(f32, index) * 0.1
+        let offset = cast(f32, index) * 0.1 + pixelOffset
         let y      = 94.0_f32 + cast(f32, index) * 4 + offset
         painter.drawLine(8, y, 122, y, Color.fromArgb(Argb.White))
 
@@ -32,7 +32,7 @@ private func paintAaContractScene(painter: *Painter)
     }
 }
 
-private func paintAaTransitionScene(painter: *Painter, font: *Font)
+internal func paintAaTransitionScene(painter: *Painter, font: *Font)
 {
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)
@@ -46,7 +46,7 @@ private func paintAaTransitionScene(painter: *Painter, font: *Font)
     painter.drawLine(420.25, 220.35, 630.25, 244.75, Color.fromArgb(Argb.DeepSkyBlue))
 }
 
-private func paintAaStressScene(painter: *Painter)
+internal func paintAaStressScene(painter: *Painter)
 {
     painter.setColorMaskFull()
     painter.setBlendingMode(.Copy)

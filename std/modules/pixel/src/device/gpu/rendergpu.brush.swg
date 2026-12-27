@@ -17,9 +17,10 @@ struct GpuPaintTables
 
 struct GpuMask
 {
-    image: GpuTexture
-    depth: u64
-    frame: u64
+    image:    GpuTexture
+    depth:    u64
+    frame:    u64
+    retained: bool
 }
 
 func paintBytes!{T}(values: [..] const T)->[..] const u8
@@ -168,7 +169,8 @@ internal impl RenderGpu
     mtd maskFor(width, height: s32, depth: u64, preserve = false)->GpuTexture fail
     {
         let frame = .frames.frameCount()
-        for ref mask in .masks where mask.depth == depth and
+        for ref mask in .masks where not mask.retained and
+                                     mask.depth == depth and
                                      mask.image.width == width and
                                      mask.image.height == height and
                                      (not preserve or mask.frame != frame)
@@ -198,7 +200,7 @@ internal impl RenderGpu
         {
             index -= 1
             let mask = ref .masks[index]
-            if frame - mask.frame > .frames.count()
+            if not mask.retained and frame - mask.frame > .frames.count()
             {
                 device.destroyDescriptor(mask.image.descriptor)
                 device.destroyTexture(mask.image.handle)

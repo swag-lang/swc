@@ -285,6 +285,7 @@ internal impl RenderGpu
     {
         for ref entry in .pooled where entry.target == target
         {
+            .forgetTargetClip(cast(u64, entry.target.colorBuffer.handle))
             entry.returned = true
             entry.recent   = true
             return

@@ -460,13 +460,20 @@ internal impl RenderGpu
             .retireBlendScratch()
         }
 
-        let device = unwrap .device
-        let slot   = try .frames.begin(device)
-        var record = GpuPaintRecording{
-            surface: try .resolveTexture(.targetTexture()),
+        let device   = unwrap .device
+        let slot     = try .frames.begin(device)
+        let target   = .targetTexture()
+        let targetId = cast(u64, target.handle)
+        var record   = GpuPaintRecording{
+            surface: try .resolveTexture(target),
             world: .world, scale: painter.contentScale(), clip: .scissor, clipOn: .scissorOn,
             blend: .Alpha, mask: .Red | .Green | .Blue}
         record.model.setIdentity()
+        if let clip = .targetClips.tryFind(targetId)
+        {
+            record.restoreClip(clip.value)
+        }
+
         try .preparePaintData(painter, ref record, slot)
 
         for cmd in painter.commandBuffer
@@ -507,7 +514,7 @@ internal impl RenderGpu
                 try record.endMask()
 
             case .ResetClippingRegion:
-                record.clipMask = {}
+                record.resetMask()
 
             case .StartNoOverlap:
                 record.overlap = true
@@ -621,9 +628,9 @@ internal impl RenderGpu
             }
         }
 
-        if record.parents.count or record.maskWriting
+        if record.parents.count
         {
-            fail RenderResourceError{"painter targets or clipping regions were left open"}
+            fail RenderResourceError{"painter targets were left bound"}
         }
 
         record.finishPass()
@@ -634,5 +641,7 @@ internal impl RenderGpu
             .frames.track(ticket)
             record.completeAtlasWrites()
         }
+
+        .saveTargetClip(targetId, record.savedClip())
     }
 }

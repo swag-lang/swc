@@ -85,3 +85,79 @@ using Core
                  Format.toString("layer escaped the parent clip with pixel %", outsideParentRegion.argb))
     Swag.require(device.stats().validationMessages == 0)
 }
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
+    defer Gpu.VulkanDevice.close(device)
+    var renderer       = expect RenderGpu.create(device)
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, 24, 16)
+    defer gpu.deleteContext(ref context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+
+    var first = gpu.createRenderTarget(24, 16)
+    defer gpu.deleteRenderTarget(ref first)
+    var other = gpu.createRenderTarget(24, 16)
+    defer gpu.deleteRenderTarget(ref other)
+    gpu.bindRenderTarget(ref first)
+    defer gpu.unbindRenderTarget()
+    var painter = Painter.create(gpu)
+
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Argb.Black)
+    painter.startClippingRegion()
+    painter.fillRect({2, 2, 12, 12}, Argb.White)
+    painter.end()
+    expect gpu.draw(ref painter)
+    assertPixel(gpu.readRenderTarget(ref first, 0, 0, 24, 16), 5, 5, Argb.Black)
+
+    // Exercise both allocation reuse and idle retirement while the first mask is still open.
+    gpu.bindRenderTarget(ref other)
+    for 5
+    {
+        painter.begin()
+        painter.startClippingRegion()
+        painter.fillRect({16, 1, 7, 4}, Argb.White)
+        painter.endClippingRegion()
+        painter.resetClippingRegion()
+        painter.end()
+        expect gpu.draw(ref painter)
+    }
+
+    gpu.unbindRenderTarget()
+
+    painter.begin()
+    painter.setClippingRegionMode(.Clear)
+    painter.fillRect({5, 5, 3, 3}, Argb.White)
+    painter.end()
+    expect gpu.draw(ref painter)
+
+    // Ending a retained mask with no draw commands still changes subsequent clipping.
+    painter.begin()
+    painter.endClippingRegion()
+    painter.end()
+    expect gpu.draw(ref painter)
+
+    painter.begin()
+    painter.fillRect({0, 0, 24, 16}, Argb.Red)
+    painter.end()
+    expect gpu.draw(ref painter)
+    let clipped = gpu.readRenderTarget(ref first, 0, 0, 24, 16)
+    assertPixel(clipped, 3, 3, Argb.Red)
+    assertPixel(clipped, 6, 6, Argb.Black)
+    assertPixel(clipped, 19, 3, Argb.Black)
+
+    painter.begin()
+    painter.resetClippingRegion()
+    painter.fillRect({0, 0, 24, 16}, Argb.Blue)
+    painter.end()
+    expect gpu.draw(ref painter)
+    let reset = gpu.readRenderTarget(ref first, 0, 0, 24, 16)
+    assertPixel(reset, 6, 6, Argb.Blue)
+    assertPixel(reset, 19, 3, Argb.Blue)
+    Swag.require(device.stats().validationMessages == 0)
+}

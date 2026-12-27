@@ -1083,3 +1083,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Analysis: the runtime sees the global names of the program that it joins, so any declaration of a program can break a name that the runtime takes from a `using`.
 - Next: make the lookup of a runtime source stop at the runtime.
 - Done when: the script compiles, and a test declares a structure with the name of one of the runtime.
+
+### std.compiler.129 — Count the bytes when a cast turns a slice into bytes
+
+- Tags: #bug #compiler #semantic
+- Evidence: on 2026-12-27, `cast([..] const u8, s)` on a slice `s` of 3 structures of 8 bytes gives 3 bytes, and 24 from the array that `s`
+  shows. A slice of 2 `u32` gives 2. No message says it. A buffer of `Prism.Canvas` was filled with 63 bytes of its 63 structures this way.
+- Analysis: `planToSlice` in `src/semantic/conversion.swg` keeps the address and the count of a slice as they are, and scales the count only for an array.
+- Next: list the casts of the repository between slices whose elements have different sizes, then scale the count or refuse the cast.
+- Done when: both casts give the same bytes or the first one is refused, and a test holds it.

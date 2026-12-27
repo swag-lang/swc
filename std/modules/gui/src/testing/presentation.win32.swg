@@ -12,7 +12,7 @@ using Core, Pixel, Win32
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
     let renderer = surface.app.renderer
-    if not (renderer is RenderGpu or renderer is RenderOgl)
+    if not (renderer is RenderGpu)
     {
         fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs a native GPU surface")}
     }
@@ -27,5 +27,5 @@ func verifyNativePresentation(surface: *Surface)->bool fail
         return false
     }
 
-    return (renderer is RenderGpu or surface.directPresentation or surface.composition.hasPresented()) and DwmFlush() >= 0
+    return DwmFlush() >= 0
 }

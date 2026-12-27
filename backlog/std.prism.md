@@ -71,23 +71,17 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
-present its targets through shared GPU memory. The CPU image path serves other drivers and
-headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Swag Scope opens a glTF scene rendered by Prism on the GUI application device. The native
+window samples the scene texture directly. Headless callers can request CPU readback. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
 
 ## Renderer and device
 
-### std.prism.004 — Validate GPU presentation on Linux
+### std.prism.004 — Validate GPU presentation on Linux (done)
 
 - Tags: #test #validate #gpu #linux #3d
-- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
-  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
-  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
-  In the tested WSL setup, Mesa's D3D12 backend exposes the Intel GPU and the OpenGL extensions,
-  while the Vulkan loader provides llvmpipe without `VK_KHR_external_semaphore_fd`.
-- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
-  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
-- Done when: Scope presents on Linux with no readback on a compatible driver.
+- Outcome: Scope displays a glTF test cube under Xvfb and lavapipe. The picture comes from a
+  borrowed target on the application device. Pixel checks distinguish the cube from its backdrop.
+  Frame replacement retires the previous lease and the run reports no validation errors.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -137,13 +131,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the Prism golden pass is green on both hosts without a tolerance.
 - Related: std.softgpu.001, std.prism.010, std.prism.082
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
+### std.prism.010 — Share scene textures with GUI (done)
 
 - Tags: #feature #optim #gpu #3d
-- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
-  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
-  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
-  incompatible drivers. The native integration test checks repeat draws and resize.
+- Outcome: `Prism.View` can borrow the GUI's device. The painter samples its completed color
+  targets directly and hands each lease back with the last graphics ticket that used it.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -151,8 +143,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Tags: #feature #gpu #windows #3d
 - Evidence: Direct3D 12 is the native explicit API on Windows and the reference for some
   drivers and tools.
-- Next: implement `Prism.IDevice` in `src/device/d3d12/` and share its output with the OpenGL GUI
-  through `WGL_NV_DX_interop2`, or by moving the GUI to the same device.
+- Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
+  Direct3D device.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
 - Related: std.prism.010

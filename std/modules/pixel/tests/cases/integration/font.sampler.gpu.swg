@@ -10,7 +10,7 @@ using Swag, Core, Core.Math
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var first          = expect gpu.createContext(null, 64, 32)
+    var first          = expect gpu.createContext(64, 32)
     defer gpu.deleteContext(ref first)
     gpu.setCurrentContext(first)
     gpu.init()
@@ -18,7 +18,7 @@ using Swag, Core, Core.Math
     let face        = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     var firstTarget = gpu.createRenderTarget(64, 32)
     defer gpu.deleteRenderTarget(ref firstTarget)
-    var second = expect gpu.createContext(null, 64, 32, ref first)
+    var second = expect gpu.createContext(64, 32, ref first)
     defer gpu.deleteContext(ref second)
     var secondTarget = gpu.createRenderTarget(64, 32)
     defer gpu.deleteRenderTarget(ref secondTarget)
@@ -49,7 +49,7 @@ using Swag, Core, Core.Math
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 1280, 800)
+    var context        = expect gpu.createContext(1280, 800)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

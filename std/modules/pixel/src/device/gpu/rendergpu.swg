@@ -478,22 +478,7 @@ internal impl RenderGpu
             fail RenderResourceError{"readback does not match the texture"}
         }
 
-        if entry.bottomUp
-        {
-            var image = Image.describe(entry.width, entry.height, .RGBA8)
-            image.pixels = #move texels.bytes
-            return image
-        }
-
-        var image  = Image.create(entry.width, entry.height, .RGBA8)
-        let stride = cast(u64, image.rowStride)
-        for row in cast(u64, image.height)
-        {
-            let at = (cast(u64, image.height) - 1 - row) * stride
-            Memory.copy(image.pixels.storage() + at, texels.bytes.storage() + row * stride, stride)
-        }
-
-        return image
+        return try Image.fromTexelReadback(#move texels, entry.bottomUp)
     }
 
     mtd beginUploads(size: u64, slot: u32) fail

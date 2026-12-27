@@ -1,3 +1,4 @@
+#import("pixelcommon")
 #import("pixel", location: "swag@std")
 
 #run

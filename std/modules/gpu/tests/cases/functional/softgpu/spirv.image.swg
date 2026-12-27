@@ -2,7 +2,7 @@
 
 using Swag, Core, Gpu.SoftGpu.Image
 
-// Image instructions of the interpreter, run on compiled GLSL fixtures (see tests/fixtures/spirv).
+// Image instructions of the interpreter, run on assembled SPIR-V fixtures (see tests/fixtures/spirv).
 // Textures hold small integers and the sample points sit on texel centers or corners, so every
 // expected value below is derived by hand and is exact in `f32`.
 

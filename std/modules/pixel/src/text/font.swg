@@ -1,5 +1,17 @@
 using Core, TrueType
 
+// Sets the glyph-coverage exponent used by the font shaders.
+//
+// This approximates linear-space text compositing when framebuffer blending uses
+// nonlinear sRGB.
+// 1.0 = off; ~1.33 (= 1/0.75) is a mild, safe correction for dark-on-light text.
+public const FontGamma = 1.0_f32 / 0.75
+
+// MSDF distance range in atlas texels mapped to the stored [0,1] range.
+//
+// The value must remain twice the font atlas spread.
+public const MsdfRange = 16.0_f32
+
 // Pixel storage for one page of cached glyph bitmaps.
 //
 // Applications normally obtain atlas data through a [[Pixel.GlyphCache]]. Atlas
@@ -207,9 +219,8 @@ public struct Font
 
 // Owns the glyph storage and the font views created through it.
 //
-// Each renderer owns one cache and every font it hands out lives and dies with it. An OpenGL
-// renderer also uploads atlas pixels to context-owned textures; [[Pixel.RenderCpu]] samples the
-// atlas bytes directly. Code that only measures or lays out text can own a bare cache with no
+// Each renderer owns its cache and the fonts it creates. [[Pixel.RenderGpu]] uploads atlas pixels
+// to textures. [[Pixel.RenderCpu]] samples the atlas bytes directly. Code that only measures or lays out text can own a bare cache with no
 // renderer at all.
 //
 // A cache holds a handful of entries (one per typeface, size and style actually drawn), so lookups
@@ -252,8 +263,7 @@ public impl FontCache
 {
     // Drops every glyph cache and font view created through this cache.
     //
-    // An OpenGL renderer must release the GPU textures of the atlases before this runs; see
-    // [[Pixel.RenderOgl.opDrop]].
+    // The GPU renderer releases atlas textures before dropping the cache.
     mtd clear()
         where ends me
         where drops Font

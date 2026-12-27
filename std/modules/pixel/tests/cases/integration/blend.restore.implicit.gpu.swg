@@ -44,7 +44,7 @@ func drawOverlapBlendSequence(painter: *Painter)
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, BlendRestoreWidth, BlendRestoreHeight)
+    var context        = expect gpu.createContext(BlendRestoreWidth, BlendRestoreHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

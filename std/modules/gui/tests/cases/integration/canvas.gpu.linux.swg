@@ -73,8 +73,8 @@ func waitForCanvasWindow(app: *Application, surface: *Surface, view: *Gui.Canvas
     waitForCanvasWindow(ref app, surface, view, 3)
 
     Swag.require(view.context.applicationDevice == gpu)
-    Swag.require(view.context.vulkan == null and view.context.cpu == null)
-    Swag.require(view.context.sampled.isValid() and not view.context.copy.isValid() and view.context.shown == 0)
+    Swag.require(view.context.cpu == null)
+    Swag.require(view.context.sampled.isValid() and not view.context.softwareTexture.isValid())
 
     let oldTarget = view.context.target
     let oldFrames = view.images

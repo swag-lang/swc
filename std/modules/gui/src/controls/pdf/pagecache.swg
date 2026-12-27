@@ -21,9 +21,6 @@ struct PdfResidentPage
     fitted:               PdfFittedPage
     tiles, previousTiles: PdfTileLayer
     paintIndex:           Pdf.TilePaintIndex
-    rasterOnCpu:          bool
-    rasterFailed:         bool
-    rasterNeedsFullPaint: bool
 
     textIndex:    Pdf.TextIndex     // The page's text, indexed when selection or search first asks for it.
     hasTextIndex: bool
@@ -318,7 +315,7 @@ impl PdfPageCache
     // too much of a scanned book. A page from `keepFrom` to `keepTo` is never evicted, whatever
     // the bounds: the frame about to run needs it. Among the others the least recently shown goes
     // first, which keeps the page a reader just left in memory for the step back.
-    mtd trim(renderer: Pixel.IRenderer, keepFrom, keepTo, limit, budget: u64, pinned: maybe *PdfResidentPage = null)
+    mtd trim(renderer: Pixel.IRenderer, keepFrom, keepTo, limit, budget: u64)
     {
         while .pages.count > limit or .memoryUsage() > budget
         {
@@ -327,7 +324,7 @@ impl PdfPageCache
             for page, index in .pages
             {
                 let candidate = unwrap page
-                if candidate == pinned or (candidate.index >= keepFrom and candidate.index <= keepTo)
+                if candidate.index >= keepFrom and candidate.index <= keepTo
                 {
                     continue
                 }

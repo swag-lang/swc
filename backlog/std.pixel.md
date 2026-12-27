@@ -181,7 +181,7 @@ ships; history lives in Git, not here.
   publish their result to multiple consumers.
 - Next: implement a separable blur node over std.pixel.012 with declared edge and crop behavior.
 - Done when: blur composes with offset, blend, and merge, propagates its expanded bounds, and
-  CPU/OpenGL parity covers transparent edges and large radii.
+  CPU/Vulkan parity covers transparent edges and large radii.
 - Related: std.pixel.012, app.capture.004
 
 ### std.pixel.014 — No composable transform effect node
@@ -280,7 +280,7 @@ ships; history lives in Git, not here.
   considering it as the default. Measure packing the existing quads with shared vertices and
   unchanged triangle order and coverage for callers that require pixel-identical strokes.
 - Done when: a stroke emits a constant small number of vertices per segment and per join, the
-  CPU and OpenGL backends still agree, and `DistanceStrokes` is either the default or has a
+  CPU and Vulkan backends still agree, and `DistanceStrokes` is either the default or has a
   written reason not to be.
 - Related: std.pixel.008, std.pixel.026
 
@@ -364,21 +364,6 @@ ships; history lives in Git, not here.
   across fallback, shaping, selection, and bitmap/MSDF rebuilding.
 - Related: std.truetype.008, std.truetype.009
 
-### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
-
-- Tags: #optim #investigate #memory #gpu #image #font
-- Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
-  those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
-  32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
-  95.9 KiB rectangle. A packed staging buffer would reduce that incremental upload, but measured
-  only about 0.4 ms saved on Mesa and would add temporary memory without freeing the CPU pages.
-- Next: measure retained atlas bytes in a long document session and investigate whether OpenGL
-  can rebuild uploaded pages after context loss from glyph descriptors alone. Keep full pages for
-  CPU rendering; do not add compact staging unless it also enables a measured host-memory saving.
-- Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
-  fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
-  and the measured host-memory saving justifies the additional ownership machinery.
-
 ### std.pixel.030 — Choose cheaper shaders for remaining triangle-routed rectangles
 
 - Tags: #optim #gpu #rendering
@@ -419,17 +404,6 @@ ships; history lives in Git, not here.
   Exercise retry after each injected failure without publishing unverified pixels.
 - Done when: initialization and every asynchronous transfer failure have an explicit result,
   clean up their resources, and leave the next renderer operation usable.
-- Related: std.gui.057
-
-### std.pixel.035 — Diagnose intermittent incomplete OpenGL frames in offscreen tests
-
-- Tags: #bug #test #flaky #investigate #gpu #rendering
-- Evidence: an intermittent Scope Markdown capture has empty outline alpha and torn text.
-  Re-reading the target returns the same pixels and no device reset was reported. A Windows
-  hairline capture also returned an empty image, but in that case the renderer confirmed
-  a device reset and Mesa rendered the same fixture correctly.
-- Next: in a focused hairline run, use different clears for the aliased and antialiased scenes to identify stale pixels. On the first bad frame, check whether readback overwrote its destination, then inspect the recorded overlap commands, uploaded vertices, bound draw framebuffer, and color mask. Use the same boundary diagnostics for the Scope capture. Fix the failing boundary and keep comparing the first render.
-- Done when: a focused reproducer identifies the faulty boundary, its correction keeps the outline opaque and its text intact, and the existing Swag Scope and Pixel golden suites pass.
 - Related: std.gui.057
 
 ### std.pixel.036 — Scaled comic reference differs across offscreen backends
@@ -600,8 +574,8 @@ ships; history lives in Git, not here.
 ### std.pixel.050 — Update changed texture regions without reuploading the full image
 
 - Tags: #feature #optim #gpu #api #image
-- Evidence: `IRenderer.updateTexture` replaces a texture's complete storage. The OpenGL
-  glyph cache already uploads a region through its private atlas path. Skia supports source
+- Evidence: `IRenderer.updateTexture` replaces a texture's complete storage. The Vulkan glyph cache
+  already uploads a region through its private atlas path. Skia supports source
   subset operations and explicit input row stride.
   [Skia pixmap subsets](https://github.com/google/skia/blob/main/include/core/SkPixmap.h)
 - Next: expose checked partial uploads in texture coordinates, carrying strides through the
@@ -609,7 +583,7 @@ ships; history lives in Git, not here.
   failure means for texture validity.
 - Done when: updating adjacent rectangles reproduces a full upload, untouched pixels remain
   intact, padded input works, and large textures transfer only the selected rectangles.
-- Related: std.pixel.004, std.pixel.029, std.pixel.048
+- Related: std.pixel.004, std.pixel.048
 
 ### std.pixel.051 — Draw bounded indexed meshes with vertex color and texture coordinates
 

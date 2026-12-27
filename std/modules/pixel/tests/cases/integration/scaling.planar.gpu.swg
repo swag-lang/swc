@@ -9,7 +9,7 @@ internal func assertScaledVulkanParity(scene: func||(IRenderer, f32, Interpolati
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, ScaledTargetWidth, ScaledTargetHeight)
+    var context        = expect gpu.createContext(ScaledTargetWidth, ScaledTargetHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

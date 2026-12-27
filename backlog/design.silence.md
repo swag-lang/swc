@@ -36,7 +36,7 @@ These entries track the GUI toolkit, standard applications and examples against
 ### design.silence.017 — Use Swag-drawn caption and border chrome in examples
 
 - Tags: #refactor #ui
-- Evidence: GUI examples use `Gui.Surface` with `SurfaceWnd` chrome. Pixel and OpenGL examples
+- Evidence: GUI examples use `Gui.Surface` with `SurfaceWnd` chrome. The direct Pixel examples
   still call `Core.Env.createWindow` and rely on the operating system for the title and border.
 - Next: move the low-level rendering examples into a host that preserves their renderer-specific
   content and uses the toolkit for caption, resize and close. Keep their teaching navigation and

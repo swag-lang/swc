@@ -25,7 +25,7 @@ private func nativePresentationSizeMatches(context: *LinuxDesktop.Context, windo
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
     let renderer = surface.app.renderer
-    if not (renderer is RenderGpu or renderer is RenderOgl)
+    if not (renderer is RenderGpu)
     {
         fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs a native GPU surface")}
     }

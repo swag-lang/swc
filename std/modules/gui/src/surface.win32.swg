@@ -1,7 +1,7 @@
 #global public
 #global if #os == Swag.TargetOs.Windows
 
-using Core, Win32, Win32.Gdi32, Pixel.Ogl
+using Core, Win32, Win32.Gdi32
 
 // Defines htclient.
 private const HTCLIENT = 1
@@ -78,10 +78,8 @@ internal struct NativeSurface
     clientLayoutScale:   f32
 
     borderResize: BorderResize
-    composition:  SurfaceComposition
 
     inDiscretePlacement: bool
-    preparingPlacement:  bool
 }
 
 internal struct BorderResize
@@ -646,12 +644,6 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             return DefWindowProcW(hWnd, msg, wParam, -1)
 
         case WM_NCCALCSIZE:
-            if wParam and surface.inDiscretePlacement
-            {
-                let params = cast(*const NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
-                surface.prepareDiscretePlacement(params.rgrc[0])
-            }
-
             return 0
 
         case WM_NCHITTEST:
@@ -982,19 +974,8 @@ private impl Surface
             try RegisterClassW(wc)
         }
 
-        var winFlags = 0_u32
-        winFlags |= WS_POPUP | WS_CLIPCHILDREN
-
-        // Opaque direct windows swap their drawable. Other windows get their visual from
-        // DirectComposition, so USER32 does not need to allocate a redirection bitmap.
-        if result.directPresentation and flags.has(.Resizable)
-        {
-            // DWM uses the resize frame to classify a custom title bar for rounded corners.
-            // WM_NCCALCSIZE still makes the full rectangle the client area.
-            winFlags |= WS_THICKFRAME
-        }
-
-        var winFlagsEx = result.directPresentation ? 0_u32 : WS_EX_NOREDIRECTIONBITMAP
+        let winFlags   = WS_POPUP | WS_CLIPCHILDREN
+        var winFlagsEx = WS_EX_NOREDIRECTIONBITMAP
         if flags & .ToolWindow
         {
             winFlagsEx |= WS_EX_TOOLWINDOW
@@ -1040,12 +1021,6 @@ private impl Surface
     internal mtd destroyNative()
     {
         .endBorderResize(commit: false)
-        if .rc.data and .composition.isOpen()
-        {
-            .app.renderer.setCurrentContext(.rc)
-        }
-
-        .composition.close()
         .destroyRendering()
         if not .hWnd
         {
@@ -1067,51 +1042,6 @@ impl Surface
         not .isMinimized and
         not .wnd.isPendingDestroy and
         not .inDesktopLoop
-
-    private mtd prepareDiscretePlacement(bounds: RECT)
-    {
-        // The private WGL drawable lets us prepare a new frame at the proposed size
-        // before USER32 exposes the committed client. An opaque swap needs the real HWND.
-        if .app.vulkanRequested or
-           .directPresentation or
-           .preparingPlacement or
-           not .canPresentPlacement()
-        {
-            return
-        }
-
-        let width  = bounds.right - bounds.left
-        let height = bounds.bottom - bounds.top
-        if width <= 0 or height <= 0
-        {
-            return
-        }
-
-        let destination = Math.Rectangle{cast(f32, bounds.left), cast(f32, bounds.top),
-                                         cast(f32, width), cast(f32, height)}
-        let scale = Env.monitorForRectangle(destination).scaleFactor
-        if .presentedFrame and
-           not .isDirty and
-           destination == .position and
-           scale == .clientLayoutScale
-        {
-            return
-        }
-
-        .preparingPlacement = true
-        defer .preparingPlacement = false
-        .position.x = destination.x
-        .position.y = destination.y
-        if scale != .dpiScale
-        {
-            .setDpiScaleRaw(scale)
-        }
-
-        .clientLayoutScale = scale
-        .presentedFrame    = false
-        .sendResizeEvent(destination.width, destination.height)
-        .paintWnd(.wnd)
-    }
 
     private mtd finishDiscretePlacement()
     {
@@ -1187,8 +1117,6 @@ impl Surface
         return result
     }
 
-    internal mtd const nativeRenderHandle()->maybe *const void => cast(maybe *const void, .hWnd)
-
     // Returns the Win32 window handle owned by this surface.
     mtd const win32Handle()->HWND => .hWnd
 
@@ -1196,31 +1124,7 @@ impl Surface
     // window without going through [[Gui.Surface.show]], so the window itself is asked.
     internal mtd isOffDesktop()->bool => .isHidden and not IsWindowVisible(.hWnd)
 
-    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget)->bool fail
-    {
-        if .directPresentation
-        {
-            let ogl = assume cast(*Pixel.RenderOgl, .app.renderer)
-            return try ogl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
-        }
-
-        if not .composition.isOpen() and not .composition.open(.hWnd, .rc.width, .rc.height)
-        {
-            .renderFailure = .composition.failure
-            return false
-        }
-
-        if not .composition.present(.app.renderer, target, .rc.width, .rc.height)
-        {
-            .renderFailure = .composition.failure
-            .composition.close()
-            return false
-        }
-
-        return true
-    }
-
-    internal mtd frameOpacity()->f32 => .directPresentation ? 1 : .opacity
+    internal mtd frameOpacity()->f32 => .opacity
 
     private mtd applyNativeDwmStyle()
     {
@@ -1231,9 +1135,8 @@ impl Surface
         var transitionsForcedDisabled = TRUE
         discard DwmSetWindowAttribute(.hWnd, DWMWA_TRANSITIONS_FORCEDISABLED, cast(LPCVOID, ref transitionsForcedDisabled), #sizeof(transitionsForcedDisabled))
 
-        // DWM rounds the opaque drawable. The composed window keeps its themed alpha and shadow
-        // margin, which DWM rounding would cut into.
-        var cornerPreference = .directPresentation and not .isMaximized ? DWMWCP_ROUND : DWMWCP_DONOTROUND
+        // Preserve the themed corners and the translucent margin around the window.
+        let cornerPreference = DWMWCP_DONOTROUND
         discard DwmSetWindowAttribute(.hWnd, DWMWA_WINDOW_CORNER_PREFERENCE, cast(LPCVOID, ref cornerPreference), #sizeof(cornerPreference))
 
         // Swag paints its own frame, including its outline.

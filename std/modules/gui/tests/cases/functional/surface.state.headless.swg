@@ -56,7 +56,7 @@ using Core, Pixel
     app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(40, 40, 320, 180)
-    Swag.require(surface.nativeRenderHandle() == null)
+    Swag.require(not surface.app.usesNativeWindows())
     surface.show()
     let normal = surface.position
 
@@ -72,7 +72,7 @@ using Core, Pixel
     Swag.require(not surface.isMaximized and not surface.isMinimized)
     Swag.require(surface.position == normal)
     Swag.require(surface.rc.width == normal.width and surface.rc.height == normal.height)
-    Swag.require(surface.nativeRenderHandle() == null)
+    Swag.require(not surface.app.usesNativeWindows())
 }
 
 // The application command path restores a minimized maximized surface to maximized state, and a
@@ -84,7 +84,7 @@ using Core, Pixel
     app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(40, 40, 640, 400)
-    Swag.require(surface.nativeRenderHandle() == null)
+    Swag.require(not surface.app.usesNativeWindows())
     surface.show()
 
     let normal = surface.position
@@ -118,5 +118,5 @@ using Core, Pixel
     Swag.require(not surface.isMinimized and not surface.isMaximized)
     Swag.require(not surface.isHidden)
     Swag.require(surface.position == normal)
-    Swag.require(surface.nativeRenderHandle() == null)
+    Swag.require(not surface.app.usesNativeWindows())
 }

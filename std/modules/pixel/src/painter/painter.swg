@@ -1,6 +1,6 @@
 #global public
 
-using Core, Ogl, Core.Math
+using Core, Core.Math
 
 // Identifies a renderer-independent program understood by every painter backend.
 enum DefaultShaderId
@@ -29,7 +29,7 @@ const StrokeCoverageBias = 4.0_f32
 // outside), giving a 1px transition with 50% coverage on the true edge.
 const AAHalf = 0.5_f32
 
-// Defines the packed vertex format consumed by [[Pixel.RenderOgl]] and [[Pixel.RenderCpu]].
+// Defines the packed vertex format consumed by [[Pixel.RenderGpu]] and [[Pixel.RenderCpu]].
 #[Swag.Pack(1)]
 struct VertexLayout
 {
@@ -71,8 +71,6 @@ enum CommandId
     UnbindRenderTarget        // Restore the previous rendering target.
     ReleaseRenderTarget       // Release a renderer-owned target.
     SetDefaultShader          // Select a renderer-independent built-in program.
-    SetShader                 // Select a custom shader.
-    SetShaderParam            // Update one custom-shader uniform.
     SetFontEffect             // Update MSDF font-effect uniforms.
     CaptureBackdrop           // Snapshot already drawn target colors before filtering.
     SetBackdropShader         // Select a portable backdrop filter or material pass.
@@ -308,8 +306,6 @@ union CommandOp(CommandId)
     case .ColorMask:                                   colorMask:       ColorMask
     case .BindRenderTarget, .ReleaseRenderTarget:      renderTgt:       struct{ tgt: *RenderTarget, paintAlpha: bool }
     case .SetDefaultShader:                            defaultShader:   struct{ id: DefaultShaderId, axis: s32, radius: f32, factor: s32 }
-    case .SetShader:                                   shader:          struct{ shader: maybe *ShaderBase }
-    case .SetShaderParam:                              shaderParam:     struct{ param: ShaderParamHandle, type: typeinfo, _f32: f32, _s32: s32 }
     case .SetFontEffect:                               fontEffect:      FontEffectParams
     case .CaptureBackdrop:                             backdropCapture: struct{ tgt: *RenderTarget, rect: Math.Rectangle }
     case .SetBackdropShader:                           backdropPass:    BackdropPass
@@ -1971,17 +1967,6 @@ impl Painter
         }
     }
 
-    // Selects a custom shader for subsequent drawing, or restores the built-in program with `null`.
-    //
-    // Custom shaders are OpenGL programs; submitting one to [[Pixel.RenderCpu]] is a programmer error.
-    mtd setShader(shader: maybe *ShaderBase = null)
-        where ends .commandBuffer
-    {
-        .usesDefaultShader = shader == null
-        .texture0Dirty     = true
-        .putCommand(.SetShader{shader}, true)
-    }
-
     // Selects the default antialiased or simple textured built-in program.
     //
     // Use [[Pixel.Painter.setBlurShader]] or [[Pixel.Painter.setResolveShader]]
@@ -2071,21 +2056,4 @@ impl Painter
         .putCommand(.SetDefaultShader{id: .Resolve, factor: factor}, true)
     }
 
-    // Records a new value for one uniform of the current custom shader.
-    mtd setShaderParam(param: ShaderParamHandle, val: s32)
-        where ends .commandBuffer
-    {
-        .lastTransformValid = false
-        .lastBlendModeValid = false
-        .putCommand(.SetShaderParam{param: param, type: s32, _s32: val})
-    }
-
-    // Records a new floating-point value for one uniform of the current custom shader.
-    mtd setShaderParam(param: ShaderParamHandle, val: f32)
-        where ends .commandBuffer
-    {
-        .lastTransformValid = false
-        .lastBlendModeValid = false
-        .putCommand(.SetShaderParam{param: param, type: f32, _f32: val})
-    }
 }

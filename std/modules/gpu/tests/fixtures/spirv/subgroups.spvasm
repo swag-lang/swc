@@ -1,0 +1,1020 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 646
+
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Int16
+               OpCapability Int8
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformVote
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniformBallot
+               OpCapability GroupNonUniformShuffle
+               OpCapability GroupNonUniformShuffleRelative
+               OpCapability GroupNonUniformClustered
+               OpCapability GroupNonUniformQuad
+               OpCapability GroupNonUniformRotateKHR
+               OpExtension "SPV_KHR_subgroup_rotate"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %39 %42 %73 %83 %102 %106 %110 %114 %120 %125 %130 %135 %140
+               OpExecutionMode %4 LocalSize 6 1 1
+               OpSource GLSL 460
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types_int16"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types_int64"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types_int8"
+               OpSourceExtension "GL_EXT_shader_subgroup_extended_types_int16"
+               OpSourceExtension "GL_EXT_shader_subgroup_extended_types_int64"
+               OpSourceExtension "GL_EXT_shader_subgroup_extended_types_int8"
+               OpSourceExtension "GL_KHR_shader_subgroup_arithmetic"
+               OpSourceExtension "GL_KHR_shader_subgroup_ballot"
+               OpSourceExtension "GL_KHR_shader_subgroup_basic"
+               OpSourceExtension "GL_KHR_shader_subgroup_clustered"
+               OpSourceExtension "GL_KHR_shader_subgroup_quad"
+               OpSourceExtension "GL_KHR_shader_subgroup_rotate"
+               OpSourceExtension "GL_KHR_shader_subgroup_shuffle"
+               OpSourceExtension "GL_KHR_shader_subgroup_shuffle_relative"
+               OpSourceExtension "GL_KHR_shader_subgroup_vote"
+               OpName %4 "main"
+               OpName %10 "put(u1;"
+               OpName %9 "v"
+               OpName %16 "put(b1;"
+               OpName %15 "v"
+               OpName %22 "put(i1;"
+               OpName %21 "v"
+               OpName %28 "put(f1;"
+               OpName %27 "v"
+               OpName %34 "put(vu2;"
+               OpName %33 "v"
+               OpName %37 "Out"
+               OpMemberName %37 0 "r"
+               OpName %39 "outb"
+               OpName %42 "at"
+               OpName %53 "param"
+               OpName %57 "param"
+               OpName %61 "param"
+               OpName %63 "param"
+               OpName %67 "param"
+               OpName %73 "gl_GlobalInvocationID"
+               OpName %79 "u"
+               OpName %81 "In"
+               OpMemberName %81 0 "v"
+               OpName %83 "inb"
+               OpName %88 "s"
+               OpName %91 "f"
+               OpName %98 "b"
+               OpName %102 "gl_SubgroupSize"
+               OpName %103 "param"
+               OpName %106 "gl_NumSubgroups"
+               OpName %107 "param"
+               OpName %110 "gl_SubgroupID"
+               OpName %111 "param"
+               OpName %114 "gl_SubgroupInvocationID"
+               OpName %115 "param"
+               OpName %120 "gl_SubgroupEqMask"
+               OpName %121 "param"
+               OpName %125 "gl_SubgroupGeMask"
+               OpName %126 "param"
+               OpName %130 "gl_SubgroupGtMask"
+               OpName %131 "param"
+               OpName %135 "gl_SubgroupLeMask"
+               OpName %136 "param"
+               OpName %140 "gl_SubgroupLtMask"
+               OpName %141 "param"
+               OpName %145 "param"
+               OpName %151 "param"
+               OpName %155 "param"
+               OpName %159 "param"
+               OpName %163 "param"
+               OpName %169 "param"
+               OpName %175 "param"
+               OpName %179 "param"
+               OpName %186 "param"
+               OpName %189 "ballot"
+               OpName %192 "param"
+               OpName %205 "param"
+               OpName %210 "param"
+               OpName %216 "param"
+               OpName %220 "param"
+               OpName %224 "param"
+               OpName %228 "param"
+               OpName %233 "param"
+               OpName %238 "param"
+               OpName %241 "param"
+               OpName %245 "param"
+               OpName %249 "param"
+               OpName %253 "param"
+               OpName %257 "param"
+               OpName %262 "param"
+               OpName %267 "param"
+               OpName %272 "param"
+               OpName %277 "param"
+               OpName %281 "param"
+               OpName %285 "param"
+               OpName %289 "param"
+               OpName %293 "param"
+               OpName %297 "param"
+               OpName %301 "param"
+               OpName %305 "param"
+               OpName %309 "param"
+               OpName %313 "param"
+               OpName %317 "param"
+               OpName %321 "param"
+               OpName %325 "param"
+               OpName %329 "param"
+               OpName %333 "param"
+               OpName %337 "param"
+               OpName %341 "param"
+               OpName %345 "param"
+               OpName %349 "param"
+               OpName %353 "param"
+               OpName %357 "param"
+               OpName %361 "param"
+               OpName %365 "param"
+               OpName %369 "param"
+               OpName %373 "param"
+               OpName %377 "param"
+               OpName %381 "param"
+               OpName %385 "param"
+               OpName %389 "param"
+               OpName %393 "param"
+               OpName %397 "param"
+               OpName %401 "param"
+               OpName %405 "param"
+               OpName %409 "param"
+               OpName %413 "param"
+               OpName %417 "param"
+               OpName %421 "param"
+               OpName %425 "param"
+               OpName %429 "param"
+               OpName %433 "param"
+               OpName %437 "param"
+               OpName %441 "param"
+               OpName %445 "param"
+               OpName %449 "param"
+               OpName %453 "param"
+               OpName %457 "param"
+               OpName %461 "param"
+               OpName %465 "param"
+               OpName %469 "param"
+               OpName %473 "param"
+               OpName %477 "param"
+               OpName %481 "param"
+               OpName %485 "param"
+               OpName %489 "param"
+               OpName %493 "param"
+               OpName %497 "param"
+               OpName %501 "param"
+               OpName %506 "param"
+               OpName %510 "n"
+               OpName %515 "h"
+               OpName %522 "w"
+               OpName %530 "param"
+               OpName %535 "param"
+               OpName %540 "param"
+               OpName %545 "param"
+               OpName %550 "param"
+               OpName %559 "param"
+               OpName %561 "last"
+               OpName %570 "param"
+               OpName %574 "param"
+               OpName %579 "param"
+               OpName %581 "up"
+               OpName %584 "down"
+               OpName %591 "param"
+               OpName %598 "param"
+               OpName %600 "turn"
+               OpName %603 "pair"
+               OpName %610 "param"
+               OpName %612 "param"
+               OpName %615 "corner"
+               OpName %618 "across"
+               OpName %621 "below"
+               OpName %624 "diagonal"
+               OpName %627 "param"
+               OpName %630 "param"
+               OpName %637 "param"
+               OpName %643 "param"
+               OpDecorate %36 ArrayStride 4
+               OpDecorate %37 Block
+               OpMemberDecorate %37 0 Offset 0
+               OpDecorate %39 Binding 1
+               OpDecorate %39 DescriptorSet 0
+               OpDecorate %73 BuiltIn GlobalInvocationId
+               OpDecorate %80 ArrayStride 4
+               OpDecorate %81 Block
+               OpMemberDecorate %81 0 NonWritable
+               OpMemberDecorate %81 0 Offset 0
+               OpDecorate %83 NonWritable
+               OpDecorate %83 Binding 0
+               OpDecorate %83 DescriptorSet 0
+               OpDecorate %102 RelaxedPrecision
+               OpDecorate %102 BuiltIn SubgroupSize
+               OpDecorate %104 RelaxedPrecision
+               OpDecorate %106 BuiltIn NumSubgroups
+               OpDecorate %110 BuiltIn SubgroupId
+               OpDecorate %114 RelaxedPrecision
+               OpDecorate %114 BuiltIn SubgroupLocalInvocationId
+               OpDecorate %116 RelaxedPrecision
+               OpDecorate %120 BuiltIn SubgroupEqMask
+               OpDecorate %125 BuiltIn SubgroupGeMask
+               OpDecorate %130 BuiltIn SubgroupGtMask
+               OpDecorate %135 BuiltIn SubgroupLeMask
+               OpDecorate %140 BuiltIn SubgroupLtMask
+               OpDecorate %567 RelaxedPrecision
+               OpDecorate %576 RelaxedPrecision
+               OpDecorate %587 RelaxedPrecision
+               OpDecorate %593 RelaxedPrecision
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypePointer Function %6
+          %8 = OpTypeFunction %2 %7
+         %12 = OpTypeBool
+         %13 = OpTypePointer Function %12
+         %14 = OpTypeFunction %2 %13
+         %18 = OpTypeInt 32 1
+         %19 = OpTypePointer Function %18
+         %20 = OpTypeFunction %2 %19
+         %24 = OpTypeFloat 32
+         %25 = OpTypePointer Function %24
+         %26 = OpTypeFunction %2 %25
+         %30 = OpTypeVector %6 2
+         %31 = OpTypePointer Function %30
+         %32 = OpTypeFunction %2 %31
+         %36 = OpTypeRuntimeArray %6
+         %37 = OpTypeStruct %36
+         %38 = OpTypePointer StorageBuffer %37
+         %39 = OpVariable %38 StorageBuffer
+         %40 = OpConstant %18 0
+         %41 = OpTypePointer Private %6
+         %42 = OpVariable %41 Private
+         %44 = OpConstant %18 1
+         %47 = OpTypePointer StorageBuffer %6
+         %50 = OpConstant %6 1
+         %51 = OpConstant %6 0
+         %71 = OpTypeVector %6 3
+         %72 = OpTypePointer Input %71
+         %73 = OpVariable %72 Input
+         %74 = OpTypePointer Input %6
+         %77 = OpConstant %6 114
+         %80 = OpTypeRuntimeArray %6
+         %81 = OpTypeStruct %80
+         %82 = OpTypePointer StorageBuffer %81
+         %83 = OpVariable %82 StorageBuffer
+         %93 = OpConstant %18 1000
+         %96 = OpConstant %24 0.5
+        %102 = OpVariable %74 Input
+        %106 = OpVariable %74 Input
+        %110 = OpVariable %74 Input
+        %114 = OpVariable %74 Input
+        %118 = OpTypeVector %6 4
+        %119 = OpTypePointer Input %118
+        %120 = OpVariable %119 Input
+        %125 = OpVariable %119 Input
+        %130 = OpVariable %119 Input
+        %135 = OpVariable %119 Input
+        %140 = OpVariable %119 Input
+        %146 = OpConstant %6 3
+        %166 = OpConstant %18 16
+        %172 = OpConstant %24 0
+        %188 = OpTypePointer Function %118
+        %198 = OpConstant %6 2
+        %207 = OpConstant %6 6
+        %208 = OpConstantComposite %118 %207 %207 %207 %207
+        %230 = OpConstant %6 4294967295
+        %231 = OpConstantComposite %118 %230 %230 %230 %230
+        %235 = OpConstant %6 246
+        %236 = OpConstantComposite %118 %235 %235 %235 %235
+        %508 = OpTypeInt 8 0
+        %509 = OpTypePointer Function %508
+        %513 = OpTypeInt 16 1
+        %514 = OpTypePointer Function %513
+        %517 = OpTypeInt 16 0
+        %520 = OpTypeInt 64 0
+        %521 = OpTypePointer Function %520
+        %525 = OpConstant %18 20
+        %553 = OpTypeInt 64 1
+        %556 = OpTypeVector %18 2
+        %645 = OpConstantComposite %71 %207 %50 %50
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %79 = OpVariable %7 Function
+         %88 = OpVariable %19 Function
+         %91 = OpVariable %25 Function
+         %98 = OpVariable %13 Function
+        %103 = OpVariable %7 Function
+        %107 = OpVariable %7 Function
+        %111 = OpVariable %7 Function
+        %115 = OpVariable %7 Function
+        %121 = OpVariable %7 Function
+        %126 = OpVariable %7 Function
+        %131 = OpVariable %7 Function
+        %136 = OpVariable %7 Function
+        %141 = OpVariable %7 Function
+        %145 = OpVariable %7 Function
+        %151 = OpVariable %13 Function
+        %155 = OpVariable %13 Function
+        %159 = OpVariable %13 Function
+        %163 = OpVariable %13 Function
+        %169 = OpVariable %13 Function
+        %175 = OpVariable %13 Function
+        %179 = OpVariable %7 Function
+        %186 = OpVariable %31 Function
+        %189 = OpVariable %188 Function
+        %192 = OpVariable %7 Function
+        %205 = OpVariable %7 Function
+        %210 = OpVariable %13 Function
+        %216 = OpVariable %13 Function
+        %220 = OpVariable %7 Function
+        %224 = OpVariable %7 Function
+        %228 = OpVariable %7 Function
+        %233 = OpVariable %7 Function
+        %238 = OpVariable %7 Function
+        %241 = OpVariable %7 Function
+        %245 = OpVariable %7 Function
+        %249 = OpVariable %7 Function
+        %253 = OpVariable %7 Function
+        %257 = OpVariable %7 Function
+        %262 = OpVariable %7 Function
+        %267 = OpVariable %7 Function
+        %272 = OpVariable %7 Function
+        %277 = OpVariable %7 Function
+        %281 = OpVariable %7 Function
+        %285 = OpVariable %7 Function
+        %289 = OpVariable %7 Function
+        %293 = OpVariable %7 Function
+        %297 = OpVariable %7 Function
+        %301 = OpVariable %7 Function
+        %305 = OpVariable %7 Function
+        %309 = OpVariable %7 Function
+        %313 = OpVariable %19 Function
+        %317 = OpVariable %19 Function
+        %321 = OpVariable %19 Function
+        %325 = OpVariable %19 Function
+        %329 = OpVariable %19 Function
+        %333 = OpVariable %19 Function
+        %337 = OpVariable %19 Function
+        %341 = OpVariable %19 Function
+        %345 = OpVariable %7 Function
+        %349 = OpVariable %7 Function
+        %353 = OpVariable %7 Function
+        %357 = OpVariable %7 Function
+        %361 = OpVariable %7 Function
+        %365 = OpVariable %7 Function
+        %369 = OpVariable %7 Function
+        %373 = OpVariable %7 Function
+        %377 = OpVariable %7 Function
+        %381 = OpVariable %7 Function
+        %385 = OpVariable %7 Function
+        %389 = OpVariable %7 Function
+        %393 = OpVariable %13 Function
+        %397 = OpVariable %13 Function
+        %401 = OpVariable %13 Function
+        %405 = OpVariable %13 Function
+        %409 = OpVariable %13 Function
+        %413 = OpVariable %13 Function
+        %417 = OpVariable %13 Function
+        %421 = OpVariable %13 Function
+        %425 = OpVariable %13 Function
+        %429 = OpVariable %13 Function
+        %433 = OpVariable %13 Function
+        %437 = OpVariable %13 Function
+        %441 = OpVariable %25 Function
+        %445 = OpVariable %25 Function
+        %449 = OpVariable %25 Function
+        %453 = OpVariable %25 Function
+        %457 = OpVariable %25 Function
+        %461 = OpVariable %25 Function
+        %465 = OpVariable %25 Function
+        %469 = OpVariable %25 Function
+        %473 = OpVariable %25 Function
+        %477 = OpVariable %25 Function
+        %481 = OpVariable %25 Function
+        %485 = OpVariable %25 Function
+        %489 = OpVariable %25 Function
+        %493 = OpVariable %25 Function
+        %497 = OpVariable %25 Function
+        %501 = OpVariable %25 Function
+        %506 = OpVariable %31 Function
+        %510 = OpVariable %509 Function
+        %515 = OpVariable %514 Function
+        %522 = OpVariable %521 Function
+        %530 = OpVariable %7 Function
+        %535 = OpVariable %7 Function
+        %540 = OpVariable %19 Function
+        %545 = OpVariable %19 Function
+        %550 = OpVariable %31 Function
+        %559 = OpVariable %31 Function
+        %561 = OpVariable %7 Function
+        %570 = OpVariable %7 Function
+        %574 = OpVariable %7 Function
+        %579 = OpVariable %7 Function
+        %581 = OpVariable %7 Function
+        %584 = OpVariable %7 Function
+        %591 = OpVariable %7 Function
+        %598 = OpVariable %7 Function
+        %600 = OpVariable %7 Function
+        %603 = OpVariable %7 Function
+        %610 = OpVariable %7 Function
+        %612 = OpVariable %7 Function
+        %615 = OpVariable %7 Function
+        %618 = OpVariable %7 Function
+        %621 = OpVariable %7 Function
+        %624 = OpVariable %7 Function
+        %627 = OpVariable %7 Function
+        %630 = OpVariable %7 Function
+        %637 = OpVariable %7 Function
+        %643 = OpVariable %7 Function
+         %75 = OpAccessChain %74 %73 %51
+         %76 = OpLoad %6 %75
+         %78 = OpIMul %6 %76 %77
+               OpStore %42 %78
+         %84 = OpAccessChain %74 %73 %51
+         %85 = OpLoad %6 %84
+         %86 = OpAccessChain %47 %83 %40 %85
+         %87 = OpLoad %6 %86
+               OpStore %79 %87
+         %89 = OpLoad %6 %79
+         %90 = OpBitcast %18 %89
+               OpStore %88 %90
+         %92 = OpLoad %18 %88
+         %94 = OpSMod %18 %92 %93
+         %95 = OpConvertSToF %24 %94
+         %97 = OpFMul %24 %95 %96
+               OpStore %91 %97
+         %99 = OpLoad %6 %79
+        %100 = OpBitwiseAnd %6 %99 %50
+        %101 = OpINotEqual %12 %100 %51
+               OpStore %98 %101
+        %104 = OpLoad %6 %102
+               OpStore %103 %104
+        %105 = OpFunctionCall %2 %10 %103
+        %108 = OpLoad %6 %106
+               OpStore %107 %108
+        %109 = OpFunctionCall %2 %10 %107
+        %112 = OpLoad %6 %110
+               OpStore %111 %112
+        %113 = OpFunctionCall %2 %10 %111
+        %116 = OpLoad %6 %114
+               OpStore %115 %116
+        %117 = OpFunctionCall %2 %10 %115
+        %122 = OpAccessChain %74 %120 %51
+        %123 = OpLoad %6 %122
+               OpStore %121 %123
+        %124 = OpFunctionCall %2 %10 %121
+        %127 = OpAccessChain %74 %125 %51
+        %128 = OpLoad %6 %127
+               OpStore %126 %128
+        %129 = OpFunctionCall %2 %10 %126
+        %132 = OpAccessChain %74 %130 %51
+        %133 = OpLoad %6 %132
+               OpStore %131 %133
+        %134 = OpFunctionCall %2 %10 %131
+        %137 = OpAccessChain %74 %135 %51
+        %138 = OpLoad %6 %137
+               OpStore %136 %138
+        %139 = OpFunctionCall %2 %10 %136
+        %142 = OpAccessChain %74 %140 %51
+        %143 = OpLoad %6 %142
+               OpStore %141 %143
+        %144 = OpFunctionCall %2 %10 %141
+        %147 = OpAccessChain %74 %140 %146
+        %148 = OpLoad %6 %147
+               OpStore %145 %148
+        %149 = OpFunctionCall %2 %10 %145
+        %150 = OpGroupNonUniformElect %12 %146
+               OpStore %151 %150
+        %152 = OpFunctionCall %2 %16 %151
+        %153 = OpLoad %12 %98
+        %154 = OpGroupNonUniformAll %12 %146 %153
+               OpStore %155 %154
+        %156 = OpFunctionCall %2 %16 %155
+        %157 = OpLoad %12 %98
+        %158 = OpGroupNonUniformAny %12 %146 %157
+               OpStore %159 %158
+        %160 = OpFunctionCall %2 %16 %159
+        %161 = OpLoad %6 %79
+        %162 = OpGroupNonUniformAllEqual %12 %146 %161
+               OpStore %163 %162
+        %164 = OpFunctionCall %2 %16 %163
+        %165 = OpLoad %6 %79
+        %167 = OpShiftRightLogical %6 %165 %166
+        %168 = OpGroupNonUniformAllEqual %12 %146 %167
+               OpStore %169 %168
+        %170 = OpFunctionCall %2 %16 %169
+        %171 = OpLoad %24 %91
+        %173 = OpFMul %24 %171 %172
+        %174 = OpGroupNonUniformAllEqual %12 %146 %173
+               OpStore %175 %174
+        %176 = OpFunctionCall %2 %16 %175
+        %177 = OpLoad %6 %79
+        %178 = OpGroupNonUniformBroadcast %6 %146 %177 %50
+               OpStore %179 %178
+        %180 = OpFunctionCall %2 %10 %179
+        %181 = OpLoad %6 %79
+        %182 = OpLoad %6 %79
+        %183 = OpNot %6 %182
+        %184 = OpCompositeConstruct %30 %181 %183
+        %185 = OpGroupNonUniformBroadcastFirst %30 %146 %184
+               OpStore %186 %185
+        %187 = OpFunctionCall %2 %34 %186
+        %190 = OpLoad %12 %98
+        %191 = OpGroupNonUniformBallot %118 %146 %190
+               OpStore %189 %191
+        %193 = OpAccessChain %7 %189 %51
+        %194 = OpLoad %6 %193
+               OpStore %192 %194
+        %195 = OpFunctionCall %2 %10 %192
+        %196 = OpAccessChain %7 %189 %50
+        %197 = OpLoad %6 %196
+        %199 = OpAccessChain %7 %189 %198
+        %200 = OpLoad %6 %199
+        %201 = OpBitwiseOr %6 %197 %200
+        %202 = OpAccessChain %7 %189 %146
+        %203 = OpLoad %6 %202
+        %204 = OpBitwiseOr %6 %201 %203
+               OpStore %205 %204
+        %206 = OpFunctionCall %2 %10 %205
+        %209 = OpGroupNonUniformInverseBallot %12 %146 %208
+               OpStore %210 %209
+        %211 = OpFunctionCall %2 %16 %210
+        %212 = OpLoad %118 %189
+        %213 = OpLoad %6 %79
+        %214 = OpBitwiseAnd %6 %213 %146
+        %215 = OpGroupNonUniformBallotBitExtract %12 %146 %212 %214
+               OpStore %216 %215
+        %217 = OpFunctionCall %2 %16 %216
+        %218 = OpLoad %118 %189
+        %219 = OpGroupNonUniformBallotBitCount %6 %146 Reduce %218
+               OpStore %220 %219
+        %221 = OpFunctionCall %2 %10 %220
+        %222 = OpLoad %118 %189
+        %223 = OpGroupNonUniformBallotBitCount %6 %146 InclusiveScan %222
+               OpStore %224 %223
+        %225 = OpFunctionCall %2 %10 %224
+        %226 = OpLoad %118 %189
+        %227 = OpGroupNonUniformBallotBitCount %6 %146 ExclusiveScan %226
+               OpStore %228 %227
+        %229 = OpFunctionCall %2 %10 %228
+        %232 = OpGroupNonUniformBallotBitCount %6 %146 Reduce %231
+               OpStore %233 %232
+        %234 = OpFunctionCall %2 %10 %233
+        %237 = OpGroupNonUniformBallotFindLSB %6 %146 %236
+               OpStore %238 %237
+        %239 = OpFunctionCall %2 %10 %238
+        %240 = OpGroupNonUniformBallotFindMSB %6 %146 %236
+               OpStore %241 %240
+        %242 = OpFunctionCall %2 %10 %241
+        %243 = OpLoad %6 %79
+        %244 = OpGroupNonUniformIAdd %6 %146 Reduce %243
+               OpStore %245 %244
+        %246 = OpFunctionCall %2 %10 %245
+        %247 = OpLoad %6 %79
+        %248 = OpGroupNonUniformIAdd %6 %146 InclusiveScan %247
+               OpStore %249 %248
+        %250 = OpFunctionCall %2 %10 %249
+        %251 = OpLoad %6 %79
+        %252 = OpGroupNonUniformIAdd %6 %146 ExclusiveScan %251
+               OpStore %253 %252
+        %254 = OpFunctionCall %2 %10 %253
+        %255 = OpLoad %6 %79
+        %256 = OpGroupNonUniformIAdd %6 %146 ClusteredReduce %255 %198
+               OpStore %257 %256
+        %258 = OpFunctionCall %2 %10 %257
+        %259 = OpLoad %6 %79
+        %260 = OpBitwiseOr %6 %259 %50
+        %261 = OpGroupNonUniformIMul %6 %146 Reduce %260
+               OpStore %262 %261
+        %263 = OpFunctionCall %2 %10 %262
+        %264 = OpLoad %6 %79
+        %265 = OpBitwiseOr %6 %264 %50
+        %266 = OpGroupNonUniformIMul %6 %146 InclusiveScan %265
+               OpStore %267 %266
+        %268 = OpFunctionCall %2 %10 %267
+        %269 = OpLoad %6 %79
+        %270 = OpBitwiseOr %6 %269 %50
+        %271 = OpGroupNonUniformIMul %6 %146 ExclusiveScan %270
+               OpStore %272 %271
+        %273 = OpFunctionCall %2 %10 %272
+        %274 = OpLoad %6 %79
+        %275 = OpBitwiseOr %6 %274 %50
+        %276 = OpGroupNonUniformIMul %6 %146 ClusteredReduce %275 %198
+               OpStore %277 %276
+        %278 = OpFunctionCall %2 %10 %277
+        %279 = OpLoad %6 %79
+        %280 = OpGroupNonUniformUMin %6 %146 Reduce %279
+               OpStore %281 %280
+        %282 = OpFunctionCall %2 %10 %281
+        %283 = OpLoad %6 %79
+        %284 = OpGroupNonUniformUMin %6 %146 InclusiveScan %283
+               OpStore %285 %284
+        %286 = OpFunctionCall %2 %10 %285
+        %287 = OpLoad %6 %79
+        %288 = OpGroupNonUniformUMin %6 %146 ExclusiveScan %287
+               OpStore %289 %288
+        %290 = OpFunctionCall %2 %10 %289
+        %291 = OpLoad %6 %79
+        %292 = OpGroupNonUniformUMin %6 %146 ClusteredReduce %291 %198
+               OpStore %293 %292
+        %294 = OpFunctionCall %2 %10 %293
+        %295 = OpLoad %6 %79
+        %296 = OpGroupNonUniformUMax %6 %146 Reduce %295
+               OpStore %297 %296
+        %298 = OpFunctionCall %2 %10 %297
+        %299 = OpLoad %6 %79
+        %300 = OpGroupNonUniformUMax %6 %146 InclusiveScan %299
+               OpStore %301 %300
+        %302 = OpFunctionCall %2 %10 %301
+        %303 = OpLoad %6 %79
+        %304 = OpGroupNonUniformUMax %6 %146 ExclusiveScan %303
+               OpStore %305 %304
+        %306 = OpFunctionCall %2 %10 %305
+        %307 = OpLoad %6 %79
+        %308 = OpGroupNonUniformUMax %6 %146 ClusteredReduce %307 %198
+               OpStore %309 %308
+        %310 = OpFunctionCall %2 %10 %309
+        %311 = OpLoad %18 %88
+        %312 = OpGroupNonUniformSMin %18 %146 Reduce %311
+               OpStore %313 %312
+        %314 = OpFunctionCall %2 %22 %313
+        %315 = OpLoad %18 %88
+        %316 = OpGroupNonUniformSMin %18 %146 InclusiveScan %315
+               OpStore %317 %316
+        %318 = OpFunctionCall %2 %22 %317
+        %319 = OpLoad %18 %88
+        %320 = OpGroupNonUniformSMin %18 %146 ExclusiveScan %319
+               OpStore %321 %320
+        %322 = OpFunctionCall %2 %22 %321
+        %323 = OpLoad %18 %88
+        %324 = OpGroupNonUniformSMin %18 %146 ClusteredReduce %323 %198
+               OpStore %325 %324
+        %326 = OpFunctionCall %2 %22 %325
+        %327 = OpLoad %18 %88
+        %328 = OpGroupNonUniformSMax %18 %146 Reduce %327
+               OpStore %329 %328
+        %330 = OpFunctionCall %2 %22 %329
+        %331 = OpLoad %18 %88
+        %332 = OpGroupNonUniformSMax %18 %146 InclusiveScan %331
+               OpStore %333 %332
+        %334 = OpFunctionCall %2 %22 %333
+        %335 = OpLoad %18 %88
+        %336 = OpGroupNonUniformSMax %18 %146 ExclusiveScan %335
+               OpStore %337 %336
+        %338 = OpFunctionCall %2 %22 %337
+        %339 = OpLoad %18 %88
+        %340 = OpGroupNonUniformSMax %18 %146 ClusteredReduce %339 %198
+               OpStore %341 %340
+        %342 = OpFunctionCall %2 %22 %341
+        %343 = OpLoad %6 %79
+        %344 = OpGroupNonUniformBitwiseAnd %6 %146 Reduce %343
+               OpStore %345 %344
+        %346 = OpFunctionCall %2 %10 %345
+        %347 = OpLoad %6 %79
+        %348 = OpGroupNonUniformBitwiseAnd %6 %146 InclusiveScan %347
+               OpStore %349 %348
+        %350 = OpFunctionCall %2 %10 %349
+        %351 = OpLoad %6 %79
+        %352 = OpGroupNonUniformBitwiseAnd %6 %146 ExclusiveScan %351
+               OpStore %353 %352
+        %354 = OpFunctionCall %2 %10 %353
+        %355 = OpLoad %6 %79
+        %356 = OpGroupNonUniformBitwiseAnd %6 %146 ClusteredReduce %355 %198
+               OpStore %357 %356
+        %358 = OpFunctionCall %2 %10 %357
+        %359 = OpLoad %6 %79
+        %360 = OpGroupNonUniformBitwiseOr %6 %146 Reduce %359
+               OpStore %361 %360
+        %362 = OpFunctionCall %2 %10 %361
+        %363 = OpLoad %6 %79
+        %364 = OpGroupNonUniformBitwiseOr %6 %146 InclusiveScan %363
+               OpStore %365 %364
+        %366 = OpFunctionCall %2 %10 %365
+        %367 = OpLoad %6 %79
+        %368 = OpGroupNonUniformBitwiseOr %6 %146 ExclusiveScan %367
+               OpStore %369 %368
+        %370 = OpFunctionCall %2 %10 %369
+        %371 = OpLoad %6 %79
+        %372 = OpGroupNonUniformBitwiseOr %6 %146 ClusteredReduce %371 %198
+               OpStore %373 %372
+        %374 = OpFunctionCall %2 %10 %373
+        %375 = OpLoad %6 %79
+        %376 = OpGroupNonUniformBitwiseXor %6 %146 Reduce %375
+               OpStore %377 %376
+        %378 = OpFunctionCall %2 %10 %377
+        %379 = OpLoad %6 %79
+        %380 = OpGroupNonUniformBitwiseXor %6 %146 InclusiveScan %379
+               OpStore %381 %380
+        %382 = OpFunctionCall %2 %10 %381
+        %383 = OpLoad %6 %79
+        %384 = OpGroupNonUniformBitwiseXor %6 %146 ExclusiveScan %383
+               OpStore %385 %384
+        %386 = OpFunctionCall %2 %10 %385
+        %387 = OpLoad %6 %79
+        %388 = OpGroupNonUniformBitwiseXor %6 %146 ClusteredReduce %387 %198
+               OpStore %389 %388
+        %390 = OpFunctionCall %2 %10 %389
+        %391 = OpLoad %12 %98
+        %392 = OpGroupNonUniformLogicalAnd %12 %146 Reduce %391
+               OpStore %393 %392
+        %394 = OpFunctionCall %2 %16 %393
+        %395 = OpLoad %12 %98
+        %396 = OpGroupNonUniformLogicalAnd %12 %146 InclusiveScan %395
+               OpStore %397 %396
+        %398 = OpFunctionCall %2 %16 %397
+        %399 = OpLoad %12 %98
+        %400 = OpGroupNonUniformLogicalAnd %12 %146 ExclusiveScan %399
+               OpStore %401 %400
+        %402 = OpFunctionCall %2 %16 %401
+        %403 = OpLoad %12 %98
+        %404 = OpGroupNonUniformLogicalAnd %12 %146 ClusteredReduce %403 %198
+               OpStore %405 %404
+        %406 = OpFunctionCall %2 %16 %405
+        %407 = OpLoad %12 %98
+        %408 = OpGroupNonUniformLogicalOr %12 %146 Reduce %407
+               OpStore %409 %408
+        %410 = OpFunctionCall %2 %16 %409
+        %411 = OpLoad %12 %98
+        %412 = OpGroupNonUniformLogicalOr %12 %146 InclusiveScan %411
+               OpStore %413 %412
+        %414 = OpFunctionCall %2 %16 %413
+        %415 = OpLoad %12 %98
+        %416 = OpGroupNonUniformLogicalOr %12 %146 ExclusiveScan %415
+               OpStore %417 %416
+        %418 = OpFunctionCall %2 %16 %417
+        %419 = OpLoad %12 %98
+        %420 = OpGroupNonUniformLogicalOr %12 %146 ClusteredReduce %419 %198
+               OpStore %421 %420
+        %422 = OpFunctionCall %2 %16 %421
+        %423 = OpLoad %12 %98
+        %424 = OpGroupNonUniformLogicalXor %12 %146 Reduce %423
+               OpStore %425 %424
+        %426 = OpFunctionCall %2 %16 %425
+        %427 = OpLoad %12 %98
+        %428 = OpGroupNonUniformLogicalXor %12 %146 InclusiveScan %427
+               OpStore %429 %428
+        %430 = OpFunctionCall %2 %16 %429
+        %431 = OpLoad %12 %98
+        %432 = OpGroupNonUniformLogicalXor %12 %146 ExclusiveScan %431
+               OpStore %433 %432
+        %434 = OpFunctionCall %2 %16 %433
+        %435 = OpLoad %12 %98
+        %436 = OpGroupNonUniformLogicalXor %12 %146 ClusteredReduce %435 %198
+               OpStore %437 %436
+        %438 = OpFunctionCall %2 %16 %437
+        %439 = OpLoad %24 %91
+        %440 = OpGroupNonUniformFAdd %24 %146 Reduce %439
+               OpStore %441 %440
+        %442 = OpFunctionCall %2 %28 %441
+        %443 = OpLoad %24 %91
+        %444 = OpGroupNonUniformFAdd %24 %146 InclusiveScan %443
+               OpStore %445 %444
+        %446 = OpFunctionCall %2 %28 %445
+        %447 = OpLoad %24 %91
+        %448 = OpGroupNonUniformFAdd %24 %146 ExclusiveScan %447
+               OpStore %449 %448
+        %450 = OpFunctionCall %2 %28 %449
+        %451 = OpLoad %24 %91
+        %452 = OpGroupNonUniformFAdd %24 %146 ClusteredReduce %451 %198
+               OpStore %453 %452
+        %454 = OpFunctionCall %2 %28 %453
+        %455 = OpLoad %24 %91
+        %456 = OpGroupNonUniformFMul %24 %146 Reduce %455
+               OpStore %457 %456
+        %458 = OpFunctionCall %2 %28 %457
+        %459 = OpLoad %24 %91
+        %460 = OpGroupNonUniformFMul %24 %146 InclusiveScan %459
+               OpStore %461 %460
+        %462 = OpFunctionCall %2 %28 %461
+        %463 = OpLoad %24 %91
+        %464 = OpGroupNonUniformFMul %24 %146 ExclusiveScan %463
+               OpStore %465 %464
+        %466 = OpFunctionCall %2 %28 %465
+        %467 = OpLoad %24 %91
+        %468 = OpGroupNonUniformFMul %24 %146 ClusteredReduce %467 %198
+               OpStore %469 %468
+        %470 = OpFunctionCall %2 %28 %469
+        %471 = OpLoad %24 %91
+        %472 = OpGroupNonUniformFMin %24 %146 Reduce %471
+               OpStore %473 %472
+        %474 = OpFunctionCall %2 %28 %473
+        %475 = OpLoad %24 %91
+        %476 = OpGroupNonUniformFMin %24 %146 InclusiveScan %475
+               OpStore %477 %476
+        %478 = OpFunctionCall %2 %28 %477
+        %479 = OpLoad %24 %91
+        %480 = OpGroupNonUniformFMin %24 %146 ExclusiveScan %479
+               OpStore %481 %480
+        %482 = OpFunctionCall %2 %28 %481
+        %483 = OpLoad %24 %91
+        %484 = OpGroupNonUniformFMin %24 %146 ClusteredReduce %483 %198
+               OpStore %485 %484
+        %486 = OpFunctionCall %2 %28 %485
+        %487 = OpLoad %24 %91
+        %488 = OpGroupNonUniformFMax %24 %146 Reduce %487
+               OpStore %489 %488
+        %490 = OpFunctionCall %2 %28 %489
+        %491 = OpLoad %24 %91
+        %492 = OpGroupNonUniformFMax %24 %146 InclusiveScan %491
+               OpStore %493 %492
+        %494 = OpFunctionCall %2 %28 %493
+        %495 = OpLoad %24 %91
+        %496 = OpGroupNonUniformFMax %24 %146 ExclusiveScan %495
+               OpStore %497 %496
+        %498 = OpFunctionCall %2 %28 %497
+        %499 = OpLoad %24 %91
+        %500 = OpGroupNonUniformFMax %24 %146 ClusteredReduce %499 %198
+               OpStore %501 %500
+        %502 = OpFunctionCall %2 %28 %501
+        %503 = OpLoad %6 %79
+        %504 = OpCompositeConstruct %30 %503 %50
+        %505 = OpGroupNonUniformIAdd %30 %146 Reduce %504
+               OpStore %506 %505
+        %507 = OpFunctionCall %2 %34 %506
+        %511 = OpLoad %6 %79
+        %512 = OpUConvert %508 %511
+               OpStore %510 %512
+        %516 = OpLoad %6 %79
+        %518 = OpUConvert %517 %516
+        %519 = OpBitcast %513 %518
+               OpStore %515 %519
+        %523 = OpLoad %6 %79
+        %524 = OpUConvert %520 %523
+        %526 = OpShiftLeftLogical %520 %524 %525
+               OpStore %522 %526
+        %527 = OpLoad %508 %510
+        %528 = OpGroupNonUniformIAdd %508 %146 InclusiveScan %527
+        %529 = OpUConvert %6 %528
+               OpStore %530 %529
+        %531 = OpFunctionCall %2 %10 %530
+        %532 = OpLoad %508 %510
+        %533 = OpGroupNonUniformUMin %508 %146 Reduce %532
+        %534 = OpUConvert %6 %533
+               OpStore %535 %534
+        %536 = OpFunctionCall %2 %10 %535
+        %537 = OpLoad %513 %515
+        %538 = OpGroupNonUniformSMin %513 %146 ExclusiveScan %537
+        %539 = OpSConvert %18 %538
+               OpStore %540 %539
+        %541 = OpFunctionCall %2 %22 %540
+        %542 = OpLoad %513 %515
+        %543 = OpGroupNonUniformSMax %513 %146 Reduce %542
+        %544 = OpSConvert %18 %543
+               OpStore %545 %544
+        %546 = OpFunctionCall %2 %22 %545
+        %547 = OpLoad %520 %522
+        %548 = OpGroupNonUniformIAdd %520 %146 Reduce %547
+        %549 = OpBitcast %30 %548
+               OpStore %550 %549
+        %551 = OpFunctionCall %2 %34 %550
+        %552 = OpLoad %520 %522
+        %554 = OpBitcast %553 %552
+        %555 = OpGroupNonUniformSMax %553 %146 ExclusiveScan %554
+        %557 = OpBitcast %556 %555
+        %558 = OpBitcast %30 %557
+               OpStore %559 %558
+        %560 = OpFunctionCall %2 %34 %559
+        %562 = OpLoad %6 %110
+        %563 = OpIEqual %12 %562 %51
+        %564 = OpSelect %6 %563 %146 %50
+               OpStore %561 %564
+        %565 = OpLoad %6 %79
+        %566 = OpLoad %6 %561
+        %567 = OpLoad %6 %114
+        %568 = OpISub %6 %566 %567
+        %569 = OpGroupNonUniformShuffle %6 %146 %565 %568
+               OpStore %570 %569
+        %571 = OpFunctionCall %2 %10 %570
+        %572 = OpLoad %6 %79
+        %573 = OpGroupNonUniformShuffleXor %6 %146 %572 %50
+               OpStore %574 %573
+        %575 = OpFunctionCall %2 %10 %574
+        %576 = OpLoad %6 %114
+        %577 = OpUGreaterThanEqual %12 %576 %50
+        %578 = OpSelect %6 %577 %50 %51
+               OpStore %579 %578
+        %580 = OpFunctionCall %2 %10 %579
+        %582 = OpLoad %6 %79
+        %583 = OpGroupNonUniformShuffleUp %6 %146 %582 %50
+               OpStore %581 %583
+        %585 = OpLoad %6 %79
+        %586 = OpGroupNonUniformShuffleDown %6 %146 %585 %50
+               OpStore %584 %586
+        %587 = OpLoad %6 %114
+        %588 = OpUGreaterThanEqual %12 %587 %50
+        %589 = OpLoad %6 %581
+        %590 = OpSelect %6 %588 %589 %51
+               OpStore %591 %590
+        %592 = OpFunctionCall %2 %10 %591
+        %593 = OpLoad %6 %114
+        %594 = OpLoad %6 %561
+        %595 = OpULessThan %12 %593 %594
+        %596 = OpLoad %6 %584
+        %597 = OpSelect %6 %595 %596 %51
+               OpStore %598 %597
+        %599 = OpFunctionCall %2 %10 %598
+        %601 = OpLoad %6 %79
+        %602 = OpGroupNonUniformRotateKHR %6 %146 %601 %146
+               OpStore %600 %602
+        %604 = OpLoad %6 %79
+        %605 = OpGroupNonUniformRotateKHR %6 %146 %604 %50 %198
+               OpStore %603 %605
+        %606 = OpLoad %6 %110
+        %607 = OpIEqual %12 %606 %51
+        %608 = OpLoad %6 %600
+        %609 = OpSelect %6 %607 %608 %51
+               OpStore %610 %609
+        %611 = OpFunctionCall %2 %10 %610
+        %613 = OpLoad %6 %603
+               OpStore %612 %613
+        %614 = OpFunctionCall %2 %10 %612
+        %616 = OpLoad %6 %79
+        %617 = OpGroupNonUniformQuadBroadcast %6 %146 %616 %50
+               OpStore %615 %617
+        %619 = OpLoad %6 %79
+        %620 = OpGroupNonUniformQuadSwap %6 %146 %619 %51
+               OpStore %618 %620
+        %622 = OpLoad %6 %79
+        %623 = OpGroupNonUniformQuadSwap %6 %146 %622 %50
+               OpStore %621 %623
+        %625 = OpLoad %6 %79
+        %626 = OpGroupNonUniformQuadSwap %6 %146 %625 %198
+               OpStore %624 %626
+        %628 = OpLoad %6 %615
+               OpStore %627 %628
+        %629 = OpFunctionCall %2 %10 %627
+        %631 = OpLoad %6 %618
+               OpStore %630 %631
+        %632 = OpFunctionCall %2 %10 %630
+        %633 = OpLoad %6 %110
+        %634 = OpIEqual %12 %633 %51
+        %635 = OpLoad %6 %621
+        %636 = OpSelect %6 %634 %635 %51
+               OpStore %637 %636
+        %638 = OpFunctionCall %2 %10 %637
+        %639 = OpLoad %6 %110
+        %640 = OpIEqual %12 %639 %51
+        %641 = OpLoad %6 %624
+        %642 = OpSelect %6 %640 %641 %51
+               OpStore %643 %642
+        %644 = OpFunctionCall %2 %10 %643
+               OpReturn
+               OpFunctionEnd
+         %10 = OpFunction %2 None %8
+          %9 = OpFunctionParameter %7
+         %11 = OpLabel
+         %43 = OpLoad %6 %42
+         %45 = OpIAdd %6 %43 %44
+               OpStore %42 %45
+         %46 = OpLoad %6 %9
+         %48 = OpAccessChain %47 %39 %40 %43
+               OpStore %48 %46
+               OpReturn
+               OpFunctionEnd
+         %16 = OpFunction %2 None %14
+         %15 = OpFunctionParameter %13
+         %17 = OpLabel
+         %53 = OpVariable %7 Function
+         %49 = OpLoad %12 %15
+         %52 = OpSelect %6 %49 %50 %51
+               OpStore %53 %52
+         %54 = OpFunctionCall %2 %10 %53
+               OpReturn
+               OpFunctionEnd
+         %22 = OpFunction %2 None %20
+         %21 = OpFunctionParameter %19
+         %23 = OpLabel
+         %57 = OpVariable %7 Function
+         %55 = OpLoad %18 %21
+         %56 = OpBitcast %6 %55
+               OpStore %57 %56
+         %58 = OpFunctionCall %2 %10 %57
+               OpReturn
+               OpFunctionEnd
+         %28 = OpFunction %2 None %26
+         %27 = OpFunctionParameter %25
+         %29 = OpLabel
+         %61 = OpVariable %7 Function
+         %59 = OpLoad %24 %27
+         %60 = OpBitcast %6 %59
+               OpStore %61 %60
+         %62 = OpFunctionCall %2 %10 %61
+               OpReturn
+               OpFunctionEnd
+         %34 = OpFunction %2 None %32
+         %33 = OpFunctionParameter %31
+         %35 = OpLabel
+         %63 = OpVariable %7 Function
+         %67 = OpVariable %7 Function
+         %64 = OpAccessChain %7 %33 %51
+         %65 = OpLoad %6 %64
+               OpStore %63 %65
+         %66 = OpFunctionCall %2 %10 %63
+         %68 = OpAccessChain %7 %33 %50
+         %69 = OpLoad %6 %68
+               OpStore %67 %69
+         %70 = OpFunctionCall %2 %10 %67
+               OpReturn
+               OpFunctionEnd

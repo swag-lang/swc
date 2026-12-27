@@ -51,7 +51,7 @@ const TwoStopGradientHeight = 96
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, TwoStopGradientWidth, TwoStopGradientHeight)
+    var context        = expect gpu.createContext(TwoStopGradientWidth, TwoStopGradientHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -97,7 +97,7 @@ const TwoStopGradientHeight = 96
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 11, 7)
+    var context        = expect gpu.createContext(11, 7)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     let actual = maskedScene(gpu)

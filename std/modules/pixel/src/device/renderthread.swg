@@ -28,7 +28,7 @@ struct RenderThreadError
 // worker.start(ref backend)
 // defer worker.close()
 // let renderer: IRenderer = ref worker
-// var context = try renderer.createContext(null, 32, 32)
+// var context = try renderer.createContext(32, 32)
 // defer renderer.deleteContext(ref context)
 // renderer.init()
 // renderer.begin(context)
@@ -49,7 +49,6 @@ struct RenderThread
         completedSerial:     Swag.AtomicValue!{u64}
         completionStatus:    Sync.EventStatus
         stopping:            bool
-        nativeWindow:        bool
         late fonts:          *FontCache
         presentMicroseconds: u64
     }
@@ -67,7 +66,6 @@ impl RenderThread
     {
         Swag.assert(not .thread.isValid(), "render worker is already running")
         .backend          = backend
-        .nativeWindow     = backend.needsNativeWindow()
         .fonts            = backend.fontCache()
         .stopping         = false
         .requestSerial    = 0
@@ -270,15 +268,12 @@ private impl RenderThread
 
 impl IRenderer for RenderThread
 {
-    mtd const impl needsNativeWindow()->bool => .nativeWindow
     mtd impl fontCache()->*FontCache         => .fonts
 
-    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
-        where result from renderHandle
-        where me keeps renderHandle
+    mtd impl createContext(width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
     {
         var result: #returntype
-        try .executeFallible(func|me, renderHandle, width, height, shared, ref result|() fail { result = try me.backend.createContext(renderHandle, width, height, shared) })
+        try .executeFallible(func|me, width, height, shared, ref result|() fail { result = try me.backend.createContext(width, height, shared) })
         return result
     }
 
@@ -365,23 +360,6 @@ impl IRenderer for RenderThread
         var result: #returntype
         .execute(func|me, ref image, ref result|() { result = me.backend.addImage(image) })
         return result
-    }
-
-    mtd impl importExternalImage(image: ExternalImage)->Texture fail
-    {
-        var result: #returntype
-        try .executeFallible(func|me, ref image, ref result|() fail { result = try me.backend.importExternalImage(image) })
-        return result
-    }
-
-    mtd impl acquireExternalImage(texture: Texture, hold: bool = false) fail
-    {
-        try .executeFallible(func|me, ref texture, hold|() fail { try me.backend.acquireExternalImage(texture, hold) })
-    }
-
-    mtd impl releaseExternalImage(texture: Texture) fail
-    {
-        try .executeFallible(func|me, ref texture|() fail { try me.backend.releaseExternalImage(texture) })
     }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture

@@ -14,11 +14,8 @@ struct PresentProbe
 
 impl IRenderer for PresentProbe
 {
-    mtd const impl needsNativeWindow()->bool => false
-
-    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
+    mtd impl createContext(width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
     {
-        Swag.require(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.require(width > 0 and height > 0, "renderer context dimensions must be positive")
         if .rejectContext
         {
@@ -26,7 +23,7 @@ impl IRenderer for PresentProbe
         }
 
         .workerId = Env.Process.currentThreadId()
-        return RenderContext{renderHandle, null, width, height}
+        return RenderContext{null, width, height}
     }
 
     mtd impl deleteContext(context: *RenderContext)
@@ -102,29 +99,10 @@ impl IRenderer for PresentProbe
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .cpu.addImageImpl(view)
     mtd impl addImage(view: *const HdrPlanarView)->Texture => .cpu.addImageImpl(view)
 
-    mtd impl releaseExternalImage(texture: Texture) fail
-    {
-        discard texture
-        fail RenderResourceError{"the probe cannot synchronize external GPU images"}
-    }
-
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
     mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .cpu.updateHdrImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
-
-    mtd impl importExternalImage(image: ExternalImage)->Texture fail
-    {
-        var owned = image
-        owned.close()
-        fail RenderResourceError{"the probe cannot import external GPU images"}
-    }
-
-    mtd impl acquireExternalImage(texture: Texture, _: bool = false) fail
-    {
-        discard texture
-        fail RenderResourceError{"the probe cannot synchronize external GPU images"}
-    }
 
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .cpu.updateTextureImpl(texture, pixels)
 

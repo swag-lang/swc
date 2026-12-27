@@ -142,7 +142,7 @@ impl ModelWindowProbe
     Swag.require(Path.equals(window.currentFile, file) and window.choices[window.activeChoiceIndex].key == "model")
     Swag.require(model.nodeCount == 1 and model.meshCount == 1 and model.triangleCount == 12)
     Swag.require(model.borrowedView and model.borrowedTexture.isValid() and not model.cpuFrames)
-    Swag.require(not model.texture.isValid() and not model.sharedSlot)
+    Swag.require(not model.texture.isValid())
     Swag.require(app.renderer is Pixel.RenderGpu and app.vulkanDevice() == backend)
     let previous = model.borrowedFrame
 

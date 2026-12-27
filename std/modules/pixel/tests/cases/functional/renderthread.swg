@@ -14,7 +14,7 @@ using Core, Core.Math
     let renderer: IRenderer = ref worker
     scope
     {
-        var context = expect renderer.createContext(null, 64, 64)
+        var context = expect renderer.createContext(64, 64)
         defer renderer.deleteContext(ref context)
         Swag.require(backend.workerId != Env.Process.currentThreadId())
         renderer.init()
@@ -47,7 +47,7 @@ using Core, Core.Math
     for 3
     {
         var errorOutcome: Swag.Error
-        discard catch renderer.createContext(null, 32, 32) into errorOutcome
+        discard catch renderer.createContext(32, 32) into errorOutcome
         let error = errorOutcome.value()
         Swag.require(error is RenderThreadError)
         let message = String.from(Errors.message(error))

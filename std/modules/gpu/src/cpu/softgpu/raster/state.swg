@@ -49,7 +49,7 @@ namespace Raster
     // The signed area of Vulkan is computed with window coordinates whose y axis points down the
     // image. `CounterClockwise` makes triangles that go counter-clockwise as the image is displayed
     // (y down) front facing. A projection that flips y on its way to the window reverses that
-    // winding, so a caller that follows the OpenGL convention passes the opposite value.
+    // winding, so a caller using y-up clip coordinates passes the opposite value.
     enum FrontFace
     {
         CounterClockwise     // A positive Vulkan signed area is front facing.

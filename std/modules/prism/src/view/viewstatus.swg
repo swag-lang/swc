@@ -54,17 +54,6 @@ struct ViewCookStats
     }
 }
 
-// A rendered GPU image handed from a [[Prism.View]] to its presenter.
-struct SharedViewFrame
-{
-    public
-    {
-        slot:   u32     // Slot identifier, or zero when no frame is available.
-        image:  Pixel.ExternalImage     // New import handles, empty when the slot retains its image.
-        serial: u64     // Request serial of this image and its picking pose.
-    }
-}
-
 // Work that started on a render or streaming thread since the last [[Prism.View.takeActivity]].
 #[Swag.EnumFlags]
 enum ViewActivity

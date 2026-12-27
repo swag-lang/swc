@@ -3,7 +3,7 @@
 
 using Swag, Core
 
-// Offset from exact pixel center ties, which Vulkan and OpenGL can assign to different edges.
+// Offset from exact pixel-center ties to compare hairline coverage consistently.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {

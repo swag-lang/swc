@@ -70,7 +70,6 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.xlsx.md](app.scope.xlsx.md) | Swag Scope XLSX viewer |
 | [app.scope.xml.md](app.scope.xml.md) | Swag Scope XML viewer |
 | [app.vault.md](app.vault.md) | Swag Vault |
-| [design.gpu.md](design.gpu.md) | One GPU layer under Pixel and Prism, shared by GUI, and the end of OpenGL |
 | [design.multiview.md](design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
 | [design.safety.md](design.safety.md) | Strict safety: the guarantee, its checkers and the migration of the workspaces |
 | [design.silence.md](design.silence.md) | Silence charter migration: themes, controls, dialogs and applications in the Swag workspaces |
@@ -90,7 +89,6 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.gui.pdf.md](std.gui.pdf.md) | PDF engine and view in `std/gui` |
 | [std.net.md](std.net.md) | `std/net` |
 | [std.neural.md](std.neural.md) | `std/neural` local neural network inference |
-| [std.ogl.md](std.ogl.md) | OpenGL bindings and context dispatch (`Pixel.Ogl`, in `std/pixel`) |
 | [std.pixel.image.md](std.pixel.image.md) | Image codecs and SVG decoding in `std/pixel` |
 | [std.pixel.md](std.pixel.md) | `std/pixel` |
 | [std.prism.geometry.md](std.prism.geometry.md) | Prism virtualized geometry |
@@ -188,7 +186,7 @@ Concerns, every one that applies:
 | `#robustness` | error handling, recovery, cancellation, device loss, diagnostics of failures |
 | `#memory` | memory footprint, allocations, budgets, leaks |
 | `#concurrency` | threads, jobs, scheduling, races, atomics |
-| `#gpu` | GPU work, shaders, Vulkan, OpenGL |
+| `#gpu` | GPU work, shaders and Vulkan |
 | `#simd` | vectorization, CPU kernels |
 | `#ui` | what the user sees or does in an interface (interaction, layout, controls) |
 | `#rendering` | pixels produced by a renderer, rasterizer, layout engine or viewer |

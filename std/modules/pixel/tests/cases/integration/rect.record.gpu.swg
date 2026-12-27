@@ -11,7 +11,7 @@ using Core
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 16, 16)
+    var context        = expect gpu.createContext(16, 16)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -44,7 +44,7 @@ using Core
     expectedPainter.fillRect({2, 3, 8, 6}, color)
     expectedPainter.end()
     let expected = renderCpu(16, 16, ref expectedPainter)
-    Testing.assertImagesNear(ref expected, ref actual, "rect.record.ogl", {maxChannelDelta: 0})
+    Testing.assertImagesNear(ref expected, ref actual, "rect.record.gpu", {maxChannelDelta: 0})
     gpu.end()
     Swag.require(device.stats().validationMessages == 0)
 }

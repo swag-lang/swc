@@ -56,7 +56,7 @@ public impl Application
     mtd vulkanDevice()->maybe *Gpu.VulkanDevice => .vulkan
 
     // Reports whether this application creates and manages desktop windows.
-    mtd const usesNativeWindows()->bool => .vulkanRequested or .renderer == null or .renderer.needsNativeWindow()
+    mtd const usesNativeWindows()->bool => .vulkanRequested or .renderer == null
 }
 
 impl Application

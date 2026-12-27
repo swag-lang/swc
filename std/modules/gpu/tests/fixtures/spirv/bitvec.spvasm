@@ -1,0 +1,96 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 53
+
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %12 %16
+               OpExecutionMode %4 LocalSize 1 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %10 "Out"
+               OpMemberName %10 0 "inserted"
+               OpMemberName %10 1 "unsignedField"
+               OpMemberName %10 2 "signedField"
+               OpName %12 "outb"
+               OpName %14 "In"
+               OpMemberName %14 0 "a"
+               OpMemberName %14 1 "b"
+               OpMemberName %14 2 "offset"
+               OpMemberName %14 3 "count"
+               OpName %16 "inb"
+               OpDecorate %10 Block
+               OpMemberDecorate %10 0 Offset 0
+               OpMemberDecorate %10 1 Offset 16
+               OpMemberDecorate %10 2 Offset 32
+               OpDecorate %12 Binding 1
+               OpDecorate %12 DescriptorSet 0
+               OpDecorate %14 Block
+               OpMemberDecorate %14 0 NonWritable
+               OpMemberDecorate %14 0 Offset 0
+               OpMemberDecorate %14 1 NonWritable
+               OpMemberDecorate %14 1 Offset 16
+               OpMemberDecorate %14 2 NonWritable
+               OpMemberDecorate %14 2 Offset 32
+               OpMemberDecorate %14 3 NonWritable
+               OpMemberDecorate %14 3 Offset 36
+               OpDecorate %16 NonWritable
+               OpDecorate %16 Binding 0
+               OpDecorate %16 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypeVector %6 4
+          %8 = OpTypeInt 32 1
+          %9 = OpTypeVector %8 4
+         %10 = OpTypeStruct %7 %7 %9
+         %11 = OpTypePointer StorageBuffer %10
+         %12 = OpVariable %11 StorageBuffer
+         %13 = OpConstant %8 0
+         %14 = OpTypeStruct %7 %7 %8 %8
+         %15 = OpTypePointer StorageBuffer %14
+         %16 = OpVariable %15 StorageBuffer
+         %17 = OpTypePointer StorageBuffer %7
+         %20 = OpConstant %8 1
+         %23 = OpConstant %8 2
+         %24 = OpTypePointer StorageBuffer %8
+         %27 = OpConstant %8 3
+         %48 = OpTypePointer StorageBuffer %9
+         %50 = OpTypeVector %6 3
+         %51 = OpConstant %6 1
+         %52 = OpConstantComposite %50 %51 %51 %51
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %18 = OpAccessChain %17 %16 %13
+         %19 = OpLoad %7 %18
+         %21 = OpAccessChain %17 %16 %20
+         %22 = OpLoad %7 %21
+         %25 = OpAccessChain %24 %16 %23
+         %26 = OpLoad %8 %25
+         %28 = OpAccessChain %24 %16 %27
+         %29 = OpLoad %8 %28
+         %30 = OpBitFieldInsert %7 %19 %22 %26 %29
+         %31 = OpAccessChain %17 %12 %13
+               OpStore %31 %30
+         %32 = OpAccessChain %17 %16 %13
+         %33 = OpLoad %7 %32
+         %34 = OpAccessChain %24 %16 %23
+         %35 = OpLoad %8 %34
+         %36 = OpAccessChain %24 %16 %27
+         %37 = OpLoad %8 %36
+         %38 = OpBitFieldUExtract %7 %33 %35 %37
+         %39 = OpAccessChain %17 %12 %20
+               OpStore %39 %38
+         %40 = OpAccessChain %17 %16 %13
+         %41 = OpLoad %7 %40
+         %42 = OpBitcast %9 %41
+         %43 = OpAccessChain %24 %16 %23
+         %44 = OpLoad %8 %43
+         %45 = OpAccessChain %24 %16 %27
+         %46 = OpLoad %8 %45
+         %47 = OpBitFieldSExtract %9 %42 %44 %46
+         %49 = OpAccessChain %48 %12 %23
+               OpStore %49 %47
+               OpReturn
+               OpFunctionEnd

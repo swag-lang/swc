@@ -65,7 +65,7 @@ using Swag, Core
 
     let renderer: IRenderer = ref consumer
     defer renderer.removeTexture(ref texture)
-    var context = expect renderer.createContext(null, 12, 8)
+    var context = expect renderer.createContext(12, 8)
     defer renderer.deleteContext(ref context)
     renderer.begin(context)
     var destination = renderer.createRenderTarget(12, 8)

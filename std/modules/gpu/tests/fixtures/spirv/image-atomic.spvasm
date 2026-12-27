@@ -1,0 +1,237 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 181
+
+               OpCapability Shader
+               OpCapability ImageCubeArray
+               OpCapability Image1D
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %11 %24 %29 %81 %97 %104 %110 %116 %123 %140
+               OpExecutionMode %4 LocalSize 4 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %8 "i"
+               OpName %11 "gl_GlobalInvocationID"
+               OpName %18 "s"
+               OpName %22 "Out"
+               OpMemberName %22 0 "o"
+               OpName %24 ""
+               OpName %29 "plain"
+               OpName %81 "layered"
+               OpName %97 "volume"
+               OpName %104 "line"
+               OpName %110 "lines"
+               OpName %116 "cube"
+               OpName %123 "cubes"
+               OpName %140 "absent"
+               OpDecorate %11 BuiltIn GlobalInvocationId
+               OpDecorate %21 ArrayStride 4
+               OpDecorate %22 Block
+               OpMemberDecorate %22 0 Offset 0
+               OpDecorate %24 Binding 8
+               OpDecorate %24 DescriptorSet 0
+               OpDecorate %29 Binding 0
+               OpDecorate %29 DescriptorSet 0
+               OpDecorate %81 Binding 1
+               OpDecorate %81 DescriptorSet 0
+               OpDecorate %97 Binding 2
+               OpDecorate %97 DescriptorSet 0
+               OpDecorate %104 Binding 3
+               OpDecorate %104 DescriptorSet 0
+               OpDecorate %110 Binding 4
+               OpDecorate %110 DescriptorSet 0
+               OpDecorate %116 Binding 5
+               OpDecorate %116 DescriptorSet 0
+               OpDecorate %123 Binding 6
+               OpDecorate %123 DescriptorSet 0
+               OpDecorate %140 Binding 7
+               OpDecorate %140 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypePointer Function %6
+          %9 = OpTypeVector %6 3
+         %10 = OpTypePointer Input %9
+         %11 = OpVariable %10 Input
+         %12 = OpConstant %6 0
+         %13 = OpTypePointer Input %6
+         %16 = OpTypeInt 32 1
+         %17 = OpTypePointer Function %16
+         %21 = OpTypeRuntimeArray %6
+         %22 = OpTypeStruct %21
+         %23 = OpTypePointer StorageBuffer %22
+         %24 = OpVariable %23 StorageBuffer
+         %25 = OpConstant %16 0
+         %27 = OpTypeImage %6 2D 0 0 0 2 R32ui
+         %28 = OpTypePointer UniformConstant %27
+         %29 = OpVariable %28 UniformConstant
+         %30 = OpTypeVector %16 2
+         %31 = OpConstantComposite %30 %25 %25
+         %32 = OpConstant %6 1
+         %33 = OpTypePointer Image %6
+         %36 = OpTypePointer StorageBuffer %6
+         %38 = OpConstant %16 1
+         %39 = OpConstantComposite %30 %38 %25
+         %41 = OpConstant %6 3
+         %45 = OpConstant %16 2
+         %46 = OpConstantComposite %30 %45 %25
+         %47 = OpConstant %6 100
+         %52 = OpConstant %16 3
+         %53 = OpConstantComposite %30 %52 %25
+         %58 = OpConstantComposite %30 %25 %38
+         %63 = OpConstantComposite %30 %38 %38
+         %69 = OpConstantComposite %30 %45 %38
+         %73 = OpConstantComposite %30 %52 %38
+         %79 = OpTypeImage %16 2D 0 1 0 2 R32i
+         %80 = OpTypePointer UniformConstant %79
+         %81 = OpVariable %80 UniformConstant
+         %82 = OpTypeVector %16 3
+         %83 = OpConstantComposite %82 %38 %38 %38
+         %86 = OpTypePointer Image %16
+         %89 = OpConstantComposite %82 %25 %38 %25
+         %91 = OpConstant %16 4
+         %95 = OpTypeImage %6 3D 0 0 0 2 R32ui
+         %96 = OpTypePointer UniformConstant %95
+         %97 = OpVariable %96 UniformConstant
+         %98 = OpConstantComposite %82 %38 %25 %38
+        %102 = OpTypeImage %6 1D 0 0 0 2 R32ui
+        %103 = OpTypePointer UniformConstant %102
+        %104 = OpVariable %103 UniformConstant
+        %108 = OpTypeImage %6 1D 0 1 0 2 R32ui
+        %109 = OpTypePointer UniformConstant %108
+        %110 = OpVariable %109 UniformConstant
+        %114 = OpTypeImage %6 Cube 0 0 0 2 R32ui
+        %115 = OpTypePointer UniformConstant %114
+        %116 = OpVariable %115 UniformConstant
+        %117 = OpConstantComposite %82 %38 %25 %91
+        %121 = OpTypeImage %6 Cube 0 1 0 2 R32ui
+        %122 = OpTypePointer UniformConstant %121
+        %123 = OpVariable %122 UniformConstant
+        %124 = OpConstant %16 9
+        %125 = OpConstantComposite %82 %25 %38 %124
+        %129 = OpConstantComposite %30 %91 %25
+        %130 = OpConstant %6 7
+        %133 = OpConstant %16 -1
+        %134 = OpConstantComposite %30 %133 %25
+        %137 = OpConstant %6 8
+        %140 = OpVariable %28 UniformConstant
+        %144 = OpConstant %6 16
+        %151 = OpConstant %16 11
+        %153 = OpTypeVector %6 4
+        %157 = OpConstant %16 5
+        %158 = OpConstantComposite %82 %25 %25 %157
+        %172 = OpConstant %16 7
+        %173 = OpConstantComposite %82 %38 %38 %172
+        %174 = OpConstant %6 77
+        %175 = OpConstantComposite %153 %174 %174 %174 %174
+        %177 = OpConstant %6 88
+        %178 = OpConstantComposite %153 %177 %177 %177 %177
+        %179 = OpConstant %6 4
+        %180 = OpConstantComposite %9 %179 %32 %32
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %8 = OpVariable %7 Function
+         %18 = OpVariable %17 Function
+         %14 = OpAccessChain %13 %11 %12
+         %15 = OpLoad %6 %14
+               OpStore %8 %15
+         %19 = OpLoad %6 %8
+         %20 = OpBitcast %16 %19
+               OpStore %18 %20
+         %26 = OpLoad %6 %8
+         %34 = OpImageTexelPointer %33 %29 %31 %12
+         %35 = OpAtomicIAdd %6 %34 %32 %12 %32
+         %37 = OpAccessChain %36 %24 %25 %26
+               OpStore %37 %35
+         %40 = OpLoad %6 %8
+         %42 = OpIMul %6 %40 %41
+         %43 = OpImageTexelPointer %33 %29 %39 %12
+         %44 = OpAtomicUMax %6 %43 %32 %12 %42
+         %48 = OpLoad %6 %8
+         %49 = OpISub %6 %47 %48
+         %50 = OpImageTexelPointer %33 %29 %46 %12
+         %51 = OpAtomicUMin %6 %50 %32 %12 %49
+         %54 = OpLoad %6 %8
+         %55 = OpShiftLeftLogical %6 %32 %54
+         %56 = OpImageTexelPointer %33 %29 %53 %12
+         %57 = OpAtomicOr %6 %56 %32 %12 %55
+         %59 = OpLoad %6 %8
+         %60 = OpShiftLeftLogical %6 %32 %59
+         %61 = OpImageTexelPointer %33 %29 %58 %12
+         %62 = OpAtomicXor %6 %61 %32 %12 %60
+         %64 = OpLoad %6 %8
+         %65 = OpShiftLeftLogical %6 %32 %64
+         %66 = OpNot %6 %65
+         %67 = OpImageTexelPointer %33 %29 %63 %12
+         %68 = OpAtomicAnd %6 %67 %32 %12 %66
+         %70 = OpLoad %6 %8
+         %71 = OpImageTexelPointer %33 %29 %69 %12
+         %72 = OpAtomicExchange %6 %71 %32 %12 %70
+         %74 = OpLoad %6 %8
+         %75 = OpLoad %6 %8
+         %76 = OpIAdd %6 %75 %32
+         %77 = OpImageTexelPointer %33 %29 %73 %12
+         %78 = OpAtomicCompareExchange %6 %77 %32 %12 %12 %76 %74
+         %84 = OpLoad %16 %18
+         %85 = OpSNegate %16 %84
+         %87 = OpImageTexelPointer %86 %81 %83 %12
+         %88 = OpAtomicSMin %16 %87 %32 %12 %85
+         %90 = OpLoad %16 %18
+         %92 = OpISub %16 %90 %91
+         %93 = OpImageTexelPointer %86 %81 %89 %12
+         %94 = OpAtomicSMax %16 %93 %32 %12 %92
+         %99 = OpLoad %6 %8
+        %100 = OpImageTexelPointer %33 %97 %98 %12
+        %101 = OpAtomicIAdd %6 %100 %32 %12 %99
+        %105 = OpLoad %6 %8
+        %106 = OpImageTexelPointer %33 %104 %52 %12
+        %107 = OpAtomicIAdd %6 %106 %32 %12 %105
+        %111 = OpLoad %6 %8
+        %112 = OpImageTexelPointer %33 %110 %69 %12
+        %113 = OpAtomicIAdd %6 %112 %32 %12 %111
+        %118 = OpLoad %6 %8
+        %119 = OpImageTexelPointer %33 %116 %117 %12
+        %120 = OpAtomicIAdd %6 %119 %32 %12 %118
+        %126 = OpLoad %6 %8
+        %127 = OpImageTexelPointer %33 %123 %125 %12
+        %128 = OpAtomicIAdd %6 %127 %32 %12 %126
+        %131 = OpImageTexelPointer %33 %29 %129 %12
+        %132 = OpAtomicIAdd %6 %131 %32 %12 %130
+        %135 = OpImageTexelPointer %33 %29 %134 %12
+        %136 = OpAtomicIAdd %6 %135 %32 %12 %130
+        %138 = OpLoad %6 %8
+        %139 = OpIAdd %6 %137 %138
+        %141 = OpImageTexelPointer %33 %140 %31 %12
+        %142 = OpAtomicIAdd %6 %141 %32 %12 %130
+        %143 = OpAccessChain %36 %24 %25 %139
+               OpStore %143 %142
+        %145 = OpLoad %6 %8
+        %146 = OpIAdd %6 %144 %145
+        %147 = OpLoad %121 %123
+        %148 = OpLoad %6 %8
+        %149 = OpBitcast %16 %148
+        %150 = OpBitwiseAnd %16 %149 %38
+        %152 = OpCompositeConstruct %82 %150 %25 %151
+        %154 = OpImageRead %153 %147 %152 ZeroExtend
+        %155 = OpCompositeExtract %6 %154 0
+        %156 = OpLoad %114 %116
+        %159 = OpImageRead %153 %156 %158 ZeroExtend
+        %160 = OpCompositeExtract %6 %159 0
+        %161 = OpIAdd %6 %155 %160
+        %162 = OpLoad %102 %104
+        %163 = OpImageRead %153 %162 %25 ZeroExtend
+        %164 = OpCompositeExtract %6 %163 0
+        %165 = OpIAdd %6 %161 %164
+        %166 = OpLoad %108 %110
+        %167 = OpImageRead %153 %166 %58 ZeroExtend
+        %168 = OpCompositeExtract %6 %167 0
+        %169 = OpIAdd %6 %165 %168
+        %170 = OpAccessChain %36 %24 %25 %146
+               OpStore %170 %169
+        %171 = OpLoad %121 %123
+               OpImageWrite %171 %173 %175 ZeroExtend
+        %176 = OpLoad %108 %110
+               OpImageWrite %176 %53 %178 ZeroExtend
+               OpReturn
+               OpFunctionEnd

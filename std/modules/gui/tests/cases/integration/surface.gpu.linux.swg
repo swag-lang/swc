@@ -134,5 +134,5 @@ func matchesVulkanSurfacePixel(drawable: Env.XcbDrawable, x, y: s16, color: Colo
     offscreen.setRenderer(ref cpu)
     let picture = expect offscreen.createSurface(0, 0, 160, 128, .NoShadow)
     Swag.require(offscreen.renderer is RenderCpu and offscreen.vulkanDevice() == null)
-    Swag.require(not offscreen.usesNativeWindows() and picture.nativeRenderHandle() == null)
+    Swag.require(not picture.app.usesNativeWindows())
 }

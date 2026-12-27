@@ -141,7 +141,7 @@ impl PdfResidentPage
 
     // Uses the exact surface pixels from the last complete pass at this placement. Selection
     // and other overlays are painted by the caller after the snapshot.
-    mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource, missing: maybe *PdfRasterRequest = null) fail
+    mtd paintFitted(painter: *Painter, surface: maybe *Surface, box: Math.Rectangle, placement: Math.Transform2, devicePerPoint, flatten: f32, border, background: Color, textures: Pdf.PageTextureSource) fail
     {
         if .tiles.count()
         {
@@ -163,7 +163,7 @@ impl PdfResidentPage
         let quality    = painter.quality()
         let canCache   = surface and
                          painter == ref surface.painter and
-                         painter.renderer().needsNativeWindow() and
+                         surface.app.usesNativeWindows() and
                          base.isTranslationOnly() and
                          pixels.width >= 1 and
                          pixels.height >= 1
@@ -189,33 +189,6 @@ impl PdfResidentPage
             painter.setColorMaskColor()
             painter.setInterpolationMode(.Pixel)
             painter.drawTexture(rect, {0, 0, pixels.width, pixels.height}, .fitted.image.texture)
-            if missing
-            {
-                missing.width = -1
-            }
-
-            return
-        }
-
-        if missing
-        {
-            if canCache and
-               painter.clippingRect().contains(paper) and
-               left >= 0 and
-               top >= 0 and
-               right <= targetSize.x and
-               bottom <= targetSize.y
-            {
-                missing.width      = cast(s32, targetSize.x)
-                missing.height     = cast(s32, targetSize.y)
-                missing.pixels     = pixels
-                missing.placement  = placement
-                missing.base       = base
-                missing.paper      = box
-                missing.border     = border
-                missing.background = background
-            }
-
             return
         }
 
@@ -243,7 +216,7 @@ impl PdfResidentPage
     }
 
     // Renders the visible paper and its marks into tiles anchored to the page's device grid.
-    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource, missing: maybe *Array!{PdfRasterTile} = null, cachedOnly = false) fail
+    mtd paintTiles(painter: *Painter, box, viewport: Math.Rectangle, scale, flatten: f32, textures: Pdf.PageTextureSource) fail
     {
         let density   = painter.contentScale()
         let pageScale = scale * density
@@ -297,17 +270,6 @@ impl PdfResidentPage
                 let y       = bounds.y / density
                 if not texture.isValid()
                 {
-                    if missing
-                    {
-                        missing.add({bounds, column, row})
-                        continue
-                    }
-
-                    if cachedOnly
-                    {
-                        continue
-                    }
-
                     let target = renderer.acquireRenderTarget(PdfTileSide, PdfTileSide)
                     if not target.colorBuffer.isValid()
                     {

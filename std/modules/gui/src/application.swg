@@ -86,14 +86,12 @@ struct Application
         }
     }
 
-    rendererOgl:            Pixel.RenderOgl     // Explicit OpenGL renderer, owned by the window thread.
     rendererGpu:            maybe *Pixel.RenderGpu
     vulkanRequested:        bool
     vulkanOptions:          Gpu.VulkanDeviceOptions
     vulkanServices:         maybe Gpu.WindowDeviceServicesFactory
     vulkan:                 maybe *Gpu.VulkanDevice
     vulkanPresentPipelines: [2] Gpu.PipelineHandle
-    renderingSuspended:     bool     // The next paint needs a usable rendering context.
     deterministicStreaming: bool     // Headless hosts limit streaming turns by work alone.
 
     public
@@ -1018,12 +1016,6 @@ private impl Application
     // on.
     internal mtd paintSurfaces()
     {
-        .recoverLostRenderer()
-        if .renderingSuspended
-        {
-            return
-        }
-
         // A stress run measures what a complete repaint of a full-screen window costs, so it
         // maximizes what it is about to measure and asks for a complete repaint every frame
         // instead of depending on what the user happened to move.
@@ -1061,46 +1053,6 @@ private impl Application
             }
 
             surface.paint()
-        }
-    }
-
-    // Rebuilds what a reset of the graphics device took with it, before any surface paints again.
-    //
-    // A heavily loaded GPU can be reset by the system without one drawing call failing; every
-    // window would then go on publishing stale or empty pixels for good. The renderer rebuilds
-    // its own state and retires every texture it had created; the theme textures, the pending
-    // presentations and the picture of every surface are rebuilt here.
-    mtd recoverLostRenderer()
-    {
-        if not .mainSurface
-        {
-            return
-        }
-
-        if .renderer is Pixel.RenderOgl as ogl
-        {
-            let recovered = catch ogl.recoverLostDevice()
-            {
-                .renderingSuspended = true
-                return
-            }
-
-            defer .renderingSuspended = false
-            if not recovered
-            {
-                return
-            }
-
-            .renderingSuspended = true
-            .theme.restoreLostTextures(.renderer)
-            for surface in .surfaces
-            {
-                surface.recoverLostRendering()
-            }
-
-            // A window with local style overrides draws from a private copy of the theme, lost
-            // textures included: resolving every style again copies the restored ones.
-            .notifyThemeChanged()
         }
     }
 
@@ -1683,7 +1635,7 @@ impl Application
     // streaming or upload budget measured in time applies.
     mtd const isDeterministicStreaming()->bool => .deterministicStreaming
 
-    // Selects the renderer borrowed by every painter and surface of this application.
+    // Selects an offscreen renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
     // application. When omitted, the first surface opens the application Vulkan renderer.
@@ -1692,13 +1644,6 @@ impl Application
     {
         Swag.assert(not .mainSurface and not .vulkanRequested, "renderer must be selected before creating a surface")
         .renderer = renderer
-        .renderingSuspended = false
-    }
-
-    // Selects the application's OpenGL renderer before the first surface is created.
-    mtd useOpenGl()
-    {
-        .setRenderer(ref .rendererOgl)
     }
 
     internal mtd clearWndInputState(wnd: *Wnd)
@@ -1731,9 +1676,8 @@ impl Application
     // window, `hook` intercepts the events of the surface view, and `init` runs once the surface
     // exists, before it is shown. A smoke run stops on its own after the frame budget its
     // launcher set, so an example written with this needs nothing special to be exercised by the
-    // test suite; `testFrames` is ignored. Set `vulkan` to false to select OpenGL explicitly.
-    // A Vulkan startup error is reported to the user and exits the program.
-    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50, vulkan = true)
+    // test suite; `testFrames` is ignored. A startup error is reported to the user and exits the program.
+    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50)
     {
         discard testFrames
         var app: Application
@@ -1749,7 +1693,7 @@ impl Application
             flags &= ~.Border
         }
 
-        let surface = app.createStartupSurface(x, y, width, height, title, flags, view, hook, vulkan)
+        let surface = app.createStartupSurface(x, y, width, height, title, flags, view, hook)
         surface.setTitle(title)
         if init
         {

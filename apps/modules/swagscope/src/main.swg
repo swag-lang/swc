@@ -96,7 +96,7 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     registerAppStrings(ref g_App.resources)
 
     let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
-    var flags   = SurfaceFlags.StandardWindow | .DirectPresentation
+    var flags   = SurfaceFlags.StandardWindow
     if not activate
     {
         flags |= .NoActivate

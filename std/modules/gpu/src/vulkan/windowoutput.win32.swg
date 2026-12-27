@@ -116,7 +116,7 @@ impl VulkanWindow
         let ticket = try gpu.submitForPresentation({lists: [list], waits: waits},
                                                    cast(VkSemaphore, 0),
                                                    gpu.windowCompositionFence,
-                                                   timeline: true)
+                                                   presentTimeline: true)
         image.graphics = ticket
         .acquired      = 0
         try .native.present(ref image.storage, ticket.value)

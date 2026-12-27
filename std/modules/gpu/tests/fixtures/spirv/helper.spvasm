@@ -1,0 +1,114 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 68
+
+               OpCapability Shader
+               OpCapability DemoteToHelperInvocation
+               OpExtension "SPV_EXT_demote_to_helper_invocation"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %10 %18 %35 %48
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_demote_to_helper_invocation"
+               OpName %4 "main"
+               OpName %8 "before"
+               OpName %10 "gl_HelperInvocation"
+               OpName %12 "asked"
+               OpName %16 "slope"
+               OpName %18 "x"
+               OpName %33 "Out"
+               OpMemberName %33 0 "seen"
+               OpName %35 ""
+               OpName %48 "color"
+               OpDecorate %10 BuiltIn HelperInvocation
+               OpDecorate %10 Volatile
+               OpDecorate %18 Location 0
+               OpDecorate %32 ArrayStride 4
+               OpDecorate %33 Block
+               OpMemberDecorate %33 0 Offset 0
+               OpDecorate %35 Binding 0
+               OpDecorate %35 DescriptorSet 0
+               OpDecorate %48 Location 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeBool
+          %7 = OpTypePointer Function %6
+          %9 = OpTypePointer Input %6
+         %10 = OpVariable %9 Input
+         %14 = OpTypeFloat 32
+         %15 = OpTypePointer Function %14
+         %17 = OpTypePointer Input %14
+         %18 = OpVariable %17 Input
+         %22 = OpConstant %14 0
+         %30 = OpTypeInt 32 0
+         %31 = OpConstant %30 4
+         %32 = OpTypeArray %30 %31
+         %33 = OpTypeStruct %32
+         %34 = OpTypePointer StorageBuffer %33
+         %35 = OpVariable %34 StorageBuffer
+         %36 = OpTypeInt 32 1
+         %37 = OpConstant %36 0
+         %38 = OpTypePointer StorageBuffer %30
+         %40 = OpConstant %30 1
+         %41 = OpConstant %30 0
+         %43 = OpConstant %36 1
+         %46 = OpTypeVector %14 4
+         %47 = OpTypePointer Output %46
+         %48 = OpVariable %47 Output
+         %50 = OpConstant %14 1
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %8 = OpVariable %7 Function
+         %12 = OpVariable %7 Function
+         %16 = OpVariable %15 Function
+         %11 = OpLoad %6 %10
+               OpStore %8 %11
+         %13 = OpIsHelperInvocationEXT %6
+               OpStore %12 %13
+         %19 = OpLoad %14 %18
+         %20 = OpDPdx %14 %19
+               OpStore %16 %20
+         %21 = OpLoad %14 %18
+         %23 = OpFOrdLessThan %6 %21 %22
+               OpSelectionMerge %25 None
+               OpBranchConditional %23 %24 %25
+         %24 = OpLabel
+               OpDemoteToHelperInvocation
+               OpBranch %25
+         %25 = OpLabel
+         %26 = OpIsHelperInvocationEXT %6
+         %27 = OpLogicalNot %6 %26
+               OpSelectionMerge %29 None
+               OpBranchConditional %27 %28 %29
+         %28 = OpLabel
+         %39 = OpAccessChain %38 %35 %37 %37
+         %42 = OpAtomicIAdd %30 %39 %40 %41 %40
+               OpBranch %29
+         %29 = OpLabel
+         %44 = OpAccessChain %38 %35 %37 %43
+         %45 = OpAtomicIAdd %30 %44 %40 %41 %40
+         %49 = OpLoad %6 %8
+         %51 = OpSelect %14 %49 %50 %22
+         %52 = OpLoad %6 %12
+         %53 = OpSelect %14 %52 %50 %22
+         %54 = OpIsHelperInvocationEXT %6
+         %55 = OpSelect %14 %54 %50 %22
+         %56 = OpLoad %14 %18
+         %57 = OpDPdx %14 %56
+         %58 = OpLoad %14 %16
+         %59 = OpFOrdEqual %6 %57 %58
+               OpSelectionMerge %61 None
+               OpBranchConditional %59 %60 %61
+         %60 = OpLabel
+         %62 = OpLoad %6 %10
+         %63 = OpIsHelperInvocationEXT %6
+         %64 = OpLogicalEqual %6 %62 %63
+               OpBranch %61
+         %61 = OpLabel
+         %65 = OpPhi %6 %59 %29 %64 %60
+         %66 = OpSelect %14 %65 %50 %22
+         %67 = OpCompositeConstruct %46 %51 %53 %55 %66
+               OpStore %48 %67
+               OpReturn
+               OpFunctionEnd

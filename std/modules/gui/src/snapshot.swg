@@ -19,7 +19,7 @@ private impl ViewSnapshot
         .app.setRenderer(ref .renderer)
         .app.setMotionPreference(.Reduced)
 
-        .surface.rc = try .app.renderer.createContext(null, width, height)
+        .surface.rc = try .app.renderer.createContext(width, height)
         .surface.bindPainterToRenderer(.app.renderer)
         .app.renderer.setCurrentContext(.surface.rc)
         .app.renderer.init()

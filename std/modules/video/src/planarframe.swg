@@ -85,6 +85,18 @@ private func chromaDimension(lumaDimension: s32, halfResolution: bool)->s32
     return halfResolution ? lumaDimension / 2 + lumaDimension % 2 : lumaDimension
 }
 
+// Returns the samples of a plane, from `first` to the last sample shown. The rows are `stride` samples apart, and the last one needs no padding.
+internal func planeSamples(first: [*] const u8, stride: u64, width, height: s32)->[..] const u8
+    where result from first
+{
+    if width <= 0 or height <= 0
+    {
+        return []
+    }
+
+    return Swag.makeSlice(first, cast(u64, height - 1) * stride + cast(u64, width))
+}
+
 impl PlanarFrame
 {
     // Reports whether all planes contain the samples described by this picture.
@@ -121,15 +133,15 @@ impl PlanarFrame
     //
     // Hand it to [[Pixel.IRenderer.addImage]] or [[Pixel.IRenderer.updateTexture]] and the
     // renderer converts where it draws, which is the whole reason a decoder produces planes.
-    // The pointers borrow this frame's storage; keep the frame alive and unchanged while the
+    // The planes borrow this frame's storage; keep the frame alive and unchanged while the
     // view is in use.
     mtd const view()->Pixel.YuvPlanarView
     {
         let hasAlpha = not .alpha.isEmpty()
         return {
-            luma: .luma.storage(),
-            chromaB: .chromaB.storage(),
-            chromaR: .chromaR.storage(),
+            luma: .luma.toSlice(),
+            chromaB: .chromaB.toSlice(),
+            chromaR: .chromaR.toSlice(),
             lumaStride: cast(u64, .strideLuma),
             chromaStride: cast(u64, .strideChroma),
             width: .width,
@@ -138,7 +150,7 @@ impl PlanarFrame
             matrix: .matrix,
             studioRange: .studioRange,
             fullHeightChroma: .fullHeightChroma,
-            alpha: hasAlpha ? .alpha.storage() : null,
+            alpha: hasAlpha ? .alpha.toSlice() : null,
             alphaStride: hasAlpha ? cast(u64, .strideLuma) : 0}
     }
 
@@ -216,14 +228,16 @@ impl PlanarFrame
 
         for row in cast(u64, view.height)
         {
-            Memory.copy(.luma.storage() + row * .strideLuma, view.luma + row * view.lumaStride, .strideLuma)
+            let from = row * view.lumaStride
+            Slice.copy(.luma[row * .strideLuma until (row + 1) * .strideLuma], view.luma[from until from + .strideLuma])
         }
 
         for row in cast(u64, .chromaHeight())
         {
             let start = row * .strideChroma
-            Memory.copy(.chromaB.storage() + start, view.chromaB + row * view.chromaStride, .strideChroma)
-            Memory.copy(.chromaR.storage() + start, view.chromaR + row * view.chromaStride, .strideChroma)
+            let from  = row * view.chromaStride
+            Slice.copy(.chromaB[start until start + .strideChroma], view.chromaB[from until from + .strideChroma])
+            Slice.copy(.chromaR[start until start + .strideChroma], view.chromaR[from until from + .strideChroma])
         }
     }
 }

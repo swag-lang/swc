@@ -70,7 +70,7 @@ impl DisplayOutput
         target.studioRange = false
         target.color       = .color
         target.fieldOrder  = .deep.fieldOrder
-        try .converter.convertToPlanes(ref view, target.chromaR.storage(), target.luma.storage(), target.chromaB.storage(), target.strideLuma)
+        try .converter.convertToPlanes(ref view, target.chromaR.toSlice(), target.luma.toSlice(), target.chromaB.toSlice(), target.strideLuma)
     }
 
     mtd showImage(target: *Image) fail

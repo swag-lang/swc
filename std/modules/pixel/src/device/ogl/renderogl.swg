@@ -1917,7 +1917,7 @@ impl RenderOgl
     }
 
     // Uploads one plane, letting the driver skip whatever padding the source rows carry. `stride` counts samples.
-    private mtd uploadPlane!{T}(handle: GLuint, pixels: [*] const T, stride: u64, width, height: s32)->bool
+    private mtd uploadPlane!{T}(handle: GLuint, pixels: [..] const T, stride: u64, width, height: s32)->bool
     {
         glBindTexture(GL_TEXTURE_2D, handle)
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
@@ -1925,7 +1925,7 @@ impl RenderOgl
         glPixelStorei(GL_UNPACK_ROW_LENGTH, cast(GLint, stride))
         glPixelStorei(GL_UNPACK_SKIP_ROWS, 0)
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, width), cast(GLsizei, height), GL_RED, T == u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE, pixels)
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, cast(GLsizei, width), cast(GLsizei, height), GL_RED, T == u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_BYTE, pixels.buffer)
         return glGetError() == GL_NO_ERROR
     }
 
@@ -2804,11 +2804,11 @@ impl RenderOgl
             let chromaHeight = texture.pixelFormat.chromaHeight(texture.height)
             let lumaSize     = cast(u64, texture.width) * cast(u64, texture.height)
             let chromaSize   = cast(u64, chromaWidth) * cast(u64, chromaHeight)
-            let source       = cast([*] const u8, pixels)
+            let source       = Swag.makeSlice(cast([*] const u8, pixels), lumaSize + 2 * chromaSize)
             let view         = YuvPlanarView{
                 luma: source,
-                chromaB: source + lumaSize,
-                chromaR: source + lumaSize + chromaSize,
+                chromaB: source[lumaSize to],
+                chromaR: source[lumaSize + chromaSize to],
                 lumaStride: cast(u64, texture.width),
                 chromaStride: cast(u64, chromaWidth),
                 width: texture.width,
@@ -2977,9 +2977,9 @@ impl RenderOgl
         }
 
         var view = YuvPlanarView{
-            luma: luma.storage(),
-            chromaB: chromaB.storage(),
-            chromaR: chromaR.storage(),
+            luma: luma.toSlice(),
+            chromaB: chromaB.toSlice(),
+            chromaR: chromaR.toSlice(),
             lumaStride: cast(u64, texture.width),
             chromaStride: cast(u64, chromaWidth),
             width: texture.width,
@@ -2990,7 +2990,7 @@ impl RenderOgl
             studioRange: planes.value.studioRange}
         if planes.value.hasAlpha
         {
-            view.alpha       = alpha.storage()
+            view.alpha       = alpha.toSlice()
             view.alphaStride = cast(u64, texture.width)
         }
 

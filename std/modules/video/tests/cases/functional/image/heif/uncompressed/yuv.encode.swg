@@ -19,7 +19,7 @@ using Swag, Core, Pixel
                      {shift: 1_s32, fullHeight: false, matrix: YuvMatrix.Bt2020, studio: true}]
     for layout in Layouts
     {
-        let planes = YuvPlanarView{luma: y.buffer, chromaB: b.buffer, chromaR: r.buffer,
+        let planes = YuvPlanarView{luma: y[0 to], chromaB: b[0 to], chromaR: r[0 to],
                                    width: 14, height: 10, chromaShift: layout.shift,
                                    lumaStride: 16, chromaStride: layout.shift ? 8 : 16,
                                    fullHeightChroma: layout.fullHeight, matrix: layout.matrix, studioRange: layout.studio}

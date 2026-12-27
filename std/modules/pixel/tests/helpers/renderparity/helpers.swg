@@ -394,9 +394,9 @@ func assertPlanarOpacity(renderer: IRenderer)
         }
 
         let opaque = YuvPlanarView{
-            luma: planes.storage(),
-            chromaB: planes.storage() + lumaSize,
-            chromaR: planes.storage() + lumaSize + chromaSize,
+            luma: planes.toSlice(),
+            chromaB: planes[lumaSize to],
+            chromaR: planes[lumaSize + chromaSize to],
             lumaStride: cast(u64, Width),
             chromaStride: cast(u64, format.chromaWidth(Width)),
             width: Width,
@@ -404,7 +404,7 @@ func assertPlanarOpacity(renderer: IRenderer)
             chromaShift: format == .Yuv444 ? 0 : 1,
             fullHeightChroma: format == .Yuv422}
         var translucent = opaque
-        translucent.alpha       = alpha.storage()
+        translucent.alpha       = alpha.toSlice()
         translucent.alphaStride = Stride
         Swag.require(translucent.isValidLayout())
 
@@ -478,11 +478,10 @@ func makeHdrPlanarPicture(storage: *Array!{u16}, isSecond: bool, format: PixelFo
         storage[at] = cast(u16, sample)
     }
 
-    let first = storage.storage()
     return {
-        luma: first,
-        chromaB: first + size,
-        chromaR: first + size * 2,
+        luma: storage.toSlice(),
+        chromaB: storage.toSlice()[size to],
+        chromaR: storage.toSlice()[size * 2 to],
         lumaStride: Stride,
         chromaStride: Stride,
         width: Width,
@@ -495,7 +494,7 @@ func makeHdrPlanarPicture(storage: *Array!{u16}, isSecond: bool, format: PixelFo
         studioRange: not isSecond,
         transfer: transfer,
         primaries: expect ColorPrimaries.fromCicp(isSecond ? 12 : 9),
-        alpha: hasAlpha ? first + size * 3 : null,
+        alpha: hasAlpha ? storage.toSlice()[size * 3 to] : null,
         alphaStride: Stride,
         alphaBitDepth: 16}
 }
@@ -577,9 +576,9 @@ func makeRenderPlanarPicture(storage: *Array!{u8})->YuvPlanarView
     const ChromaHeight = (Height + 1) / 2
 
     storage.resize(Width * Height + ChromaWidth * ChromaHeight * 2)
-    let luma    = storage.storage()
-    let chromaB = luma + Width * Height
-    let chromaR = chromaB + ChromaWidth * ChromaHeight
+    let luma    = storage.toSlice()
+    let chromaB = luma[Width * Height to]
+    let chromaR = chromaB[ChromaWidth * ChromaHeight to]
 
     for y in Height
     {

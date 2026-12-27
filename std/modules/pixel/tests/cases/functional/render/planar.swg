@@ -15,9 +15,9 @@ func flatPlanarPicture(storage: *Array!{u8}, width, height: s32, luma, chromaB, 
     Memory.set(storage.storage() + lumaSize + chromaSize, chromaR, chromaSize)
 
     return {
-        luma: storage.storage(),
-        chromaB: storage.storage() + lumaSize,
-        chromaR: storage.storage() + lumaSize + chromaSize,
+        luma: storage.toSlice(),
+        chromaB: storage.toSlice()[lumaSize to],
+        chromaR: storage.toSlice()[lumaSize + chromaSize to],
         lumaStride: cast(u64, width),
         chromaStride: chromaWidth,
         width: width,
@@ -123,7 +123,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 {
     var storage: Array!{u8}
     storage.resize(3)
-    var view = YuvPlanarView{luma: storage.storage(), chromaB: storage.storage(), chromaR: storage.storage(), lumaStride: Swag.S32.Max, chromaStride: 1_073_741_824, width: 4, height: 6}
+    var view = YuvPlanarView{luma: storage.toSlice(), chromaB: storage.toSlice(), chromaR: storage.toSlice(), lumaStride: Swag.S32.Max, chromaStride: 1_073_741_824, width: 4, height: 6}
     Swag.require(view.chromaWidth() == 2 and view.chromaHeight() == 3)
     view.width  = 5
     view.height = 7
@@ -132,6 +132,26 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     view.height = Swag.S32.Max
     Swag.require(view.chromaWidth() == 1_073_741_824)
     Swag.require(view.chromaHeight() == 1_073_741_824)
+}
+
+// A plane that misses a sample of its last row is refused. The padding after that row is not needed.
+#test
+{
+    var samples: [16] u8
+    let view = YuvPlanarView{luma: samples[until 13], chromaB: samples[until 5], chromaR: samples[until 5], lumaStride: 5, chromaStride: 3, width: 3, height: 3}
+    Swag.require(view.isValidLayout())
+
+    func requireInvalid(source: YuvPlanarView, change: func(*YuvPlanarView))
+    {
+        var other = source
+        change(ref other)
+        Swag.require(not other.isValidLayout())
+    }
+
+    requireInvalid(view, func(v) { v.luma = v.luma[until 12]; })
+    requireInvalid(view, func(v) { v.chromaB = v.chromaB[until 4]; })
+    requireInvalid(view, func(v) { v.chromaR = v.chromaR[until 4]; })
+    requireInvalid(view, func(v) { v.alpha = v.luma[until 12]; v.alphaStride = 5; })
 }
 
 // Matrix and range metadata select distinct conversions, including the sixteen-pixel SIMD path.
@@ -328,9 +348,9 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     }
 
     let view = YuvPlanarView{
-        luma: luma.storage(),
-        chromaB: chroma.storage(),
-        chromaR: chroma.storage(),
+        luma: luma.toSlice(),
+        chromaB: chroma.toSlice(),
+        chromaR: chroma.toSlice(),
         lumaStride: 8,
         chromaStride: 2,
         width: 4,
@@ -645,8 +665,8 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         var storage: Array!{u8}
         storage.resize(lumaSize + chromaSize * 2)
         Memory.set(storage.storage(), 96, lumaSize)
-        let cb = storage.storage() + lumaSize
-        let cr = cb + chromaSize
+        let cb = storage[lumaSize until lumaSize + chromaSize]
+        let cr = storage[lumaSize + chromaSize to]
         for row in Height
         {
             for col in chromaWidth
@@ -658,7 +678,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         }
 
         let view = YuvPlanarView{
-            luma: storage.storage(), chromaB: cb, chromaR: cr,
+            luma: storage.toSlice(), chromaB: cb, chromaR: cr,
             lumaStride: cast(u64, width), chromaStride: cast(u64, chromaWidth),
             width: width, height: Height, fullHeightChroma: true}
         Swag.require(view.chromaHeight() == Height)

@@ -95,9 +95,9 @@ func renderScaledFrame(renderer: IRenderer, scale: f32, mode: InterpolationMode)
 
     var storage: Array!{u8}
     storage.resize(Width * Height + ChromaWidth * ChromaHeight * 2)
-    let luma    = storage.storage()
-    let chromaB = luma + Width * Height
-    let chromaR = chromaB + ChromaWidth * ChromaHeight
+    let luma    = storage.toSlice()
+    let chromaB = luma[Width * Height to]
+    let chromaR = chromaB[ChromaWidth * ChromaHeight to]
     for y in Height
     {
         for x in Width

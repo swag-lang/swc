@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Crypto
 
 // Size in bytes of a ChaCha20-Poly1305 key.
@@ -99,6 +100,7 @@ private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ci
 
 #[Swag.NoInline]
 private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const u8, ciphertext: [..] u8, tileCount: u64)->Poly1305Tag fail
+    where lends ciphertext
 {
     try validateChaCha20Xor(key, nonce, plaintext.count, ciphertext.count, 1)
     var stream = try chacha20Block(key, 0, nonce)
@@ -146,6 +148,7 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const
 // try Crypto.chacha20Poly1305Seal(key, nonce, "hello", "", ciphertext, tag)
 // ```
 public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] const u8, ciphertext: [..] u8, tag: [..] u8) fail
+    where lends ciphertext
 {
     if tag.count != ChaCha20Poly1305TagSize
     {
@@ -203,6 +206,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
 // [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 12,
 // or when plaintext partially overlaps ciphertext or overlaps the key or nonce.
 public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [..] const u8, plaintext: [..] u8)->bool fail
+    where lends plaintext
 {
     if tag.count != ChaCha20Poly1305TagSize or ciphertext.count != plaintext.count
     {

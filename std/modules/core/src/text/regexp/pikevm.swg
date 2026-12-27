@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser.Regex
 #global internal
 
@@ -16,26 +17,26 @@ struct ClosureStep
 // Marks a closure step as a slot to restore rather than a program counter to visit.
 const RestoreStep = 0x8000_0000_u32
 
-// The working set of one run, as plain pointers into the buffers the simulation owns.
+// The working set of one run, as plain slices of the buffers the simulation owns.
 //
 // Every buffer is sized before a run starts, so nothing here can move while the run walks the
 // subject. That is what lets the inner loops read and write them directly: a container access
 // per program counter per byte would cost more than the step it is part of.
 struct Frame
 {
-    insts:     [*] const Inst     // The program.
-    byteSets:  maybe [*] const ByteBitmap     // The sets its 'ByteSet' instructions name.
+    insts:     [..] const Inst    // The program.
+    byteSets:  [..] const ByteBitmap    // The sets its 'ByteSet' instructions name.
     hay:       [..] const u8      // The subject, whole, because the assertions read around a position.
     limit:     u64                // Offset the run may not read past.
     slotCount: u64                // Capture slots per branch.
 
-    pcs:      [2] [*] u32         // Program counters alive now and next, in priority order.
-    slots:    [2] [*] u64         // Their capture slots.
+    pcs:      [2] [..] u32        // Program counters alive now and next, in priority order.
+    slots:    [2] [..] u64        // Their capture slots.
     counts:   [2] u64             // How many branches each list holds.
     gens:     [2] u32             // Generation of each list.
-    work:     [*] u64             // Capture slots of the branch being explored.
-    visited:  [*] u32             // Generation at which each program counter last joined a list.
-    stack:    [*] ClosureStep     // The closure walk.
+    work:     [..] u64            // Capture slots of the branch being explored.
+    visited:  [..] u32            // Generation at which each program counter last joined a list.
+    stack:    [..] ClosureStep    // The closure walk.
     stackTop: u64                 // How deep that walk is.
     lastGen:  u32                 // Last generation handed out.
 }
@@ -82,23 +83,23 @@ impl PikeVm
 
         with var frame: Frame
         {
-            .insts     = program.insts.storage()
-            .byteSets  = program.byteSets.buffer
+            .insts     = program.insts.toSlice()
+            .byteSets  = program.byteSets.toSlice()
             .hay       = hay
             .limit     = limit
             .slotCount = program.slotCount
-            .pcs       = [me.pcsCurrent.storage(), me.pcsNext.storage()]
-            .slots     = [me.slotsCurrent.storage(), me.slotsNext.storage()]
+            .pcs       = [me.pcsCurrent.toSlice(), me.pcsNext.toSlice()]
+            .slots     = [me.slotsCurrent.toSlice(), me.slotsNext.toSlice()]
             .counts    = [0_u64, 0]
             .gens      = [0_u32, 0]
-            .work      = me.work.storage()
-            .visited   = me.visited.storage()
-            .stack     = me.stack.storage()
+            .work      = me.work.toSlice()
+            .visited   = me.visited.toSlice()
+            .stack     = me.stack.toSlice()
             .stackTop  = 0
             .lastGen   = me.lastGen
         }
 
-        let matched = frame.run(program, start, anchored, wholeSubject, .matchSlots.storage())
+        let matched = frame.run(program, start, anchored, wholeSubject, .matchSlots.toSlice())
         .lastGen = frame.lastGen
         return matched
     }
@@ -133,7 +134,7 @@ impl PikeVm
 
 impl Frame
 {
-    mtd run(program: *const Program, start: u64, anchored, wholeSubject: bool, matchSlots: [*] u64)->bool
+    mtd run(program: *const Program, start: u64, anchored, wholeSubject: bool, matchSlots: [..] u64)->bool
     {
         // The generations are never reset between runs, so the marks of the previous one are
         // already stale and nothing has to be cleared here.
@@ -242,10 +243,10 @@ impl Frame
     #[Swag.Inline]
     mtd const accepts(pc: u32, value: u8)->bool
     {
-        let instruction = .insts + pc
+        let instruction = ref .insts[pc]
         if instruction.kind == InstKind.ByteSet
         {
-            return .byteSets![instruction.slot].contains(value)
+            return .byteSets[instruction.slot].contains(value)
         }
 
         return value >= instruction.lo and value <= instruction.hi
@@ -281,7 +282,7 @@ impl Frame
 
             .visited[stepCode] = generation
 
-            let instruction = .insts + stepCode
+            let instruction = ref .insts[stepCode]
             switch instruction.kind
             {
             case .Split:

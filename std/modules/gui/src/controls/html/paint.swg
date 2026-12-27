@@ -181,7 +181,7 @@ impl HtmlPainter
         var transform = .layout.constBox(box).paintTransform
         if not transform.isIdentity() and (offset.x or offset.y)
         {
-            let moved = transform.transformVector(offset)
+            let moved = transform.transformVector(cast(Math.Vector2, offset))
             transform.tx += offset.x - moved.x
             transform.ty += offset.y - moved.y
         }
@@ -192,7 +192,7 @@ impl HtmlPainter
     private mtd const untransformedPoint(box: u32, point, offset: Math.Point)->Math.Point
     {
         let transform = .paintTransform(box, offset)
-        return transform.isIdentity() ? point : transform.inverse().transformPoint(point)
+        return transform.isIdentity() ? point : cast(Math.Point, transform.inverse().transformPoint(cast(Math.Vector2, point)))
     }
 
     // Returns the stacking level a child contributes to its parent's paint order. CSS ignores

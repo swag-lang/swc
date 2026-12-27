@@ -487,9 +487,10 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
         return refuse()
     }
 
+    // Two names are two meanings: the same numbers in another struct have to be asked for.
     if source.kind == .Struct and result.kind == .Struct and hasSameFields(program, value.type, target)
     {
-        return plan(.Retype)
+        return context.role == .Explicit or types.plainOf(value.type) == types.plainOf(target) ? plan(.Retype) : refuse()
     }
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
@@ -1575,7 +1576,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     retry.role = .Explicit
     if problem == .SemaErrCannotCast and
        context.role != .Explicit and
-       context.role != .Argument and
+       (context.role != .Argument or given == .Struct and goalKind == .Struct) and
        not context.isComputed and
        planCast(program, value, target, retry).step != .Fail
     {

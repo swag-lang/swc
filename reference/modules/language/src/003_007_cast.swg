@@ -308,6 +308,33 @@ struct CastCount { value: u16 }
 }
 
 /**
+## Casts Between Structures
+
+Two declared structures are two types, even when their fields are the same: a place is not a
+speed, and the number of a texture is not the one of a buffer. When their fields have the same
+types at the same places, 'cast' copies one into the other.
+*/
+struct CastPlace { x, y: f32 }
+struct CastSpeed { x, y: f32 }
+
+#test
+{
+    let speed = CastSpeed{1, 2}
+    let place = cast(CastPlace, speed)
+    Swag.require(place.x == 1 and place.y == 2)
+}
+
+/**
+A literal and a structure without a name have no meaning of their own, so they need no cast.
+*/
+#test
+{
+    let place: CastPlace   = {x: 1, y: 2}
+    let pair:  {x, y: f32} = place
+    Swag.require(pair.x == 1 and pair.y == 2)
+}
+
+/**
 # Bit Cast
 
 The '#bit' cast mode performs a **bit-level reinterpretation** of a value’s

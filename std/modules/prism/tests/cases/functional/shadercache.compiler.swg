@@ -121,6 +121,9 @@ func writeShaderFile(directory: string, name: string, text: string)
         first.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}})
         discard expect first.load(source)
         Swag.require(first.stats().compiled == 1)
+
+        // Observe publication before shutdown starts the shared I/O grace period.
+        first.cookCache().tiers[1].work.wait()
         toolchain = first.toolchain()
     }
 

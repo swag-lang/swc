@@ -116,6 +116,11 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let writer = expect Prism.openVulkanDevice({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)
     Swag.require(writer.stats().shaderCompiles != 0)
+    for tier in shadersOf(writer).cookCache().tiers where tier.shared
+    {
+        tier.work.wait()
+    }
+
     closeTestDevice(writer)
 
     let reader = expect Prism.openVulkanDevice({validation: true, cacheDirectory: second, bakedShaders: empty, sharedShaders: shared})
@@ -259,7 +264,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()
     var gate = Sync.Event.create()
-    let job = Gpu.Diagnostics.startGatedCompute(device, desc, ref gate)
+    let job  = Gpu.Diagnostics.startGatedCompute(device, desc, ref gate)
 
     scope
     {

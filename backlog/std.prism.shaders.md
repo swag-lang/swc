@@ -329,3 +329,16 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Analysis: neither the driver nor the compiler is proven to be the cause.
 - Next: write the intermediate values of one such pixel in a buffer, then compare with `Prism.CpuDevice` on the same inputs.
 - Done when: the operation that makes the value is known, and fixed where it is wrong.
+
+### std.prism.shaders.089 — Give a type to the last descriptors of the shaders
+
+- Tags: #cleanup #3d
+- Evidence: the push constants of the screen passes, of the traced passes, of the visibility and of the water have the
+  resource types of `shaders/common.swg`. Numbers remain in two places: fields that serve several kinds, such as the depth
+  of a pass that is multisampled or not and the tables of the culling, and records packed by four numbers, such as the
+  gather, the resampling, the materials and the probe fields. The records of the forward passes (`shaders/frame.swg`) have
+  numbers too. The compiler cannot see a wrong descriptor there.
+- Next: split the fields that serve several kinds when the block has room, and give the packed records functions that
+  return a typed resource. Compare the modules before and after: they must keep their instructions.
+- Done when: no shader calls `bufferAt`, `textureAt` or `imageAt` on a number of its push constants without a reason beside it.
+- Related: std.prism.shaders.086

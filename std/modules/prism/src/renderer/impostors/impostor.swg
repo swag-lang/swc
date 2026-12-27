@@ -91,7 +91,7 @@ impl Impostor
     //
     // The default pack stores lit color from a fixed sun and sky. With `relight`, the pack
     // stores albedo, shading normals, and a depth mesh. Lighting, shadows and the mesh wind
-    // response are evaluated at runtime. This mode requires [[Prism.ITargetTexelReadback]].
+    // response are evaluated at runtime.
     // Both modes capture the source at rest.
     // Run on a thread that owns the device, outside an active frame.
     // Fails for unsupported geometry or materials, invalid settings, or rendering and write errors.
@@ -107,11 +107,6 @@ impl Impostor
            settings.environmentIntensity < 0
         {
             fail Errors.BadParameterError{"invalid impostor mesh or capture settings"}
-        }
-
-        if settings.relight and not (device is ITargetTexelReadback)
-        {
-            fail Errors.BadParameterError{"relightable impostors need target texel readback"}
         }
 
         let geometry = ref source.meshes[mesh]
@@ -192,7 +187,7 @@ impl Impostor
             camera.distance    = radius * 3
             camera.halfHeight  = radius * (1 + 4 / cast(f32, settings.resolution))
             try renderer.render(ref world, camera, target, Vector4.Zero)
-            var image = try device.readTarget(target)
+            var image = try Prism.readTarget(device, target)
             let quad  = cropImpostor(ref image, camera)
             padImpostorColor(ref image)
             if settings.atlas

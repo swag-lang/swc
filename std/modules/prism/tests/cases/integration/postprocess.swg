@@ -154,7 +154,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     // The displayed frame is the blur alone: its sum is the painted one, its center dimmer and
     // its corners lit.
-    let image    = expect gpu.readTarget(display)
+    let image    = expect Prism.readTarget(gpu, display)
     var sum: f64 = 0
     for y in 64
     {
@@ -171,7 +171,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     // A small intensity keeps most of the frame as it was.
     settings.bloom.intensity = 0.04
     showPainted(gpu, ref renderer, ref graph, display, paint, settings)
-    let kept = expect gpu.readTarget(display)
+    let kept = expect Prism.readTarget(gpu, display)
     Swag.require(Math.abs(cast(s32, kept.pixelColor(32, 32).r) - srgbCode(0.8 * 0.96 + 0.04 * srgbValue(image.pixelColor(32, 32).r))) <= 2)
 }
 
@@ -203,7 +203,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     // Requires the GPU exposure to match the CPU reference on the source the GPU halved.
     func requireMetered(gpu: IDevice, renderer: *Renderer, graph: *const RenderGraph, settings: AutoExposure)->f32
     {
-        let source = expect gpu.readTexture({graph.texture(renderer.post.sourcePass.source)})
+        let source = expect Prism.readTexture(gpu, {graph.texture(renderer.post.sourcePass.source)})
         let push   = countingPush(source.width, source.height)
         var bins: [PostProcess.HistogramBins] u32
         for y in source.height
@@ -230,19 +230,19 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     let scale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
-    Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
+    Swag.require(Math.abs(cast(s32, (expect Prism.readTarget(gpu, display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
     // Camera gains change the displayed channels without changing the histogram or the EV.
     settings.autoExposure.colorGain = {0.5, 1, 2}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
     Swag.require(requireMetered(gpu, ref renderer, ref graph, settings.autoExposure) == scale)
-    let balanced = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    let balanced = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(Math.abs(cast(s32, balanced.r) - srgbCode(0.25 * scale)) <= 2)
     Swag.require(Math.abs(cast(s32, balanced.g) - srgbCode(0.5 * scale)) <= 2)
     Swag.require(Math.abs(cast(s32, balanced.b) - srgbCode(scale)) <= 2)
     settings.autoExposure.saturation = 0
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
-    let gray = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    let gray = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(gray.r == gray.g and gray.g == gray.b and gray.r > 0)
     settings.autoExposure.saturation = 1
     settings.autoExposure.colorGain = {1, 1, 1}
@@ -253,14 +253,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let pivot = 0.18 / (0.5 * scale)
     settings.autoExposure.colorGain = {pivot, pivot, pivot}
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
-    let filmGray = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    let filmGray = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(Math.abs(cast(s32, filmGray.r) - srgbCode(0.18)) <= 2)
     settings.autoExposure.shadowRange = 1
     settings.autoExposure.shadowGain = {0.1, 1, 2}
     settings.autoExposure.localContrast = {1, 1, 1}
     settings.autoExposure.localStrength = 1
     showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
-    let graded = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    let graded = (expect Prism.readTarget(gpu, display)).pixelColor(10, 10)
     Swag.require(graded.r < graded.g and graded.g < graded.b)
     settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
 
@@ -270,7 +270,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let splitScale = requireMetered(gpu, ref renderer, ref graph, settings.autoExposure)
     let ev         = Exposure{splitScale}.ev100()
     Swag.require(ev > Math.log2(0.16_f32) + 1 and ev < Math.log2(16_f32) - 1)
-    let shown = expect gpu.readTarget(display)
+    let shown = expect Prism.readTarget(gpu, display)
     Swag.require(Math.abs(cast(s32, shown.pixelColor(4, 10).r) - srgbCode(0.02 * splitScale)) <= 2)
     Swag.require(Math.abs(cast(s32, shown.pixelColor(128, 128).r) - srgbCode(2 * splitScale)) <= 2)
 
@@ -278,7 +278,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     // global meter shared by the frame.
     settings.autoExposure.localStrength = 0.25
     showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
-    let locallyExposed = expect gpu.readTarget(display)
+    let locallyExposed = expect Prism.readTarget(gpu, display)
     Swag.require(locallyExposed.pixelColor(4, 10).r > shown.pixelColor(4, 10).r)
     Swag.require(locallyExposed.pixelColor(128, 128).r < shown.pixelColor(128, 128).r)
     let localState = readFloats(gpu, renderer.post.exposure, 0, 4)

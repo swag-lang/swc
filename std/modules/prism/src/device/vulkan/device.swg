@@ -180,6 +180,7 @@ struct VulkanDevice
     pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe *ProfileSnapshot
+    pipelineObserver:  maybe IPipelineObserver
     cookJobs:          Array!{*VulkanCookJob}
     waitingCooks:      Array!{*VulkanCookJob}     // Cooks no lane took yet, oldest first.
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the lanes, until a creation takes them.

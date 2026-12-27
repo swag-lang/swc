@@ -25,6 +25,34 @@ struct VulkanSharedTarget
     ticket:   SubmitTicket
 }
 
+// Exported ownership of the native memory and two semaphore handles of a shared color target.
+struct VulkanExternalImage
+{
+    memory:     maybe *void
+    ready:      maybe *void
+    reusable:   maybe *void
+    memorySize: u64
+    deviceUuid: [16] u8
+    driverUuid: [16] u8
+    width:      u32
+    height:     u32
+}
+
+private func closeSharedTargetHandle(handle: maybe *void)
+{
+    if handle
+    {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            discard Win32.CloseHandle(cast(Win32.HANDLE, handle))
+        }
+        else if #os == Swag.TargetOs.Linux
+        {
+            discard Linux.close(cast(s32, cast(u64, handle) - 1))
+        }
+    }
+}
+
 impl VulkanDevice
 {
     mtd checkExternalImage(info: VkImageCreateInfo) fail
@@ -102,7 +130,8 @@ impl VulkanDevice
         deref shared = {}
     }
 
-    mtd exportSharedTarget(shared: *const VulkanSharedTarget)->Pixel.ExternalImage fail
+    // Returns handles owned by the caller. A file descriptor is encoded as its value plus one.
+    mtd exportSharedTarget(shared: *const VulkanSharedTarget)->VulkanExternalImage fail
     {
         let target     = try .target(shared.target)
         let allocation = target.colors[0].allocation
@@ -110,33 +139,37 @@ impl VulkanDevice
         var props      = VkPhysicalDeviceProperties2{pNext: ref id}
         .vki.vkGetPhysicalDeviceProperties2(.physical, ref props)
 
-        var result = Pixel.ExternalImage{memorySize: allocation.size,
-                                         width: cast(s32, target.desc.width), height: cast(s32, target.desc.height),
+        var result = VulkanExternalImage{memorySize: allocation.size,
+                                         width: target.desc.width, height: target.desc.height,
                                          deviceUuid: id.deviceUUID, driverUuid: id.driverUUID}
-        defer #fail result.close()
+        defer #fail
+        {
+            closeSharedTargetHandle(result.memory)
+            closeSharedTargetHandle(result.ready)
+            closeSharedTargetHandle(result.reusable)
+        }
+
         #static if #os == Swag.TargetOs.Windows
         {
-            result.handleType = .Win32Opaque
             let memory = VkMemoryGetWin32HandleInfoKHR{memory: allocation.memory, handleType: ExternalMemoryType}
-            try check(.vkd.vkGetMemoryWin32HandleKHR!(.device, ref memory, ref result.memoryHandle), "vkGetMemoryWin32HandleKHR")
+            try check(.vkd.vkGetMemoryWin32HandleKHR!(.device, ref memory, ref result.memory), "vkGetMemoryWin32HandleKHR")
             let ready = VkSemaphoreGetWin32HandleInfoKHR{semaphore: shared.ready, handleType: ExternalSemaphoreType}
-            try check(.vkd.vkGetSemaphoreWin32HandleKHR!(.device, ref ready, ref result.readyHandle), "vkGetSemaphoreWin32HandleKHR")
+            try check(.vkd.vkGetSemaphoreWin32HandleKHR!(.device, ref ready, ref result.ready), "vkGetSemaphoreWin32HandleKHR")
             let reusable = VkSemaphoreGetWin32HandleInfoKHR{semaphore: shared.reusable, handleType: ExternalSemaphoreType}
-            try check(.vkd.vkGetSemaphoreWin32HandleKHR!(.device, ref reusable, ref result.reusableHandle), "vkGetSemaphoreWin32HandleKHR")
+            try check(.vkd.vkGetSemaphoreWin32HandleKHR!(.device, ref reusable, ref result.reusable), "vkGetSemaphoreWin32HandleKHR")
         }
         else if #os == Swag.TargetOs.Linux
         {
-            result.handleType = .OpaqueFileDescriptor
             var fd: s32
             let memory = VkMemoryGetFdInfoKHR{memory: allocation.memory, handleType: ExternalMemoryType}
             try check(.vkd.vkGetMemoryFdKHR!(.device, ref memory, ref fd), "vkGetMemoryFdKHR")
-            result.memoryHandle = cast(maybe *void, cast(u64, fd) + 1)
+            result.memory = cast(maybe *void, cast(u64, fd) + 1)
             let ready = VkSemaphoreGetFdInfoKHR{semaphore: shared.ready, handleType: ExternalSemaphoreType}
             try check(.vkd.vkGetSemaphoreFdKHR!(.device, ref ready, ref fd), "vkGetSemaphoreFdKHR")
-            result.readyHandle = cast(maybe *void, cast(u64, fd) + 1)
+            result.ready = cast(maybe *void, cast(u64, fd) + 1)
             let reusable = VkSemaphoreGetFdInfoKHR{semaphore: shared.reusable, handleType: ExternalSemaphoreType}
             try check(.vkd.vkGetSemaphoreFdKHR!(.device, ref reusable, ref fd), "vkGetSemaphoreFdKHR")
-            result.reusableHandle = cast(maybe *void, cast(u64, fd) + 1)
+            result.reusable = cast(maybe *void, cast(u64, fd) + 1)
         }
         else
         {

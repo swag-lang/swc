@@ -144,7 +144,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let pixel = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+    let pixel = (expect Prism.readTarget(gpu, target)).pixelColor(GiSize / 2, GiSize / 2)
     Console.printf("closed room under panorama % % %\n", pixel.r, pixel.g, pixel.b)
     Swag.require(pixel.r < 10 and pixel.g < 10 and pixel.b < 10, "outdoor probes light a sealed room")
 }
@@ -185,7 +185,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        pixels[index] = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+        pixels[index] = (expect Prism.readTarget(gpu, target)).pixelColor(GiSize / 2, GiSize / 2)
     }
 
     Console.printf("cloth red under sky % and ceiling %\n", pixels[0].r, pixels[1].r)
@@ -229,7 +229,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        pixels[index] = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+        pixels[index] = (expect Prism.readTarget(gpu, target)).pixelColor(GiSize / 2, GiSize / 2)
     }
 
     let opaque = pixels[0]
@@ -393,7 +393,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     {
         camera.yaw = Angle.fromDegrees(cast(f32, step) * 22.5 - 90)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let light = giLinear(expect gpu.readTarget(target), center, center)
+        let light = giLinear(expect Prism.readTarget(gpu, target), center, center)
         if step == 0
         {
             reference = light
@@ -403,12 +403,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     }
 
     // Occluding one sky channel leaves local light in the other channels intact.
-    let clear = expect gpu.readTarget(target)
+    let clear = expect Prism.readTarget(gpu, target)
     for channel in [0_u32, 2_u32]
     {
         fillProbes(gpu, ref renderer, Shading.ProbeActive, alternateColumns: true, blockedChannels: 1 << channel)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let mixed = expect gpu.readTarget(target)
+        let mixed = expect Prism.readTarget(gpu, target)
         let local = 2 - channel
         Swag.require(giLinear(mixed, center, center, channel) < giLinear(clear, center, center, channel) * 0.05)
         Swag.require(Math.abs(giLinear(mixed, center, center, local) - giLinear(clear, center, center, local)) < 0.006)
@@ -417,7 +417,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     // A fully occluded sky contributes nothing to the reflected lobe.
     fillProbes(gpu, ref renderer, Shading.ProbeActive, alternateColumns: true, blockedChannels: 7)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let blocked = giLinear(expect gpu.readTarget(target), center, center)
+    let blocked = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(blocked < reference * 0.05, "a blocked reflection sees the diffuse hemisphere's sky")
 }
 
@@ -452,41 +452,41 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     // Fresh probes give no light.
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
     Swag.require(renderer.globalIllumination.active)
-    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(giLinear(expect Prism.readTarget(gpu, target), center, center) < 0.01)
 
     // A relocated probe has no valid atlas data. One complete update gives half coverage.
     fillProbes(gpu, ref renderer, Shading.ProbePending, 0)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(giLinear(expect Prism.readTarget(gpu, target), center, center) < 0.01)
 
     fillProbes(gpu, ref renderer, Shading.ProbeActive, 1)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let warming = giLinear(expect gpu.readTarget(target), center, center)
+    let warming = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(Math.abs(warming - 0.75 / Math.ConstF32.Pi) < 0.02)
 
     fillProbes(gpu, ref renderer, Shading.ProbeActive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let lit = giLinear(expect gpu.readTarget(target), center, center)
+    let lit = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(Math.abs(lit - 1.5 / Math.ConstF32.Pi) < 0.02, "the probes do not light the floor with their irradiance")
 
     // Blocking the sky in the reflection leaves the diffuse hemisphere intact.
     fillProbes(gpu, ref renderer, Shading.ProbeActive, blockedChannels: 7)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let diffuse = giLinear(expect gpu.readTarget(target), center, center)
+    let diffuse = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(Math.abs(diffuse - lit) < 0.025, "specular sky visibility changed the diffuse irradiance")
 
     // The receiver lies midway between probes in X and Z. A small nonzero variance keeps the
     // visibility weights positive, but the near depth blocks almost all of the irradiance.
     fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0, 0x2400])
     expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
-    let hidden = giLinear(expect gpu.readTarget(target), center, center)
+    let hidden = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(hidden < lit * 0.05, "weight normalization restores light from obscured probes")
 
     // The few probes with a clear view can still light the receiver. The
     // others lie behind the wall and carry no evidence of a darker surface.
     fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0, 0x2400], openColumn: 1)
     expect renderer.render(ref world, giCamera({0.25, 0, 0.5}), target, {0, 0, 0, 1})
-    let partiallyOpen = giLinear(expect gpu.readTarget(target), center, center)
+    let partiallyOpen = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.check(partiallyOpen > lit * 0.85, Format.toString("Diffuse floor with a clear probe in a partially occluded cell: % of %", partiallyOpen, lit))
 
     // At a beam edge, two rays in seven miss and five hit at the origin. In cell units
@@ -494,19 +494,19 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     // a path to the sky for a receiver farther away than the beam.
     fillProbes(gpu, ref renderer, Shading.ProbeActive, moments: [0x3800, 0x3B00])
     expect renderer.render(ref world, giCamera({0.5, 0, 0.5}), target, {0, 0, 0, 1})
-    let edge = giLinear(expect gpu.readTarget(target), center, center)
+    let edge = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(edge < lit * 0.05, "mixed sky and beam distances leak light through the beam")
 
     fillProbes(gpu, ref renderer, Shading.ProbeInactive)
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    Swag.require(giLinear(expect gpu.readTarget(target), center, center) < 0.01)
+    Swag.require(giLinear(expect Prism.readTarget(gpu, target), center, center) < 0.01)
     Swag.require(device.stats().stateMismatches == 0)
 
     // The debug views: inactive probes are red spheres over the black floor; the atlases cover
     // the frame with what the test wrote.
     renderer.settings.globalIllumination.debugView = .Probes
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let spheres = expect gpu.readTarget(target)
+    let spheres = expect Prism.readTarget(gpu, target)
     var red     = 0
     for y in GiSize
     {
@@ -524,12 +524,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
 
     renderer.settings.globalIllumination.debugView = .IrradianceAtlas
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    let atlas = giLinear(expect gpu.readTarget(target), center, center)
+    let atlas = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Swag.require(Math.abs(atlas - 1.5 / Math.ConstF32.Pi) < 0.02, "the irradiance atlas view does not show the irradiance")
 
     renderer.settings.globalIllumination.debugView = .VisibilityAtlas
     expect renderer.render(ref world, giCamera(), target, {0, 0, 0, 1})
-    Swag.require(giLinear(expect gpu.readTarget(target), center, center) > 0.98, "the visibility atlas view does not show the distances")
+    Swag.require(giLinear(expect Prism.readTarget(gpu, target), center, center) > 0.98, "the visibility atlas view does not show the distances")
     renderer.settings.globalIllumination.debugView = .None
     Swag.require(device.stats().stateMismatches == 0)
 
@@ -593,7 +593,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         for y in 49
         {
             for x in 65
@@ -667,7 +667,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         }
 
         Swag.require(tracedProbes and readTop == hardwareBvh, "the probe trace reads the selected acceleration structure")
-        return try gpu.readTarget(target)
+        return try Prism.readTarget(gpu, target)
     }
 
     let center = cast(s32, GiSize / 2)
@@ -766,7 +766,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         }
 
         Swag.require(geometry and traced and blended and handoff == (queue == .Compute))
-        return try gpu.readTarget(target)
+        return try Prism.readTarget(gpu, target)
     }
 
     let paths = gpu.features().rayQuery ? 2 : 1
@@ -835,11 +835,11 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     }
 
     let center   = cast(s32, GiSize / 2)
-    let isolated = giLinear(expect gpu.readTarget(target), center, center)
+    let isolated = giLinear(expect Prism.readTarget(gpu, target), center, center)
     camera.target.x = -camera.target.x
     camera.yaw      = Angle.fromDegrees(-34)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let lit = giLinear(expect gpu.readTarget(target), center, center)
+    let lit = giLinear(expect Prism.readTarget(gpu, target), center, center)
     Console.printf("coplanar probe partition: isolated %, lit %\n", isolated, lit)
     Swag.require(lit > 0.1 and isolated < 0.005, "a probe centered on a thin wall leaks light into the isolated room")
 }
@@ -893,7 +893,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let center = cast(s32, GiSize / 2)
         let floor  = giLinear(image, center, center)
         Swag.require(floor > 0.1, Format.toString("the morphed panel's bind geometry blocks the probes on path %, floor %", path, floor))
@@ -938,7 +938,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
         }
 
         let center = cast(s32, GiSize / 2)
-        let image  = try gpu.readTarget(target)
+        let image  = try Prism.readTarget(gpu, target)
 
         // Average a patch of ground so one pixel's probe interpolation does not dominate
         // the measured response.
@@ -1016,7 +1016,7 @@ func checkSunMove(gpu: IDevice, size: u32, mode: FinalGatherMode)
         try renderer.render(world, camera, target, {0, 0, 0, 1})
 
         // A block of pixels, so that the mean sees steps finer than one code of the target.
-        let image       = try gpu.readTarget(target)
+        let image       = try Prism.readTarget(gpu, target)
         var result: f32 = 0
         for y in center - 3 to center + 3
         {

@@ -13,7 +13,7 @@ using Core
     let view: *Canvas.Context = ref canvas
     expect drawCanvasImages(ref canvas, ref renderer, func|view|(_: Pixel.Texture, _: u32)
     {
-        requireCanvasCorners(expect view.gpu().readTarget(view.target))
+        requireCanvasCorners(expect Prism.readTarget(view.gpu(), view.target))
     })
 }
 
@@ -29,8 +29,8 @@ using Core
     var push  = CanvasPush{frame: canvas.frame}
     expect canvas.draw({fragment: Swag.shaderOf(addGreen), into: ref image}, push)
     discard expect canvas.present()
-    Swag.require((expect canvas.gpu().readTexture(TextureView{texture: image.texture})).pixelColor(1, 1).g > 200)
-    Swag.require((expect canvas.gpu().readTarget(canvas.target)).pixelColor(1, 1).argb == Pixel.Argb.Black)
+    Swag.require((expect Prism.readTexture(canvas.gpu(), TextureView{texture: image.texture})).pixelColor(1, 1).g > 200)
+    Swag.require((expect Prism.readTarget(canvas.gpu(), canvas.target)).pixelColor(1, 1).argb == Pixel.Argb.Black)
 }
 
 // The coordinates of a canvas put zero at the center and keep circles round.

@@ -391,7 +391,7 @@ impl VulkanDevice
     }
 
     // Starts the driver's first BLAS and TLAS recording away from the render thread.
-    mtd prepareAccelerationWarmup(activity: maybe *ViewActivityLog, preferFastBuild = false, topOnly = false) fail
+    mtd prepareAccelerationWarmup(observer: maybe IPipelineObserver, preferFastBuild = false, topOnly = false) fail
     {
         if not .warmAcceleration or
            .accelerationWarmup or
@@ -444,11 +444,11 @@ impl VulkanDevice
         try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref warmup.commands), "vkAllocateCommandBuffers")
 
         let vkd = ref .vkd
-        warmup.work.submit(func|warmup, vkd, activity, topOnly|()
+        warmup.work.submit(func|warmup, vkd, observer, topOnly|()
         {
-            let started  = beginViewPipeline(activity, "Ray tracing acceleration structures")
+            let started  = observer?.begin("Ray tracing acceleration structures", false) orelse 0
             var recorded = false
-            defer endViewPipeline(activity, started, recorded)
+            defer observer?.finish(started, recorded)
 
             var begin: VkCommandBufferBeginInfo
             if vkd.vkBeginCommandBuffer(warmup.commands, ref begin) != .VK_SUCCESS

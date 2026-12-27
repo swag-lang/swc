@@ -411,6 +411,18 @@ struct TextureView
     }
 }
 
+// Owns the dimensions, format and tightly packed native bytes of a device readback.
+struct TexelReadback
+{
+    public
+    {
+        width:  u32            // Width of the image, in texels.
+        height: u32            // Height of the image, in texels.
+        format: TextureFormat  // Native encoding of one texel.
+        bytes:  Array!{u8}     // Owned rows, in the order documented by the read operation.
+    }
+}
+
 // Describes how a shader reads a texture, through [[Prism.IDevice.createSampler]].
 //
 // The defaults tile the texture and filter it trilinearly. `maxAnisotropy` above one asks for
@@ -894,12 +906,11 @@ interface IDevice
     // are in `ShaderRead` before and after the copy. Fails when they do not match.
     mtd copyTextureLevels(source: TextureHandle, sourceLevel: u32, target: TextureHandle, targetLevel: u32, count: u32) fail
 
-    // Copies one level of one face, layer or slice of a texture into a new RGBAF32 image.
+    // Copies one level of one face, layer or slice into owned native texels.
     //
-    // Waits for the GPU. Channels missing from the texture's format read as zero, and alpha as
-    // one. Fails for a block-compressed format, which the device does not read back. The image rows follow the [[Pixel.Image]] convention, so its top row is the first row
-    // of the face.
-    mtd readTexture(view: TextureView)->Pixel.Image fail
+    // Waits for the GPU. Rows are tightly packed, first row of the texture view first.
+    // Fails when the view is invalid, the transfer fails, or the texture is block-compressed.
+    mtd readTextureTexels(view: TextureView)->TexelReadback fail
 
     // Appends one level of one face, layer or slice of a texture to `bytes`, as it is stored.
     //
@@ -1089,31 +1100,21 @@ interface IDevice
     // Fails when the device is lost.
     mtd wait(ticket: SubmitTicket) fail
 
-    // Copies the color image of `target`, resolved to one sample, into a new RGBA8 image.
+    // Copies color image zero of `target`, resolved to one sample, into owned native texels.
     //
-    // Waits for the GPU. The image rows follow the [[Pixel.Image]] convention. Floating-point
-    // colors are clamped to the range from 0 to 1.
-    mtd readTarget(target: TargetHandle)->Pixel.Image fail
+    // Waits for the GPU. Rows are tightly packed, bottom row of clip space first.
+    // Fails when `target` does not belong to this device or when the transfer fails.
+    mtd readTargetTexels(target: TargetHandle)->TexelReadback fail
 
     // Copies the color image of `target`, resolved to one sample, into a buffer of readback memory
     // from byte `offset`, after the work submitted before the call and before the work submitted
     // after it, and returns the ticket of the copy without waiting for it.
     //
     // The copy holds tightly packed rows of texels in the format of the target, the bottom row of
-    // clip space first, as [[Prism.IDevice.readTarget]] orders them. Read it once the ticket is
+    // clip space first, as [[Prism.IDevice.readTargetTexels]] orders them. Read it once the ticket is
     // complete, after [[Prism.IDevice.invalidateBuffer]]. Fails when the buffer is not of readback
     // memory or the copy does not fit in it from `offset`.
     mtd copyTargetToBuffer(target: TargetHandle, buffer: BufferHandle, offset: u64)->SubmitTicket fail
-}
-
-// Optional device capability used by [[Prism.Renderer.renderPicking]] to preserve raw texels.
-interface ITargetTexelReadback
-{
-    // Copies color image zero of `target`, resolved to one sample, in its native texel format.
-    //
-    // Waits for the GPU. The result owns tightly packed rows starting with the bottom row.
-    // Fails when `target` does not belong to this device or when the transfer fails.
-    mtd readTargetTexels(target: TargetHandle)->Array!{u8} fail
 }
 
 // Places a GPU timestamp on the CPU's monotonic clock. The zero value has no sample.

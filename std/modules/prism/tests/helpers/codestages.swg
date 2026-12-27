@@ -171,7 +171,7 @@ func requireTinted(gpu: IDevice, desc: PipelineDesc, isMesh: bool = false)
 
         commands.endPass()
         discard expect submitList(gpu, ref commands)
-        let pixel = (expect gpu.readTarget(target)).pixelColor(2, 2).argb
+        let pixel = (expect Prism.readTarget(gpu, target)).pixelColor(2, 2).argb
         Swag.require(pixel == (color.y == 1 ? Pixel.Argb.Lime : Pixel.Argb.Red))
     }
 }

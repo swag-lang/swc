@@ -21,8 +21,7 @@ impl StageTrial
     {
         let device = openStageDevice()
         defer CpuDevice.close(device)
-        let gpu:      IDevice = device
-        let readback: ITargetTexelReadback = device
+        let gpu: IDevice = device
         var desc = draw.desc
         if desc.attachments.color == .Rgba8
         {
@@ -43,7 +42,8 @@ impl StageTrial
         list.draw(draw.vertices)
         list.endPass()
         discard expect submitList(gpu, ref list)
-        .keepTexels(expect readback.readTargetTexels(target), desc.attachments.color)
+        var readback = expect gpu.readTargetTexels(target)
+        .keepTexels(#move readback.bytes, readback.format)
         .results.add(readImage(device, expect gpu.createTargetDepthDescriptor(target), draw.width, draw.height))
         .keepBuffers(gpu, ref work)
     }

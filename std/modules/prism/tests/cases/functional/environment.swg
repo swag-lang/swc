@@ -59,7 +59,7 @@ func blackImage(width, height: s32)->Pixel.Image
     var level: [8 * 4 * 4] u8
     expect gpu.writeTexture({partial, level: 1}, level)
     Swag.require(device.writes.count == 1 and device.writes[0].level == 1)
-    let image = expect gpu.readTexture({cube, level: 1, face: 5})
+    let image = expect Prism.readTexture(gpu, {cube, level: 1, face: 5})
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGBAF32)
 
     gpu.destroyTexture(cube)

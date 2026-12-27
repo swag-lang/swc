@@ -53,7 +53,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
   shaders, the pipelines and the acceleration structures, and `Prism.Streaming` for transfers. It names nothing of GUI.
 - Next: return raw texels with their format, and put the cook cache behind an interface of the device that Prism implements. Agree on the
   cache with the session that owns the cook before changing it.
-- Progress: GPU transfer batches release their retained data through callbacks. Prism keeps the streaming requests.
+- Progress: GPU transfer batches release their retained data through callbacks. The device returns native texels and
+  exported image handles. Prism converts them for Pixel and receives pipeline activity through an observer.
 - Done when: `src/device` imports only `core` and the bindings of the system, and names no type of the rest of Prism.
 - Related: design.gpu.001
 

@@ -47,7 +47,7 @@ using Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
         }
 
-        discard expect gpu.readTarget(target)
+        discard expect Prism.readTarget(gpu, target)
         let screen = ref renderer.viewState.screenSpace
         Swag.require(screen.worldGatherCache.isValid())
         Swag.require(not cache.isValid() or cache == screen.worldGatherCache)
@@ -201,7 +201,7 @@ using Core.Math, Prism.Vulkan
 
         // The middle of the floor has a clear view of several world probes.
         // In the verification image, the traced visibility is carried by blue.
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var red, blue: u32
         for y in 112 until 132
         {

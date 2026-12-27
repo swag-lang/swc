@@ -332,7 +332,7 @@ func savePortrait(device: IDevice, renderer: *Renderer, world: *const RenderWorl
     }
 
     Swag.require(complete and world.instanceCount(), "The jungle cells in the still did not become ready")
-    let image = device.readTarget(target)
+    let image = Prism.readTarget(device, target)
     image.save(Format.toString("%.png", output))
 }
 
@@ -575,7 +575,7 @@ func run(packPath, output: string, options: *const Options) fail
             reportSample(vulkan, ref renderer, frame, x, cells, world.instanceCount(), update, watch.elapsedMicroseconds())
             if options.captureEvery and frame % options.captureEvery == 0
             {
-                let shot = device.readTarget(target)
+                let shot = Prism.readTarget(device, target)
                 shot.save(Format.toString("%-%{04}.png", output, frame))
             }
         }

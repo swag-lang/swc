@@ -41,9 +41,9 @@ const DebugSize = 64_u32
         defer gpu.destroyTarget(target)
 
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let before = expect gpu.readTarget(target)
+        let before = expect Prism.readTarget(gpu, target)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let inset  = cast(s32, scaledStyle.margin)
         let right  = image.width - inset - 1
         let bottom = image.height - inset - 1
@@ -182,10 +182,10 @@ func gridOcclusionScene()->Scene
     settings.axisZColor = {0, 0, 1, 1}
     grid.set(settings)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let beforeGrid = expect gpu.readTarget(target)
+    let beforeGrid = expect Prism.readTarget(gpu, target)
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
 
     let (centerX, centerY) = pixelOf(camera, {0, 0, 0})
     let before = beforeGrid.pixelColor(centerX, centerY)
@@ -218,7 +218,7 @@ func gridOcclusionScene()->Scene
 
     let labeled: [2] IRenderOverlay = [labelOverlay, drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, labeled)
-    let withLabel = expect gpu.readTarget(target)
+    let withLabel = expect Prism.readTarget(gpu, target)
     let box       = withLabel.pixelColor(labelX, labelY)
     Swag.require(Math.abs(cast(s32, box.r) - 64) <= 1 and box.g == 0 and Math.abs(cast(s32, box.b) - 128) <= 1,
                  "the screen label background is not composed over the grid in display color")
@@ -232,7 +232,7 @@ func gridOcclusionScene()->Scene
     {
         camera.pitch = Angle.fromDegrees(pitch)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-        let zoomedOut = expect gpu.readTarget(target)
+        let zoomedOut = expect Prism.readTarget(gpu, target)
         for point in [-50.0_f32, 50.0_f32]
         {
             let (x, y) = pixelOf(camera, {point, 0, 0})
@@ -270,10 +270,10 @@ func gridOcclusionScene()->Scene
     let boundary = cast(f32, DebugSize) / (12 * Math.tan(camera.verticalFov.radians * 0.5))
     camera.distance = boundary * 0.98
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let closer = expect gpu.readTarget(target)
+    let closer = expect Prism.readTarget(gpu, target)
     camera.distance = boundary * 1.02
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let farther = expect gpu.readTarget(target)
+    let farther = expect Prism.readTarget(gpu, target)
 
     // Count visible grid pixels in the middle, away from the least uniform perspective.
     var nearMarks, farMarks: u32
@@ -338,7 +338,7 @@ func gridOcclusionScene()->Scene
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(device.stats().variantMisses == misses, "a debug pipeline is specialized at its first draw")
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
 
     let (boxX, boxY) = pixelOf(camera, {0, 0, 0})
     let box = image.pixelColor(boxX, boxY)
@@ -395,13 +395,13 @@ func gridOcclusionScene()->Scene
     for 2
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-        let line = (expect gpu.readTarget(target)).pixelColor(lineX, lineY)
+        let line = (expect Prism.readTarget(gpu, target)).pixelColor(lineX, lineY)
         Swag.require(line.b > 60 and line.r < 8 and line.g < 8, "the batch is not drawn")
     }
 
     overlay.showBatch(batch, false)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let hidden = (expect gpu.readTarget(target)).pixelColor(lineX, lineY)
+    let hidden = (expect Prism.readTarget(gpu, target)).pixelColor(lineX, lineY)
     Swag.require(hidden.b == 0, "a hidden batch is drawn")
 }
 
@@ -452,7 +452,7 @@ func gridOcclusionScene()->Scene
 
     let overlays: [1] IRenderOverlay = [drawn]
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let culled = expect gpu.readTarget(target)
+    let culled = expect Prism.readTarget(gpu, target)
     let (sphereX, sphereY) = pixelOf(camera, {1.5, 1.5, 0})
     let sphere = culled.pixelColor(sphereX, sphereY)
     Swag.require(sphere.r > 60 and sphere.b > 60 and sphere.g < 8, "a sphere reaching into the view is culled")
@@ -462,7 +462,7 @@ func gridOcclusionScene()->Scene
 
     overlay.setCulling(false)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let full = expect gpu.readTarget(target)
+    let full = expect Prism.readTarget(gpu, target)
     for y in DebugSize
     {
         for x in DebugSize
@@ -522,12 +522,12 @@ func gridOcclusionScene()->Scene
     let (highX, highY) = pixelOf(camera, {1.5, 2, 0})
     let (boxX, boxY)   = pixelOf(camera, {0, 0, 0})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let unplaced = expect gpu.readTarget(target)
+    let unplaced = expect Prism.readTarget(gpu, target)
     Swag.require(unplaced.pixelColor(lowX, lowY).b == 0 and unplaced.pixelColor(boxX, boxY).r == 0, "a batch out of view is drawn")
 
     overlay.placeBatch(batch, Matrix4x4.createTranslation({0, 38, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let placed = expect gpu.readTarget(target)
+    let placed = expect Prism.readTarget(gpu, target)
     let line   = placed.pixelColor(lowX, lowY)
     let box    = placed.pixelColor(boxX, boxY)
     Swag.require(line.b > 60 and line.r < 8 and line.g < 8, "the lines of a placed batch are not drawn where it moved")
@@ -535,7 +535,7 @@ func gridOcclusionScene()->Scene
 
     overlay.placeBatch(batch, Matrix4x4.createTranslation({0, 42, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    let moved = expect gpu.readTarget(target)
+    let moved = expect Prism.readTarget(gpu, target)
     Swag.require(moved.pixelColor(lowX, lowY).b == 0 and moved.pixelColor(highX, highY).b > 60, "a batch moved again stays where it was")
 }
 
@@ -585,7 +585,7 @@ func gridOcclusionScene()->Scene
         {
             camera.target = {cast(f32, step) * pixel * 0.25, cast(f32, step) * pixel * 0.1, 0}
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-            let image = expect gpu.readTarget(target)
+            let image = expect Prism.readTarget(gpu, target)
             var total = 0.0_f64
             for y in image.height
             {

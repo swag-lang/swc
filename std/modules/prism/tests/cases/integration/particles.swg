@@ -50,7 +50,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
         {position: {0.29, 0, 0.52},   radius: 0.14, emission: 1}]
     let request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings, particles: sprites}
     expect renderer.renderViews(ref world, [request])
-    let image   = expect gpu.readTarget(target)
+    let image   = expect Prism.readTarget(gpu, target)
     let rear    = image.pixelColor(46, 64)
     let between = image.pixelColor(64, 64)
     let front   = image.pixelColor(82, 64)
@@ -63,7 +63,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     world.extract(ref scene)
     expect renderer.upload(ref scene)
     expect renderer.renderViews(ref world, [request])
-    let reversed = expect gpu.readTarget(target)
+    let reversed = expect Prism.readTarget(gpu, target)
     for x in [46_s32, 64, 82]
     {
         Swag.require(image.pixelColor(x, 64) == reversed.pixelColor(x, 64))
@@ -87,7 +87,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     ribbon.settings.screenSpace.occlusion.enabled = false
     ribbon.settings.screenSpace.reflections.enabled = false
     expect renderer.renderViews(ref world, [ribbon])
-    let ribbonImage = expect gpu.readTarget(target)
+    let ribbonImage = expect Prism.readTarget(gpu, target)
     let ribbonRear = ribbonImage.pixelColor(46, 64)
     let ribbonMiddle = ribbonImage.pixelColor(64, 64)
     let ribbonFront = ribbonImage.pixelColor(82, 64)
@@ -106,7 +106,7 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
 
     ribbon.particleTrails = crowded.toSlice()
     expect renderer.renderViews(ref world, [ribbon])
-    let culled = expect gpu.readTarget(target)
+    let culled = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.particlePipelines.paneMasks.isValid())
     for y in 129_s32
     {
@@ -142,11 +142,11 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     let request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
                                    particles: Swag.makeSlice(ref sprite, 1)}
     expect renderer.renderViews(ref world, [request])
-    let rearImage = expect gpu.readTarget(target)
+    let rearImage = expect Prism.readTarget(gpu, target)
     let rear      = rearImage.pixelColor(32, 32)
     sprite.position.z = 0.5
     expect renderer.renderViews(ref world, [request])
-    let frontImage = expect gpu.readTarget(target)
+    let frontImage = expect Prism.readTarget(gpu, target)
     let front      = frontImage.pixelColor(32, 32)
     Swag.require(cast(s32, rear.b) > cast(s32, rear.r) + 30 and cast(s32, front.r) > cast(s32, front.b) + 30)
 }
@@ -190,18 +190,18 @@ internal func particleRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
     var request = Prism.RenderView{view: view, target: target, camera: frontCamera(), settings: renderer.settings,
                                    particleVolumes: Swag.makeSlice(ref volume, 1)}
     expect renderer.renderViews(ref world, [request])
-    let first = expect gpu.readTarget(target)
+    let first = expect Prism.readTarget(gpu, target)
     let flame = first.pixelColor(48, 32)
     Swag.require(flame.r > 150 and cast(s32, flame.r) > cast(s32, flame.g) + 60)
 
     volume.position.x = 0.9
     expect renderer.renderViews(ref world, [request])
-    let moved = expect gpu.readTarget(target)
+    let moved = expect Prism.readTarget(gpu, target)
     Swag.require(moved.pixelColor(48, 32).r < flame.r / 3)
     Swag.require(moved.pixelColor(71, 32).r > 140)
 
     request.settings.volumetricFog.particleLimit = 0
     expect renderer.renderViews(ref world, [request])
-    let limited = expect gpu.readTarget(target)
+    let limited = expect Prism.readTarget(gpu, target)
     Swag.require(limited.pixelColor(71, 32).r < 25)
 }

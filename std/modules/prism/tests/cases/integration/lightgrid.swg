@@ -352,7 +352,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
         for frame in 2
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            images[onGpu, frame] = expect gpu.readTarget(target)
+            images[onGpu, frame] = expect Prism.readTarget(gpu, target)
             Swag.require(renderer.lightGrid.clustersOnGpu == (onGpu == 1))
         }
     }

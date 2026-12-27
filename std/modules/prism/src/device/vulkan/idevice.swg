@@ -242,30 +242,18 @@ impl IDevice for VulkanDevice
         .emitBarriers(commands, barriers.toSlice(), [])
     }
 
-    mtd impl readTexture(view: TextureView)->Pixel.Image fail
+    mtd impl readTextureTexels(view: TextureView)->TexelReadback fail
     {
-        let (texture, width, height, mapped) = try .readView(view)
-
-        // Rows come first row first; Pixel.Image stores the bottom row first.
-        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
-        let floats = cast([*] f32, result.pixels.storage())
-        for texel in cast(u64, width) * height
-        {
-            let value = readTexel(texture.format, mapped, texel)
-            for channel in 4
-            {
-                floats[texel * 4 + channel] = value[channel]
-            }
-        }
-
-        result.flip()
+        let (format, width, height, texels) = try .readView(view)
+        var result: #returntype = {width: width, height: height, format: format}
+        result.bytes.add(texels)
         return result
     }
 
     mtd impl readTextureBytes(view: TextureView, bytes: *Array!{u8}) fail
     {
-        let (texture, width, height, mapped) = try .readView(view)
-        bytes.add(Swag.makeSlice(cast([*] const u8, mapped), cast(u64, width) * height * texture.format.bytesPerTexel()))
+        let (_, _, _, texels) = try .readView(view)
+        bytes.add(texels)
     }
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
@@ -864,32 +852,16 @@ impl IDevice for VulkanDevice
         .collect(false)
     }
 
-    mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
+    mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
-        let owned  = try .target(target)
+        let owned = try .target(target)
         let width  = owned.desc.width
         let height = owned.desc.height
         let format = owned.desc.format
-        let mapped = try .readImage(ref owned.colors[0], 0, 0, width, height, cast(u64, width) * height * format.bytesPerTexel(), owned.colors[0].states[0])
-
-        // Row zero is the bottom row of clip space, as Pixel.Image stores it.
-        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBA8)
-        let pixels = result.pixels.storage()
-        if format == .Rgba8 or format == .Rgba8Srgb
-        {
-            Memory.copy(pixels, mapped, cast(u64, width) * height * 4)
-            return result
-        }
-
-        for texel in cast(u64, width) * height
-        {
-            let value = readTexel(format, mapped, texel)
-            for channel in 4
-            {
-                pixels[texel * 4 + channel] = cast(u8, Math.round(Math.clamp(value[channel], 0, 1) * 255))
-            }
-        }
-
+        let bytes  = cast(u64, width) * height * format.bytesPerTexel()
+        let mapped = try .readImage(ref owned.colors[0], 0, 0, width, height, bytes, owned.colors[0].states[0])
+        var result: #returntype = {width: width, height: height, format: format}
+        result.bytes.add(Swag.makeSlice(mapped, bytes))
         return result
     }
 
@@ -906,19 +878,6 @@ impl IDevice for VulkanDevice
         let image = ref owned.colors[0]
         let value = try .submitImageCopy(image, 0, 0, owned.desc.width, owned.desc.height, image.states[0], into.buffer, offset)
         return {.Graphics, value}
-    }
-}
-
-impl ITargetTexelReadback for VulkanDevice
-{
-    mtd impl readTargetTexels(target: TargetHandle)->Array!{u8} fail
-    {
-        let owned  = try .target(target)
-        let bytes  = cast(u64, owned.desc.width) * owned.desc.height * owned.desc.format.bytesPerTexel()
-        let mapped = try .readImage(ref owned.colors[0], 0, 0, owned.desc.width, owned.desc.height, bytes, owned.colors[0].states[0])
-        var result: #returntype
-        result.add(Swag.makeSlice(mapped, bytes))
-        return result
     }
 }
 
@@ -1129,11 +1088,8 @@ internal impl VulkanDevice
         return {id}
     }
 
-    // Copies one level and face of `image` into the readback buffer and waits for it; the image
-    // returns to `state`.
-    // Reads one level of one face, layer or slice of a texture back into the readback buffer and
-    // returns the texture, the size of the level, and its texels, tightly packed, first row first.
-    mtd readView(view: TextureView)->(*VulkanTexture, u32, u32, [*] u8) fail
+    // Returns the format, dimensions and tightly packed texels of a view, first row first.
+    mtd readView(view: TextureView)->(TextureFormat, u32, u32, [..] const u8) fail
     {
         let (texture, width, height) = try .textureView(view)
         if texture.format.isCompressed()
@@ -1146,9 +1102,10 @@ internal impl VulkanDevice
         let layer  = arrayLayer(texture.dimension, view)
         let state  = image.states[view.level * image.faces + layer]
         let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
-        return (texture, width, height, mapped)
+        return (texture.format, width, height, Swag.makeSlice(mapped, bytes))
     }
 
+    // Copies one image of a level into the readback buffer, waits, then returns it to `state`.
     mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState, z: u32 = 0)->[*] u8 fail
     {
         if .readback.size < bytes

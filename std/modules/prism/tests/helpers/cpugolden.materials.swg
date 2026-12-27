@@ -45,9 +45,9 @@ func renderFixture(gpu: Prism.IDevice, renderer: *Prism.Renderer, target: Prism.
     discard camera.fitScene(ref scene)
 
     try renderer.render(ref world, camera, target, Vector4{0, 0, 0, 1})
-    let first = try gpu.readTarget(target)
+    let first = try Prism.readTarget(gpu, target)
     try renderer.render(ref world, camera, target, Vector4{0, 0, 0, 1})
-    let second = try gpu.readTarget(target)
+    let second = try Prism.readTarget(gpu, target)
     Swag.require(sameBytes(first, second), "a frame rendered twice must be identical")
     return second
 }

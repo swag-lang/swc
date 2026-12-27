@@ -9,7 +9,6 @@ const EdgeSize = 16_u32
 struct EdgeScene
 {
     gpu:      IDevice
-    readback: ITargetTexelReadback
     vertices: BufferHandle
     pipeline: PipelineHandle
 }
@@ -20,9 +19,8 @@ impl EdgeScene
     // cover every share of their four samples.
     func create(device: *VulkanDevice)->EdgeScene
     {
-        let gpu:        IDevice              = device
-        let readback:   ITargetTexelReadback = device
-        let corners:    [6] f32              = [-1, -1, 1, -0.35, -1, 1]
+        let gpu:         IDevice             = device
+        let corners:    [6] f32             = [-1, -1, 1, -0.35, -1, 1]
         let attributes: [1] VertexAttribute  = [{location: 0, format: .Float2, slot: 0}]
         let vertices                         = expect gpu.createBuffer(BufferDesc{size: #sizeof(corners), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, ref corners[0]), #sizeof(corners)))
         let pipeline                         = expect gpu.createPipeline({shaders: {PlaceSwag, PaintSwag, name: "test.PaintSwag"},
@@ -31,7 +29,7 @@ impl EdgeScene
                                                                           cullMode: .None,
                                                                           depthTest: false,
                                                                           attachments: {color: .Rgba16Float, samples: 4}})
-        return {gpu, readback, vertices, pipeline}
+        return {gpu, vertices, pipeline}
     }
 
     mtd release()
@@ -60,11 +58,11 @@ impl EdgeScene
         commands.endPass()
         discard expect submitList(.gpu, ref commands)
 
-        let texels = expect .readback.readTargetTexels(target)
+        let readback = expect .gpu.readTargetTexels(target)
         var result: #returntype
         for index in EdgeSize * EdgeSize
         {
-            result.add(readTexel(.Rgba16Float, unwrap texels.buffer, index))
+            result.add(readTexel(readback.format, readback.bytes.storage(), index))
         }
 
         return result
@@ -198,7 +196,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     for 2
     {
         expect renderer.render(ref world, camera, target, {})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var holes = 0
         for y in 120 until 200
         {

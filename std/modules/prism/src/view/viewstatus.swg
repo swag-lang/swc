@@ -243,6 +243,34 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     log.showCooks()
 }
 
+impl IPipelineObserver for ViewActivityLog
+{
+    mtd impl begin(name: string, queued: bool)->u64 => beginViewPipeline(me, name, queued)
+
+    mtd impl finish(ticket: u64, succeeded: bool)
+    {
+        endViewPipeline(me, ticket, succeeded)
+    }
+
+    mtd impl queue(event: PipelineQueueEvent)
+    {
+        reportViewCook(me, .Pipelines, event == .Queued ? .Queued : .Dropped)
+    }
+}
+
+// Routes device progress to the view's pipeline counters and work list.
+internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe IPipelineObserver
+    where result keeps log
+{
+    if let observed = log
+    {
+        let observer: IPipelineObserver = observed
+        return observer
+    }
+
+    return null
+}
+
 // Records the native pipeline work separately from the shader-source cache counter.
 internal func beginViewPipeline(log: maybe *ViewActivityLog, name: string, queued = false)->u64
 {

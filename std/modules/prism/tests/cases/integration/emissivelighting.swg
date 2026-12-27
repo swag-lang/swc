@@ -162,7 +162,7 @@ func requirePanelLight(panel: Panel, camera: OrbitCamera, mirror: f32 = 0, block
         expect renderer.render(ref world, eye, display, {0, 0, 0, 1})
         if frame >= 4
         {
-            let means = blockMeans(expect gpu.readTarget(display), Block)
+            let means = blockMeans(expect Prism.readTarget(gpu, display), Block)
             for i in sum.count
             {
                 sum[i] += means[i] / frames

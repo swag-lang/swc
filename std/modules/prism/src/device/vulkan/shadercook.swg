@@ -92,10 +92,10 @@ impl VulkanPreparedPipeline
     mtd run()
     {
         let device   = unwrap .device
-        let activity = device.shaderCache.viewActivity
+        let observer = device.pipelineObserver
         device.profilePipelineQueue("Queue prepared pipeline", .state.name, .queuedNs)
-        let ticket = beginViewPipeline(activity, .state.name, queued: true)
-        defer endViewPipeline(activity, ticket, .built)
+        let ticket = observer?.begin(.state.name, queued: true) orelse 0
+        defer observer?.finish(ticket, .built)
         defer
         {
             .vertex.clear()
@@ -148,11 +148,11 @@ impl VulkanCookJob
     mtd run()
     {
         let device   = unwrap .device
-        let activity = device.shaderCache.viewActivity
+        let observer = device.pipelineObserver
         let queue    = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
         device.profilePipelineQueue(queue, .state.name, .queuedNs)
-        let ticket = beginViewPipeline(activity, .state.name, queued: true)
-        defer endViewPipeline(activity, ticket, .error.isEmpty())
+        let ticket = observer?.begin(.state.name, queued: true) orelse 0
+        defer observer?.finish(ticket, .error.isEmpty())
         if not .built
         {
             if not .reloaded.isEmpty()
@@ -573,7 +573,7 @@ impl VulkanDevice
         .preparedJobs.add(job)
         .pipelineLock.unlock()
         .counters.preparedPipelines += 1
-        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
+        .pipelineObserver?.queue(.Queued)
     }
 
     // Returns the prepared pipeline no creation took yet with stages `key` and `state`, if any.
@@ -637,7 +637,7 @@ impl VulkanDevice
         .pipelineLock.unlock()
         if not started
         {
-            reportViewCook(.shaderCache.viewActivity, .Pipelines, .Dropped)
+            .pipelineObserver?.queue(.Dropped)
         }
 
         if started and job.work.isPending()
@@ -808,7 +808,7 @@ impl VulkanDevice
 
     mtd submitMaterialCook(job: *VulkanCookJob)
     {
-        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
+        .pipelineObserver?.queue(.Queued)
         job.queuedNs = .pipelineProfile ? snapshotNow() : 0
 
         // Without a thread to build it, the pipeline is built here.

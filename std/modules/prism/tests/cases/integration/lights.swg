@@ -121,7 +121,7 @@ func renderLinear(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, shadow
     let target = try gpu.createTarget({width: size, height: size})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Returns the linear red value of the pixel at `x`, `y`, decoded from sRGB.
@@ -184,7 +184,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.barrier(Barrier.ofTexture(shadowMap, .DepthWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let depths = expect gpu.readTexture({shadowMap})
+    let depths = expect Prism.readTexture(gpu, {shadowMap})
     requireTexel(depths, 0, 0, {1, 0, 0, 1})
     requireTexel(depths, 1, 3, {1, 0, 0, 1})
     requireTexel(depths, 2, 0, {0.25, 0, 0, 1}, 0.001)
@@ -218,7 +218,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     commands.endPass()
     discard expect submitList(gpu, ref commands)
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     for y in 4
     {
         Swag.require(image.pixelColor(0, y).r == 255 and image.pixelColor(1, y).r == 255)
@@ -456,14 +456,14 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let black  = Vector4{0, 0, 0, 1}
     var camera = overhead({})
     expect renderer.render(ref world, camera, target, black)
-    let first = expect gpu.readTarget(target)
+    let first = expect Prism.readTarget(gpu, target)
     expect renderer.render(ref world, camera, target, black)
-    let still = expect gpu.readTarget(target)
+    let still = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.shadowTriangles == 0 and still.pixels.toSlice() == first.pixels.toSlice())
 
     camera.target.x += 3
     expect renderer.render(ref world, camera, target, black)
-    let moved  = expect gpu.readTarget(target)
+    let moved  = expect Prism.readTarget(gpu, target)
     var reused = 0_u64
     for i in renderer.shadows.viewCount where renderer.shadows.views[i].retained
     {
@@ -473,7 +473,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     Swag.require(reused >= 6 and reused < renderer.shadows.viewCount)
     renderer.retainShadowAtlas = false
     expect renderer.render(ref world, camera, target, black)
-    let redrawn = expect gpu.readTarget(target)
+    let redrawn = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.shadowTriangles > 0 and moved.pixels.toSlice() == redrawn.pixels.toSlice())
 }
 
@@ -729,12 +729,12 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     defer gpu.destroyTarget(target)
     let camera = overhead({2, 0, 0})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let shadowed = expect gpu.readTarget(target)
+    let shadowed = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.shadows.viewCount == 5 and renderer.lightGrid.gpuLights[0].shadows.y == 0x3B)
 
     renderer.settings.shadows.enabled = false
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let open           = expect gpu.readTarget(target)
+    let open           = expect Prism.readTarget(gpu, target)
     let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
     let (darkX, darkY) = pixelOf(viewProjection, {0.9, 0, 0}, LitSize)
     let (litX, litY)   = pixelOf(viewProjection, {3.8, 0, 0}, LitSize)
@@ -861,7 +861,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     defer gpu.destroyTarget(target)
     var camera = OrbitCamera{target: {0, 0, -14}, distance: 16, pitch: Angle.fromDegrees(25), sceneRadius: 40}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image    = expect gpu.readTarget(target)
+    let image    = expect Prism.readTarget(gpu, target)
     let grid     = ref renderer.lightGrid
     let first    = grid.header.directional[0].y
     let cascades = grid.header.directional[0].z
@@ -1153,7 +1153,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let grounds: [3] f32 = [-1, 0, 1]
     for target, frame in targets
     {
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         for ground, index in grounds
         {
             let (x, y) = pixelOf(viewProjection, {ground, 0, 0}, LitSize)
@@ -1217,14 +1217,14 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     {
         renderer.settings.contactShadows = {enabled: true, resolution: resolution, samples: 12, maxDistance: 0.1}
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let shortRay = expect gpu.readTarget(target)
+        let shortRay = expect Prism.readTarget(gpu, target)
         renderer.settings.contactShadows.maxDistance = 0.5
         renderer.settings.contactShadows.viewFraction = 0.01
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let scaledRay = expect gpu.readTarget(target)
+        let scaledRay = expect Prism.readTarget(gpu, target)
         renderer.settings.contactShadows.viewFraction = 0
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let longRay = expect gpu.readTarget(target)
+        let longRay = expect Prism.readTarget(gpu, target)
         let lit     = linearRed(shortRay, x, y)
         Swag.require(Math.abs(linearRed(scaledRay, x, y) - lit) < 0.005, "the contact ray exceeded its view-relative reach")
         Swag.require(lit > 0.1 and Math.abs(linearRed(longRay, x, y) / lit - 0.3) < 0.04)
@@ -1241,13 +1241,13 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let (gapX, gapY)    = pixelOf(closeProjection, {1.12, 0, 0.09}, Size)
     renderer.settings.contactShadows.enabled = false
     expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
-    let reference = expect gpu.readTarget(target)
+    let reference = expect Prism.readTarget(gpu, target)
     let unblocked = linearRed(reference, gapX, gapY)
     for resolution in [ScreenSpaceResolution.Half, .Full]
     {
         renderer.settings.contactShadows = {enabled: true, resolution: resolution, viewFraction: 0.4, refineIntersections: true}
         expect renderer.render(ref world, closeView, target, {0, 0, 0, 1})
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let shaded = linearRed(image, nearX, nearY)
         let open   = linearRed(image, farX, farY)
         let gap    = linearRed(image, gapX, gapY)

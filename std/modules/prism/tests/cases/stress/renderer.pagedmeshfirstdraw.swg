@@ -40,7 +40,7 @@ using Core
         if stats.drawnTriangles
         {
             let elapsed = watch.elapsedMicroseconds()
-            let image   = expect gpu.readTarget(target)
+            let image   = expect Prism.readTarget(gpu, target)
             let store   = unwrap renderer.cookCache
             store.waitPublications()
             let cache = store.stats()

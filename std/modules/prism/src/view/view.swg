@@ -866,6 +866,7 @@ internal impl View
         let vulkan = assume cast(*VulkanDevice, device)
 
         vulkan.shaderCache.viewActivity = activity
+        vulkan.pipelineObserver         = viewPipelineObserver(activity)
         if vulkan.reload
         {
             Sync.scopedLock(ref view.reloadMutex)
@@ -1040,7 +1041,7 @@ internal impl View
             var replacingScene     = false
             var newEnvironment: Pixel.Image
             var newColorLut:    ColorLut
-            var changeColorLut      = false
+            var changeColorLut     = false
             var request:        FrameRequest
             var requested          = false
             var relight            = false
@@ -1112,9 +1113,9 @@ internal impl View
                     view.requested = false
                     if view.colorLutSet
                     {
-                        newColorLut       = #move view.colorLut
-                        changeColorLut    = true
-                        view.colorLutSet  = false
+                        newColorLut      = #move view.colorLut
+                        changeColorLut   = true
+                        view.colorLutSet = false
                     }
                 }
 
@@ -1155,7 +1156,13 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or newScene or relight or changeColorLut or newOverlays or sharedSlot or measuring
+            if pickRequests.count or
+               newScene or
+               relight or
+               changeColorLut or
+               newOverlays or
+               sharedSlot or
+               measuring
             {
                 renderer.finishFrames()
                 output.presenting.wait()
@@ -1223,7 +1230,7 @@ internal impl View
                 }
             }
 
-            var work:    ViewSceneWork
+            var work: ViewSceneWork
             if newScene
             {
                 output.published.forgetReadbacks()
@@ -1303,7 +1310,7 @@ internal impl View
                     catch
                     {
                         deref slot = try vulkan.createSharedTarget(request.width, request.height)
-                        export     = try vulkan.exportSharedTarget(slot)
+                        export     = try exportPainterImage(vulkan, slot)
                     }
                     {
                         vulkan.destroySharedTarget(slot)

@@ -121,7 +121,7 @@ impl VulkanDevice
 
     // Starts a complete restore and relocates its TLAS references to the new BLAS addresses.
     // Checks the entire snapshot before recording the first deserialization command.
-    mtd beginAccelerationRestore(handles: [..] const AccelerationStructureHandle, blobs: [..] const ([..] const u8), activity: maybe *ViewActivityLog = null)->*VulkanAccelerationRestore fail
+    mtd beginAccelerationRestore(handles: [..] const AccelerationStructureHandle, blobs: [..] const ([..] const u8), observer: maybe IPipelineObserver = null)->*VulkanAccelerationRestore fail
     {
         var sizes:      Array!{u64}
         var structures: Array!{VkAccelerationStructureKHR}
@@ -205,11 +205,11 @@ impl VulkanDevice
         try check(.vkd.vkAllocateCommandBuffers(.device, ref allocate, ref restore.commands), "vkAllocateCommandBuffers")
         restore.ready.init(manual: true)
         let device = me
-        restore.work.submit(func|restore, device, activity|()
+        restore.work.submit(func|restore, device, observer|()
         {
             defer restore.ready.signal()
-            let ticket = beginViewPipeline(activity, "Restore ray tracing acceleration structures")
-            defer endViewPipeline(activity, ticket, restore.result == .VK_SUCCESS)
+            let ticket = observer?.begin("Restore ray tracing acceleration structures", false) orelse 0
+            defer observer?.finish(ticket, restore.result == .VK_SUCCESS)
             let begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
             restore.result = device.vkd.vkBeginCommandBuffer(restore.commands, ref begin)
             if restore.result != .VK_SUCCESS

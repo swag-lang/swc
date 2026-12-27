@@ -366,8 +366,7 @@ private const EdgeSource = """
     var trial: StageTrial
     let device = openStageDevice()
     defer CpuDevice.close(device)
-    let gpu:      IDevice = device
-    let readback: ITargetTexelReadback = device
+    let gpu: IDevice = device
     let resolve = expect gpu.createPipeline(Renderer.resolveDesc())
     let target  = expect gpu.createTarget({width: Size, height: Size, samples: 4, format: .Rgba16Float, sampled: true, resolve: resolve})
     Swag.require((expect gpu.targetDesc(target)).samples == 4)
@@ -380,7 +379,8 @@ private const EdgeSource = """
     list.draw(3)
     list.endPass()
     discard expect submitList(gpu, ref list)
-    trial.keepTexels(expect readback.readTargetTexels(target), .Rgba16Float)
+    var readback = expect gpu.readTargetTexels(target)
+    trial.keepTexels(#move readback.bytes, readback.format)
     var partial: u32
     let texels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
     for i in Size * Size

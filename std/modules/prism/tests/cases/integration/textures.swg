@@ -56,7 +56,10 @@ const SampleFragment = #run testStage("sampleColumn", """
     }
 
     expect gpu.writeTexture({texture}, bytesOf(texels))
-    let level0 = expect gpu.readTexture({texture})
+    let readback = expect gpu.readTextureTexels({texture})
+    Swag.require(readback.width == 4 and readback.height == 2 and readback.format == .Rgba32Float)
+    Swag.require(readback.bytes.toSlice() == bytesOf(texels))
+    let level0 = expect Prism.readTexture(gpu, {texture})
     Swag.require(level0.width == 4 and level0.height == 2 and level0.pixelFormat == .RGBAF32)
     requireTexel(level0, 1, 0, {1, -1.5, 1000.25, 0.5})
     requireTexel(level0, 2, 1, {6, -1.5, 1000.25, 0.5})
@@ -64,12 +67,12 @@ const SampleFragment = #run testStage("sampleColumn", """
     // Level one is two by one texels.
     let small: [8] f32 = [7, 8, 9, 10, 11, 12, 13, 14]
     expect gpu.writeTexture({texture, level: 1}, bytesOf(small))
-    let level1 = expect gpu.readTexture({texture, level: 1})
+    let level1 = expect Prism.readTexture(gpu, {texture, level: 1})
     Swag.require(level1.width == 2 and level1.height == 1)
     requireTexel(level1, 1, 0, {11, 12, 13, 14})
 
     // A view past the last level, or pixels of the wrong size, fail.
-    requireError(try gpu.readTexture({texture, level: 2}))
+    requireError(try Prism.readTexture(gpu, {texture, level: 2}))
     requireError(try gpu.writeTexture({texture, level: 1}, bytesOf(small)[0 until 16]))
 }
 
@@ -107,7 +110,7 @@ const SampleFragment = #run testStage("sampleColumn", """
     {
         for face in 6
         {
-            let image = expect gpu.readTexture({cube, level, face})
+            let image = expect Prism.readTexture(gpu, {cube, level, face})
             Swag.require(image.width == 8 >> level)
             requireTexel(image, 1, 0, {cast(f32, face), cast(f32, 8 >> level), 0.5, 1})
             requireTexel(image, 0, 2, {cast(f32, face), cast(f32, 8 >> level), 2.5, 1})
@@ -122,7 +125,7 @@ const SampleFragment = #run testStage("sampleColumn", """
     discard expect submitList(gpu, ref commands)
     for face in 6
     {
-        let image = expect gpu.readTexture({cube, level: 3, face: face})
+        let image = expect Prism.readTexture(gpu, {cube, level: 3, face: face})
         Swag.require(image.width == 1)
         Swag.require(texelAt(image, 0, 0).x == cast(f32, face))
     }
@@ -175,7 +178,7 @@ const SampleFragment = #run testStage("sampleColumn", """
         commands.endPass()
         commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
         discard expect submitList(gpu, ref commands)
-        let result = expect gpu.readTexture({output})
+        let result = expect Prism.readTexture(gpu, {output})
         return [texelAt(result, 0, 0).x, texelAt(result, 1, 0).x, texelAt(result, 2, 0).x, texelAt(result, 3, 0).x]
     }
 

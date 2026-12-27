@@ -70,7 +70,7 @@ func settle(scene: *const Scene, settings: RenderSettings, camera: OrbitCamera, 
         try rig.renderer.render(ref world, view, target, {0, 0, 0, 1}, overlays[0 until (withGrid ? 1 : 0)])
     }
 
-    return try rig.gpu.readTarget(target)
+    return try Prism.readTarget(rig.gpu, target)
 }
 
 // Returns a view of `hall` without perspective.

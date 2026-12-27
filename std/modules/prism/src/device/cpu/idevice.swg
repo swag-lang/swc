@@ -183,23 +183,11 @@ impl IDevice for CpuDevice
         }
     }
 
-    mtd impl readTexture(view: TextureView)->Pixel.Image fail
+    mtd impl readTextureTexels(view: TextureView)->TexelReadback fail
     {
-        let (texture, width, height, bytes) = try .readView(view)
-
-        // Rows come first row first; Pixel.Image stores the bottom row first.
-        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
-        let floats = cast([*] f32, result.pixels.storage())
-        for texel in cast(u64, width) * height
-        {
-            let value = readTexel(texture.desc.format, bytes.buffer, texel)
-            for channel in 4
-            {
-                floats[texel * 4 + channel] = value[channel]
-            }
-        }
-
-        result.flip()
+        let (format, width, height, texels) = try .readView(view)
+        var result: #returntype = {width: width, height: height, format: format}
+        result.bytes.add(texels)
         return result
     }
 
@@ -512,32 +500,11 @@ impl IDevice for CpuDevice
 
     mtd impl wait(_: SubmitTicket) fail {}
 
-    mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
+    mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
-        let owned  = try .target(target)
-        let width  = owned.desc.width
-        let height = owned.desc.height
-        let format = owned.desc.format
-        let bytes  = .targetTexels(owned)
-
-        // Row zero is the bottom row of clip space, as Pixel.Image stores it.
-        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBA8)
-        let pixels = result.pixels.storage()
-        if format == .Rgba8 or format == .Rgba8Srgb
-        {
-            Memory.copy(pixels, bytes.buffer, cast(u64, width) * height * 4)
-            return result
-        }
-
-        for texel in cast(u64, width) * height
-        {
-            let value = readTexel(format, bytes.buffer, texel)
-            for channel in 4
-            {
-                pixels[texel * 4 + channel] = cast(u8, CpuTexel.unorm(value[channel], 255))
-            }
-        }
-
+        let owned = try .target(target)
+        var result: #returntype = {width: owned.desc.width, height: owned.desc.height, format: owned.desc.format}
+        result.bytes.add(.targetTexels(owned))
         return result
     }
 
@@ -555,17 +522,6 @@ impl IDevice for CpuDevice
         .counters.copies += 1
         .queueValues[0]  += 1
         return {.Graphics, .queueValues[0]}
-    }
-}
-
-impl ITargetTexelReadback for CpuDevice
-{
-    mtd impl readTargetTexels(target: TargetHandle)->Array!{u8} fail
-    {
-        let owned = try .target(target)
-        var result: #returntype
-        result.add(.targetTexels(owned))
-        return result
     }
 }
 

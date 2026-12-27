@@ -59,7 +59,7 @@ func drawn(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Sc
     let target = try gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Returns the largest channel distance between two colors.
@@ -617,7 +617,7 @@ func fold(flat: bool)->Prism.Scene
             commands.dispatch(1)
             commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
             discard expect submitList(gpu, ref commands)
-            let result = expect gpu.readTexture({output})
+            let result = expect Prism.readTexture(gpu, {output})
             for path in 2
             {
                 let left = cast(s32, path * 2)

@@ -109,7 +109,7 @@ func budgetedCube()->Prism.Scene
     mesh.levels.resize(2)
     renderer.publishMeshLevel(mesh, 1, view, Prism.geometryHead(ref fallback, streams), buffers)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let before = expect gpu.readTarget(target)
+    let before = expect Prism.readTarget(gpu, target)
     Swag.require(before.pixelColor(32, 32).argb != before.pixelColor(0, 0).argb)
 
     // The replacement needs a dedicated Vulkan allocation outside the existing buffer blocks.
@@ -143,7 +143,7 @@ func budgetedCube()->Prism.Scene
         }
 
         Threading.waitUntil("the reserve denies the finer level its memory", denied)
-        let retained = expect gpu.readTarget(target)
+        let retained = expect Prism.readTarget(gpu, target)
         Swag.require(retained.pixels.toSlice() == before.pixels.toSlice(),
                      "a denied replacement made the old visible surface disappear")
     }

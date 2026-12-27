@@ -303,7 +303,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     source.convertToImage(ref opaque)
     Swag.require(opaque.pixelFormat == .RGB8)
 
-    source.alpha       = storage.storage()
+    source.alpha       = storage.toSlice()
     source.alphaStride = 21
     var translucent: Image
     source.convertToImage(ref translucent)
@@ -416,10 +416,10 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 
         Swag.require(renderer.updateTexture(texture, update.storage()))
 
-        let updatedPlanes = cast([*] const u8, update.storage())
+        let updatedPlanes: [..] const u8 = update.toSlice()
         source.luma         = updatedPlanes
-        source.chromaB      = updatedPlanes + 9
-        source.chromaR      = updatedPlanes + 9 + chromaSize
+        source.chromaB      = updatedPlanes[9 to]
+        source.chromaR      = updatedPlanes[9 + chromaSize to]
         source.lumaStride   = 3
         source.chromaStride = shift == 1 ? 2 : 3
         var referenceTexture = renderer.addImage(ref source)

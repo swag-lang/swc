@@ -554,7 +554,7 @@ func assertHdrPlanarConversion(renderer: IRenderer)
                 other.width -= 1
                 Swag.require(not renderer.updateTexture(texture, ref other))
                 other       = first
-                other.alpha = other.alpha ? null : storage.storage()
+                other.alpha = other.alpha ? null : storage.toSlice()
                 Swag.require(not renderer.updateTexture(texture, ref other))
                 other.bitDepth = 17
                 Swag.require(not renderer.addImage(ref other).isValid())

@@ -349,7 +349,8 @@ compiler checks it, for the whole module that declares the struct, in its strict
 - the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it;
 - no function shows this storage: by its result, by what it leaves in a parameter, a variable of the program or a task, or by an argument of
   a call that can come back to the module. A private function can, since its source reads its body. The first function that shows it makes
-  each clause about it owed again, and the message is where the clause is missing.
+  each clause about it owed again, and the message is where the clause is missing. A call that receives a part of what a lock guards does not show it,
+  when the callee asks for no lock and receives no code: only a function with the lock can end this storage, and the caller has it.
 
 In exchange, a function that holds a view of such storage loses it at each call that can end it: the module has a function that ends it
 without a clause, and the call can reach an object that has it. A call reaches what its parameters and the variables of the program lead to by

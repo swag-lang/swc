@@ -79,6 +79,7 @@ struct ViewerWindow
         searchGroup:             *Wnd
         searchNavigation:        *Wnd
         searchBox:               *EditBox
+        searchTarget:            *Label
         searchCountLabel:        *Label
         searchPrevious:          *IconButton
         searchNext:              *IconButton
@@ -1585,7 +1586,7 @@ impl ViewerWindow
         return null
     }
 
-    private mtd shortSearch()->bool => .searchBar != null and .searchBar.isLocallyVisible() and .clientRect().height < 280
+    private mtd shortSearch()->bool => .searchBar != null and .searchBar.isLocallyVisible() and not .sharedFind() and .clientRect().height < 280
 
     // A short cell can otherwise leave only the title of the floating sheet visible.
     private mtd compactInformation()->bool => .infoSheet != null and not .infoSheet.docked and
@@ -1602,7 +1603,7 @@ impl ViewerWindow
 
         if .infoSheet.docked
         {
-            .setInformationMargins(.fullScreen ? 0 : .stripInset(), 0)
+            .setInformationMargins(.fullScreen or .sharedInformation() ? 0 : .stripInset(), 0)
         }
 
         let floats       = not .infoSheet.docked
@@ -1619,6 +1620,13 @@ impl ViewerWindow
         if .isExploring()
         {
             .searchBar.hide()
+            if .workspace and .searchBar.parent == .workspace
+            {
+                .searchBar.setParent(me)
+                .searchBar.owner = null
+                .workspace.layoutScene()
+            }
+
             .explorer!.layoutTools()
             let header      = .explorer.header.surfaceRect()
             let toolsBottom = .surfaceToLocal(Math.Point{header.x, header.bottom()}).y
@@ -1632,7 +1640,9 @@ impl ViewerWindow
         }
 
         let comparison = .searchShown ? .lineComparison() : null
-        let parent     = comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
+        let shared     = .sharedFind()
+        let wasShared  = .workspace and .searchBar.parent == .workspace
+        let parent     = shared ? cast(*Wnd, unwrap .workspace) : comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
         if .searchBar.parent != parent
         {
             .searchBar.setParent(parent)
@@ -1667,9 +1677,9 @@ impl ViewerWindow
         .searchGroup.show()
 
         let metrics          = .themeMetrics()
-        let inset            = sheetArea.width < 560 or .shortSearch() ? SearchGroupSpacing : metrics.floating_Inset
+        let inset            = shared or sheetArea.width < 560 or .shortSearch() ? SearchGroupSpacing : metrics.floating_Inset
         let height           = themeActionButtonSize(metrics)
-        var area             = comparison ? comparison.captionArea(.workspace!.scene()!.active) : sheetArea
+        var area             = shared ? .workspace!.clientRect() : comparison ? comparison.captionArea(.workspace!.scene()!.active) : sheetArea
         let pad              = .searchBar.padding
         var sheetBelowSearch = false
         if not comparison and floats and .infoSheet.isLocallyVisible()
@@ -1682,17 +1692,31 @@ impl ViewerWindow
             }
         }
 
-        let width         = Math.min(600_f32, Math.max(area.width - 2 * inset, 0))
-        let innerWidth    = Math.max(width - pad.x - pad.z, 0)
+        // The tab already identifies the file in a single view. Only a grid needs a target.
+        let width         = Math.min(shared ? 620_f32 : 600_f32, Math.max(area.width - 2 * inset, 0))
+        var targetWidth   = 0.0_f32
+        if shared
+        {
+            let path = .logicalFile()
+            let name = Path.fileName(path) orelse path
+            let text = Painter.measureString(name, unwrap .searchTarget.font().regular).width
+            targetWidth = Math.min(Math.ceil(text) + 20, Math.min(144.0, Math.max(0, width - 360)))
+            .searchTarget.setText(name)
+            .searchTarget.toolTip = path
+        }
+
+        let innerWidth    = Math.max(width - pad.x - pad.z - targetWidth, 0)
         // Decide after removing the sheet and gutters. Prefer one row in a short grid cell.
         let compact       = innerWidth < 256 or innerWidth < 264 and .clientRect().height >= 360
-        let top           = (comparison ? area.bottom() : strip) + inset * 0.5
+        let top           = (shared ? .workspace!.stripInset() : comparison ? area.bottom() : strip) + inset * 0.5
         let rowY          = compact ? height + SearchGroupSpacing : 0
         let contentHeight = height + rowY
         let inlineResults = .searchResults.isLocallyVisible() and not .searchResults.projected
         let resultGap     = inlineResults ? metrics.panel_GutterSize : 0
         let available     = Math.max(0, area.bottom() - top - contentHeight - 2 * inset)
-        let resultHeight  = inlineResults ? .searchResults.heightFor(available) : 0
+        // The match list scrolls. Leave room for the grid and the inspector below it.
+        let resultRoom    = shared ? Math.min(available, Math.floor(area.height / 3)) : available
+        let resultHeight  = inlineResults ? .searchResults.heightFor(resultRoom) : 0
         let totalHeight   = contentHeight + resultGap + resultHeight + pad.y + pad.w
         let resized       = .searchBar.position.height != totalHeight
         let sheetInset    = Math.max(sheetBase, sheetBelowSearch and .searchBar.isLocallyVisible() ? totalHeight + inset : 0)
@@ -1701,11 +1725,20 @@ impl ViewerWindow
             .setInformationMargins(sheetInset, sheetBottom)
         }
 
-        .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
-        .searchGroup.setPosition({pad.x, pad.y, innerWidth, contentHeight}, computeLayout: false)
+        // The shared row spans the whole window, including any inspector. Its
+        // centre stays put as focus changes or the inspector opens and closes.
+        let left = comparison ? area.right() - inset - width : Math.round(area.horzCenter() - width * 0.5)
+        .searchBar.setPosition({left, top, width, totalHeight}, computeLayout: false)
+        .searchTarget.show(targetWidth > 0)
+        if targetWidth > 0
+        {
+            .searchTarget.setPosition({pad.x, pad.y, Math.max(0, targetWidth - 12), height}, computeLayout: false)
+        }
+
+        .searchGroup.setPosition({pad.x + targetWidth, pad.y, innerWidth, contentHeight}, computeLayout: false)
         if inlineResults
         {
-            .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth, resultHeight})
+            .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth + targetWidth, resultHeight})
         }
         else if .searchResults.projected
         {
@@ -1713,6 +1746,11 @@ impl ViewerWindow
         }
 
         .arrangeSearchControls(innerWidth, height, rowY, compact)
+        if shared != wasShared or shared and resized
+        {
+            .workspace!.layoutScene()
+        }
+
         if .searchBar.isLocallyVisible()
         {
             .searchBar.bringToFront()

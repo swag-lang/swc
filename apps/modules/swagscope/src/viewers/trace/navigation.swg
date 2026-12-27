@@ -64,7 +64,10 @@ impl Navigation
         let title     = Painter.measureString(.fileTitle, .titleFont).width +
                         Painter.measureString(.fileSuffix, .suffixFont).width
         let format   = Painter.measureString(.format, .formatFont).width
-        let textRoom = Math.min(Math.max(title, format) + 3 * TraceSpacing, available * 0.45)
+        // The shared inspector can leave a narrow column. Shorten the trace title
+        // before taking space from the inline search field.
+        let titleLimit = Math.min(available * 0.45, Math.max(0, available - 104))
+        let textRoom = Math.min(Math.max(title, format) + 3 * TraceSpacing, titleLimit)
         let width    = Math.min(2 * ViewerWindow.SearchFieldWidth + 2 * height, available - textRoom)
         return {right - width, .actionsTop(height), width, height}
     }

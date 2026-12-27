@@ -703,17 +703,16 @@ Folder, Playback and Application, each with its current state and keys, Theme an
 submenus; the fine-grained and contextual commands stay in the lens. The readings of the
 open file are in the information sheet (`I`) and, faint, on the line at the foot of the document;
 the viewer's controls share a persistent, centered panel in a reserved area above that line.
-Search (`Ctrl+F`) opens a padded floating card above the content. Its subtle surface ground
-groups a generous query field with the result count, previous/next, options and Close (`Esc`).
-At narrow widths, navigation moves below the query while Close stays beside it.
-The count yields to the query if it cannot fit in full. In shallow panes, opening Search
-dismisses a floating Information sheet and vice versa, preserving the query. In those panes
-the search field takes the place of the file header until you close it.
-The information sheet stands to the right of the document, which keeps the rest of the width. Its
-edge can be dragged, and the sheet stays open from one document to the next until `I` closes it. It
-takes a light tint from the kind of file. In full screen, or in a window too narrow for it, the
-sheet floats over the document and `Esc` closes it. Both layouts have a Close button. The analysis of the hexadecimal viewer uses the
-same place, so opening either one closes the other.
+Search (`Ctrl+F`) opens centered above the document. In a tiled scene one row above the grid names the
+active file. Selecting another searchable pane moves the controls to that file and recalls
+its own query. `Esc` closes the field. The explorer filter, Trace navigation and comparison
+search stay with their respective views.
+
+Information (`I`) follows the active pane in a single inspector on the right. It stands beside
+the whole grid when every column has room for its file header. Otherwise it covers the right
+edge until dismissed with `Esc`, `I` or Close. Search and Information can stay open together.
+A single document keeps its adjustable side panel and uses a floating sheet in full screen
+or a narrow window. Hexadecimal analysis shares that document's side panel.
 The viewer's outline or inspector can stand beside the document when requested. Recent files,
 neighboring files and folder history are available in the lens (`Ctrl+Space`, then `/`);
 the home keeps recent files and explored folders at hand.

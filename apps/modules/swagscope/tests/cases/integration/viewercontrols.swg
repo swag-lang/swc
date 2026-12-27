@@ -322,6 +322,15 @@ private func openControlViewer(host: *Testing.HeadlessHost, workspace: *ViewerWo
                 host.finishAnimations()
                 let sheet = window.infoSheet
                 Swag.require(sheet.isVisible() and sheet.position.height >= 90, label)
+                if layout != .Single
+                {
+                    Swag.require(sheet.parent == workspace.inspector and sheet.surfaceRect().height > window.surfaceRect().height * 0.9, label)
+                    if width >= 780
+                    {
+                        Swag.require(workspace.gridBody().right() <= workspace.inspector.position.x, label)
+                    }
+                }
+
                 if not sheet.docked and window.viewerBar.isVisible()
                 {
                     Swag.require(sheet.position.bottom() <= window.viewerBar.position.y, label)
@@ -345,6 +354,11 @@ private func openControlViewer(host: *Testing.HeadlessHost, workspace: *ViewerWo
                         let bar = window.searchBar.surfaceRect()
                         let box = sheet.surfaceRect()
                         Swag.require(bar.bottom() <= box.y or bar.right() <= box.x, label)
+                        if layout != .Single
+                        {
+                            Swag.require(window.searchBar.parent == workspace and window.searchTarget.isVisible(), label)
+                            Swag.require(bar.bottom() <= window.surfaceRect().y, label)
+                        }
                     }
 
                     window.hideSearch()

@@ -41,6 +41,13 @@ impl ViewerWindow
             .hide()
         }
 
+        with .searchTarget = Label.create(.searchBar, "", flags: .SecondaryText | .Ellipsis)
+        {
+            .style.setFont(theme.createDefaultFontFs(12), .Regular)
+            .setTextAlignment(.Right, .OpticalCenter)
+            .hide()
+        }
+
         .searchGroup = Wnd.create!{Wnd}(.searchBar)
         .searchGroup.backgroundStyle = .Transparent
         with .searchBox = EditBox.create(.searchGroup, "", {0, 0, SearchFieldWidth, height}, flags: .ClearButton)
@@ -280,13 +287,28 @@ impl ViewerWindow
         .infoSheet.itf.onLayout()
     }
 
-    // Reports whether the window has the room to keep the information beside the document: not in
-    // full screen, nor in a cell or a window too narrow for both.
+    // Only the active tiled document lends its controls to the workspace.
+    mtd sharesTools()->bool => .workspace and .workspace.primary != null and .workspace.isTiled() and
+                               .workspace.scene()!.visibleLayout() != .Single and not .workspace.wantsComparisonSheet() and
+                               not .workspace.focusOnGrid and not .fullScreen and .isWorkspaceActive()
+
+    mtd sharedInformation()->bool => .infoSheet != null and .infoSheet.isLocallyVisible() and .sharesTools()
+
+    mtd sharedFind()->bool => .searchBar != null and .searchBar.isLocallyVisible() and .sharesTools() and
+                              not .isExploring() and not .traceSearchNavigation()
+
+    // The workspace supplies the inspector host for all tiled readers. A single
+    // reader docks the sheet in its own splitter only when both sides fit.
     mtd docksInformation()->bool
     {
         if .fullScreen
         {
             return false
+        }
+
+        if .sharesTools()
+        {
+            return true
         }
 
         let metrics = .themeMetrics()
@@ -300,7 +322,7 @@ impl ViewerWindow
 
     mtd rememberInformationWidth()
     {
-        if .informationDocked()
+        if .informationDocked() and .infoSheet.parent == .informationHost
         {
             .informationWidth = .mainSplitter.items[RightPanelIndex]!.size
         }
@@ -316,11 +338,14 @@ impl ViewerWindow
             return
         }
 
+        let shared = .sharedInformation()
         let docked = .docksInformation()
-        if docked != .infoSheet.docked
+        let parent = shared ? .workspace!.inspector : docked ? .informationHost : cast(*Wnd, me)
+        if parent != .infoSheet.parent or docked != .infoSheet.docked
         {
             .rememberInformationWidth()
-            .infoSheet.setParent(docked ? .informationHost : cast(*Wnd, me))
+            .infoSheet.setParent(parent)
+            .infoSheet.owner = shared ? me : null
             .infoSheet.setDocked(docked)
             if not docked and .infoSheet.isLocallyVisible()
             {
@@ -337,7 +362,7 @@ impl ViewerWindow
     private mtd refreshRightLane()
     {
         let item        = unwrap .mainSplitter.items[RightPanelIndex]
-        let information = .informationDocked()
+        let information = .informationDocked() and not .sharedInformation()
         let button      = .currentSidePanelButton
         let side        = not information and
                           not .fullScreen and
@@ -390,7 +415,7 @@ impl ViewerWindow
             .refreshReadingTools()
             .placeInformation()
         }
-        else if button.isChecked and .informationDocked()
+        else if button.isChecked and .informationDocked() and not .sharedInformation()
         {
             .keepInformation(false)
             .closeInformation()
@@ -521,7 +546,7 @@ impl ViewerWindow
         let tiledVideo = .currentView is Viewers.Film.Panel and (.workspace?.isTiled() orelse false)
         let strip      = .fullScreen or .isEdgeToEdge() ? 0.0 : .stripInset()
         let searchGap  = .shortSearch() ? SearchGroupSpacing : metrics.floating_Inset
-        let search     = .searchBar != null and .searchBar.isLocallyVisible() ?
+        let search     = .searchBar != null and .searchBar.isLocallyVisible() and not .sharedFind() ?
                          Math.max(.searchBar.position.height, themeActionButtonSize(metrics)) + searchGap : 0
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
         if let markdown = readingMarkdownView(.currentView)

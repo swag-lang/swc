@@ -452,7 +452,11 @@ private func applyStatement(program: *Program, item: Postponed)
     body.warnings = item.traits.attributes.warnings
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
-        checkCompilerDiagnostic(ref body, item.node)
+        // The shaders of a program are lowered from all its sources: what a file asserts is about the program itself.
+        if not program.machine.isDevice
+        {
+            checkCompilerDiagnostic(ref body, item.node)
+        }
     }
     else
     {

@@ -43,6 +43,16 @@ private const Source =
     Swag.require(work.has("out/shaders/S.fillAll.spv"))
 }
 
+// What a file asserts is about the program that names the shader, and what a shader asserts is about the device.
+#test
+{
+    var work: DriverWorkspace
+    work.add("s.swg", Source)
+    work.add("t.swg", "#assert(#arch != .SpirV)\n#static if #arch == .SpirV { #error(\"a file for the host\"); }\n")
+    let actual = work.run("run -d . -e jit")
+    Swag.require(Utf8.contains(actual, "fillAll 8 1 2 8\n") and Utf8.contains(actual, "exit 0"), actual.toString())
+}
+
 // What a device refuses is reported where the source asks for it.
 #test
 {

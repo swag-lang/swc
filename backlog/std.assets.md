@@ -213,16 +213,21 @@ acting on an entry that proposes a boundary change.
 ### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
 
 - Tags: #bug #robustness #streaming
-- Evidence: the shared tier can yield a valid pack larger
-  than the local cache budget. Installing it invokes eviction
-  immediately, but the lookup still returns the deleted local
-  path. A failed local write can likewise discard the usable hit.
-- Next: look up a shared pack larger than a cold local tier's
-  budget. Keep the remote result when local placement fails
-  and report the actual placement to readers.
-- Done when: the returned path stays readable, oversized packs
-  are not repeatedly copied and evicted, and remote hits keep
-  their verification policy.
+- Evidence: a standard shared pack can be read in place when the local copy fails.
+  A shared pack with the compression envelope needs a complete local copy before it
+  can serve a range. A client with no writable local tier or with a tighter local
+  quota treats this valid result as a miss. File reads after a successful in-place
+  lookup also bypass the mount worker that gives lookups bounded shutdown.
+  The lookup deadline includes the whole transfer, so a large healthy read can
+  mark the tier offline.
+- Next: add a range-readable shared representation and route shared range reads
+  through the cancellable mount worker. Budget the stored and decoded buffers, and
+  distinguish the lookup deadline from the time a progressing transfer may take.
+  Exercise one compressed pack with a writable local tier, an undersized local
+  tier and no local tier, then disconnect during a range read.
+- Done when: a shared hit can serve mesh pages and texture levels with no permanent
+  local copy, a mount outage does not block shutdown, and reopening a successfully
+  installed standard pack still uses its direct read path.
 - Related: std.assets.001, std.assets.003
 
 ### std.assets.005 — Skip shared cache lookups abandoned before they start
@@ -257,23 +262,6 @@ acting on an entry that proposes a boundary change.
   concurrent publications and keeps the configured budget
   without serializing the codec work.
 - Related: std.assets.001, std.assets.004
-
-### std.assets.007 — Account for pack replacement and removal in local cache size
-
-- Tags: #bug #streaming
-- Evidence: publishing a replacement adds its entire size
-  to the local tier's counter. Removing a damaged result
-  clears its file and recency record without subtracting its
-  size. Even a serial remove and recook can make a tier look
-  larger until a full eviction scan recalculates its usage.
-- Next: repeatedly replace and remove one local pack with
-  space left in the tier. Update accounting from actual
-  file changes and compare directory scans and bytes with
-  a sequence of distinct pack additions.
-- Done when: serial replacements and removals preserve the
-  measured tier usage and trigger eviction only for real
-  growth past the budget.
-- Related: std.assets.001, std.assets.006
 
 ### std.assets.010 — Bound loader bookkeeping for highly shared source ranges
 
@@ -346,3 +334,20 @@ acting on an entry that proposes a boundary change.
 - Evidence: `Streaming.Read` already defines a device target, but the loader and pack
   source currently assemble reads around host byte slices and unpack chunks on the CPU.
 - Related: std.assets.002, std.prism.streaming.154
+
+### std.assets.014 — Compact cold local cook packs under disk pressure
+
+- Tags: #feature #robustness #streaming
+- Evidence: evicting a local pack can discard the only available cooked copy.
+  A shared copy can replace the local copy only while the result remains available
+  and readable. The shared transfer envelope has no random-access index.
+- Next: first test eviction of idle packs whose shared publication has been
+  confirmed. Prototype independently compressed pack chunks for idle packs that
+  are worth keeping locally. Use distinct immutable files for each representation
+  so a reader can keep using the pack index it opened. Charge staging to actual
+  free space and keep the readable copy until conversion commits.
+- Done when: under disk pressure, an offline client can load a compacted pack by
+  range within its CPU budget. When space returns, a pack that is requested again
+  can be restored to the direct read path. Test concurrent readers, a killed
+  conversion and repeated crossings of the disk thresholds using a mixed scene.
+- Related: std.assets.004, std.assets.013

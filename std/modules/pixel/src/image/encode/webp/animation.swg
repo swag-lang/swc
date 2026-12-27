@@ -110,6 +110,7 @@ public impl AnimationWriter
     mtd addFrame(image: Image, durationMs: u32) fail
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if not .width or .isEnded
         {
@@ -147,6 +148,7 @@ public impl AnimationWriter
     mtd end() fail
         where ends .previous
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {

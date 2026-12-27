@@ -599,7 +599,8 @@ impl DocumentView
         let markWidth = Math.max(1, Painter.measureString(.specimenMark, mark).width)
         let nameWidth = Math.max(1, Painter.measureString(.face!.familyName, .theme().createDefaultFont(FamilySize, .Bold)).width)
         let top       = Math.min(ContentInset, Math.floor(client.height * 0.1))
-        let markRoom  = Math.max(1, client.height - 2 * top - .theme().createDefaultFont(FamilySize, .Bold).height)
+        // The specimen scrolls. A short viewport must not shrink its mark to a few pixels.
+        let markRoom  = Math.max(36, client.height - 2 * top - .theme().createDefaultFont(FamilySize, .Bold).height)
         let scale     = Math.min(available / markWidth, markRoom / mark.height, 1.0_f32)
         .layout.markSize = Math.max(1, cast(u32, SpecimenSize * scale))
         .layout.nameSize = Math.max(12, cast(u32, FamilySize * Math.min(1, available / nameWidth)))

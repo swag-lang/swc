@@ -260,13 +260,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 - Tags: #feature #conformance #3d
 - Evidence: the importer selects stored polygon meshes and skips loose points and edges,
   curves and other drawable object types. A subdivision test imports 12 cage triangles in place
-  of 192 evaluated triangles without an omission notice.
+  of 192 evaluated triangles without an omission notice. Objects parented to vertices or
+  driven along a curve can also lose their evaluated placement.
 - Next: carry loose geometry into `MarkSet`, tessellate authored curves and surface profiles
-  with bounded resolution, and support a chosen subdivision subset. Distinguish native generated
+  with bounded resolution, and support a chosen subdivision subset. Use authored vertices
+  and curve samples to recover supported attachment transforms. Distinguish native generated
   meshes, unloaded simulation caches, hair, volumes and Geometry Nodes from stored source data.
 - Done when: the fixture renders loose marks and curve geometry and matches the supported
-  subdivision result including crease boundaries. Remaining procedural geometry has a visible
-  notice and a documented bake route.
+  subdivision result including crease boundaries. A vertex attachment and a path-driven object
+  agree with reference placements. Remaining procedural geometry has a visible notice and a
+  documented bake route.
 
 ### std.prism.import.023 — Resolve Blender scene dependencies and world data
 
@@ -349,21 +352,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Importer-independent virtual geometry
 
-### std.prism.import.029 — Cook eligible geometry from every scene importer
+### std.prism.import.029 — Align cluster admission and verify dense scene reloads
 
-- Tags: #bug #streaming #geometry #stress #3d
-- Evidence: the 2,097,152-triangle GoZ probe emits four eager primitives despite mesh deferral.
-  The large Blender and Maya probes do the same, and a Vulkan frame of the original GoZ draws
-  it with zero cooked clusters. The common renderer uploads eager primitives directly.
-  Its streaming registration only accepts nonempty `Primitive.deferred`, which also excludes
-  eagerly loaded geometry from formats that support deferral.
-- Next: admit validated static primitive streams to the same cook and residency pipeline at
-  the Prism scene preparation boundary, from either file-backed ranges or decoded vertex and
-  index streams. Base admission on primitive data, cost and device capability. Key reusable
-  packs by stable geometry and cook recipe identity, and retain the classic draw during setup.
-- Done when: direct opens through GoZ, Blender, Maya and another eager importer such as OBJ
-  or FBX trigger the same cook for equivalent eligible geometry. Verify cold pack publication,
-  warm reuse, cluster residency and actual Vulkan draws with readback, across two camera
-  distances and a constrained budget. Keep the existing classic path for small, deformed or
-  blended primitives. Exercise cancellation and reopening through Scope.
+- Tags: #conformance #streaming #geometry #stress #3d
+- Evidence: decoded mesh admission excludes masked materials and material variants. The
+  file-range path does not use those exclusions. Scope reloads during a large parsed scene's
+  lookup, cook, publication and level upload still need an end-to-end pass.
+- Next: compare identical decoded and deferred masked meshes and material variants. Verify
+  texture alpha, shading and shadows before using a common admission rule. Cancel and reopen
+  large native scenes during the successive stages in Scope.
+- Done when: eligible inputs preserve matching surfaces and use cluster packs whether decoded
+  or deferred. Reloads reclaim the abandoned cook workspace and fall back or restore the
+  correct cached levels under a bounded GPU and CPU budget.
 - Related: std.prism.import.003, std.prism.geometry.001, std.prism.geometry.051, app.scope.model.003

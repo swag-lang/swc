@@ -300,7 +300,8 @@ impl PaneBar
         let overlay = not tiled and (window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel)
         let below   = visibleViewerCommands(window.currentCommands) != null
         let resting = overlay and (not below or window.concealsViewerBar() and not window.viewerBarShown)
-        let shown   = not window.isExploring() and path.count != 0 and not resting
+        // In a shallow grid Find temporarily occupies the caption row.
+        let shown   = not window.isExploring() and path.count != 0 and not resting and not window.shortSearch()
         let dock    = overlay ? DockStyle.None : DockStyle.Top
         if shown != .isVisible() or dock != .dockStyle
         {

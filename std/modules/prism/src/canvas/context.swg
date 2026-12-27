@@ -3,8 +3,8 @@
 
 using Core, Core.Math
 
-// An image that the shaders of a canvas read and write, made by [[Prism.Canvas.Context.createImage]].
-struct Image
+// What images of every format have, for [[Prism.Canvas.Draw.into]].
+struct PlainImage
 {
     public readonly
     {
@@ -12,22 +12,37 @@ struct Image
         width:   u32               // Width in texels, `0` before its creation.
         height:  u32               // Height in texels.
         format:  TextureFormat     // Storage of each texel.
-        sampled: u32               // What [[Prism.Canvas.sample]] takes to read it.
-        stored:  u32               // What [[Prism.Canvas.texels]] takes to load and store its texels.
+        sampled: Sampled           // Gives it to a shader that reads between its texels.
     }
 
     sampledEntry: Descriptor
     storedEntry:  Descriptor
 }
 
-// Values that the shaders of a canvas share, made by [[Prism.Canvas.Context.createBuffer]].
-struct Buffer
+// An image that the shaders of a canvas read and write, made by [[Prism.Canvas.Context.createImage]].
+struct Image!{Format: Swag.Gpu.ImageFormat}
+{
+    public
+    {
+        using plain: PlainImage     // Its texture and its size.
+    }
+
+    public readonly
+    {
+        texels:      Texels!{Format}          // Gives it to a shader that writes it.
+        constTexels: ConstTexels!{Format}     // Gives it to a shader that reads it texel by texel.
+    }
+}
+
+// Values of type `T` that the shaders of a canvas share, made by [[Prism.Canvas.Context.createBuffer]].
+struct Buffer!{T}
 {
     public readonly
     {
-        buffer: BufferHandle     // Buffer of the device.
-        size:   u64     // Size in bytes, `0` before its creation.
-        index:  u32     // What [[Prism.Canvas.elements]] takes to read and write it.
+        buffer:        BufferHandle          // Buffer of the device.
+        count:         u64     // Number of elements, `0` before its creation.
+        elements:      Elements!{T}          // Gives it to a shader that writes it.
+        constElements: ConstElements!{T}     // Gives it to a shader that only reads it.
     }
 
     entry: Descriptor
@@ -43,7 +58,7 @@ struct Draw
         vertices: u32       = 3                    // Vertices drawn as triangles, each built by the vertex stage from its number.
         blend:    BlendMode = .Opaque              // How the colors combine with those already drawn.
         clear:    Vector4   = {0, 0, 0, 1}         // Color of the target before its first draw.
-        into:     maybe *const Image               // Image drawn into, cleared by this draw; `null` for the window.
+        into:     maybe *const PlainImage          // Image drawn into, cleared by this draw; `null` for the window.
     }
 }
 
@@ -55,6 +70,21 @@ struct ContextOptions
         software:   bool     // Whether to use the processor even when a graphics device is there.
         validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed.
         live:       bool     // Whether a script that is saved while the compiler runs it gives its new shaders to the canvas.
+    }
+}
+
+// Returns the format of the device for the texels that a shader names.
+private func textureFormatOf(format: Swag.Gpu.ImageFormat)->TextureFormat
+{
+    switch format
+    {
+    case .Rgba32F: return .Rgba32Float
+    case .Rgba16F: return .Rgba16Float
+    case .R32F:    return .R32Float
+    case .Rgba8:   return .Rgba8
+    case .Rg32F:   return .Rg32Float
+    case .Rg16F:   return .Rg16Float
+    case .R16F:    return .R16Float
     }
 }
 
@@ -166,9 +196,9 @@ impl Context
             .samplers[place] = try device.createSampler(deref desc)
         }
 
-        .frame.smooth  = (try device.createSamplerDescriptor(.samplers[0])).index
-        .frame.tiled   = (try device.createSamplerDescriptor(.samplers[1])).index
-        .frame.nearest = (try device.createSamplerDescriptor(.samplers[2])).index
+        .frame.smooth  = {(try device.createSamplerDescriptor(.samplers[0])).index}
+        .frame.tiled   = {(try device.createSamplerDescriptor(.samplers[1])).index}
+        .frame.nearest = {(try device.createSamplerDescriptor(.samplers[2])).index}
         .live          = options.live ? LiveShaders.openForScript() : null
     }
 
@@ -225,14 +255,15 @@ impl Context
     mtd const isSoftware()->bool => .cpu != null
 
     // Creates an image of zeros that shaders read and write, and that a draw can fill.
-    mtd createImage(width, height: u32, format: TextureFormat = .Rgba16Float)->Image fail
+    mtd createImage!{Format: Swag.Gpu.ImageFormat}(width, height: u32)->Image!{Format} fail
     {
         let device = unwrap .device
+        let format = textureFormatOf(Format)
         let desc   = TextureDesc{width: width, height: height, format: format, mipmaps: false, renderable: true, storage: true}
         var zeros: Array!{u8}
         zeros.resize(format.byteCount(width, height))
         Memory.clear(zeros.storage(), zeros.count)
-        var result: Image
+        var result: Image!{Format}
         result.texture = try device.createTexture(desc, zeros.toSlice())
         defer #fail device.destroyTexture(result.texture)
         result.sampledEntry = try device.createTextureDescriptor(result.texture)
@@ -241,8 +272,9 @@ impl Context
         result.width       = width
         result.height      = height
         result.format      = format
-        result.sampled     = result.sampledEntry.index
-        result.stored      = result.storedEntry.index
+        result.sampled     = {result.sampledEntry.index}
+        result.texels      = {result.storedEntry.index}
+        result.constTexels = {result.storedEntry.index}
         .images.add(result.texture)
         return result
     }
@@ -250,7 +282,7 @@ impl Context
     // Releases an image and clears `image`. Does nothing when it was not created.
     //
     // Call it before the first step of an image that used it, such as right after [[Prism.Canvas.Context.begin]].
-    mtd destroyImage(image: *Image)
+    mtd destroyImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format})
     {
         if image.width
         {
@@ -264,40 +296,42 @@ impl Context
         deref image = {}
     }
 
-    // Gives `image` a size and a format, and reports whether it is new and holds zeros.
+    // Gives `image` a size, and reports whether it is new and holds zeros.
     //
-    // An image of this size and format stays as it is. This is how an image follows the window: call it for each image
+    // An image of this size stays as it is. This is how an image follows the window: call it for each image
     // of the canvas, before its first step.
-    mtd fitImage(image: *Image, width, height: u32, format: TextureFormat = .Rgba16Float)->bool fail
+    mtd fitImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format}, width, height: u32)->bool fail
     {
-        if image.width == width and image.height == height and image.format == format
+        if image.width == width and image.height == height
         {
             return false
         }
 
         .destroyImage(image)
-        deref image = try .createImage(width, height, format)
+        deref image = try .createImage!{Format}(width, height)
         return true
     }
 
-    // Creates a buffer of `size` bytes that shaders read and write. It starts with `data`, then holds zeros.
-    mtd createBuffer(size: u64, data: [..] const u8 = [])->Buffer fail
+    // Creates a buffer of `count` elements that shaders read and write. It starts with `data`, then holds zeros.
+    mtd createBuffer!{T}(count: u64, data: [..] const T = [])->Buffer!{T} fail
     {
         let device = unwrap .device
-        var result: Buffer
-        result.buffer = try device.createBuffer({size: size, usage: .Storage | .CopyDest | .CopySource}, data)
+        let bytes  = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
+        var result: Buffer!{T}
+        result.buffer = try device.createBuffer({size: count * #sizeof(T), usage: .Storage | .CopyDest | .CopySource}, bytes)
         defer #fail device.destroyBuffer(result.buffer)
-        result.entry = try device.createBufferDescriptor(result.buffer, 0, 0)
-        result.size  = size
-        result.index = result.entry.index
+        result.entry         = try device.createBufferDescriptor(result.buffer, 0, 0)
+        result.count         = count
+        result.elements      = {result.entry.index}
+        result.constElements = {result.entry.index}
         .buffers.add(result.buffer)
         return result
     }
 
     // Releases a buffer and clears `buffer`. Does nothing when it was not created.
-    mtd destroyBuffer(buffer: *Buffer)
+    mtd destroyBuffer!{T}(buffer: *Buffer!{T})
     {
-        if buffer.size
+        if buffer.count
         {
             let device = unwrap .device
             device.destroyDescriptor(buffer.entry)
@@ -306,6 +340,21 @@ impl Context
         }
 
         deref buffer = {}
+    }
+
+    // Gives `buffer` a number of elements, and reports whether it is new and holds zeros.
+    //
+    // A buffer of this count stays as it is. Use it for a buffer that follows the window, as [[Prism.Canvas.Context.fitImage]].
+    mtd fitBuffer!{T}(buffer: *Buffer!{T}, count: u64)->bool fail
+    {
+        if buffer.count == count
+        {
+            return false
+        }
+
+        .destroyBuffer(buffer)
+        deref buffer = try .createBuffer!{T}(count)
+        return true
     }
 
     // Starts an image of `width` by `height` pixels for the painters of `renderer`.

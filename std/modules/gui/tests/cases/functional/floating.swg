@@ -443,6 +443,27 @@ var ToolDockDynamicId:   String
     Swag.require(sheet.linkAt({metrics.infoSheet_Padding + foot.valueLeft + 2, foot.top + foot.valueTop + 4}) == 7)
 }
 
+// Only the long label needs a separate line. A second layout must undo that decision.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 640, 480, false)
+    let sheet = InfoSheet.create(ref host.root)
+    sheet.addReading("Style", "Regular")
+    sheet.addReading("Typographic family name", "Inter")
+    sheet.addReading("Version", "4.001")
+    for width in [260.0_f32, 560.0, 260.0]
+    {
+        discard sheet.measureBody(width)
+        let long = sheet.blocks[1]
+        Swag.require(sheet.blocks[0].valueLeft == sheet.blocks[2].valueLeft)
+        Swag.require(not sheet.blocks[0].wrapped and not sheet.blocks[2].wrapped)
+        Swag.require((long.valueTop > 0) == (width < 300))
+        Swag.require((long.valueLeft == 0) == (width < 300))
+        Swag.require(long.top + long.height <= sheet.blocks[2].top)
+    }
+}
+
 // Long information remains reachable when the sheet fills the available height.
 #test
 {

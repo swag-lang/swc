@@ -147,7 +147,8 @@ parameters and static switches. It reads local texture source pixels and evaluat
 operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
 color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
 resolution to fit the preview memory budget. The information bar reports unresolved references
-and materials that required approximation.
+and materials that required approximation. An approximated material retains the inputs the reader
+can translate and uses representative values where it cannot preserve the original graph.
 
 Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
 and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
@@ -155,8 +156,14 @@ When the map supplies a skylight and a sun, the daylight panorama follows the im
 direction and uses serialized sky colors where available. The heightmap path uses the landscape's
 base material when available. Painted terrain layers, terrain holes, vegetation generated at
 runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
-execution and cooked archives are outside the current coverage. The reader resolves `/Game/`
-assets under `Content`.
+execution and cooked archives are outside the current coverage.
+
+The reader resolves `/Game/` under the project's `Content`, and a named project plugin under
+`Plugins/<Name>/Content` when that folder has `<Name>.uplugin`. Set
+`SWAGSCOPE_UNREAL_ENGINE_CONTENT` to an available `Engine/Content` directory to read `/Engine/`
+packages. When the original package is absent, Scope can show a generic cube, plane or template
+floor at the authored placement. The information bar counts these substitutions separately from
+unresolved mesh references.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed

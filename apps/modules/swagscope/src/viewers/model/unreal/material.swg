@@ -22,27 +22,6 @@ private enum ImageUsage
     Normal
 }
 
-func projectAsset(root, asset: string)->String fail
-{
-    if not Utf8.startsWith(asset, "/Game/")
-    {
-        fail UnsupportedFormatError{"The Unreal asset is outside the project's /Game mount."}
-    }
-
-    let relative = asset[6 to]
-    for part in Tokenize.split(relative, "/", removeEmpty: false) where part == ".." or part == "." or not part.count
-    {
-        fail InvalidFormatError{"Invalid Unreal asset path."}
-    }
-
-    if Utf8.contains(relative, '\\'_u8) or Utf8.contains(relative, ':'_u8)
-    {
-        fail InvalidFormatError{"Invalid Unreal asset path."}
-    }
-
-    return Path.combine(root, Format.toString("%.uasset", relative))
-}
-
 impl MaterialLibrary
 {
     mtd material(scene: *Prism.Scene, root: string, package: *const Package, reference: s32)->u32

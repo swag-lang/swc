@@ -105,19 +105,6 @@ private impl ShapeBuilder
         }
     }
 
-    // Adds a rectangle around `center`; `right` and `up` reach its sides and turn toward its front.
-    mtd addQuad(center, right, up: Vector3)
-    {
-        let first  = cast(u32, .primitive.positions.count)
-        let normal = right.cross(up).normalizedOrZero()
-        .addVertex(center - right - up, normal, 0, 0)
-        .addVertex(center + right - up, normal, 1, 0)
-        .addVertex(center + right + up, normal, 1, 1)
-        .addVertex(center - right + up, normal, 0, 1)
-        .addTriangle(first, first + 1, first + 2)
-        .addTriangle(first, first + 2, first + 3)
-    }
-
     // Brings the Z axis of the shape to `axis`, keeping its orientation.
     mtd orient(axis: string)
     {
@@ -167,24 +154,16 @@ impl SceneReader
         {
         case "Cube":
             let half = size(element, "size", code, 2) * 0.5
-            let x    = Vector3{half, 0, 0}
-            let y    = Vector3{0, half, 0}
-            let z    = Vector3{0, 0, half}
-            shape.addQuad(x, y, z)
-            shape.addQuad(x * -1, y * -1, z)
-            shape.addQuad(y, x * -1, z)
-            shape.addQuad(y * -1, x, z)
-            shape.addQuad(z, x, y)
-            shape.addQuad(z * -1, x * -1, y)
+            shape.primitive = Primitive.box({half, half, half})
 
         case "Plane":
             let width  = size(element, "width", code, 2) * 0.5
             let length = size(element, "length", code, 2) * 0.5
             switch axis
             {
-            case "X": shape.addQuad({}, {0, 0, -width}, {0, length, 0})
-            case "Y": shape.addQuad({}, {width, 0, 0}, {0, 0, -length})
-            default:  shape.addQuad({}, {width, 0, 0}, {0, length, 0})
+            case "X": shape.primitive = Primitive.rectangle({}, {0, 0, -width}, {0, length, 0})
+            case "Y": shape.primitive = Primitive.rectangle({}, {width, 0, 0}, {0, 0, -length})
+            default:  shape.primitive = Primitive.rectangle({}, {width, 0, 0}, {0, length, 0})
             }
 
         case "Sphere":

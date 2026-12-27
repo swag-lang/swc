@@ -75,8 +75,16 @@ using Core, Core.Math
     // First miss has no workspace. The second run produces the hierarchy.
     // The third reads it with the original tiny budget, without making a clone.
     // The last run repairs a truncated local pack from the same decoded source.
+    var damagedPath: String
+    var damagedPack: Array!{u8}
     for pass in 4
     {
+        // A renderer keeps the pack that it reads open: it is damaged once that renderer is gone.
+        if pass == 3
+        {
+            discard expect File.writeAllBytes(damagedPath, damagedPack.toSlice()[until Streaming.Pack.Alignment])
+        }
+
         let options = CookOptions{directory: directory, racyWindow: 0, environments: false,
                                   cookMemoryBudget: pass % 2 ? Cook.DefaultMemoryBudget : 4 * 1024 * 1024}
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: options, brdfTableSize: 8, brdfTableSamples: 4})
@@ -115,7 +123,8 @@ using Core, Core.Math
         {
             Swag.require(cache.stats().localHits > 0 and cache.stats().published == 0)
             Swag.require(cache.stats().cookMemoryPeak == 0)
-            discard expect File.writeAllBytes(path, pack.toSlice()[until Streaming.Pack.Alignment])
+            damagedPath = path
+            damagedPack = pack
         }
         else
         {

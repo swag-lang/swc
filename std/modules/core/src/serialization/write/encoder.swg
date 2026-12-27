@@ -163,6 +163,7 @@ impl Encoder
     mtd start(result: *ConcatBuffer) fail
         where .serializer keeps result
         where ends .serializer
+        where .serializer.output keeps result
     {
         .serializer.startWrite(result)
         .serializer.beginRoot()
@@ -175,6 +176,7 @@ impl Encoder
     mtd start(result: *ConcatBuffer, rootType: typeinfo) fail
         where .serializer keeps result
         where ends .serializer
+        where .serializer.output keeps result
     {
         #static if T == Write.TagBin or T == Write.Xml
         {
@@ -618,6 +620,7 @@ impl Encoder
         where ends .serializer.output
         where ends result
         where ends any ConcatBuffer.firstBucket
+        where .serializer.output keeps result
     {
         Swag.assert(Reflection.isStruct(Swag.kindOf(value)))
         let start     = result.position()
@@ -664,6 +667,7 @@ impl IEncoder for Encoder
     mtd impl start(result: *ConcatBuffer) fail
         where .serializer keeps result
         where ends .serializer
+        where .serializer.output keeps result
     {
         .serializer.startWrite(result)
         .serializer.beginRoot()

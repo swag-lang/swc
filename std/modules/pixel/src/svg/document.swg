@@ -118,7 +118,7 @@ impl Document
         .body += " d=\""
         for bucket in data
         {
-            .body += Swag.makeString(bucket.data, bucket.count)
+            .body += cast(string, bucket.bytes())
         }
 
         .body += "\"/>\n"

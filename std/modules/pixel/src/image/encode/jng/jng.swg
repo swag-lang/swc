@@ -78,7 +78,7 @@ internal impl IImageEncoder for Encoder
         {
             if bucket.count
             {
-                let bytes = Swag.makeSlice(unwrap bucket.data, bucket.count)
+                let bytes = bucket.bytes()
                 crc.update(bytes)
                 try sink.write(bytes)
             }

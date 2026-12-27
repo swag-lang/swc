@@ -73,6 +73,7 @@ impl MemoryChecker
             return
         }
 
+        .nameGivenGlobals()
         let types = ref .program!.types
         for i in .paramPlace.count
         {
@@ -102,6 +103,41 @@ impl MemoryChecker
                 {
                     discard .graph.wordAt(place.region, word.offset, ref .types)
                 }
+            }
+        }
+    }
+
+    // Gives a region to what the views of a variable of the module show, when a call receives this variable: nobody else can say that they show
+    // nothing of what ended. Only trusted code reads behind a `*void`, and answers for it. An executor has the state of
+    // its thread, which shows nothing of the module.
+    private mtd nameGivenGlobals()
+    {
+        if .globalList.isEmpty()
+        {
+            return
+        }
+
+        .reachedSeen.start(.graph.regions.count)
+        for arg in .code!.arguments where .isAddress(arg)
+        {
+            discard .reachedSeen.add(.graph.find(.regionOf[arg]))
+        }
+
+        for i in .globalList.count
+        {
+            let known  = .globalList[i]
+            let region = .graph.find(known.region)
+            let type   = .program!.types.plainOf(.program.symbols[known.symbol].type)
+            if not .reachedSeen.contains(region) or isExecutor(.program, type)
+            {
+                continue
+            }
+
+            var words: Array!{AddressWord}
+            .listWords(type, 0, ref words)
+            for ref word in words where canShowItself(word.use) and word.offset != AnyOffset and word.target != Native.Void
+            {
+                discard .graph.wordAt(region, word.offset, ref .types)
             }
         }
     }

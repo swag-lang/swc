@@ -43,6 +43,7 @@ struct MemoryEvent
     place:       MemoryPlace
     isHidden:    bool                   // A call that can come back to the module does it, to storage that no signature shows
     isStorage:   bool                   // The place itself ends too, and not only what it owns
+    isGlobal:    bool                   // The signature of the function called names this place from a variable of the module
     isEntry:     bool                   // Before the instruction, and not after it
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
     callee:      u32    = NoValue       // Function of the program that does it

@@ -97,6 +97,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
+- Decided: a call does not receive a view of a variable of the module that it ends (`memory.global_argument.swg`). Before, a text of a variable
+  given to a function that says `ends` with this variable was accepted, and the function read freed storage.
 - Decided: an object given to a call shows nothing of what this call ends, also where neither function reads the view (`memory.view_passed.swg`).
   Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
 - Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with

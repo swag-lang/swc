@@ -737,6 +737,7 @@ impl MemoryChecker
             released: released,
             callee: callee,
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
+            isGlobal: place.root == .Global,
             wayFirst: way.first,
             waySize: way.size,
             wayBase: holder.base,

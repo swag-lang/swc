@@ -3209,7 +3209,8 @@ impl MemoryChecker
 
             if event.callee == NoValue or
                event.param == NoValue and
-               event.given == NoValue or
+               event.given == NoValue and
+               not event.isGlobal or
                .isTrusted[event.at] or
                .isEnd[event.at]
             {
@@ -3312,39 +3313,57 @@ impl MemoryChecker
     }
 
     // Returns whether an object that a call receives has a view of what the call ends in every object of a type. The callee answers for the object
-    // itself, and not for what only its caller put there. The callers of the function answer for the views that came with its parameters.
+    // itself with all that it owns, and not for what only its caller put there. The callers of the function answer for the views that came with its
+    // parameters.
     private mtd showsEndedAny(start: u32, first, size: u64, isSaid: bool)->bool
     {
-        let seen = ref .reached
+        // The regions that the object owns come first.
+        let seen  = ref .reached
+        let count = .graph.regions.count
         seen.clear()
         .shownEnded.clear()
-        .reachedSeen.start(.graph.regions.count)
+        .reachedSeen.start(2 * count)
         discard .reachedSeen.add(start)
+        discard .reachedSeen.add(cast(u32, count) + start)
         seen.add(start)
-        var at = 0_u64
-        while at < seen.count
+        for isOwned in [true, false]
         {
-            var word = .graph.regions[seen[at]].firstWord
-            at += 1
-            while word != NoValue
+            var at = 0_u64
+            while at < seen.count
             {
-                let way  = .graph.words[word]
-                let next = .graph.find(way.target)
-                word          = way.next
-                .graph.steps += 1
-                if way.use == .None or way.use == .Up or at == 1 and not meets(way.offset, way.size, first, size)
+                let type = .graph.regions[seen[at]].type
+                var word = .graph.regions[seen[at]].firstWord
+                at += 1
+                while word != NoValue
                 {
-                    continue
-                }
+                    let way  = .graph.words[word]
+                    let next = .graph.find(way.target)
+                    word          = way.next
+                    .graph.steps += 1
+                    if way.use == .None or
+                       way.use == .Up or
+                       isOwned and way.use != .Owned or
+                       at == 1 and not meets(way.offset, way.size, first, size)
+                    {
+                        continue
+                    }
 
-                if way.use != .Owned and next != start and .endedSeen.contains(next)
-                {
-                    .shownEnded.add(next)
-                }
+                    if isOwned
+                    {
+                        discard .reachedSeen.add(cast(u32, count) + next)
+                    }
+                    else if way.use != .Owned and
+                            .endedSeen.contains(next) and
+                            not .reachedSeen.contains(cast(u32, count) + next) and
+                            not .isTypeWord(type, way.offset)
+                    {
+                        .shownEnded.add(next)
+                    }
 
-                if .reachedSeen.add(next)
-                {
-                    seen.add(next)
+                    if .reachedSeen.add(next)
+                    {
+                        seen.add(next)
+                    }
                 }
             }
         }
@@ -3370,7 +3389,7 @@ impl MemoryChecker
 
         if item.flags != .Zero and item.flags != .Param
         {
-            return item.flags == .Local and depth != 0
+            return item.flags == .Local and (depth != 0 or not item.isMixed)
         }
 
         var parts, views: u32
@@ -3420,29 +3439,10 @@ impl MemoryChecker
         return isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
     }
 
-    // Returns whether a region is only what a parameter leads to, by one way: the function did not put it elsewhere.
-    private mtd cameFromCaller(region, depth: u32)->bool
-    {
-        const MaxDepth = 8_u32
-        let item = ref .graph.regions[region]
-        if item.firstAlias != NoValue or item.isMade or item.isMixed or depth == MaxDepth
-        {
-            return false
-        }
+    private mtd const isInside(type: TypeId, offset: u64)->bool => type != Native.Invalid and offset != AnyOffset and offset + 8 <= .types.sizeOf(type)
 
-        if item.flags & .Param
-        {
-            return item.firstLink == NoValue or .isCallerView(region)
-        }
-
-        if item.flags != .Zero or item.firstLink == NoValue
-        {
-            return false
-        }
-
-        let link = .graph.links[item.firstLink]
-        return link.next == NoValue and (link.kind == .Shown or link.kind == .Inside) and .cameFromCaller(.graph.find(link.region), depth + 1)
-    }
+    // Returns whether a place of a type has no address. The one that has a way tells the type of the object: a cast reads it.
+    private mtd isTypeWord(type: TypeId, offset: u64)->bool => .isInside(type, offset) and .types.wordAt(type, offset).use == .None
 
     // Returns whether a view that a call receives leads to such a part. What the function does not know of it is asked to its type.
     private mtd showsHidden(event: *const MemoryEvent, held: TypeId, module, start: u32, type: TypeId)->bool
@@ -3471,7 +3471,7 @@ impl MemoryChecker
                 let next = .graph.find(way.target)
                 word          = way.next
                 .graph.steps += 1
-                let isIn = item.type != Native.Invalid and way.offset != AnyOffset and way.offset + 8 <= .types.sizeOf(item.type)
+                let isIn = .isInside(item.type, way.offset)
                 let fact = isIn ? .types.wordAt(item.type, way.offset) : AddressWord{}
                 let goal = fact.target != Native.Invalid ? .types.goalOf(fact.type, fact.target) : .graph.regions[next].type
 

@@ -57,7 +57,7 @@ struct TintsPush
 
 // Shows the color of the last of three elements that the program gave.
 #[Swag.Shader(.Fragment)]
-func showTint(push: TintsPush, #[Swag.StageInput] _: Canvas.Point)->F32x4 => push.tints[2].name == 7 ? push.tints[2].color : F32x4{}
+func showTint(push: TintsPush, #[Swag.StageInput] _: Canvas.Point)->F32x4 => push.tints[2].name == 7 ? push.tints[2].color : vec4(0, 0, 0, 0)
 
 // Adds green on the left half of the window.
 #[Swag.Shader(.Fragment)]

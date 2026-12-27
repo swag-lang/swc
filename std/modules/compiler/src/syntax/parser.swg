@@ -3421,6 +3421,12 @@ private impl SyntaxParser
             return .textOf(.index) == "waits"
         }
 
+        // `result apart from other` is about a parameter with this name.
+        if next.kind == .Identifier and .textOf(.index + 1) == "apart" and .textOf(.index + 2) == "from"
+        {
+            return false
+        }
+
         return next.kind == .Identifier or
                next.kind == .KwdMe or
                next.kind == .TypeAny or

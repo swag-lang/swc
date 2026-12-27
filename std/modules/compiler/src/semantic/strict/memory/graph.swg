@@ -80,6 +80,7 @@ struct Region
     isEmpty:    bool     // What a variable of the function shows before anything is known of it
     isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
     isLost:     bool     // It is perhaps something that no link tells the place of
+    isAdrift:   bool     // It is perhaps something that no link leads to at all, not even a view
     isOwner:    bool     // It is the storage of a list that owns the objects of its pointers
     isVaried:   bool     // It stands for objects of several types: `type` is `Invalid`, whatever joins it
     firstType:  u32      // These types, as in [[Compiler.Semantic.RegionType]], or `NoValue` when they are too many
@@ -302,7 +303,7 @@ impl RegionGraph
         let index = cast(u32, .regions.count)
         .steps += 1
         .ups.add(index)
-        .regions.add(Region{type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
+        .regions.add(Region{type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
         return index
     }
 
@@ -385,13 +386,32 @@ impl RegionGraph
         return false
     }
 
+    // Returns whether a link says where a region is, or what shows it.
+    mtd const hasWay(region: u32)->bool
+    {
+        var at = .regions[region].firstLink
+        while at != NoValue
+        {
+            if .links[at].kind == .Inside or .links[at].kind == .Same or .links[at].kind == .Shown
+            {
+                return true
+            }
+
+            at = .links[at].next
+        }
+
+        return false
+    }
+
     // Adds a place where a region can be, beside those that are known.
     mtd putInside(region: u32, link: RegionLink)
         where ends .links
     {
         let start = .find(region)
         let item  = ref .regions[start]
-        item.isLost  = item.isLost or not item.isEmpty and item.flags == .Zero and not .hasPlace(start)
+        let isLate = not item.isEmpty and item.flags == .Zero
+        item.isLost   = item.isLost or isLate and not .hasPlace(start)
+        item.isAdrift = item.isAdrift or isLate and not .hasWay(start)
         item.isEmpty = false
         .link(start, link)
     }
@@ -577,8 +597,9 @@ impl RegionGraph
             let item   = ref .regions[target]
             if item.flags == .Zero
             {
-                item.isLost  = item.isLost or not .hasPlace(target) or word.use != .Owned and word.use != .Unknown
-                item.isMixed = false
+                item.isLost   = item.isLost or not .hasPlace(target) or word.use != .Owned and word.use != .Unknown
+                item.isAdrift = true
+                item.isMixed  = false
                 .mix(target)
             }
 
@@ -1100,7 +1121,9 @@ impl RegionGraph
 
             let isKnown = kept.isMixed and item.isMixed     // What the two show is mixed already
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
-            kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
+            let isBoth = not kept.isEmpty and not item.isEmpty
+            kept.isLost    = kept.isLost or item.isLost or isBoth and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
+            kept.isAdrift  = kept.isAdrift or item.isAdrift or isBoth and (kept.flags == .Zero and not .hasWay(into) or item.flags == .Zero and not .hasWay(from))
             kept.isEmpty   = kept.isEmpty and item.isEmpty
             kept.isMixed   = isKnown
             kept.isLoose   = kept.isLoose or item.isLoose

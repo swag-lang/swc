@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Metafile
 
 using Core, Core.Errors
@@ -157,20 +158,22 @@ internal func playMetafile(device: *Device, bytes: [..] const u8)
     where ends device.saved
     where ends device.state
 {
-    var copy: Array!{u8}
-    var enhanced = bytes
     if not isEmf(bytes)
     {
-        copy = readEnhancedCopy(bytes)
-        if not isWholeEmf(copy.toSlice())
+        let copy = readEnhancedCopy(bytes)
+        if isWholeEmf(copy.toSlice())
+        {
+            playEnhanced(device, copy.toSlice())
+        }
+        else
         {
             playWmf(device, bytes)
-            return
         }
 
-        enhanced = copy.toSlice()
+        return
     }
-    else if not isWholeEmf(bytes)
+
+    if not isWholeEmf(bytes)
     {
         // A damaged file can still hold its picture as a WMF file.
         let plain = windowsCopy(bytes)
@@ -182,6 +185,20 @@ internal func playMetafile(device: *Device, bytes: [..] const u8)
         }
     }
 
+    playEnhanced(device, bytes)
+}
+
+private func playEnhanced(device: *Device, enhanced: [..] const u8)
+    where ends device.canvas
+    where ends device.fallbacks
+    where ends device.fonts
+    where ends device.objects
+    where ends device.palette
+    where ends device.path.points
+    where ends device.path.verbs
+    where ends device.saved
+    where ends device.state
+{
     let content = inspectPlus(enhanced)
     if not content.present or (content.dual and not content.complete)
     {

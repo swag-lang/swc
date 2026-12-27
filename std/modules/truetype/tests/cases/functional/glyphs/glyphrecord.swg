@@ -55,18 +55,17 @@ using Swag, Core
 {
     var scoped: FaceScope
     scoped.init("cff2-sans-fixture.otf")
-    let face     = unwrap scoped.face
-    let faceData = getFaceData(face)
-    let glyph    = face.glyphCount - 1
-    let record   = expect face.glyphRecord(glyph)
+    let face   = unwrap scoped.face
+    let glyph  = face.glyphCount - 1
+    let record = expect face.glyphRecord(glyph)
     Swag.require(record.tableTag == TAG_CFF2 and record.length != 0)
     Swag.require(record.components.isEmpty() and record.instructionBytes == 0)
 
-    let table      = findTable(faceData, TAG_CFF2)
-    let charstring = faceData.cffFont().charStrings.item(glyph)
+    let table      = findTable(face, TAG_CFF2)
+    let charstring = face.cffFont().charstring(glyph)
     Swag.require(record.offset + record.length <= table.length)
     let start = table.offset + record.offset
-    Swag.require(faceData.fontBytes()[start until start + record.length] == charstring)
+    Swag.require(face.fontBytes()[start until start + record.length] == charstring)
 }
 
 // A truncated composite fails instead of describing the bytes that follow it.
@@ -107,11 +106,11 @@ private struct VariationTrace
 // The visit covers the ordinary ranges and the replaced glyphs, and stops when asked.
 #test
 {
-    var faceData: FaceImpl
-    faceData.fontData.add(CmapVariationFixture)
-    faceData.tables.add({tag: TAG_CMAP, length: CmapVariationFixture.count})
-    faceData.face.setGlyphCount(64)
-    expect parseCMap(ref faceData, false)
+    var face: Face
+    giveTestBytes(ref face, CmapVariationFixture)
+    face.tables.add({tag: TAG_CMAP, length: CmapVariationFixture.count})
+    face.setGlyphCount(64)
+    expect parseCMap(ref face, false)
 
     var trace: VariationTrace
     let record = func|ref trace|(character, selector: rune, glyph: u32)->bool
@@ -121,10 +120,10 @@ private struct VariationTrace
         return trace.seen != trace.stop
     }
 
-    faceData.face.visitVariationSequences(record)
+    face.visitVariationSequences(record)
     Swag.require(trace.text == "41/FE0E/0 42/FE0E/0 43/FE0E/0 42/FE0F/42 ", trace.text)
 
     trace = VariationTrace{stop: 2}
-    faceData.face.visitVariationSequences(record)
+    face.visitVariationSequences(record)
     Swag.require(trace.seen == 2, trace.text)
 }

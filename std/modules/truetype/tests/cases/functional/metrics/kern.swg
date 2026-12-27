@@ -80,20 +80,20 @@ func makeGposKernFixture()->Array!{u8}
 #test
 {
     var table = makeGposKernFixture()
-    var faceData: FaceImpl
-    faceData.fontData.add(table.toSlice())
-    faceData.tables.add({tag: TAG_GPOS, offset: 0, length: cast(u32, table.count)})
-    expect parseGpos(ref faceData)
+    var face: Face
+    giveTestBytes(ref face, table.toSlice())
+    face.tables.add({tag: TAG_GPOS, offset: 0, length: cast(u32, table.count)})
+    expect parseGpos(ref face)
 
-    Swag.require(faceData.gposPairLookups.count == 2)
-    Swag.require(faceData.gposPairSubtables[0] < faceData.gposPairSubtables[1])
-    Swag.require(lookupGposKerning(ref faceData, 1, 2) == -50)
+    Swag.require(face.gposPairLookups.count == 2)
+    Swag.require(face.gposPairSubtables[0] < face.gposPairSubtables[1])
+    Swag.require(lookupGposKerning(ref face, 1, 2) == -50)
 
     table = makeGposKernFixture()
     writePairPosition(ref table, 40, 30_000)
     writePairPosition(ref table, 72, 10_000)
-    var clampedFace: FaceImpl
-    clampedFace.fontData.add(table.toSlice())
+    var clampedFace: Face
+    giveTestBytes(ref clampedFace, table.toSlice())
     clampedFace.tables.add({tag: TAG_GPOS, offset: 0, length: cast(u32, table.count)})
     expect parseGpos(ref clampedFace)
     Swag.require(lookupGposKerning(ref clampedFace, 1, 2) == Swag.S16.Max)
@@ -127,13 +127,14 @@ func makeGposKernFixture()->Array!{u8}
     writePairPosition(ref table, 0, 0)
     writePairPosition(ref table, 24, -40)
 
-    var faceData: FaceImpl
-    faceData.gposTable = table.toSlice()
-    faceData.gposPairSubtables.add(0)
-    faceData.gposPairSubtables.add(24)
-    faceData.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
+    var face: Face
+    giveTestBytes(ref face, table.toSlice())
+    face.gposTable = {0, table.count}
+    face.gposPairSubtables.add(0)
+    face.gposPairSubtables.add(24)
+    face.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
 
-    Swag.require(lookupGposKerning(ref faceData, 1, 2) == 0)
+    Swag.require(lookupGposKerning(ref face, 1, 2) == 0)
 }
 
 // A zero class-matrix adjustment also matches and ends subtable selection.
@@ -144,13 +145,14 @@ func makeGposKernFixture()->Array!{u8}
     writeZeroClassPairPosition(ref table, 0)
     writePairPosition(ref table, 40, -40)
 
-    var faceData: FaceImpl
-    faceData.gposTable = table.toSlice()
-    faceData.gposPairSubtables.add(0)
-    faceData.gposPairSubtables.add(40)
-    faceData.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
+    var face: Face
+    giveTestBytes(ref face, table.toSlice())
+    face.gposTable = {0, table.count}
+    face.gposPairSubtables.add(0)
+    face.gposPairSubtables.add(40)
+    face.gposPairLookups.add({firstSubtable: 0, subtableCount: 2})
 
-    Swag.require(lookupGposKerning(ref faceData, 1, 2) == 0)
+    Swag.require(lookupGposKerning(ref face, 1, 2) == 0)
 }
 
 // A format-0 kern subtable cannot read pair records beyond its declared length,
@@ -164,11 +166,11 @@ func makeGposKernFixture()->Array!{u8}
         0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,     // one pair, search fields
         0x00, 0x01, 0x00, 0x02, 0xFF, 0x38])     // pair is outside declared length
 
-    var faceData: FaceImpl
-    faceData.fontData.add(bytes.toSlice())
-    faceData.tables.add({tag: TAG_KERN, offset: 0, length: cast(u32, bytes.count)})
-    expect parseKern(ref faceData)
-    Swag.require(not faceData.face.hasKerning())
+    var face: Face
+    giveTestBytes(ref face, bytes.toSlice())
+    face.tables.add({tag: TAG_KERN, offset: 0, length: cast(u32, bytes.count)})
+    expect parseKern(ref face)
+    Swag.require(not face.hasKerning())
 }
 
 #test
@@ -213,20 +215,19 @@ func makeGposKernFixture()->Array!{u8}
 {
     var faceScope: FaceScope
     faceScope.init("arial-regular.ttf")
-    let face     = unwrap faceScope.face
-    let faceData = getFaceData(face)
+    let face = unwrap faceScope.face
 
     Swag.require(face.hasKerning())
-    Swag.require(not faceData.gposPairSubtables.isEmpty())
+    Swag.require(not face.gposPairSubtables.isEmpty())
 
     let glyphA = face.glyphIndex('A')
     let glyphV = face.glyphIndex('V')
-    let units  = lookupGposKerning(faceData, cast(u16, glyphA), cast(u16, glyphV))
+    let units  = lookupGposKerning(face, cast(u16, glyphA), cast(u16, glyphV))
     Swag.require(units == -152)
 
     // An unkerned pair is covered by the same subtable and adjusts by nothing.
     let glyphH = face.glyphIndex('H')
-    let flat   = lookupGposKerning(faceData, cast(u16, glyphH), cast(u16, glyphH))
+    let flat   = lookupGposKerning(face, cast(u16, glyphH), cast(u16, glyphH))
     Swag.require(flat == 0)
 }
 
@@ -236,15 +237,14 @@ func makeGposKernFixture()->Array!{u8}
 {
     var faceScope: FaceScope
     faceScope.init("segoe-ui.ttf")
-    let face     = unwrap faceScope.face
-    let faceData = getFaceData(face)
+    let face = unwrap faceScope.face
 
     let glyphLeft  = face.glyphIndex(0xFE84)
     let glyphRight = face.glyphIndex(0x0622)
     Swag.require(glyphLeft > 0)
     Swag.require(glyphRight > 0)
 
-    let units = lookupGposKerning(faceData, cast(u16, glyphLeft), cast(u16, glyphRight))
+    let units = lookupGposKerning(face, cast(u16, glyphLeft), cast(u16, glyphRight))
     Swag.require(units == 171)
 
     discard expect face.setPixelSize(0, 100)
@@ -259,18 +259,17 @@ func makeGposKernFixture()->Array!{u8}
 {
     var faceScope: FaceScope
     faceScope.init("segoe-ui.ttf")
-    let face     = unwrap faceScope.face
-    let faceData = getFaceData(face)
+    let face = unwrap faceScope.face
 
-    Swag.require(not faceData.gposPairSubtables.isEmpty())
+    Swag.require(not face.gposPairSubtables.isEmpty())
 
     // A comma tucked under a 'P' is one of 191 ASCII pairs the legacy table states
     // outright and the pair-adjustment lookups leave at zero.
     let glyphP     = face.glyphIndex('P')
     let glyphComma = face.glyphIndex(',')
-    let fromGpos   = lookupGposKerning(faceData, cast(u16, glyphP), cast(u16, glyphComma))
+    let fromGpos   = lookupGposKerning(face, cast(u16, glyphP), cast(u16, glyphComma))
     Swag.require(fromGpos == 0)
-    let legacyUnits = lookupLegacyKerning(faceData, (glyphP << 16) | glyphComma)
+    let legacyUnits = lookupLegacyKerning(face, (glyphP << 16) | glyphComma)
     let designUnits = face.getKerningDesignUnits(glyphP, glyphComma)
     Swag.require(legacyUnits < 0 and designUnits == legacyUnits)
 
@@ -286,7 +285,7 @@ func makeGposKernFixture()->Array!{u8}
     // Where both state a pair, GPOS is the one that answers.
     let glyphA   = face.glyphIndex('A')
     let glyphV   = face.glyphIndex('V')
-    let bothHave = lookupGposKerning(faceData, cast(u16, glyphA), cast(u16, glyphV))
+    let bothHave = lookupGposKerning(face, cast(u16, glyphA), cast(u16, glyphV))
     Swag.require(bothHave != 0)
 }
 
@@ -313,13 +312,13 @@ func makeGposKernFixture()->Array!{u8}
         0, 1, 0, 2, 0, 8,
         0, 1, 0, 1, 0, 4,
         0, 1, 0, 2, 0xFF, 0xFE]
-    var faceData: FaceImpl
-    faceData.fontData.add(Bytes)
-    faceData.tables.add({tag: TAG_KERN, offset: 0, length: Bytes.count})
-    expect parseKern(ref faceData)
-    Swag.require(faceData.face.hasKerning())
-    Swag.require(lookupLegacyKerning(ref faceData, 0x0001_0001) == 4)
-    Swag.require(lookupLegacyKerning(ref faceData, 0x0001_0002) == -2)
+    var face: Face
+    giveTestBytes(ref face, Bytes)
+    face.tables.add({tag: TAG_KERN, offset: 0, length: Bytes.count})
+    expect parseKern(ref face)
+    Swag.require(face.hasKerning())
+    Swag.require(lookupLegacyKerning(ref face, 0x0001_0001) == 4)
+    Swag.require(lookupLegacyKerning(ref face, 0x0001_0002) == -2)
 }
 
 // Packed validation keeps key zero, tests group boundaries, and sees nonzero values in the group.
@@ -348,20 +347,20 @@ func makeGposKernFixture()->Array!{u8}
             writeBigU16(ref bytes, PairStart + 4 * 6 + 4, 9)
         }
 
-        var faceData: FaceImpl
-        faceData.fontData.add(bytes.toSlice())
-        faceData.tables.add({tag: TAG_KERN, length: cast(u32, bytes.count)})
-        expect parseKern(ref faceData)
+        var face: Face
+        giveTestBytes(ref face, bytes.toSlice())
+        face.tables.add({tag: TAG_KERN, length: cast(u32, bytes.count)})
+        expect parseKern(ref face)
         if duplicate
         {
-            Swag.require(faceData.kernData == null)
-            Swag.require(faceData.kernPairs.getOrDefault(3, 0) == 9)
+            Swag.require(face.kernData.isEmpty())
+            Swag.require(face.kernPairs.getOrDefault(3, 0) == 9)
         }
         else
         {
-            let packed = unwrap faceData.kernData
+            let packed = face.kernData.of(face.fontBytes())
             Swag.require((expect readS16(packed, 4)) == -16)
-            Swag.require(faceData.kernPairs.isEmpty())
+            Swag.require(face.kernPairs.isEmpty())
         }
     }
 }

@@ -38,3 +38,26 @@ using Core
     expect reader.initialize(incomplete)
     requireError(try SccImage.read(ref reader, id), Errors.InvalidFormatError)
 }
+
+// The pixels of a large image take several blocks, and the last one is shorter.
+#test
+{
+    var image = Image.create(4096, 1030, .BGRA8)
+    for index in image.pixels.count
+    {
+        image.pixels[index] = cast(u8, (index * 7 + index / 65_536) & 0xFF)
+    }
+
+    let kind = Guid128.random()
+    var writer: Scc.Writer
+    writer.initialize(kind)
+    let id   = expect SccImage.add(ref writer, ref image, {codecId: Scc.deflateCodecId()})
+    let path = makeTempImagePath(".scc", prefix: "pixel-scc-")
+    defer discard catch File.delete(path)
+    expect writer.saveAtomic(path)
+
+    var reader: Scc.Reader
+    expect reader.initialize(path)
+    let restored = expect SccImage.read(ref reader, id)
+    Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
+}

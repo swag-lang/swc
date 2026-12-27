@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: WebP still-image encoder component.
 //! Supported: VP8L and VP8 from 8-bit RGB, BGR and grayscale with optional alpha.
 //! Supported metadata: ICC profiles, EXIF and XMP.
@@ -185,7 +187,7 @@ impl EncodeBitWriter
     {
         if .bytes.count - .written < count
         {
-            .bytes.resizeUninitialized(.written + count)
+            .bytes.resize(.written + count)
         }
     }
 
@@ -599,10 +601,9 @@ impl Encoder
         writeU24(header[7 until 10], heightMinusOne)
     }
 
-    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image, icc, exif, xmp: [..] const u8) fail
+    func writeMetadataChunks(result: *ConcatBuffer, bytes: [..] const u8, image: *const Image, icc, exif, xmp: [..] const u8) fail
         where ends result.firstBucket
     {
-        let bytes = unwrap encoded.toSlice()
         Swag.assert(bytes.count >= 20 and
                     Math.readLittleEndian!{u32}(bytes, 0) == WEBP_FOURCC_RIFF and
                     Math.readLittleEndian!{u32}(bytes, 8) == WEBP_FOURCC_WEBP)
@@ -2034,7 +2035,8 @@ impl Encoder
             return false
         }
 
-        packPixels!{u32, true}(image, pixels)
+        pixels.clear()
+        packPixels!{u32, true}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)))
         return true
     }
 
@@ -2226,7 +2228,7 @@ impl Encoder
 
         var packed: Array!{u8}
         let count = cast(u64, packedWidth) * cast(u64, height)
-        packed.resizeUninitialized(count)
+        packed.resize(count)
         let output    = packed.toSlice()
         let groupSize = 1_s32 << bits
         let indexBits = 8_u32 >> bits
@@ -2560,7 +2562,7 @@ impl Encoder
 
         var pixels: Array!{u8}
         var writer: EncodeBitWriter
-        packPixels!{u8, true}(image, ref pixels)
+        packPixels!{u8, true}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)))
         writeImageHeader(ref writer, image.width, image.height, false)
         writePredictorHeaders(ref writer, false)
         writeResidualTree(ref writer, WEBP_ENCODE_RESIDUAL_GREEN_CODES)
@@ -2809,7 +2811,7 @@ impl Encoder
 
         var pixels:   Array!{u32}
         var channels: EncodeChannels
-        packPixels!{u32}(image, ref pixels, solid.rows, solid.color)
+        packPixels!{u32}(image, pixels.emplaceInitSlice(cast(u64, image.width) * cast(u64, image.height)), solid.rows, solid.color)
 
         var palette: EncodePalette
         let indexed = pixels.count >= 1024 and
@@ -2995,6 +2997,6 @@ internal impl IImageEncoder for Encoder
 
         var encoded: ConcatBuffer
         try Encoder.encodeImage(ref encoded, image, settings)
-        try Encoder.writeMetadataChunks(result, ref encoded, ref image, icc.toSlice(), exif.toSlice(), xmp)
+        try Encoder.writeMetadataChunks(result, unwrap encoded.toSlice(), ref image, icc.toSlice(), exif.toSlice(), xmp)
     }
 }

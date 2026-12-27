@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Math
@@ -57,9 +58,12 @@ impl ExternalImage
     {
         #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
         {
-            closeExternalHandle(.handleType, .memoryHandle)
-            closeExternalHandle(.handleType, .readyHandle)
-            closeExternalHandle(.handleType, .reusableHandle)
+            #[Swag.Trusted("The descriptor owns its handles, and forgets them once they are closed")]
+            {
+                closeExternalHandle(.handleType, .memoryHandle)
+                closeExternalHandle(.handleType, .readyHandle)
+                closeExternalHandle(.handleType, .reusableHandle)
+            }
         }
 
         deref me = {}

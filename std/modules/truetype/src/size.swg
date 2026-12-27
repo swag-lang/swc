@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Contains the active size and scaled face metrics.
@@ -53,23 +54,15 @@ public struct Size
 {
     public readonly
     {
-        #[Swag.View]
-        late face: *Face           // Borrowed pointer to the owning face.
-        metrics:   SizeMetrics     // Metrics established by [[TrueType.Face.setPixelSize]].
+        metrics: SizeMetrics     // Metrics established by [[TrueType.Face.setPixelSize]].
     }
 }
 
 impl Size
 {
-    mtd initialize(face: *Face)
-        where .face keeps face
+    mtd setPixelMetrics(face: *const Face, pixelWidth, pixelHeight: u32) fail
     {
-        .face = face
-    }
-
-    mtd setPixelMetrics(pixelWidth, pixelHeight: u32) fail
-    {
-        try .metrics.set(.face, pixelWidth, pixelHeight)
+        try .metrics.set(face, pixelWidth, pixelHeight)
     }
 
     // Converts a horizontal font-space distance to 26.6 fixed-point pixels.

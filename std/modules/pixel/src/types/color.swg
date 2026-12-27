@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Swag, Core, Core.Errors, Core.StrConv

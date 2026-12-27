@@ -2,22 +2,23 @@ using Swag, Core
 
 #test
 {
-    var grayPixels: [10] u8 = [1, 2, 3, 99, 99, 4, 5, 6, 99, 99]
+    var grayPixels: Array!{u8}
     var gray:       Bitmap
-    gray.set(2, 3, 5, grayPixels, .Gray)
+    grayPixels.add([1, 2, 3, 99, 99, 4, 5, 6, 99, 99])
+    gray.set(2, 3, 5, ref grayPixels, .Gray)
 
     let grayRow = expect gray.row(1)
     Swag.require(grayRow.count == 3)
     Swag.require(grayRow[0] == 4 and grayRow[1] == 5 and grayRow[2] == 6)
 
-    var rgbaPixels: [20] u8
-    for index in cast(u32, rgbaPixels.count)
+    var rgbaPixels: Array!{u8}
+    for index in 20
     {
-        rgbaPixels[index] = cast(u8, index)
+        rgbaPixels.add(cast(u8, index))
     }
 
     var rgba: Bitmap
-    rgba.set(2, 2, 12, rgbaPixels, .Rgba)
+    rgba.set(2, 2, 12, ref rgbaPixels, .Rgba)
 
     let rgbaRow = expect rgba.row(1)
     Swag.require(rgbaRow.count == 8)
@@ -25,8 +26,10 @@ using Swag, Core
 
     requireError(try gray.row(2))
 
-    var badPitch: Bitmap
-    badPitch.set(1, 3, 2, grayPixels, .Gray)
+    var badPixels: Array!{u8}
+    var badPitch:  Bitmap
+    badPixels.add([1, 2, 3, 99, 99, 4, 5, 6, 99, 99])
+    badPitch.set(1, 3, 2, ref badPixels, .Gray)
     requireError(try badPitch.row(0))
 }
 
@@ -334,7 +337,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
     Memory.set(ref tags[0], CURVE_TAG_ON, tags.count)
     var contours: [2] s16 = [3, 7]
     face.glyph.beginLoad(0)
-    face.glyph.outline.setView(points, tags, contours)
+    face.glyph.outline = testOutline(points, tags, contours)
 
     expect face.renderGlyph()
     let bitmap = ref face.glyph.bitmap

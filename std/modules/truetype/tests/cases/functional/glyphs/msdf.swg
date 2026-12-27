@@ -50,13 +50,9 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
         contours.add(cast(s16, points.count) - 1)
     }
 
-    // Loading any glyph leaves the slot holding an outline, which the view then replaces.
+    // Loading any glyph leaves the slot holding an outline, which this one then replaces.
     discard expect face.loadChar('A')
-    let faceData = getFaceData(face)
-    faceData.outlinePoints   = #move points
-    faceData.outlineTags     = #move tags
-    faceData.outlineContours = #move contours
-    face.glyph.outline.setView(faceData.outlinePoints.toSlice(), faceData.outlineTags.toSlice(), faceData.outlineContours.toSlice())
+    face.glyph.outline = testOutline(points.toSlice(), tags.toSlice(), contours.toSlice())
     discard expect face.renderGlyphMsdf(8)
 
     let bitmap = ref face.glyph.bitmap
@@ -154,7 +150,7 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
 
     var contours: [2] s16 = [3, 7]
     discard expect face.loadChar('A')
-    face.glyph.outline.setView(points, tags, contours)
+    face.glyph.outline = testOutline(points, tags, contours)
     let measured = expect face.measureGlyphMsdf(8)
     Swag.require(measured.width == 0 and measured.rows == 0)
     discard expect face.renderGlyphMsdf(8)

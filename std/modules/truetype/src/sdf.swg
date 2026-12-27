@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 func edgeDistanceSquared(edge: Edge, x, y: f64)->f64
@@ -108,12 +110,44 @@ private func buildSdfRow(edges: [..] const Edge, geometry: *Array!{SdfRowEdge}, 
 #[Swag.Inline]
 func distanceByte(distance, scale: f64)->u8 => cast(u8, Math.round(Math.clamp(128.0 + distance * scale, 0.0, 255.0)))
 
-func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
+// Draws the pixels of a row from `start` to `stop`, and returns the winding after them.
+private func drawSdfTile(row: [..] u8, windingChanges: [..] const s32, candidates: [..] const SdfRowEdge, left: s32, sampleY: f64, start, stop, from: s32, scale: f64)->s32
 {
-    let faceData   = faceImpl(slot.face)
+    var winding = from
+    var px      = start
+    while px + 2 <= stop
+    {
+        let sampleX   = left + cast(f64, px) + 0.5
+        let samples   = cast(Math.Simd.F64x2, [sampleX, sampleX + 1.0])
+        let distances = closestRowDistances(candidates, samples, sampleY)
+        for lane in 2
+        {
+            winding        += windingChanges[px + lane]
+            row[px + lane] = distanceByte(winding ? distances[lane] : -distances[lane], scale)
+        }
+
+        px += 2
+    }
+
+    if px < stop
+    {
+        let sampleX  = left + cast(f64, px) + 0.5
+        let distance = closestRowDistances(candidates, Math.Simd.splat(sampleX), sampleY)[0]
+        winding += windingChanges[px]
+        row[px] = distanceByte(winding ? distance : -distance, scale)
+    }
+
+    return winding
+}
+
+func renderCurrentOutlineSdf(face: *Face, spread: u32) fail
+    where ends face.raster
+    where ends face.glyph
+{
+    let slot       = ref face.glyph
     let safeSpread = Math.clamp(spread, 1, 64)
     let padding    = cast(s32, safeSpread)
-    let frame      = try beginOutlineRender(slot, padding)
+    let frame      = try beginOutlineRender(ref face.glyph, padding)
     if frame.isEmpty()
     {
         return
@@ -126,9 +160,8 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
         return
     }
 
-    faceData.bitmapPixels.resize(frame.pixelCount())
-    let pixels = faceData.bitmapPixels.toSlice()
-    var target = 0_u64
+    face.raster.pixels.resize(frame.pixelCount())
+    let pixels = face.raster.pixels.toSlice()
     let scale  = 127.0 / cast(f64, safeSpread)
 
     // Beyond this vertical distance both signs saturate after conversion
@@ -156,8 +189,7 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
         var start   = 0
         while start < width
         {
-            let stop       = Math.min(start + tileWidth, width)
-            var candidates = rowEdges
+            let stop = Math.min(start + tileWidth, width)
             if tileWidth < width
             {
                 // Both lanes in the tile saturate for edges beyond its reach.
@@ -172,38 +204,21 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                         tile.add(edge)
                     }
                 }
-
-                candidates = tile.toSlice()
             }
 
-            var px = start
-            while px + 2 <= stop
+            let row = pixels[cast(u64, py) * windingChanges.count until (cast(u64, py) + 1) * windingChanges.count]
+            if tileWidth < width
             {
-                let sampleX   = left + cast(f64, px) + 0.5
-                let samples   = cast(Math.Simd.F64x2, [sampleX, sampleX + 1.0])
-                let distances = closestRowDistances(candidates, samples, sampleY)
-                for lane in 2
-                {
-                    winding   += windingChanges[px + lane]
-                    pixels[target] = distanceByte(winding ? distances[lane] : -distances[lane], scale)
-                    target         += 1
-                }
-
-                px += 2
+                winding = drawSdfTile(row, windingChanges, tile.toSlice(), left, sampleY, start, stop, winding, scale)
             }
-
-            if px < stop
+            else
             {
-                let sampleX  = left + cast(f64, px) + 0.5
-                let distance = closestRowDistances(candidates, Math.Simd.splat(sampleX), sampleY)[0]
-                winding   += windingChanges[px]
-                pixels[target] = distanceByte(winding ? distance : -distance, scale)
-                target         += 1
+                winding = drawSdfTile(row, windingChanges, rowEdges, left, sampleY, start, stop, winding, scale)
             }
 
             start = stop
         }
     }
 
-    slot.setBitmap(rows, width, cast(s32, width), pixels, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), ref face.raster.pixels, .Gray, left, top)
 }

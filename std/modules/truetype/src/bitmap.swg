@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 const EmptyBitmapRow: [1] u8 = [0]
@@ -37,6 +38,7 @@ public impl Bitmap
     //
     // Invalid rows or inconsistent bitmap layouts fail with an invalid-argument error.
     mtd const row(y: u32)->[..] const u8 fail
+        where result from me
     {
         if y >= .rows
         {
@@ -62,7 +64,7 @@ public impl Bitmap
                 try fault(.InvalidArgument)
             }
 
-            return .buffer[start until start + rowBytes]
+            return .buffer.toSlice()[start until start + rowBytes]
         }
 
         return EmptyBitmapRow[0 until 0]
@@ -72,22 +74,24 @@ public impl Bitmap
 impl Bitmap
 {
     mtd reset()
+        where ends .buffer
     {
-        .rows      = 0
-        .width     = 0
-        .pitch     = 0
-        .buffer    = []
+        .rows  = 0
+        .width = 0
+        .pitch = 0
+        .buffer.clear()
         .pixelMode = .Gray
         .grayCount = 256
     }
 
-    mtd set(rows, width: u32, pitch: s32, buffer: [..] u8, pixelMode: PixelMode)
-        where .buffer keeps buffer
+    mtd set(rows, width: u32, pitch: s32, buffer: *Array!{u8}, pixelMode: PixelMode)
+        where ends .buffer
+        where ends buffer.buffer
     {
-        .rows      = rows
-        .width     = width
-        .pitch     = pitch
-        .buffer    = buffer
+        .rows  = rows
+        .width = width
+        .pitch = pitch
+        swap(ref .buffer, buffer)
         .pixelMode = pixelMode
         .grayCount = 256
     }
@@ -106,11 +110,11 @@ public struct Bitmap
 
     public readonly
     {
-        rows:      u32              // Number of pixel rows.
-        width:     u32              // Number of pixels in each row.
-        pitch:     s32              // Byte distance between consecutive rows.
-        buffer:    [..] u8 = []     // Borrowed bytes of all the rows, padding included, or none when the bitmap is empty.
-        grayCount: u16              // Number of representable coverage levels.
-        pixelMode: PixelMode        // Encoding used by `buffer`.
+        rows:      u32            // Number of pixel rows.
+        width:     u32            // Number of pixels in each row.
+        pitch:     s32            // Byte distance between consecutive rows.
+        buffer:    Array!{u8}     // Bytes of all the rows, padding included, or none when the bitmap is empty.
+        grayCount: u16            // Number of representable coverage levels.
+        pixelMode: PixelMode      // Encoding used by `buffer`.
     }
 }

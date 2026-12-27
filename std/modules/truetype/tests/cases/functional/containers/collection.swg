@@ -76,8 +76,8 @@ using Swag, Core
 
     requireError(try retained.loadFace(2))
     let bold          = expect retained.loadFace(1)
-    let firstBacking  = cast(*FaceImpl, cast(*void, regular))
-    let secondBacking = cast(*FaceImpl, cast(*void, bold))
+    let firstBacking  = cast(*Face, cast(*void, regular))
+    let secondBacking = cast(*Face, cast(*void, bold))
     Swag.require(firstBacking.fontBytes().buffer == retained.bytes().buffer)
     Swag.require(secondBacking.fontBytes().buffer == retained.bytes().buffer)
     retained = {}

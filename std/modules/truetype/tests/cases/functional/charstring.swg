@@ -127,8 +127,8 @@ using Swag, Core
     indexBytes.add([0, 1, 1, 1, cast(u8, code.count + 1)])
     indexBytes.add(code.toSlice())
     var type2: CffFont
-    type2.block       = indexBytes.toSlice()
-    type2.charStrings = expect readCffIndex(type2.block, 0)
+    type2.table       = FontTable.copy(indexBytes.toSlice())
+    type2.charStrings = expect readCffIndex(indexBytes.toSlice(), 0)
     requireError(try runType2Charstring(ref type2, 0, null))
 
     var type1: Type1Font
@@ -181,37 +181,33 @@ using Swag, Core
     var font: Type1Font
     font.charstrings.add(font.storeCode(charstring.toSlice(), -1))
 
-    var face: FaceImpl
-    var builder = OutlineBuilder.create(ref face, 1000, 1000, 1000)
+    var builder = OutlineBuilder.create(1000, 1000, 1000)
     discard expect runType1Charstring(ref font, 0, ref builder)
 
-    Swag.require(face.outlinePoints.count == 2)
-    Swag.require(face.outlinePoints[0].x == 64 and face.outlinePoints[0].y == 128)
+    Swag.require(builder.work.points.count == 2)
+    Swag.require(builder.work.points[0].x == 64 and builder.work.points[0].y == 128)
 }
 
 // A width set in a nested subroutine ends width-only execution in its callers.
 #test
 {
-    const Glyphs: [11] u8 = [
+    const Program: [28] u8 = [
         0, 1, 1, 1, 7,
-        189, 32, 10, 255, 0, 0]     // width 50, local subr 0, truncated fixed operand
-    const Local: [8] u8 = [
+        189, 32, 10, 255, 0, 0,     // width 50, local subr 0, truncated fixed operand
         0, 1, 1, 1, 4,
-        32, 29, 11]     // global subr 0, return
-    const Global: [9] u8 = [
+        32, 29, 11,     // global subr 0, return
         0, 1, 1, 1, 5,
         139, 139, 21, 11]     // rmoveto (0, 0), return
 
     var font: CffFont
-    font.block       = Glyphs
-    font.charStrings = expect readCffIndex(Glyphs, 0)
-    font.defaultPrivate.subrs = expect readCffIndex(Local, 0)
-    font.globalSubrs = expect readCffIndex(Global, 0)
+    font.table       = FontTable.copy(Program)
+    font.charStrings = expect readCffIndex(Program, 0)
+    font.defaultPrivate.subrs = expect readCffIndex(Program, 11)
+    font.globalSubrs = expect readCffIndex(Program, 19)
     Swag.require(expect runType2Charstring(ref font, 0, null) == 50)
     Swag.require(expect type2CharstringWidth(ref font, 0) == 50)
 
-    var face: FaceImpl
-    var builder = OutlineBuilder.create(ref face, 1000, 1000, 1000)
+    var builder = OutlineBuilder.create(1000, 1000, 1000)
     requireError(try runType2Charstring(ref font, 0, ref builder))
 }
 
@@ -226,7 +222,7 @@ using Swag, Core
         239, 141, 12, 12, 139, 139, 21, 14]     // 100 2 div, rmoveto, endchar
 
     var font: CffFont
-    font.block                       = Glyphs
+    font.table                       = FontTable.copy(Glyphs)
     font.charStrings                 = expect readCffIndex(Glyphs, 0)
     font.defaultPrivate.nominalWidth = 10
     font.defaultPrivate.defaultWidth = 500
@@ -258,23 +254,21 @@ private func buildLineCharstring(segments: u32, ending: [..] const u8)->Array!{u
 // Returns a CFF font whose only named glyph is `A`, drawn by the charstring.
 private func oneGlyphCff(code: [..] const u8)->CffFont
 {
-    var font: #returntype
-    font.block = code
-    font.charStrings.data       = code
-    font.charStrings.itemCount  = 2
-    font.charStrings.offsetSize = 4
-    font.glyphNames.entries.add(".notdef")
-    font.glyphNames.entries.add("A")
-    return font
-}
+    // The offsets of the two glyphs come before the charstring.
+    var bytes: Array!{u8}
+    bytes.resize(12)
+    Math.writeBigEndian!{u32}(bytes.toSlice(), 0, 1)
+    Math.writeBigEndian!{u32}(bytes.toSlice(), 4, 1)
+    Math.writeBigEndian!{u32}(bytes.toSlice(), 8, cast(u32, code.count) + 1)
+    bytes.add(code)
 
-private func bigOffsets(count: u64)->[12] u8
-{
-    var bytes: #returntype
-    Math.writeBigEndian!{u32}(bytes, 0, 1)
-    Math.writeBigEndian!{u32}(bytes, 4, 1)
-    Math.writeBigEndian!{u32}(bytes, 8, cast(u32, count) + 1)
-    return bytes
+    var font: #returntype
+    font.table       = FontTable.copy(bytes.toSlice())
+    font.charStrings = CffIndex{offsets: 0, data: 12, itemCount: 2, offsetSize: 4}
+
+    // The standard strings hold `.notdef` first, and `A` at 34.
+    font.sids.add([0, 34])
+    return font
 }
 
 // A malformed charstring fails: one with more points than a contour can name, and one that has itself as a part.
@@ -282,22 +276,16 @@ private func bigOffsets(count: u64)->[12] u8
 {
     func failsToRun(font: *CffFont)
     {
-        var faceData: FaceImpl
-        faceData.unitsPerEm = 1000
-        var builder = OutlineBuilder.create(ref faceData, 16, 16, 1000)
+        var builder = OutlineBuilder.create(16, 16, 1000)
         requireError(try runType2Charstring(font, 1, ref builder))
     }
 
-    let long        = buildLineCharstring(1400, [CharstringOp.EndChar])
-    let longOffsets = bigOffsets(long.count)
-    var longFont    = oneGlyphCff(long.toSlice())
-    longFont.charStrings.offsets = longOffsets
+    let long     = buildLineCharstring(1400, [CharstringOp.EndChar])
+    var longFont = oneGlyphCff(long.toSlice())
     failsToRun(ref longFont)
 
     // The four operands of `endchar` are an offset and the codes of the two parts, which are both `A`.
-    let circle        = buildLineCharstring(1, [139, 139, 204, 204, CharstringOp.EndChar])
-    let circleOffsets = bigOffsets(circle.count)
-    var circleFont    = oneGlyphCff(circle.toSlice())
-    circleFont.charStrings.offsets = circleOffsets
+    let circle     = buildLineCharstring(1, [139, 139, 204, 204, CharstringOp.EndChar])
+    var circleFont = oneGlyphCff(circle.toSlice())
     failsToRun(ref circleFont)
 }

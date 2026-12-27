@@ -1,4 +1,5 @@
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
+
 using Swag, Core
 
 // Macintosh standard glyph order used by the TrueType `post` table. This is the
@@ -39,31 +40,34 @@ private const MacStandardGlyphNames: [258] string = [
     "Gbreve", "gbreve", "Idotaccent", "Scedilla", "scedilla", "Cacute", "cacute", "Ccaron",
     "ccaron", "dcroat"]
 
-func packedPostGlyphName(names: *const GlyphNames, indices: [..] const u8, glyphIndex: u32)->maybe string
+func standardPostGlyphName(index: u16)->string => MacStandardGlyphNames[index]
+
+func packedPostGlyphName(names: *const GlyphNames, glyphIndex: u32)->maybe string
     where result from names
 {
-    let nameIndex = Math.readBigEndian!{u16}(indices, cast(u64, glyphIndex) * 2)
+    let table     = names.table.view()
+    let nameIndex = Math.readBigEndian!{u16}(names.indices.of(table), cast(u64, glyphIndex) * 2)
     if nameIndex < MacStandardGlyphNames.count
     {
         return MacStandardGlyphNames[nameIndex]
     }
 
-    let offset = names.postOffsets[nameIndex - MacStandardGlyphNames.count]
-    let length = names.postStrings[offset]
+    let offset = names.offsets[nameIndex - MacStandardGlyphNames.count]
+    let length = table[offset]
     if not length
     {
         return null
     }
 
-    return cast(maybe string, names.postStrings[offset + 1 until offset + 1 + length])
+    return cast(maybe string, table[offset + 1 until offset + 1 + length])
 }
 
-func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] const u8, format: u32) fail
-    where names.postIndices keeps postTable
-    where names.postStrings keeps postTable
-    where ends names.entries
-    where ends names.postOffsets
+func parsePostGlyphNames(table: FontTable, glyphCount, format: u32)->GlyphNames fail
 {
+    let postTable = table.view()
+    var names: #returntype
+    names.table      = table
+    names.glyphCount = glyphCount
     if format == 0x00010000
     {
         if glyphCount > MacStandardGlyphNames.count
@@ -71,8 +75,12 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             try fault(.InvalidPost)
         }
 
-        names.entries.add(MacStandardGlyphNames[until glyphCount])
-        return
+        for glyphIndex in glyphCount
+        {
+            names.standard.add(cast(u16, glyphIndex))
+        }
+
+        return names
     }
 
     if format == 0x00020000
@@ -86,7 +94,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         let indices = try getSlice(postTable, 34, cast(u64, count) * 2)
         if not count
         {
-            return
+            return names
         }
 
         var maxCustomIndex = 257_u16
@@ -121,12 +129,9 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             try fault(.InvalidPost)
         }
 
-        names.postOffsets.setAllocator(Swag.getContext().allocator)
         if customCount
         {
-            names.postOffsets.reserve(customCount)
-            defer #fail names.postOffsets.clear()
-            let offsets = names.postOffsets.emplaceInitSlice(customCount)
+            let offsets = names.offsets.emplaceInitSlice(customCount)
             var offset  = customOffset
             var checked = 0_u64
 
@@ -186,13 +191,10 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 offsets[index] = cast(u32, offset)
                 offset         += cast(u32, length) + 1
             }
-
-            names.postOffsets.resize(customCount)
         }
 
-        names.postStrings = postTable
-        names.postIndices = indices
-        return
+        names.indices = {34, indices.count}
+        return names
     }
 
     if format == 0x00025000
@@ -204,7 +206,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         }
 
         try assertRange(postTable, 34, count)
-        names.entries.reserve(glyphCount)
+        names.standard.reserve(glyphCount)
         for glyphIndex in glyphCount
         {
             let offset    = cast(s8, try readU8(postTable, 34 + glyphIndex))
@@ -214,7 +216,9 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 try fault(.InvalidPost)
             }
 
-            names.entries.add(MacStandardGlyphNames[cast(u32, nameIndex)])
+            names.standard.add(cast(u16, nameIndex))
         }
     }
+
+    return names
 }

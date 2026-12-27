@@ -76,8 +76,8 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 
     let font = expect parseType1Font(buildBinaryType1Fixture(HexLookingPrefix).toSlice())
     Swag.require(font.glyphNames.count == 2)
-    Swag.require(font.glyphNames[0] == ".notdef")
-    Swag.require(font.glyphNames[1] == "A")
+    Swag.require(unwrap font.nameOf(0) == ".notdef")
+    Swag.require(unwrap font.nameOf(1) == "A")
 
     let pfa = expect parseType1Font(buildBinaryType1Fixture(BinaryPrefix, true).toSlice())
     Swag.require(pfa.glyphNames.count == 2)
@@ -94,7 +94,7 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
     }
 
     let lower = expect parseType1Font(lowercase.toSlice())
-    Swag.require(lower.glyphNames[1] == "A")
+    Swag.require(unwrap lower.nameOf(1) == "A")
     Swag.require(expect type1CharstringWidth(ref lower, 1) == 50)
 }
 
@@ -219,13 +219,11 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
     let allocationView: IAllocator = ref allocator
     let baseline = allocator.stats().countAlloc
 
-    var source  = FontSource.copy(bytes.toSlice(), allocationView)
-    let first   = expect source.loadFace()
-    let second  = expect source.loadFace()
-    let backing = cast(*const FaceImpl, cast(*const void, first))
-    let sibling = cast(*const FaceImpl, cast(*const void, second))
-    Swag.require(backing.sharedType1 != null and backing.sharedType1 == sibling.sharedType1)
-    Swag.require(backing.sharedProgramTables != null and backing.sharedProgramTables == sibling.sharedProgramTables)
+    var source = FontSource.copy(bytes.toSlice(), allocationView)
+    let first  = expect source.loadFace()
+    let second = expect source.loadFace()
+    Swag.require(first.type1.hasValue() and first.type1.get() == second.type1.get())
+    Swag.require(first.programTables.hasValue() and first.programTables.get() == second.programTables.get())
     source = {}
     first.destroy()
     Swag.require(second.glyphIndex('A') == 1 and second.glyphName(1) == "A")
@@ -269,16 +267,14 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 // A malformed glyph that is composed of itself fails, and so does one with more points than a contour can name.
 #test
 {
-    var faceData: FaceImpl
-    faceData.unitsPerEm = 1000
-    var builder = OutlineBuilder.create(ref faceData, 16, 16, 1000)
+    var builder = OutlineBuilder.create(16, 16, 1000)
 
     // The five operands of `seac` are a side bearing, an offset and the codes of the two parts, which are both `A`.
     var font: Type1Font
     font.codeBytes.add([139, 139, CharstringOp.Hsbw, 139, 139, 139, 204, 204, CharstringOp.Escape, 6])
     font.charstrings.resize(2)
     font.charstrings[1] = {offset: 0, length: cast(u32, font.codeBytes.count)}
-    font.nameToGid.add("A", 1)
+    giveTestNames(ref font, ["A"])
     requireError(try runType1Charstring(ref font, 1, ref builder))
 
     var long: Array!{u8}

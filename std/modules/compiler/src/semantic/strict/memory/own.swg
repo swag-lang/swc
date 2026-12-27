@@ -241,6 +241,12 @@ impl MemoryChecker
     // Returns whether an event ends an object that an address can show, by its type.
     private mtd endsType(event: *const MemoryEvent, target: TypeId)->bool
     {
+        // The function perhaps never named what a call ends: the type of the place tells what it owns.
+        if event.kind == .Ends and event.place.size != WholeSize and .types.ownsInside(event.place.type, target)
+        {
+            return true
+        }
+
         for region in .endedBy(event)
         {
             let type = .graph.regions[region].type

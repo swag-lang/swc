@@ -97,6 +97,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
+- Decided: an object given to a call shows nothing of what this call ends, also where neither function reads the view (`memory.view_passed.swg`).
+  Before, a view and its own picture given to a function that grows the picture, then gives the view to another one, read freed storage.
+- Open: this refuses right calls of windows whose fields lead to objects of a type that is not known, 92 in `swagvault` and 429 in `gui` with
+  every source strict, and none in the strict sources.
 - Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
   `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
 - Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is

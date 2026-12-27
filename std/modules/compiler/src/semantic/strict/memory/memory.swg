@@ -476,6 +476,7 @@ struct MemoryChecker
     partAsked:   RegionVisits           // By region, four times: the parts already judged for this event
     reached:     Array!{u32}            // Regions that a search from a place found
     reachedSeen: RegionVisits           // These
+    shownEnded:   Array!{u32}           // Regions of the last search that a view leads to, among what a call ends
     endedSeen:   RegionVisits           // Regions that the event under judgment ends
     outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
     looseTypes:  MarkTable              // Types with a region that can be any part of something

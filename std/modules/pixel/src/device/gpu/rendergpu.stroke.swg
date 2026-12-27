@@ -2,6 +2,23 @@ using Core, Core.Math
 
 impl GpuPaintRecording
 {
+    // The solid stroke's second draw zeros the alpha written by its first draw.
+    mtd drawStroke(renderer: *RenderGpu, draw: *const GpuPaintDraw, reusable: bool) fail
+    {
+        let known = .zeroStrokeAlpha
+        let clip  = draw.clip
+        let contained = known.width and known.height and clip.x >= known.x and clip.y >= known.y and
+                        clip.x + clip.width <= known.x + known.width and clip.y + clip.height <= known.y + known.height
+        if not reusable or not contained
+        {
+            try .clearCoverage(renderer, clip)
+        }
+
+        try .emitDraw(renderer, draw, .Maximum, .Alpha)
+        try .emitDraw(renderer, draw, .ConsumeAlpha, .All)
+        .zeroStrokeAlpha = reusable ? (contained ? known : clip) : Gpu.PassRegion{}
+    }
+
     mtd clearCoverage(renderer: *RenderGpu, clip: Gpu.PassRegion) fail
     {
         .enterPass()

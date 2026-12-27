@@ -32,6 +32,7 @@ struct GpuPaintRecording
     maskBlend:       Gpu.BlendMode
     maskWriting:     bool
     overlap:         bool
+    zeroStrokeAlpha: Gpu.PassRegion
     source:          DeviceShaders.BrushSource
     gradientBuffer:  u32
     atlasBuffer:     u32
@@ -201,9 +202,10 @@ impl GpuPaintRecording
 
         .list.endPass()
         .list.barrier(Gpu.Barrier.ofTexture(.surface.handle, .ColorTarget, .ShaderRead))
-        .passOpen   = false
-        .scissorSet = false
-        .bound      = {}
+        .passOpen        = false
+        .scissorSet      = false
+        .bound           = {}
+        .zeroStrokeAlpha = {}
     }
 
     mtd switchSurface(surface: GpuTexture)
@@ -241,6 +243,11 @@ impl GpuPaintRecording
         if not clip.width or not clip.height or .mask == .None
         {
             return
+        }
+
+        if .mask.has(.Alpha)
+        {
+            .zeroStrokeAlpha = {}
         }
 
         if .mask == .All and not .clipOn
@@ -330,13 +337,17 @@ impl GpuPaintRecording
             draw.clip         = .batchScissor(clip, batch)
             if draw.clip.width and draw.clip.height
             {
-                try .clearCoverage(renderer, draw.clip)
-                try .emitDraw(renderer, ref draw, .Maximum, .Alpha)
-                try .emitDraw(renderer, ref draw, .ConsumeAlpha, .All)
+                let reusable = .source == .Solid and .filter.kind == .None and .glyph.mode == .None and not replay
+                try .drawStroke(renderer, ref draw, reusable)
             }
         }
         else if mask != .None
         {
+            if mask.has(.Alpha)
+            {
+                .zeroStrokeAlpha = {}
+            }
+
             if not fixed.programmable
             {
                 try .emitDraw(renderer, ref draw, blend, mask)

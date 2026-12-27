@@ -12261,6 +12261,7 @@ impl Drawing
     // below instead: filling the supersampled buffer is the whole cost here, and a
     // GPU backend does it in a fraction of the time.
     mtd rasterize(width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         Swag.assert(width > 0 and height > 0)
@@ -12284,6 +12285,7 @@ impl Drawing
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
     mtd rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
         where ends renderer
     {
@@ -12299,6 +12301,7 @@ impl Drawing
     // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
     // or when it observes task cancellation through [[Swag.isCancelled]].
     mtd rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
@@ -12310,6 +12313,7 @@ impl Drawing
     // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
     // dimensions, allocation failure, or when it observes task cancellation.
     mtd rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+        where ends any LinePathList.paths
         where ends any LinePath.polygon.points
     {
         if viewport.x <= 0 or

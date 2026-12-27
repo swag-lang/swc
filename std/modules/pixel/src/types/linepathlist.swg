@@ -774,6 +774,7 @@ impl LinePathList
     // skips normalization. The list must be flattened first.
     #[Swag.Trusted("The only paths that end are those of the copy that the list keeps for itself")]
     internal mtd normalizedFill(rule: Clipper.PolyFillType, byDirection: bool)->*LinePathList
+        where result from me or .fillCache
         where ends .fillCache
         where ends .fillCacheRevisions
     {

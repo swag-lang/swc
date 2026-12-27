@@ -568,7 +568,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, color: Color)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends pathList.paths
+        where ends pathList
     {
         if pathList.paths.isEmpty()
         {
@@ -702,7 +702,7 @@ public impl Painter
     mtd fillPath(pathList: *LinePathList, brush: Brush)
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends pathList.paths
+        where ends pathList
     {
         // Flatten all paths
         pathList.flatten(.curState.paintQuality, .curFlattenScale)
@@ -735,7 +735,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends pathList.paths
+        where ends pathList
     {
         if brush.type == .SolidColor and .recordScanFill(pathList, brush.color, rule)
         {
@@ -757,7 +757,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends pathList.paths
+        where ends pathList
     {
         .fillPath(pathList, Brush.createSolid(color), rule)
     }
@@ -795,6 +795,7 @@ public impl Painter
     // Returns false with the region unchanged when the path list is empty or this drawing
     // state needs a polygon fallback.
     mtd trySetClippingPathIntersection(paths: [..] const ClippingPath)->bool
+        where ends any LinePathList.paths
         where ends .commandBuffer
         where ends .scanClipShapes
         where ends .scanContourEnds
@@ -1018,7 +1019,7 @@ public impl FillPreparer
     // Asking for less leaves the frame to flatten the geometry again; asking for more only costs
     // the extra segments.
     mtd prepare(pathList: *LinePathList, scale: f32, rule: PathFillRule, quality = PaintQuality.Normal)
-        where ends pathList.paths
+        where ends pathList
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(rule == .EvenOdd ? Clipper.PolyFillType.EvenOdd : Clipper.PolyFillType.NonZero, byDirection: false), true)
@@ -1026,7 +1027,7 @@ public impl FillPreparer
 
     // Prepares what the winding-direction [[Pixel.Painter.fillPath]] would build for `pathList`.
     mtd prepare(pathList: *LinePathList, scale: f32, quality = PaintQuality.Normal)
-        where ends pathList.paths
+        where ends pathList
     {
         pathList.flatten(quality, Painter.quantizeFlattenScale(scale))
         .prepareRegions(pathList.normalizedFill(.NonZero, byDirection: true), false)

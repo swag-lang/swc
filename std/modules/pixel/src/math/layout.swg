@@ -1049,6 +1049,8 @@ impl Painter
     #[Swag.Discardable]
     mtd drawMath(left, top: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
         where me keeps expression.root
+        where me keeps expression.root.children
+        where me keeps expression.root.draws
         where me keeps font
         where expression.root keeps font
         where ends .commandBuffer
@@ -1070,6 +1072,8 @@ impl Painter
     #[Swag.Discardable]
     mtd drawMathCenter(centerX, centerY: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
         where me keeps expression.root
+        where me keeps expression.root.children
+        where me keeps expression.root.draws
         where me keeps font
         where expression.root keeps font
         where ends .commandBuffer

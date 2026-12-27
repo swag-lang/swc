@@ -25,9 +25,9 @@ using Core, Core.Errors
         }
 
         let view = HdrPlanarView{
-            luma: planes.storage(),
-            chromaB: planes.storage() + size,
-            chromaR: planes.storage() + size * 2,
+            luma: planes.toSlice(),
+            chromaB: planes[size to],
+            chromaR: planes[size * 2 to],
             lumaStride: cast(u64, Side),
             chromaStride: cast(u64, Side),
             width: Side,
@@ -109,9 +109,9 @@ using Core, Core.Errors
 {
     var samples: [12] u16
     let view = HdrPlanarView{
-        luma: ref samples[0],
-        chromaB: ref samples[0],
-        chromaR: ref samples[0],
+        luma: samples[0 to],
+        chromaB: samples[0 to],
+        chromaR: samples[0 to],
         lumaStride: 3,
         chromaStride: 2,
         width: 3,
@@ -134,6 +134,10 @@ using Core, Core.Errors
     requireInvalid(view, func(v) { v.chromaShift = 2; })
     requireInvalid(view, func(v) { v.matrix = .Identity; })
     requireInvalid(view, func(v) { v.width = 0; })
+    requireInvalid(view, func(v) { v.luma = v.luma[until 8]; })
+    requireInvalid(view, func(v) { v.chromaB = v.chromaB[until 3]; })
+    requireInvalid(view, func(v) { v.chromaR = v.chromaR[until 3]; })
+    requireInvalid(view, func(v) { v.alpha = v.luma[until 8]; v.alphaStride = 3; })
     requireInvalid(view, func(v) { v.alpha = v.luma; v.alphaStride = 2; })
     requireInvalid(view, func(v) { v.alpha = v.luma; v.alphaStride = 3; v.alphaBitDepth = 4; })
 

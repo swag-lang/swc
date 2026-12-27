@@ -56,7 +56,6 @@ private struct EncodedYuvProperties
 // Encodes one top-down 8-bit YCbCr picture as a lossless, uncompressed primary item.
 // Supports planar 4:4:4, 4:2:2, and 4:2:0 and keeps the matrix and sample range.
 // Pass [[Video.Heif.UncompressedEncodeOptions]] to apply lossless Deflate or zlib compression.
-// Plane pointers must refer to readable memory for all rows described by `planes`.
 public func encodeUncompressedYuv(planes: *const YuvPlanarView, options: UncompressedEncodeOptions = {})->ConcatBuffer fail
 {
     if not planes.isValidLayout()
@@ -121,17 +120,17 @@ private func copyUncompressedYuvPlanes(target: [*] u8, planes: *const YuvPlanarV
     copyUncompressedYuvPlane(target + yBytes + cBytes, planes.chromaR, planes.chromaStride, chromaWidth, chromaHeight)
 }
 
-private func copyUncompressedYuvPlane(output: [*] u8, input: [*] const u8, stride, width, height: u64)
+private func copyUncompressedYuvPlane(output: [*] u8, input: [..] const u8, stride, width, height: u64)
 {
     if stride == width
     {
-        Memory.copy(output, input, width * height)
+        Memory.copy(output, input[until width * height].buffer, width * height)
         return
     }
 
     for row in height
     {
-        Memory.copy(output + row * width, input + row * stride, width)
+        Memory.copy(output + row * width, input[row * stride until row * stride + width].buffer, width)
     }
 }
 

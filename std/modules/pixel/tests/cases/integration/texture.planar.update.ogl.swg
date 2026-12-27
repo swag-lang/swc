@@ -50,9 +50,9 @@ using Swag, Core, Pixel.Ogl
         }
 
         let planes = YuvPlanarView{
-            luma: initial.storage(),
-            chromaB: initial.storage() + 9,
-            chromaR: initial.storage() + 9 + chromaSize,
+            luma: initial.toSlice(),
+            chromaB: initial[9 to],
+            chromaR: initial[9 + chromaSize to],
             lumaStride: 3,
             chromaStride: cast(u64, chromaWidth),
             width: 3,
@@ -176,9 +176,9 @@ using Swag, Core, Pixel.Ogl
         }
 
         let planes = YuvPlanarView{
-            luma: pixels.storage(),
-            chromaB: pixels.storage() + 9,
-            chromaR: pixels.storage() + 9 + chromaSize,
+            luma: pixels.toSlice(),
+            chromaB: pixels[9 to],
+            chromaR: pixels[9 + chromaSize to],
             lumaStride: 3,
             chromaStride: cast(u64, chromaWidth),
             width: 3,

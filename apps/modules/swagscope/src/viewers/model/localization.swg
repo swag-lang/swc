@@ -11,6 +11,9 @@ struct Texts
     ui_PointCount:                 string = "% points"                            // Points drawn beside the triangles: their count.
     ui_LineCount:                  string = "% lines"                             // Line segments drawn beside the triangles: their count.
     ui_SkippedPrimitives:          string = "% curves and surfaces not shown"     // What the file holds that the view cannot draw: their count.
+    ui_MissingUnrealMeshes:        string = "% unresolved Unreal mesh references"
+    ui_MissingUnrealMaterials:    string = "% unresolved Unreal material or texture references"
+    ui_ApproximateUnrealMaterials: string = "% approximated Unreal materials"
     ui_Grid:                       string = "Grid"
     cmd_ShowGrid:                  string = "Show Grid"
     cmd_HideGrid:                  string = "Hide Grid"

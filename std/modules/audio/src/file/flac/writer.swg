@@ -317,6 +317,7 @@ impl Writer
         where ends .pending
         where ends .widePending
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -341,6 +342,7 @@ impl Writer
         where ends .pending
         where ends .widePending
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -373,6 +375,7 @@ impl Writer
     // `addFrames` starts a new independent frame and can therefore resume after this prefix.
     mtd flush() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {
@@ -387,6 +390,7 @@ impl Writer
     // Finishes the file and closes its sink; repeated calls do nothing.
     mtd end() fail
         where ends any ConcatBuffer.firstBucket
+        where ends .sink
     {
         if .isEnded
         {

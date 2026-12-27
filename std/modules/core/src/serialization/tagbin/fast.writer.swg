@@ -24,6 +24,54 @@ struct FastWriter
     fallback: bool     // A tuple failed its `Value` conversion; the caller reruns the general path.
 }
 
+// Writes `value` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
+#[Swag.Inline]
+internal func putVarint(destination: [*] u8, value: u64)->u64
+{
+    var current = value
+    var width: u64
+    while current >= 0x80
+    {
+        destination[width] = cast(u8, (current & 0x7F) | 0x80)
+        width   += 1
+        current >>= 7
+    }
+
+    destination[width] = cast(u8, current)
+    return width + 1
+}
+
+// Writes `count` integers as ZigZag varints at `destination`, which holds at least five bytes for
+// each, and returns the number of bytes written.
+//
+// Most integer arrays hold this type, so it has its own loops, narrower than those of [[zigzag]].
+func putPackedS32(destination: [*] u8, values: [*] const s32, count: u64)->u64
+{
+    var used: u64
+    for index in count
+    {
+        let raw  = cast #wrap (u32, values[index])
+        let code = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
+        if code < 0x80
+        {
+            destination[used] = cast(u8, code)
+            used += 1
+        }
+        else if code < 0x4000
+        {
+            destination[used]     = cast(u8, (code & 0x7F) | 0x80)
+            destination[used + 1] = cast(u8, code >> 7)
+            used += 2
+        }
+        else
+        {
+            used += putVarint(destination + used, code)
+        }
+    }
+
+    return used
+}
+
 // Writes `count` integers at `dst` as ZigZag varints and returns the number of bytes written.
 private func fastPutSigned!{T}(dst: [*]u8, source: [*] const u8, count: u64)->u64
 {

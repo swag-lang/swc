@@ -3,14 +3,24 @@
 
 using Core.Errors, Math, Time
 
+private func sleepUntil(deadline: *const Linux.timespec)->s32
+    where never locks
+{
+    #[Swag.Trusted("The system only reads the deadline")]
+    {
+        return Linux.clock_nanosleep(Linux.CLOCK_MONOTONIC, Linux.TIMER_ABSTIME, deadline, null)
+    }
+}
+
 internal func sleepNative(milliseconds: u32)
+    where never locks
 {
     let deadline = Time.monotonicDeadline(milliseconds)
 
     // Retrying the same absolute deadline avoids drift when signals interrupt the wait.
     for
     {
-        let error = Linux.clock_nanosleep(Linux.CLOCK_MONOTONIC, Linux.TIMER_ABSTIME, ref deadline, null)
+        let error = sleepUntil(ref deadline)
         if error == 0
         {
             return
@@ -25,103 +35,128 @@ internal func sleepNative(milliseconds: u32)
 
 internal func yieldNative()
 {
-    if Linux.sched_yield() != 0
+    #[Swag.Trusted("The call takes nothing")]
     {
-        Swag.panic("cannot yield the current thread", #curlocation)
+        if Linux.sched_yield() != 0
+        {
+            Swag.panic("cannot yield the current thread", #curlocation)
+        }
     }
 }
 
 internal const MaxThreadWaitCount = 64_u32
 
-#[Swag.CallingConvention(.C)]
-private alias ThreadEntry = func(maybe *void)->u32
+internal alias NativeThread = maybe *ThreadState
 
-private struct NativeThread
+// What a thread shares with its owner, which deletes it once the thread was joined.
+internal struct ThreadState
 {
-    thread:     Linux.pthread_t
-    allocator:  maybe Swag.IAllocator
-    late entry: ThreadEntry
-    param:      maybe *void
-    mutex:      Swag.Mutex
-    changed:    Swag.Condition
-    id:         s32
-    normalNice: s32
-    finished:   bool
-    started:    bool
-    joined:     bool
+    thread:    Linux.pthread_t
+    allocator: maybe Swag.IAllocator
+
+    #[Swag.View]
+    late published: *Thread
+    mutex:          Swag.Mutex
+    changed:        Swag.Condition
+    id:             s32
+    normalNice:     s32
+    finished:       bool
+    started:        bool
+    joined:         bool
 }
 
-private func nativeThread(handle: ThreadHandle)->*NativeThread => cast #unconst (*NativeThread, unwrap handle)
-
-#[Swag.CallingConvention(.C)]
-private func nativeThreadEntry(param: maybe *void)->maybe *void
+// Says who runs, then waits for the start.
+private func enterThread(state: *ThreadState)
 {
-    let state = cast(*NativeThread, unwrap param)
-    state.mutex.lock()
-    state.id = Linux.gettid()
+    Sync.scopedLock(ref state.mutex)
+    #[Swag.Trusted("The call only gives a number")]
+    {
+        state.id = Linux.gettid()
+    }
+
     state.changed.wakeAll()
     while not state.started
     {
-        state.changed.wait(ref state.mutex)
+        #[Swag.Trusted("The owner starts each thread that it made, since it cannot release it before its end")]
+        {
+            state.changed.wait(ref state.mutex)
+        }
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+private func threadEntry(param: maybe *void)->maybe *void
+{
+    #[Swag.Trusted("'createSuspendedNative' gives this state, and its owner deletes it after the end of this thread")]
+    {
+        let state = cast(*ThreadState, unwrap param)
+        enterThread(state)
+        runThread(state.published)
+
+        // Retire the kernel identity before pthread exit can make it available to another thread.
+        Sync.scopedLock(ref state.mutex)
+        state.finished = true
+        state.changed.wakeAll()
     }
 
-    state.mutex.unlock()
-
-    discard state.entry(state.param)
-
-    // Retire the kernel identity before pthread exit can make it available to another thread.
-    state.mutex.lock()
-    state.finished = true
-    state.changed.wakeAll()
-    state.mutex.unlock()
     return null
 }
 
-internal func createSuspendedNative(entry: ThreadEntry, param: *void, id: *u64)->ThreadHandle fail
-    where result from nothing
+private func nicenessOfThisThread()->s32 fail
 {
-    Linux.errno(0)
-    let normalNice = Linux.getpriority(Linux.PRIO_PROCESS, 0)
-    let queried    = Linux.errno()
-    if queried != 0
+    #[Swag.Trusted("The calls only take numbers")]
     {
-        try Errors.failLinuxError(queried)
+        Linux.errno(0)
+        let nice    = Linux.getpriority(Linux.PRIO_PROCESS, 0)
+        let queried = Linux.errno()
+        if queried != 0
+        {
+            try Errors.failLinuxError(queried)
+        }
+
+        return nice
     }
+}
+
+internal func createSuspendedNative(published: *Thread, id: *u64)->*ThreadState fail
+    where result keeps published
+{
+    let normalNice = try nicenessOfThisThread()
 
     // The thread can last longer than the allocator of the block that starts it.
     let context   = Swag.getContext()
-    let allocator = unwrap (context.defaultAllocator orelse context.allocator)
-    let state     = cast(*NativeThread, Memory.alloc(#sizeof(NativeThread), allocator))
-    Swag.init(state, 1)
+    let allocator = context.defaultAllocator orelse context.allocator
+    let state     = Memory.new!{ThreadState}(allocator)
+    defer #fail Memory.delete(state, allocator)
     state.allocator  = allocator
     state.normalNice = normalNice
-    state.entry      = entry
-    state.param      = param
-    let error = Linux.pthread_create(ref state.thread, null, ref nativeThreadEntry, state)
-    if error != 0
+    state.published  = published
+    #[Swag.Trusted("The entry receives the type that it reads, and the state lives until the thread was joined")]
     {
-        Swag.drop(state, 1)
-        Memory.free(state, #sizeof(NativeThread), allocator)
-        try Errors.failLinuxError(error)
+        let error = Linux.pthread_create(ref state.thread, null, ref threadEntry, state)
+        if error != 0
+        {
+            try Errors.failLinuxError(error)
+        }
     }
 
     // Publish the kernel identity before init returns, but keep the user's body gated.
-    state.mutex.lock()
+    Sync.scopedLock(ref state.mutex)
     while state.id == 0
     {
-        state.changed.wait(ref state.mutex)
+        #[Swag.Trusted("The new thread writes its number first, and waits for nothing before")]
+        {
+            state.changed.wait(ref state.mutex)
+        }
     }
 
     deref id = cast(u64, state.id)
-    state.mutex.unlock()
     return state
 }
 
-internal func startNative(handle: ThreadHandle) fail
+internal func startNative(state: *ThreadState) fail
 {
-    let state = nativeThread(handle)
-    state.mutex.lock()
-    defer state.mutex.unlock()
+    Sync.scopedLock(ref state.mutex)
     if state.started
     {
         try Errors.failLinuxError(Linux.EINVAL)
@@ -131,26 +166,42 @@ internal func startNative(handle: ThreadHandle) fail
     state.changed.wake()
 }
 
-internal func setPriorityNative(handle: ThreadHandle, priority: ThreadPriority) fail
+private func schedulingPolicy(state: *ThreadState)->s32 fail
 {
-    let state = nativeThread(handle)
-    state.mutex.lock()
-    defer state.mutex.unlock()
+    #[Swag.Trusted("The thread was not joined, and the system writes both values")]
+    {
+        var policy:    s32
+        var parameter: Linux.sched_param
+        let error = Linux.pthread_getschedparam(state.thread, ref policy, ref parameter)
+        if error != 0
+        {
+            try Errors.failLinuxError(error)
+        }
+
+        return policy
+    }
+}
+
+// Joins the thread, and gives the native result.
+private func joinNative(state: *ThreadState)->s32
+{
+    #[Swag.Trusted("'createSuspendedNative' made the thread, and 'joined' says that nobody joined it yet")]
+    {
+        Swag.assert(not state.joined)
+        return Linux.pthread_join(state.thread, null)
+    }
+}
+
+internal func setPriorityNative(state: *ThreadState, priority: ThreadPriority) fail
+{
+    Sync.scopedLock(ref state.mutex)
     if state.joined or state.finished
     {
         try Errors.failLinuxError(Linux.ESRCH)
     }
 
     // Nice levels apply to the ordinary scheduler; do not silently replace a real-time policy.
-    var policy:    s32
-    var parameter: Linux.sched_param
-    let queried = Linux.pthread_getschedparam(state.thread, ref policy, ref parameter)
-    if queried != 0
-    {
-        try Errors.failLinuxError(queried)
-    }
-
-    if policy != Linux.SCHED_OTHER
+    if (try schedulingPolicy(state)) != Linux.SCHED_OTHER
     {
         try Errors.failLinuxError(Linux.ENOTSUP)
     }
@@ -166,21 +217,24 @@ internal func setPriorityNative(handle: ThreadHandle, priority: ThreadPriority) 
     }
 
     let nice = Math.clamp(state.normalNice + offset, -20, 19)
-    if Linux.setpriority(Linux.PRIO_PROCESS, cast(u32, state.id), nice) != 0
+    #[Swag.Trusted("The calls only take numbers")]
     {
-        try Errors.failLinuxError(Linux.errno())
+        if Linux.setpriority(Linux.PRIO_PROCESS, cast(u32, state.id), nice) != 0
+        {
+            try Errors.failLinuxError(Linux.errno())
+        }
     }
 }
 
-internal func waitOneNative(handle: ThreadHandle)
+internal func waitOneNative(state: *ThreadState)
+    where waits
 {
-    let state = nativeThread(handle)
     if state.joined
     {
         return
     }
 
-    let error = Linux.pthread_join(state.thread, null)
+    let error = joinNative(state)
     if error != 0
     {
         Swag.panic("cannot join the thread", #curlocation)
@@ -189,28 +243,18 @@ internal func waitOneNative(handle: ThreadHandle)
     state.joined = true
 }
 
-internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
+// Waits for the body of the thread up to `milliseconds`, and returns whether it ended.
+private func waitForEnd(state: *ThreadState, milliseconds: u64)->bool
+    where waits
 {
-    let state = nativeThread(handle)
-    if state.joined
-    {
-        return true
-    }
-
-    if milliseconds == 0
-    {
-        return isDoneNative(handle)
-    }
-
     var stopwatch: Time.Stopwatch
     stopwatch.start()
-    state.mutex.lock()
+    Sync.scopedLock(ref state.mutex)
     while not state.finished
     {
         let elapsed = stopwatch.elapsedMilliseconds()
         if elapsed >= milliseconds
         {
-            state.mutex.unlock()
             return false
         }
 
@@ -219,9 +263,28 @@ internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
         discard state.changed.waitFor(ref state.mutex, cast(u32, chunk))
     }
 
-    state.mutex.unlock()
+    return true
+}
 
-    let error = Linux.pthread_join(state.thread, null)
+internal func waitForNative(state: *ThreadState, milliseconds: u64)->bool fail
+    where waits
+{
+    if state.joined
+    {
+        return true
+    }
+
+    if milliseconds == 0
+    {
+        return isDoneNative(state)
+    }
+
+    if not waitForEnd(state, milliseconds)
+    {
+        return false
+    }
+
+    let error = joinNative(state)
     if error != 0
     {
         try Errors.failLinuxError(error)
@@ -231,23 +294,33 @@ internal func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
     return true
 }
 
-internal func waitManyNative(handles: [..] const ThreadHandle)
+internal func waitManyNative(handles: [..] const NativeThread)
+    where waits
 {
     for handle in handles
     {
-        waitOneNative(handle)
+        waitOneNative(unwrap handle)
     }
 }
 
-internal func isDoneNative(handle: ThreadHandle)->bool
+// Joins the thread when it has ended, and gives the native result.
+private func tryJoinNative(state: *ThreadState)->s32
 {
-    let state = nativeThread(handle)
+    #[Swag.Trusted("'createSuspendedNative' made the thread, and 'joined' says that nobody joined it yet")]
+    {
+        Swag.assert(not state.joined)
+        return Linux.pthread_tryjoin_np(state.thread, null)
+    }
+}
+
+internal func isDoneNative(state: *ThreadState)->bool
+{
     if state.joined
     {
         return true
     }
 
-    let error = Linux.pthread_tryjoin_np(state.thread, null)
+    let error = tryJoinNative(state)
     if error == Linux.EBUSY
     {
         return false
@@ -262,12 +335,15 @@ internal func isDoneNative(handle: ThreadHandle)->bool
     return true
 }
 
-internal func closeNative(handle: ThreadHandle)
-    where ends handle
+// Releases the state of a thread that was joined.
+private func deleteState(state: *ThreadState)
 {
-    let state = nativeThread(handle)
+    Memory.delete(state, #copy state.allocator)
+}
+
+internal func closeNative(state: *ThreadState)
+    where ends state
+{
     Swag.assert(state.joined)
-    let allocator = state.allocator
-    Swag.drop(state, 1)
-    Memory.free(state, #sizeof(NativeThread), allocator)
+    deleteState(state)
 }

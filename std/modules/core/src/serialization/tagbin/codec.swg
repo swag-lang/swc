@@ -120,8 +120,11 @@ namespace TagBin
     private func compareBytes(left, right: [..] const u8)->s32
     {
         let common = Math.min(left.count, right.count)
-        let order  = common ? Memory.compare(left.buffer, right.buffer, common) : 0
-        return order != 0 ? order : left.count <=> right.count
+        #[Swag.Trusted("Both sides have this count of bytes")]
+        {
+            let order = common ? Memory.compare(left.buffer, right.buffer, common) : 0
+            return order != 0 ? order : left.count <=> right.count
+        }
     }
 
     // Compares the wire bytes of two varints.
@@ -133,8 +136,8 @@ namespace TagBin
         }
 
         var leftBytes, rightBytes: [MaxVarintBytes] u8
-        let leftWidth  = putVarint(cast([*] u8, ref leftBytes), left)
-        let rightWidth = putVarint(cast([*] u8, ref rightBytes), right)
+        let leftWidth  = Serialization.putVarint(leftBytes, left)
+        let rightWidth = Serialization.putVarint(rightBytes, right)
         return compareBytes(leftBytes[until leftWidth], rightBytes[until rightWidth])
     }
 
@@ -148,6 +151,7 @@ namespace TagBin
     private func compareEncodedKeys(left, right: MapKey)->s32 => compareBytes(left.bytes, right.bytes)
 
     private func appendVarint(output: *Array!{u8}, value: u64)
+        where ends output.buffer
     {
         if value < 0x80
         {
@@ -156,7 +160,7 @@ namespace TagBin
         }
 
         // One growth check for the whole varint instead of one per byte.
-        discard putVarint(output.emplaceAddress(cast(u32, varintWidth(value))), value)
+        discard Serialization.putVarint(output.emplaceSlice(varintWidth(value)), value)
     }
 
     #[Swag.Inline]
@@ -180,12 +184,14 @@ namespace TagBin
     }
 
     private func appendBoundedVarint(output: *Array!{u8}, value: u64) fail
+        where ends output.buffer
     {
         try ensureOutputCapacity(output, varintWidth(value))
         appendVarint(output, value)
     }
 
     private func appendValueHeader(output: *Array!{u8}, kind: u8, payloadLength: u64) fail
+        where ends output.buffer
     {
         if payloadLength > MaxValueBytes
         {
@@ -198,6 +204,7 @@ namespace TagBin
     }
 
     private func appendValueBytes(output: *Array!{u8}, payloadStart: u64, bytes: [..] const u8) fail
+        where ends output.buffer
     {
         try ensureOutputCapacity(output, bytes.count)
         try ensurePayloadCapacity(output, payloadStart, bytes.count)
@@ -205,6 +212,7 @@ namespace TagBin
     }
 
     private func appendPayloadVarint(output: *Array!{u8}, payloadStart, value: u64) fail
+        where ends output.buffer
     {
         let width = varintWidth(value)
         try ensureOutputCapacity(output, width)
@@ -213,6 +221,7 @@ namespace TagBin
     }
 
     private func appendLittleEndian!{T}(output: *Array!{u8}, value: T) fail
+        where ends output.buffer
     {
         try ensureOutputCapacity(output, #sizeof(T))
         output.addLittleEndian(value)
@@ -220,6 +229,7 @@ namespace TagBin
 
     // Writes scalars with known payload lengths; compound values keep the backpatch path.
     private func writeScalarValue(output: *Array!{u8}, value: *const Value)->bool fail
+        where ends output.buffer
     {
         switch value.valueKind()
         {
@@ -290,12 +300,14 @@ namespace TagBin
         }
     }
 
-    // Adds room for `count` payload bytes and returns their address.
-    private func extendPayload(output: *Array!{u8}, payloadStart, count: u64)->[*] u8 fail
+    // Adds room for `count` payload bytes and returns it.
+    private func extendPayload(output: *Array!{u8}, payloadStart, count: u64)->[..] u8 fail
+        where ends output.buffer
+        where result from output
     {
         try ensureOutputCapacity(output, count)
         try ensurePayloadCapacity(output, payloadStart, count)
-        return output.emplaceAddress(cast(u32, count))
+        return output.emplaceSlice(count)
     }
 
     // Charges the items of a packed array found at `depth` to the document limits.
@@ -315,6 +327,7 @@ namespace TagBin
     }
 
     private func writePackedArrayPayload(output: *Array!{u8}, value: *const Value, state: *EncodeState, depth, payloadStart: u64, subtype: u8) fail
+        where ends output.buffer
     {
         let count = value.count()
         if not count or count > MaxItems
@@ -363,16 +376,14 @@ namespace TagBin
             let destination = try extendPayload(output, payloadStart, count * 4)
             for ref item, index in items
             {
-                var bits = Math.nativeToLittleEndian(item.scalarFloat32Bits())
-                Memory.copy(destination + index * 4, ref bits, 4)
+                Slice.storeAt(destination, index * 4, Math.nativeToLittleEndian(item.scalarFloat32Bits()))
             }
 
         case PackedFloat64:
             let destination = try extendPayload(output, payloadStart, count * 8)
             for ref item, index in items
             {
-                var bits = Math.nativeToLittleEndian(item.scalarFloat64Bits())
-                Memory.copy(destination + index * 8, ref bits, 8)
+                Slice.storeAt(destination, index * 8, Math.nativeToLittleEndian(item.scalarFloat64Bits()))
             }
 
         case PackedText:
@@ -397,6 +408,7 @@ namespace TagBin
 
     // Leaves room for a length known only once its payload is written.
     private func reserveVarint(output: *Array!{u8}) fail
+        where ends output.buffer
     {
         // Backpatch reservations are transient and bounded by the maximum nesting depth.
         if output.count > MaxDocumentBytes + TemporaryPrefixBytes - MaxVarintBytes
@@ -404,20 +416,20 @@ namespace TagBin
             fail SerializationError{"TagBin document exceeds the document limit"}
         }
 
-        discard output.emplaceAddress(cast(u32, MaxVarintBytes))
+        discard output.emplaceSlice(MaxVarintBytes)
     }
 
     // Writes at `offset` the length of the payload that starts at `payloadStart` and ends the
     // output, and moves the payload next to it.
     private func backpatchVarint(output: *Array!{u8}, offset, payloadStart: u64)
+        where ends output.buffer
     {
         let payloadLength = output.count - payloadStart
-        let width         = putVarint(output.storage() + offset, payloadLength)
+        let width         = Serialization.putVarint(output.toSlice()[offset until payloadStart], payloadLength)
         let unused        = payloadStart - offset - width
         if unused
         {
-            Memory.copyOverlapping(output.storage() + offset + width, output.storage() + payloadStart, payloadLength)
-            output.count -= unused
+            output.removeAtOrdered(offset + width, unused)
         }
     }
 
@@ -431,6 +443,7 @@ namespace TagBin
     }
 
     private func writeRecordBody(output: *Array!{u8}, value: *const Value, state: *EncodeState, depth: u64, enclosingPayloadStart: u64 = Swag.U64.Max) fail
+        where ends output.buffer
     {
         if value.count() > MaxItems
         {
@@ -504,6 +517,7 @@ namespace TagBin
     }
 
     private func appendSchemaId(output: *Array!{u8}, value: *const Value) fail
+        where ends output.buffer
     {
         let typeId = try value.getTypeId()
         try ensureOutputCapacity(output, #sizeof(Guid128))
@@ -513,6 +527,7 @@ namespace TagBin
 
     // Writes the entries of a map in the byte order of their encoded keys.
     private func writeMapBody(output: *Array!{u8}, value: *const Value, state: *EncodeState, depth, payloadStart: u64) fail
+        where ends output.buffer
     {
         let entries = try value.mapEntries()
         var isText  = true
@@ -523,6 +538,7 @@ namespace TagBin
         }
 
         // Text keys sort without being encoded first.
+        var ends:        Array!{u64}     // The end of each key, since the slices are stable only once every key is encoded.
         var encodedKeys: Array!{u8}
         var keys:        Array!{MapKey}
         keys.reserve(entries.count)
@@ -535,8 +551,6 @@ namespace TagBin
         }
         else
         {
-            // The end of each key, because the slices are stable only once every key is encoded.
-            var ends: Array!{u64}
             ends.reserve(entries.count)
             for ref entry in entries
             {
@@ -588,6 +602,7 @@ namespace TagBin
     }
 
     private func writeValue(output: *Array!{u8}, value: *const Value, state: *EncodeState, depth: u64) fail
+        where ends output.buffer
     {
         if depth > MaxDepth
         {

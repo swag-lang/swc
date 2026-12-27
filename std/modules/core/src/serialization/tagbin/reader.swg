@@ -945,7 +945,7 @@ impl TagBin
                 }
 
                 var cursor: u64
-                try Serialization.TagBin.readPackedS32(payload, ref cursor, values, count)
+                try Serialization.TagBin.readPackedS32(payload, ref cursor, Swag.makeSlice(values, count))
                 if cursor != payload.count
                 {
                     fail SerializationError{"TagBin packed array payload contains trailing bytes"}

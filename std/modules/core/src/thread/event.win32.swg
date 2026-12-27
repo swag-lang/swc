@@ -1,6 +1,7 @@
 #global if WINDOWS
 #global public
 #global namespace Sync
+#global #[Swag.StrictSafety]
 
 using Win32, Core.Errors, Math, Time
 
@@ -11,7 +12,7 @@ using Win32, Core.Errors, Math, Time
 #[Swag.NoCopy]
 struct Event
 {
-    public handle: maybe HANDLE     // Native event handle, or null when the event is not initialized.
+    public readonly handle: maybe HANDLE     // Native event handle, or null when the event is not initialized.
 }
 
 impl Event
@@ -80,7 +81,7 @@ impl Event
             return
         }
 
-        CloseHandle(.handle)
+        WinApi.closeHandle(.handle)
         .handle = null
     }
 
@@ -100,6 +101,7 @@ impl Event
 
     // Blocks the calling thread until the event is signaled.
     mtd wait()
+        where waits
     {
         Swag.assert(.isValid())
         expect .waitStatus().raise()
@@ -112,6 +114,7 @@ impl Event
     // auto-reset wait consumes the signal. The wait is non-alertable and does not dispatch
     // callbacks or messages. Native synchronization failures are raised.
     mtd waitFor(timeout: Time.Duration)->bool fail
+        where waits
     {
         if not timeout.isValidTimeout()
         {
@@ -125,7 +128,7 @@ impl Event
         for
         {
             let chunk  = Math.min(remaining, cast(u64, Swag.U32.Max - 1))
-            let status = waitForSingleObjectStatus(.handle, cast(DWORD, chunk))
+            let status = .waitNative(cast(DWORD, chunk))
             if status.result == WAIT_OBJECT_0
             {
                 return true
@@ -151,14 +154,26 @@ impl Event
         }
     }
 
+    private mtd waitNative(milliseconds: DWORD)->{ result: DWORD, errorCode: DWORD }
+        where waits
+    {
+        #[Swag.Trusted("The event owns this handle, and the system refuses the one of an invalid event")]
+        {
+            return waitForSingleObjectStatus(.handle, milliseconds)
+        }
+    }
+
     // Signals the event and returns its outcome without allocating or invoking error hooks.
     //
     // An uninitialized or invalid handle returns a failed status. Handle it later with
     // [[Core.Sync.EventStatus.raise]], after any borrowed state has been released.
     mtd signalStatus()->EventStatus
     {
-        let status = setEventStatus(.handle)
-        return {succeeded: status.succeeded, errorCode: status.errorCode}
+        #[Swag.Trusted("The event owns this handle, and the system refuses the one of an invalid event")]
+        {
+            let status = setEventStatus(.handle)
+            return {succeeded: status.succeeded, errorCode: status.errorCode}
+        }
     }
 
     // Resets the event and returns its outcome for deferred failure handling.
@@ -167,8 +182,11 @@ impl Event
     // invoke error hooks, including when the handle is invalid.
     mtd resetStatus()->EventStatus
     {
-        let status = resetEventStatus(.handle)
-        return {succeeded: status.succeeded, errorCode: status.errorCode}
+        #[Swag.Trusted("The event owns this handle, and the system refuses the one of an invalid event")]
+        {
+            let status = resetEventStatus(.handle)
+            return {succeeded: status.succeeded, errorCode: status.errorCode}
+        }
     }
 
     // Waits synchronously for a signal and returns its outcome for deferred failure handling.
@@ -177,8 +195,9 @@ impl Event
     // returns a failed status without invoking error hooks. A successful wait observes the
     // work published by the signaling thread, as [[Core.Sync.Event.wait]] does.
     mtd waitStatus()->EventStatus
+        where waits
     {
-        let status = waitForSingleObjectStatus(.handle, INFINITE)
+        let status = .waitNative(INFINITE)
         return {succeeded: status.result != WAIT_FAILED, errorCode: status.errorCode}
     }
 }

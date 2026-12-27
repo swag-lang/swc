@@ -312,8 +312,9 @@ impl Context
     mtd createBuffer!{T}(count: u64, data: [..] const T = [])->Buffer!{T} fail
     {
         let device = unwrap .device
+        let bytes  = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
         var result: Buffer!{T}
-        result.buffer = try device.createBuffer({size: count * #sizeof(T), usage: .Storage | .CopyDest | .CopySource}, cast([..] const u8, data))
+        result.buffer = try device.createBuffer({size: count * #sizeof(T), usage: .Storage | .CopyDest | .CopySource}, bytes)
         defer #fail device.destroyBuffer(result.buffer)
         result.entry         = try device.createBufferDescriptor(result.buffer, 0, 0)
         result.count         = count

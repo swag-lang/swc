@@ -43,6 +43,22 @@ func showCanvas(push: ShownPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
     return [read * kept, 0, at.uv.y < 0.5 ? 1.0_f32 : 0, 1]
 }
 
+struct Tint
+{
+    name:  u32
+    color: F32x4
+}
+
+struct TintsPush
+{
+    frame: Canvas.Frame
+    tints: ConstElements!{Tint}
+}
+
+// Shows the color of the last of three elements that the program gave.
+#[Swag.Shader(.Fragment)]
+func showTint(push: TintsPush, #[Swag.StageInput] _: Canvas.Point)->F32x4 => push.tints[2].name == 7 ? push.tints[2].color : F32x4{}
+
 // Adds green on the left half of the window.
 #[Swag.Shader(.Fragment)]
 func addGreen(_: ShownPush, #[Swag.StageInput] at: Canvas.Point)->F32x4 => [0, at.uv.x < 0.5 ? 1.0_f32 : 0, 0, 0]

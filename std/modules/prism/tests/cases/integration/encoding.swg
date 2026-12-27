@@ -261,7 +261,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let scene  = cubeGrid(16, 16)
     let serial = steadyFrame(device, scene)
     Swag.require(serial.parallelLists == 0)
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
     let jobs = steadyFrame(device, scene)
     Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
     Swag.require(jobs.draws == serial.draws)
@@ -277,7 +277,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
 
     var cells = CellResources.create(gpu, [-1, -1, 1, -1, 1, 1, -1, 1])
     defer cells.release()
@@ -403,7 +403,7 @@ func sameImage(a, b: Pixel.Image)->bool
 
     for inJobs in 2
     {
-        device.parallelCommands = inJobs ? 0 : Swag.U64.Max
+        Gpu.Diagnostics.setParallelEncodingThreshold(device, inJobs ? 0 : Swag.U64.Max)
         let before = device.stats()
         discard expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
         let after = device.stats()
@@ -479,7 +479,7 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
 func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
 {
     let gpu: Prism.IDevice = device
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.profiler().setPipelineStatistics(true)
     renderer.settings.background   = .Environment
@@ -572,7 +572,7 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
 
     // Older resources can expire during the measured frame, so check creations directly.
     let before        = device.stats()
-    let allocations   = device.memory.allocations
+    let allocations   = Gpu.Diagnostics.allocationCount(device)
     let poolCreations = renderer.graph.poolCreations
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let after = device.stats()
@@ -580,7 +580,7 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     result.memory                   = renderer.transientMemoryStats()
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
-    result.allocations              = device.memory.allocations - allocations
+    result.allocations              = Gpu.Diagnostics.allocationCount(device) - allocations
     result.poolCreations            = renderer.graph.poolCreations - poolCreations
     result.image                    = expect Prism.readTarget(gpu, target)
     return result

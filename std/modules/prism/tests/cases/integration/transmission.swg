@@ -1037,32 +1037,20 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let camera = frontCamera()
     Prism.GlassReflectionPass.preparePipelines(device)
     device.waitForShaderCooks()
-    var spatial: maybe *Prism.VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "glassreflections.spatial.comp" and job.built
-    {
-        spatial = job
-        break
-    }
+    let spatial = Gpu.Diagnostics.findBuiltCompute(device, "glassreflections.spatial.comp")
 
-    let pending = unwrap spatial
+    let pending = spatial
     scope
     {
-        pending.built = false
-        defer
-        {
-            for job in device.preparedJobs where job == pending
-            {
-                job.built = true
-                break
-            }
-        }
+        Gpu.Diagnostics.setComputeBuilt(device, pending, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, pending, true)
 
         // Let the trace and material pipelines settle while the spatial filter stays pending.
         for 6
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             device.waitForShaderCooks()
-            device.swapCooked()
+            device.publishCompletedPipelines()
         }
 
         let before = device.stats()

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Returns a scene of one triangle facing the default camera, filling the middle of a frame.
 func triangleScene()->Prism.Scene
@@ -252,7 +252,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 {
     // The local Vulkan SDK may omit the optional Khronos validation layer. This long-run test
     // checks bounded descriptor reuse directly and does not rely on validation messages.
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = expect Prism.openVulkanDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 

@@ -100,7 +100,7 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     Swag.require(renderer.viewPreparation.reflects and livePasses(ref renderer, "ambient occlusion") == 1)
@@ -108,9 +108,9 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
     scope
     {
         // Leave the new variant queued while the existing horizon pass draws.
-        let lanes = device.pipelineLaneLimit
-        device.pipelineLaneLimit = 0
-        defer device.pipelineLaneLimit = lanes
+        let lanes = device.pipelineConcurrency()
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
         let before = device.stats()
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)

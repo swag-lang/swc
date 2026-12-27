@@ -107,10 +107,10 @@ using Core, Core.Math
         boxes.add(box)
     }
 
-    var nodes: Array!{BvhNode}
+    var nodes: Array!{Gpu.BvhNode}
     var order: Array!{u32}
-    nodes.add(BvhNode{})     // Another hierarchy before this one.
-    let root = buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
+    nodes.add(Gpu.BvhNode{})     // Another hierarchy before this one.
+    let root = Gpu.buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
     Swag.require(root == 1)
 
     var seen: Array!{u32}

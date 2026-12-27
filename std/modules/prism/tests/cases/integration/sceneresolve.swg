@@ -62,7 +62,7 @@ impl EdgeScene
         var result: #returntype
         for index in EdgeSize * EdgeSize
         {
-            result.add(readTexel(readback.format, readback.bytes.storage(), index))
+            result.add(Gpu.readTexel(readback.format, readback.bytes.storage(), index))
         }
 
         return result

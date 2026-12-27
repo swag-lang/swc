@@ -87,7 +87,7 @@ impl FrameTrace
             var phaseArgs  = String.from(args.toString()[0 until args.length - 1])
             if phase.hashTicks
             {
-                let hashUs = cast(f64, monotonicTicksToNanoseconds(phase.hashTicks)) / 1000
+                let hashUs = cast(f64, Gpu.monotonicTicksToNanoseconds(phase.hashTicks)) / 1000
                 phaseArgs += Format.toString(",\"hash_us\":%{f3}", hashUs)
             }
 

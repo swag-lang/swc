@@ -57,11 +57,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.003 — Move the device into `std/gpu`
 
 - Tags: #refactor #gpu #api #build
-- Evidence: the device layer has 54,671 lines of the 277,218 of Prism, 24,618 of them for `SoftGpu`.
-- Next: move `src/device`, its tests and its help pages to `std/modules/gpu`, with the steps of `Canvas` (`Context`, `Frame` and the functions
-  for shaders). The view and `Canvas.run` go to GUI. Read the module contract first, and warn the other sessions of the date.
-- Done when: `std/gpu` depends on `core` and the bindings of the system only, Prism has no device code, a program computes on the GPU with
-  `#import("gpu")` alone, and the scripts of `Canvas` import no Prism.
+- Done: `std/gpu` contains the device backends, tests, and recording part of Canvas. It imports Core and the system bindings.
+  GUI owns the Canvas view and runner. `examples/scripts/gpu-compute.swgs` uses only `gpu`, and the Canvas example uses `gui` and `gpu`.
 - Related: design.gpu.002, std.softgpu.001
 
 ### design.gpu.004 — Show a window with the device

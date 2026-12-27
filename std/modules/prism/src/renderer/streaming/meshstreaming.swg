@@ -2794,7 +2794,7 @@ internal impl Renderer
         }
 
         var vulkan: maybe *VulkanDevice
-        if .device is VulkanDevice as device where device.captureTransfers
+        if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()
             {
@@ -2838,7 +2838,7 @@ internal impl Renderer
             mesh.uploadBuffers       = buffers
             mesh.uploadRequest       = delivery.request
             mesh.uploadLevel         = level
-            mesh.uploadSequence      = vulkan.streamDraft!.sequence
+            mesh.uploadSequence      = vulkan.transferSequence()
             return {}
         }
 

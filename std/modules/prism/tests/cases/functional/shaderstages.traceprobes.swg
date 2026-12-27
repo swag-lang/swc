@@ -82,7 +82,7 @@ private func requireSheets(trial: *StageTrial)
                 {
                     let place = cast #bit (Shading.U32x3, cast(Shading.F32x3, [random.nextF32(-3, 3), random.nextF32(0.02, 2), random.nextF32(-3, 3)]))
                     let up    = (random.nextU32() & 0x3FFF) | ((random.nextU32() & 0x1FFF) << 16)
-                    let light = SoftGpu.Image.packHalf2x16({random.nextF32(), random.nextF32()})
+                    let light = Gpu.SoftGpu.Image.packHalf2x16({random.nextF32(), random.nextF32()})
                     let state = (random.nextU32() & ~31_u32) | (isDiffuse ? 1_u32 : Wanted[i % 6])
                     hits.add([place.x, place.y, place.z, (i * 2) | (i % 5 == 0 ? 0x80000000_u32 : 0)])
                     hits.add([up, up, Shading.TraceNone, Shading.TraceNone])

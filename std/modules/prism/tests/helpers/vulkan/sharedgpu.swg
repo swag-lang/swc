@@ -1,7 +1,6 @@
 #global internal
-#global namespace Vulkan
 
-using Core
+using Core, Gpu.Vulkan
 
 // Lends one native Vulkan device, and the pipelines built on it, to the tests of a process.
 //
@@ -29,21 +28,17 @@ private var g_GpusLock:          Swag.Mutex
 private var g_SharedLoader:      Loader
 private var g_SharedLoaderReady: bool
 
-impl Loader
+// Returns the loader that opens devices on the shared ones.
+func sharedGpuLoader()->*const Loader
 {
-    // Returns the loader that opens devices on the shared ones.
-    func sharing()->*const Loader
+    Sync.scopedLock(ref g_GpusLock)
+    if not g_SharedLoaderReady
     {
-        Sync.scopedLock(ref g_GpusLock)
-        if not g_SharedLoaderReady
-        {
-            g_SharedLoader.resolveInstance = ref resolveSharedInstance
-            g_SharedLoader.globalTable     = expect GlobalTable.load(ref resolveSharedInstance)
-            g_SharedLoaderReady            = true
-        }
-
-        return ref g_SharedLoader
+        g_SharedLoader      = expect Loader.fromResolver(ref resolveSharedInstance)
+        g_SharedLoaderReady = true
     }
+
+    return ref g_SharedLoader
 }
 
 impl SharedGpu

@@ -54,7 +54,7 @@ using Core, Core.Math
         for 4
         {
             device.waitForShaderCooks()
-            device.swapCooked()
+            device.publishCompletedPipelines()
             expect renderer.render(ref world, camera, target, {})
         }
 
@@ -63,11 +63,11 @@ using Core, Core.Math
         let baseline = expect Prism.readTarget(gpu, target)
         Swag.require(baseline.pixelColor(32, 32).r > 80 and baseline.pixelColor(64, 32).r > 80)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
         let before = device.stats()
-        let lanes  = device.pipelineLaneLimit
-        device.pipelineLaneLimit = 0
-        defer device.pipelineLaneLimit = lanes
+        let lanes  = device.pipelineConcurrency()
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
 
         world.setTransform(instance, reflected)
         expect renderer.render(ref world, camera, target, {})

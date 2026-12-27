@@ -15,7 +15,7 @@ measures below that name the GLSL compiler of Prism were made while both languag
 4. **One way to SPIR-V.** A program can ship the words of a shader that it knows when it is built. Prism compiles the
    others while it runs, with the same compiler: see [Cooking](#cooking).
 5. **The code of a real shader compiler.** A shader written in Swag is never slower than the same one written in GLSL,
-   on a GPU or on `Prism.SoftGpu`. This is a condition to replace a shader, not a hope: see
+   on a GPU or on `Gpu.SoftGpu`. This is a condition to replace a shader, not a hope: see
    [Performance](#performance).
 6. **The same pictures**, within the tolerance of the goldens.
 
@@ -233,7 +233,7 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 | Vectors and GPU plan | `std/modules/compiler/src/ir` | Types, which passes run, traits of the new operations |
 | SPIR-V backend | `std/modules/compiler/src/backend/spirv` | Addresses, control flow, types, writer |
 | Compiler of texts | `std/modules/compiler/src/driver/shadertext.swg` | `Driver.ShaderText`: a shader from its sources, its name and its generic arguments, in the process that asks |
-| Cooker of Swag shaders | `swagshader.swg` and `vulkan/stagecompiler.swg` in `std/modules/prism/src/device`, with `ShaderCache` | From the text of a stage to SPIR-V, through the module `compiler` |
+| Cooker of Swag shaders | `std/modules/prism/src/swagshader.swg` and `src/renderer/cook/stagecompiler.swg`, with `ShaderCache` | From the text of a stage to SPIR-V, through the module `compiler` |
 
 ### Device program
 
@@ -612,7 +612,7 @@ Each shader had two references, compiled from its GLSL version: the compiler of 
 | Time to cook a shader | In the program, once warm | None: see [the cost](#the-cost-of-a-cook), which a cook pays once |
 | Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
 
-**The GPU decides.** The time on `Prism.SoftGpu` is recorded beside these values and rejects nothing: no change that
+**The GPU decides.** The time on `Gpu.SoftGpu` is recorded beside these values and rejects nothing: no change that
 makes a GPU slower is made for it. SoftGpu runs one instruction after the other, so a module with other instructions can
 cost it more, and it is SoftGpu that is then improved.
 
@@ -620,7 +620,7 @@ A shader is not tuned by hand to hide a defect of the compiler. A change of the 
 against the words that the same shader had before it. The statistics of RADV are not kept in the repository yet, so no
 test does this comparison: it is made by hand.
 
-`Prism.SoftGpu` runs the new modules without a change, and its checks of undefined operations test the backend for
+`Gpu.SoftGpu` runs the new modules without a change, and its checks of undefined operations test the backend for
 free. Later, `CpuDevice` can run a shader as x64 code, since it is the same source. The lanes of a quad and the
 barriers of a workgroup have to advance together, so this is a project of its own.
 
@@ -632,7 +632,7 @@ barriers of a workgroup have to advance together, so this is a project of its ow
 - `--shader NAME`, for `swc sema`, compiles one entry point alone: nothing else of the program is checked, so the
   twenty shaders of an example take a fraction of a second. Its generic arguments follow, as `trace:4,1`. The line
   `[swag.shader]` tells its stage, its workgroup, the sizes of its constants and the structures that the program fills for
-  it. `Prism.Canvas` uses it to change the shaders of a script that runs: it follows the file of the script, though not
+  it. `Gui.Canvas` uses it to change the shaders of a script that runs: it follows the file of the script, though not
   the files that it takes with `#load`.
 - `--shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
   were taken apart and the variables added for the control flow. A line of the source goes with each, so that the

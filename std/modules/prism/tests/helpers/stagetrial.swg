@@ -205,7 +205,7 @@ impl StageTrial
         {
             for half in Swag.makeSlice(cast([*] const u16, bytes.toSlice().buffer), bytes.count / 2)
             {
-                floats.add(halfToFloat(half))
+                floats.add(Gpu.halfToFloat(half))
             }
 
             requireNumbers(floats.toSlice())
@@ -256,5 +256,5 @@ impl StageTrial
 // Opens a device that checks the shaders.
 func openStageDevice(rayQuery: bool = false)->*CpuDevice
 {
-    return expect CpuDevice.open({cacheDirectory: testShaderDirectory(), checkShaders: true, rayQuery: rayQuery})
+    return expect Prism.openCpuDevice({cacheDirectory: testShaderDirectory(), checkShaders: true, rayQuery: rayQuery})
 }

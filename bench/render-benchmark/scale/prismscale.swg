@@ -66,7 +66,7 @@ func printTiming(name: string, value: TimingStats)
 // Each rendered frame includes an animation step and GPU skinning for every visible instance.
 func measure(scene: *const Scene, frames, characters, lights: u32) fail
 {
-    let gpu: IDevice = try VulkanDevice.open({})
+    let gpu: IDevice = try Prism.openVulkanDevice({})
     defer closeDevice(gpu)
     let target = try gpu.createTarget({width: 1280, height: 720})
     defer gpu.destroyTarget(target)

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 #test
 {
@@ -1650,8 +1650,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.reserveReadback()
     published.current.request.serial = 1
     published.startReadback(ref view, gpu, target)
-    published.notifier.failure = .VK_ERROR_DEVICE_LOST
-    published.notifier.failed.raise()
+    published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
     published.publishReady(ref view, gpu, ref profiler)
     let failure = view.status().failure
     Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)

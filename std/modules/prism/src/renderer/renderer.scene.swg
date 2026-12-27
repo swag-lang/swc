@@ -254,7 +254,7 @@ impl Renderer
         // Primitives the importer left in their files stream in over the following frames; a
         // traced scene takes their proxy levels as they arrive.
         .streamingProxyBound = proxyBound
-        if let device = .deferredPipelines where device.options.shaderFallbacks
+        if let device = .deferredPipelines where device.usesFallbackShaders()
         {
             try .queueStreamedBaseMaterials(scene)
         }
@@ -276,8 +276,8 @@ impl Renderer
             if hardware and RayTracingScene.isSupported(.device)
             {
                 if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and
-                                                         vulkan.warmAcceleration and
-                                                         vulkan.shaders().canCompile()
+                                                         vulkan.nativeAccelerationNeedsWarmup() and
+                                                         shadersOf(vulkan).canCompile()
                 {
                     // This Intel driver spends much longer compiling the fast-trace builder.
                     // For a small scene, favor construction latency over BVH traversal throughput.
@@ -306,8 +306,8 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     TracedReflections.supports(vulkan.caps) and
-                                                     (.rayStructures.isBuilt() or not vulkan.caps.rayQuery)
+                                                     TracedReflections.supports(vulkan.features()) and
+                                                     (.rayStructures.isBuilt() or not vulkan.features().rayQuery)
             {
                 TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials)
             }

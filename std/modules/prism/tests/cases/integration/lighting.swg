@@ -554,10 +554,12 @@ func requireNear(actual, expected: Vector4)
     Swag.require(restoredAddress != address and gpu.accelerationStructureAddress(restoredBottom) != gpu.accelerationStructureAddress(bottom))
     let data: [2] [..] const u8 = [blobs[0].toSlice(), blobs[1].toSlice()]
     let topData = blobs[1].toSlice()
-    let child   = accelerationWord(topData, AccelerationReferences)
-    setAccelerationWord(topData, AccelerationReferences, 2)
+    const FirstChildIndex = 56_u64
+    let child = Gpu.accelerationWord(topData, FirstChildIndex)
+    let invalidChild = 2_u64
+    Memory.copy(topData.buffer + FirstChildIndex, ref invalidChild, #sizeof(u64))
     requireError(try device.deserializeAcceleration(restored, data))
-    setAccelerationWord(topData, AccelerationReferences, child)
+    Memory.copy(topData.buffer + FirstChildIndex, ref child, #sizeof(u64))
     expect device.deserializeAcceleration(restored, data)
 
     commands.clear()

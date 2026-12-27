@@ -259,26 +259,21 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.render(ref world, camera, target, clear)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     Swag.require(livePasses(ref renderer, "shadow") != 0)
     GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, renderer.rayStructures.isBuilt())
     device.waitForShaderCooks()
-    var probe: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "probetrace.comp" and job.built
-    {
-        probe = job
-        break
-    }
+    let probe = Gpu.Diagnostics.findBuiltCompute(device, "probetrace.comp")
 
-    let pending = unwrap probe
+    let pending = probe
     renderer.settings.shadows.traced.enabled     = true
     renderer.settings.globalIllumination.enabled = true
     scope
     {
-        pending.built = false
-        defer pending.built = true
+        Gpu.Diagnostics.setComputeBuilt(device, pending, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, pending, true)
         expect renderer.render(ref world, camera, target, clear)
         Swag.require(not renderer.viewPreparation.traces)
         Swag.require(livePasses(ref renderer, "shadow") != 0)
@@ -286,23 +281,18 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     // Queue the shadow without letting a fast worker publish it in this call.
-    let lanes = device.pipelineLaneLimit
-    device.pipelineLaneLimit = 0
+    let lanes = device.pipelineConcurrency()
+    device.setPipelineConcurrency(0)
     Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, renderer.rayScene.traceMaterials, device)))
-    device.pipelineLaneLimit = lanes
+    device.setPipelineConcurrency(lanes)
     device.waitForShaderCooks()
-    var shadow: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "tracedshadow.comp" and job.built
-    {
-        shadow = job
-        break
-    }
+    let shadow = Gpu.Diagnostics.findBuiltCompute(device, "tracedshadow.comp")
 
-    let filter = unwrap shadow
+    let filter = shadow
     scope
     {
-        filter.built = false
-        defer filter.built = true
+        Gpu.Diagnostics.setComputeBuilt(device, filter, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, filter, true)
         let before = device.stats()
         renderer.deviceThread = ref executor
         let prepare   = func||(_: Threading.TaskJob) fail {}
@@ -364,7 +354,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.render(ref world, camera, target, {})
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     var slot = PipelineCache.Missing
@@ -409,7 +399,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     Swag.require((expect Prism.readTarget(gpu, target)).pixels.toSlice() == baseline.pixels.toSlice())

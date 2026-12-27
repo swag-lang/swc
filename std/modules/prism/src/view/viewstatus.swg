@@ -245,7 +245,7 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     log.showCooks()
 }
 
-impl IPipelineObserver for ViewActivityLog
+impl Gpu.IPipelineObserver for ViewActivityLog
 {
     mtd impl begin(name: string, queued: bool)->u64 => beginViewPipeline(me, name, queued)
 
@@ -254,19 +254,19 @@ impl IPipelineObserver for ViewActivityLog
         endViewPipeline(me, ticket, succeeded)
     }
 
-    mtd impl queue(event: PipelineQueueEvent)
+    mtd impl queue(event: Gpu.PipelineQueueEvent)
     {
         reportViewCook(me, .Pipelines, event == .Queued ? .Queued : .Dropped)
     }
 }
 
 // Routes device progress to the view's pipeline counters and work list.
-internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe IPipelineObserver
+internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe Gpu.IPipelineObserver
     where result keeps log
 {
     if let observed = log
     {
-        let observer: IPipelineObserver = observed
+        let observer: Gpu.IPipelineObserver = observed
         return observer
     }
 

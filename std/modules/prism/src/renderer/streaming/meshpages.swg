@@ -1174,7 +1174,7 @@ private impl Renderer
             return
         }
 
-        if .device is VulkanDevice as device where device.captureTransfers
+        if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()
             {
@@ -1183,7 +1183,7 @@ private impl Renderer
 
             try keepStreamRead(device, ref streaming.loader, cluster.request)
             cluster.place = try .clusterPages.place(.device, data)
-            cluster.uploadSequence = device.streamDraft!.sequence
+            cluster.uploadSequence = device.transferSequence()
             return
         }
 

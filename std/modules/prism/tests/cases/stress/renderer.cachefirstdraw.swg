@@ -15,7 +15,7 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
         camera.pitch = Math.Angle.fromDegrees(30)
     }
 
-    let device = expect CpuDevice.openTest()
+    let device = expect Prism.openCpuDevice({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 64, height: 64})

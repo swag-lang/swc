@@ -1,0 +1,260 @@
+#global internal
+
+using Core, Core.Threading
+
+/*
+Pipelines are built on threads of their own rather than on the shared task pool. One driver
+compilation can last tens of seconds, and the pool admits a single background body at a time
+once memory runs low: a large scene would then build its pipelines one after another, behind
+the longest of them and behind every texture and mesh decode.
+
+The lanes share one list of waiting work. A lane that ends a pipeline takes the most urgent one
+left: a base material, without which nothing is drawn, then a prepared pass, then an exact
+material, whose base already draws.
+*/
+
+// One thread that builds pipelines, started with the first one it is given.
+//
+// It is busy while it holds a job. The device's `pipelineLock` guards both.
+#[Swag.NoCopy]
+struct VulkanPipelineLane
+{
+    executor: Swag.Executor
+    cook:     maybe *VulkanCookJob
+    prepared: maybe *VulkanPreparedPipeline
+}
+
+impl VulkanPipelineLane
+{
+    // Most lanes a device uses, whatever its processor.
+    const MaxCount = 8_u32
+
+    // Lanes that build even when memory is low.
+    const MinCount = 2_u32
+
+    // Free physical memory each further lane asks for before it starts a pipeline.
+    const HeadroomBytes = 1024 * 1024 * 1024_u64
+
+    // Building time after which the pipeline cache is worth a save before the device closes.
+    const UnsavedNs = 2_000_000_000_u64
+
+    // Returns how many pipelines a device builds at once: a third of the processor, so that
+    // frames and streaming keep the rest. A compile-time run has no threads.
+    func defaultCount()->u32 => Swag.jit() ? 0 : Math.clamp(Hardware.processorCount() / 3, MinCount, MaxCount)
+
+    mtd const isBusy()->bool => .cook != null or .prepared != null
+
+    // Runs the job the lane holds.
+    mtd run()
+    {
+        if let job = .cook
+        {
+            job.run()
+        }
+        else if let job = .prepared
+        {
+            job.run()
+        }
+    }
+}
+
+impl VulkanDevice
+{
+    // Returns the maximum number of concurrent background pipeline builds.
+    public mtd pipelineConcurrency()->u32
+    {
+        Sync.scopedLock(ref .pipelineLock)
+        return .pipelineLaneLimit
+    }
+
+    // Limits new pipeline builds. Zero pauses admission, while work already running can finish.
+    public mtd setPipelineConcurrency(limit: u32)
+    {
+        Sync.scopedLock(ref .pipelineLock)
+        .pipelineLaneLimit = Math.min(limit, VulkanPipelineLane.MaxCount)
+    }
+
+    // Hands waiting pipelines to the idle lanes, the most urgent first.
+    //
+    // A job leaves the waiting list as its work is submitted, both under the lock: whoever finds
+    // it started can wait for its work.
+    mtd startPipelines()
+    {
+        Sync.scopedLock(ref .pipelineLock)
+        for
+        {
+            let idle = .idleLane()
+            if not idle
+            {
+                return
+            }
+
+            let lane: *VulkanPipelineLane = idle
+            lane.cook     = .nextCook(essential: true)
+            lane.prepared = lane.cook ? null : .nextPrepared()
+            if not lane.isBusy()
+            {
+                lane.cook = .nextCook(essential: false)
+            }
+
+            if not lane.isBusy()
+            {
+                return
+            }
+
+            if not lane.executor.isStarted()
+            {
+                lane.executor.start("Prism Pipeline", .Background)
+            }
+
+            let work = lane.cook ? ref lane.cook.work : ref (unwrap lane.prepared).work
+            work.submit(func|device = me, lane|()
+            {
+                let start = deviceProfileNow()
+                lane.run()
+                device.releaseLane(lane, deviceProfileNow() - start)
+            },
+                        .Background,
+                        ref lane.executor)
+        }
+    }
+
+    // Takes `job` out of the waiting list, and returns whether it was there: the caller then
+    // runs it or drops it.
+    mtd takeWaitingCook(job: *VulkanCookJob)->bool
+    {
+        Sync.scopedLock(ref .pipelineLock)
+        for index in .waitingCooks.count where .waitingCooks[index] == job
+        {
+            .waitingCooks.removeAtOrdered(index)
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether `job` waits for a lane.
+    mtd isCookWaiting(job: *VulkanCookJob)->bool
+    {
+        Sync.scopedLock(ref .pipelineLock)
+        return .waitingCooks.contains(job)
+    }
+
+    // Frees `lane`, which spent `elapsed` nanoseconds on its job, and gives the lanes the next ones.
+    private mtd releaseLane(lane: *VulkanPipelineLane, elapsed: u64)
+    {
+        .pipelineLock.lock()
+        lane.cook        = null
+        lane.prepared    = null
+        .pipelineBuildNs += elapsed
+        .saveBuiltPipelines()
+        .pipelineLock.unlock()
+        .startPipelines()
+    }
+
+    // Saves the pipeline cache off the lanes once they built everything asked of them, called under
+    // the lock: a program that does not close its device would otherwise build it all again.
+    private mtd saveBuiltPipelines()
+    {
+        if not .pipelineStore or
+           .pipelineBuildNs < VulkanPipelineLane.UnsavedNs or
+           .waitingCooks.count or
+           .pipelineSave.isPending()
+        {
+            return
+        }
+
+        for ref lane in .pipelineLanes where lane.isBusy()
+        {
+            return
+        }
+
+        for job in .preparedJobs where not job.started
+        {
+            return
+        }
+
+        .pipelineBuildNs = 0
+        .pipelineSave.submit(func|device = me|() { device.saveIdlePipelineCache(); }, .Background)
+    }
+
+    // Saves the pipeline cache, or leaves it to the end of the driver compilations under way.
+    //
+    // The device thread also compiles, outside the lanes. Intel's driver crashes when the cache is
+    // read while another thread compiles into it, although Vulkan synchronizes both calls.
+    private mtd saveIdlePipelineCache()
+    {
+        if not .pipelineCacheLock.tryLock()
+        {
+            Sync.scopedLock(ref .pipelineLock)
+            .pipelineBuildNs = Math.max(.pipelineBuildNs, VulkanPipelineLane.UnsavedNs)
+            return
+        }
+
+        defer .pipelineCacheLock.unlock()
+        .savePipelineCache()
+    }
+
+    // Ends a driver compilation started under the shared cache lock, and starts the save it held back.
+    mtd endDriverBuild()
+    {
+        .pipelineCacheLock.unlockShared()
+        Sync.scopedLock(ref .pipelineLock)
+        .saveBuiltPipelines()
+    }
+
+    // Returns a lane that may start a pipeline now, called under the lock.
+    //
+    // A driver compilation can take hundreds of megabytes, so the lanes past the first ones
+    // start only while memory is left for them.
+    private mtd idleLane()->maybe *VulkanPipelineLane
+    {
+        var idle: maybe *VulkanPipelineLane
+        var busy = 0_u32
+        for index in .pipelineLaneLimit
+        {
+            let lane = ref .pipelineLanes[index]
+            if lane.isBusy()
+            {
+                busy += 1
+            }
+            else if not idle
+            {
+                idle = lane
+            }
+        }
+
+        if not idle or busy < VulkanPipelineLane.MinCount
+        {
+            return idle
+        }
+
+        let memory = Swag.availablePhysicalMemory()
+        return memory.valid and memory.bytes < VulkanPipelineLane.HeadroomBytes ? null : idle
+    }
+
+    // Takes the oldest waiting material cook of one kind, called under the lock.
+    private mtd nextCook(essential: bool)->maybe *VulkanCookJob
+    {
+        for index in .waitingCooks.count where .waitingCooks[index].essential == essential
+        {
+            let job = .waitingCooks[index]
+            .waitingCooks.removeAtOrdered(index)
+            return job
+        }
+
+        return null
+    }
+
+    // Takes the oldest prepared pipeline not started, called under the lock.
+    private mtd nextPrepared()->maybe *VulkanPreparedPipeline
+    {
+        for job in .preparedJobs where not job.started
+        {
+            job.started = true
+            return job
+        }
+
+        return null
+    }
+}

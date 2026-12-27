@@ -313,7 +313,7 @@ impl Renderer
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
         let features = device.features()
-        if device is VulkanDevice as vulkan where vulkan.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        if device is VulkanDevice as vulkan where shadersOf(vulkan).canCompile() and AlphaResources.supports(features, 1, 1)
         {
             try result.createAlphaPipelines()
         }

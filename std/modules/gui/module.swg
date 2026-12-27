@@ -70,6 +70,7 @@ guide below covers the motion and presentation contract.
 */
 
 #import("pixel")
+#import("gpu")
 #static if #os == Swag.TargetOs.Windows
 {
     #import("win32")

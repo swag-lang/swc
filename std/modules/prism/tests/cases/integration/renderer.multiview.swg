@@ -104,7 +104,7 @@ using Core.Math, Core
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     let baseline = expect Prism.readTarget(gpu, first)
@@ -118,7 +118,7 @@ using Core.Math, Core
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     for view in views
@@ -128,27 +128,22 @@ using Core.Math, Core
         Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
     }
 
-    var pyramid: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "hzb.comp" and job.built
-    {
-        pyramid = job
-        break
-    }
+    let pyramid = Gpu.Diagnostics.findBuiltCompute(device, "hzb.comp")
 
     settings.gpuCulling   = true
     settings.gpuOcclusion = true
     renderer.settings     = settings
-    let pending = unwrap pyramid
+    let pending = pyramid
     scope
     {
         // Leave the completed build queued while the frame adopts other prepared work.
-        let lanes = device.pipelineLaneLimit
-        device.pipelineLaneLimit = 0
-        pending.started = false
+        let lanes = device.pipelineConcurrency()
+        device.setPipelineConcurrency(0)
+        Gpu.Diagnostics.setComputeStarted(device, pending, false)
         defer
         {
-            pending.started = true
-            device.pipelineLaneLimit = lanes
+            Gpu.Diagnostics.setComputeStarted(device, pending, true)
+            device.setPipelineConcurrency(lanes)
         }
 
         expect renderer.render(ref world, camera, first, {})

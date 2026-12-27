@@ -8,7 +8,7 @@ using Core.Math, Core
 // calling thread, to compare a run with the threaded one, and PRISM_CPU_UNCHECKED runs the shaders
 // without their checks, to measure the speed of a program. The device has ray queries with `rayQuery` and mesh
 // pipelines with `meshShaders`.
-func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuDevice fail
+func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false, checkShaders: bool = true)->*CpuDevice fail
 {
     var cache = Env.variable("PRISM_CPU_TEST_CACHE")
     if cache.isEmpty()
@@ -16,9 +16,8 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuD
         cache = String.from(testShaderDirectory())
     }
 
-    let result = try CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true, rayQuery: rayQuery, meshShaders: meshShaders})
-    result.threads      = Env.variable("PRISM_CPU_SERIAL").count == 0
-    result.checkShaders = Env.variable("PRISM_CPU_UNCHECKED").count == 0
+    let result = try Prism.openCpuDevice({cacheDirectory: cache.toString(), checkShaders: checkShaders and Env.variable("PRISM_CPU_UNCHECKED").count == 0, rayQuery: rayQuery, meshShaders: meshShaders})
+    result.useThreadPool(Env.variable("PRISM_CPU_SERIAL").count == 0)
     return result
 }
 
@@ -27,9 +26,7 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuD
 // drawing. The rest is as in [[openCpuTestDevice]].
 func openCpuGoldenDevice(rayQuery: bool = false)->*CpuDevice fail
 {
-    let result = try openCpuTestDevice(rayQuery: rayQuery)
-    result.checkShaders = false
-    return result
+    return try openCpuTestDevice(rayQuery: rayQuery, checkShaders: false)
 }
 
 // Returns whether a call failed with `error`.

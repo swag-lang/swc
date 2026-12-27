@@ -40,18 +40,18 @@ private func lightShadowFiles()->string
 
 // Returns a source of shaders as the executable embeds it, without its comments.
 //
-// Call it through `#run`, as [[shaderText]].
+// Call it through `#run`, as [[Gpu.shaderText]].
 func swagFile(name: string, source: [..] const u8)->string
 {
-    var result = String.from(SwagFileMark)
+    var result = String.from(Gpu.SwagFileMark)
     result += name
     result += "\n"
-    result += shaderText(source)
+    result += Gpu.shaderText(source)
     result += "\n"
     return kept(result)
 }
 
-// Returns a text in a storage of its own, which belongs to the compiler as for [[shaderText]].
+// Returns a text in a storage of its own, which belongs to the compiler as for [[Gpu.shaderText]].
 func kept(text: String)->string
 {
     let bytes = cast([*] u8, Memory.alloc(text.length))
@@ -62,7 +62,7 @@ func kept(text: String)->string
 // Returns the text of a stage: the function `entry` of `files`, made by [[swagFile]], for the bits of its generic arguments.
 func swagStage(entry: string, files: [..] const string, arguments: [..] const u64 = [])->String
 {
-    var result = String.from(SwagEntryMark)
+    var result = String.from(Gpu.SwagEntryMark)
     result += entry
     for argument in arguments
     {
@@ -82,7 +82,7 @@ func swagStage(entry: string, files: [..] const string, arguments: [..] const u6
 func stageWith(text: string, arguments: [..] const u64)->String
 {
     let lineEnd = Utf8.indexOf(text, "\n")
-    let name    = Utf8.indexOf(text, " ", SwagEntryMark.count)
+    let name    = Utf8.indexOf(text, " ", Gpu.SwagEntryMark.count)
     var result  = String.from(text[0 until Math.min(name, lineEnd)])
     for argument in arguments
     {
@@ -95,7 +95,7 @@ func stageWith(text: string, arguments: [..] const u64)->String
 
 // Returns the text of a stage whose function `entry` is in one file, `name`, that needs no other one than the common one.
 //
-// Call it through `#run`, as [[shaderText]].
+// Call it through `#run`, as [[Gpu.shaderText]].
 func swagShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->string
 {
     return kept(swagStage(entry, [SwagCommon, swagFile(name, source)], arguments))

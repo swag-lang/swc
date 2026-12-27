@@ -183,13 +183,13 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         renderer.settings.meshShaders  = false
         renderer.settings.gpuOcclusion = false
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
         discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
                                                                                                                  (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
 
         // The clusters may settle before the materials they draw with are cooked.
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
         expect renderer.render(ref world, camera, target, clear)
         let expected = expect Prism.readTarget(gpu, target)
         let covered  = coveredPixels(expected)
@@ -204,7 +204,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         discard expect renderer.pipelineFor(primitive, .Depth, false, false)
         let paged = expect renderer.pipelineFor(primitive, .Depth, false, false, paged: true)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
         renderer.finishFrames()
         if route == 2
         {
@@ -220,11 +220,9 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         Swag.require(reflected != paged and renderer.pipelines.canonicalIndex(reflected) == paged)
         scope
         {
-            let pipeline = expect device.pipeline(handle)
-            let layout   = pipeline.layout
             Swag.require(expect renderer.materialPipelineReady(paged, ref renderer.pipelines))
-            pipeline.layout = cast(Prism.Vulkan.VkPipelineLayout, 0)
-            defer (expect device.pipeline(handle)).layout = layout
+            let layout = expect Gpu.Diagnostics.withholdPipelineLayout(device, handle)
+            defer expect Gpu.Diagnostics.restorePipelineLayout(device, handle, layout)
 
             let before = device.stats()
             expect renderer.render(ref world, camera, target, clear)
@@ -858,7 +856,7 @@ func coveredPixels(image: Pixel.Image)->u32
     let buffer = renderer.clusterTables.residency.buffer
     scope
     {
-        // Reject the write without submitting an invalid command to Vulkan. Its old descriptor
+        // Reject the write without submitting an invalid command to Gpu.Vulkan. Its old descriptor
         // is still live, as it would be after a failed transfer.
         renderer.clusterTables.residency.buffer = {}
         defer renderer.clusterTables.residency.buffer = buffer
@@ -1387,9 +1385,9 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         {
             Swag.require(bin.meshClusters == bin.hardwareClusters and not bin.clusterTriangles, "a cluster sent to the hardware joins the tail of the vertex stage")
 
-            device.caps.maxMeshTaskGroups = 1
+            Gpu.Diagnostics.setMeshTaskGroups(device, 1)
             let bounded = rasterizeClusters(gpu, ref scene, directory.toString(), ref world, camera, target, true, true)
-            device.caps.maxMeshTaskGroups = features.maxMeshTaskGroups
+            Gpu.Diagnostics.setMeshTaskGroups(device, features.maxMeshTaskGroups)
             Swag.require(not bounded.counters.opaque.meshClusters and bounded.counters.opaque.clusterTriangles > 0,
                          "oversized clusters did not use the indexed visibility path")
             Swag.require(pixelDifference(hardware.image, bounded.image).pixels == 0, "bounding the visibility tail changes coverage")

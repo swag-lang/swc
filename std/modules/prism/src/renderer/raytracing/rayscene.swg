@@ -136,7 +136,7 @@ struct StagedProxy
     extraOffset: u32
     vertices:    Array!{TracedVertex}
     indices:     Array!{u32}
-    nodes:       Array!{BvhNode}
+    nodes:       Array!{Gpu.BvhNode}
     triangles:   Array!{TracedTriangle}
     work:        Swag.Work
 }
@@ -224,7 +224,7 @@ impl StagedProxy
         }
 
         var order: Array!{u32}
-        discard buildBvh(boxes.toSlice(), 0, ref .nodes, ref order)
+        discard Gpu.buildBvh(boxes.toSlice(), 0, ref .nodes, ref order)
         if .cancelled.isRaised()
         {
             return
@@ -388,7 +388,7 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
-    blasNodes:   Array!{BvhNode}
+    blasNodes:   Array!{Gpu.BvhNode}
     vertices:    Array!{TracedVertex}
     triangles:   Array!{TracedTriangle}
     primitives:  Array!{TracedPrimitive}
@@ -433,7 +433,7 @@ struct RayScene
     preparedOffsets:    bool
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
-    tlasNodes:          Array!{BvhNode}
+    tlasNodes:          Array!{Gpu.BvhNode}
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
     instanceOrder:      Array!{u32}
@@ -693,7 +693,7 @@ impl RayScene
                 }
 
                 let firstTriangle = cast(u32, .triangles.count)
-                let root = buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
+                let root = Gpu.buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
                 for t in order
                 {
                     let i = cast(u64, t) * 3
@@ -715,7 +715,7 @@ impl RayScene
         // The root of the primitives without triangles, whose proxies have not entered or left.
         // An empty scene still binds one element of each table, which rays miss.
         .emptyNode = cast(u32, .blasNodes.count)
-        .blasNodes.add(BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
+        .blasNodes.add(Gpu.BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
         if .vertices.isEmpty()
         {
             .vertices.add(TracedVertex{})
@@ -1000,7 +1000,7 @@ internal impl RayScene
             .instances.resize(count)
             .instanceBoxes.resize(count)
             .tlasNodes.clear()
-            discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+            discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
             .ordered.clear()
             .ordered.reserve(Math.max(count, 1))
             for index in .instanceOrder
@@ -1037,7 +1037,7 @@ internal impl RayScene
         // Estimate how often a diffuse ray can find an emitter. Use total area
         // so units, triangle order and subdivision do not affect the choice.
         let root = .tlasNodes[0]
-        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < boxArea({min: root.lo, max: root.hi})
+        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
         if reassigned
         {
             .lightRevision += 1
@@ -1460,10 +1460,10 @@ internal impl RayScene
         }
 
         let work = profile?.beginWork("Transfer traced proxy geometry") orelse ProfileWork{}
-        device.captureTransfers = true
+        device.setTransferCapture(true)
         defer
         {
-            device.captureTransfers = false
+            device.setTransferCapture(false)
             device.sealStreamBatch()
         }
 
@@ -1487,14 +1487,14 @@ internal impl RayScene
             }
             else
             {
-                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
+                try .pendingVertices.write(device, vertexData, device.features().maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
             }
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
             .pendingPrimitives.concurrentRead = .primitiveArray.concurrentRead
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
-            .proxyTransfer     = device.streamDraft!.sequence
+            .proxyTransfer     = device.transferSequence()
             .proxyTransferWork = work
             let copiedNodes     = .blasNodes.count * 2 - (.pendingNodes.buffer.isValid() ? 0 : nodes)
             let copiedVertices  = vertexData.count - (.pendingVertices.data.buffer.isValid() ? 0 : vertices)
@@ -1525,7 +1525,7 @@ internal impl RayScene
         }
 
         result.triangles = .triangles.count - .garbage
-        result.bytes     = .blasNodes.count * #sizeof(BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
+        result.bytes     = .blasNodes.count * #sizeof(Gpu.BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
         for span in .spans where span.streamed
         {
             result.proxies += 1
@@ -1693,7 +1693,7 @@ private impl RayScene
         let inner = proxy.nodes.count > 1
         for node in proxy.nodes
         {
-            var moved: BvhNode = node
+            var moved: Gpu.BvhNode = node
             moved.first += (node.count == 0 and inner) ? firstNode : firstTriangle
             .blasNodes.add(moved)
         }
@@ -1753,7 +1753,7 @@ private impl RayScene
     // in the order of their primitives, dropping that of departed ones.
     mtd compact()
     {
-        var nodes:     Array!{BvhNode}
+        var nodes:     Array!{Gpu.BvhNode}
         var vertices:  Array!{TracedVertex}
         var triangles: Array!{TracedTriangle}
         let sourceNodes     = .blasNodes.toSlice()
@@ -2036,7 +2036,7 @@ private impl RayScene
             let x     = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
             let y     = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
             let color = map.pixelColor(x, y)
-            return {CpuTexel.SrgbToLinear[color.r], CpuTexel.SrgbToLinear[color.g], CpuTexel.SrgbToLinear[color.b]}
+            return {Gpu.CpuTexel.SrgbToLinear[color.r], Gpu.CpuTexel.SrgbToLinear[color.g], Gpu.CpuTexel.SrgbToLinear[color.b]}
         }
 
         let mapping = TextureMapping.of(reference)

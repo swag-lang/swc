@@ -208,7 +208,7 @@ impl ShaderCache
                 fail Errors.FileNotFoundError{Errors.mkString(result.error)}
             }
 
-            fail ShaderCompilationError{Errors.mkString(result.error)}
+            fail Gpu.ShaderCompilationError{Errors.mkString(result.error)}
         }
 
         return #move result.words
@@ -407,7 +407,7 @@ internal impl ShaderCache
     func readWords(path: string)->Array!{u32} fail
     {
         let bytes = try readResource(path, ShaderCooker, "spirv")
-        return try decodeShaderWords(bytes.toSlice())
+        return try Gpu.decodeShaderWords(bytes.toSlice())
     }
 
     // Returns resource `name` of the pack `path` written by `cooker`.
@@ -456,7 +456,7 @@ impl Cook.ICooker for ShaderAssetCooker
     }
 }
 
-impl IShaderStore for ShaderCache
+impl Gpu.IShaderStore for ShaderCache
 {
     mtd impl findStage(source: ShaderTextSource)->CookedShader        => .find(source)
     mtd impl cookStage(source: ShaderTextSource)->CookedShader        => .cook(source)

@@ -867,9 +867,9 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
-        vulkan.shaders().viewActivity = activity
-        vulkan.pipelineObserver       = viewPipelineObserver(activity)
-        if vulkan.reload
+        shadersOf(vulkan).viewActivity = activity
+        vulkan.observePipelines(viewPipelineObserver(activity))
+        if vulkan.isReloadingShaders()
         {
             Sync.scopedLock(ref view.reloadMutex)
             view.reloading = vulkan
@@ -971,7 +971,7 @@ internal impl View
             renderer.dropRetainedShadows = true
         }
 
-        let softwareInteractive = view.fallbacks and vulkan.softwareAdapter
+        let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()
         var servicing = false
         var observed  = 0_u64
         while true
@@ -984,7 +984,7 @@ internal impl View
             }
 
             var woke = true
-            if Swag.atomicLoad(ref output.published.notifier.signaled) == observed or renderer.hasFrameInFlight()
+            if output.published.notifier.signaledTicket() == observed or renderer.hasFrameInFlight()
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -1003,7 +1003,7 @@ internal impl View
                 return
             }
 
-            let signaled = Swag.atomicLoad(ref output.published.notifier.signaled)
+            let signaled = output.published.notifier.signaledTicket()
             if signaled != observed and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()

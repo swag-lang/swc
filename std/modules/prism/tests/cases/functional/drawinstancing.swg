@@ -98,7 +98,7 @@ using Core, Core.Math
             Swag.require(command.offset == gate.offset + position * DrawGate.ArgumentBytes)
         }
 
-        Memory.copy(ref constants, unwrap commands.data.buffer, #sizeof(Shading.ForwardPush))
+        Memory.copy(ref constants, commands.pushConstantData().buffer, #sizeof(Shading.ForwardPush))
         Swag.require((constants.drawSlots != 0) == placed)
         Swag.require(not placed or constants.draw == 0)
     }

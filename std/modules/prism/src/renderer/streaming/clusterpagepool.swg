@@ -150,9 +150,9 @@ impl ClusterPagePool
         let page    = widened.isEmpty() ? source : widened.toSlice()
         defer
         {
-            if device is VulkanDevice as vulkan where vulkan.captureTransfers and not widened.isEmpty()
+            if device is VulkanDevice as vulkan where vulkan.capturesTransfers() and not widened.isEmpty()
             {
-                vulkan.streamDraft!.payloads.add(#move widened)
+                vulkan.holdTransferBytes(#move widened)
             }
         }
 

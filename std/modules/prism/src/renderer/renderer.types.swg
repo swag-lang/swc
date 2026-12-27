@@ -156,7 +156,7 @@ struct RendererOptions
         // `Reference` too: its frames depend on the scene and the camera alone.
         quality: RenderQuality = .High
 
-        // Builds material shaders and graphics pipelines off the render thread on Vulkan.
+        // Builds material shaders and graphics pipelines off the render thread on Gpu.Vulkan.
         //
         // With Vulkan shader fallbacks, a shared neutral pipeline keeps resident geometry
         // visible while its specialized material cooks. Without them, pending draws wait.

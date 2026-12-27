@@ -1090,7 +1090,7 @@ impl Renderer
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.caps
+        let features = device.features()
         if not supportsInstanceCulling(features)
         {
             return
@@ -1534,8 +1534,8 @@ impl Renderer
     // The second phase may finish cooking after the frustum pass is already in use.
     mtd adoptOcclusionPyramid(device: *VulkanDevice)
     {
-        if device.caps.storageTextures and
-           device.caps.sampledDepth and
+        if device.features().storageTextures and
+           device.features().sampledDepth and
            not .occlusionPyramidPipeline.isValid()
         {
             .occlusionPyramidPipeline = device.adoptCompute({shaders: OcclusionPyramidShaders,

@@ -6,15 +6,15 @@ chooses the scene, and `swc examples/scripts/shaders.swgs fluid` starts with one
 
 A shader is written in Swag, next to the code that uses it. It shares its structures, its constants and its
 functions with the rest of the script, and the compiler checks everything together. `Swag.shaderOf` gives the
-compiled shader, and [[Prism.Canvas]] opens the window and draws with it.
+compiled shader, and [[Gui.Canvas]] opens the window and draws with it.
 
 Change a shader and save this file while it runs: the image takes it at once, and goes on from where it is.
 */
 
 #import("gui", location: "swag@std")
-#import("prism", location: "swag@std")
+#import("gpu", location: "swag@std")
 
-using Core, Core.Math, Gui, Prism, Prism.Canvas
+using Core, Core.Math, Gui, Gpu, Gpu.Canvas
 
 /**
 ## What the scenes share
@@ -39,8 +39,8 @@ func noise(at: F32x3)->f32
 // An image that a shader cannot read and write at once: it reads the first, writes the second, and they change places.
 struct DoubleImage
 {
-    now:  Canvas.Image!{.Rgba16F}
-    next: Canvas.Image!{.Rgba16F}
+    now:  Gpu.Canvas.Image!{.Rgba16F}
+    next: Gpu.Canvas.Image!{.Rgba16F}
 }
 
 impl DoubleImage
@@ -143,7 +143,7 @@ namespace Ocean
     }
 
     #[Swag.Shader(.Fragment)]
-    func sea(push: SeaPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func sea(push: SeaPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time          = push.frame.time
         let p             = push.frame.place(at.uv)
@@ -196,7 +196,7 @@ namespace Ocean
     var g_Pitch:   f32 = -0.04
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
@@ -299,7 +299,7 @@ namespace Hole
     }
 
     #[Swag.Shader(.Fragment)]
-    func hole(push: HolePush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func hole(push: HolePush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time   = push.frame.time
         let p      = push.frame.place(at.uv)
@@ -361,7 +361,7 @@ namespace Hole
     var g_Height  = 0.2_f32
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
@@ -542,7 +542,7 @@ namespace Fluid
 
     // Shows the ink as a wet surface: its thickness gives the slope that a light catches.
     #[Swag.Shader(.Fragment)]
-    func show(push: ShowPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: ShowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let step   = vec2(1.5 / cast(f32, push.width), 1.5 / cast(f32, push.height))
         let ink    = push.ink.sample(push.frame.smooth, at.uv).xyz
@@ -559,8 +559,8 @@ namespace Fluid
     var g_Speed:    DoubleImage
     var g_Pressure: DoubleImage
     var g_Ink:      DoubleImage
-    var g_Whirl:    Canvas.Image!{.Rgba16F}
-    var g_Gain:     Canvas.Image!{.Rgba16F}
+    var g_Whirl:    Gpu.Canvas.Image!{.Rgba16F}
+    var g_Gain:     Gpu.Canvas.Image!{.Rgba16F}
     var g_Last:     F32x2
 
     // Returns a color of the rainbow, as light.
@@ -571,7 +571,7 @@ namespace Fluid
     }
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         var frame = canvas.frame
         frame.delta = clamp(frame.delta, 0.004, 0.033)
@@ -589,7 +589,7 @@ namespace Fluid
         discard canvas.fitImage(ref g_Ink.next, inkWidth, InkHeight)
 
         // The speeds count in heights of the window per second: a speed of one goes up the window in one second.
-        func addSplash(canvas: *Canvas.Context, frame: Frame, u, v, speedX, speedY, radius: f32, color: Vector4) fail
+        func addSplash(canvas: *Gpu.Canvas.Context, frame: Frame, u, v, speedX, speedY, radius: f32, color: Vector4) fail
         {
             let speeds = g_Speed.now
             let inks   = g_Ink.now
@@ -823,7 +823,7 @@ namespace Galaxies
 
     // Shows the light, with a soft glow around what is bright.
     #[Swag.Shader(.Fragment)]
-    func show(push: GlowPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: GlowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let width  = cast(s32, push.frame.width)
         let height = cast(s32, push.frame.height)
@@ -850,8 +850,8 @@ namespace Galaxies
         return exposed(sum * (folded / bright) + vec3(0.0012, 0.0016, 0.004))
     }
 
-    var g_Stars:   Canvas.Buffer!{Star}
-    var g_Light:   Canvas.Buffer!{u32}
+    var g_Stars:   Gpu.Canvas.Buffer!{Star}
+    var g_Light:   Gpu.Canvas.Buffer!{u32}
     var g_Centers: [2] Vector3
     var g_Speeds:  [2] Vector3
     var g_Age     = Restart
@@ -859,7 +859,7 @@ namespace Galaxies
     var g_Height  = 0.65_f32
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         var frame = canvas.frame
         frame.delta = clamp(frame.delta, 0.002, 0.033) * 1.1
@@ -988,7 +988,7 @@ namespace Coral
 
     // Shows the second substance as a relief under two lights.
     #[Swag.Shader(.Fragment)]
-    func show(push: ReliefPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: ReliefPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let stepX  = 0.8 / cast(f32, push.width)
         let stepY  = 0.8 / cast(f32, Rows)
@@ -1010,7 +1010,7 @@ namespace Coral
     var g_Grid: DoubleImage
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let width = cast(u32, cast(f32, Rows) * frame.width / frame.height)
@@ -1260,15 +1260,15 @@ namespace Glass
     }
 
     #[Swag.Shader(.Fragment)]
-    func show(push: SumPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: SumPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let sum = push.image.sample(push.frame.nearest, at.uv)
         return exposed(sum.xyz / Swag.max(sum.w, 1.0))
     }
 
-    var g_Balls:  Canvas.Buffer!{Ball}
+    var g_Balls:  Gpu.Canvas.Buffer!{Ball}
     var g_Count:  u32
-    var g_Sum:    Canvas.Image!{.Rgba32F}
+    var g_Sum:    Gpu.Canvas.Image!{.Rgba32F}
     var g_Images: u32
     var g_Look:   F32x4
     var g_Away:   f32
@@ -1326,7 +1326,7 @@ namespace Glass
     }
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
@@ -1365,14 +1365,14 @@ namespace Glass
 struct Scene
 {
     name:  string
-    draw:  func(canvas: *Canvas.Context) fail
-    hints: [..] const Canvas.Hint
+    draw:  func(canvas: *Gpu.Canvas.Context) fail
+    hints: [..] const Gui.Canvas.Hint
 }
 
-const LookHints: [..] const Canvas.Hint = [{"Drag", "look around"}]
-const TurnHints: [..] const Canvas.Hint = [{"Drag", "turn"}, {"Wheel", "come closer"}]
-const PushHints: [..] const Canvas.Hint = [{"Drag", "push the fluid"}]
-const SeedHints: [..] const Canvas.Hint = [{"Drag", "plant"}]
+const LookHints: [..] const Gui.Canvas.Hint = [{"Drag", "look around"}]
+const TurnHints: [..] const Gui.Canvas.Hint = [{"Drag", "turn"}, {"Wheel", "come closer"}]
+const PushHints: [..] const Gui.Canvas.Hint = [{"Drag", "push the fluid"}]
+const SeedHints: [..] const Gui.Canvas.Hint = [{"Drag", "plant"}]
 
 const Scenes: [6] Scene = [{"Ocean", ref Ocean.draw, LookHints},
                            {"Black Hole", ref Hole.draw, TurnHints},
@@ -1383,7 +1383,7 @@ const Scenes: [6] Scene = [{"Ocean", ref Ocean.draw, LookHints},
 
 var g_Scene:     u32
 var g_Buttons:   Array!{*PushButton}
-late var g_View: *Canvas.View
+late var g_View: *Gui.Canvas.View
 late var g_Bar:  *MiniBar
 
 // Shows a scene and marks its button.
@@ -1445,7 +1445,7 @@ func onViewEvent(view: *Wnd, evt: IEvent)->bool
     var app: Gui.Application
     let surface = expect app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
     surface.setTitle("Shaders")
-    g_View = Canvas.View.create(surface.view(), func(canvas: *Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
+    g_View = Gui.Canvas.View.create(surface.view(), func(canvas: *Gpu.Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
     g_View.dockStyle   = .Center
     g_View.hookOnEvent = ref onViewEvent
     g_View.offerFullScreen()

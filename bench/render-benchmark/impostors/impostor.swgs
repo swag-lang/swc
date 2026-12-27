@@ -270,7 +270,7 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
         Env.exit(2)
     }
 
-    let vulkan = expect VulkanDevice.open({shaderFallbacks: false})
+    let vulkan = expect Prism.openVulkanDevice({shaderFallbacks: false})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
     Console.printf("device %\n", device.features().identity)

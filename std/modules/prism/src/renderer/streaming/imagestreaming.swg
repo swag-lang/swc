@@ -175,7 +175,7 @@ internal struct StreamedImage
     format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
     formatKnown:    bool
     normalZ:        NormalZBinding
-    preparation:    maybe *VulkanImagePreparation
+    preparation:    maybe *Gpu.VulkanImagePreparation
     preparingFirst: u32
     preparingFrom:  u32
     preparingDrop:  bool
@@ -1408,7 +1408,7 @@ internal impl Renderer
             if not image.preparingDrop and
                image.preparingFrom == image.resident and
                image.preparingFirst == first and
-               job.work.isPending()
+               job.isPending()
             {
                 image.preparingFrame = streaming.frame
                 return
@@ -1516,7 +1516,7 @@ internal impl Renderer
 
         let publish = .frameProfiler.beginJob("stream image publish", parent)
         defer .frameProfiler.endJob(publish)
-        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        let capturing = streaming.uploads.device and streaming.uploads.device.capturesTransfers() and not completed
         if capturing
         {
             let device = unwrap streaming.uploads.device
@@ -1593,7 +1593,7 @@ internal impl Renderer
                             end -= size + blue
                             if not capturing
                             {
-                                upload.submitted = device.queues[0].submitted + 1
+                                upload.submitted = device.graphicsSubmitted() + 1
                             }
 
                             try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
@@ -1647,7 +1647,7 @@ internal impl Renderer
 
         if capturing
         {
-            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+            image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
                               first: first, textures: replacements}
             return false
         }

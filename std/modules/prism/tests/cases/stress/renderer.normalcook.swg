@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 // The gallery stores base color, metallic roughness, normal and occlusion
 // for each material. Cook the six normal maps with both planes at every mip.

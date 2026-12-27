@@ -71,13 +71,13 @@ struct ImagePlanGate
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    device.captureTransfers = true
+    device.setTransferCapture(true)
     let first = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
     defer gpu.destroyBuffer(first)
     expect Prism.keepStreamRead(device, ref loader, request)
     loader.release(request)
     Swag.require(loader.stats().ready == 1, "the submitted transfer did not retain the delivery")
-    let sequence = device.streamDraft!.sequence
+    let sequence = device.transferSequence()
     device.sealStreamBatch()
 
     var entered = Sync.Event.create()
@@ -113,10 +113,10 @@ struct ImagePlanGate
     }
 
     collected(device, sequence)
-    Swag.require(device.streamReleased.count == 1)
+    Swag.require(device.completedTransferRecordings() == 1)
     let second = expect gpu.createBuffer({size: 4, usage: .Storage}, "next")
     defer gpu.destroyBuffer(second)
-    let nextSequence = device.streamDraft.sequence
+    let nextSequence = device.transferSequence()
     device.sealStreamBatch()
     collected(device, nextSequence)
     release.signal()
@@ -176,7 +176,7 @@ struct ImagePlanGate
     })
 
     Swag.require(renderer.imageStreamingStats().complete == 1)
-    Swag.require(device.streamSequence != 0 and device.streamDone(device.streamSequence))
+    Swag.require(device.latestTransferSequence() != 0 and device.streamDone(device.latestTransferSequence()))
 }
 
 // A KTX2 texture streamed by level is drawn with a neutral texel, then with its tail, whose
@@ -235,20 +235,14 @@ struct ImagePlanGate
     // while the first replacement has a ticket but no commands ready for the graphics queue.
     if not Swag.jit()
     {
-        if not device.streamExecutor.isStarted()
-        {
-            device.streamExecutor.start()
-        }
-
         var gate: ImagePlanGate
         gate.release.init()
         var blocker: Swag.Work
         let waiting = ref gate
-        blocker.submit(func|waiting|()
+        Gpu.Diagnostics.submitTransferWork(device, ref blocker, func|waiting|()
         {
             waiting.release.wait()
-        },
-                       executor: ref device.streamExecutor)
+        })
         defer
         {
             gate.release.signal()

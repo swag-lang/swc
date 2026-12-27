@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Reads the same push constants as the cover fragment and draws its green channel in red: the
 // fallback of the cover pipeline.
@@ -90,35 +90,35 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let all: [6] String = [baking, shipped, empty, shared, first, second]
     defer deleteDirectories(all)
 
-    let cold = expect VulkanDevice.open({validation: true, cacheDirectory: baking, bakedShaders: empty})
+    let cold = expect Prism.openVulkanDevice({validation: true, cacheDirectory: baking, bakedShaders: empty})
     Swag.require((expect coverColor(cold)).argb == Pixel.Argb.Lime)
     Swag.require(cold.stats().shaderCompiles != 0)
     Swag.require(cold.stats().blockingCompiles == cold.stats().shaderCompiles)
     closeTestDevice(cold)
 
-    let warm = expect VulkanDevice.open({validation: true, cacheDirectory: baking, bakedShaders: empty})
+    let warm = expect Prism.openVulkanDevice({validation: true, cacheDirectory: baking, bakedShaders: empty})
     Swag.require((expect coverColor(warm)).argb == Pixel.Argb.Lime)
     Swag.require(warm.stats().shaderCompiles == 0)
     Swag.require(warm.stats().shadersFound != 0)
     closeTestDevice(warm)
 
     let baked        = shaderTier(baking)
-    let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: baked, compileShaders: false})
-    Swag.require(not compilerless.shaders().canCompile())
+    let compilerless = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: baked, compileShaders: false})
+    Swag.require(not shadersOf(compilerless).canCompile())
     Swag.require((expect coverColor(compilerless)).argb == Pixel.Argb.Lime)
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
-    let bare = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
+    let bare = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: empty, compileShaders: false})
     requireError(try coverColor(bare))
     closeTestDevice(bare)
 
-    let writer = expect VulkanDevice.open({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
+    let writer = expect Prism.openVulkanDevice({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)
     Swag.require(writer.stats().shaderCompiles != 0)
     closeTestDevice(writer)
 
-    let reader = expect VulkanDevice.open({validation: true, cacheDirectory: second, bakedShaders: empty, sharedShaders: shared})
+    let reader = expect Prism.openVulkanDevice({validation: true, cacheDirectory: second, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(reader)).argb == Pixel.Argb.Lime)
     Swag.require(reader.stats().shaderCompiles == 0)
     closeTestDevice(reader)
@@ -136,7 +136,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let all: [3] String = [cache, shipped, empty]
     defer deleteDirectories(all)
 
-    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
+    let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty})
 
     // Cooks the fallback, as a baked set would hold it.
     let red = expect createCover(gpu, RedFragment)
@@ -172,12 +172,12 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     // The cover shaders are cooked now; the fallback-only device reads a tier without them.
     let fallbackTier = freshDirectory("fallbacktier")
     defer catch Directory.delete(fallbackTier, recurse: true)
-    let baker = expect VulkanDevice.open({validation: true, cacheDirectory: fallbackTier, bakedShaders: empty})
+    let baker = expect Prism.openVulkanDevice({validation: true, cacheDirectory: fallbackTier, bakedShaders: empty})
     let probe = expect createCover(baker, RedFragment)
     releasePipeline(baker, probe)
     closeTestDevice(baker)
 
-    let compilerless = expect VulkanDevice.open({validation: true, cacheDirectory: shipped, bakedShaders: shaderTier(fallbackTier), compileShaders: false})
+    let compilerless = expect Prism.openVulkanDevice({validation: true, cacheDirectory: shipped, bakedShaders: shaderTier(fallbackTier), compileShaders: false})
     let stuck        = expect createCover(compilerless, PaintSwag, RedFragment)
     Swag.require(compilerless.stats().fallbackPipelines == 1)
     Swag.require(compilerless.stats().pendingPipelines == 0)
@@ -199,7 +199,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     let all: [2] String = [cache, empty]
     defer deleteDirectories(all)
 
-    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty})
+    let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty})
     defer closeTestDevice(gpu)
     let before   = gpu.stats()
     let pipeline = expect gpu.queueMaterialPipeline({shaders: {CoverScreenSwag, PaintSwag, name: "test.PaintSwag"}, pushConstantBytes: cast(u32, #sizeof(Vector4)),
@@ -208,7 +208,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(not (expect gpu.materialPipelineReady(pipeline)))
 
     gpu.waitForShaderCooks()
-    gpu.swapCooked()
+    gpu.publishCompletedPipelines()
     Swag.require(expect gpu.materialPipelineReady(pipeline))
     Swag.require((expect drawCover(gpu, pipeline)).argb == Pixel.Argb.Lime)
     let after = gpu.stats()
@@ -233,7 +233,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     {
         expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     discard expect Prism.readTarget(gpu, target)
@@ -258,25 +258,15 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()
-    let lanes = device.pipelineLaneLimit
-    device.pipelineLaneLimit = 0
-    let job = unwrap device.queueComputePipeline(desc)
-    job.started = true
-    device.pipelineLaneLimit = lanes
     var gate = Sync.Event.create()
-    job.work.submit(func|job, ref gate|()
-    {
-        gate.wait()
-        job.run()
-    },
-                    .Background)
+    let job = Gpu.Diagnostics.startGatedCompute(device, desc, ref gate)
 
     scope
     {
         defer
         {
             gate.signal()
-            job.work.wait()
+            Gpu.Diagnostics.waitForGatedCompute(job)
         }
 
         let before = device.stats()
@@ -313,13 +303,13 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let depth     = expect renderer.pipelineFor(primitive, .Depth, false, false)
     let shading   = expect renderer.pipelineFor(primitive, .Opaque, false, false)
     device.waitForShaderCooks()
-    device.swapCooked()
+    device.publishCompletedPipelines()
     let before  = device.stats().blockingCompiles
     let missing = PipelineCache.Missing
     let indexed = expect renderer.cameraMeshPipelines(depth, shading, missing, missing)
     Swag.require(indexed.depth == missing and indexed.shading == missing)
     device.waitForShaderCooks()
-    device.swapCooked()
+    device.publishCompletedPipelines()
     let meshed = expect renderer.cameraMeshPipelines(depth, shading, missing, missing)
     Swag.require(meshed.depth != missing and meshed.shading != missing)
     Swag.require(device.stats().blockingCompiles == before)
@@ -350,9 +340,9 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     }
 
     // One lane holds a pipeline that never ends.
-    var endless: VulkanPreparedPipeline
-    device.pipelineLanes[0].prepared = ref endless
-    defer device.pipelineLanes[0].prepared = null
+    var endless: Gpu.Diagnostics.BlockedPipelineLane
+    Gpu.Diagnostics.setFirstLaneBlocked(device, ref endless)
+    defer Gpu.Diagnostics.setFirstLaneBlocked(device, null)
 
     let desc = PipelineDesc{shaders: {CoverScreenSwag, PaintSwag, name: "test.MaterialCookAdmission"},
                             pushConstantBytes: 16, cullMode: .None, depthTest: false, attachments: {samples: 1}}
@@ -360,7 +350,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     defer gpu.destroyPipeline(material)
     Threading.waitUntil("the queued material pipeline is ready", func|device, material|()->bool
     {
-        device.swapCooked()
+        device.publishCompletedPipelines()
         return expect device.materialPipelineReady(material)
     })
 
@@ -382,11 +372,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let empty = freshDirectory("first-baked")
     let all: [2] String = [cache, empty]
     defer deleteDirectories(all)
-    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
+    let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
     defer closeTestDevice(gpu)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
     gpu.waitForShaderCooks()
-    gpu.pipelineLaneLimit = 0
+    gpu.setPipelineConcurrency(0)
 
     var scene = screenCube()
     scene.materials[0].alphaMode   = .Mask
@@ -401,12 +391,9 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     defer device.destroyTarget(target)
     let before = gpu.stats()
     expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
-    for job in gpu.cookJobs where job.essential
-    {
-        job.wait()
-    }
+    Gpu.Diagnostics.waitForEssentialMaterialCooks(gpu)
 
-    gpu.swapCooked()
+    gpu.publishCompletedPipelines()
     expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
     let image  = expect Prism.readTarget(device, target)
     let center = image.pixelColor(48, 32)
@@ -434,7 +421,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let empty = freshDirectory("draco-base-baked")
     let all: [2] String = [cache, empty]
     defer deleteDirectories(all)
-    let device = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
+    let device = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let features     = gpu.features()
@@ -477,7 +464,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let before   = device.stats().blockingCompiles
     expect renderer.upload(ref scene)
     device.waitForShaderCooks()
-    device.swapCooked()
+    device.publishCompletedPipelines()
     let primitive = ref renderer.primitives[0]
     Swag.require(not primitive.indexCount)
     for visibility in [false, true]
@@ -507,7 +494,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     var scene = screenCube()
     scope
     {
-        let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
+        let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
         defer closeTestDevice(gpu)
         var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
         renderer.settings.setQuality(.High)
@@ -522,7 +509,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         Swag.require(after.adoptedPipelines > before.adoptedPipelines)
     }
 
-    let gpu = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
+    let gpu = expect Prism.openVulkanDevice({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: false})
     defer closeTestDevice(gpu)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
     renderer.settings.setQuality(.High)

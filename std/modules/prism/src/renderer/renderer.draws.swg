@@ -259,7 +259,7 @@ internal impl Renderer
                 .visibilityInGBuffer = false
             }
 
-            if .visibilityFrame and device.caps.compute and not .visibilityTiles.ready()
+            if .visibilityFrame and device.features().compute and not .visibilityTiles.ready()
             {
                 .visibilityTiles.adoptPipelines(device)
             }
@@ -267,9 +267,9 @@ internal impl Renderer
             if .visibilityFrame and
                not .visibilityInGBuffer and
                .settings.softwareRaster and
-               device.caps.compute and
-               device.caps.indirect and
-               device.caps.fragmentInt64Atomics and
+               device.features().compute and
+               device.features().indirect and
+               device.features().fragmentInt64Atomics and
                not .visibilityRaster.ready()
             {
                 .visibilityRaster.adoptPipelines(device)

@@ -8,7 +8,7 @@ impl Renderer
     //
     // Call on the thread that owns the renderer, between render calls. A separate simulation
     // thread may continue publishing world updates through [[Prism.WorldHandoff]]. The call
-    // uses available deliveries and submits their transfers asynchronously on Vulkan. When
+    // uses available deliveries and submits their transfers asynchronously on Gpu.Vulkan. When
     // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
     // value is true while streaming still needs service. Callers may service it again without
     // requesting a new image. An unfinished frame keeps ownership of its render state.
@@ -38,13 +38,12 @@ impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if not vulkan.streamBatches.isEmpty() or
-               not vulkan.imagePreparations.isEmpty()
+            if vulkan.hasTransferWork()
             {
                 return false
             }
 
-            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
+            if vulkan.hasRetiringProxyWork()
             {
                 return false
             }
@@ -554,14 +553,13 @@ internal impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if not vulkan.streamBatches.isEmpty() or
-               not vulkan.imagePreparations.isEmpty()
+            if vulkan.hasTransferWork()
             {
                 return true
             }
 
             // An optional warmup never keeps an otherwise settled scene streaming.
-            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
+            if vulkan.hasRetiringProxyWork()
             {
                 return true
             }
@@ -664,7 +662,7 @@ internal impl Renderer
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
-        if let device = .deferredPipelines where supportsInstanceCulling(device.caps)
+        if let device = .deferredPipelines where supportsInstanceCulling(device.features())
         {
             .adoptInstanceCullPipelines(device)
             if .meshStreaming and .clusterCutFeatures() and not .clusterTables.ready()
@@ -677,7 +675,7 @@ internal impl Renderer
             }
         }
 
-        if let vulkan = .deferredPipelines where not vulkan.accelerationWarmupBottoms and
+        if let vulkan = .deferredPipelines where not vulkan.hasWarmedBottomStructures() and
                                                  .meshStreaming and
                                                  .rayStructures.isBuilt() and
                                                  (.firstPresentation?.isRaised() orelse false)
@@ -709,17 +707,17 @@ internal impl Renderer
             let reclaim = profiler.beginJob("stream reclaim", streaming)
             device.beginStreamingUploads()
             profiler.endJob(reclaim)
-            device.captureTransfers = .streamScheduler != null
+            device.setTransferCapture(.streamScheduler != null)
             defer
             {
-                device.captureTransfers = false
+                device.setTransferCapture(false)
                 device.sealStreamBatch()
                 device.endStreamingUploads()
             }
 
             let pump = profiler.beginJob("stream pump", streaming)
             defer profiler.endJob(pump)
-            try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
+            try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.hasMemoryBudget(), viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
         }
         else
         {

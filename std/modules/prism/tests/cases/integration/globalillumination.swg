@@ -774,8 +774,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: u32, updates: u32 = 2,
     {
         let hardwareBvh = path != 0
         let compute     = expect renderScene(gpu, ref scene, camera, target, .Compute, hardwareBvh)
-        device.caps.asyncCompute = false
-        defer device.caps.asyncCompute = true
+        Gpu.Diagnostics.setAsyncCompute(device, false)
+        defer Gpu.Diagnostics.setAsyncCompute(device, true)
         let graphics = expect renderScene(gpu, ref scene, camera, target, .Graphics, hardwareBvh)
         Swag.require(compute.pixels.toSlice() == graphics.pixels.toSlice(),
                      "asynchronous probe updates changed the image")
@@ -1268,8 +1268,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     const GroupsY = 7_u32
     const Counts  = [4_u32, 4, 4]
     const Probes  = Counts[0] * Counts[1] * Counts[2]
-    device.limits.maxComputeWorkGroupCount[0] = GroupsX
-    device.limits.maxComputeWorkGroupCount[1] = GroupsY
+    Gpu.Diagnostics.setDispatchGroupLimit(device, GroupsX, GroupsY)
     let target = expect gpu.createTarget({width: GiSize, height: GiSize})
     defer gpu.destroyTarget(target)
     let scene    = redWallYard()

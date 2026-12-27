@@ -1133,7 +1133,7 @@ internal impl Renderer
             return false
         }
 
-        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        let capturing = streaming.uploads.device and streaming.uploads.device.capturesTransfers() and not completed
 
         for pass in 2 where not completed
         {
@@ -1165,7 +1165,7 @@ internal impl Renderer
 
         if capturing
         {
-            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+            image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
                               first: first, dropping: true, textures: replacements}
             return false
         }

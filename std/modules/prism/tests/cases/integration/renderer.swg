@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Builds a unit cube centered on the origin with one red material and no normals.
 func redCube()->Prism.Scene

@@ -3,8 +3,8 @@
 using Core, Core.Math, Swag
 
 func packPair(a, b: f32)->u32
-    => cast(u32, CpuTexel.floatToHalf(Math.clamp(a, 0, 65504))) |
-(cast(u32, CpuTexel.floatToHalf(Math.clamp(b, 0, 65504))) << 16)
+    => cast(u32, Gpu.CpuTexel.floatToHalf(Math.clamp(a, 0, 65504))) |
+(cast(u32, Gpu.CpuTexel.floatToHalf(Math.clamp(b, 0, 65504))) << 16)
 
 // One level of the bloom chain: its size and its first texel in the chain buffer.
 struct BloomLevel

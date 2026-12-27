@@ -1,0 +1,239 @@
+#global internal
+#global namespace Diagnostics
+
+using Core
+
+// Controlled faults and scheduling conditions that the cross-module renderer tests need to reproduce.
+// Calls run on the device owner, with no callers changing the same state concurrently.
+#[Swag.NoDoc]
+public func withholdPipelineLayout(device: *VulkanDevice, handle: PipelineHandle)->u64 fail
+{
+    let pipeline = try device.pipeline(handle)
+    let layout   = cast(u64, pipeline.layout)
+    pipeline.layout = cast(Vulkan.VkPipelineLayout, 0)
+    return layout
+}
+
+#[Swag.NoDoc]
+public func restorePipelineLayout(device: *VulkanDevice, handle: PipelineHandle, layout: u64) fail
+{
+    (try device.pipeline(handle)).layout = cast(Vulkan.VkPipelineLayout, layout)
+}
+
+#[Swag.NoDoc]
+public func setCookFailure(device: *VulkanDevice, handle: PipelineHandle, error: maybe any, stageError = false) fail
+{
+    let pipeline = try device.pipeline(handle)
+    pipeline.stageError = stageError
+    pipeline.cookError.capture(error)
+}
+
+#[Swag.NoDoc]
+public func hasCookFailure(device: *VulkanDevice, handle: PipelineHandle)->bool fail => not (try device.pipeline(handle)).cookError.isEmpty()
+
+#[Swag.NoDoc]
+public func setCookStageError(device: *VulkanDevice, handle: PipelineHandle, value: bool) fail
+{
+    (try device.pipeline(handle)).stageError = value
+}
+
+// A job identity remains comparable after the device adopts or drops the job.
+#[Swag.NoDoc]
+public struct PreparedCompute
+{
+    job: maybe *VulkanPreparedPipeline
+}
+
+#[Swag.NoDoc]
+public func findBuiltCompute(device: *VulkanDevice, name: string)->PreparedCompute
+{
+    for job in device.preparedJobs where job.compute and job.state.name == name and job.built
+    {
+        return PreparedCompute{job}
+    }
+
+    Swag.require(false, Format.toString("no prepared compute pipeline named %", name))
+    return {}
+}
+
+#[Swag.NoDoc]
+public func setComputeBuilt(device: *VulkanDevice, prepared: PreparedCompute, built: bool)
+{
+    for job in device.preparedJobs where job == prepared.job
+    {
+        job.built = built
+        return
+    }
+}
+
+#[Swag.NoDoc]
+public func setComputeStarted(device: *VulkanDevice, prepared: PreparedCompute, started: bool)
+{
+    Sync.scopedLock(ref device.pipelineLock)
+    for job in device.preparedJobs where job == prepared.job
+    {
+        job.started = started
+        return
+    }
+}
+
+// Places a compute job on the shared workers so a gate can hold it before compilation.
+#[Swag.NoDoc]
+public func startGatedCompute(device: *VulkanDevice, desc: ComputePipelineDesc, gate: *Sync.Event)->PreparedCompute
+{
+    let lanes = device.pipelineConcurrency()
+    device.setPipelineConcurrency(0)
+    let job = unwrap device.queueComputePipeline(desc)
+    let result = PreparedCompute{job}
+    setComputeStarted(device, result, true)
+    device.setPipelineConcurrency(lanes)
+    job.work.submit(func|job, gate|()
+    {
+        gate.wait()
+        job.run()
+    }, .Background)
+    return result
+}
+
+#[Swag.NoDoc]
+public func waitForGatedCompute(prepared: PreparedCompute) => (unwrap prepared.job).work.wait()
+
+// Occupies one already idle lane while the test waits for a different lane to do work.
+#[Swag.NoDoc, Swag.NoCopy]
+public struct BlockedPipelineLane
+{
+    item: VulkanPreparedPipeline
+}
+
+#[Swag.NoDoc]
+public func setFirstLaneBlocked(device: *VulkanDevice, blocked: maybe *BlockedPipelineLane)
+{
+    Sync.scopedLock(ref device.pipelineLock)
+    device.pipelineLanes[0].prepared = blocked ? ref blocked.item : null
+}
+
+#[Swag.NoDoc]
+public func waitForEssentialMaterialCooks(device: *VulkanDevice)
+{
+    for job in device.cookJobs where job.essential
+    {
+        job.wait()
+    }
+}
+
+#[Swag.NoDoc]
+public func setAsyncCompute(device: *VulkanDevice, value: bool)
+{
+    device.caps.asyncCompute = value
+}
+
+#[Swag.NoDoc]
+public func setIndirectCount(device: *VulkanDevice, value: bool)
+{
+    device.caps.indirectCount = value
+}
+
+#[Swag.NoDoc]
+public func setMeshTaskGroups(device: *VulkanDevice, value: u32)
+{
+    device.caps.maxMeshTaskGroups = value
+}
+
+#[Swag.NoDoc]
+public func limitTaskWorkGroups(device: *VulkanDevice, value: u32)->u32
+{
+    let previous = device.meshLimits.maxTaskWorkGroupTotalCount
+    device.meshLimits.maxTaskWorkGroupTotalCount = value
+    device.describe()
+    return previous
+}
+
+#[Swag.NoDoc]
+public func setStorageBufferLimit(device: *VulkanDevice, value: u64)
+{
+    device.caps.maxStorageBufferBytes = value
+}
+
+#[Swag.NoDoc]
+public func setStorageBufferLimit(device: *CpuDevice, value: u64)
+{
+    device.caps.maxStorageBufferBytes = value
+}
+
+#[Swag.NoDoc]
+public func setDispatchGroupLimit(device: *VulkanDevice, x, y: u32)
+{
+    device.limits.maxComputeWorkGroupCount[0] = x
+    device.limits.maxComputeWorkGroupCount[1] = y
+}
+
+#[Swag.NoDoc]
+public func setAccelerationInstanceLimit(device: *VulkanDevice, value: u64)
+{
+    device.maxAccelerationInstances = value
+}
+
+#[Swag.NoDoc]
+public func setParallelEncodingThreshold(device: *VulkanDevice, value: u64)
+{
+    device.parallelCommands = value
+}
+
+#[Swag.NoDoc]
+public func measuredMemoryBudget(device: *const VulkanDevice)->bool => device.memoryBudgets
+
+#[Swag.NoDoc]
+public func allocationCount(device: *const VulkanDevice)->u64 => device.memory.allocations
+
+#[Swag.NoDoc]
+public func setRenderMemoryReserve(device: *VulkanDevice, value: u64)
+{
+    device.memory.renderReserve = value
+}
+
+#[Swag.NoDoc]
+public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
+{
+    if not device.streamExecutor.isStarted()
+    {
+        device.streamExecutor.start()
+    }
+
+    work.submit(run, executor: ref device.streamExecutor)
+}
+
+#[Swag.NoDoc]
+public func shaderSourcePaths(folder: string)->Array!{String} fail
+{
+    var result: #returntype
+    for file in try readShaderFiles(folder)
+    {
+        result.add(file.path)
+    }
+
+    return result
+}
+
+#[Swag.NoDoc]
+public func waitForShaderSave(device: *VulkanDevice, timeout: Time.Duration)->bool fail
+{
+    return try (unwrap device.reload).saved.waitFor(timeout)
+}
+
+#[Swag.NoDoc]
+public func hasWaitingShaderReload(device: *VulkanDevice)->bool => (unwrap device.reload).hasWaiting
+
+#[Swag.NoDoc]
+public func checkEmbeddedSources(device: *VulkanDevice)->{tracked: u64, mismatches: Array!{String}}
+{
+    let reload = unwrap device.reload
+    Sync.scopedLock(ref reload.lock)
+    var result: #returntype
+    result.tracked = reload.embedded.count
+    for file in reload.embedded where file.file == Swag.U32.Max or reload.files[file.file].text != file.text
+    {
+        result.mismatches.add(file.name)
+    }
+
+    return result
+}

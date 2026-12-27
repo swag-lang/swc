@@ -122,7 +122,7 @@ impl ReloadTrial
         .saves += 1
         while .device.shaderReload().saves < .saves
         {
-            Swag.require(expect .device.reload!.saved.waitFor(Time.Duration.fromSeconds(20)), "the device did not see the change of the file")
+            Swag.require(expect Gpu.Diagnostics.waitForShaderSave(.device, Time.Duration.fromSeconds(20)), "the device did not see the change of the file")
         }
     }
 
@@ -134,7 +134,7 @@ impl ReloadTrial
         {
             var commands: CommandList
             discard expect submitList(gpu, ref commands)
-            if .device.shaderReload().pending == 0 and not .device.reload!.hasWaiting
+            if .device.shaderReload().pending == 0 and not Gpu.Diagnostics.hasWaitingShaderReload(.device)
             {
                 return
             }
@@ -343,11 +343,11 @@ impl ReloadTrial
     let sources = Path.combine(testSourceRoot(), "..", "src")
     let copy    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-prism-reload-%", Guid128.random()))
     defer catch Directory.delete(copy, recurse: true)
-    for file in expect readShaderFiles(sources)
+    for file in expect Gpu.Diagnostics.shaderSourcePaths(sources)
     {
-        let place = Path.combine(copy, file.path[sources.length + 1 until])
+        let place = Path.combine(copy, file[sources.length + 1 until])
         expect Directory.create(unwrap Path.directoryName(place), recurse: true)
-        expect File.duplicate(place, file.path)
+        expect File.duplicate(place, file.toString())
     }
 
     expect Env.setVariable("SWAG_PRISM_SHADER_SOURCES", copy)
@@ -383,13 +383,11 @@ impl ReloadTrial
     Swag.require(status.files > 100 and status.saves == 0 and status.pending == 0 and status.reloaded == 0)
     scope
     {
-        let reload = unwrap view.reloading!.reload
-        Sync.scopedLock(ref reload.lock)
-        Swag.require(reload.embedded.count > 20)
-        for file in reload.embedded
+        let watched = Gpu.Diagnostics.checkEmbeddedSources(unwrap view.reloading)
+        Swag.require(watched.tracked > 20)
+        for file in watched.mismatches
         {
-            Swag.require(file.file != Swag.U32.Max, file.name)
-            Swag.require(reload.files[file.file].text == file.text, file.name)
+            Swag.require(false, file.toString())
         }
     }
 

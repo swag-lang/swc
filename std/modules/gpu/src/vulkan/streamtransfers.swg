@@ -1,0 +1,568 @@
+#global internal
+
+using Core, Vulkan
+
+// Asset transfers use the graphics queue's ordering with their own recording pool and timeline.
+enum VulkanStreamCopyKind
+{
+    Buffer
+    BufferPrefix
+    Image
+    Preserve
+    Mipmaps
+}
+
+struct VulkanStreamStaging
+{
+    buffer: VkBuffer
+    offset: u64
+    mapped: maybe [*] u8
+}
+
+struct VulkanStreamCopy
+{
+    kind:          VulkanStreamCopyKind
+    staging:       VulkanStreamStaging
+    flush:         VkMappedMemoryRange
+    bytes:         [..] const u8 = []
+    buffer:        VkBuffer
+    offset:        u64
+    size:          u64
+    ordered:       bool
+    image:         VkImage
+    source:        VkImage
+    sourceBuffer:  VkBuffer
+    imageRegion:   VkBufferImageCopy
+    preserved:     VkImageCopy
+    layout:        VkImageLayout
+    sampledLayout: VkImageLayout
+    sourceLayout:  VkImageLayout
+    scratch:       VulkanStreamStaging
+    levels:        u32
+}
+
+struct VulkanStreamChunk
+{
+    data:     VulkanChunk
+    sequence: u64
+}
+
+#[Swag.NoCopy]
+public struct VulkanStreamBatch
+{
+    device:   maybe *VulkanDevice
+    work:     Swag.Work
+    sequence: u64
+    pool:     VkCommandPool
+    commands: VkCommandBuffer
+    copies:   Array!{VulkanStreamCopy}
+    releases: Array!{func||()}
+    payloads: Array!{Array!{u8}}
+}
+
+impl VulkanStreamBatch
+{
+    mtd transition(image: VkImage, range: VkImageSubresourceLayers, before, after: VkImageLayout)
+    {
+        let vk              = unwrap .device
+        let beforeUndefined = before == .VK_IMAGE_LAYOUT_UNDEFINED
+        let barrier         = VkImageMemoryBarrier2{srcStageMask: beforeUndefined ? .VK_PIPELINE_STAGE_2_NONE : .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                                    srcAccessMask: beforeUndefined ? .VK_ACCESS_2_NONE : .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                                    dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                                    dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                                    oldLayout: before, newLayout: after, image: image,
+                                                    srcQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED, dstQueueFamilyIndex: VK_QUEUE_FAMILY_IGNORED,
+                                                    subresourceRange: {aspectMask: range.aspectMask, baseMipLevel: range.mipLevel, levelCount: 1,
+                                                                       baseArrayLayer: range.baseArrayLayer, layerCount: range.layerCount}}
+        let dependency = VkDependencyInfo{imageMemoryBarrierCount: 1, pImageMemoryBarriers: ref barrier}
+        vk.vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
+    }
+
+    mtd barrier()
+    {
+        let barrier = VkMemoryBarrier2{srcStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, dstStageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                                       srcAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT,
+                                       dstAccessMask: .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT}
+        let dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref barrier}
+        .device!.vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
+    }
+
+    mtd record() fail
+    {
+        let vk       = unwrap .device
+        let poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, queueFamilyIndex: vk.queues[0].family}
+        try check(vk.vkd.vkCreateCommandPool(vk.device, ref poolInfo, null, ref .pool), "vkCreateCommandPool")
+        let allocation = VkCommandBufferAllocateInfo{commandPool: .pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
+        try check(vk.vkd.vkAllocateCommandBuffers(vk.device, ref allocation, ref .commands), "vkAllocateCommandBuffers")
+        let begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
+        try check(vk.vkd.vkBeginCommandBuffer(.commands, ref begin), "vkBeginCommandBuffer")
+        .barrier()
+        for ref copy in .copies
+        {
+            if copy.bytes.count
+            {
+                Memory.copy(unwrap copy.staging.mapped, copy.bytes.buffer, copy.bytes.count)
+            }
+
+            if copy.flush.memory != cast(VkDeviceMemory, 0)
+            {
+                try check(vk.vkd.vkFlushMappedMemoryRanges(vk.device, 1, ref copy.flush), "vkFlushMappedMemoryRanges")
+            }
+
+            if copy.ordered
+            {
+                .barrier()
+            }
+
+            switch copy.kind
+            {
+            case .Buffer:
+                let region = VkBufferCopy{srcOffset: copy.staging.offset, dstOffset: copy.offset, size: copy.size}
+                vk.vkd.vkCmdCopyBuffer(.commands, copy.staging.buffer, copy.buffer, 1, ref region)
+
+            case .BufferPrefix:
+                let region = VkBufferCopy{size: copy.size}
+                vk.vkd.vkCmdCopyBuffer(.commands, copy.sourceBuffer, copy.buffer, 1, ref region)
+
+            case .Image:
+                var staging = copy.staging
+                if copy.scratch.buffer != cast(VkBuffer, 0)
+                {
+                    let region = VkBufferCopy{srcOffset: staging.offset, dstOffset: copy.scratch.offset, size: copy.size}
+                    vk.vkd.vkCmdCopyBuffer(.commands, staging.buffer, copy.scratch.buffer, 1, ref region)
+                    .barrier()
+                    staging = copy.scratch
+                }
+
+                copy.imageRegion.bufferOffset = staging.offset
+                let range = copy.imageRegion.imageSubresource
+                .transition(copy.image, range, copy.layout, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                vk.vkd.vkCmdCopyBufferToImage(.commands, staging.buffer, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref copy.imageRegion)
+                .transition(copy.image, range, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy.sampledLayout)
+
+            case .Preserve:
+                let source       = copy.preserved.srcSubresource
+                let target       = copy.preserved.dstSubresource
+                var sourceLayout = copy.sourceLayout
+                if sourceLayout != .VK_IMAGE_LAYOUT_GENERAL
+                {
+                    .transition(copy.source, source, sourceLayout, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+                    sourceLayout = .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+                }
+
+                .transition(copy.image, target, copy.layout, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+                vk.vkd.vkCmdCopyImage(.commands, copy.source, sourceLayout, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref copy.preserved)
+                if sourceLayout != copy.sourceLayout
+                {
+                    .transition(copy.source, source, sourceLayout, copy.sourceLayout)
+                }
+
+                .transition(copy.image, target, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy.sampledLayout)
+
+            case .Mipmaps:
+                .recordMipmaps(copy)
+            }
+        }
+
+        .barrier()
+        try check(vk.vkd.vkEndCommandBuffer(.commands), "vkEndCommandBuffer")
+    }
+
+    // Builds the levels of an image after its first, which an earlier copy of the batch wrote.
+    mtd recordMipmaps(copy: *const VulkanStreamCopy)
+    {
+        let vk    = unwrap .device
+        var level = copy.imageRegion.imageSubresource
+        var size  = [cast(s32, copy.imageRegion.imageExtent.width), cast(s32, copy.imageRegion.imageExtent.height)]
+        .transition(copy.image, level, copy.sampledLayout, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+        for index in 1 until copy.levels
+        {
+            let source = level
+            let next   = [Math.max(size[0] / 2, 1), Math.max(size[1] / 2, 1)]
+            level.mipLevel = index
+            .transition(copy.image, level, .VK_IMAGE_LAYOUT_UNDEFINED, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+            var blit = VkImageBlit{srcSubresource: source, dstSubresource: level}
+            blit.srcOffsets[1] = {size[0], size[1], 1}
+            blit.dstOffsets[1] = {next[0], next[1], 1}
+            vk.vkd.vkCmdBlitImage(.commands, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref blit, .VK_FILTER_LINEAR)
+            .transition(copy.image, source, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.sampledLayout)
+            .transition(copy.image, level, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+            size = next
+        }
+
+        .transition(copy.image, level, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.sampledLayout)
+    }
+
+    mtd release()
+    {
+        for release in .releases
+        {
+            release()
+        }
+
+        if .pool != cast(VkCommandPool, 0)
+        {
+            .device!.vkd.vkDestroyCommandPool(.device.device, .pool, null)
+        }
+    }
+}
+
+impl VulkanDevice
+{
+    public const StreamBatchesInFlight = 4
+
+    public mtd const canQueueStreamTransfer()->bool => .streamDraft != null or .streamBatches.count < StreamBatchesInFlight
+
+    // Starts a draft if needed and returns the sequence that will retire its transfers.
+    public mtd prepareTransferBatch()->u64 fail => (try .streamBatch()).sequence
+
+    mtd streamBatch()->*VulkanStreamBatch fail
+    {
+        if let batch = .streamDraft
+        {
+            return batch
+        }
+
+        if .streamBatches.count >= StreamBatchesInFlight
+        {
+            fail GpuMemoryBudgetError{}
+        }
+
+        let batch = Memory.new!{VulkanStreamBatch}()
+        .streamSequence += 1
+        batch.device    = me
+        batch.sequence  = .streamSequence
+        .streamDraft    = batch
+        return batch
+    }
+
+    // Runs release when this transfer retires or the device drains its transfers.
+    // The callback's captures must live until then.
+    public mtd onStreamRetired(release: func||()) fail
+        where me keeps release
+        where ends any VulkanStreamBatch.releases
+    {
+        let batch = try .streamBatch()
+        batch.releases.add(release)
+    }
+
+    // Retains short generated tables whose source array would otherwise leave scope.
+    public mtd keepStreamPayload(bytes: [..] const u8)->[..] const u8 fail
+        where ends any VulkanStreamBatch.payloads
+        where ends me
+    {
+        let batch = try .streamBatch()
+        var payload: Array!{u8}
+        payload.add(bytes)
+        batch.payloads.add(#move payload)
+        return batch.payloads[batch.payloads.count - 1].toSlice()
+    }
+
+    public mtd sealStreamBatch()
+    {
+        if .streamDraft
+        {
+            let batch: *VulkanStreamBatch = .streamDraft
+            .streamDraft = null
+            .streamBatches.add(batch)
+            if not .streamExecutor.isStarted()
+            {
+                .streamExecutor.start()
+            }
+
+            batch.work.submit(func|batch|()
+            {
+                let device = unwrap batch.device
+                catch batch.record() as error
+                {
+                    device.failStream(Errors.message(error))
+                    return
+                }
+
+                catch device.submitStream(batch) as error
+                {
+                    device.failStream(Errors.message(error))
+                }
+            },
+                              executor: ref .streamExecutor)
+        }
+    }
+
+    // Submits the recorded batch as soon as the worker finishes it.
+    mtd submitStream(batch: *VulkanStreamBatch) fail
+    {
+        Sync.scopedLock(ref .submitLock)
+        if not .streamFailure.isEmpty()
+        {
+            return
+        }
+
+        // A copy may preserve ranges still sampled by previously submitted compute work.
+        var waits: Array!{VkSemaphoreSubmitInfo}
+        for queue, index in .queues where index != 0 and queue.submitted
+        {
+            waits.add(VkSemaphoreSubmitInfo{semaphore: queue.timeline, value: queue.submitted,
+                                            stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+        }
+
+        let command = VkCommandBufferSubmitInfo{commandBuffer: batch.commands}
+        let signal  = VkSemaphoreSubmitInfo{semaphore: .streamTimeline, value: batch.sequence,
+                                            stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}
+        let submit = VkSubmitInfo2{waitSemaphoreInfoCount: cast(u32, waits.count), pWaitSemaphoreInfos: waits.buffer,
+                                   commandBufferInfoCount: 1, pCommandBufferInfos: ref command,
+                                   signalSemaphoreInfoCount: 1, pSignalSemaphoreInfos: ref signal}
+        let status = .vkd.vkQueueSubmit2(.queues[0].queue, 1, ref submit, cast(VkFence, 0))
+        if status == .VK_ERROR_DEVICE_LOST
+        {
+            .reportLoss("vkQueueSubmit2 (stream)", 0, batch.sequence)
+        }
+
+        try check(status, "vkQueueSubmit2")
+        .streamSubmitted = batch.sequence
+    }
+
+    mtd failStream(message: string)
+    {
+        Sync.scopedLock(ref .submitLock)
+        if .streamFailure.isEmpty()
+        {
+            .streamFailure = message
+        }
+    }
+
+    mtd reserveStreamTransfer(size, alignment: u64, sequence: u64)->{stage: VulkanStreamStaging, allocation: VulkanAllocation} fail
+    {
+        for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamCompleted
+        {
+            let start  = block.sequence == sequence ? block.data.used : 0
+            let offset = (start + alignment - 1) & ~(alignment - 1)
+            if offset + size <= block.data.size
+            {
+                block.sequence  = sequence
+                block.data.used = offset + size
+                return {{block.data.buffer, offset, unwrap block.data.allocation.mapped + offset}, block.data.allocation}
+            }
+        }
+
+        var chunk = try .createChunk(Math.clamp(.memory.available(), size, VulkanChunkSize))
+        chunk.used = size
+        .streamChunks.add({chunk, sequence})
+        return {{chunk.buffer, 0, unwrap chunk.allocation.mapped}, chunk.allocation}
+    }
+
+    // After a budget denial, release completed staging one allocation at a time.
+    mtd trimStreamStaging()
+    {
+        for block, index in .streamChunks where block.sequence <= .streamCompleted
+        {
+            .vkd.vkDestroyBuffer(.device, block.data.buffer, null)
+            .memory.free(block.data.allocation)
+            .streamChunks.removeAt(index)
+            return
+        }
+    }
+
+    mtd captureStreamBuffer(buffer: *VulkanBuffer, offset: u64, data: [..] const u8) fail
+    {
+        let batch   = try .streamBatch()
+        let staging = try .reserveStreamTransfer(data.count, 16, batch.sequence)
+        batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
+                                          ordered: buffer.lastStream == batch.sequence,
+                                          bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
+        buffer.lastStream = batch.sequence
+    }
+
+    mtd captureStreamBufferPrefix(source, target: *VulkanBuffer, size: u64) fail
+        where ends any VulkanStreamBatch.copies
+    {
+        let batch = try .streamBatch()
+        batch.copies.add(VulkanStreamCopy{kind: .BufferPrefix, sourceBuffer: source.buffer, buffer: target.buffer, size: size})
+        source.lastStream = batch.sequence
+        target.lastStream = batch.sequence
+    }
+
+    mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32, bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1) fail
+    {
+        let batch = try .streamBatch()
+        let image = ref texture.image
+        let state = image.states[level * image.faces + face]
+        var copy  = VulkanStreamCopy{kind: .Image, image: image.image, bytes: bytes, size: bytes.count,
+                                     layout: imageLayout(image, state, stateInfo(state, .All, .meshShaders)),
+                                     sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                     imageRegion: {imageSubresource: {aspectMask: image.aspect, mipLevel: level,
+                                                                      baseArrayLayer: face, layerCount: 1},
+                                                   imageExtent: {width, height, 1}}}
+        if buffer
+        {
+            copy.staging = {buffer.buffer, offset}
+            copy.size    = size
+            copy.flush   = .memory.streamFlushRange(buffer.allocation, offset, size)
+            if offset % alignment
+            {
+                copy.scratch = (try .reserveStreamTransfer(size, alignment, batch.sequence)).stage
+            }
+
+            buffer.lastStream = batch.sequence
+        }
+        else
+        {
+            let reserved = try .reserveStreamTransfer(bytes.count, 16, batch.sequence)
+            copy.staging = reserved.stage
+            copy.flush   = .memory.streamFlushRange(reserved.allocation, reserved.stage.offset, bytes.count)
+        }
+
+        batch.copies.add(copy)
+        texture.lastStream = batch.sequence
+        image.states[level * image.faces + face] = .ShaderRead
+    }
+
+    // Builds the levels of the 2D texture `handle` after its first, which was just written, with
+    // the transfers being captured or the uploads of the frame.
+    public mtd generateStreamedMipmaps(handle: TextureHandle) fail
+        where ends any VulkanStreamBatch.copies
+    {
+        let texture = try .texture(handle)
+        let image   = ref texture.image
+        if image.levels < 2
+        {
+            return
+        }
+
+        if not .captureTransfers
+        {
+            try .settleImage(image, .CopyDest)
+            .recordMipmaps(try .uploadCommands(), image)
+            try .settleImage(image, .ShaderRead)
+            return
+        }
+
+        let batch = try .streamBatch()
+        batch.copies.add(VulkanStreamCopy{kind: .Mipmaps, image: image.image, levels: image.levels,
+                                          sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                          imageRegion: {imageSubresource: {aspectMask: image.aspect, layerCount: 1},
+                                                        imageExtent: {image.width, image.height, 1}}})
+        texture.lastStream = batch.sequence
+        for level in image.levels
+        {
+            image.states[level] = .ShaderRead
+        }
+    }
+
+    mtd capturePreservedLevels(source, target: *VulkanTexture, regions: [..] const VkImageCopy) fail
+    {
+        let batch = try .streamBatch()
+        for region in regions
+        {
+            let level  = region.dstSubresource.mipLevel
+            let index  = level * target.image.faces
+            let state  = target.image.states[index]
+            let layout = imageLayout(ref target.image, state, stateInfo(state, .All, .meshShaders))
+            batch.copies.add(VulkanStreamCopy{kind: .Preserve, image: target.image.image, source: source.image.image,
+                                              layout: layout, preserved: region,
+                                              sourceLayout: imageLayout(ref source.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                              sampledLayout: imageLayout(ref target.image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders))})
+            for i in target.image.faces
+            {
+                target.image.states[index + i] = .ShaderRead
+            }
+        }
+
+        source.lastStream = batch.sequence
+        target.lastStream = batch.sequence
+    }
+
+    // Returns the last transfer ticket recorded by this device.
+    public mtd const latestTransferSequence()->u64 => .streamSequence
+
+    // Returns the recordings available for reuse after retirement.
+    public mtd const completedTransferRecordings()->u64 => .streamReleased.count
+
+    public mtd streamDone(sequence: u64)->bool => sequence <= .streamCompleted
+
+    // Retires asset batches independently of the graphics frame timeline.
+    // Release CPU leases and command pools on the worker.
+    public mtd collectStreamTransfers()
+    {
+        var complete: u64
+        if not .streamBatches.isEmpty()
+        {
+            let status = .vkd.vkGetSemaphoreCounterValue(.device, .streamTimeline, ref complete)
+            if status != .VK_SUCCESS
+            {
+                .observeStatus(status, "vkGetSemaphoreCounterValue (stream)")
+                return
+            }
+        }
+
+        while not .streamBatches.isEmpty()
+        {
+            let batch = unwrap .streamBatches[0]
+            if batch.sequence > complete or batch.work.isPending()
+            {
+                break
+            }
+
+            Swag.atomicStore(ref .streamCompleted, batch.sequence)
+            .streamBatches.removeAtOrdered(0)
+
+            // A retirement callback can take a lock. Keep it off the recording and submission worker.
+            if not .streamRetireExecutor.isStarted()
+            {
+                .streamRetireExecutor.start("Prism Stream Retirement", .Background)
+            }
+
+            batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamRetireExecutor)
+            .streamReleased.add(batch)
+        }
+
+        var kept = 0_u64
+        for batch in .streamReleased where batch
+        {
+            if batch.work.isPending()
+            {
+                .streamReleased[kept] = batch
+                kept += 1
+            }
+            else
+            {
+                Memory.delete(batch)
+            }
+        }
+
+        .streamReleased.resize(kept)
+    }
+
+    // Scene replacement and device shutdown are the only paths that join streaming work.
+    public mtd drainStreamTransfers()
+    {
+        .sealStreamBatch()
+        for batch in .streamBatches where batch
+        {
+            batch.work.wait()
+        }
+
+        if .streamSubmitted
+        {
+            let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
+                                           pValues: ref .streamSubmitted}
+            .observeStatus(.vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max), "vkWaitSemaphores (stream)", 0, .streamSubmitted)
+        }
+
+        for batch in .streamBatches where batch
+        {
+            batch.release()
+            Memory.delete(batch)
+        }
+
+        for batch in .streamReleased where batch
+        {
+            batch.work.wait()
+            Memory.delete(batch)
+        }
+
+        Swag.atomicStore(ref .streamCompleted, .streamSequence)
+        .streamFailure.clear()
+        .streamBatches.clear()
+        .streamReleased.clear()
+    }
+}

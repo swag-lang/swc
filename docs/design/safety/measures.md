@@ -526,3 +526,19 @@ Without any fact about two parts of the same parameter, `swagvault` takes 24,720
 runs each, in ms: `gui` 16,072, 15,788 and 15,729 before, 14,501, 14,396 and 14,159 after. `strictwatch` with
 25 seeds accepts no fault, and refuses 4,505 of the right programs for 7,645 accepted, in 1 min 25 s. It also writes private functions that make several
 objects now, so these two numbers are not those of the same programs as before. With such functions only, 5 seeds give 1,435 wrong programs, all refused.
+
+**What a call ends beside its arguments, parts of larger objects, and objects made of bytes.** Same commands, same switches, on the same sources as the
+measure before, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,067 / 7,045 | 1,878 / 1,883 |
+| the compiler | 30,185 / 30,142 | 17,866 / 17,827 |
+| `swagvault` | 25,601 / 25,287 | 10,357 / 10,290 |
+
+With every source strict, these rules add 5 errors in `core`, 24 in the compiler, 15 in `swagvault` and 56 in `gui`, and take 3, 13, 0 and 15 away. Time
+of three runs each, in ms: `gui` 14,144, 13,673 and 13,586 before, 13,861, 13,430 and 13,735 after. `strictwatch` with 25 seeds accepts no fault, and
+refuses 4,518 of the right programs for 7,632 accepted, in 1 min 20 s.
+
+The facts about two parts of the same parameter, which the measure before counts, are a debt: in `swagvault` they cost 4.1% of the whole command, 24,589 to
+25,601, and 12% of `checkStrict`, 9,243 to 10,357.

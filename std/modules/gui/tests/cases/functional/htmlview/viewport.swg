@@ -66,7 +66,7 @@ using Core, Pixel
     let rect         = view.layout.constBox(view.boxOfNode(link)).rect
     let center       = Math.Point{rect.horzCenter(), rect.vertCenter()}
     let displayPoint = transform.transformPoint(cast(Math.Vector2, center))
-    let sourcePoint  = view.documentPoint(displayPoint)
+    let sourcePoint  = view.documentPoint(cast(Math.Point, displayPoint))
     let hit          = view.painter().nodeAt(sourcePoint)
     Swag.require(view.linkAt(hit) == "#next")
 
@@ -106,7 +106,7 @@ using Core, Pixel
                  Math.abs(zoomedAnchor.y - zoomDisplay.height * 0.5) < 0.01)
     view.scroll.setScrollPos(120, 80)
     let zoomedPoint = view.fixedViewportTransform().transformPoint(cast(Math.Vector2, center))
-    let zoomedHit   = view.painter().nodeAt(view.documentPoint(zoomedPoint))
+    let zoomedHit   = view.painter().nodeAt(view.documentPoint(cast(Math.Point, zoomedPoint)))
     Swag.require(view.linkAt(zoomedHit) == "#next")
     Swag.require(view.searchMatchRect(ref screenMatch))
     Swag.require(view.scrollToNode(link, useScrollMargin: true))
@@ -259,7 +259,7 @@ using Core, Pixel
 
     let box         = view.layout.constBox(view.boxOfNode(view.elementById("target"))).rect
     let localPoint  = view.fixedViewportTransform().transformPoint({box.horzCenter(), box.vertCenter()})
-    var screenPoint = view.canvas.localToSurface(localPoint)
+    var screenPoint = view.canvas.localToSurface(cast(Math.Point, localPoint))
     view.surface!.surfaceToScreen(ref screenPoint)
     host.click(screenPoint)
     Swag.require(activated == "#next")

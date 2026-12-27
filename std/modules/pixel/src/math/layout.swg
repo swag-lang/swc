@@ -55,7 +55,7 @@ private func mathRuleThickness(font: *Font, options: MathLayoutOptions, scale: f
 
 private func mathNormalizedClass(row: *MathNode, index: u64)->MathAtomClass
 {
-    let node = row.children[index]
+    let node = ref row.children[index]
     var cls  = node.atomClass
     if cls != .Bin
     {
@@ -71,7 +71,7 @@ private func mathNormalizedClass(row: *MathNode, index: u64)->MathAtomClass
     var p = cast(s64, index) - 1
     while p >= 0
     {
-        let candidate = row.children[cast(u64, p)]
+        let candidate = ref row.children[cast(u64, p)]
         if candidate.kind != .Space
         {
             prev    = candidate.atomClass
@@ -85,7 +85,7 @@ private func mathNormalizedClass(row: *MathNode, index: u64)->MathAtomClass
     var n = index + 1
     while n < row.children.count
     {
-        let candidate = row.children[n]
+        let candidate = ref row.children[n]
         if candidate.kind != .Space
         {
             next    = candidate.atomClass
@@ -199,7 +199,7 @@ private func mathLayoutRow(node: *MathNode, font: *Font, style: MathStyle, varia
     var previousClass = MathAtomClass.Ord
     var hasPrevious   = false
 
-    for child, idx in node.children
+    for ref child, idx in node.children
     {
         mathLayoutNode(child, font, style, variant, options)
 
@@ -242,8 +242,8 @@ private func mathLayoutFraction(node: *MathNode, font: *Font, style: MathStyle, 
     let pad        = 0.12_f32 * em
     let axisY      = -0.25_f32 * em
 
-    let numerator   = node.children[0]
-    let denominator = node.children[1]
+    let numerator   = ref node.children[0]
+    let denominator = ref node.children[1]
     mathLayoutNode(numerator, font, childStyle, variant, options)
     mathLayoutNode(denominator, font, childStyle, variant, options)
 
@@ -269,14 +269,14 @@ private func mathLayoutRadical(node: *MathNode, font: *Font, style: MathStyle, v
     let rule  = mathRuleThickness(font, options, scale)
     let gap   = 0.10_f32 * em
 
-    let radicand = node.children[0]
+    let radicand = ref node.children[0]
     mathLayoutNode(radicand, font, style, variant, options)
 
     var contentX = 0.46_f32 * em
     var index: maybe *MathNode
     if node.flag
     {
-        index = node.children[1]
+        index = ref node.children[1]
         mathLayoutNode(index, font, .ScriptScript, variant, options)
         contentX = Math.max(contentX, index.metrics.width * 0.72 + 0.08 * em)
     }
@@ -306,7 +306,7 @@ private func mathLayoutRadical(node: *MathNode, font: *Font, style: MathStyle, v
 
 private func mathLayoutScripts(node: *MathNode, font: *Font, style: MathStyle, variant: MathFontVariant, options: MathLayoutOptions)
 {
-    let base = node.children[0]
+    let base = ref node.children[0]
     mathLayoutNode(base, font, style, variant, options)
 
     let scriptStyle = mathNextStyle(style)
@@ -315,7 +315,7 @@ private func mathLayoutScripts(node: *MathNode, font: *Font, style: MathStyle, v
     var subIndex, supIndex: u64
     if node.flag
     {
-        sub        = node.children[childIndex]
+        sub        = ref node.children[childIndex]
         subIndex   = childIndex
         childIndex += 1
         mathLayoutNode(sub, font, scriptStyle, variant, options)
@@ -323,7 +323,7 @@ private func mathLayoutScripts(node: *MathNode, font: *Font, style: MathStyle, v
 
     if node.flag2
     {
-        sup      = node.children[childIndex]
+        sup      = ref node.children[childIndex]
         supIndex = childIndex
         mathLayoutNode(sup, font, scriptStyle, variant, options)
     }
@@ -554,7 +554,7 @@ private func mathMeasureDelimiter(text: string, font: *Font, minScale, targetHei
 
 private func mathLayoutDelimited(node: *MathNode, font: *Font, style: MathStyle, variant: MathFontVariant, options: MathLayoutOptions)
 {
-    let body = node.children[0]
+    let body = ref node.children[0]
     mathLayoutNode(body, font, style, variant, options)
 
     let scale         = mathStyleScale(style, options)
@@ -624,7 +624,7 @@ private func mathLayoutDelimited(node: *MathNode, font: *Font, style: MathStyle,
 
 private func mathLayoutAccent(node: *MathNode, font: *Font, style: MathStyle, variant: MathFontVariant, options: MathLayoutOptions)
 {
-    let base = node.children[0]
+    let base = ref node.children[0]
     mathLayoutNode(base, font, style, variant, options)
 
     let scale = mathStyleScale(style, options)
@@ -752,7 +752,7 @@ private func mathLayoutMatrix(node: *MathNode, font: *Font, style: MathStyle, va
     {
         for column in count
         {
-            let child = node.children[childIndex]
+            let child = ref node.children[childIndex]
             mathLayoutNode(child, font, cellStyle, variant, options)
             columnWidths[column] = Math.max(columnWidths[column], child.metrics.width)
             rowAscents[row]      = Math.max(rowAscents[row], child.metrics.ascent)
@@ -793,7 +793,7 @@ private func mathLayoutMatrix(node: *MathNode, font: *Font, style: MathStyle, va
         var x        = 0.0_f32
         for column in count
         {
-            let child = node.children[childIndex]
+            let child = ref node.children[childIndex]
             node.offsets[childIndex] = Vector2{x + (columnWidths[column] - child.metrics.width) * 0.5, baseline}
             x += columnWidths[column] + columnGap
             childIndex += 1
@@ -841,7 +841,7 @@ private func mathLayoutNode(node: *MathNode, font: *Font, style: MathStyle, vari
         mathLayoutMatrix(node, font, style, variant, options)
 
     case .Style:
-        let child = node.children[0]
+        let child = ref node.children[0]
         mathLayoutNode(child, font, style, node.fontVariant, options)
         node.offsets[0] = {0, 0}
         node.metrics    = child.metrics
@@ -1018,7 +1018,7 @@ private func mathDrawNode(painter: *Painter, node: *MathNode, x, baseline: f32, 
         painter.drawString(x + draw.pos.x, top, draw.text, draw.font, color, .None, draw.scale)
     }
 
-    for child, idx in node.children
+    for ref child, idx in node.children
     {
         let offset = node.offsets[idx]
         mathDrawNode(painter, child, x + offset.x, baseline + offset.y, color)
@@ -1035,7 +1035,7 @@ impl MathExpression
         where .root keeps font
     {
         Swag.assert(font != null, "math layout needs a font")
-        mathLayoutNode(.root, font, options.style, .Default, options)
+        mathLayoutNode(ref .root, font, options.style, .Default, options)
         return .root.metrics
     }
 }
@@ -1060,7 +1060,7 @@ impl Painter
         let metrics = expression.measure(font, options)
         if color.a != 0
         {
-            mathDrawNode(me, expression.root, left, top + metrics.ascent, color)
+            mathDrawNode(me, ref expression.root, left, top + metrics.ascent, color)
         }
 
         return metrics
@@ -1081,7 +1081,7 @@ impl Painter
         let metrics = expression.measure(font, options)
         if color.a != 0
         {
-            mathDrawNode(me, expression.root, centerX - metrics.width * 0.5, centerY - metrics.height() * 0.5 + metrics.ascent, color)
+            mathDrawNode(me, ref expression.root, centerX - metrics.width * 0.5, centerY - metrics.height() * 0.5 + metrics.ascent, color)
         }
 
         return metrics

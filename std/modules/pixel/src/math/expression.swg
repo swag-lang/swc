@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -115,8 +116,9 @@ internal struct MathRule
 
 internal struct MathDrawText
 {
-    text:  string
-    pos:   Math.Vector2     // Baseline-relative position
+    text: string
+    pos:  Math.Vector2     // Baseline-relative position
+    #[Swag.View]
     font:  *Font
     scale: f32
 }
@@ -153,12 +155,11 @@ internal struct MathDrawPath
 
 internal struct MathNode
 {
-    id:        u64
     kind:      MathNodeKind
     atomClass: MathAtomClass = Ord
     text:      String
     text2:     String
-    children:  Array!{*MathNode}
+    children:  Array!{MathNode}
 
     metrics: MathMetrics
     offsets: Array!{Math.Vector2}
@@ -196,15 +197,14 @@ internal struct MathNode
 #[Swag.Opaque]
 struct MathExpression
 {
-    // The parsed expression tree. Build it with 'parse' and render it with the layout pass;
-    // the node pool owns every node, so a caller holding one would outlive its storage.
+    // The parsed expression tree, whose nodes own their children. Build it with 'parse' and render it with the layout pass.
     // The module reads the tree directly to check the parser.
 
     internal
     {
-        source:    String        // Expression text the tree was parsed from.
-        nodes:     ArrayPtr!{MathNode}     // Pool owning every node of the tree.
-        late root: *MathNode     // Root of the tree, set by 'parse'.
+        source: String       // Expression text the tree was parsed from.
+        root:   MathNode     // Root of the tree, set by 'parse'.
+        count:  u64          // Nodes of the tree.
     }
 }
 
@@ -219,9 +219,9 @@ private struct MathSymbolSpec
 
 private struct MathParser
 {
-    expression: *MathExpression
-    source:     string
-    pos:        u64
+    source: string
+    pos:    u64
+    made:   u64     // Nodes made so far.
 }
 
 private func mathFail(message: string, seek: u64) fail
@@ -234,7 +234,7 @@ private func mathOwnedSlice(source: string, start, end: u64)->String
     var result: #returntype
     if end > start
     {
-        result = Swag.makeString(source.buffer + start, end - start)
+        result = source[start until end]
     }
 
     return result
@@ -293,7 +293,7 @@ private func mathIsAsciiVariable(text: string)->bool
         return false
     }
 
-    return mathIsAsciiLetter(text.buffer[0])
+    return mathIsAsciiLetter(text[0])
 }
 
 private func mathSymbol(text: string,
@@ -468,7 +468,7 @@ private func mathCommandSymbol(command: string)->MathSymbolSpec
 
 private impl MathParser
 {
-    mtd count()->u64 => (.source).count
+    mtd count()->u64 => .source.count
 
     mtd eof()->bool => .pos >= .count()
 
@@ -479,7 +479,7 @@ private impl MathParser
             return 0
         }
 
-        return (.source).buffer[.pos]
+        return .source[.pos]
     }
 
     mtd peekAt(offset: u64)->u8
@@ -490,7 +490,7 @@ private impl MathParser
             return 0
         }
 
-        return (.source).buffer[at]
+        return .source[at]
     }
 
     mtd skipMathSpaces()
@@ -507,20 +507,17 @@ private impl MathParser
         }
     }
 
-    mtd newNode(kind: MathNodeKind)->*MathNode
+    mtd newNode(kind: MathNodeKind)->MathNode
     {
-        let node = Memory.new!{MathNode}()
-        node.id   = .expression.nodes.count
-        node.kind = kind
-        .expression.nodes.add(node)
-        return node
+        .made += 1
+        return MathNode{kind: kind}
     }
 
-    mtd newRow()->*MathNode => .newNode(.Row)
+    mtd newRow()->MathNode => .newNode(.Row)
 
-    mtd newSymbol(text: string, atomClass = MathAtomClass.Ord)->*MathNode
+    mtd newSymbol(text: string, atomClass = MathAtomClass.Ord)->MathNode
     {
-        let node = .newNode(.Symbol)
+        var node = .newNode(.Symbol)
         node.text      = text
         node.atomClass = atomClass
         return node
@@ -535,7 +532,7 @@ private impl MathParser
             try mathFail("math expression ends, but this position needs an atom", .pos)
         }
 
-        let slice    = Swag.makeSlice((.source).buffer + .pos, .count() - .pos)
+        let slice    = .source[.pos to]
         let {c, eat} = Utf8.decodeRune(slice)
         if eat == 0
         {
@@ -560,13 +557,13 @@ private impl MathParser
             return false
         }
 
-        let got = Swag.makeString((.source).buffer + .pos + 1, size)
+        let got = .source[.pos + 1 until .pos + 1 + size]
         if got != word
         {
             return false
         }
 
-        if .pos + 1 + size < .count() and mathIsAsciiLetter((.source).buffer[.pos + 1 + size])
+        if .pos + 1 + size < .count() and mathIsAsciiLetter(.source[.pos + 1 + size])
         {
             return false
         }
@@ -703,9 +700,9 @@ private impl MathParser
         return false
     }
 
-    mtd parseRow(stop = MathParseStop.None)->*MathNode fail
+    mtd parseRow(stop = MathParseStop.None)->MathNode fail
     {
-        let row = .newRow()
+        var row = .newRow()
         while true
         {
             .skipMathSpaces()
@@ -729,13 +726,13 @@ private impl MathParser
                 try mathFail("math alignment marker '&' is outside a matrix", .pos)
             }
 
-            row.children.add(try .parseAtom())
+            row.children.add(#move try .parseAtom())
         }
 
         return row
     }
 
-    mtd parseRequiredArgument(label: string)->*MathNode fail
+    mtd parseRequiredArgument(label: string)->MathNode fail
     {
         .skipMathSpaces()
         if .eof()
@@ -753,7 +750,7 @@ private impl MathParser
         return try .parsePrimary()
     }
 
-    mtd parseGroup()->*MathNode fail
+    mtd parseGroup()->MathNode fail
     {
         let open = .pos
         if .peek() != '{'
@@ -772,7 +769,7 @@ private impl MathParser
         return result
     }
 
-    mtd parseBracketGroup()->*MathNode fail
+    mtd parseBracketGroup()->MathNode fail
     {
         let open = .pos
         if .peek() != '['
@@ -816,10 +813,10 @@ private impl MathParser
         return mathOwnedSlice(.source, runeInfo.start, .pos)
     }
 
-    mtd parseLeftRight()->*MathNode fail
+    mtd parseLeftRight()->MathNode fail
     {
         let left = try .parseDelimiter("'\\left'")
-        let body = try .parseRow(.Right)
+        var body = try .parseRow(.Right)
         if not (try .consumeControlWord("right"))
         {
             try mathFail("'\\left' has no matching '\\right'", .pos)
@@ -827,41 +824,42 @@ private impl MathParser
 
         let right = try .parseDelimiter("'\\right'")
 
-        let node = .newNode(.Delimited)
+        var node = .newNode(.Delimited)
         node.text  = left
         node.text2 = right
-        node.children.add(body)
+        node.children.add(#move body)
         node.atomClass = .Inner
         return node
     }
 
-    mtd parseFraction(withRule = true)->*MathNode fail
+    mtd parseFraction(withRule = true)->MathNode fail
     {
-        let numerator   = try .parseRequiredArgument("fraction numerator")
-        let denominator = try .parseRequiredArgument("fraction denominator")
-        let node        = .newNode(.Fraction)
+        var numerator   = try .parseRequiredArgument("fraction numerator")
+        var denominator = try .parseRequiredArgument("fraction denominator")
+        var node        = .newNode(.Fraction)
         node.flag = withRule
-        node.children.add(numerator)
-        node.children.add(denominator)
+        node.children.add(#move numerator)
+        node.children.add(#move denominator)
         node.atomClass = .Inner
         return node
     }
 
-    mtd parseRadical()->*MathNode fail
+    mtd parseRadical()->MathNode fail
     {
         .skipMathSpaces()
-        var index: maybe *MathNode
-        if .peek() == '['
+        var index: MathNode
+        let hasIndex = .peek() == '['
+        if hasIndex
         {
             index = try .parseBracketGroup()
         }
 
-        let radicand = try .parseRequiredArgument("radical")
-        let node     = .newNode(.Radical)
-        node.children.add(radicand)
-        if index
+        var radicand = try .parseRequiredArgument("radical")
+        var node     = .newNode(.Radical)
+        node.children.add(#move radicand)
+        if hasIndex
         {
-            node.children.add(index)
+            node.children.add(#move index)
             node.flag = true
         }
 
@@ -869,33 +867,33 @@ private impl MathParser
         return node
     }
 
-    mtd parseStyle(variant: MathFontVariant, label: string)->*MathNode fail
+    mtd parseStyle(variant: MathFontVariant, label: string)->MathNode fail
     {
-        let child = try .parseRequiredArgument(label)
-        let node  = .newNode(.Style)
+        var child = try .parseRequiredArgument(label)
+        var node  = .newNode(.Style)
         node.fontVariant = variant
-        node.children.add(child)
+        node.children.add(#move child)
         return node
     }
 
-    mtd parseAccent(accent: string, under = false, asRule = false)->*MathNode fail
+    mtd parseAccent(accent: string, under = false, asRule = false)->MathNode fail
     {
-        let child = try .parseRequiredArgument("math accent")
-        let node  = .newNode(.Accent)
+        var child = try .parseRequiredArgument("math accent")
+        var node  = .newNode(.Accent)
         node.text  = accent
         node.flag  = under
         node.flag2 = asRule
-        node.children.add(child)
+        node.children.add(#move child)
         return node
     }
 
-    mtd parseOperatorName()->*MathNode fail
+    mtd parseOperatorName()->MathNode fail
     {
         let name = try .readRawGroup("'\\operatorname'")
         return .newSymbol(name, .Op)
     }
 
-    mtd wrapMatrix(matrix: *MathNode, environment: string)->*MathNode
+    mtd wrapMatrix(matrix: #move MathNode, environment: string)->MathNode
     {
         var left, right: string = ""
         if environment == "pmatrix"
@@ -930,21 +928,21 @@ private impl MathParser
         }
         else
         {
-            return matrix
+            return #move matrix
         }
 
-        with let delimited = .newNode(.Delimited)
+        with var delimited = .newNode(.Delimited)
         {
             .text  = left
             .text2 = right
-            .children.add(matrix)
+            .children.add(#move matrix)
             .atomClass = .Inner
         }
 
         return delimited
     }
 
-    mtd parseEnvironment()->*MathNode fail
+    mtd parseEnvironment()->MathNode fail
     {
         let beginAt     = .pos
         let environment = try .readRawGroup("'\\begin'")
@@ -960,14 +958,14 @@ private impl MathParser
             try mathFail(Format.toString("math renderer does not support environment '%'", environment), beginAt)
         }
 
-        let matrix = .newNode(.Matrix)
+        var matrix = .newNode(.Matrix)
         matrix.atomClass = .Inner
         var columnsInRow = 0_u32
 
         while true
         {
-            let cell = try .parseRow(.Matrix)
-            matrix.children.add(cell)
+            var cell = try .parseRow(.Matrix)
+            matrix.children.add(#move cell)
             columnsInRow += 1
             .skipMathSpaces()
 
@@ -1001,10 +999,10 @@ private impl MathParser
             try mathFail(Format.toString("math environment '%' has no matching '\\end{%}'", environment, environment), beginAt)
         }
 
-        return .wrapMatrix(matrix, environment)
+        return .wrapMatrix(#move matrix, environment)
     }
 
-    mtd parseCommand()->*MathNode fail
+    mtd parseCommand()->MathNode fail
     {
         let at      = .pos
         let command = try .readCommand()
@@ -1016,11 +1014,11 @@ private impl MathParser
 
         if command == "binom"
         {
-            let fraction = try .parseFraction(false)
-            let node     = .newNode(.Delimited)
+            var fraction = try .parseFraction(false)
+            var node     = .newNode(.Delimited)
             node.text  = "("
             node.text2 = ")"
-            node.children.add(fraction)
+            node.children.add(#move fraction)
             node.atomClass = .Inner
             return node
         }
@@ -1124,7 +1122,7 @@ private impl MathParser
         let spec = mathCommandSymbol(command)
         if spec.found
         {
-            let node = .newSymbol(spec.text, spec.atomClass)
+            var node = .newSymbol(spec.text, spec.atomClass)
             node.flag       = spec.largeOperator
             node.limitsMode = spec.limitsMode
             return node
@@ -1163,7 +1161,7 @@ private impl MathParser
 
         if space != 0
         {
-            let node = .newNode(.Space)
+            var node = .newNode(.Space)
             node.spaceEm = space
             return node
         }
@@ -1223,7 +1221,7 @@ private impl MathParser
         unreachable
     }
 
-    mtd parsePrimary()->*MathNode fail
+    mtd parsePrimary()->MathNode fail
     {
         .skipMathSpaces()
         let at = .pos
@@ -1244,13 +1242,13 @@ private impl MathParser
 
         if .peek() == '^' or .peek() == '_'
         {
-            try mathFail(Format.toString("math script marker '%' has no base", Swag.makeString((.source).buffer + .pos, 1)), at)
+            try mathFail(Format.toString("math script marker '%' has no base", .source[.pos to .pos]), at)
         }
 
         if .peek() == '~'
         {
             .pos += 1
-            let node = .newNode(.Space)
+            var node = .newNode(.Space)
             node.spaceEm = 1.0 / 3.0
             return node
         }
@@ -1260,10 +1258,11 @@ private impl MathParser
         return .newSymbol(text, mathLiteralClass(runeInfo.value))
     }
 
-    mtd parseAtom()->*MathNode fail
+    mtd parseAtom()->MathNode fail
     {
-        let base       = try .parsePrimary()
-        var sub, sup: maybe *MathNode
+        var base       = try .parsePrimary()
+        var sub, sup:       MathNode
+        var hasSub, hasSup: bool
         var limitsMode = MathLimitsMode.Automatic
 
         while true
@@ -1291,97 +1290,79 @@ private impl MathParser
             .pos += 1
             if marker == '^'
             {
-                if sup
+                if hasSup
                 {
                     try mathFail("math atom already has a superscript", markerAt)
                 }
 
-                sup = try .parseRequiredArgument("superscript")
+                sup    = try .parseRequiredArgument("superscript")
+                hasSup = true
             }
             else
             {
-                if sub
+                if hasSub
                 {
                     try mathFail("math atom already has a subscript", markerAt)
                 }
 
-                sub = try .parseRequiredArgument("subscript")
+                sub    = try .parseRequiredArgument("subscript")
+                hasSub = true
             }
         }
 
-        if not sub and not sup and limitsMode == .Automatic
+        if not hasSub and not hasSup and limitsMode == .Automatic
         {
             return base
         }
 
-        if not sub and not sup
+        if not hasSub and not hasSup
         {
             base.limitsMode = limitsMode
             return base
         }
 
-        let scripts = .newNode(.Scripts)
+        var scripts = .newNode(.Scripts)
         scripts.limitsMode = limitsMode
-        scripts.children.add(base)
-        if sub
+        scripts.atomClass  = base.atomClass
+        scripts.children.add(#move base)
+        if hasSub
         {
-            scripts.children.add(sub)
+            scripts.children.add(#move sub)
             scripts.flag = true
         }
 
-        if sup
+        if hasSup
         {
-            scripts.children.add(sup)
+            scripts.children.add(#move sup)
             scripts.flag2 = true
         }
 
-        scripts.atomClass = base.atomClass
         return scripts
+    }
+}
+
+impl MathNode
+{
+    // Forgets the layout of a copy.
+    //
+    // It contains non-owning views of the texts and is cheap to rebuild: a copy made after the layout would
+    // keep views into the original node.
+    mtd opPostCopy()
+        where ends .offsets
+        where ends .rules
+        where ends .draws
+        where ends .paths
+    {
+        .metrics = {}
+        .offsets.clear()
+        .rules.clear()
+        .draws.clear()
+        .paths.clear()
     }
 }
 
 impl MathExpression
 {
-    // Releases the parsed expression tree and its cached layout data.
-    mtd opDrop()
-    {
-        .nodes.clear()
-    }
-
-    // Produces an independent copy of the parsed expression.
-    //
-    // The owned node array is copied deeply. The root and every edge are rebound
-    // through stable parse-time node identifiers.
-    mtd opPostCopy()
-    {
-        if .nodes.isEmpty()
-        {
-            return
-        }
-
-        let rootId = .root.id
-        for nodeRef in .nodes
-        {
-            let node = unwrap nodeRef
-            for idx in node.children.count
-            {
-                let childId = node.children[idx].id
-                node.children[idx] = unwrap .nodes[childId]
-            }
-
-            // Layout caches contain non-owning text views and are cheap to rebuild.
-            // Clearing them prevents a post-layout copy from retaining views into
-            // the original expression.
-            node.metrics.width, node.metrics.ascent, node.metrics.descent = 0
-            node.offsets.clear()
-            node.rules.clear()
-            node.draws.clear()
-            node.paths.clear()
-        }
-
-        .root = unwrap .nodes[rootId]
-    }
-
     // Parses a reusable TeX-like mathematical expression.
     //
     // Malformed or unsupported input is reported through `fail`, with the byte offset where
@@ -1391,11 +1372,9 @@ impl MathExpression
         var result: #returntype
         result.source = source
 
-        var parser: MathParser
-        parser.expression = ref result
-        parser.source     = result.source.toString()
-        parser.pos        = 0
-        result.root       = try parser.parseRow()
+        var parser = MathParser{source: result.source.toString()}
+        result.root  = try parser.parseRow()
+        result.count = parser.made
         parser.skipMathSpaces()
         if not parser.eof()
         {
@@ -1409,5 +1388,5 @@ impl MathExpression
     mtd const sourceText()->string => .source.toString()
 
     // Returns the number of parsed nodes, for diagnostics and cache accounting.
-    mtd const nodeCount()->u64 => .nodes.count
+    mtd const nodeCount()->u64 => .count
 }

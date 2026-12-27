@@ -377,6 +377,7 @@ internal struct MeshStreaming
     pendingPacks:    u32
     pendingCooks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
+    decodeBudget:    u64 = Cook.DefaultMemoryBudget     // Workspace limit when there is no cook cache.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     meshes:          Array!{StreamedMesh}
@@ -479,7 +480,8 @@ internal impl MeshStreaming
     // Change of priority, in powers of two, below which a load keeps the one it was given.
     const PriorityStep = 0.25_f32
 
-    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null)->*MeshStreaming
+    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null,
+                decodeBudget: u64 = Cook.DefaultMemoryBudget)->*MeshStreaming
         where result from nothing
     {
         let result = Memory.new!{MeshStreaming}()
@@ -493,6 +495,7 @@ internal impl MeshStreaming
         result.loader.profileCapture = scheduler?.profileCapture
         result.cache    = cache
         result.onDemand = onDemand
+        result.decodeBudget = decodeBudget
         if cache
         {
             result.source.readsCookPacks()
@@ -785,35 +788,33 @@ internal impl MeshStreaming
             cook.enabled = false
         }
 
-        var bytes = 0_u64
+        let cache = .cache
+        let limit = cache ? cache.cookMemoryLimit() : Cook.cookHeadroom(.decodeBudget)
+        var bytes = cooking ? MeshCook.workingBytes(file, cook.paged) : MeshCook.decodeBytes(file)
         var limited = false
-        if cooking
+        if cooking and bytes > limit and cook.paged
         {
-            let limit = (unwrap .cache).cookMemoryLimit()
-            bytes = MeshCook.workingBytes(file, cook.paged)
-            if bytes > limit and cook.paged
-            {
-                // The fallback is temporary. Its output never enters the full hierarchy key.
-                cook.paged   = false
-                cook.enabled = false
-                limited      = true
-                bytes        = MeshCook.workingBytes(file, false)
-            }
-            if bytes > limit
-            {
-                if not backing and .loadPreview(index, file, limit)
-                {
-                    return
-                }
+            // The fallback is temporary. Its output never enters the full hierarchy key.
+            cook.paged   = false
+            cook.enabled = false
+            limited      = true
+            bytes        = MeshCook.workingBytes(file, false)
+        }
 
-                .waitForCook(streamed, false)
-                streamed.stage = .Failed
-                .cache.noteLimitedMeshCook()
-                reportViewCook(.activity, .Meshes, .Unavailable)
-                let error = Format.toString("Mesh cooking needs % bytes of CPU memory, exceeding its budget of % bytes", bytes, limit)
-                reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString())
+        if bytes > limit
+        {
+            if not backing and .loadPreview(index, file, limit, cooking)
+            {
                 return
             }
+
+            .waitForCook(streamed, false)
+            streamed.stage = .Failed
+            cache?.noteLimitedMeshCook()
+            reportViewCook(.activity, .Meshes, .Unavailable)
+            let error = Format.toString("Mesh loading needs % bytes of CPU memory, exceeding its budget of % bytes", bytes, limit)
+            reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), error.toString())
+            return
         }
 
         let verify = cooking and not limited and
@@ -838,22 +839,17 @@ internal impl MeshStreaming
             }
         }
 
-        var cookMemory: Shared!{Cook.MemoryCharge}
-        if cooking
+        let cookMemory = .reserveDecode(bytes)
+        .waitForCook(streamed, not cookMemory.hasValue())
+        if streamed.waitingCook
         {
-            let cache = unwrap .cache
-            cookMemory = cache.reserveCookMemory(bytes)
-            .waitForCook(streamed, not cookMemory.hasValue())
-            if streamed.waitingCook
-            {
-                return
-            }
+            return
+        }
 
-            streamed.limitedCook = limited
-            if limited
-            {
-                cache.noteLimitedMeshCook()
-            }
+        streamed.limitedCook = limited
+        if limited
+        {
+            cache?.noteLimitedMeshCook()
         }
 
         var ranges: Array!{Streaming.Request}
@@ -940,9 +936,19 @@ internal impl MeshStreaming
         }
     }
 
+    mtd reserveDecode(bytes: u64)->Shared!{Cook.MemoryCharge}
+    {
+        if let cache = .cache
+        {
+            return cache.reserveCookMemory(bytes)
+        }
+
+        return Cook.reserveProcessCookMemory(bytes, .decodeBudget)
+    }
+
     // Schedules temporary geometry without filling the whole-source loader
     // or publishing a degraded result under the key of the full mesh.
-    mtd loadPreview(index: u32, file: *const PrimitiveFile, limit: u64)->bool
+    mtd loadPreview(index: u32, file: *const PrimitiveFile, limit: u64, cooking: bool)->bool
     {
         let bytes = meshPreviewBytes(file)
         if not bytes or bytes > limit
@@ -951,8 +957,7 @@ internal impl MeshStreaming
         }
 
         let streamed = ref .meshes[index]
-        let cache = unwrap .cache
-        let memory = cache.reserveCookMemory(bytes)
+        let memory = .reserveDecode(bytes)
         .waitForCook(streamed, not memory.hasValue())
         if streamed.waitingCook
         {
@@ -963,19 +968,18 @@ internal impl MeshStreaming
         .forget(streamed.request)
         streamed.stage = .Whole
         streamed.limitedCook = true
-        streamed.wholeCooking = true
         let activity = .activity
         let asset = streamed.profileName.toString()
-        cache.noteLimitedMeshCook()
+        .cache?.noteLimitedMeshCook()
         var desc = Streaming.RequestDesc{priority: streamed.requested, cookMemory: memory,
                                          profileAsset: asset, profileType: .Mesh}
         trackViewCook(ref desc, activity, .Meshes, false)
-        desc.decode = func|file, activity, asset|(context: *Streaming.DecodeContext) fail
+        desc.decode = func|file, activity, asset, cooking|(context: *Streaming.DecodeContext) fail
         {
             reportViewActivity(activity, .Meshes)
             reportViewCook(activity, .Meshes, .Started)
             defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
-            try decodeMeshPreview(context, file)
+            try decodeMeshPreview(context, file, cooking)
             reportViewCook(activity, .Meshes, .Failed)
             reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.")
         }
@@ -1706,7 +1710,7 @@ internal impl MeshStreaming
         case .Header, .Whole:
             if streamed.waitingCook
             {
-                .loadWhole(index, true, retry: streamed.retriedRead)
+                .loadWhole(index, streamed.wholeCooking, retry: streamed.retriedRead)
                 return
             }
 
@@ -1910,9 +1914,25 @@ internal func decodeGeometry(context: *Streaming.DecodeContext, file: *const Pri
         ranges.add(context.dependency(index))
     }
 
-    let primitive = try file.decode(ranges.toSlice())
-    let streams   = GeometryStreams.build(ref primitive)
-    encodeGeometry(ref context.output, geometryHead(ref primitive, streams), streams.view(primitive.indices.toSlice()))
+    var head: StreamedGeometry
+    var streams: GeometryStreams
+    var indices: Array!{u32}
+    scope
+    {
+        var primitive = try file.decode(ranges.toSlice())
+        ranges.clear()
+        context.releaseSourceRanges()
+        if context.isCancelled()
+        {
+            return
+        }
+
+        streams = GeometryStreams.build(ref primitive)
+        head    = geometryHead(ref primitive, streams)
+        indices = #move primitive.indices
+    }
+
+    encodeGeometry(ref context.output, head, streams.view(indices.toSlice()))
 }
 
 // Returns the streams the decode of a streamed primitive delivered in `data`, and their head.
@@ -2214,7 +2234,8 @@ internal impl Renderer
     {
         if not .meshStreaming
         {
-            .meshStreaming          = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
+            .meshStreaming          = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand,
+                                                           .streamingScheduler(), .meshDecodeBudget)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }

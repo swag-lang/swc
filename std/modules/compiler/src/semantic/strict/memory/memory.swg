@@ -322,6 +322,7 @@ struct MemoryChecker
     contentLed:   MarkTable             // By type and type of what owns: whether the addresses of the first lead to what the second owns
     pathEnded:    Array!{TypeId}        // Types of the objects that have the place of the event looked at inside
     apart:        Array!{ApartPlace}    // Places that the clauses `apart from` of the function name
+    isOneApart:   bool                  // These clauses are all about the same place
     joining:      Joining               // Whether the function can join such a place with what it is apart from
     joiningOf:    MarkTable             // By parameter: the same, when the function relies on its callers
     isAssuming:   bool                  // The function is judged as if its parameters were apart from each other

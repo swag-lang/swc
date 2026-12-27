@@ -457,9 +457,8 @@ internal impl Encoder
 {
     // Writes the PNG image data of an eight-bit grayscale image without the still PNG envelope.
     func writeGrayscalePayload(sink: *ByteSink, image: Image, options: EncodeOptions) fail
-        where ends any ConcatBuffer.firstBucket
-        where ends sink.pending
-        where ends sink.stream
+        where ends sink
+        where ends sink.buffer
     {
         var encoder: Encoder
         encoder.userOptions = options

@@ -90,7 +90,8 @@ public impl AnimationWriter
     mtd addFrame(image: Image, durationMs: u32) fail
         where ends any Array!{u8}
         where ends .previous
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
         where ends .pending
         where ends .sink
     {
@@ -137,7 +138,8 @@ public impl AnimationWriter
     // An I/O failure can leave a partial file.
     mtd end() fail
         where ends .previous
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
         where ends .pending
         where ends .sink
     {

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 //! Format: Multiple-image Network Graphics (MNG) encoder component.
 //! Supported: MNG-LC with full-canvas native PNG images, exact alpha, durations, and looping.
 //! Role: This file owns the MNG envelope and its still and animation entry points.
@@ -61,7 +63,6 @@ public impl AnimationWriter
     // Dimensions must be positive. Finite loop counts can be at most 2147483646.
     // Invalid settings are rejected before creating the file.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
-        where ends any ConcatBuffer.firstBucket
     {
         if width <= 0 or height <= 0
         {
@@ -84,7 +85,7 @@ public impl AnimationWriter
             // Repeat from the start, then retain the final frame after the last play.
             var termination: [10] u8 = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0]
             let iterations = options.loopCount ? options.loopCount : MaximumAnimationField
-            cast([*] u32, ref termination[6])[0] = Math.nativeToBigEndian(iterations)
+            Math.writeBigEndian(termination, 6, iterations)
             try Png.writeFramedChunk(ref result.sink, TypeTermination, termination)
         }
 
@@ -98,7 +99,8 @@ public impl AnimationWriter
     // Premultiplied alpha is converted to straight alpha. Invalid input is rejected before
     // appending the frame. An I/O failure can leave a partial file and closes the output.
     mtd addFrame(image: Image, durationMs: u32) fail
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         if not .width or .isEnded
         {
@@ -119,9 +121,13 @@ public impl AnimationWriter
 
         // Refresh the transparent canvas before this single image and apply its own delay.
         var framing: [10] u8 = [3, 0, 1, 0, 0, 0, 0, 0, 0, 0]
-        cast([*] u32, ref framing[6])[0] = Math.nativeToBigEndian(durationMs)
+        Math.writeBigEndian(framing, 6, durationMs)
         try Png.writeFramedChunk(ref .sink, TypeFrame, framing)
-        try writeDatastream(ref .sink, ref png)
+        for bucket in png
+        {
+            try writeDatastream(ref .sink, bucket.bytes(), bucket.countBefore)
+        }
+
         .hasFrame = true
     }
 
@@ -130,7 +136,8 @@ public impl AnimationWriter
     // The animation requires at least one frame. After success, calling `end` again has no
     // effect. An I/O failure can leave a partial file.
     mtd end() fail
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         if .isEnded
         {
@@ -149,26 +156,27 @@ public impl AnimationWriter
 }
 
 private func writeHeader(sink: *ByteSink, width, height: s32, tickRate, simplicity: u32) fail
+    where ends sink
+    where ends sink.buffer
 {
     let fields = [Math.nativeToBigEndian(cast(u32, width)),
                   Math.nativeToBigEndian(cast(u32, height)),
                   Math.nativeToBigEndian(tickRate),
                   0_u32, 0_u32, 0_u32, Math.nativeToBigEndian(simplicity)]
     try sink.write(Signature)
-    try Png.writeFramedChunk(sink, TypeHeader, Swag.makeSlice(cast([*] const u8, ref fields[0]), #sizeof(fields)))
+    try Png.writeFramedChunk(sink, TypeHeader, Slice.asBytes(fields))
 }
 
-private func writeDatastream(sink: *ByteSink, png: *const ConcatBuffer) fail
+// Writes some bytes of an embedded PNG, which keeps its complete chunks and omits the eight-byte signature.
+private func writeDatastream(sink: *ByteSink, bytes: [..] const u8, offset: u64) fail
+    where ends sink
+    where ends sink.buffer
 {
-    // An embedded PNG retains its complete chunks and omits the eight-byte signature.
     const SignatureBytes = 8_u64
-    for bucket in deref png
+    let skip = SignatureBytes - Math.min(offset, SignatureBytes)
+    if bytes.count > skip
     {
-        let skip = SignatureBytes - Math.min(bucket.countBefore, SignatureBytes)
-        if bucket.count > skip
-        {
-            try sink.write(bucket.bytes()[skip to])
-        }
+        try sink.write(bytes[skip to])
     }
 }
 
@@ -179,12 +187,17 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"MNG - Multiple-image Network Graphics", ".mng"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result
     {
         let png        = try image.encodeWith!{Png.Encoder}(options)
         var sink       = ByteSink.createMemory(result)
         let simplicity = image.pixelFormat.hasAlpha() ? 9_u32 : 1_u32
         try writeHeader(ref sink, image.width, image.height, 0, simplicity)
-        try writeDatastream(ref sink, ref png)
+        for bucket in png
+        {
+            try writeDatastream(ref sink, bucket.bytes(), bucket.countBefore)
+        }
+
         try Png.writeFramedChunk(ref sink, TypeEnd, "")
         try sink.close()
     }

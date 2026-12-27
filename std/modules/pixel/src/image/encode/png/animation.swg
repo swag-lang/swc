@@ -76,7 +76,6 @@ public impl AnimationWriter
     // 2 GiB minus one byte. The selected pixel format must be RGBA8 or RGBA16.
     // File failures are reported through `fail`.
     func create(fileName: string, width, height: s32, options: AnimationOptions = {})->AnimationWriter fail
-        where ends any ConcatBuffer.firstBucket
     {
         if width <= 0 or height <= 0
         {
@@ -109,9 +108,8 @@ public impl AnimationWriter
     // Invalid input is rejected before writing a frame. An I/O error can leave
     // a partial file and closes the writer's output.
     mtd addFrame(image: Image, duration: u16, ticksPerSecond = 1000_u16) fail
-        where ends .previous
-        where ends .sink
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
         where ends any u8
     {
         if not .width or .isEnded
@@ -161,9 +159,8 @@ public impl AnimationWriter
     // An animation needs at least one frame. An I/O failure can leave a partial file.
     // After success, calling `end` again has no effect.
     mtd end() fail
-        where ends .previous
-        where ends .sink
-        where ends any ConcatBuffer.firstBucket
+        where ends me
+        where ends .sink.buffer
     {
         if .isEnded
         {

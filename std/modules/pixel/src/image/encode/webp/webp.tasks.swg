@@ -1,6 +1,7 @@
+#global #[Swag.StrictSafety]
+
 //! Shares the lossless encoder of WebP between workers.
-//! The tasks fill rows of one picture, and write fragments that the encoder joins after they end:
-//! no checker can prove it, so this source is the only one of the encoder that is not strict.
+//! Each task fills its own rows of one picture, or its own fragment, that the encoder joins after they end.
 //
 #global namespace Webp
 
@@ -9,7 +10,8 @@ using Core, Core.Math.Simd
 struct EncodePackRows!{Pixel}
 {
     source:       [..] const u8
-    destination:  [..] Pixel
+    destination:  [..] Pixel     // Rows of the packed picture, from `firstRow`.
+    firstRow:     s32
     width, height, stride: s32
     format:       PixelFormat
     pixelBytes:   u8
@@ -17,11 +19,20 @@ struct EncodePackRows!{Pixel}
     solidColor:   u32
 }
 
+// What every fragment of a picture is written with.
+struct EncodeFragmentSetup
+{
+    channels: EncodeChannels
+    #[Swag.View]
+    alphaCodes: [..] const u32
+}
+
 impl EncodePackRows
 {
     // The bytes of row `y`, counted from the top of the picture.
     #[Swag.Inline]
     mtd const sourceRow(y: s32)->[..] const u8
+        where result from .source
     {
         let start = cast(u64, .height - y - 1) * cast(u64, .stride)
         return .source[start until start + cast(u64, .width) * .pixelBytes]
@@ -29,8 +40,9 @@ impl EncodePackRows
 
     #[Swag.Inline]
     mtd const destinationRow(y: s32)->[..] Pixel
+        where result from .destination
     {
-        let start = cast(u64, y) * cast(u64, .width)
+        let start = cast(u64, y - .firstRow) * cast(u64, .width)
         return .destination[start until start + cast(u64, .width)]
     }
 }
@@ -127,19 +139,18 @@ impl Encoder
                 if ordinaryEnd < last
                 {
                     let rowWidth = cast(u64, rows.width)
-                    Slice.fill(rows.destination[cast(u64, ordinaryEnd) * rowWidth until cast(u64, last) * rowWidth], rows.solidColor)
+                    Slice.fill(rows.destination[cast(u64, ordinaryEnd - rows.firstRow) * rowWidth until cast(u64, last - rows.firstRow) * rowWidth], rows.solidColor)
                 }
             }
         }
     }
 
-    func packPixels!{Pixel, Predict: bool = false}(image: Image, pixels: *Array!{Pixel}, solidRows: s32 = 0, solidColor: u32 = 0)
-        where ends pixels
+    func packPixels!{Pixel, Predict: bool = false}(image: Image, target: [..] Pixel, solidRows: s32 = 0, solidColor: u32 = 0)
     {
-        let count = cast(u64, image.width) * cast(u64, image.height)
-        pixels.resizeUninitialized(count)
-        let rows = EncodePackRows!{Pixel}{image.pixels.toSlice(), pixels.toSlice(),
-                                          image.width, image.height, image.rowStride, image.pixelFormat, image.bytesPerPixel, image.height - solidRows, solidColor}
+        let count  = cast(u64, image.width) * cast(u64, image.height)
+        let source = image.pixels.toSlice()
+        let rows   = EncodePackRows!{Pixel}{source, target, 0,
+                                            image.width, image.height, image.rowStride, image.pixelFormat, image.bytesPerPixel, image.height - solidRows, solidColor}
         #static if Pixel == u8
         {
             const FirstRow = 1
@@ -173,30 +184,27 @@ impl Encoder
         }
 
         let rowCount = cast(u32, rows.height - FirstRow)
-        var tasks: Swag.TaskGroup
-        for partition in partitions
+        let rowWidth = cast(u64, rows.width)
+        var bands    = Swag.lanesOf(target[FirstRow * rowWidth to], rowWidth, partitions)
+        var works: Array!{EncodePackRows!{Pixel}}
+        for lane in bands.count()
         {
-            let first = FirstRow + cast(s32, rowCount * partition / partitions)
-            let last  = FirstRow + cast(s32, rowCount * (partition + 1) / partitions)
-            let pack  = func|rows, first, last|()
-            {
-                packPixelRows!{Predict, Pixel}(ref rows, first, last)
-            }
-
-            if partition + 1 == partitions
-            {
-                pack()
-            }
-            else
-            {
-                tasks.spawn(pack)
-            }
+            let first = FirstRow + cast(s32, bands.firstRow(lane))
+            works.add(EncodePackRows!{Pixel}{source, bands.take(), first, rows.width, rows.height, rows.stride, rows.format, rows.pixelBytes, rows.ordinaryRows, rows.solidColor})
         }
 
-        tasks.wait()
+        parallel for |ref works| lane in works.count
+        {
+            let work = ref works[lane]
+            packPixelRows!{Predict, Pixel}(work, work.firstRow, work.firstRow + cast(s32, work.destination.count / cast(u64, work.width)))
+        }
     }
 
     func writePredictedPixels!{Alpha: bool, Gray: bool, Pixel, NarrowChroma: bool = false}(writer: *EncodeBitWriter, pixels: [..] const Pixel, channels: EncodeChannels, alphaCodes: [..] const u32 = [])
+        where ends writer.bytes
+        where lends alphaCodes
+        where lends channels
+        where lends pixels
     {
         const MaxPartitions      = 4
         const PixelsPerPartition = 2_000_000_u64
@@ -234,41 +242,28 @@ impl Encoder
         }
 
         var fragments: [MaxPartitions] EncodeBitWriter
+        let setup   = EncodeFragmentSetup{channels, alphaCodes}
         var outputs = Swag.lanesOf(fragments, 1, MaxPartitions)
         var tasks:     Swag.TaskGroup
         for partition in partitions
         {
-            let start  = cuts[partition]
-            let end    = cuts[partition + 1]
-            let output = outputs.take().buffer
-            if start == end
+            let segment = pixels[cuts[partition] until cuts[partition + 1]]
+            let output  = outputs.take()
+            if not segment.count
             {
                 continue
             }
 
-            // The room for the captured values is small, so the table of the alpha codes is given by its address.
-            let segment    = pixels[start until end]
-            let alphaTable = Alpha ? alphaCodes.buffer : null
-            let encode     = func|segment, output, channels, alphaTable, allocator|()
+            tasks.spawn(func|segment, output, allocator, const setup|()
             {
                 Memory.withAllocator(allocator)
                 {
                     var fragment: EncodeBitWriter
                     fragment.reserve(segment.count * (Alpha ? 2 : 1))
-                    let codes: [..] const u32 = alphaTable ? Swag.makeSlice(alphaTable, LOSSLESS_LITERAL_CODES) : []
-                    writePixels!{true, false, #typeof(segment[0]), Alpha, Gray, NarrowChroma}(ref fragment, segment, channels, predictedAlphaCodes: codes)
+                    writePixels!{true, false, Pixel, Alpha, Gray, NarrowChroma}(ref fragment, segment, setup.channels, predictedAlphaCodes: setup.alphaCodes)
                     output[0] = #move fragment
                 }
-            }
-
-            if partition + 1 == partitions
-            {
-                encode()
-            }
-            else
-            {
-                tasks.spawn(encode)
-            }
+            })
         }
 
         tasks.wait()

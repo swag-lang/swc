@@ -106,7 +106,7 @@ impl ByteSink
     // exceed U64.Max. A file I/O failure can leave a partial destination; after one, this sink
     // is closed and later writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
     mtd write(bytes: [..] const u8) fail
-        where ends .buffer.firstBucket
+        where ends .buffer
         where ends .pending
         where ends .stream
     {
@@ -171,7 +171,7 @@ impl ByteSink
     // An open file sink and a zero-byte reservation return null and preserve the position.
     // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
     mtd reserveMemory(count: u64)->maybe [..] u8 fail
-        where ends .buffer.firstBucket
+        where ends .buffer
     {
         try .requireOpen()
         if .isFile or not count
@@ -194,7 +194,7 @@ impl ByteSink
     mtd writeText(text: string) fail
         where ends .pending
         where ends .stream
-        where ends .buffer.firstBucket
+        where ends .buffer
     {
         try .write(cast([..] const u8, text))
     }
@@ -203,7 +203,7 @@ impl ByteSink
     mtd writeByte(value: u8) fail
         where ends .pending
         where ends .stream
-        where ends .buffer.firstBucket
+        where ends .buffer
     {
         try .writeNative(value)
     }
@@ -217,7 +217,7 @@ impl ByteSink
     // numbers, which another program could not read back.
     mtd writeNative!{T}(value: T) fail
         where ends .pending
-        where ends .buffer.firstBucket
+        where ends .buffer
         where ends .stream
     {
         #static if not Slice.isRecordValue(T)
@@ -253,7 +253,7 @@ impl ByteSink
     // Appends an integer of type `T` in little-endian byte order.
     mtd writeLittleEndian!{T}(value: T) fail
         where ends .pending
-        where ends .buffer.firstBucket
+        where ends .buffer
         where ends .stream
     {
         try .writeNative(Math.nativeToLittleEndian(value))
@@ -262,7 +262,7 @@ impl ByteSink
     // Appends an integer of type `T` in big-endian byte order.
     mtd writeBigEndian!{T}(value: T) fail
         where ends .pending
-        where ends .buffer.firstBucket
+        where ends .buffer
         where ends .stream
     {
         try .writeNative(Math.nativeToBigEndian(value))
@@ -280,7 +280,7 @@ impl ByteSink
     // appending resumes exactly where it stopped. A file I/O failure can leave partial output;
     // the sink is closed and later mutations fail with [[Core.Errors.BadParameterError]].
     mtd patch(offset: u64, bytes: [..] const u8) fail
-        where ends .buffer.firstBucket
+        where ends .buffer
         where ends .stream
     {
         try .requireOpen()

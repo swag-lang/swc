@@ -433,7 +433,7 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
 // Every variant of the coverage in several samples compiles.
 #test
 {
-    let device = expect CpuDevice.open({cacheDirectory: testShaderDirectory()})
+    let device = expect Prism.openCpuDevice({cacheDirectory: testShaderDirectory()})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     var stand        = SurfaceStand.create(gpu)

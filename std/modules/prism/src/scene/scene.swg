@@ -28,6 +28,20 @@ struct MeteringVolume
     }
 }
 
+// A lightmap supplies cosine-weighted indirect irradiance to a mesh placement.
+//
+// RGB is stored as sRGB and decoded before multiplication by `strength`. For a Lambertian
+// white surface the renderer divides the result by pi. Black texels therefore represent
+// complete absence of indirect diffuse light, while direct lights still shade the surface.
+struct BakedIrradiance
+{
+    public
+    {
+        map:      TextureRef     // Atlas texture, mesh UV set (0 through 3), and atlas scale, rotation and offset.
+        strength: f32 = 1        // Non-negative multiplier of the decoded irradiance.
+    }
+}
+
 // A complete 3D scene: a node hierarchy, the meshes, lights and cameras it places, the
 // materials of the meshes and the textures they read.
 //
@@ -48,6 +62,7 @@ struct Scene
         roots:             Array!{u32}                 // Nodes without a parent, drawn in this order.
         meshes:            Array!{Mesh}                // Geometry placed by nodes.
         materials:         Array!{Material}            // Surfaces used by primitives.
+        bakedIrradiance:   Array!{BakedIrradiance}     // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
         textures:          Array!{Texture}             // Images read through samplers, referenced by materials.
         samplers:          Array!{Sampler}             // Filtering and wrapping modes of textures.
         images:            Array!{Pixel.Image}         // Decoded texture images; one that could not be read is empty.

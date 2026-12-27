@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // The cove hides both luminous strips from the camera. The ceiling must catch their light.
 #[Swag.TestTag("integration.renderer.vulkan")]

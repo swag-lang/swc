@@ -18,7 +18,7 @@ private struct ViewFrameRecord
     hasStats:         bool
 }
 
-#assert(TargetReadback.Slots + View.SharedFrameSlots <= VulkanFrameNotifier.MaxSlots)
+#assert(TargetReadback.Slots + View.SharedFrameSlots <= Gpu.VulkanFrameNotifier.MaxSlots)
 
 // What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
 // picks.
@@ -32,12 +32,12 @@ private struct ViewPublisher
     latest:   u32
     frames:   [TargetReadback.Slots] ViewFrameRecord
     shared:   [View.SharedFrameSlots] ViewFrameRecord
-    targets:  [View.SharedFrameSlots] VulkanSharedTarget
+    targets:  [View.SharedFrameSlots] Gpu.VulkanSharedTarget
     current:  ViewFrameRecord
     first:    u32     // Oldest submitted copy that has not been consumed.
     reserved: s32     // Atomic. From render admission to consumption of the copy.
     readback: TargetReadback
-    notifier: VulkanFrameNotifier
+    notifier: Gpu.VulkanFrameNotifier
 }
 
 internal impl ViewPublisher

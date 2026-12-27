@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 // The extension object of a compressed buffer view in the generated cube.
 struct MeshoptView

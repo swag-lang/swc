@@ -214,7 +214,7 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
     => reportViewCookProblem(log, .Meshes, name, message)
 
-internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string)
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever)
 {
     if not log
     {
@@ -225,7 +225,7 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
-        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, lifetime)
     }
 }
 
@@ -245,7 +245,7 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
     log.showCooks()
 }
 
-impl IPipelineObserver for ViewActivityLog
+impl Gpu.IPipelineObserver for ViewActivityLog
 {
     mtd impl begin(name: string, queued: bool)->u64 => beginViewPipeline(me, name, queued)
 
@@ -254,19 +254,19 @@ impl IPipelineObserver for ViewActivityLog
         endViewPipeline(me, ticket, succeeded)
     }
 
-    mtd impl queue(event: PipelineQueueEvent)
+    mtd impl queue(event: Gpu.PipelineQueueEvent)
     {
         reportViewCook(me, .Pipelines, event == .Queued ? .Queued : .Dropped)
     }
 }
 
 // Routes device progress to the view's pipeline counters and work list.
-internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe IPipelineObserver
+internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe Gpu.IPipelineObserver
     where result keeps log
 {
     if let observed = log
     {
-        let observer: IPipelineObserver = observed
+        let observer: Gpu.IPipelineObserver = observed
         return observer
     }
 

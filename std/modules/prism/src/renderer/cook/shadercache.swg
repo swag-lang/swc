@@ -69,7 +69,7 @@ struct ShaderCache
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
     compileObserver: maybe func||()
-    profileCapture:  maybe *ProfileSnapshot
+    profileCapture:  maybe Gpu.IDeviceProfile
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
 
@@ -208,7 +208,7 @@ impl ShaderCache
                 fail Errors.FileNotFoundError{Errors.mkString(result.error)}
             }
 
-            fail ShaderCompilationError{Errors.mkString(result.error)}
+            fail Gpu.ShaderCompilationError{Errors.mkString(result.error)}
         }
 
         return #move result.words
@@ -346,7 +346,7 @@ internal impl ShaderCache
         reportViewCook(.viewActivity, .Shaders, .Started)
         defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
-        let shader = .profileCapture?.beginWork("Compile shader to SPIR-V", pipeline: true) orelse ProfileWork{}
+        let shader = .profileCapture?.begin("Compile shader to SPIR-V", pipeline: true) orelse Gpu.DeviceProfileWork{}
         defer shader.finish(asset: source.fileName)
         return try (unwrap .compiler).compile(source.text)
     }
@@ -407,7 +407,7 @@ internal impl ShaderCache
     func readWords(path: string)->Array!{u32} fail
     {
         let bytes = try readResource(path, ShaderCooker, "spirv")
-        return try decodeShaderWords(bytes.toSlice())
+        return try Gpu.decodeShaderWords(bytes.toSlice())
     }
 
     // Returns resource `name` of the pack `path` written by `cooker`.
@@ -456,7 +456,7 @@ impl Cook.ICooker for ShaderAssetCooker
     }
 }
 
-impl IShaderStore for ShaderCache
+impl Gpu.IShaderStore for ShaderCache
 {
     mtd impl findStage(source: ShaderTextSource)->CookedShader        => .find(source)
     mtd impl cookStage(source: ShaderTextSource)->CookedShader        => .cook(source)

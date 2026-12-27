@@ -80,7 +80,7 @@ private func runStage(trial: *StageTrial, stage: ProbeStage, push: Shading.Probe
         var start:  Array!{u16}
         for cast(u64, size.width) * size.height * lanes
         {
-            start.add(cast(u16, SoftGpu.Image.floatToHalf(random.nextF32())))
+            start.add(cast(u16, Gpu.SoftGpu.Image.floatToHalf(random.nextF32())))
         }
 
         scene.addTo(ref trial)
@@ -93,7 +93,7 @@ private func runStage(trial: *StageTrial, stage: ProbeStage, push: Shading.Probe
         var changed: u32
         for half, i in start
         {
-            changed += Math.abs(floats[i] - SoftGpu.Image.halfToFloat(half)) > 0.01 ? 1 : 0
+            changed += Math.abs(floats[i] - Gpu.SoftGpu.Image.halfToFloat(half)) > 0.01 ? 1 : 0
         }
 
         Swag.require(changed > 2000, Format.toString("% texels changed", changed))

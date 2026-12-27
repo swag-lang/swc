@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Draws `count` frames of the uploaded `scene` seen through `camera` into `target`, and reads
 // the last one.

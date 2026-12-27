@@ -49,8 +49,8 @@ using Core, Core.Math
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
     scene.instances.add(instance)
     scene.ordered.add(instance)
-    scene.tlasNodes.add(BvhNode{bounds.min, 0, bounds.max, 1})
-    scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 3})
+    scene.tlasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 1})
+    scene.blasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 3})
 
     let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
     let turn       = Matrix4x4.createLookAt({}, {0, 0, 1}, {0, 1, 0})
@@ -136,8 +136,8 @@ using Core, Core.Math
     let instance = TracedInstance{toObject: [{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}]}
     scene.instances.add(instance)
     scene.ordered.add(instance)
-    scene.tlasNodes.add(BvhNode{bounds.min, 0, bounds.max, 1})
-    scene.blasNodes.add(BvhNode{bounds.min, 0, bounds.max, 2})
+    scene.tlasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 1})
+    scene.blasNodes.add(Gpu.BvhNode{bounds.min, 0, bounds.max, 2})
 
     let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 4, 1, 0.1, 100)
     let beyond     = ProbeFocus.measure(ref scene, projection)

@@ -389,7 +389,7 @@ internal func reportSample(vulkan: *VulkanDevice, renderer: *Renderer, frame: u3
 #[Swag.Propagate]
 func run(packPath, output: string, options: *const Options) fail
 {
-    let vulkan = VulkanDevice.open({shaderFallbacks: false, validation: options.validation, cacheDirectory: options.shaderCache.toString()})
+    let vulkan = Prism.openVulkanDevice({shaderFallbacks: false, validation: options.validation, cacheDirectory: options.shaderCache.toString()})
     let device: IDevice = vulkan
     defer closeDevice(device)
     let adapter  = device.features()

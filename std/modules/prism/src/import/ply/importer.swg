@@ -276,7 +276,7 @@ private impl Builder
     mtd linearChannel(value: f64, type: ScalarType)->f32
     {
         let channel = channelOf(value, type)
-        return isReal(type) or type == .U16 ? Shading.decodeSrgb(channel) : CpuTexel.SrgbToLinear[cast(u32, channel * 255 + 0.5)]
+        return isReal(type) or type == .U16 ? Shading.decodeSrgb(channel) : Gpu.CpuTexel.SrgbToLinear[cast(u32, channel * 255 + 0.5)]
     }
 
     mtd materialColor(element: *const Element, values: [..] const f64)->Vector4

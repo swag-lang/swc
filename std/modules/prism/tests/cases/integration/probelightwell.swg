@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Probes above the roof must not light the ceiling. Opening the well still lights the room.
 #[Swag.TestTag("integration.renderer.vulkan.long")]

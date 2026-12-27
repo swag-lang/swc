@@ -1,7 +1,8 @@
 #global internal
 
+
 // Exports a shared color target for the painter, transferring all three handles to the image.
-func exportPainterImage(device: *VulkanDevice, target: *const VulkanSharedTarget)->Pixel.ExternalImage fail
+func exportPainterImage(device: *VulkanDevice, target: *const Gpu.VulkanSharedTarget)->Pixel.ExternalImage fail
 {
     let image = try device.exportSharedTarget(target)
     #static if #os == Swag.TargetOs.Windows

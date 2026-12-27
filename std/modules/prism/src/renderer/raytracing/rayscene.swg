@@ -89,9 +89,10 @@ struct TracedMaterial
     volumeAbsorption:  Vector4     // Attenuation color and distance in world units, zero distance for none.
     terrainLayers:     Shading.U32x4
     terrainParameters: Vector4
+    reflection:        TextureMapping
 }
 
-#assert(#sizeof(TracedMaterial) == 25 * #sizeof(Vector4))
+#assert(#sizeof(TracedMaterial) == 27 * #sizeof(Vector4))
 
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
@@ -136,7 +137,7 @@ struct StagedProxy
     extraOffset: u32
     vertices:    Array!{TracedVertex}
     indices:     Array!{u32}
-    nodes:       Array!{BvhNode}
+    nodes:       Array!{Gpu.BvhNode}
     triangles:   Array!{TracedTriangle}
     work:        Swag.Work
 }
@@ -224,7 +225,7 @@ impl StagedProxy
         }
 
         var order: Array!{u32}
-        discard buildBvh(boxes.toSlice(), 0, ref .nodes, ref order)
+        discard Gpu.buildBvh(boxes.toSlice(), 0, ref .nodes, ref order)
         if .cancelled.isRaised()
         {
             return
@@ -388,7 +389,7 @@ func elementsOf!{T}(values: [..] const T)->[..] const Vector4
 struct RayScene
 {
     // Built at upload, then extended by the proxies of streamed primitives.
-    blasNodes:   Array!{BvhNode}
+    blasNodes:   Array!{Gpu.BvhNode}
     vertices:    Array!{TracedVertex}
     triangles:   Array!{TracedTriangle}
     primitives:  Array!{TracedPrimitive}
@@ -433,7 +434,7 @@ struct RayScene
     preparedOffsets:    bool
     unwrittenLights:    bool     // Whether the light tables wait to be copied to the GPU.
     unwrittenInstances: bool     // Whether the instance tables wait to be copied to the GPU.
-    tlasNodes:          Array!{BvhNode}
+    tlasNodes:          Array!{Gpu.BvhNode}
     instances:          Array!{TracedInstance}
     instanceBoxes:      Array!{Bounds}
     instanceOrder:      Array!{u32}
@@ -470,6 +471,9 @@ struct RayScene
     materialsDirty:        DirtyRecords      // Entries of `materials` that `materialArray` does not hold yet.
     tlasNodeArray:         ElementArray = {concurrentRead: true}
     instanceArray:         ElementArray = {concurrentRead: true}
+    irradianceIndices:     Array!{u32}     // In the same order as `instances`, allocated for baked scenes only.
+    orderedIrradiance:     Array!{u32}     // In leaf order, as each ray names its instance.
+    irradianceArray:       ElementArray = {concurrentRead: true}
     lightArray:            ElementArray = {concurrentRead: true}
     lightTableArray:       ElementArray = {concurrentRead: true}
     punctualArray:         ElementArray = {concurrentRead: true}
@@ -494,7 +498,7 @@ impl RayScene
 {
     // The files that a shader needs to trace rays, then to know the surfaces that they hit.
     internal const SwagRays    = #run kept(String.join(RayVertexStorage.OneRange, swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracefilms.swg", #include("shaders/tracefilms.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
-    internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
+    internal const SwagSurface = #run kept(String.join(SwagAuthoredLighting, swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))))
 
     // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
     internal const SwagLights = #run kept(String.join(SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))))
@@ -597,6 +601,9 @@ impl RayScene
         .instances.clear()
         .ordered.clear()
         .instanceArray.release(device)
+        .irradianceIndices = {}
+        .orderedIrradiance = {}
+        .irradianceArray.release(device)
         .lightArray.release(device)
         .lightTableArray.release(device)
         .punctualArray.release(device)
@@ -693,7 +700,7 @@ impl RayScene
                 }
 
                 let firstTriangle = cast(u32, .triangles.count)
-                let root = buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
+                let root = Gpu.buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
                 for t in order
                 {
                     let i = cast(u64, t) * 3
@@ -715,7 +722,7 @@ impl RayScene
         // The root of the primitives without triangles, whose proxies have not entered or left.
         // An empty scene still binds one element of each table, which rays miss.
         .emptyNode = cast(u32, .blasNodes.count)
-        .blasNodes.add(BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
+        .blasNodes.add(Gpu.BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
         if .vertices.isEmpty()
         {
             .vertices.add(TracedVertex{})
@@ -857,6 +864,7 @@ impl RayScene
     mtd writeFrame(device: IDevice, top: u64) fail
     {
         .frame.top = top
+        .frame.irradiance.y = .orderedIrradiance.isEmpty() ? 0 : .irradianceArray.descriptor.index
         let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(Shading.TraceFrame) / #sizeof(Vector4))
         try .frameArray.write(device, frameElements)
     }
@@ -916,6 +924,13 @@ internal impl RayScene
         var emitters   = 0_u64
         var reassigned = false
         var coverageSeeds: Array!{u32}
+        let hasIrradiance = not world.irradianceSlots.isEmpty()
+        if not hasIrradiance and not .irradianceIndices.isEmpty()
+        {
+            .irradianceIndices.clear()
+            changed = true
+        }
+
         for slot in world.slotCount()
         {
             let mesh = world.meshes[slot]
@@ -928,6 +943,7 @@ internal impl RayScene
 
             let transform = world.transforms[slot]
             let toWorld   = affineRows(transform)
+            let irradiance = hasIrradiance ? world.bakedIrradianceOf(cast(u32, slot)) : 0
 
             // The rows of the normal matrix are the inverse's columns for the shader.
             let inverse = world.normalMatrices[slot].m
@@ -975,6 +991,20 @@ internal impl RayScene
                     .addLights(cast(u32, primitive), transform, instance.deforming())
                 }
 
+                if hasIrradiance
+                {
+                    if count == .irradianceIndices.count
+                    {
+                        .irradianceIndices.add(irradiance)
+                        changed = true
+                    }
+                    else if .irradianceIndices[count] != irradiance
+                    {
+                        .irradianceIndices[count] = irradiance
+                        changed = true
+                    }
+                }
+
                 let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
                 if count == .instances.count
                 {
@@ -1000,8 +1030,19 @@ internal impl RayScene
             .instances.resize(count)
             .instanceBoxes.resize(count)
             .tlasNodes.clear()
-            discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+            discard Gpu.buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
             .ordered.clear()
+            .orderedIrradiance.clear()
+            if hasIrradiance
+            {
+                .irradianceIndices.resize(count)
+                .orderedIrradiance.resize((count + 3) & ~3_u64)
+                for index, leaf in .instanceOrder
+                {
+                    .orderedIrradiance[leaf] = .irradianceIndices[index]
+                }
+            }
+
             .ordered.reserve(Math.max(count, 1))
             for index in .instanceOrder
             {
@@ -1037,7 +1078,7 @@ internal impl RayScene
         // Estimate how often a diffuse ray can find an emitter. Use total area
         // so units, triangle order and subdivision do not affect the choice.
         let root = .tlasNodes[0]
-        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < boxArea({min: root.lo, max: root.hi})
+        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
         if reassigned
         {
             .lightRevision += 1
@@ -1175,6 +1216,9 @@ internal impl RayScene
 
         case cast(u32, TextureSlot.Emissive):
             material.textures[3] = texture
+
+        case cast(u32, TextureSlot.Reflection):
+            material.reflection.row0.w = cast #bit(f32, texture)
 
         case cast(u32, TextureSlot.Opacity):
             if not (material.flags & AlphaFlags)
@@ -1460,10 +1504,10 @@ internal impl RayScene
         }
 
         let work = profile?.beginWork("Transfer traced proxy geometry") orelse ProfileWork{}
-        device.captureTransfers = true
+        device.setTransferCapture(true)
         defer
         {
-            device.captureTransfers = false
+            device.setTransferCapture(false)
             device.sealStreamBatch()
         }
 
@@ -1487,14 +1531,14 @@ internal impl RayScene
             }
             else
             {
-                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
+                try .pendingVertices.write(device, vertexData, device.features().maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
             }
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
             .pendingPrimitives.concurrentRead = .primitiveArray.concurrentRead
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
-            .proxyTransfer     = device.streamDraft!.sequence
+            .proxyTransfer     = device.transferSequence()
             .proxyTransferWork = work
             let copiedNodes     = .blasNodes.count * 2 - (.pendingNodes.buffer.isValid() ? 0 : nodes)
             let copiedVertices  = vertexData.count - (.pendingVertices.data.buffer.isValid() ? 0 : vertices)
@@ -1525,7 +1569,7 @@ internal impl RayScene
         }
 
         result.triangles = .triangles.count - .garbage
-        result.bytes     = .blasNodes.count * #sizeof(BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
+        result.bytes     = .blasNodes.count * #sizeof(Gpu.BvhNode) + .vertices.count * #sizeof(TracedVertex) + .triangles.count * #sizeof(TracedTriangle)
         for span in .spans where span.streamed
         {
             result.proxies += 1
@@ -1577,6 +1621,15 @@ private impl RayScene
         {
             try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
             try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
+            if not .orderedIrradiance.isEmpty()
+            {
+                let entries = Swag.makeSlice(cast([*] const Vector4, .orderedIrradiance.storage()), .orderedIrradiance.count / 4)
+                try .irradianceArray.write(device, entries)
+            }
+            else
+            {
+                .irradianceArray.release(device)
+            }
             .unwrittenInstances = false
         }
 
@@ -1693,7 +1746,7 @@ private impl RayScene
         let inner = proxy.nodes.count > 1
         for node in proxy.nodes
         {
-            var moved: BvhNode = node
+            var moved: Gpu.BvhNode = node
             moved.first += (node.count == 0 and inner) ? firstNode : firstTriangle
             .blasNodes.add(moved)
         }
@@ -1753,7 +1806,7 @@ private impl RayScene
     // in the order of their primitives, dropping that of departed ones.
     mtd compact()
     {
-        var nodes:     Array!{BvhNode}
+        var nodes:     Array!{Gpu.BvhNode}
         var vertices:  Array!{TracedVertex}
         var triangles: Array!{TracedTriangle}
         let sourceNodes     = .blasNodes.toSlice()
@@ -1858,6 +1911,16 @@ private impl RayScene
         result.surface     = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
         result.alphaCutoff = material.alphaCutoff
         result.ior         = material.ior
+        if not (material.vertexColorChannels & .Rgb)
+        {
+            result.flags |= Shading.MaterialIgnoresVertexRgb
+        }
+
+        if not (material.vertexColorChannels & .Alpha)
+        {
+            result.flags |= Shading.MaterialIgnoresVertexAlpha
+        }
+
         if material.unlit
         {
             result.flags |= UnlitFlag
@@ -1976,7 +2039,15 @@ private impl RayScene
         let record = ref renderer.materialTable[index]
         result.mappings[2].row1.w = record.mappings[cast(u32, TextureSlot.Normal) * 2 + 1].w
         result.terrainLayers      = record.terrainLayers
-        result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, 0}
+        result.terrainParameters  = {record.terrainParameters.x, record.terrainParameters.y, record.terrainMacro, record.reflectionStrength}
+        let reflection = cast(u32, TextureSlot.Reflection)
+        let image = material.texture(.Reflection)
+        if image.isPresent()
+        {
+            result.reflection = TextureMapping.of(image)
+            result.reflection.row0.w = cast #bit(f32, record.maps[reflection].x)
+            result.reflection.row1.w = cast #bit(f32, record.maps[reflection].y)
+        }
 
         return result
     }
@@ -2036,7 +2107,7 @@ private impl RayScene
             let x     = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
             let y     = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
             let color = map.pixelColor(x, y)
-            return {CpuTexel.SrgbToLinear[color.r], CpuTexel.SrgbToLinear[color.g], CpuTexel.SrgbToLinear[color.b]}
+            return {Gpu.CpuTexel.SrgbToLinear[color.r], Gpu.CpuTexel.SrgbToLinear[color.g], Gpu.CpuTexel.SrgbToLinear[color.b]}
         }
 
         let mapping = TextureMapping.of(reference)

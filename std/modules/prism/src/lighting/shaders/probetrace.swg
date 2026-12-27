@@ -429,7 +429,11 @@ impl ProbeTracer
 
         // The cache gives a bounce that another ray gathered nearby.
         let cached = .push.cache != 0 ? radianceCacheLookup(ref .field, .push.cache, radianceCacheCell(surface.position)) : splat4(0)
-        if cached.w > 0
+        if surface.irradiance.w > 0
+        {
+            light.indirect = request.lobes.front * (surface.irradiance.xyz / Pi)
+        }
+        else if cached.w > 0
         {
             light.indirect = request.lobes.front * cached.xyz
         }
@@ -590,6 +594,11 @@ impl ProbeTracer
                         // sees of them changes within a cell in narrow places.
                         light.direct   = surface.emission
                         request.wanted = scene.frame().counts.x != 0 ? LitMesh | LitMeshBack : LitFront
+                        if surface.irradiance.w > 0
+                        {
+                            light.indirect = request.lobes.front * (surface.irradiance.xyz / Pi)
+                            request.wanted &= ~LitFront
+                        }
                     }
                 }
 

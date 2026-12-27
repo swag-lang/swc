@@ -664,7 +664,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     var vulkan: maybe *VulkanDevice
     catch
     {
-        vulkan = try VulkanDevice.open({shaderFallbacks: false})
+        vulkan = try Prism.openVulkanDevice({shaderFallbacks: false})
     } into issue
     if vulkan
     {
@@ -678,7 +678,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     else
     {
         Console.println("Vulkan unavailable ", Errors.message(issue.value()))
-        let cpu = expect CpuDevice.open()
+        let cpu = expect Prism.openCpuDevice()
         defer CpuDevice.close(cpu)
         expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray)
     }

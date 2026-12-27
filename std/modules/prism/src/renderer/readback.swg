@@ -34,7 +34,7 @@ func readTexture(device: IDevice, view: TextureView)->Pixel.Image fail
         let outputRow = row * width
         for column in width
         {
-            let value = readTexel(readback.format, source, sourceRow + column)
+            let value = Gpu.readTexel(readback.format, source, sourceRow + column)
             for channel in 4
             {
                 pixels[(outputRow + column) * 4 + channel] = value[channel]
@@ -81,12 +81,12 @@ private func convertTargetTexels!{RoundToEven: bool}(readback: TexelReadback, pi
     let source = readback.bytes.storage()
     for texel in cast(u64, readback.width) * readback.height
     {
-        let value = readTexel(readback.format, source, texel)
+        let value = Gpu.readTexel(readback.format, source, texel)
         for channel in 4
         {
             #static if RoundToEven
             {
-                pixels[texel * 4 + channel] = cast(u8, CpuTexel.unorm(value[channel], 255))
+                pixels[texel * 4 + channel] = cast(u8, Gpu.CpuTexel.unorm(value[channel], 255))
             }
             else
             {

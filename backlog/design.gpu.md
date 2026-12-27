@@ -57,32 +57,26 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.003 — Move the device into `std/gpu`
 
 - Tags: #refactor #gpu #api #build
-- Evidence: the device layer has 54,671 lines of the 277,218 of Prism, 24,618 of them for `SoftGpu`.
-- Next: move `src/device`, its tests and its help pages to `std/modules/gpu`, with the steps of `Canvas` (`Context`, `Frame` and the functions
-  for shaders). The view and `Canvas.run` go to GUI. Read the module contract first, and warn the other sessions of the date.
-- Done when: `std/gpu` depends on `core` and the bindings of the system only, Prism has no device code, a program computes on the GPU with
-  `#import("gpu")` alone, and the scripts of `Canvas` import no Prism.
+- Done: `std/gpu` contains the device backends, tests, and recording part of Canvas. It imports Core and the system bindings.
+  GUI owns the Canvas view and runner. `examples/scripts/gpu-compute.swgs` uses only `gpu`, and the Canvas example uses `gui` and `gpu`.
 - Related: design.gpu.002, std.softgpu.001
 
 ### design.gpu.004 — Show a window with the device
 
 - Tags: #feature #gpu #ui #windows #linux
-- Evidence: Vulkan draws no window today: Prism gives its image to OpenGL. On Windows, the GUI presents through a DirectComposition swap chain
-  that WGL fills through Direct3D 11 (`surfacecomposition.win32.swg`), which keeps the shadow and the transparency of a window.
-- Evidence: two graphics cards in one computer refuse the exchange between Vulkan and OpenGL, and `Canvas` then copies each image
-  (`67b43f2825`).
-- Decided: on Windows, Vulkan draws in the texture of the DirectComposition swap chain, imported as external memory, since a driver may not
-  offer transparency in a Vulkan swap chain. On Linux, it uses a Vulkan swap chain on XCB.
-- Next: write the output on Linux first, then the one of Windows behind the same interface.
-- Done when: on Linux, a test under Xvfb opens a window, resizes it, closes it and compares what it shows, with no message of the validation
-  layers. The path for Windows passes `sema --os windows` and keeps the shadow and the transparency by construction.
+- Done: `Gpu.VulkanWindow` presents an XCB swapchain on Linux. An Xvfb test compares the displayed colors before and after resize,
+  closes the window, and checks for Vulkan validation errors and state mismatches.
+- Done: the Windows backend imports DirectComposition buffers from the matching D3D11 adapter and presents after a shared GPU fence.
+  The layer keeps the native window frame, shadow and premultiplied transparency. Windows semantic checking passes.
+- Requires: Windows 11 build 22000 and WDDM 2.0 for the composition swapchain API. A native Windows driver run is still needed.
 - Related: design.gpu.003
 
 ### design.gpu.005 — Write the shaders of Pixel in Swag
 
 - Tags: #refactor #gpu #rendering
 - Evidence: Pixel has 15 shader files in GLSL, 966 lines, that the driver compiles when a program starts.
-- Next: write them in Swag, compiled with the module, and compare each one with `RenderCpu` on the parity scenes.
+- In progress: `RenderGpu` builds its stages from Swag with Pixel. The offscreen parity cases cover fills, clipping, layers, glyphs,
+  video and HDR. The window still uses the established renderer by default while parity coverage is expanded.
 - Done when: every shader of the 2D renderer is in Swag, and an opened window compiles no text.
 - Related: design.gpu.003
 
@@ -91,8 +85,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Tags: #feature #gpu #rendering
 - Evidence: `RenderOgl` is 5,800 lines without its bindings, behind `Pixel.IRenderer`, which `RenderCpu` also implements. The painter does not
   know which one draws.
-- Next: write `RenderGpu` for `IRenderer`: first rectangles and text, then clipping, layers, blur and backdrop, video planes and HDR, compressed
-  textures and readback. Keep `RenderOgl` beside it until design.gpu.008.
+- In progress: `RenderGpu` implements `IRenderer` for offscreen drawing. The current Vulkan cases cover fills, clipping, text, layers,
+  backdrop, planar video, HDR, compressed textures and readback. The remaining portable OpenGL integration cases must be exercised
+  before switching the GUI default.
 - Done when: `RenderGpu` passes every test tagged `integration.renderer.opengl`, renamed for it, within the tolerances of today.
 - Related: design.gpu.004, design.gpu.005, std.pixel.034, std.pixel.038
 
@@ -100,8 +95,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 
 - Tags: #feature #optim #memory #gpu #3d
 - Evidence: Swag Scope opens a Vulkan device beside the OpenGL context of its window, and exchanges three images with semaphores.
-- Next: let the application own the device, give it to `Prism.View` and to `Canvas`, and let the painter draw their targets as textures. State
-  which queue and which thread submits, so that a slow 3D frame never holds the interface.
+- In progress: explicit Vulkan applications share a device across their windows and Canvas can draw a texture on it for the painter.
+  Prism can provide the device's Cook stores and profile, and has a ticket exchange for its targets. `Prism.View` and Swag Scope still need
+  the device-owner scheduler so the renderer can publish a texture without holding the interface.
 - Done when: Swag Scope and the scripts of `Canvas` draw 3D with one device, no external image and no copy.
 - Related: design.gpu.006, std.prism.004
 

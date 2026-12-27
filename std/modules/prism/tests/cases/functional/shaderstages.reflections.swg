@@ -186,7 +186,7 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             let isHole  = x > 8 and x < 13 and y > 4 and y < 9
             let isEmpty = random.nextF32() < 0.1
             let light: Shading.F32x3 = [random.nextF32(), random.nextF32(), random.nextF32()]
-            let guide   = cast #bit (f32, SoftGpu.Image.packHalf2x16({depth, -1.9}))
+            let guide   = cast #bit (f32, Gpu.SoftGpu.Image.packHalf2x16({depth, -1.9}))
             samples.add(isHole ? cast(Shading.F32x4, [1, 1, 1, 2]) : cast(Shading.F32x4, [isEmpty ? -1.0_f32 : light.x, light.y, light.z, -depth]))
             motion.add([1.3, -0.4, depth, isHole ? 0.0_f32 : pane])
             previous.add([light.z, light.x, light.y, isHole ? 1.0_f32 : guide])

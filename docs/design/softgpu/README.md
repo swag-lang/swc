@@ -1,18 +1,18 @@
 # SoftGpu
 
-SoftGpu is a CPU software GPU. It is the engine under Prism's software device and lives in the
-Prism module, in `std/modules/prism/src/device/cpu/softgpu/`, as `Prism.SoftGpu`. It parses and
+SoftGpu is a CPU software GPU. It is the engine of `Gpu.CpuDevice` and lives
+in `std/modules/gpu/src/cpu/softgpu/`, as `Gpu.SoftGpu`. It parses and
 executes SPIR-V, samples image textures, rasterizes primitives and merges fragment outputs. It
 knows nothing of the rest of Prism, depends on Core only, and uses `Core.Math` for general
 floating-point operations.
 
 ## Layers
 
-- `Prism.SoftGpu.Image` owns texture storage, formats, decoding, samplers and shader image operations.
-- `Prism.SoftGpu.Spirv` owns SPIR-V parsing, entry-point metadata, instruction execution and bindings.
-- `Prism.SoftGpu.Raster` owns clipping, primitive setup, rasterization, interpolation, depth/stencil tests
+- `Gpu.SoftGpu.Image` owns texture storage, formats, decoding, samplers and shader image operations.
+- `Gpu.SoftGpu.Spirv` owns SPIR-V parsing, entry-point metadata, instruction execution and bindings.
+- `Gpu.SoftGpu.Raster` owns clipping, primitive setup, rasterization, interpolation, depth/stencil tests
   and color merging.
-- `Prism.SoftGpu.Ray` owns acceleration structures, their update and the traversal of ray queries. It
+- `Gpu.SoftGpu.Ray` owns acceleration structures, their update and the traversal of ray queries. It
   does not choose the splits of its hierarchies: the client passes a builder, which for the CPU
   device is that of Prism's traced scene.
 

@@ -220,3 +220,45 @@ private const Source =
     let actual = work.run("run -f m.swg")
     Swag.require(Utf8.contains(actual, "true") and Utf8.indexOf(actual, "said once") == Utf8.lastIndexOf(actual, "said once"), actual.toString())
 }
+
+// A structure of the constants of a shader can name a buffer, and an index in it gives the element of the device. The program
+// declares the type of the elements after both, so that only the index asks for its fields. The constants stay read-only.
+#test
+{
+    var work: DriverWorkspace
+    let source =
+        """
+        struct Elements!{T} { index: u32 }
+
+        impl Elements
+        {
+            #[Swag.Inline]
+            mtd const opIndexPtr(at: u32)->*T => Swag.Gpu.buffer!{T}(0, 2, .index) + at
+        }
+
+        struct Push { cells: Elements!{Cell}, count: u32 }
+
+        #[Swag.Shader(.Compute)]
+        func fill(push: Push)
+        {
+            push.cells[2].kind = push.count
+            WRITE
+        }
+
+        struct Cell { place: f32, kind: u32 }
+        """
+
+    let expected = ["shader ok: ", "sema_err_assign_to_const", "sema_err_assign_to_const"]
+    for write, i in ["", "push.count = 1", "push.cells = {1}"]
+    {
+        var text = String.from(source)
+        text.replace("WRITE", write)
+        work.add("s.swg", text)
+        let actual = work.run("sema -f s.swg --shader-stats")
+        Swag.require(Utf8.contains(actual, expected[i]), actual.toString())
+    }
+
+    // A function that a program calls still leaves what its parameter shows to its caller.
+    work.add("s.swg", "struct View { items: [*] s32 }\nfunc fill(view: View) { view.items[0] = 1; }\n")
+    Swag.require(Utf8.contains(work.run("sema -f s.swg"), "sema_err_assign_to_const"))
+}

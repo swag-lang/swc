@@ -6,6 +6,7 @@ ui_PointCount % points
 ui_LineCount % lignes
 ui_SkippedPrimitives % courbes et surfaces non affichées
 ui_MissingUnrealMeshes % références de maillage Unreal introuvables
+ui_SubstituteUnrealMeshes % références de maillage Unreal avec une géométrie de remplacement
 ui_MissingUnrealMaterials % références de matériau ou de texture Unreal non résolues
 ui_ApproximateUnrealMaterials % matériaux Unreal approximés
 ui_Grid           Grille

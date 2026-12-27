@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // A local eight-joint scene imports its clip and samples the same translation at its keyframes.
 #test

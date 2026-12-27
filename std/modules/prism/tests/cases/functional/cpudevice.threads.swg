@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Renders the glTF cube with the screen-space effects, the bloom and the automatic exposure on, which
 // run compute passes beside the draws, once with the device on the calling thread and once with
@@ -23,10 +23,10 @@ using Core, Core.Math, Prism.Vulkan
     var shared: Array!{Pixel.Image}
     for mode in 2
     {
-        let device = expect CpuDevice.openTest()
+        let device = expect Prism.openCpuDevice({checkShaders: true})
         defer CpuDevice.close(device)
-        Swag.require(device.threads, "a device shares its work between threads unless it is told not to")
-        device.threads = mode == 1
+        Swag.require(device.usesThreadPool(), "a device shares its work between threads unless it is told not to")
+        device.useThreadPool(mode == 1)
         let gpu: IDevice = device
         expect renderScene(gpu, ref scene, 96, mode == 1 ? ref shared : ref single, ref settings, 2)
     }

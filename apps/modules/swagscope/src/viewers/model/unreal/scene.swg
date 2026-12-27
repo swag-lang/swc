@@ -13,6 +13,7 @@ struct OpenedScene
 {
     scene:                Prism.Scene
     missing:              u32
+    substituteMeshes:     u32
     missingMaterials:     u32
     approximateMaterials: u32
     skyIntensity:         f32 = -1
@@ -95,7 +96,7 @@ func load(fileName: string)->OpenedScene fail
     reader.result.skyIntensity         = reader.lighting.skyIntensity
     if reader.result.skyIntensity > 0
     {
-        try addDaylight(ref reader.result.scene, reader.lighting.sky)
+        try reader.lighting.addDaylight(ref reader.result.scene)
     }
 
     reader.result.scene.generateTangents()
@@ -343,12 +344,6 @@ private impl SceneReader
             }
 
             let reference = try blueprint.objectReference(blueprint.exports[cast(u64, template)], "StaticMesh")
-            if blueprint.importPath(reference) == "/Engine/BasicShapes/Plane"
-            {
-                .surfaces.addWater(node, {{-0.5, 0, -0.5}, {0.5, 0, 0.5}}, false)
-                return
-            }
-
             mesh = try .componentMesh(ref blueprint, reference)
         }
 
@@ -412,7 +407,7 @@ private impl SceneReader
 
         if kind != .None
         {
-            try addLight(ref .result.scene, nodeIndex, source)
+            try .lighting.addLight(ref .result.scene, nodeIndex, source)
         }
 
         nodeIndices[index] = cast(s32, nodeIndex)
@@ -443,18 +438,43 @@ private impl SceneReader
             return cached.value < 0 ? Prism.NoMesh : cast(u32, cached.value)
         }
 
-        var meshIndex: s32 = -1
+        var path: String
         catch
         {
-            let asset = try Package.load(try projectAsset(.root, key))
-            for object, index in asset.exports where asset.className(object) == "StaticMesh"
-            {
-                meshIndex = cast(s32, try .addMesh(ref asset, index))
-                break
-            }
+            path = try projectAsset(.root, key)
         } as error
         {
             .lastAssetError = String.from(Errors.message(error))
+        }
+
+        var meshIndex: s32 = -1
+        if not path.isEmpty() and File.exists(path)
+        {
+            catch
+            {
+                let asset = try Package.load(path)
+                for object, index in asset.exports where asset.className(object) == "StaticMesh"
+                {
+                    meshIndex = cast(s32, try .addMesh(ref asset, index))
+                    break
+                }
+            } as error
+            {
+                .lastAssetError = String.from(Errors.message(error))
+            }
+        }
+        else
+        {
+            var substitute = stockMesh(key)
+            if not substitute.primitives.isEmpty()
+            {
+                meshIndex = cast(s32, try .recordMesh(#move substitute, [0_u32]))
+                .result.substituteMeshes += 1
+            }
+            else if not path.isEmpty()
+            {
+                .lastAssetError = Format.toString("Unreal mesh package is missing for %.", key)
+            }
         }
 
         .loaded[String.from(key)] = meshIndex

@@ -1,6 +1,6 @@
 #global private
 
-using Core.Math, Core, Prism.Vulkan
+using Core.Math, Core, Gpu.Vulkan
 
 const ArcadeGiColumns = 24
 const ArcadeGiRows    = 14

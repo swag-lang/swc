@@ -35,7 +35,7 @@ func budgetedCube()->Prism.Scene
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let before       = gpu.memoryStatus()
-    Swag.require(device.memoryBudgets == before.measured)
+    Swag.require(Gpu.Diagnostics.measuredMemoryBudget(device) == before.measured)
     Swag.require(before.heapCount >= 1 and before.localSize() > 0 and before.localBudget() > 0)
     for heap in before.heaps[0 until before.heapCount]
     {
@@ -134,8 +134,8 @@ func budgetedCube()->Prism.Scene
     let oldDenials = device.stats().budgetDenials
     scope
     {
-        device.memory.renderReserve = Budget
-        defer device.memory.renderReserve = 0
+        Gpu.Diagnostics.setRenderMemoryReserve(device, Budget)
+        defer Gpu.Diagnostics.setRenderMemoryReserve(device, 0)
         let denied = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device, oldDenials|()->bool
         {
             expect renderer.render(world, deref camera, target, {0, 0, 0, 1})

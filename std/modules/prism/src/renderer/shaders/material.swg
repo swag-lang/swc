@@ -2,6 +2,7 @@
 #global namespace Shading
 
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
+const ReflectionMapIndex = 20_u32
 
 // The material of a draw: one record of the material table, which a draw names in its push constants, so another material binds nothing.
 struct MaterialConstants
@@ -20,8 +21,10 @@ struct MaterialConstants
     diffuseTransmission: F32x4          // Color, factor.
     subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
     subsurfaceColor:     F32x4          // Scattering albedo, then one when the material gives it.
-    mappings:            [40] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
-    maps:                [20] U32x2     // Texture and sampler of each map.
+    mappings:            [42] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
+    maps:                [21] U32x2     // Texture and sampler of each map.
+    reflectionStrength:  f32            // Share of the reflected environment that comes from the material, negative for mirror-ball projection.
+    vertexColorChannels: u32            // RGB in bit zero, alpha in bit one.
     terrainLayers:       U32x4          // Records of the layers of a terrain plus one. Zero ends them.
     terrainParameters:   F32x2          // Terrain height blend and projection scale.
     wetnessResponse:     f32            // How much the projected wetness changes the surface.
@@ -84,6 +87,38 @@ struct TerrainSurfacePoint
 
 impl MaterialReader
 {
+    mtd const bakedIrradiance(table: u32, draw: *const DrawConstants)->F32x4
+    {
+        if table == 0
+        {
+            return splat4(0)
+        }
+
+        let index = draw.irradiance()
+        if index == 0
+        {
+            return splat4(0)
+        }
+
+        let map = irradianceSample(table, index)
+        if map.texture == 0
+        {
+            return splat4(0)
+        }
+
+        let uv = .texCoords[map.set]
+        if .options.pass() == .VisibilityResolve
+        {
+            let dx = map.direction(.quad.texDx[map.set])
+            let dy = map.direction(.quad.texDy[map.set])
+            let value = Swag.Gpu.sampleGradient(textureAt(map.texture), samplerAt(map.sampler), map.position(uv), dx, dy)
+            return withAlpha(value.xyz * map.strength, 1)
+        }
+
+        let value = Swag.Gpu.sample(textureAt(map.texture), samplerAt(map.sampler), map.position(uv))
+        return withAlpha(value.xyz * map.strength, 1)
+    }
+
     mtd const hasTerrain()->bool => .material.terrainLayers.x != 0
 
     // Samples one UV0 map of a layer. Gradients are taken before branching on the paint weights.
@@ -379,7 +414,21 @@ impl MaterialReader
             result.w *= .read(.Opacity).x
         }
 
-        return .key.has(SurfaceKey.VertexColor) ? result * .color : result
+        if .key.has(SurfaceKey.VertexColor)
+        {
+            let channels = .material.vertexColorChannels
+            if (channels & 1) != 0
+            {
+                result = withAlpha(result.xyz * .color.xyz, result.w)
+            }
+
+            if (channels & 2) != 0
+            {
+                result.w *= .color.w
+            }
+        }
+
+        return result
     }
 
     mtd const alphaCutoff()->f32 => .material.dielectric.z

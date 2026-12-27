@@ -417,7 +417,7 @@ impl VisibilityRaster
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.caps
+        let features = device.features()
         if not features.primitiveIds or
            not features.storageBuffers or
            not features.compute or

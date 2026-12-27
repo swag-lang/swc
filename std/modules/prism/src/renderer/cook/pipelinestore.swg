@@ -15,7 +15,7 @@ private struct PipelineReadCharge
     memory: Shared!{Cook.MemoryCharge}
 }
 
-impl IPipelineCacheLease for PipelineReadCharge
+impl Gpu.IPipelineCacheLease for PipelineReadCharge
 {
     mtd impl release()
     {
@@ -23,12 +23,12 @@ impl IPipelineCacheLease for PipelineReadCharge
     }
 }
 
-private func pipelineCacheName(key: PipelineCacheKey)->String
+private func pipelineCacheName(key: Gpu.PipelineCacheKey)->String
     => Format.toString("vulkan-%-%-%.cache", key.vendor, key.device, key.driver)
 
-impl IPipelineStore for PipelineFiles
+impl Gpu.IPipelineStore for PipelineFiles
 {
-    mtd const impl load(key: PipelineCacheKey)->PipelineCacheData fail
+    mtd const impl load(key: Gpu.PipelineCacheKey)->Gpu.PipelineCacheData fail
     {
         let name = pipelineCacheName(key)
         var path = Path.combine(.shaderDirectory, name)
@@ -58,7 +58,7 @@ impl IPipelineStore for PipelineFiles
         return result
     }
 
-    mtd const impl save(key: PipelineCacheKey, capacity: u64, fill: func||([..] u8)->u64 fail) fail
+    mtd const impl save(key: Gpu.PipelineCacheKey, capacity: u64, fill: func||([..] u8)->u64 fail) fail
     {
         let cache  = unwrap .cache
         let charge = Cook.reserveProcessCookMemory(capacity, cache.cookMemoryLimit())
@@ -90,7 +90,7 @@ impl IPipelineStore for PipelineFiles
 
 // Supplies the driver's cache in the local shader tier. A Canvas without a runtime shader store
 // owns a local cook cache of its own.
-func openPipelineStore(directory: string, cache: maybe *Cook.Cache = null)->IPipelineStore
+func openPipelineStore(directory: string, cache: maybe *Cook.Cache = null)->Gpu.IPipelineStore
     where result keeps cache
 {
     let result = Memory.new!{PipelineFiles}()

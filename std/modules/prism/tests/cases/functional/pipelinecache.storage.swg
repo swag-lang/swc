@@ -10,7 +10,7 @@ using Core
     defer catch Directory.delete(directory, true)
     let store = openPipelineStore(directory)
     defer store.release()
-    let key                      = PipelineCacheKey{vendor: 4098, device: 29772, driver: 10}
+    let key                      = Gpu.PipelineCacheKey{vendor: 4098, device: 29772, driver: 10}
     let name                     = "vulkan-4098-29772-10.cache"
     let legacyPath               = Path.combine(directory, name)
     let published                = Path.combine(directory, "shaders", name)

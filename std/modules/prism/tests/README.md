@@ -124,9 +124,3 @@ through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
 `cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
-
-## SoftGpu fixtures
-
-The GLSL and SPIR-V fixtures of the software GPU are under `fixtures/spirv/`, documented in
-`fixtures/spirv/README.md`. The compressed-block textures under `fixtures/dds/`, `fixtures/ktx/` and
-`fixtures/astc/` are described in `fixtures/compressedblocks.md`.

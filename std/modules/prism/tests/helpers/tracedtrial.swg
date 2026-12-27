@@ -137,7 +137,7 @@ impl TracedTrial
         var result: Array!{f32}
         for half in Swag.makeSlice(cast([*] const u16, bytes.toSlice().buffer), bytes.count / 2)
         {
-            let value = halfToFloat(half)
+            let value = Gpu.halfToFloat(half)
             Swag.require(value == value, "a texel is not a number")
             result.add(value)
         }

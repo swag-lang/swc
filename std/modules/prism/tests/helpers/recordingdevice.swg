@@ -504,7 +504,7 @@ impl RecordingDevice
     {
         .commands.clear()
         .uniforms.clear()
-        .uniforms.add(list.data.toSlice())
+        .uniforms.add(list.pushConstantData())
         var barriers:       Array!{RecordedBarrier}
         var recorded:       Array!{RecordedQuery}
         var pass:           Prism.TargetHandle
@@ -568,7 +568,7 @@ impl RecordingDevice
                 .use(command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
 
-            case .SetRegion:
+            case .SetRegion, .SetScissor:
                 Swag.require(pass.isValid(), "a region is set outside a pass")
 
             case .GenerateMipmaps:
@@ -583,7 +583,7 @@ impl RecordingDevice
                  .DrawIndexedIndirect, .DrawIndexedIndirectCount:
                 Swag.require(pass.isValid(), "a draw is recorded outside a pass")
                 Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind == .DrawIndexedIndirectCount
                 {
                     Swag.require(.owns(command.destination.id, .Buffer), "an indirect draw reads its count from an unknown buffer")
@@ -602,7 +602,7 @@ impl RecordingDevice
                 Swag.require(.featureSet.meshShaders, "a mesh draw is recorded on a device without mesh shaders")
                 Swag.require(pass.isValid(), "a mesh draw is recorded outside a pass")
                 Swag.require(.pipelineMesh(pipeline), "a mesh draw binds a pipeline without a mesh stage")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind != .DrawMeshTasks
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect mesh draw reads an unknown buffer")
@@ -618,7 +618,7 @@ impl RecordingDevice
             case .Dispatch, .DispatchIndirect:
                 Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
                 Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind == .DispatchIndirect
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect dispatch reads an unknown buffer")
@@ -1277,7 +1277,7 @@ impl Prism.IDevice for RecordingDevice
             fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
         }
 
-        let (width, height) = .viewSize(view)
+        let (width, height)     = .viewSize(view)
         var result: #returntype = {width: width, height: height, format: format}
         result.bytes.resize(cast(u64, width) * height * format.bytesPerTexel())
         return result

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Reads the ranges of a deferred primitive from their files, decodes the encoded ones, and builds
 // the primitive from them, as a renderer that streams it does.

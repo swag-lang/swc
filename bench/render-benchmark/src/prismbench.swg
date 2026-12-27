@@ -551,7 +551,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     watch.start()
 
     deref stage = "device"
-    let vulkan = try Prism.VulkanDevice.open({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
+    let vulkan = try Prism.openVulkanDevice({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
                                               cacheDirectory: options.shaderCache, bakedShaders: options.bakedShaders,
                                               compileShaders: options.compileShaders})
     let device: Prism.IDevice = vulkan

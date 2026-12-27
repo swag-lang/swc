@@ -11,7 +11,7 @@ func addCompressedDdsU32(result: *ConcatBuffer, value: u32)
     result.addNative(cast(u8, value >> 24))
 }
 
-func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
+internal func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
 {
     let blockBytes = format == .BC1 or format == .BC4 ? 8_u32 : 16_u32
     var result: ConcatBuffer
@@ -107,7 +107,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
     return result
 }
 
-func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
+internal func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
 {
     var target = renderer.createRenderTarget(4, 4)
     if not target.colorBuffer.isValid()
@@ -147,9 +147,11 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     var major, minor: GLint
     glGetIntegerv(GL_MAJOR_VERSION, ref major)
     glGetIntegerv(GL_MINOR_VERSION, ref minor)
-    let s3tc    = RenderOgl.hasExtension("GL_EXT_texture_compression_s3tc")
-    let rgtc    = RenderOgl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
-    let bptc    = RenderOgl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
+    let s3tc = RenderOgl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let rgtc = RenderOgl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
+    let bptc = RenderOgl.hasExtension("GL_ARB_texture_compression_bptc") or
+               major > 4 or
+               (major == 4 and minor >= 2)
     let swizzle = RenderOgl.hasExtension("GL_ARB_texture_swizzle") or major > 3 or (major == 3 and minor >= 3)
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
     for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]

@@ -1,0 +1,206 @@
+#global public
+
+using Core
+
+// Identifies one reservation of a slot in a [[Prism.ViewTargetExchange]].
+struct ViewTargetLease
+{
+    public readonly
+    {
+        slot:       u32     // One-based slot. Zero means no slot is available.
+        generation: u64     // Changes before the slot is reused.
+    }
+}
+
+impl ViewTargetLease
+{
+    mtd const isValid()->bool => .slot != 0
+}
+
+// A rendered target borrowed by a presenter on the same graphics device.
+struct BorrowedViewFrame
+{
+    public readonly
+    {
+        lease:  ViewTargetLease
+        target: Gpu.TargetHandle
+        ready:  Gpu.SubmitTicket     // The graphics submission that left its color in `.ShaderRead`.
+        serial: u64     // The request and picking pose that produced this image.
+    }
+}
+
+private enum ViewTargetState
+{
+    Idle
+    Recording
+    Ready
+    Held
+    Retired
+}
+
+private struct ViewTargetSlot
+{
+    generation: u64
+    state:      ViewTargetState
+    frame:      BorrowedViewFrame
+    retirement: u64     // Last graphics submission that can reference this slot.
+}
+
+// Passes the newest completed same-device target between a view and its presenter.
+//
+// One device owner allocates, transitions, submits and destroys the actual targets. The view and
+// the presenter exchange handles and graphics tickets. Pass a known completed value of that same
+// graphics timeline to [[Prism.ViewTargetExchange.reserve]] and [[Prism.ViewTargetExchange.take]].
+// Reserve a slot before rendering and retain its target until reclaiming that slot or draining
+// the exchange. A presenter can hold a slot across several paints and releases it with its last use.
+// None of these methods calls the device or waits for GPU work.
+#[Swag.NoCopy]
+struct ViewTargetExchange
+{
+    const Slots = 3_u32
+
+    lock:  Swag.Mutex
+    slots: [Slots] ViewTargetSlot
+    taken: u64
+}
+
+impl ViewTargetExchange
+{
+    // Reserves a target slot or returns an empty lease when the graphics queue or presenter holds them all.
+    mtd reserve(graphicsCompleted: u64)->ViewTargetLease
+    {
+        Sync.scopedLock(ref .lock)
+        for ref slot, index in .slots where slot.state == .Idle or (slot.state == .Retired and slot.retirement <= graphicsCompleted)
+        {
+            slot.generation += 1
+            slot.state      = .Recording
+            return {cast(u32, index + 1), slot.generation}
+        }
+
+        return {}
+    }
+
+    // Makes a rendered slot eligible for presentation when the graphics queue reaches `ready`.
+    // A publish overtaken by a newer request can retire once its recording finishes.
+    mtd publish(lease: ViewTargetLease, target: Gpu.TargetHandle, ready: Gpu.SubmitTicket, serial: u64)->bool
+    {
+        if not target.isValid() or ready.queue != .Graphics or not ready.isValid() or not serial
+        {
+            return false
+        }
+
+        Sync.scopedLock(ref .lock)
+        let slot = .find(lease, .Recording)
+        if not slot
+        {
+            return false
+        }
+
+        slot.frame      = {lease, target, ready, serial}
+        slot.retirement = ready.value
+        slot.state      = serial > .taken ? .Ready : .Retired
+        return true
+    }
+
+    // Retires a recording that will not be published. `lastUse` covers any work already submitted.
+    mtd cancel(lease: ViewTargetLease, lastUse: Gpu.SubmitTicket = {})->bool
+    {
+        if lastUse.isValid() and lastUse.queue != .Graphics
+        {
+            return false
+        }
+
+        Sync.scopedLock(ref .lock)
+        let slot = .find(lease, .Recording)
+        if not slot
+        {
+            return false
+        }
+
+        slot.retirement = lastUse.value
+        slot.state      = .Retired
+        return true
+    }
+
+    // Takes the newest completed frame and retires earlier offers that nobody has taken.
+    mtd take(graphicsCompleted: u64)->BorrowedViewFrame
+    {
+        Sync.scopedLock(ref .lock)
+        var newest: maybe *ViewTargetSlot
+        for ref slot in .slots where slot.state == .Ready and slot.frame.ready.value <= graphicsCompleted
+        {
+            if not newest or newest.frame.serial < slot.frame.serial
+            {
+                newest = slot
+            }
+        }
+
+        if not newest
+        {
+            return {}
+        }
+
+        newest.state = .Held
+        .taken       = newest.frame.serial
+        for ref slot in .slots where slot.state == .Ready and slot.frame.serial <= .taken
+        {
+            slot.state = .Retired
+        }
+
+        return newest.frame
+    }
+
+    // Returns a taken frame after its last sampling submission, or with an empty ticket when unused.
+    mtd release(lease: ViewTargetLease, lastUse: Gpu.SubmitTicket = {})->bool
+    {
+        if lastUse.isValid() and lastUse.queue != .Graphics
+        {
+            return false
+        }
+
+        Sync.scopedLock(ref .lock)
+        let slot = .find(lease, .Held)
+        if not slot or (lastUse.isValid() and lastUse.value < slot.frame.ready.value)
+        {
+            return false
+        }
+
+        slot.retirement = Math.max(lastUse.value, slot.frame.ready.value)
+        slot.state      = .Retired
+        return true
+    }
+
+    // Drops unclaimed frames when the owner stops accepting requests.
+    mtd discardReady()
+    {
+        Sync.scopedLock(ref .lock)
+        for ref slot in .slots where slot.state == .Ready
+        {
+            slot.state = .Retired
+        }
+    }
+
+    // Checks whether the device owner may destroy every target after stopping both endpoints.
+    mtd isDrained(graphicsCompleted: u64)->bool
+    {
+        Sync.scopedLock(ref .lock)
+        for slot in .slots where slot.state != .Idle and (slot.state != .Retired or slot.retirement > graphicsCompleted)
+        {
+            return false
+        }
+
+        return true
+    }
+
+    private mtd find(lease: ViewTargetLease, state: ViewTargetState)->maybe *ViewTargetSlot
+        where result from me
+    {
+        if not lease.isValid() or lease.slot > .Slots
+        {
+            return null
+        }
+
+        let slot = ref .slots[lease.slot - 1]
+        return slot.state == state and slot.generation == lease.generation ? slot : null
+    }
+}

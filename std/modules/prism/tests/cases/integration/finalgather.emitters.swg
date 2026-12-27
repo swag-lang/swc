@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Pixel, Prism.Vulkan
+using Core, Core.Math, Pixel, Gpu.Vulkan
 
 // Wide white panels keep the total emitting area large. A rare hit on a
 // red pin light must not paint the neutral floor in isolated red squares.

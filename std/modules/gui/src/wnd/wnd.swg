@@ -2726,7 +2726,7 @@ impl Wnd
         let lastSurface  = last?.surface
         let pointerEpoch = app.pointerFocusEpoch
 
-        if app.renderer.needsNativeWindow() and app.nativeFocusSurface != srfn
+        if app.usesNativeWindows() and app.nativeFocusSurface != srfn
         {
             if reason == .Programmatic or reason == .Pointer
             {
@@ -2781,7 +2781,7 @@ impl Wnd
             return .RejectedTarget
         }
 
-        if app.renderer.needsNativeWindow() and app.nativeFocusSurface != srfn
+        if app.usesNativeWindows() and app.nativeFocusSurface != srfn
         {
             return .Cancelled
         }

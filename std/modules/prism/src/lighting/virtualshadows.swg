@@ -515,7 +515,7 @@ impl VirtualShadowMaps
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.caps
+        let features = device.features()
         if not features.compute or not features.sampledDepth
         {
             return

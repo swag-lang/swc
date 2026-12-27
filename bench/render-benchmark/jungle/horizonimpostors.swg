@@ -12,7 +12,7 @@ private func impostorPath(directory: string, mesh: u32)->String
 func cookHorizonImpostors(sourcePath, directory: string, options: *const Options) fail
 {
     let source = try Scene.load(sourcePath)
-    let vulkan = try VulkanDevice.open({shaderFallbacks: false,
+    let vulkan = try Prism.openVulkanDevice({shaderFallbacks: false,
                                         cacheDirectory: options.shaderCache.toString()})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan

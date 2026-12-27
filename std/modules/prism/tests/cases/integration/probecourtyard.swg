@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // At one cell inside the fine grid, the receiving floor still gets half its
 // irradiance from the next cascade. The coarser grids keep their existing reach.

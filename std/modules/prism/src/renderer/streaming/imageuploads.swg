@@ -44,7 +44,7 @@ impl ImageUploadPool
     {
         let device        = unwrap .device
         let gpu:  IDevice = device
-        let completed     = device.queues[0].completed
+        let completed     = device.graphicsCompleted()
         let capacity      = Memory.align(size, 4096)
         var best: maybe *ImageUpload
         for upload in .buffers where upload.released.isRaised() and upload.submitted <= completed

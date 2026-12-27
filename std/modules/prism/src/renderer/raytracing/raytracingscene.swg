@@ -40,7 +40,7 @@ struct RayTracingScene
     building:         Array!{u32}      // Bottom levels of the initially uploaded scene.
     proxyBuilds:      Array!{RayProxyBuild}
     proxyBuilding:    Array!{RayProxyBuild}
-    proxyRecording:   maybe *VulkanProxyRecording
+    proxyRecording:   maybe *Gpu.VulkanProxyRecording
     proxyPace:        ProxyBuildPace
     entering:         u64     // Next entry of a traced scene batch still being published.
     pendingProxies:   bool
@@ -101,7 +101,7 @@ impl ProxyBuildPace
         return .structureNs > 0 and .estimateNs(count, triangles) <= .admissionNs(budgetNs)
     }
 
-    mtd observe(sample: ProxyBuildSample)
+    mtd observe(sample: Gpu.ProxyBuildSample)
     {
         if sample.elapsedNs <= 0 or
            not sample.count or
@@ -201,10 +201,10 @@ impl RayTracingScene
                     deref inputs = {}
                 }
 
-                recording.retired.add({build.bottom, build.positions, build.indices})
+                recording.keepGeometry(build.bottom, build.positions, build.indices)
             }
 
-            vulkan.retiredProxyRecordings.add(recording)
+            vulkan.retainRetiredProxyRecording(recording)
             .proxyRecording = null
             .proxyBuilding.clear()
         }
@@ -337,14 +337,14 @@ impl RayTracingScene
         }
 
         let inputs = ref .proxyInputs[primitive]
-        if device is VulkanDevice as vk where vk.captureTransfers
+        if device is VulkanDevice as vk where vk.capturesTransfers()
         {
-            let batch         = try vk.streamBatch()
+            let sequence      = try vk.prepareTransferBatch()
             let positionBytes = positions.toSlice()
             let indexBytes    = indices.toSlice()
-            batch.payloads.add(#move positions)
-            batch.payloads.add(#move indices)
-            inputs.uploadSequence = batch.sequence
+            vk.holdTransferBytes(#move positions)
+            vk.holdTransferBytes(#move indices)
+            inputs.uploadSequence = sequence
             inputs.positions      = try device.createBuffer({size: positionBytes.count, usage: .AccelerationInput}, positionBytes)
             inputs.indices        = try device.createBuffer({size: indexBytes.count, usage: .AccelerationInput}, indexBytes)
         }
@@ -393,14 +393,14 @@ impl RayTracingScene
         if device is VulkanDevice as native where not Swag.jit()
         {
             vulkan = native
-            native.captureTransfers = true
+            native.setTransferCapture(true)
         }
 
         defer
         {
             if vulkan
             {
-                vulkan.captureTransfers = false
+                vulkan.setTransferCapture(false)
                 vulkan.sealStreamBatch()
             }
         }
@@ -481,11 +481,10 @@ impl RayTracingScene
 
         for build in .proxyBuilding
         {
-            let structure = try vulkan.structure(build.bottom)
-            structure.built = true
+            try vulkan.markAccelerationBuilt(build.bottom)
         }
 
-        .proxyPace.observe(recording.sample)
+        .proxyPace.observe(recording.measurements())
         .finishProxyBuilds(device, true)
     }
 
@@ -535,7 +534,7 @@ impl RayTracingScene
         var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
-        var sample   = ProxyBuildSample{budgetNs: budget.gpuNs}
+        var sample   = Gpu.ProxyBuildSample{budgetNs: budget.gpuNs}
         var consumed = 0_u64
         for build in .proxyBuilds
         {
@@ -591,7 +590,7 @@ impl RayTracingScene
         var limit = 0x1000000_u32
         if device is VulkanDevice as vulkan
         {
-            limit = cast(u32, Math.min(cast(u64, limit), vulkan.maxAccelerationInstances))
+            limit = cast(u32, Math.min(cast(u64, limit), vulkan.maximumAccelerationInstances()))
         }
 
         // Retain every placement in the software hierarchy when the top level cannot fit.

@@ -2531,54 +2531,10 @@ private impl RasterState
         case .Hatch:
             let x = modFloor(cast(s32, Math.floor(paintPos.x - p.boundRect.x)), 8)
             let y = modFloor(cast(s32, Math.floor(paintPos.y - p.boundRect.y)), 8)
-            return hatchPixel(p.hatch, x, y) ? Color.fromArgb(Argb.White) : Color.fromArgb(Argb.Zero)
+            return Hatch.tile(p.hatch)[cast(u64, y * 8 + x)] != 0 ? Color.fromArgb(Argb.White) : Color.fromArgb(Argb.Zero)
 
         case .LinearGradient, .RadialGradient, .SweepGradient:
             return .sampleGradient(batch, paintPos)
-        }
-    }
-
-    func hatchPixel(style: HatchStyle, x, y: s32)->bool
-    {
-        let idx = cast(u64, (y * 8 + x))
-        switch #complete style
-        {
-        case .Dot:                   return Hatch.Dot[idx] != 0
-        case .Horizontal:            return Hatch.Horizontal[idx] != 0
-        case .HorizontalLight:       return Hatch.HorizontalLight[idx] != 0
-        case .HorizontalNarrow:      return Hatch.HorizontalNarrow[idx] != 0
-        case .Vertical:              return Hatch.Vertical[idx] != 0
-        case .VerticalLight:         return Hatch.VerticalLight[idx] != 0
-        case .VerticalNarrow:        return Hatch.VerticalNarrow[idx] != 0
-        case .SolidDiamond:          return Hatch.SolidDiamond[idx] != 0
-        case .OutlinedDiamond:       return Hatch.OutlinedDiamond[idx] != 0
-        case .HorizontalDark:        return Hatch.HorizontalDark[idx] != 0
-        case .VerticalDark:          return Hatch.VerticalDark[idx] != 0
-        case .Grid:                  return Hatch.Grid[idx] != 0
-        case .GridLarge:             return Hatch.GridLarge[idx] != 0
-        case .GridDotted:            return Hatch.GridDotted[idx] != 0
-        case .Cross:                 return Hatch.Cross[idx] != 0
-        case .CrossLarge:            return Hatch.CrossLarge[idx] != 0
-        case .Percent5:              return Hatch.Percent5[idx] != 0
-        case .Percent10:             return Hatch.Percent10[idx] != 0
-        case .Percent20:             return Hatch.Percent20[idx] != 0
-        case .Percent25:             return Hatch.Percent25[idx] != 0
-        case .Percent30:             return Hatch.Percent30[idx] != 0
-        case .Percent40:             return Hatch.Percent40[idx] != 0
-        case .Percent50:             return Hatch.Percent50[idx] != 0
-        case .Percent60:             return Hatch.Percent60[idx] != 0
-        case .Percent70:             return Hatch.Percent70[idx] != 0
-        case .Percent75:             return Hatch.Percent75[idx] != 0
-        case .Percent80:             return Hatch.Percent80[idx] != 0
-        case .Percent90:             return Hatch.Percent90[idx] != 0
-        case .CheckBoard:            return Hatch.CheckBoard[idx] != 0
-        case .CheckBoardLarge:       return Hatch.CheckBoardLarge[idx] != 0
-        case .Weave:                 return Hatch.Weave[idx] != 0
-        case .DiagonalForward:       return Hatch.DiagonalForward[idx] != 0
-        case .DiagonalForwardLight:  return Hatch.DiagonalForwardLight[idx] != 0
-        case .DiagonalBackward:      return Hatch.DiagonalBackward[idx] != 0
-        case .DiagonalBackwardLight: return Hatch.DiagonalBackwardLight[idx] != 0
-        case .DiagonalCross:         return Hatch.DiagonalCross[idx] != 0
         }
     }
 

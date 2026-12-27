@@ -386,7 +386,7 @@ func swungBar(step: u32)->Matrix4x4
         let device = openTestDevice()
         defer closeTestDevice(device)
         let gpu: IDevice = device
-        device.caps.indirectCount = device.caps.indirectCount and merges
+        Gpu.Diagnostics.setIndirectCount(device, device.features().indirectCount and merges)
         let features = gpu.features()
         if not features.compute or not features.sampledDepth
         {

@@ -96,7 +96,7 @@ func sceneWithPrototypes()->Scene
     Swag.require(count > 100)
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
-    device.caps.maxStorageBufferBytes = 17 * #sizeof(Shading.U32x4)
+    Gpu.Diagnostics.setStorageBufferLimit(device, 17 * #sizeof(Shading.U32x4))
     var scene = sceneWithPrototypes()
     let gpu:     IDevice = device
     var profile: Scatter.Profile

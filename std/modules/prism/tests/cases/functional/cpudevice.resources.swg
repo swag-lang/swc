@@ -60,13 +60,13 @@ using Core, Core.Math
     expect gpu.writeBufferRanges(buffer, [])
 
     let expected: [16] u8 = [1, 2, 3, 4, 0, 0, 0, 8, 9, 0, 0, 0, 1, 2, 3, 4]
-    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+    Swag.require((expect device.bufferBytes(buffer)) == expected)
 
     let outside: [2] BufferWrite = [{4, second}, {15, second}]
     var error:   Swag.Error
     discard catch gpu.writeBufferRanges(buffer, outside) into error
     Swag.require(failed(error))
-    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+    Swag.require((expect device.bufferBytes(buffer)) == expected)
 }
 
 // Buffers with a device address get distinct ranges that resolve back to their buffer.

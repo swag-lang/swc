@@ -4,7 +4,7 @@ using Swag, Core, Ogl
 
 // A realized offscreen drawable exercises the real shaders; CPU goldens cannot catch a GPU sampler
 // crossing the edge of a source rectangle into its brightly colored atlas neighbors.
-func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
+internal func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
 {
     var source = Image.create(8, 8, .BGRA8)
     for y in source.height
@@ -57,7 +57,7 @@ func renderSamplingScene(renderer: IRenderer, scale: f32)->Image
 }
 
 // Reconstructs 4:2:0 chroma across a sharp color edge on an eight-pixel video frame.
-func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
+internal func renderPlanarSamplingScene(renderer: IRenderer, scale: f32)->Image
 {
     const Width       = 8_u64
     const Height      = 8_u64

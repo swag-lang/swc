@@ -127,7 +127,7 @@ func measure(path, output: string, options: Options) fail
     var device: maybe IDevice
     if options.gpu or options.frames
     {
-        let vulkan = VulkanDevice.open({})
+        let vulkan = Prism.openVulkanDevice({})
         let opened: IDevice = vulkan
         device = opened
         Console.printf("device %\n", opened.features().identity)

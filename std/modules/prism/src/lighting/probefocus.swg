@@ -111,7 +111,7 @@ impl ProbeFocus
     }
 }
 
-private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
+private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const Gpu.BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
 {
     let origin    = inverse.transformPoint({x, y, -1})
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step
@@ -137,15 +137,15 @@ private struct FocusRay
 
 private impl FocusRay
 {
-    mtd const entry(node: *const BvhNode, origin, direction: Vector3)->f32
+    mtd const entry(node: *const Gpu.BvhNode, origin, direction: Vector3)->f32
     {
         var first = 0_f32
         var last  = .closest
         for axis in 3
         {
-            let component = axisOf(direction, axis)
-            let lo        = axisOf(node.lo, axis) - axisOf(origin, axis)
-            let hi        = axisOf(node.hi, axis) - axisOf(origin, axis)
+            let component = Gpu.axisOf(direction, axis)
+            let lo        = Gpu.axisOf(node.lo, axis) - Gpu.axisOf(origin, axis)
+            let hi        = Gpu.axisOf(node.hi, axis) - Gpu.axisOf(origin, axis)
             if component == 0
             {
                 if lo > 0 or hi < 0
@@ -171,7 +171,7 @@ private impl FocusRay
 
     // Keep the ray parameter in view units even in scaled instances. Visit nearer
     // boxes first and reject a partial result only if a live branch was skipped.
-    mtd trace(scene: *const RayScene, nodes, blas: [..] const BvhNode, index: u32, origin, direction: Vector3, top: bool, distance: f32 = -1)
+    mtd trace(scene: *const RayScene, nodes, blas: [..] const Gpu.BvhNode, index: u32, origin, direction: Vector3, top: bool, distance: f32 = -1)
     {
         let node = ref nodes[index]
         let near = distance < 0 ? .entry(node, origin, direction) : distance

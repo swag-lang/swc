@@ -783,6 +783,7 @@ private impl Renderer
             frame.counts[3] |= Shading.FramePanorama
         }
 
+        frame.irradiance.x = .bakedIrradianceTable.buffer.descriptor.index
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
         let top = try .prepareTracedStructures()
         try .rayScene.writeFrame(.device, top)
@@ -813,12 +814,12 @@ private impl Renderer
                     var ready   = .fixedFrameSeconds > 0
                     if not ready
                     {
-                        ready = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                        ready = catch restore.waitForReadiness(Time.Duration.fromMilliseconds(20)) orelse false
                     }
 
                     if ready
                     {
-                        restore.work.wait()
+                        restore.waitForRecording()
                     }
                 }
                 else
@@ -829,7 +830,7 @@ private impl Renderer
 
             if let restore = cook.pending
             {
-                if restore.work.isPending()
+                if restore.isRecording()
                 {
                     return 0
                 }
@@ -858,8 +859,8 @@ private impl Renderer
 
             if not cook.restored and
                .rayStructures.building.count and
-               vulkan.accelerationWarmupStarted and
-               not vulkan.accelerationWarmupBottoms
+               vulkan.accelerationIsWarming() and
+               not vulkan.hasWarmedBottomStructures()
             {
                 catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), .rayStructures.preferFastBuild)
                 if not vulkan.accelerationReady()

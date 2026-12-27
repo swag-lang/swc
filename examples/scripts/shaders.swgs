@@ -1411,7 +1411,18 @@ func onViewEvent(view: *Wnd, evt: IEvent)->bool
 #main
 {
     var app: Gui.Application
-    let surface = expect app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
+    var startup: maybe *Surface
+    catch
+    {
+        try app.useVulkan()
+        startup = try app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
+    } as error
+    {
+        Gui.reportStartupError("Shaders", error)
+        Env.exit(1)
+    }
+
+    let surface = unwrap startup
     surface.setTitle("Shaders")
     g_View = Gui.Canvas.View.create(surface.view(), func(canvas: *Gpu.Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
     g_View.dockStyle   = .Center

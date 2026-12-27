@@ -358,26 +358,29 @@ impl GpuPaintRecording
     {
         .enterPass()
         .setScissor(draw.clip)
-        let push = draw.brush
-        if draw.glyph.mode != .None
+        let push  = draw.brush
+        let glyph = draw.glyph
+        // Text decorations draw with full coverage between the font command and the atlas binding.
+        let full = draw.full or glyph.mode != .None
+        if glyph.mode != .None and glyph.atlas.handle.isValid()
         {
-            try .drawGlyph(renderer, draw.glyph, push, blend, mask)
+            try .drawGlyph(renderer, glyph, push, blend, mask)
         }
         else if draw.planar
         {
-            .selectPipeline(try renderer.pipelineFor({draw.full ? .Yuv : .YuvCoverage, blend, mask, .surface.format}))
+            .selectPipeline(try renderer.pipelineFor({full ? .Yuv : .YuvCoverage, blend, mask, .surface.format}))
             .list.setPushConstants(DeviceShaders.YuvPush{push, draw.video})
         }
         else if draw.filter.kind != .None
         {
             try .drawFilter(renderer, draw, blend, mask)
         }
-        else if draw.full and push.maskMode == .None and push.source == .Solid
+        else if full and push.maskMode == .None and push.source == .Solid
         {
             .selectPipeline(try renderer.pipelineFor({.Solid, blend, mask, .surface.format}))
             .list.setPushConstants(push.transform)
         }
-        else if draw.full and push.maskMode == .None and push.source == .Texture
+        else if full and push.maskMode == .None and push.source == .Texture
         {
             .selectPipeline(try renderer.pipelineFor({.Rgba, blend, mask, .surface.format}))
             .list.setPushConstants(DeviceShaders.RgbaPush{
@@ -385,7 +388,7 @@ impl GpuPaintRecording
         }
         else
         {
-            .selectPipeline(try renderer.pipelineFor({draw.full ? .Brush : .Coverage, blend, mask, .surface.format}))
+            .selectPipeline(try renderer.pipelineFor({full ? .Brush : .Coverage, blend, mask, .surface.format}))
             .list.setPushConstants(push)
         }
 

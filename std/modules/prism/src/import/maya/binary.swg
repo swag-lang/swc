@@ -210,11 +210,11 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             {
                 var value    = BinaryCursor{bytes: chunk.content}
                 let property = try value.cString()
-                let group    = objectGroup(property)
-                if group != Missing and isGroupComponents(property)
+                let plug     = meshObjectPlug(property)
+                if plug.valid and plug.group != Missing and isGroupComponents(property)
                 {
                     try value.skip(1)
-                    discard document.shapes[shape].groups.add(group, try readBinaryComponents(ref value))
+                    discard document.shapes[shape].groups.add(objectGroupKey(plug), try readBinaryComponents(ref value))
                 }
             }
 

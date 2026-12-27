@@ -61,7 +61,7 @@ struct Shape
     uv:           HashTable!{u32, Vector2}
     colors:       HashTable!{u32, Vector4}
     faces:        HashTable!{u32, Face}
-    groups:       HashTable!{u32, Array!{IndexRange}}
+    groups:       HashTable!{u64, Array!{IndexRange}}
     binaryMesh:   [..] const u8 = []     // Stored geometry of an intermediate Maya Binary shape.
     faceCount:    u32
     intermediate: bool
@@ -91,10 +91,10 @@ impl Shape
 
         if isGroupComponents(name)
         {
-            let group = objectGroup(name[1 until])
-            if group != Missing
+            let plug = meshObjectPlug(name[1 until])
+            if plug.valid and plug.group != Missing
             {
-                discard .groups.add(group, try readComponents(reader))
+                discard .groups.add(objectGroupKey(plug), try readComponents(reader))
                 return
             }
         }

@@ -2,12 +2,17 @@
 
 using Core, Core.Math, Core.Errors
 
-// Returns the object group of the first mesh instance, when the plug names one.
-func objectGroup(plug: string)->u32
+struct MeshObjectPlug
 {
+    instance, group: u32 = Missing
+    valid: bool
+}
+
+func meshObjectPlug(plug: string)->MeshObjectPlug
+{
+    var instance     = Missing
     var tail: string = ""
-    for prefix in ["iog[0].og[", "iog.og[",
-                   "instObjGroups[0].objectGroups[", "instObjGroups.objectGroups["]
+    for prefix in ["iog", "instObjGroups"]
     {
         if Utf8.startsWith(plug, prefix)
         {
@@ -18,17 +23,51 @@ func objectGroup(plug: string)->u32
 
     if tail.count == 0
     {
-        return Missing
+        return {valid: plug == "iog" or plug == "instObjGroups"}
     }
 
-    let end = Utf8.indexOf(tail, ']')
-    if end == Swag.U64.Max
+    if tail[0] == '['
     {
-        return Missing
+        let end = Utf8.indexOf(tail, ']')
+        if end == Swag.U64.Max
+        {
+            return {}
+        }
+
+        instance = catch StrConv.toU32(tail[1 until end]) { return {} }
+        if instance == Missing
+        {
+            return {}
+        }
+
+        tail = tail[end + 1 until]
     }
 
-    return catch StrConv.toU32(tail[until end]) { return Missing }
+    if tail.count == 0
+    {
+        return {instance, Missing, true}
+    }
+
+    for prefix in [".og[", ".objectGroups["]
+    {
+        if Utf8.startsWith(tail, prefix)
+        {
+            let end = Utf8.indexOf(tail, ']')
+            if end == Swag.U64.Max
+            {
+                return {}
+            }
+
+            let group = catch StrConv.toU32(tail[prefix.count until end]) { return {} }
+            return {instance, group, group != Missing}
+        }
+    }
+
+    return {}
 }
+
+func objectGroupKey(plug: MeshObjectPlug)->u64
+    => Math.make64(plug.instance == Missing ? 0 : plug.instance, plug.group)
 
 func isGroupComponents(plug: string)->bool
     => Utf8.endsWith(plug, ".gcl") or Utf8.endsWith(plug, ".objectGrpCompList")

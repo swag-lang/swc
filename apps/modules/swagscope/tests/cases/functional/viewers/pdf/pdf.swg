@@ -863,8 +863,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(restored.pdfView.effectiveZoom() == 1.5)
 }
 
-// The page controls float over the document like a video's transport: the document keeps its
-// whole area, the pointer brings the controls back, and they leave once it rests.
+// The page controls keep their own row when the pointer rests or moves.
 #test
 {
     let fileName = createPdfFixture()
@@ -872,11 +871,12 @@ func recordPdfFailure(view: *Wnd, reason: string)
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, true)
     Swag.require(window.currentView is PdfDocument.Panel)
-    Swag.require(window.documentPanel.margin.w == 0 and window.usesTimedViewerBar())
+    let area = window.documentArea()
+    Swag.require(not window.usesTimedViewerBar() and area.bottom() <= window.viewerBar.position.y)
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
-    Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea().contains(window.viewerBar.position))
+    Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea() == area)
     window.concealViewerBar()
-    Swag.require(not window.viewerBar.isLocallyVisible() and not window.viewerBarShown)
+    Swag.require(window.viewerBar.isLocallyVisible() and window.documentArea() == area)
     window.notePointer(window.pointerPosition + Math.Point{1, 0})
     Swag.require(window.viewerBar.isLocallyVisible())
 }

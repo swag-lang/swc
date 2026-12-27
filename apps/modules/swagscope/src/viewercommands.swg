@@ -2980,6 +2980,11 @@ impl ViewerWindow
     // Opens the sheet of readings on what the window shows.
     mtd openInformation()
     {
+        if .shortSearch() and not .docksInformation()
+        {
+            .hideSearch()
+        }
+
         .placeInformation()
         .refreshInformation()
         .infoSheet.open()
@@ -3016,7 +3021,7 @@ impl ViewerWindow
             .information.stop()
         }
 
-        .layoutSearchBar()
+        .layoutFloatingParts()
     }
 
     // Describes what the window shows in the information sheet: the open file, or the item chosen

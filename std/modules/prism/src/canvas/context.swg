@@ -76,7 +76,6 @@ private struct CachedPipeline
 private struct SharedSlot
 {
     shared:   VulkanSharedTarget
-    image:    Pixel.ExternalImage
     texture:  Pixel.Texture
     returned: bool     // Whether OpenGL had the image, so that Vulkan takes it back.
 }
@@ -180,7 +179,6 @@ impl Context
         {
             for ref slot in .slots
             {
-                slot.image.close()
                 vulkan.destroySharedTarget(ref slot.shared)
             }
 
@@ -487,11 +485,14 @@ private impl Context
         if desc.width != .width or desc.height != .height
         {
             .renderer!.removeTexture(ref slot.texture)
-            slot.image.close()
             vulkan.destroySharedTarget(ref slot.shared)
             slot.returned = false
             slot.shared   = try vulkan.createSharedTarget(.width, .height)
-            slot.image    = try vulkan.exportSharedTarget(ref slot.shared)
+
+            // The window takes the image before anything is drawn in it: a window that another graphics device
+            // draws refuses it, and the canvas then copies. The import takes the handles, even when it fails.
+            let image = try vulkan.exportSharedTarget(ref slot.shared)
+            slot.texture = try .renderer.importExternalImage(image)
         }
         else if slot.returned
         {
@@ -508,14 +509,6 @@ private impl Context
         let renderer = unwrap .renderer
         let slot     = ref .slots[.slot - 1]
         try .vulkan!.transferSharedTarget(ref slot.shared, toOpenGl: true)
-        if slot.image.memoryHandle
-        {
-            // The import takes the handles, even when it fails.
-            let image = slot.image
-            slot.image   = {}
-            slot.texture = try renderer.importExternalImage(image)
-        }
-
         try renderer.acquireExternalImage(slot.texture, hold: true)
         slot.returned = true
         if .shown

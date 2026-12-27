@@ -44,6 +44,7 @@ enum Format
     Etc2Rgba         // ETC2 RGBA blocks of 16 bytes: EAC alpha, then ETC2 color.
     Etc2RgbaSrgb     // ETC2 RGBA blocks holding sRGB color.
     Bgra8            // Blue, green, red and alpha as 8-bit normalized channels.
+    R16Unorm         // Red as a normalized unsigned 16-bit sample.
 }
 
 impl Format
@@ -53,8 +54,8 @@ impl Format
     {
         switch me
         {
-        case .R8:       return 1
-        case .R16Float: return 2
+        case .R8: return 1
+        case .R16Float, .R16Unorm: return 2
 
         case .Rgba8, .Rgba8Srgb, .Bgra8, .Rg16Float, .Depth32Float,
              .R32Float, .R32Uint, .Rg11B10Float, .Rgb10A2:
@@ -108,9 +109,9 @@ impl Format
     {
         switch me
         {
-        case .R8, .R16Float, .R32Float, .R32Uint, .Depth32Float, .Bc4:        return 1
+        case .R8, .R16Float, .R16Unorm, .R32Float, .R32Uint, .Depth32Float, .Bc4: return 1
         case .Rg16Float, .Rg32Float, .Rg32Uint, .Bc5: return 2
-        case .Rg11B10Float, .Bc6hUfloat, .Bc6hSfloat, .Etc2Rgb, .Etc2RgbSrgb: return 3
+        case .Rg11B10Float, .Bc6hUfloat, .Bc6hSfloat, .Etc2Rgb, .Etc2RgbSrgb:     return 3
         default: return 4
         }
     }
@@ -169,6 +170,7 @@ impl Format
         case .Depth32Float, .R32Float: return {readF32(texel), 0, 0, 1}
         case .R8:        return {unorm8ToFloat(cast(u32, texel[0])), 0, 0, 1}
         case .R16Float:  return {halfToFloat(readU16(texel)), 0, 0, 1}
+        case .R16Unorm:  return {cast(f32, readU16(texel)) / 65535, 0, 0, 1}
         case .Rg32Float: return {readF32(texel), readF32(texel + 4), 0, 1}
         case .R32Uint:   return {cast(f32, Math.readLittleEndian!{u32}(texel)), 0, 0, 1}
         case .Rg32Uint:  return {cast(f32, Math.readLittleEndian!{u32}(texel)), cast(f32, Math.readLittleEndian!{u32}(texel + 4)), 0, 1}
@@ -244,6 +246,9 @@ impl Format
 
         case .R16Float:
             writeU16(texel, floatToHalf(value.x))
+
+        case .R16Unorm:
+            writeU16(texel, cast(u16, toUnorm(value.x, 65535)))
 
         case .Rg32Float:
             Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))

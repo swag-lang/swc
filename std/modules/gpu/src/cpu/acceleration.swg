@@ -133,6 +133,11 @@ impl CpuDevice
 
             for part in desc.geometries
             {
+                if part.vertexFormat == .Unorm8x4 or part.vertexFormat == .Float1
+                {
+                    fail Errors.BadParameterError{"acceleration structures require floating-point positions"}
+                }
+
                 discard try .inputBytes(part.vertexBuffer, part.vertexOffset)
                 if part.indexBuffer.isValid()
                 {

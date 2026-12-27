@@ -1102,6 +1102,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   paint, height blends and world-aligned projections to the same PBR inputs. The importer can
   translate individual texture operations and uses a representative layer where those signals
   cannot be expressed as a texture binding.
+- Progress: Scope reads constant UV rotations and parameterized channel masks. It can bake a pair
+  of color textures with shared UVs and a constant blend weight. Height and vertex paint still
+  determine layers at the surface and need the material evaluation path described below.
 - Evidence: with the procedural grid function, parent and material instances present,
   [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
   produces two approximated materials. Trace the graph inputs that were replaced before extending

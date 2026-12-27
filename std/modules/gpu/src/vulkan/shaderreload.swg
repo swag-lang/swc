@@ -786,7 +786,7 @@ impl VulkanDevice
             .depthTest        = live.depthTest
             .depthWrite       = live.depthWrite
             .depthCompare     = live.depthCompare
-            .colorWrite       = live.colorWrite
+            .colorWriteMask   = live.colorWriteMask
             .alphaToCoverage  = live.alphaToCoverage
             .blend            = live.blend
             .depthBias        = live.depthBias
@@ -819,7 +819,7 @@ impl VulkanDevice
     // What it compiles is published to no tier: a set that is shipped or shared never holds a shader being written.
     private mtd reloadWords(source: Vulkan.Shader.Source)->Array!{u32} fail
     {
-        let cache = unwrap .shaderCache
+        let cache  = unwrap .shaderCache
         var cooked = cache.findStage(source)
         return cooked.origin == .Missing ? try cache.compileStage(source) : #move cooked.words
     }

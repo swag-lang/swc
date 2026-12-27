@@ -103,6 +103,9 @@ public func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[
     case .R8:
         result[0] = cast(f32, bytes[texel]) / 255
 
+    case .R16Unorm:
+        result[0] = cast(f32, cast([*] const u16, bytes)[texel]) / 65535
+
     case .R16Float:
         result[0] = halfToFloat(cast([*] const u16, bytes)[texel])
 

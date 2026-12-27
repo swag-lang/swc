@@ -24,9 +24,9 @@ struct UploadAllocation
 #[Swag.NoCopy]
 struct UploadRing
 {
-    device:     IDevice
+    device:     maybe IDevice = null
     buffer:     BufferHandle
-    mapped:     [..] u8
+    mapped:     [..] u8       = []
     regionSize: u64
     region:     u64     // Byte offset of the current region.
     used:       u64     // Bytes allocated in the current region.
@@ -51,7 +51,7 @@ impl UploadRing
     {
         if .buffer.isValid()
         {
-            .device.destroyBuffer(.buffer)
+            (unwrap .device).destroyBuffer(.buffer)
         }
     }
 
@@ -89,7 +89,7 @@ impl UploadRing
     {
         if .used > .flushed
         {
-            try .device.flushBuffer(.buffer, .region + .flushed, .used - .flushed)
+            try (unwrap .device).flushBuffer(.buffer, .region + .flushed, .used - .flushed)
             .flushed = .used
         }
     }

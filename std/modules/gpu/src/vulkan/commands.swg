@@ -134,6 +134,7 @@ struct VulkanEncoder
     bound:         VkPipeline
     inPass:        bool
     passFormats:   VulkanPassFormats
+    passArea:      PassRegion     // The render area inside which a scissor can write.
     passSamples:   u32
     passDepth:     bool
     readOnlyDepth: bool
@@ -773,20 +774,15 @@ impl VulkanEncoder
             let source = try device.buffer(command.buffer)
             let view   = TextureView{command.texture, command.level, command.face, command.layer}
             let (texture, width, height) = try device.textureView(view)
-            let bytes  = texture.format.byteCount(width, height)
-            if command.offset + bytes > source.size
-            {
-                fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
-            }
-
-            let layer = arrayLayer(texture.dimension, view)
+            let copy   = try textureCopyArea(texture.format, width, height, command.region, command.offset, source.size)
+            let layer  = arrayLayer(texture.dimension, view)
 
             with var region: VkBufferImageCopy
             {
                 .bufferOffset     = command.offset
                 .imageSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: command.level, baseArrayLayer: layer, layerCount: 1}
-                .imageOffset      = {0, 0, cast(s32, sliceOf(texture.dimension, view))}
-                .imageExtent      = {width, height, 1}
+                .imageOffset      = {cast(s32, copy.area.x), cast(s32, copy.area.y), cast(s32, sliceOf(texture.dimension, view))}
+                .imageExtent      = {copy.area.width, copy.area.height, 1}
             }
 
             vkd.vkCmdCopyBufferToImage(.commands, source.buffer, texture.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
@@ -802,6 +798,16 @@ impl VulkanEncoder
             var viewport = VkViewport{cast(f32, region.x), cast(f32, region.y), cast(f32, region.width), cast(f32, region.height), 0, 1}
             vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
             vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
+
+        case .SetScissor:
+            if not .inPass
+            {
+                fail Errors.BadParameterError{"a scissor is set outside a pass"}
+            }
+
+            let region = command.region.clippedTo(.passArea)
+            var rect   = VkRect2D{{cast(s32, region.x), cast(s32, region.y)}, {region.width, region.height}}
+            vkd.vkCmdSetScissor(.commands, 0, 1, ref rect)
 
         case .WriteTimestamp:
             try .requireBetweenPasses("a timestamp is written between the parts of a split pass")
@@ -1085,6 +1091,7 @@ impl VulkanEncoder
         .enterPass(target.desc.width, target.desc.height, formats, target.desc.samples, true)
         if region.width
         {
+            .passArea = region
             var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
             device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
             device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
@@ -1222,7 +1229,7 @@ impl VulkanEncoder
                 .sType       = .VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO
                 .imageView   = passView
                 .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
-                .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
+                .loadOp      = command.keep ? .VK_ATTACHMENT_LOAD_OP_LOAD : .VK_ATTACHMENT_LOAD_OP_CLEAR
                 .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
                 .clearValue.color.float32 = [command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w]
             }
@@ -1308,6 +1315,7 @@ impl VulkanEncoder
 
         .beginRendering(ref info, index)
         .enterPass(width, height, {}, 1, true)
+        .passArea = {cast(u32, area.offset.x), cast(u32, area.offset.y), area.extent.width, area.extent.height}
         var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
         device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
         device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
@@ -1324,6 +1332,7 @@ impl VulkanEncoder
     {
         .inPass        = true
         .passFormats   = formats
+        .passArea      = {0, 0, width, height}
         .passSamples   = samples
         .passDepth     = depth
         .readOnlyDepth = readOnlyDepth

@@ -81,6 +81,7 @@ data, fail to access a file, or fail in a backend use Swag's normal `fail` mecha
 
 #import("core")
 #import("truetype")
+#import("gpu")
 #static if #os == Swag.TargetOs.Windows
 {
     #import("win32")

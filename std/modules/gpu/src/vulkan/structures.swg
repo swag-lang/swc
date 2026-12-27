@@ -60,6 +60,7 @@ func structureVertexFormat(format: VertexFormat)->VkFormat
     case .Float2: return .VK_FORMAT_R32G32_SFLOAT
     case .Float3: return .VK_FORMAT_R32G32B32_SFLOAT
     case .Float4: return .VK_FORMAT_R32G32B32A32_SFLOAT
+    default:      return .VK_FORMAT_UNDEFINED
     }
 }
 
@@ -646,8 +647,14 @@ impl VulkanDevice
 
             for part in desc.geometries
             {
+                let format = structureVertexFormat(part.vertexFormat)
+                if format == .VK_FORMAT_UNDEFINED
+                {
+                    fail Errors.BadParameterError{"acceleration structures require floating-point positions"}
+                }
+
                 var properties: VkFormatProperties
-                .vki.vkGetPhysicalDeviceFormatProperties(.physical, structureVertexFormat(part.vertexFormat), ref properties)
+                .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
                 if not (properties.bufferFeatures & .VK_FORMAT_FEATURE_ACCELERATION_STRUCTURE_VERTEX_BUFFER_BIT_KHR)
                 {
                     fail Errors.BadParameterError{"the Vulkan device does not build acceleration structures from positions of this format"}

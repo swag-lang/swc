@@ -31,6 +31,8 @@ struct SurfaceValue
     approximate:   bool
     operations:    Array!{SurfaceOperation}
     flatten:       f32
+    blend:         Array!{SurfaceValue}
+    blendWeight:   Vector4
 }
 
 enum SurfaceOperator
@@ -65,10 +67,11 @@ private struct Parameter
 
 private struct MaterialParameters
 {
-    samples:  Array!{Parameter}
-    scalars:  Array!{Parameter}
-    colors:   Array!{Parameter}
-    switches: Array!{Parameter}
+    samples:    Array!{Parameter}
+    scalars:    Array!{Parameter}
+    colors:     Array!{Parameter}
+    switches:   Array!{Parameter}
+    blendColor: bool
 }
 
 #[Swag.EnumFlags]
@@ -532,6 +535,7 @@ private func readBlendMode(package: *const Package, reader: *Archive)->Prism.Alp
 
 private func readMaterialInput(package: *const Package, bytes: [..] const u8, parameters: *MaterialParameters, slot: SurfaceInput)->SurfaceValue fail
 {
+    parameters.blendColor = slot == .BaseColor
     var reader = Archive{bytes: bytes}
     let index  = try reader.number!{s32}()
     if index != 0
@@ -594,18 +598,23 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
 
     var reader = try package.objectData(item)
     try package.beginObjectProperties(ref reader)
-    var name:          String
-    var texture:       String
-    var factor:        Vector4 = {0, 0, 0, 1}
-    let multiply      = kind == "MaterialExpressionMultiply"
-    let lerp          = kind == "MaterialExpressionLinearInterpolate"
-    let staticSwitch  = kind == "MaterialExpressionStaticSwitchParameter" or kind == "MaterialExpressionStaticSwitch"
-    let binary        = multiply or lerp or kind == "MaterialExpressionAdd" or kind == "MaterialExpressionSubtract"
+    var name:    String
+    var texture: String
+    var factor:  Vector4 = {0, 0, 0, 1}
+    let multiply         = kind == "MaterialExpressionMultiply"
+    let lerp             = kind == "MaterialExpressionLinearInterpolate"
+    let staticSwitch     = kind == "MaterialExpressionStaticSwitchParameter" or kind == "MaterialExpressionStaticSwitch"
+    let divide           = kind == "MaterialExpressionDivide"
+    let binary           = multiply or
+                           divide or
+                           lerp or
+                           kind == "MaterialExpressionAdd" or
+                           kind == "MaterialExpressionSubtract"
     var a, b, alpha, input, coordinates, functionInputs, switchValue, low, high: [..] const u8 = []
     var functionRef:   s32
     var defaultSwitch: bool
     var constantA     = 0_f32
-    var constantB     = multiply ? 1_f32 : (kind == "MaterialExpressionPower" ? 2_f32 : 0_f32)
+    var constantB     = multiply or divide ? 1_f32 : (kind == "MaterialExpressionPower" ? 2_f32 : 0_f32)
     var constantAlpha = 0.5_f32
     var constantLow   = 0_f32
     var constantHigh  = 1_f32
@@ -858,6 +867,28 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
         return {factor: factor, present: true}
     }
 
+    if kind == "MaterialExpressionChannelMaskParameter"
+    {
+        var result = try readSignal(package, input, parameters, depth + 1, steps)
+        if let override = findParameter(parameters.colors.toSlice(), name)
+        {
+            factor = override.value.factor
+        }
+
+        let channels = [factor.x, factor.y, factor.z, factor.w]
+        for amount, channel in channels where amount == 1
+        {
+            if factor.x + factor.y + factor.z + factor.w == 1 and
+               Math.abs(factor.x) + Math.abs(factor.y) + Math.abs(factor.z) + Math.abs(factor.w) == 1
+            {
+                return surfaceChannel(#move result, cast(u32, channel))
+            }
+        }
+
+        result.approximate = true
+        return #move result
+    }
+
     if kind == "MaterialExpressionComponentMask" or
        kind == "MaterialExpressionReroute" or
        kind == "MaterialExpressionNamedRerouteDeclaration" or
@@ -882,7 +913,27 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
     {
         var left  = try readOperand(package, a, constantA, parameters, depth + 1, steps)
         var right = try readOperand(package, b, constantB, parameters, depth + 1, steps)
-        if not left.present or not right.present
+        if divide
+        {
+            let d = right.factor
+            if left.present and
+               right.present and
+               right.texture.isEmpty() and
+               Math.abs(d.x) >= 1e-5 and
+               Math.abs(d.y) >= 1e-5 and
+               Math.abs(d.z) >= 1e-5 and
+               Math.abs(d.w) >= 1e-5
+            {
+                left.factor      *= Vector4{1 / d.x, 1 / d.y, 1 / d.z, 1 / d.w}
+                left.approximate = left.approximate or right.approximate
+                return #move left
+            }
+
+            left.approximate = true
+            return #move left
+        }
+
+        if not lerp and (not left.present or not right.present)
         {
             return representativeSignal(left, right)
         }
@@ -894,7 +945,8 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
                 swap(ref left, ref right)
             }
 
-            left.factor *= right.factor
+            left.factor      *= right.factor
+            left.approximate = left.approximate or right.approximate
             return #move left
         }
 
@@ -906,7 +958,8 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
                 return representativeSignal(left, right)
             }
 
-            if weight.factor.x == 0 and
+            if not weight.approximate and
+               weight.factor.x == 0 and
                weight.factor.y == 0 and
                weight.factor.z == 0 and
                weight.factor.w == 0
@@ -914,7 +967,8 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
                 return #move left
             }
 
-            if weight.factor.x == 1 and
+            if not weight.approximate and
+               weight.factor.x == 1 and
                weight.factor.y == 1 and
                weight.factor.z == 1 and
                weight.factor.w == 1
@@ -922,25 +976,50 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
                 return #move right
             }
 
+            if not left.present or not right.present
+            {
+                return representativeSignal(left, right)
+            }
+
             if left.texture.isEmpty() and right.texture.isEmpty()
             {
-                left.factor += (right.factor - left.factor) * weight.factor
+                left.approximate = left.approximate or right.approximate or weight.approximate
+                left.factor      += (right.factor - left.factor) * weight.factor
                 return #move left
             }
 
             if left.texture.isEmpty() or right.texture.isEmpty()
             {
-                let one = Vector4{1, 1, 1, 1}
+                let approximate = left.approximate or right.approximate or weight.approximate
+                let one         = Vector4{1, 1, 1, 1}
                 if left.texture.isEmpty()
                 {
                     applySurfaceOperation(ref right, .Multiply, weight.factor)
                     applySurfaceOperation(ref right, .Add, left.factor * (one - weight.factor))
+                    right.approximate = approximate
                     return #move right
                 }
 
                 applySurfaceOperation(ref left, .Multiply, one - weight.factor)
                 applySurfaceOperation(ref left, .Add, right.factor * weight.factor)
+                left.approximate = approximate
                 return #move left
+            }
+
+            if parameters.blendColor and
+               left.coordinate == right.coordinate and
+               sameTextureTransform(left.transform, right.transform) and
+               not left.approximate and
+               not right.approximate and
+               not weight.approximate and
+               left.blend.isEmpty() and
+               right.blend.isEmpty()
+            {
+                var result = SurfaceValue{present: true, texture: left.texture, coordinate: left.coordinate,
+                                          transform: left.transform, blendWeight: weight.factor}
+                result.blend.add(#move left)
+                result.blend.add(#move right)
+                return #move result
             }
 
             return representativeSignal(left, right)
@@ -1010,21 +1089,8 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     default: return {}
     }
 
-    var reader = Archive{bytes: bytes}
-    let count  = try package.beginStructArray(ref reader, 64)
     var inputs: [2] [..] const u8 = [[], []]
-    for i in count
-    {
-        var property = Property{}
-        while try package.readProperty(ref reader, ref property)
-        {
-            if i < inputs.count and package.name(property.nameIndex) == "Input"
-            {
-                inputs[i] = property.data
-            }
-        }
-    }
-
+    try readFunctionInputs(package, bytes, inputs)
     var base = try readSignal(package, inputs[0], parameters, depth, steps)
     if name == "BreakOutFloat3Components"
     {
@@ -1082,6 +1148,23 @@ private func readFunctionSignal(package: *const Package, functionRef: s32, bytes
     return #move base
 }
 
+private func readFunctionInputs(package: *const Package, bytes: [..] const u8, inputs: [..] [..] const u8) fail
+{
+    var reader = Archive{bytes: bytes}
+    let count  = try package.beginStructArray(ref reader, 64)
+    for i in count
+    {
+        var property = Property{}
+        while try package.readProperty(ref reader, ref property)
+        {
+            if i < inputs.count and package.name(property.nameIndex) == "Input"
+            {
+                inputs[i] = property.data
+            }
+        }
+    }
+}
+
 private func representativeSignal(a, b: SurfaceValue)->SurfaceValue
 {
     var result = a.present and (not a.texture.isEmpty() or not b.present or b.texture.isEmpty()) ? a : b
@@ -1097,8 +1180,12 @@ private func surfaceChannel(value: #move SurfaceValue, channel: u32)->SurfaceVal
         value.factor = uniform(factors[channel]).factor
     }
 
-    value.channel       = channel
-    value.singleChannel = true
+    if not value.singleChannel
+    {
+        value.channel       = channel
+        value.singleChannel = true
+    }
+
     return #move value
 }
 
@@ -1164,17 +1251,23 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
     let kind     = package.className(item)
     let multiply = kind == "MaterialExpressionMultiply"
     let subtract = kind == "MaterialExpressionSubtract"
+    let reroute  = kind == "MaterialExpressionReroute" or
+                   kind == "MaterialExpressionNamedRerouteDeclaration" or
+                   kind == "MaterialExpressionNamedRerouteUsage"
     if not multiply and
        not subtract and
+       not reroute and
        kind != "MaterialExpressionAdd" and
-       kind != "MaterialExpressionTextureCoordinate"
+       kind != "MaterialExpressionTextureCoordinate" and
+       kind != "MaterialExpressionMaterialFunctionCall"
     {
         return false
     }
 
     var source = try package.objectData(item)
     try package.beginObjectProperties(ref source)
-    var a, b: [..] const u8 = []
+    var a, b, input, functionInputs: [..] const u8 = []
+    var functionRef: s32
     var constantA = 0_f32
     var constantB = multiply ? 1_f32 : 0_f32
     var exact     = true
@@ -1188,6 +1281,9 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
         case "UTiling":                result.transform.scale.x = try finiteFloat(ref value)
         case "VTiling":                result.transform.scale.y = try finiteFloat(ref value)
         case "UnMirrorU", "UnMirrorV": exact = exact and not property.truth
+        case "MaterialFunction":       functionRef = try value.number!{s32}()
+        case "FunctionInputs":         functionInputs = property.data
+        case "Input", "Declaration":   input = property.data
         case "A":                      a = property.data
         case "B":                      b = property.data
         case "ConstA":                 constantA = try finiteFloat(ref value)
@@ -1201,6 +1297,51 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
         return exact
     }
 
+    if reroute
+    {
+        return try readTextureCoordinates(package, input, parameters, result, depth + 1, steps)
+    }
+
+    if kind == "MaterialExpressionMaterialFunctionCall"
+    {
+        let path = package.importPath(functionRef)
+        if not Utf8.startsWith(path, "/Engine/Functions/") or
+           Path.fileName(path) != "CustomRotator" or
+           not functionInputs.count or
+           bytes.count < 8 or
+           Math.readLittleEndian!{u32}(bytes, 4) != 0
+        {
+            return false
+        }
+
+        var inputs: [3] [..] const u8 = [[], [], []]
+        try readFunctionInputs(package, functionInputs, inputs)
+
+        // The engine function takes UVs, the center of rotation, then the angle in turns.
+        let center = try readOperand(package, inputs[1], 0.5, parameters, depth + 1, steps)
+        let angle  = try readOperand(package, inputs[2], 0, parameters, depth + 1, steps)
+        if not center.present or
+           center.approximate or
+           not center.texture.isEmpty() or
+           not angle.present or
+           angle.approximate or
+           not angle.texture.isEmpty() or
+           not Math.isFinite(angle.factor.x)
+        {
+            return false
+        }
+
+        if inputs[0].count >= 4 and
+           Math.readLittleEndian!{s32}(inputs[0], 0) != 0 and
+           not (try readTextureCoordinates(package, inputs[0], parameters, result, depth + 1, steps))
+        {
+            return false
+        }
+
+        rotateTextureCoordinates(ref result.transform, {center.factor.x, center.factor.y}, angle.factor.x)
+        return true
+    }
+
     let right = try readOperand(package, b, constantB, parameters, depth + 1, steps)
     if right.present and
        right.texture.isEmpty() and
@@ -1209,6 +1350,11 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
         let value = Vector2{right.factor.x, right.factor.y}
         if multiply
         {
+            if result.transform.rotation.radians != 0 and value.x != value.y
+            {
+                return false
+            }
+
             result.transform.scale  *= value
             result.transform.offset *= value
         }
@@ -1228,6 +1374,11 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
         let value = Vector2{left.factor.x, left.factor.y}
         if multiply
         {
+            if result.transform.rotation.radians != 0 and value.x != value.y
+            {
+                return false
+            }
+
             result.transform.scale  *= value
             result.transform.offset *= value
         }
@@ -1245,6 +1396,14 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
     }
 
     return false
+}
+
+func rotateTextureCoordinates(transform: *Prism.TextureTransform, center: Vector2, turns: f32)
+{
+    let rotation    = Angle.fromRadians(Math.fract(turns) * 2 * Math.ConstF32.Pi)
+    let aboutOrigin = Prism.TextureTransform{rotation: rotation}
+    transform.offset   = center + aboutOrigin.apply(transform.offset - center)
+    transform.rotation = transform.rotation + rotation
 }
 
 private func fallbackSurface(parameters: *const MaterialParameters)->SurfaceSource

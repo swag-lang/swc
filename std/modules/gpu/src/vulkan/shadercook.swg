@@ -20,7 +20,7 @@ struct VulkanPipelineState
     depthTest:        bool
     depthWrite:       bool
     depthCompare:     CompareOp
-    colorWrite:       bool
+    colorWriteMask:   ColorWriteMask
     alphaToCoverage:  bool
     blend:            BlendMode
     depthBias:        f32
@@ -259,7 +259,7 @@ impl VulkanPipelineState
            .depthTest != other.depthTest or
            .depthWrite != other.depthWrite or
            .depthCompare != other.depthCompare or
-           .colorWrite != other.colorWrite or
+           .colorWriteMask != other.colorWriteMask or
            .alphaToCoverage != other.alphaToCoverage or
            .blend != other.blend or
            .depthBias != other.depthBias or
@@ -663,7 +663,7 @@ impl VulkanDevice
             .depthTest        = desc.depthTest
             .depthWrite       = desc.depthWrite
             .depthCompare     = desc.depthCompare
-            .colorWrite       = desc.colorWrite
+            .colorWriteMask   = desc.writtenChannels()
             .alphaToCoverage  = desc.alphaToCoverage
             .blend            = desc.blend
             .depthBias        = desc.depthBias
@@ -761,7 +761,7 @@ impl VulkanDevice
             .depthTest        = state.depthTest
             .depthWrite       = state.depthWrite
             .depthCompare     = state.depthCompare
-            .colorWrite       = state.colorWrite
+            .colorWriteMask   = state.colorWriteMask
             .alphaToCoverage  = state.alphaToCoverage
             .blend            = state.blend
             .depthBias        = state.depthBias

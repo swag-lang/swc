@@ -5,7 +5,7 @@ using Core, Ogl
 
 // Returns a DDS file of one level holding `blocks`: legacy under `fourCc` with alpha pixels, or
 // DX10 when `dxgi` is set.
-func topDownBlocksDds(fourCc: u32, width, height: u32, blocks: [..] const u8, dxgi: u32 = 0)->Array!{u8}
+internal func topDownBlocksDds(fourCc: u32, width, height: u32, blocks: [..] const u8, dxgi: u32 = 0)->Array!{u8}
 {
     var header: [32] u32
     header[0]  = 0x20534444
@@ -32,7 +32,7 @@ func topDownBlocksDds(fourCc: u32, width, height: u32, blocks: [..] const u8, dx
 }
 
 // Draws `texture` over a `width` by `height` target, texel for pixel, and reads it back.
-func drawTopDownTexture(renderer: IRenderer, texture: Texture, width, height: s32)->Image fail
+internal func drawTopDownTexture(renderer: IRenderer, texture: Texture, width, height: s32)->Image fail
 {
     var target = renderer.createRenderTarget(width, height)
     if not target.colorBuffer.isValid()
@@ -57,7 +57,7 @@ func drawTopDownTexture(renderer: IRenderer, texture: Texture, width, height: s3
 }
 
 // Draws the decoded blocks with the CPU renderer, the reference for the OpenGL texture.
-func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
+internal func drawDecodedBlocks(source: *const CompressedTextureSource)->Image fail
 {
     var decoded = try source.decode()
     var cpu:         RenderCpu

@@ -451,8 +451,10 @@ impl IPacketCodec for Codec
 
     mtd impl reset() {}
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let output  = cast([*] s16, destination)
         let precise = cast([*] f32, destination)
         let step    = sampleStep(.config.sampleBits)

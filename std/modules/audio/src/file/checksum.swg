@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core.Math
 
 // Advances the polynomial x^0 by a fixed number of bits in GF(2).

@@ -3,6 +3,7 @@
 //! Not supported: Other object types, band replication at rates without an index, core-coder dependencies, and extension flags.
 //! Role: This file reads and writes the configuration, and finds the sound that a stream really decodes to.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

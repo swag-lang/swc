@@ -3,6 +3,7 @@
 //! Not supported: Any other field, which is skipped.
 //! Role: This file reads the descriptor that MP4, QuickTime, and Core Audio files keep beside AAC packets.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors

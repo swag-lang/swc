@@ -1249,8 +1249,10 @@ impl IPacketCodec for Decoder
 
     mtd impl reset() => .resetState()
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         .streams[0].outputCount = 0
         .mixedCount = 0
         var frames: u64

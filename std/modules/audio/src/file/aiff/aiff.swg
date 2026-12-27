@@ -3,6 +3,7 @@
 //! Not supported: Nonintegral rates, compression into blocks, markers, loops, and writing.
 //! Role: Validates the FORM, COMM, FVER, and SSND chunks and exposes the original PCM payload.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aiff
 
 using Core, Core.Errors

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Produces the interleaved Float32 samples of a sound as a voice plays it.

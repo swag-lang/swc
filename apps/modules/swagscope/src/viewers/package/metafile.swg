@@ -21,7 +21,7 @@ func isMetafileName(path: string)->bool
 }
 
 // The faces that the text of a metafile takes: those of its family, or the embedded ones.
-private func metafileFace(request: *const Metafile.FaceRequest)->maybe *TypeFace
+private func metafileFace(request: *const Metafile.FaceRequest)->maybe *const TypeFace
 {
     let style = request.bold ? (request.italic ? FontFamilyStyle.BoldItalic : .Bold) : (request.italic ? FontFamilyStyle.Italic : .Regular)
     if request.character

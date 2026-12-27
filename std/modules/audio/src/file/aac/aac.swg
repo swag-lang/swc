@@ -3,6 +3,7 @@
 //! Not supported: Audio Data Interchange Format, the scalable sampling rate profile, and writing ADTS.
 //! Role: This file owns ADTS traversal, the decoder configuration it implies, and the streamed packet sound it builds.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

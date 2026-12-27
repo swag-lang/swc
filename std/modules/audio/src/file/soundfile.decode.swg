@@ -81,8 +81,7 @@ impl SoundFile
         var codec: CodecPcmToPcm16
         codec.configure(.encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
         let decoder: ICodec = ref codec
-        var empty:   u8
-        discard try decoder.initialize(ref empty, 0)
+        discard try decoder.initialize([])
 
         let bytesPerFrame = bytesPerSample * .channelCount
         var byteOffset    = firstFrame * bytesPerFrame
@@ -98,7 +97,7 @@ impl SoundFile
         {
             stream = try File.open(.path.toString(), .Open, .Read, .ReadWrite)
             try stream.seek(.Begin, .dataOffset + byteOffset)
-            window.reserve(Math.min(readSize, byteEnd - byteOffset))
+            window.resize(Math.min(readSize, byteEnd - byteOffset))
         }
 
         var decoded: Array!{s16}
@@ -128,7 +127,7 @@ impl SoundFile
                 }
                 else
                 {
-                    let read = Swag.makeSlice(window.storage(), wantedBytes)
+                    let read = window.toSlice()[until wantedBytes]
                     if not (try stream.readExact(read))
                     {
                         fail InvalidFormatError{"sound payload is truncated"}
@@ -149,24 +148,22 @@ impl SoundFile
 
             if direct
             {
-                let samples = Swag.makeSlice(cast([*] const s16, input.buffer), input.count / #sizeof(s16))
-                if not consumer(samples)
+                if not consumer(storedPcm16(input))
                 {
                     return
                 }
             }
             else
             {
-                let samples = input.count / bytesPerSample
-                decoded.reserve(samples)
-                let outputBytes = samples * #sizeof(s16)
-                let progress    = try decoder.decode(decoded.storage(), outputBytes, input.buffer, input.count)
-                if progress.bytesRead != input.count or progress.bytesWritten != outputBytes
+                decoded.resize(input.count / bytesPerSample)
+                let output   = Slice.asMutableBytes(decoded.toSlice())
+                let progress = try decoder.decode(output, input)
+                if progress.bytesRead != input.count or progress.bytesWritten != output.count
                 {
                     fail InvalidFormatError{"sound payload decoded to an unexpected size"}
                 }
 
-                if not consumer(Swag.makeSlice(decoded.storage(), samples))
+                if not consumer(decoded.toSlice())
                 {
                     return
                 }
@@ -201,7 +198,7 @@ impl SoundFile
             var remaining = destination
             try .decodePcm16(firstFrame, frameCount, func|ref remaining|(part)
             {
-                Memory.copy(remaining.buffer, part.buffer, part.count * #sizeof(s16))
+                Slice.copy(remaining[until part.count], part)
                 remaining = remaining[part.count to]
                 return true
             })
@@ -215,7 +212,8 @@ impl SoundFile
         }
 
         let offset = firstFrame * .channelCount * #sizeof(s16)
-        let bytes  = destination.count * #sizeof(s16)
+        let output = Slice.asMutableBytes(destination)
+        let bytes  = output.count
         if offset >= .dataSize or bytes > .dataSize - offset
         {
             fail InvalidFormatError{"sound payload is truncated"}
@@ -223,13 +221,13 @@ impl SoundFile
 
         if .isDataPreloaded()
         {
-            Memory.copy(destination.buffer, .data.storage() + offset, bytes)
+            Slice.copy(output, .data.toSlice()[offset until offset + bytes])
             return
         }
 
         var stream = try File.open(.path.toString(), .Open, .Read, .ReadWrite)
         try stream.seek(.Begin, .dataOffset + offset)
-        if not (try stream.readExact(Swag.makeSlice(cast([*] u8, destination.buffer), bytes)))
+        if not (try stream.readExact(output))
         {
             fail InvalidFormatError{"sound payload is truncated"}
         }
@@ -249,8 +247,7 @@ impl SoundFile
         var codec: CodecPcmToPcm16
         codec.configure(.encoding, .Pcm16, #typeof(CodecPcmToPcm16), unwrap Swag.getContext().allocator)
         let decoder: ICodec = ref codec
-        var empty:   u8
-        discard try decoder.initialize(ref empty, 0)
+        discard try decoder.initialize([])
 
         let bytesPerFrame = bytesPerSample * .channelCount
         var byteOffset    = firstFrame * bytesPerFrame
@@ -265,7 +262,7 @@ impl SoundFile
         {
             stream = try File.open(.path.toString(), .Open, .Read, .ReadWrite)
             try stream.seek(.Begin, .dataOffset + byteOffset)
-            window.reserve(Math.min(readSize, byteEnd - byteOffset))
+            window.resize(Math.min(readSize, byteEnd - byteOffset))
         }
 
         while byteOffset < byteEnd
@@ -289,7 +286,7 @@ impl SoundFile
             }
             else
             {
-                let read = Swag.makeSlice(window.storage(), wantedBytes)
+                let read = window.toSlice()[until wantedBytes]
                 if not (try stream.readExact(read))
                 {
                     fail InvalidFormatError{"sound payload is truncated"}
@@ -298,10 +295,10 @@ impl SoundFile
                 input = read
             }
 
-            let samples     = input.count / bytesPerSample
-            let outputBytes = samples * #sizeof(s16)
-            let progress    = try decoder.decode(cast([*] void, destination.buffer + destinationSampleOffset), outputBytes, input.buffer, input.count)
-            if progress.bytesRead != input.count or progress.bytesWritten != outputBytes
+            let samples  = input.count / bytesPerSample
+            let output   = Slice.asMutableBytes(destination[destinationSampleOffset until destinationSampleOffset + samples])
+            let progress = try decoder.decode(output, input)
+            if progress.bytesRead != input.count or progress.bytesWritten != output.count
             {
                 fail InvalidFormatError{"sound payload decoded to an unexpected size"}
             }
@@ -335,19 +332,20 @@ impl SoundFile
         try stream.seek(.Begin, .dataOffset + offset)
 
         var pcm: Array!{s16}
-        pcm.reserve(Math.min(frameCount, chunkFrames) * .channelCount)
+        pcm.resize(Math.min(frameCount, chunkFrames) * .channelCount)
         while remaining
         {
             let frames = Math.min(remaining, chunkFrames)
             let bytes  = frames * bytesPerFrame
+            let part   = pcm.toSlice()[until frames * .channelCount]
             if offset >= .dataSize or
                bytes > .dataSize - offset or
-               not (try stream.readExact(Swag.makeSlice(cast([*] u8, pcm.storage()), bytes)))
+               not (try stream.readExact(Slice.asMutableBytes(part)))
             {
                 fail InvalidFormatError{"sound payload is truncated"}
             }
 
-            if not consumer(Swag.makeSlice(pcm.storage(), frames * .channelCount))
+            if not consumer(part)
             {
                 return
             }
@@ -355,6 +353,15 @@ impl SoundFile
             remaining -= frames
             offset    += bytes
         }
+    }
+}
+
+// Returns the samples that stored PCM16 bytes hold, on a system that keeps them in the order of the file.
+private func storedPcm16(bytes: [..] const u8)->[..] const s16
+{
+    #[Swag.Trusted("The slice has the bytes of this count of samples, and any bytes make a valid number")]
+    {
+        return Swag.makeSlice(cast([*] const s16, bytes.buffer), bytes.count / #sizeof(s16))
     }
 }
 
@@ -404,19 +411,21 @@ private struct FlacDecodeJob
     error:      Swag.Error
 }
 
-// Reads and decodes `packet`, whose output takes `bytesPerFrame` for each sample frame.
+// Reads and decodes `packet`, whose output takes `bytesPerFrame` for each sample frame, and fills `destination`.
 internal func readPacketSamples(codec: IPacketCodec,
                                 source: *ByteSource,
                                 scratch: *Array!{u8},
                                 packet: SoundPacket,
                                 bytesPerFrame: u64,
-                                destination: [*] u8,
-                                destinationBytes: u64) fail
+                                destination: [..] u8) fail
+    where ends codec
+    where ends source.window
+    where ends scratch
 {
     // A packet without payload is a gap in the stream, delivered as silence.
     if not packet.byteSize
     {
-        Memory.clear(destination, destinationBytes)
+        Slice.clear(destination)
         return
     }
 
@@ -440,7 +449,7 @@ internal func readPacketSamples(codec: IPacketCodec,
 
     var whole: Array!{u8}
     let produced = try packet.decode(codec, payload, bytesPerFrame, ref whole, destination)
-    if produced != destinationBytes
+    if produced != destination.count
     {
         fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
     }
@@ -449,11 +458,10 @@ internal func readPacketSamples(codec: IPacketCodec,
 private func publishAc3Batch!{T}(batch: *Dolby.Ac3DecodeBatch!{T}, range: *SampleRange, channels: u32, consumer: func||([..] const T)->bool)->bool
 {
     let samples = channels * Dolby.Ac3PipelineFrames
-    let pcm     = batch.pcm.storage()
+    let pcm     = batch.pcm.toSlice()
     for packet in batch.count
     {
-        let output = pcm + packet * samples
-        if not range.publish(output[until samples], channels, consumer)
+        if not range.publish(pcm[packet * samples until (packet + 1) * samples], channels, consumer)
         {
             return false
         }
@@ -578,7 +586,7 @@ private impl SoundFile
 
         let allocator   = unwrap Swag.getContext().allocator
         let packetCodec = descriptor.create(.encoding, allocator, #typeof(T) == f32 ? .Float32 : .Pcm16)
-        defer cast(*Codec, packetCodec.buffer).destroy()
+        defer destroyCodec(packetCodec)
 
         let config = .packetConfig(beginPacket)
         try packetCodec.initialize(config, .sampleRate, .channelCount)
@@ -592,7 +600,7 @@ private impl SoundFile
 
         var source        = try .openSource(.ReadWrite)
         var packetBytes:  Array!{u8}
-        var decodedBytes: Array!{u8}
+        var decoded:      Array!{T}
         let firstPacket   = .firstDecodedPacket(ref descriptor, beginPacket, firstFrame)
         let decodedTarget = .leadingTrim + firstFrame
         var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
@@ -629,7 +637,7 @@ private impl SoundFile
                 else if count
                 {
                     let samplesPerPacket = AacBatchPacketFrames * .channelCount
-                    let samples = batchSamples.storage()
+                    let samples = batchSamples.toSlice()
                     for packetIndex in count
                     {
                         let offset = packetIndex * samplesPerPacket
@@ -644,17 +652,10 @@ private impl SoundFile
                 }
             }
 
-            let packet            = .packets[index]
-            let sampleCount       = cast(u64, packet.sampleFrameCount) * .channelCount
-            let decodedBytesCount = sampleCount * #sizeof(T)
-            if decodedBytes.count != decodedBytesCount
-            {
-                decodedBytes.resize(decodedBytesCount)
-            }
-
-            try readPacketSamples(packetDecoder, ref source, ref packetBytes, packet, .channelCount * #sizeof(T), decodedBytes.storage(), decodedBytesCount)
-            let samples = cast([*] const T, decodedBytes.storage())
-            if not range.publish(samples[until sampleCount], .channelCount, consumer)
+            let packet = .packets[index]
+            decoded.resize(cast(u64, packet.sampleFrameCount) * .channelCount)
+            try readPacketSamples(packetDecoder, ref source, ref packetBytes, packet, .channelCount * #sizeof(T), Slice.asMutableBytes(decoded.toSlice()))
+            if not range.publish(decoded.toSlice(), .channelCount, consumer)
             {
                 return
             }
@@ -801,18 +802,15 @@ private impl SoundFile
         let bytes = try source.peek(length)
         var packetSlices: Array!{AacPacketBytes}
         packetSlices.reserve(count)
-        let packets = packetSlices.storage()
         for index in count
         {
             let entry  = .packets[begin + index]
             let offset = entry.sourceOffset - start
-            packets[index] = bytes[offset until offset + entry.byteSize]
+            packetSlices.add(bytes[offset until offset + entry.byteSize])
         }
 
-        let sampleCount = count * samplesPerPacket
-        samples.reserve(sampleCount)
-        let output = samples.storage()
-        try Aac.decodePacketBatch!{T}(decoder, packets[until count], output[until sampleCount], lanes)
+        samples.resize(count * samplesPerPacket)
+        try Aac.decodePacketBatch!{T}(decoder, packetSlices.toSlice(), samples.toSlice(), lanes)
         return count
     }
 
@@ -968,7 +966,7 @@ private impl SoundFile
             let packet = .packets[job.nextPacket]
             let offset = (.packetStarts[job.nextPacket] - batchFrame) * .channelCount
             let count  = cast(u64, packet.sampleFrameCount) * .channelCount
-            try readPacketSamples(packetCodec, ref source, ref scratch, packet, .channelCount * #sizeof(T), cast([*] u8, destination + offset), count * #sizeof(T))
+            try readPacketSamples(packetCodec, ref source, ref scratch, packet, .channelCount * #sizeof(T), Slice.asMutableBytes(destination[offset until offset + count]))
             job.nextPacket += 1
         }
     }

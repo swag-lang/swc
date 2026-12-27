@@ -1482,8 +1482,10 @@ impl IPacketCodec for Codec
         .resetState()
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let sampleBytes = .base.sampleBytes()
         let frame       = try prepareFrame(packet, destinationSize / sampleBytes * #sizeof(s16), .sampleRate, .channels)
         .decodeFrame(ref frame, packet[frame.payloadOffset until frame.header.frameBytes])

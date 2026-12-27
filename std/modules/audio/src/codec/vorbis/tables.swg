@@ -3,6 +3,8 @@
 //! Not supported: Nothing else of the format lives here.
 //! Role: This file owns the one table of the Vorbis decoder that is stated rather than computed.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: libvorbis 1.3.7 floor1.c, https://github.com/xiph/vorbis/blob/v1.3.7/lib/floor1.c
 // @MODIFIED: The table was transcribed into a typed Swag array; no decoder code is reproduced.

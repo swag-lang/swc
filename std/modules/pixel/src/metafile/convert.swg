@@ -32,7 +32,7 @@ public struct FaceRequest
 // Returns the face to draw some text with, or null to leave the text out.
 //
 // The face stays borrowed until the conversion returns.
-public alias FaceResolver = maybe func(*const FaceRequest)->maybe *TypeFace
+public alias FaceResolver = maybe func(*const FaceRequest)->maybe *const TypeFace
 
 // Decodes bytes of a Windows code page, or returns an empty text for bytes that it does not know.
 //

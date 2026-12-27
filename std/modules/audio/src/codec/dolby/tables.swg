@@ -3,6 +3,7 @@
 //! Not supported: This directory does not select or decode a complete packet format by itself.
 //! Role: This file owns normative stream metadata, bit-allocation, hearing-threshold, rematrix, and transform-window tables.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 
 // Normative AC-3 tables from ATSC A/52:2018, sections 5 and 7.

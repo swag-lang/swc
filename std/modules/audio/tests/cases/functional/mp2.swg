@@ -98,9 +98,8 @@ private func mp2Load(name: string)->SoundFile
     let itf:   IPacketCodec = ref codec
     expect itf.initialize([], 48_000, 2)
     var pcm: [2304] s16
-    let output = cast([*] void, ref pcm[0])
-    Swag.require((expect itf.decodePacket(output, #sizeof(pcm), frame.toSlice())) == #sizeof(pcm))
+    Swag.require((expect itf.decodePacket(Slice.asMutableBytes(pcm), frame.toSlice())) == #sizeof(pcm))
 
-    requireError(try itf.decodePacket(output, #sizeof(pcm), frame.toSlice()[until frame.count - 1]), InvalidFormatError)
-    requireError(try itf.decodePacket(output, #sizeof(pcm) - 2, frame.toSlice()), BadParameterError)
+    requireError(try itf.decodePacket(Slice.asMutableBytes(pcm), frame.toSlice()[until frame.count - 1]), InvalidFormatError)
+    requireError(try itf.decodePacket(Slice.asMutableBytes(pcm)[until #sizeof(pcm) - 2], frame.toSlice()), BadParameterError)
 }

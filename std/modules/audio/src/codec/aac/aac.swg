@@ -2899,8 +2899,10 @@ impl IPacketCodec for AacCodec
         .resetState()
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let required = .packetFrames() * cast(u64, .outputChannels) * .base.sampleBytes()
         if destinationSize < required
         {

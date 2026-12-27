@@ -308,7 +308,7 @@ func makeFallbackTestBytes(symbols: bool)->Array!{u8} fail
     return bytes
 }
 
-func fallbackTestFace(symbols: bool)->*TypeFace fail
+func fallbackTestFace(symbols: bool)->*const TypeFace fail
 {
     let bytes = try makeFallbackTestBytes(symbols)
     return try TypeFace.create(symbols ? "pixel-fallback-symbol-fixture" : "pixel-fallback-primary-fixture", bytes.toSlice())

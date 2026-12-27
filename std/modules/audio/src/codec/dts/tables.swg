@@ -3,6 +3,7 @@
 //! Not supported: DTS extension-substream reconstruction tables.
 //! Role: This file owns the synthesis-filter and LFE interpolation tables used by the DTS Core packet decoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 const BandFirPerfect: [512] f64 = [

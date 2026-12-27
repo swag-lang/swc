@@ -128,7 +128,7 @@ impl Voice
             destination.resize(capacity)
         }
 
-        let destBuffer   = cast([*] u8, destination.storage())
+        let destBuffer   = destination.toSlice()
         var writtenBytes = 0_u64
         var passStart    = Swag.U64.Max     // Where a repetition that this buffer holds whole starts.
         while writtenBytes < wantedBytes
@@ -139,7 +139,7 @@ impl Voice
             }
 
             let loopBytes = (.loopEnd - .readFrame) * bytesPerFrame
-            let decoded   = try .decodeNext(destBuffer + writtenBytes, Math.min(wantedBytes - writtenBytes, loopBytes))
+            let decoded   = try .decodeNext(destBuffer[writtenBytes to], Math.min(wantedBytes - writtenBytes, loopBytes))
             if not decoded
             {
                 break
@@ -158,7 +158,7 @@ impl Voice
                 let passBytes = writtenBytes - passStart
                 while writtenBytes < wantedBytes
                 {
-                    Memory.copy(destBuffer + writtenBytes, destBuffer + passStart, passBytes)
+                    Slice.copy(destBuffer[writtenBytes until writtenBytes + passBytes], destBuffer[passStart until passStart + passBytes])
                     writtenBytes += passBytes
                 }
             }
@@ -167,12 +167,12 @@ impl Voice
         }
 
         .decodedBufferIdx = (.decodedBufferIdx + 1) % NumDecodedBuffers
-        return {buffer: destBuffer, size: writtenBytes}
+        return {buffer: destBuffer.buffer, size: writtenBytes}
     }
 
-    // Decodes the frames that follow into `destination`, whose room is `length` bytes. A packet is
+    // Decodes `length` bytes of the frames that follow at the start of `destination`. A packet is
     // decoded whole, and can take more.
-    private mtd decodeNext(destination: [*] void, length: u64)->u64 fail
+    private mtd decodeNext(destination: [..] u8, length: u64)->u64 fail
     {
         return .file!.usesPacketCodec() ? try .decodePacketData(destination, length) : try .decodeData(destination, length)
     }
@@ -302,10 +302,10 @@ impl Voice
                 .decodedBuffers[.decodedBufferIdx].resize(.decodedBufferCapacity())
             }
 
-            let destBuffer   = .decodedBuffers[.decodedBufferIdx].storage()
+            let destBuffer   = .decodedBuffers[.decodedBufferIdx].toSlice()
             let decodedBytes = try .decodePacketData(destBuffer, .decodedFillSize())
             .decodedBufferIdx = (.decodedBufferIdx + 1) % NumDecodedBuffers
-            return {buffer: destBuffer, size: decodedBytes}
+            return {buffer: destBuffer.buffer, size: decodedBytes}
         }
 
         // At the end of the source, return no buffer unless looping is enabled. A loop rewinds
@@ -337,11 +337,11 @@ impl Voice
             .decodedBuffers[.decodedBufferIdx].resize(.decodedBufferCapacity())
         }
 
-        let destBuffer   = .decodedBuffers[.decodedBufferIdx].storage()
+        let destBuffer   = .decodedBuffers[.decodedBufferIdx].toSlice()
         let decodedBytes = try .decodeData(destBuffer, .decodedFillSize())
 
         .decodedBufferIdx = (.decodedBufferIdx + 1) % NumDecodedBuffers
-        return {buffer: destBuffer, size: decodedBytes}
+        return {buffer: destBuffer.buffer, size: decodedBytes}
     }
 
     mtd closeBuffer()
@@ -356,18 +356,19 @@ impl Voice
 
     mtd createCodec() fail
     {
-        let file       = unwrap .file
-        let descriptor = findCodec(.requestedEncoding, file.encoding)
-        if not descriptor
+        let file = unwrap .file
+        let type = findCodec(.requestedEncoding, file.encoding)
+        if not type
         {
             fail UnsupportedFormatError{"unsupported encoding"}
         }
 
-        let allocator   = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
-        let decoderData = Memory.new(descriptor.type, allocator)
-        let decoder     = cast(*Codec, decoderData)
-        decoder.configure(file.encoding, .requestedEncoding, descriptor.type, allocator)
-        .codec = Swag.makeInterface(decoder, descriptor.type, ICodec)
+        let allocator = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
+        let decoder   = newCodec(type, file.encoding, .requestedEncoding, allocator)
+        #[Swag.Trusted("'registerCodec' only takes a type that has this interface")]
+        {
+            .codec = Swag.makeInterface(decoder, type, ICodec)
+        }
     }
 
     mtd destroyCodec()
@@ -378,7 +379,7 @@ impl Voice
             return
         }
 
-        cast(*Codec, (.codec).buffer).destroy()
+        destroyCodec(.codec)
         .codec = null
     }
 
@@ -406,14 +407,15 @@ impl Voice
             return
         }
 
-        cast(*Codec, (.packetCodec).buffer).destroy()
+        destroyCodec(.packetCodec)
         .packetCodec = null
     }
 
     // Decodes whole access units until the backend buffer is full. Payload reads use the
     // container offsets directly, so sparse MP4 chunks and multi-gigabyte media never become
     // one artificial contiguous allocation.
-    mtd decodePacketData(destination: [*] void, destinationSize: u64)->u64 fail
+    // `destination` has room for `destinationSize` bytes, and for the largest packet.
+    mtd decodePacketData(destination: [..] u8, destinationSize: u64)->u64 fail
     {
         let file          = unwrap .file
         let bytesPerFrame = .decodedBytesPerFrame()
@@ -440,7 +442,7 @@ impl Voice
                 let discardFrames = Math.min(.seekDiscardFrames, packet.sampleFrameCount)
                 let audibleFrames = keptPacketBytes / bytesPerFrame
                 let keptBytes     = (audibleFrames - Math.min(cast(u64, discardFrames), audibleFrames)) * bytesPerFrame
-                Memory.clear(cast([*] u8, destination) + writtenBytes, keptBytes)
+                Slice.clear(destination[writtenBytes until writtenBytes + keptBytes])
                 writtenBytes       += keptBytes
                 .seekDiscardFrames -= discardFrames
                 .streamPacketIdx   += 1
@@ -485,7 +487,7 @@ impl Voice
                                                       .packetBuffer.toSlice(),
                                                       bytesPerFrame,
                                                       ref .packetWhole,
-                                                      .packetScratch.storage())
+                                                      .packetScratch.toSlice())
                 if producedBytes > packetDecodedBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -508,9 +510,8 @@ impl Voice
                 let keptBytes = producedBytes - availableDiscardBytes - trimBytes
                 if keptBytes
                 {
-                    Memory.copy(cast([*] u8, destination) + writtenBytes,
-                                .packetScratch.storage() + availableDiscardBytes,
-                                keptBytes)
+                    Slice.copy(destination[writtenBytes until writtenBytes + keptBytes],
+                               .packetScratch.toSlice()[availableDiscardBytes until availableDiscardBytes + keptBytes])
                     writtenBytes += keptBytes
                 }
 
@@ -518,7 +519,7 @@ impl Voice
             }
             else
             {
-                var output = cast([*] u8, destination) + writtenBytes
+                var output = destination[writtenBytes to]
                 if trimBytes
                 {
                     if .packetScratch.count != packetDecodedBytes
@@ -526,7 +527,7 @@ impl Voice
                         .packetScratch.resize(packetDecodedBytes)
                     }
 
-                    output = .packetScratch.storage()
+                    output = .packetScratch.toSlice()
                 }
 
                 let producedBytes = try packet.decode(unwrap .packetCodec,
@@ -541,7 +542,7 @@ impl Voice
 
                 if trimBytes
                 {
-                    Memory.copy(cast([*] u8, destination) + writtenBytes, output, keptPacketBytes)
+                    Slice.copy(destination[writtenBytes until writtenBytes + keptPacketBytes], output[until keptPacketBytes])
                 }
 
                 writtenBytes += keptPacketBytes
@@ -554,7 +555,8 @@ impl Voice
         return writtenBytes
     }
 
-    mtd decodeData(destBuffer: [*] void, length: u64)->u64 fail
+    // Decodes at most `length` bytes at the start of `destBuffer`.
+    mtd decodeData(destBuffer: [..] u8, length: u64)->u64 fail
     {
         let file = unwrap .file
 
@@ -563,7 +565,7 @@ impl Voice
         if file.encoding == .requestedEncoding
         {
             let readStart = .streamCurSeek
-            let bytesRead = try .readData(destBuffer, length)
+            let bytesRead = try .readData(destBuffer[until length])
             .streamCurSeek = readStart + bytesRead
             return bytesRead
         }
@@ -572,24 +574,22 @@ impl Voice
         if not .codec
         {
             expect .createCodec()
-            .streamBuffer.reserve(StreamBufferSize)
-            let readStart    = .streamCurSeek
-            let streamBuffer = .streamBuffer.storage()
-            let codec        = unwrap .codec
-            .streamBuffer.resizeUninitialized(try .readData(streamBuffer, StreamBufferSize))
-            .streamCurSeek = readStart + (try codec.initialize(streamBuffer, .streamBuffer.count))
+            .streamBuffer.resize(StreamBufferSize)
+            let readStart = .streamCurSeek
+            let codec     = unwrap .codec
+            let count     = try .readData(.streamBuffer.toSlice())
+            .streamCurSeek = readStart + (try codec.initialize(.streamBuffer.toSlice()[until count]))
         }
 
-        let readStart    = .streamCurSeek
-        let streamBuffer = .streamBuffer.storage()
-        let codec        = .codec
-        .streamBuffer.resizeUninitialized(try .readData(streamBuffer, StreamBufferSize))
-        let progress = try codec.decode(destBuffer, length, streamBuffer, .streamBuffer.count)
+        let readStart = .streamCurSeek
+        let codec     = .codec
+        let count     = try .readData(.streamBuffer.toSlice())
+        let progress  = try codec.decode(destBuffer[until length], .streamBuffer.toSlice()[until count])
         .streamCurSeek = readStart + progress.bytesRead
         return progress.bytesWritten
     }
 
-    mtd readData(destBuffer: [*] void, length: u64)->u64 fail
+    mtd readData(destBuffer: [..] u8)->u64 fail
     {
         let file = unwrap .file
 
@@ -601,23 +601,21 @@ impl Voice
 
         if file.sampleSource
         {
-            return .readSampleSource(destBuffer, length)
+            return .readSampleSource(destBuffer)
         }
-
-        var wantedBytes = length
 
         if not file.packets.isEmpty()
         {
-            return try .readPacketBytes(destBuffer, wantedBytes)
+            return try .readPacketBytes(destBuffer)
         }
 
         // First take from the prefetched buffer if there's something there, instead of reading
         // from the file.
+        var wantedBytes = destBuffer.count
         if .streamCurSeek < file.data.count
         {
-            let prefetchedBytes = Math.min(file.data.count - .streamCurSeek, length)
-            let dataBuffer      = file.data.storage()
-            Memory.copy(destBuffer, dataBuffer + .streamCurSeek, prefetchedBytes)
+            let prefetchedBytes = Math.min(file.data.count - .streamCurSeek, wantedBytes)
+            Slice.copy(destBuffer[until prefetchedBytes], file.data.toSlice()[.streamCurSeek until .streamCurSeek + prefetchedBytes])
             .streamCurSeek += prefetchedBytes
             if .streamCurSeek >= file.dataSize
             {
@@ -644,23 +642,23 @@ impl Voice
 
         try .stream.seek(fileOffset)
         wantedBytes = Math.min(wantedBytes, file.dataSize - .streamCurSeek)
-        try .stream.readExact(Swag.makeSlice(cast([*] u8, destBuffer), wantedBytes))
+        try .stream.readExact(destBuffer[until wantedBytes])
         return wantedBytes
     }
 
-    // Asks the source of a computed sound for the whole frames that fit in `length` bytes.
-    mtd readSampleSource(destBuffer: [*] void, length: u64)->u64
+    // Asks the source of a computed sound for the whole frames that fit in `destBuffer`.
+    mtd readSampleSource(destBuffer: [..] u8)->u64
     {
         let file          = unwrap .file
         let bytesPerFrame = cast(u64, file.channelCount) * #sizeof(f32)
-        let frames        = Math.min(length, file.dataSize - .streamCurSeek) / bytesPerFrame
-        let samples       = Swag.makeSlice(cast([*] f32, destBuffer), frames * file.channelCount)
+        let frames        = Math.min(destBuffer.count, file.dataSize - .streamCurSeek) / bytesPerFrame
+        let samples       = samplesOf!{f32}(destBuffer)[until frames * file.channelCount]
         file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
         return frames * bytesPerFrame
     }
 
     // Reads a logical byte range from PCM chunks that are scattered through a container.
-    mtd readPacketBytes(destBuffer: [*] void, length: u64)->u64 fail
+    mtd readPacketBytes(destBuffer: [..] u8)->u64 fail
     {
         let file              = unwrap .file
         let bytesPerFrame     = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
@@ -688,7 +686,7 @@ impl Voice
 
         try .openSource()
 
-        while writtenBytes < length and packetIndex < file.packets.count
+        while writtenBytes < destBuffer.count and packetIndex < file.packets.count
         {
             let packet          = file.packets[packetIndex]
             let packetStartByte = file.packetStarts[packetIndex] * bytesPerFrame
@@ -700,8 +698,8 @@ impl Voice
             }
 
             let packetSkipBytes = logicalByteOffset - packetStartByte
-            let readBytes       = Math.min(packetEndByte - logicalByteOffset, length - writtenBytes)
-            let part            = Swag.makeSlice(cast([*] u8, destBuffer) + writtenBytes, readBytes)
+            let readBytes       = Math.min(packetEndByte - logicalByteOffset, destBuffer.count - writtenBytes)
+            let part            = destBuffer[writtenBytes until writtenBytes + readBytes]
             if packet.byteSize
             {
                 try .stream.seek(packet.sourceOffset + packetSkipBytes)
@@ -712,7 +710,7 @@ impl Voice
             }
             else
             {
-                Memory.set(cast([*] u8, destBuffer) + writtenBytes, pcmSilence(file.encoding), readBytes)
+                Slice.fill(part, pcmSilence(file.encoding))
             }
 
             writtenBytes      += readBytes

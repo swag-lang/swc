@@ -24,7 +24,7 @@ private namespace PlusFormatFlag
 private struct PlusFace
 {
     #[Swag.View]
-    late face:       *TypeFace
+    late face:       *const TypeFace
     em:              f64
     ascent, descent: f64
     underline:       bool
@@ -34,7 +34,7 @@ private struct PlusFace
 private struct PlusLetter
 {
     #[Swag.View]
-    face:     maybe *TypeFace
+    face:     maybe *const TypeFace
     glyph:    u32
     advance:  f64
     isSpace:  bool

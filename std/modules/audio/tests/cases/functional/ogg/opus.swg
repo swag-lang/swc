@@ -407,9 +407,9 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
 
     // Three self-delimited packets of one empty 20 ms frame, then the last stream's packet.
     const Packet: [7] u8 = [0xFC, 0, 0xFC, 0, 0xF8, 0, 0xF8]
-    Swag.require((expect decoder.decodePacket(ref samples[0], #sizeof(samples), Packet)) == #sizeof(samples))
+    Swag.require((expect decoder.decodePacket(Slice.asMutableBytes(samples), Packet)) == #sizeof(samples))
     for count in 1_u64 until Packet.count
     {
-        requireError(try decoder.decodePacket(ref samples[0], #sizeof(samples), Packet[until count]), Errors.InvalidFormatError)
+        requireError(try decoder.decodePacket(Slice.asMutableBytes(samples), Packet[until count]), Errors.InvalidFormatError)
     }
 }

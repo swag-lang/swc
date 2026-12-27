@@ -48,7 +48,7 @@ struct MeshBuilder
 
 impl MeshBuilder
 {
-    mtd build(shape: *const Shape, name: string, binding: maybe *const MeshMaterialBindings)
+    mtd build(shape: *const Shape, name: string, binding: maybe *const MeshMaterialBindings, skin: maybe *const SkinBinding = null)
         ->Array!{Primitive} fail
     {
         if shape.faces.count != shape.faceCount
@@ -65,6 +65,7 @@ impl MeshBuilder
         }
 
         var fragments: Array!{FaceFragment}
+        var origins:   Array!{u32}
         let split = binding and not binding.faces.isEmpty()
         if binding
         {
@@ -81,6 +82,14 @@ impl MeshBuilder
             let firstVertex = primitive.positions.count
             let firstIndex  = primitive.indices.count
             try .addFace(shape, name, ref shape.faces[index], ref primitive)
+            if skin and firstVertex != primitive.positions.count
+            {
+                for corner in .corners
+                {
+                    origins.add(skin.pointIds[corner.start])
+                }
+            }
+
             if split and firstIndex != primitive.indices.count
             {
                 fragments.add({firstVertex, primitive.positions.count - firstVertex,
@@ -99,6 +108,11 @@ impl MeshBuilder
         if primitive.indices.isEmpty()
         {
             return {}
+        }
+
+        if skin
+        {
+            discard skin.weights.apply(ref primitive, origins.toSlice(), skin.ownJoint)
         }
 
         if not fragments.isEmpty()
@@ -142,6 +156,17 @@ impl MeshBuilder
             let offset = target.positions.count
             target.positions.add(primitive.positions[first until end])
             target.normals.add(primitive.normals[first until end])
+            if not primitive.influences.isEmpty()
+            {
+                target.influences.resize(primitive.influences.count)
+                for ref set, index in target.influences
+                {
+                    let source = ref primitive.influences[index]
+                    set.joints.add(source.joints[first * 4 until end * 4])
+                    set.weights.add(source.weights[first until end])
+                }
+            }
+
             if not primitive.colors.isEmpty()
             {
                 target.colors.add(primitive.colors[first until end])

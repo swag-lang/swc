@@ -62,12 +62,25 @@ struct Shape
     colors:       HashTable!{u32, Vector4}
     faces:        HashTable!{u32, Face}
     groups:       HashTable!{u32, Array!{IndexRange}}
+    binaryMesh:   [..] const u8 = []     // Stored geometry of an intermediate Maya Binary shape.
     faceCount:    u32
     intermediate: bool
 }
 
 impl Shape
 {
+    // Copies the undeformed topology without replacing the visible shape's material groups.
+    mtd restoreSkinGeometry(source: *const Shape)
+    {
+        .positions = source.positions
+        .offsets   = source.offsets
+        .edges     = source.edges
+        .uv        = source.uv
+        .colors    = source.colors
+        .faces     = source.faces
+        .faceCount = source.faceCount
+    }
+
     mtd read(name: string, reader: *Reader) fail
     {
         if name == ".io" or name == ".intermediateObject"

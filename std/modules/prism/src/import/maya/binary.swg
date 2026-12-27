@@ -18,6 +18,7 @@ func readBinary(bytes: [..] const u8, document: *Document) fail
 
     // Binary Maya writes the internal units even when the file declares different display units.
     document.degrees = Math.toDegrees(1_f32)
+    document.animationStore.secondsPerUnit = 1.0 / MayaTicksPerSecond
     var children = BinaryCursor{bytes: root.content}
     while children.remaining() != 0
     {
@@ -34,7 +35,9 @@ func readBinary(bytes: [..] const u8, document: *Document) fail
                 kind == "SLCT" or
                 viewKind(kind) != .None or
                 shaderKind(kind) != .None or
-                generatorKind(kind) != .None
+                generatorKind(kind) != .None or
+                animationKind(kind) != .None or
+                skinKind(kind) != .None
         {
             try readNode(child, wide, document)
         }
@@ -70,12 +73,14 @@ private func readConnections(bytes: [..] const u8, wide: bool, graph: *MaterialG
 
 private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
 {
-    var node, shader, generator = Missing
-    let view          = viewKind(form.form)
-    let shaderType    = shaderKind(form.form)
-    let generatorType = generatorKind(form.form)
-    var childChunks   = BinaryCursor{bytes: form.content}
-    var outMesh, cachedMesh: [..] const u8 = []
+    var node, shader, generator, curve, skin = Missing
+    let view                                 = viewKind(form.form)
+    let shaderType                           = shaderKind(form.form)
+    let generatorType                        = generatorKind(form.form)
+    let curveType                            = animationKind(form.form)
+    let skinType                             = skinKind(form.form)
+    var childChunks                          = BinaryCursor{bytes: form.content}
+    var outMesh, cachedMesh: [..] const u8   = []
     while childChunks.remaining() != 0
     {
         let chunk = try childChunks.chunk(wide)
@@ -86,12 +91,18 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             node      = document.findNode(name.count != 0 and name[0] == ':' ? name[1 until] : name)
             shader    = document.materialGraph.find(name)
             generator = document.generators.find(name)
+            curve     = document.animationStore.find(name)
+            skin      = document.skinStore.find(name)
             continue
         }
 
         if form.form != "SLCT" and chunk.tag == "CREA"
         {
-            if node != Missing or shader != Missing or generator != Missing
+            if node != Missing or
+               shader != Missing or
+               generator != Missing or
+               curve != Missing or
+               skin != Missing
             {
                 fail InvalidFormatError{"Maya Binary node already has a creation record"}
             }
@@ -104,6 +115,14 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             else if generatorType != .None
             {
                 generator = try document.generators.addNode(generatorType, creation.name)
+            }
+            else if curveType != .None
+            {
+                curve = try document.animationStore.add(curveType, creation.name)
+            }
+            else if skinType != .None
+            {
+                skin = try document.skinStore.add(skinType, creation.name)
             }
             else if view != .None
             {
@@ -147,6 +166,18 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
                 try document.generators.items[generator].read(name, ref data)
             }
 
+            continue
+        }
+
+        if curve != Missing
+        {
+            try document.animationStore.readBinary(curve, chunk)
+            continue
+        }
+
+        if skin != Missing
+        {
+            try document.skinStore.readBinary(skin, chunk)
             continue
         }
 
@@ -197,7 +228,11 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
 
     if node == Missing
     {
-        if shader == Missing and generator == Missing and form.form != "SLCT"
+        if shader == Missing and
+           generator == Missing and
+           curve == Missing and
+           skin == Missing and
+           form.form != "SLCT"
         {
             fail InvalidFormatError{"Maya Binary node is missing its creation record"}
         }
@@ -217,6 +252,10 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
             shape.uv.clear()
             shape.faceCount = 0
             try readBinaryMesh(outMesh.count != 0 ? outMesh : cachedMesh, shape)
+        }
+        else
+        {
+            shape.binaryMesh = outMesh.count != 0 ? outMesh : cachedMesh
         }
     }
 }

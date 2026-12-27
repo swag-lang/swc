@@ -128,7 +128,7 @@ func occlusionStage()->string
         func askVisibility(push: TransparentVisibilityPush)
         {
             let lane = Swag.Gpu.localInvocationId().x
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), [cast(s32, lane), 0], askLane(ref push, lane))
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination.descriptor), [cast(s32, lane), 0], askLane(ref push, lane))
         }
 
         """)

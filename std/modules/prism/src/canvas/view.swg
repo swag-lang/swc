@@ -31,6 +31,9 @@ struct ViewOptions
 //
 // The view opens its [[Prism.Canvas.Context]] on its first paint and releases it with the window. When a step fails, it
 // stops there, writes the reason in the console and shows it in place of the image.
+//
+// While the compiler runs a script, the view draws with the shaders that were saved last: save the file, and the image changes
+// where it is. When they do not compile, the view shows the errors over the image, which goes on with the former ones.
 struct View
 {
     public
@@ -52,8 +55,8 @@ struct View
     isDown:   bool
     wheel:    f32
 
-    offersFullScreen: bool               // Whether the window keys reach the view, so that the hints tell them.
-    isFullScreen:     bool               // Whether the window fills its monitor.
+    offersFullScreen: bool     // Whether the window keys reach the view, so that the hints tell them.
+    isFullScreen:     bool     // Whether the window fills its monitor.
     restoreBounds:    Math.Rectangle     // Bounds, flags and state of the window before it filled its monitor.
     restoreFlags:     SurfaceFlags
     wasMaximized:     bool
@@ -83,6 +86,7 @@ impl IWnd for View
         }
 
         .paintHints(painter, rect)
+        .paintLiveMessage(painter, rect)
         .invalidate()
     }
 
@@ -218,7 +222,13 @@ impl View
             return
         }
 
-        const Chrome = SurfaceFlags.LargeCaption | .SmallCaption | .MinimizeButton | .MaximizeButton | .CloseButton | .Border | .Resizable
+        const Chrome = SurfaceFlags.LargeCaption |
+                       .SmallCaption |
+                       .MinimizeButton |
+                       .MaximizeButton |
+                       .CloseButton |
+                       .Border |
+                       .Resizable
         const Covering = SurfaceFlags.NoShadow | .TopMost
 
         .isFullScreen = enabled
@@ -279,12 +289,37 @@ private impl View
         HintLabel.paint(me, painter, {ground.x + inset, ground.y, ground.width - inset, ground.height}, .hints.toSlice(), Pixel.Color.fromArgb(Pixel.Argb.White))
     }
 
+    // Shows over the image why the shaders that were just saved are not those that draw it.
+    mtd paintLiveMessage(painter: *Pixel.Painter, rect: Math.Rectangle)
+    {
+        if .context.liveMessage.isEmpty()
+        {
+            return
+        }
+
+        const MaxLines = 12_u64
+        const Top      = 48_f32     // Under the caption buttons of the window
+        let lines  = Tokenize.splitLines(.context.liveMessage)
+        let count  = Math.min(lines.count, MaxLines)
+        let font   = .theme().createDefaultFont(.themeMetrics().hintLine_FontSize)
+        let height = font.height + 4
+        let ground = Math.Rectangle{rect.x + 16, rect.y + Top, rect.width - 32, height * cast(f32, count) + 24}
+        painter.fillRoundRect(ground, 6, 6, Pixel.Color.fromArgb(225, 18, 19, 24))
+        painter.pushClippingRect(ground)
+        for line, i in lines[until count]
+        {
+            painter.drawString(ground.x + 14, ground.y + 12 + height * cast(f32, i), line, font, Pixel.Color.fromArgb(i == 0 ? 0xFFFF9A8A : 0xFFE6E6EA))
+        }
+
+        painter.popClippingRect()
+    }
+
     mtd paintImage(painter: *Pixel.Painter, rect: Math.Rectangle) fail
     {
         let app = .app()
         if not .images
         {
-            try .context.open({software: .options.software})
+            try .context.open({software: .options.software, live: true})
             .clock.start()
         }
 

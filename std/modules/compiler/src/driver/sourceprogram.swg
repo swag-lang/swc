@@ -355,6 +355,12 @@ impl SourceProgram
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
         let options = .loweringOptions(cast(u64, ref .printed))
+        if .options.shaders.count
+        {
+            .lowerShaders(options)
+            return
+        }
+
         if .held.lower(ref .sources, ref .imports, options, .isAlone, ref .lowered)
         {
             return
@@ -378,6 +384,53 @@ impl SourceProgram
         {
             Memory.delete(early)
         }
+    }
+
+    // Compiles the shaders that the options name, and nothing else of the program.
+    private mtd lowerShaders(given: LoweringOptions)
+    {
+        var options = given
+        options.arch        = .SpirV
+        options.shaders     = .options.shaders.toSlice()
+        options.context     = 0
+        options.skipsValues = true
+        .lowered            = lowerSources(.sources.toSlice(), options)
+        if .lowered.errorCount
+        {
+            return
+        }
+
+        if .lowered.module.device.shaders.count != options.shaders.count
+        {
+            for ref shader in options.shaders where not .hasShader(shader.name)
+            {
+                .writer.error("cmd_err_invalid_arg", Format.toString("the program has no function '%' with the attribute 'Swag.Shader'", shader.name))
+            }
+
+            return
+        }
+
+        .lowered.shaders = Semantic.compileLowered(ref .lowered.module, options.workers)
+        for ref shader in .lowered.shaders where shader.failure.count != 0
+        {
+            reportStop(.writer, .options.directory, .sources.toSlice(), {id: .SemaErrShaderRefused, message: Format.toString("a shader cannot have %", shader.failure), position: shader.position})
+        }
+    }
+
+    private mtd const hasShader(name: string)->bool
+    {
+        for ref shader in .lowered.module.device.shaders
+        {
+            let made = .lowered.module.functions[shader.function].name.toString()
+            if made == name or
+               Utf8.endsWith(made, String.join(".", name)) or
+               Utf8.contains(made, String.join(name, "!{").toString())
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd prepareContext(path: string)
@@ -783,8 +836,22 @@ impl SourceProgram
     private mtd writeShaders()
     {
         let options = .options
-        for ref shader in .lowered.shaders
+        for ref shader, i in .lowered.shaders
         {
+            if options.shaders.count
+            {
+                let made = ref .lowered.module.device.shaders[i]
+                .writer.write(Format.toString("[swag.shader] stage=% workgroup=%,%,% constants=% specialization=% structures=% name=%\n",
+                                              cast(u32, made.stage),
+                                              made.workgroup[0],
+                                              made.workgroup[1],
+                                              made.workgroup[2],
+                                              shader.constantSize,
+                                              shader.specializationSize,
+                                              numbersText(shader.structures.toSlice()),
+                                              shader.name))
+            }
+
             if options.shaderDirectory.length
             {
                 let path  = Path.combine(absolutePath(options.directory, options.shaderDirectory), Format.toString("%.spv", shader.name).toString())
@@ -1863,6 +1930,19 @@ impl SourceProgram
 private func sandboxOfTests()->String
 {
     return Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-sandbox", Format.toString("run-%", Env.Process.currentProcessId()).toString())
+}
+
+// Returns some numbers with a comma between them.
+private func numbersText(numbers: [..] const u64)->String
+{
+    var result: #returntype
+    for number, i in numbers
+    {
+        result.append(i ? "," : "")
+        result.append(Format.toString("%", number))
+    }
+
+    return result
 }
 
 // Removes the directory of the tests. Returns whether nothing is left.

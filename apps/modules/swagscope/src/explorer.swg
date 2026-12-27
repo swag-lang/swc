@@ -2469,7 +2469,7 @@ impl Explorer
             let full     = ancestor.toString()
             let name     = Path.fileName(full) orelse full
             let hasArrow = full != native or native != root or folder.count != 0
-            breadcrumb.addItem(name.count ? name : full, hasArrow: hasArrow, tag: Format.toString("%\n", full))
+            breadcrumb.addItem(name.count ? name : full, hasArrow: hasArrow, tag: Format.toString("%\n", full), menuOnly: full == "/")
         }
 
         .appendContainerBreadcrumbs(root)

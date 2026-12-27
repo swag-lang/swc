@@ -62,7 +62,7 @@ Organization, Framing, Artwork and Captions for thumbnails, the Columns of Detai
 ZIP files use the same navigation.
 Click the breadcrumb or press Ctrl+L to edit the location. Enter opens the
 typed path and Escape restores the breadcrumbs. A missing location leaves the field open for
-correction. The folder button at the start of the breadcrumbs lists any hidden ancestors and
+correction. The permanent house button at the start of the breadcrumbs lists any hidden ancestors and
 offers **Select Folder…** to open the folder picker at the current location. From inside an
 archive, the picker starts in the folder that contains the archive.
 Right-click a breadcrumb, row or thumbnail to copy its path or use the system file

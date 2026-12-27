@@ -179,6 +179,9 @@ using Core, Gui, Pixel
                  document.searchBox.position.width >= 60)
     Swag.require(explorer.closeButton.isVisible())
     Swag.require(document.searchGroup.surfaceRect().right() <= explorer.tools.surfaceRect().x)
+    let path = explorer.address.breadcrumb
+    Swag.require(path.surfaceRect().width >= path.themeMetrics().control_DialogHeight)
+    Swag.require(path.surfaceRect().right() <= document.searchGroup.surfaceRect().x)
     explorer.closeFilter()
     explorer.setMode(.Details)
     explorer.list.setColumnWidth(0, 284)

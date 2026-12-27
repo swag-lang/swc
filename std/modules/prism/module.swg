@@ -57,9 +57,9 @@ no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
-(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`, `.zae`)
-and 3D Studio (`.3ds`) are built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel`
-adds an image codec.
+(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`), Autodesk FBX (`.fbx`), COLLADA (`.dae`, `.zae`),
+3D Studio (`.3ds`), ZBrush GoZ (`.goz`), Autodesk Maya ASCII (`.ma`) and Blender (`.blend`) are
+built in. [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
 meshes, subdivision surfaces brought to their limit, curves, basic shapes, `UsdPreviewSurface` and
@@ -133,6 +133,18 @@ common materials with their textures, skins, morph targets, cameras, lights and 
 3D Studio files import their meshes with their smoothing groups, materials and maps, the object
 hierarchy with its pivots, cameras, lights and keyframes. [[Prism.ThreeDs.Importer]] lists what is left
 out.
+
+ZBrush GoZ imports the polygon mesh of a transferred tool with its per-corner texture coordinates,
+per-vertex polypaint and neighboring color and normal maps. Export a tool or subtool through GoZ to
+read it in Prism.
+
+Maya ASCII imports stored polygon geometry, the first UV and color sets, and the transform hierarchy
+from scene files saved as `.ma`. Geometry driven by construction history or external references needs
+to be baked into the file before import.
+
+Blender imports static polygon meshes, shared mesh data, the object hierarchy and the render UV map
+from `.blend` files, including files compressed with Zstandard or gzip. Apply procedural geometry
+and modifiers in Blender if their result needs to be part of the imported mesh.
 
 Points and lines sit beside the triangles of a mesh, in [[Prism.Mesh.marks]]. Each
 [[Prism.MarkSet]] is drawn with one material and optional colors, at a size in pixels or in scene

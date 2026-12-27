@@ -8,6 +8,7 @@ using Core, Pixel, Win32, Pixel.Ogl
 #test
 {
     var app: Application
+    app.useOpenGl()
     var icon = Image.create(16, 16, .RGBA8)
     icon.clear()
     app.setAppIcon(#move icon)

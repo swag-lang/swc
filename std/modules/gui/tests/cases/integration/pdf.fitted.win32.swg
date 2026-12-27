@@ -20,6 +20,7 @@ using Core, Pixel, Pdf
     var page   = #move expect reader.loadPage(0)
 
     var app: Application
+    app.useOpenGl()
     app.frameTrace.enabled = true
     let surface = expect app.createSurface(40, 40, 640, 480)
     let view    = PdfView.create(surface.wnd.view)
@@ -124,6 +125,7 @@ using Core, Pixel, Pdf
     }
 
     var app: Application
+    app.useOpenGl()
     let surface = expect app.createSurface(40, 40, 640, 480)
     let view    = PdfView.create(surface.wnd.view)
     view.dockStyle = .Center
@@ -205,6 +207,7 @@ func finishRaster(app: *Application, view: *PdfView)
     var page   = #move expect reader.loadPage(0)
 
     var app: Application
+    app.useOpenGl()
     let surface = expect app.createSurface(40, 40, 640, 480)
     let view    = PdfView.create(surface.wnd.view)
     view.dockStyle = .Center

@@ -8,10 +8,10 @@ struct WindowOptions
 {
     public
     {
-        width:  s32 = 1280      // Width of the window at its opening.
-        height: s32 = 720       // Height of the window at its opening.
+        width:  s32  = 1280     // Width of the window at its opening.
+        height: s32  = 720      // Height of the window at its opening.
         view:   ViewOptions     // Options of the view that fills it.
-        vulkan: bool            // Whether Vulkan presents the window and draws its canvas on the application device.
+        vulkan: bool = true     // Whether Vulkan presents the window and draws its canvas on the application device.
     }
 }
 
@@ -39,7 +39,7 @@ struct WindowOptions
 func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions = {})
 {
     var app: Application
-    let surface = app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
+    let surface = createCanvasWindow(ref app, title, options)
     surface.setTitle(title)
     let view = View.create(surface.view(), fragment, options.view)
     view.dockStyle = .Center
@@ -56,7 +56,7 @@ func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions
 func run(title: string, draw: DrawImage, options: WindowOptions = {})
 {
     var app: Application
-    let surface = app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
+    let surface = createCanvasWindow(ref app, title, options)
     surface.setTitle(title)
     let view = View.create(surface.view(), draw, options.view)
     view.dockStyle = .Center
@@ -64,4 +64,19 @@ func run(title: string, draw: DrawImage, options: WindowOptions = {})
     surface.view().hookOnEvent = func|view|(_, evt) => view.onWindowKey(evt)
     surface.show()
     app.run()
+}
+
+private func createCanvasWindow(app: *Application, title: string, options: WindowOptions)->*Surface
+{
+    if options.vulkan
+    {
+        let services: Gpu.WindowDeviceServicesFactory = func||(_: Gpu.VulkanDeviceOptions)->Gpu.WindowDeviceServices fail
+        {
+            return {pipelines: openCanvasPipelineStore()}
+        }
+
+        expect app.useVulkan(services: services)
+    }
+
+    return app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
 }

@@ -7,6 +7,7 @@ internal func nativeWorkspace(app: *Application, state: string)->*ViewerWorkspac
     app.setAppIcon(expect Image.decode(".png", AppIcon))
     app.setStatePath(state)
     registerAppStrings(ref app.resources)
+    expect app.useVulkan(services: Prism.windowDeviceServices())
     let surface   = expect app.createSurface(40, 40, 1100, 720, surfaceId: "scope-restore-multiview")
     let workspace = ViewerWorkspace.create(surface.wnd, createViewerPluginRegistry())
     workspace.primary.onlineMovies = false

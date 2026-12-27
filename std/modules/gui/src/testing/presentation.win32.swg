@@ -4,16 +4,17 @@
 
 using Core, Pixel, Win32
 
-// Checks that the most recent OpenGL frame was presented to Windows.
+// Checks that the most recent GPU frame was presented to Windows.
 //
 // Call on the window thread between event-loop frames. Returns false until the native
 // drawable or composition swap chain has presented. Fails if rendering failed or the
-// surface has no OpenGL renderer. Inspect the desktop separately to check visible colors.
+// surface has no native GPU renderer. Inspect the desktop separately to check visible colors.
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
-    if not (surface.app.renderer is RenderOgl)
+    let renderer = surface.app.renderer
+    if not (renderer is RenderGpu or renderer is RenderOgl)
     {
-        fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs an OpenGL surface")}
+        fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs a native GPU surface")}
     }
 
     if not surface.renderFailure.isEmpty()
@@ -26,5 +27,5 @@ func verifyNativePresentation(surface: *Surface)->bool fail
         return false
     }
 
-    return (surface.directPresentation or surface.composition.hasPresented()) and DwmFlush() >= 0
+    return (renderer is RenderGpu or surface.directPresentation or surface.composition.hasPresented()) and DwmFlush() >= 0
 }

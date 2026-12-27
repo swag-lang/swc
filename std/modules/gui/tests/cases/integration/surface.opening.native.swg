@@ -9,6 +9,7 @@ using Core, Pixel
 #test
 {
     var app: Application
+    app.useOpenGl()
     app.setMotionPreference(.Reduced)
     let main = expect app.createSurface(40, 52, 260, 175, surfaceId: "opening-main")
     main.show()

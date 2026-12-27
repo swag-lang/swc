@@ -106,3 +106,33 @@ func matchesVulkanSurfacePixel(drawable: Env.XcbDrawable, x, y: s16, color: Colo
     Swag.require(app.surfaces.count == 0)
     Swag.require(gpu.stats().validationMessages == 0 and gpu.stats().stateMismatches == 0)
 }
+
+#[Swag.TestTag("integration.desktop.vulkan.default")]
+#test
+{
+    Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1", "native GUI integration requires an isolated X11 server")
+    var app: Application
+    let surface = expect app.createSurface(40, 40, 240, 160, .NoShadow)
+    let gpu     = unwrap app.vulkanDevice()
+    Swag.require(app.renderer is RenderGpu)
+
+    let view = Wnd.create!{VulkanSurfaceView}(surface.wnd)
+    view.color = Argb.Green
+    surface.setView(view)
+    surface.show()
+    let drawable = expect surface.xcbDrawable()
+    Threading.waitUntil("the default Vulkan window to present", func|ref app, surface, drawable|()->bool
+    {
+        app.runFrame()
+        return matchesVulkanSurfacePixel(drawable, 76, 80, Argb.Green) and expect Testing.verifyNativePresentation(surface)
+    })
+
+    Swag.require(gpu.stats().draws > 0 and gpu.stats().stateMismatches == 0)
+
+    var cpu:       RenderCpu
+    var offscreen: Application
+    offscreen.setRenderer(ref cpu)
+    let picture = expect offscreen.createSurface(0, 0, 160, 128, .NoShadow)
+    Swag.require(offscreen.renderer is RenderCpu and offscreen.vulkanDevice() == null)
+    Swag.require(not offscreen.usesNativeWindows() and picture.nativeRenderHandle() == null)
+}

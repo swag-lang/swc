@@ -85,7 +85,18 @@ const ApplicationId     = "swagvault"
 
     // A standard window: the list of vaults grows downwards and the pages are measured columns,
     // so a taller or wider window only gives them air.
-    let surface = try g_App.createSurface(80, 50, MainWindow.DefaultWidth, MainWindow.DefaultHeight, SurfaceFlags.StandardWindow, surfaceId: surfaceId)
+    var opened: maybe *Surface
+    catch
+    {
+        opened = try g_App.createSurface(80, 50, MainWindow.DefaultWidth, MainWindow.DefaultHeight, SurfaceFlags.StandardWindow, surfaceId: surfaceId)
+    }
+        as error
+    {
+        Gui.reportStartupError(ProductName, error, nativeDialog: Env.smokeFrames() == 0)
+        Env.exit(1)
+    }
+
+    let surface = unwrap opened
     g_App.theme.setDark()
     g_App.notifyThemeChanged()
 

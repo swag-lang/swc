@@ -21,6 +21,13 @@ using Core, Gui, Pixel, Viewers
         let panel = assume cast(*Picture.Panel, window.currentView)
         Swag.require(panel.imageView.movie.frameCount > 1)
         Swag.require(panel.playButton.isLocallyVisible() and panel.timeline.isLocallyVisible())
+        // A short animation can finish while waiting for native presentation.
+        if panel.imageView.movie.isPaused
+        {
+            panel.playButton.sigPressed.call(panel.playButton)
+            Swag.require(not panel.imageView.movie.isPaused)
+        }
+
         panel.playButton.sigPressed.call(panel.playButton)
         Swag.require(panel.imageView.movie.isPaused)
         panel.timeline.setValue(1)

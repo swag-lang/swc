@@ -9,6 +9,7 @@ using Core, Pixel
 {
     Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1", "native GUI integration requires an isolated X11 server")
     var app: Application
+    app.useOpenGl()
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(70, 60, 360, 240, surfaceId: "linux-native-gui")
     surface.minSize = {300, 200}

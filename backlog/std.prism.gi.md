@@ -3343,3 +3343,14 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: find the change that took the stripe past the bound, starting from the gather sampling of `bc3763a152` and `3c8504a532`.
 - Done when: the test passes on this GPU in ten runs, with the same bounds.
 - Related: std.prism.gi.150
+
+### std.prism.gi.156 — Bind baked irradiance to individual mesh placements
+
+- Tags: #feature #rendering #3d #import
+- Evidence: the original Treatment Station demo supplies lightmap atlases with per-placement
+  UV regions. Prism’s scene has direct lights and dynamic diffuse GI, but no per-placement
+  irradiance binding for an importer to attach those atlases to.
+- Next: define an indirect irradiance binding with its UV set and atlas transform. Check the
+  combination with dynamic direct light in raster and traced shading.
+- Done when: two placements of the same mesh can use separate regions of a shared lightmap
+  and keep their authored indirect lighting when a dynamic light moves.

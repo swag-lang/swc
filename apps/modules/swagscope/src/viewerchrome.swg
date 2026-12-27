@@ -219,17 +219,14 @@ func setViewCloseHint(button: *Wnd, name, action, shortcut: string)
 
 // The faint line of readings at the foot of the document.
 //
-// What the window knows about the open file — its encoding, its lines, the selection a viewer
-// reports — reads from the left, after the name and the cross of a grid cell; what the viewer
-// adds of its own, a zoom or a reading time, packs against the right edge. The viewer
-// contributions are measured first, because they say exactly what they need, and the details
-// take what remains before they end in an ellipsis. A reading a group lets yield to the details
-// stands only while they keep their whole width beside it; it is the one part of a contribution
-// that gives way before the details are cut.
+// Position, dimensions or counts read from the left. The viewer's controls, such as
+// its zoom and page selector, pack against the right edge. When space runs out,
+// optional readings yield first, then the summary loses whole trailing fields.
 struct ViewerReadingLine
 {
     using wnd: Wnd
 
+    summary:        String     // Complete reading, before fitting whole fields to the available space.
     late details:   *Label
     probe:          maybe *Label
     late fileSteps: *ViewerFileSteps
@@ -242,6 +239,17 @@ struct ViewerReadingLine
 
 impl IWnd for ViewerReadingLine
 {
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        .wnd.IWnd.onPaint(evt)
+        let colors = .themeColors()
+        let ink    = Color.lerp(colors.softText, colors.faintText, 0.5)
+        if .details.textColor != ink
+        {
+            .details.setTextColor(ink)
+        }
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         if .details != null and .fileSteps != null
@@ -326,7 +334,7 @@ impl ViewerReadingLine
     }
 
     // Reports whether the line has anything to show.
-    mtd hasContent()->bool => not .details.name.isEmpty() or not .contributions().isEmpty() or .hasDocumentTools()
+    mtd hasContent()->bool => not .summary.isEmpty() or not .contributions().isEmpty() or .hasDocumentTools()
 
     // Reports whether the line offers one of the tools of the document itself.
     mtd hasDocumentTools()->bool => (.contents != null and .contents.isLocallyVisible()) or
@@ -355,7 +363,7 @@ impl ViewerReadingLine
         }
 
         .placeContributions()
-        if not yielding or .details.position.width >= Math.ceil(.details.itf.measureContent({}).x)
+        if not yielding or .details.position.width >= Math.ceil(Painter.measureString(.summary, unwrap .details.font().regular).width)
         {
             return
         }
@@ -463,6 +471,25 @@ impl ViewerReadingLine
         if stepping
         {
             .fileSteps.place(client.right() - stepWidth, client.vertCenter(), stepWidth)
+        }
+
+        // Refit from the original on every resize, so a field returns as soon as it fits.
+        let available = Math.max(right - left, 0)
+        var reading   = .summary.toString()
+        while reading.count and Painter.measureString(reading, unwrap .details.font().regular).width > available
+        {
+            let at = Utf8.lastIndexOf(reading, " · ")
+            if at == Swag.U64.Max
+            {
+                break
+            }
+
+            reading = reading[until at]
+        }
+
+        if .details.text() != reading
+        {
+            .details.setText(reading)
         }
 
         if .probe

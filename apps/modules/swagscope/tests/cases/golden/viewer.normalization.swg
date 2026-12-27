@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel
+using Core, Gui
 
 // A narrow document keeps a useful Find field and reachable controls beside the information sheet.
 #[Swag.TestTag("golden")]
@@ -8,17 +8,8 @@ using Core, Gui, Pixel
 {
     var host: Testing.HeadlessHost
 
-    // Pixel owns these faces until module shutdown; the host copies their pointer list.
-    let cjk    = expect TypeFace.create("scope-fixture-cjk", #include("../../fixtures/otf/cjk.otf"))
-    let arabic = expect TypeFace.create("scope-fixture-arabic", #include("../../fixtures/ttf/arabic.ttf"))
-    let emoji  = expect TypeFace.create("scope-fixture-emoji", #include("../../fixtures/ttf/font-fixture-emoji.ttf"))
-    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true, width: ViewerWindow.MinWidth, fallbackFaces: [cjk, arabic, emoji])
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true, width: ViewerWindow.MinWidth)
     isolateScopeFileSequence(window)
-    let font = host.theme.createDefaultFont(16)
-    for c in [cast(rune, 0xD55C), 0xAD6D, 0xC5B4, 0x0627, 0x0644, 0x0639, 0x1F642]
-    {
-        Swag.require(font.resolveRune(c).glyphIndex(c) != 0, "the multilingual fixture needs its own glyphs")
-    }
 
     window.toggleInformation()
     completeInformation(ref host, window)

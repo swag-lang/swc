@@ -1,6 +1,26 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Errors
+
+public impl Environment
+{
+    // Creates a linear HDR panorama of the daylight dome around an authored sun.
+    //
+    // `towardSun` is a world-space direction in Prism's Y-up frame. It must have a
+    // finite, nonzero length and point above the horizon. The panorama has no solar
+    // disk and adds no direct light. Place a directional light to supply that light.
+    func daylightImage(towardSun: Vector3, atmosphere = SolarAtmosphere.Terrestrial)->Pixel.Image fail
+    {
+        let length = towardSun.length()
+        if not Math.isFinite(length) or length <= 0 or towardSun.y <= 0
+        {
+            fail BadParameterError{"Daylight needs a finite sun direction above the horizon."}
+        }
+
+        let sky = SolarSky.createToward(towardSun / length, atmosphere, {1, 1, 1})
+        return sky.image()
+    }
+}
 
 // A Preetham clear sky at 20 degrees north. The direct source lights the scene; the panorama
 // carries only atmospheric dome illumination, without a visible solar disk.
@@ -80,16 +100,21 @@ impl SolarSky
         let latitude  = Math.toRadians(Latitude)
         let height    = Math.max(Math.cos(hourAngle), 0)
         let toSun     = Vector3{-Math.sin(hourAngle), height * Math.cos(latitude), height * Math.sin(latitude)}.normalized()
-        let theta     = Math.acos(Math.clamp(toSun.y, 0, 1))
-        let theta2    = theta * theta
-        let theta3    = theta2 * theta
-        let t         = turbidity(atmosphere)
-        let xCoeffs   = xCoefficients(t)
-        let yCoeffs   = yCoefficients(t)
-        let lCoeffs   = luminanceCoefficients(t)
-        let x         = (0.00165 * theta3 - 0.00374 * theta2 + 0.00208 * theta) * t * t +
-                        (-0.02902 * theta3 + 0.06377 * theta2 - 0.03202 * theta + 0.00394) * t +
-                        0.11693 * theta3 - 0.21196 * theta2 + 0.06052 * theta + 0.25885
+        return createToward(toSun, atmosphere, sunColor)
+    }
+
+    func createToward(toSun: Vector3, atmosphere: SolarAtmosphere, sunColor: Vector3)->SolarSky
+    {
+        let theta   = Math.acos(Math.clamp(toSun.y, 0, 1))
+        let theta2  = theta * theta
+        let theta3  = theta2 * theta
+        let t       = turbidity(atmosphere)
+        let xCoeffs = xCoefficients(t)
+        let yCoeffs = yCoefficients(t)
+        let lCoeffs = luminanceCoefficients(t)
+        let x       = (0.00165 * theta3 - 0.00374 * theta2 + 0.00208 * theta) * t * t +
+                      (-0.02902 * theta3 + 0.06377 * theta2 - 0.03202 * theta + 0.00394) * t +
+                      0.11693 * theta3 - 0.21196 * theta2 + 0.06052 * theta + 0.25885
         let y = (0.00275 * theta3 - 0.00610 * theta2 + 0.00316 * theta) * t * t +
                 (-0.04214 * theta3 + 0.08970 * theta2 - 0.04153 * theta + 0.00515) * t +
                 0.15346 * theta3 - 0.26756 * theta2 + 0.06670 * theta + 0.26688

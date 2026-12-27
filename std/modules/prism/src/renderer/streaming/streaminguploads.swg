@@ -2,6 +2,17 @@
 
 using Core, Core.Math
 
+// Keeps a ready delivery alive while a transfer batch can still read its bytes.
+func keepStreamRead(device: *VulkanDevice, loader: *Streaming.Loader, request: Streaming.Request) fail
+    where device keeps loader
+    where ends loader
+{
+    let claim = loader.retainReady(request)
+    Swag.assert(claim.isValid(), "a transfer must keep a ready delivery alive")
+    defer #fail loader.release(claim)
+    try device.onStreamRetired(func|loader, claim|() { loader.release(claim) })
+}
+
 // One ready delivery eligible for the device's remaining memory.
 struct StreamingUpload
 {

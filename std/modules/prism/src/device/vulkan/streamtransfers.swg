@@ -41,12 +41,6 @@ struct VulkanStreamCopy
     levels:        u32
 }
 
-struct VulkanStreamRead
-{
-    loader:  maybe *Streaming.Loader
-    request: Streaming.Request
-}
-
 struct VulkanStreamChunk
 {
     data:     VulkanChunk
@@ -62,7 +56,7 @@ struct VulkanStreamBatch
     pool:     VkCommandPool
     commands: VkCommandBuffer
     copies:   Array!{VulkanStreamCopy}
-    reads:    Array!{VulkanStreamRead}
+    releases: Array!{func||()}
     payloads: Array!{Array!{u8}}
 }
 
@@ -201,9 +195,9 @@ impl VulkanStreamBatch
 
     mtd release()
     {
-        for claim in .reads
+        for release in .releases
         {
-            claim.loader!.release(claim.request)
+            release()
         }
 
         if .pool != cast(VkCommandPool, 0)
@@ -239,15 +233,14 @@ impl VulkanDevice
         return batch
     }
 
-    mtd keepStreamRead(loader: *Streaming.Loader, request: Streaming.Request) fail
-        where me keeps loader
-        where ends any VulkanStreamBatch.reads
-        where ends loader
+    // Runs release when this transfer retires or the device drains its transfers.
+    // The callback's captures must live until then.
+    mtd onStreamRetired(release: func||()) fail
+        where me keeps release
+        where ends any VulkanStreamBatch.releases
     {
         let batch = try .streamBatch()
-        let claim = loader.retainReady(request)
-        Swag.assert(claim.isValid(), "a transfer must keep a ready delivery alive")
-        batch.reads.add({loader, claim})
+        batch.releases.add(release)
     }
 
     // Retains short generated tables whose source array would otherwise leave scope.
@@ -503,8 +496,7 @@ impl VulkanDevice
             Swag.atomicStore(ref .streamCompleted, batch.sequence)
             .streamBatches.removeAtOrdered(0)
 
-            // Releasing retained reads can acquire a loader mutex. Keep
-            // that wait on a different worker from recording and submission.
+            // A retirement callback can take a lock. Keep it off the recording and submission worker.
             if not .streamRetireExecutor.isStarted()
             {
                 .streamRetireExecutor.start("Prism Stream Retirement", .Background)

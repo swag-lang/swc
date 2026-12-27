@@ -116,6 +116,9 @@ struct Sphere3
 
 impl Sphere3
 {
+    // Returns the distance from `point` to the surface, negative inside the sphere.
+    mtd const signedDistanceTo(point: Vector3)->f32 => .center.distanceTo(point) - .radius
+
     // Returns the nearest point in this sphere to `point`.
     mtd const closestPoint(point: Vector3)->Vector3
     {
@@ -200,6 +203,14 @@ struct Bounds3
 
 impl Bounds3
 {
+    // Returns the distance from `point` to the surface of the box, negative inside it. The bounds must be valid.
+    mtd const signedDistanceTo(point: Vector3)->f32
+    {
+        let outside = Vector3.max(.min - point, point - .max)
+        let nearest = Math.max(outside.x, outside.y, outside.z)
+        return Vector3.max(outside, Vector3.Zero).length() + Math.min(nearest, 0)
+    }
+
     // Creates an empty box that can be expanded with [[Core.Math.Geometry.Bounds3.includePoint]].
     func createEmpty()->Bounds3 => Bounds3{Vector3.Max, Vector3.Min}
 

@@ -6,18 +6,25 @@ enough, with no renderer, scene or pipeline to describe:
 ```swag
 #import("gui", location: "swag@std")
 #import("gpu", location: "swag@std")
-using Gpu.Canvas
+using Core.Math, Core.Math.Simd, Gpu.Canvas
 
 #[Swag.Shader(.Fragment)]
 func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
 {
     let p     = frame.place(at.uv)
-    let light = Swag.sin(Swag.vecLength(p) * 40 - frame.time * 4) * 0.5 + 0.5
+    let light = sin(p.length() * 40 - frame.time * 4) * 0.5 + 0.5
     return [light, light * 0.6, 0.2, 1]
 }
 
 #main { Gui.Canvas.run("Rings", Swag.shaderOf(rings)) }
 ```
+
+A shader calls the same libraries as the rest of the program:
+
+- `Core.Math` has the packed vectors, with functions such as `length`, `normalized`, `lerp`, `saturate` and `reflected`, and
+  [[Core.Math.Camera3]], which gives the ray of each pixel.
+- `Core.Noise` has smooth noise, and `Noise.random` for numbers that look random.
+- [[Pixel.displayColor]] turns linear light into the color to show.
 
 `examples/scripts/shaders.swgs` shows what this reaches: an ocean, a black hole, a fluid, two galaxies, a coral and a
 path tracer, in one file.

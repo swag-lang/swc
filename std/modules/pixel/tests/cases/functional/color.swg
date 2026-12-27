@@ -125,3 +125,20 @@ private func checkColorValue(color: *Color, text: string) fail { discard try Str
     var single: Color
     requireError(try checkColorValue(ref single, "0"))
 }
+
+// The packed colors follow the curves of the numbers, and light of any strength can be shown.
+#test
+{
+    let light: Core.Math.Simd.F32x3 = [0.001, 0.2, 0.9]
+    let coded = Pixel.linearToSrgb(light)
+    for i in 3
+    {
+        Swag.require(Core.Math.isEqualEpsilon(coded[i], Pixel.linearToSrgb(light[i]), 0.0001))
+        Swag.require(Core.Math.isEqualEpsilon(Pixel.srgbToLinear(coded)[i], light[i], 0.0001))
+    }
+
+    let dark   = Pixel.displayColor(0)
+    let bright = Pixel.displayColor([1, 100, 100000])
+    Swag.require(dark.x == 0 and dark.w == 1)
+    Swag.require(bright.x > 0.8 and bright.x < bright.y and bright.z <= 1)
+}

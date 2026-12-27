@@ -27,6 +27,7 @@ struct CastContext
     callee:     NameId       // Function or struct that holds this declaration
     index:      u32          // Argument number, from one
     isNative:   bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
+    isTrial:    bool         // Tells whether a function that is not chosen yet takes the argument
     isAlone:    bool         // The functions of the structs take no part
     isMoved:    bool         // The parameter is declared with `#move`
     isComputed: bool         // The result of an operator that also assigns, where nothing can be written around it
@@ -53,7 +54,7 @@ enum CastStep: u8
     FromAddress        // Address of a struct or of an array to what it holds
     ToBase             // Address of a struct to the address of what it lends with `using`
     Elements           // Array to an array whose elements have another type
-    Fill               // Value of an element to an array that repeats it
+    Fill               // Value of an element to an array or to a vector that repeats it
     Fields             // Record or struct to another one with the same field names
     Box                // Value to an `any`
     Single             // Value to a struct that holds it in its only field
@@ -1213,6 +1214,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
     if decided.step == .ToClosure
     {
         return closureFrom(body, value, target)
+    }
+
+    if decided.step == .Fill and isVector(body.program, target)
+    {
+        return fillVector(body, value, target, node, context)
     }
 
     if decided.step == .Fill

@@ -45,8 +45,8 @@ namespace Simd
         // Fills every lane with one scalar.
         //
         // The lane type names the vector, so a `u8` fills sixteen lanes and an `f64` fills
-        // two. A vector is never built by conversion: `cast` reshapes 16 bytes, and this
-        // copies one value across them.
+        // two. Where a vector is expected, the number alone is enough and fills it as this
+        // does.
         func splat(value: u8)->U8x16  => Swag.vecSplat(value)
         func splat(value: s8)->S8x16  => Swag.vecSplat(value)
         func splat(value: u16)->U16x8 => Swag.vecSplat(value)

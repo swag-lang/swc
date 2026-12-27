@@ -78,6 +78,13 @@ private func joinLanes(body: *Body, type: TypeId, lanes: *const Array!{Operand})
     return result
 }
 
+// Makes a vector whose lanes are all `lane`.
+func fillLanes(body: *Body, shape: VectorShape, lane: Operand)->Operand
+{
+    let lanes = spreadLanes(body, lane, shape.count)
+    return joinLanes(body, shape.type, ref lanes)
+}
+
 private func storeLanes(body: *Body, target: Operand, lanes: *const Array!{Operand})
 {
     let lane = body.typeOf(target.type).element

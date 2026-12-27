@@ -486,11 +486,16 @@ private func acceptsArgument(body: *Body, site: *const CallSite, function, index
             return false
         }
 
+        if not fitsLanes(body, argument.node, type)
+        {
+            return false
+        }
+
         if argument.isLiteral and (body.kindOf(type) == .Slice or body.kindOf(type) == .Array)
         {
             let element = body.typeOf(type).element
-            return accepts(body.program, argument.element, element, {role: .Argument}) and
-                   (not argument.least.isValue() or accepts(body.program, argument.least, element, {role: .Argument}))
+            return accepts(body.program, argument.element, element, {role: .Argument, isTrial: true}) and
+                   (not argument.least.isValue() or accepts(body.program, argument.least, element, {role: .Argument, isTrial: true}))
         }
 
         // The shape of a literal rules out most types.
@@ -504,7 +509,7 @@ private func acceptsArgument(body: *Body, site: *const CallSite, function, index
         return acceptsReceiver(body, argument.value, type, isOperator(body.program, function))
     }
 
-    return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
+    return accepts(body.program, argument.value, type, {role: .Argument, isTrial: not site.fillsLanes, isOpen: isOpen})
 }
 
 // Returns whether `.Name` names something in an enum or in a struct.
@@ -541,6 +546,20 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     }
 }
 
+// Returns whether an array literal given for a vector has as many elements as it has lanes: a function that takes two lanes and
+// one that takes three are told apart so.
+private func fitsLanes(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree    = body.tree()
+    let literal = insideParens(tree, node)
+    if tree.kindOf(literal) != .ArrayLiteral or not isVector(body.program, type)
+    {
+        return true
+    }
+
+    return tree.childList(literal, Slot.ArrayLiteral.Children).count == body.typeOf(type).count
+}
+
 // Returns whether the first element of an array literal can be given to a type.
 private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
 {
@@ -553,7 +572,7 @@ private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
 
     switch tree.kindOf(insideParens(tree, children[0]))
     {
-    case .IntegerLiteral, .StringLiteral, .FloatLiteral, .BoolLiteral, .CharacterLiteral: return accepts(body.program, evaluateItemQuietly(body, children[0]), type, {role: .Argument})
+    case .IntegerLiteral, .StringLiteral, .FloatLiteral, .BoolLiteral, .CharacterLiteral: return accepts(body.program, evaluateItemQuietly(body, children[0]), type, {role: .Argument, isTrial: true})
     default: return true
     }
 }
@@ -568,7 +587,7 @@ private func fitsChoice(body: *Body, node: NodeId, type: TypeId)->bool
         let isKept = tree.kindOf(arm) == .ConditionalExpr or joinsMembers(body, arm)
         let isTold = isKept
                      ? switchContextual(body, arm, type)
-                     : accepts(body.program, evaluateItemQuietly(body, arm), type, {role: .Argument})
+                     : accepts(body.program, evaluateItemQuietly(body, arm), type, {role: .Argument, isTrial: true})
         if not isTold
         {
             return false

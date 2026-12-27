@@ -77,9 +77,9 @@ impl PlusPlayer
 
     // Fills an outline of the canvas.
     mtd fill(outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
-        where ends any Device.canvas.boxes
-        where ends any Device.canvas.layers
-        where ends any Device.canvas.patterns
+        where ends .device.canvas.boxes
+        where ends .device.canvas.layers
+        where ends .device.canvas.patterns
     {
         let canvas = ref .device.canvas
         let clip   = ref .state.clip

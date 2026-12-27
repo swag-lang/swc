@@ -597,18 +597,19 @@ impl MemoryChecker
 
         let source = .regionOf[value]
         let shift  = .shiftOf[value]
+        let type   = .types.wordAt(.graph.regions[.graph.find(target.region)].type, target.first).target
         if .graph.words[word].isItem or .graph.words[word].use == .Owned
         {
-            .items.add({at, value})
+            .items.add({at: at, value: value, type: type})
         }
         else if .signatures!.structs.hasLists and TypeTable.isAddress(.program!.types.kindOf(target.type != Native.Invalid ? target.type : .graph.regions[.graph.find(target.region)].type))
         {
-            .items.add({at, value, target.region})
+            .items.add({at, value, target.region, type})
         }
 
         if .graph.words[word].use != .Owned
         {
-            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value], type: .types.wordAt(.graph.regions[.graph.find(target.region)].type, target.first).target})
+            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value], type: type})
         }
 
         .joinWord(word, target.region, source, shift)

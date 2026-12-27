@@ -38,7 +38,10 @@ impl Own
         deref whole = #move value
         let object: *T = whole
         Swag.assert(cast(*void, object) == cast(*void, whole), "the owned type needs to come first in the object")
-        return {object, #typeof(D), owner}
+        #[Swag.Trusted("The object is the first part of the whole one, and 'opDrop' releases it with the type of the whole one")]
+        {
+            return {object, #typeof(D), owner}
+        }
     }
 
     mtd opDrop()

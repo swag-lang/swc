@@ -1647,10 +1647,12 @@ impl MemoryChecker
         let parts = ref .shownTypes[known].parts
         if parts.isEmpty()
         {
-            // What the places cannot have themselves comes from elsewhere.
-            for source in sources where isResult
+            // Only trusted code makes such a view, of what the places have: a node in the bytes of a block, for example.
+            for source in sources where isResult and source.region != NoValue
             {
-                .graph.link(region, {kind: .Shown, region: source.region, first: source.first, size: source.size})
+                .graph.putInside(region, {kind: .Inside, region: source.region, first: source.first, size: source.size})
+                .graph.regions[.graph.find(region)].isLoose  = true
+                .graph.regions[.graph.find(region)].isCarved = true
             }
 
             return isResult

@@ -113,7 +113,7 @@ impl StructFacts
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 let base = types.plainOf(types.fields[k].type)
-                if not types.fields[k].isUsing or types.kindOf(base) != .Struct or not types.structOf(base).isDynamic
+                if not types.fields[k].isUsing or types.kindOf(base) != .Struct
                 {
                     continue
                 }
@@ -347,6 +347,10 @@ struct MemoryTypes
         reached:   TypeFinds     // The same, behind every address
         met:       TypeFinds     // The same, and what the tables of handles find
         ended:     TypeFinds     // The same as `owned`, for an object that can only start with the type
+        seen1:     TypeFinds     // As `content` and `ended`, with only what the module `seenBy` can name
+        seen2:     TypeFinds
+        seenBy:    u32 = NoModule
+        isSeen:    bool          // The search leaves out what this module cannot name
         viewing:   HashTable!{u32, bool}
         unions:    HashTable!{u32, bool}     // Whether a value of a type has a tagged union
         longs:     Array!{u8}     // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
@@ -381,6 +385,9 @@ impl MemoryTypes
             .reached.clear()
             .met.clear()
             .ended.clear()
+            .seen1.clear()
+            .seen2.clear()
+            .seenBy = NoModule
             .viewing.clear()
             .unions.clear()
             .longs.clear()
@@ -760,6 +767,44 @@ impl MemoryTypes
         return false
     }
 
+    // Returns whether a value, or what it owns, has an object that the code of a module cannot expect there: only a struct that it cannot name
+    // makes the object a part of it.
+    mtd hidesFrom(module: u32, type, item: TypeId, isStorage: bool)->bool
+        where ends .waiting
+    {
+        if .facts!.heirs.isEmpty() or
+           .isOpaque(item) or
+           not (isStorage ? .endsWith(type, item) : .ownsInside(type, item))
+        {
+            return false
+        }
+
+        if .seenBy != module
+        {
+            .seen1.clear()
+            .seen2.clear()
+            .seenBy = module
+        }
+
+        .isSeen = true
+        defer .isSeen = false
+        return not (isStorage ? .find(ref .seen2, type, item, false, false, true) : .find(ref .seen1, type, item, true, false, false))
+    }
+
+    // Returns whether a struct is one that the module of a search cannot name.
+    private mtd const isUnseen(heir: u32)->bool
+    {
+        let program = unwrap .program
+        let symbol  = program.types.structs[heir].symbol
+        if not .isSeen or symbol == 0
+        {
+            return false
+        }
+
+        let module = moduleOf(program, program.symbols[symbol].unit)
+        return module != .seenBy and module != NoModule and not Slice.contains(program.modules[.seenBy].needs, module)
+    }
+
     // Adds the structs that a cast finds from an address of one of their parts.
     private mtd addHeirs(base: u32)
     {
@@ -770,7 +815,7 @@ impl MemoryTypes
         {
             let heir = facts.heirs[at].item
             let type = types.structs[heir].type
-            if not .seen.contains(cast(u64, type) << 2 | 1)
+            if not .seen.contains(cast(u64, type) << 2 | 1) and not .isUnseen(heir)
             {
                 .waiting.add({type, true})
                 .addHeirs(heir)

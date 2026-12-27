@@ -90,6 +90,7 @@ struct Region
     linked:     u32      // Last time that it received a link
     isMade:     bool     // A call of the function gave it, and it can show what the function puts there
     isTold:     bool     // A callee gives or keeps the bytes of the numbers that it has
+    isCarved:   bool     // Trusted code made it from what it is inside, which has no such type
 }
 
 // Holds one of the types of the objects that a region stands for, or `Invalid` for an object that no address with a type shows.
@@ -1103,6 +1104,7 @@ impl RegionGraph
             kept.isEmpty   = kept.isEmpty and item.isEmpty
             kept.isMixed   = isKnown
             kept.isLoose   = kept.isLoose or item.isLoose
+            kept.isCarved  = kept.isCarved or item.isCarved
             kept.isTold    = kept.isTold or item.isTold
             kept.isMade    = kept.isMade or item.isMade
             kept.isShowing = kept.isShowing and item.isShowing

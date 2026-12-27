@@ -155,6 +155,7 @@ struct MemoryItem
     at:     u32
     value:  IrValue           // The pointer, or `NoValue` for several ones
     region: u32 = NoValue     // Place of the pointer, when only this one tells whether it is in such a list
+    type:   TypeId            // Type of the object that the owner releases, or `Invalid`
 }
 
 // Holds a closure that a place has.

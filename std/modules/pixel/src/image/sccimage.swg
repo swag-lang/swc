@@ -166,7 +166,7 @@ public func read(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->Image fail
     for block, index in result.descriptor.blocks
     {
         let bytes = try reader.readChunk(blockId(block))
-        Slice.copy(result.image.pixels.toSlice()[index * BlockBytes to], bytes.toSlice())
+        Slice.copy(result.image.pixels.toSlice()[index * BlockBytes until index * BlockBytes + bytes.count], bytes.toSlice())
     }
 
     result.image.metadata = #move result.descriptor.metadata

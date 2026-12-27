@@ -1308,6 +1308,20 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Next: run the case repeatedly under load and keep both images when they differ.
 - Done when: the cause is known and the case passes in repeated runs on a loaded machine.
 
+### std.prism.207 — Explain the CPU device tests that never end in a parallel Release pass
+
+- Tags: #bug #test #flaky #windows
+- Evidence: on Windows (20 cores, 14 GB), on 2026-12-27, `tool.py batches -bc release --module std/prism` stopped twice at the
+  1200 s limit: on `4153f1c4a2` in `shaderstages.traceprobes.swg:55`, `shaderstages.transparency.swg:25` and
+  `cpu.shaderchecks.swg:44`, then on `ec241f091b` in `shaderstages.visibility.swg:169`. Each test passes alone.
+- Evidence: the stopped process had used 0.6 s of CPU. Its main thread waited on a condition variable, under the test, and its 19
+  workers slept in one other wait: a wait that nothing ends, not a long computation. No symbols: see std.compiler.130.
+- Evidence: not reproduced since. The one batch of the last case ran 900 times alone without it, and eight whole passes on
+  `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
+- Next: when it happens again, keep the process, and read its stacks from a build with debug information.
+- Done when: the wait that nothing ends is named and corrected, with a test that shows it.
+- Related: std.compiler.130
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

@@ -2,6 +2,9 @@
 
 using Core, Core.Math, Core.Errors
 
+// Maya stores the six orders differently from FBX.
+private const RotationOrders = [0_s64, 2, 4, 1, 3, 5]
+
 struct Placement
 {
     translation:     Vector3
@@ -99,10 +102,16 @@ impl Placement
         }
     }
 
+    mtd const rotationOf(degrees: f32)->Quaternion
+    {
+        let turn  = Fbx.eulerRotation(.rotation * degrees, RotationOrders[.order])
+        let axis  = Fbx.eulerRotation(.rotateAxis * degrees, 0)
+        let joint = Fbx.eulerRotation(.jointOrient * degrees, 0)
+        return joint.multiply(turn).multiply(axis).normalized()
+    }
+
     mtd const matrix(meters, degrees: f32)->Matrix4x4 fail
     {
-        // Maya stores the six orders differently from FBX.
-        const RotationOrders = [0_s64, 2, 4, 1, 3, 5]
         let rotation = Fbx.eulerRotation(.rotation * degrees, RotationOrders[.order])
         let axis     = Fbx.eulerRotation(.rotateAxis * degrees, 0)
         var shear    = Matrix4x4.createIdentity()

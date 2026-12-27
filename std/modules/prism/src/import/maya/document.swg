@@ -19,14 +19,16 @@ struct DagNode
 
 struct Document
 {
-    reader:        Reader
-    nodes:         Array!{DagNode}
-    shapes:        Array!{Shape}
-    views:         Array!{ViewNode}
-    materialGraph: MaterialGraph
-    generators:    GeneratorStore
-    meters:        f32 = 0.01
-    degrees:       f32 = 1
+    reader:         Reader
+    nodes:          Array!{DagNode}
+    shapes:         Array!{Shape}
+    views:          Array!{ViewNode}
+    materialGraph:  MaterialGraph
+    generators:     GeneratorStore
+    animationStore: AnimationStore
+    skinStore:      SkinStore
+    meters:         f32 = 0.01
+    degrees:        f32 = 1
 
     private
     {
@@ -35,6 +37,8 @@ struct Document
         selected:          u32 = Missing
         selectedShader:    u32 = Missing
         selectedGenerator: u32 = Missing
+        selectedCurve:     u32 = Missing
+        selectedSkin:      u32 = Missing
         zUp:               bool
     }
 }
@@ -74,18 +78,26 @@ impl Document
         let view              = viewKind(kind)
         let shader            = shaderKind(kind)
         let generator         = generatorKind(kind)
+        let curve             = animationKind(kind)
+        let skin              = skinKind(kind)
         let previous          = .selected
         let previousShader    = .selectedShader
         let previousGenerator = .selectedGenerator
+        let previousCurve     = .selectedCurve
+        let previousSkin      = .selectedSkin
         .selected          = Missing
         .selectedShader    = Missing
         .selectedGenerator = Missing
+        .selectedCurve     = Missing
+        .selectedSkin      = Missing
         if kind != "transform" and
            kind != "joint" and
            kind != "mesh" and
            view == .None and
            shader == .None and
-           generator == .None
+           generator == .None and
+           curve == .None and
+           skin == .None
         {
             try .reader.skipArguments()
             return
@@ -107,27 +119,34 @@ impl Document
 
         if shader != .None
         {
-            let index = try .materialGraph.addNode(shader, name)
-            .selectedShader    = skipSelect ? previousShader : index
-            .selected          = skipSelect ? previous : Missing
-            .selectedGenerator = skipSelect ? previousGenerator : Missing
-            return
+            .selectedShader = try .materialGraph.addNode(shader, name)
         }
-
-        if generator != .None
+        else if generator != .None
         {
-            let index = try .generators.addNode(generator, name)
-            .selectedGenerator = skipSelect ? previousGenerator : index
-            .selected          = skipSelect ? previous : Missing
-            .selectedShader    = skipSelect ? previousShader : Missing
-            return
+            .selectedGenerator = try .generators.addNode(generator, name)
+        }
+        else if curve != .None
+        {
+            .selectedCurve = try .animationStore.add(curve, name)
+        }
+        else if skin != .None
+        {
+            .selectedSkin = try .skinStore.add(skin, name)
+        }
+        else
+        {
+            .selected = view == .None ? try .addNode(name, parentName, isMesh: kind == "mesh")
+                        : try .addViewNode(view, name, parentName)
         }
 
-        let index = view == .None ? try .addNode(name, parentName, isMesh: kind == "mesh")
-                    : try .addViewNode(view, name, parentName)
-        .selected          = skipSelect ? previous : index
-        .selectedShader    = skipSelect ? previousShader : Missing
-        .selectedGenerator = skipSelect ? previousGenerator : Missing
+        if skipSelect
+        {
+            .selected          = previous
+            .selectedShader    = previousShader
+            .selectedGenerator = previousGenerator
+            .selectedCurve     = previousCurve
+            .selectedSkin      = previousSkin
+        }
     }
 
     mtd addViewNode(kind: ViewKind, name, parentName: string)->u32 fail
@@ -239,6 +258,8 @@ impl Document
         .selected          = Missing
         .selectedShader    = Missing
         .selectedGenerator = Missing
+        .selectedCurve     = Missing
+        .selectedSkin      = Missing
         while .reader.token.isArgument()
         {
             let isFlag = .reader.token.isFlag()
@@ -248,6 +269,8 @@ impl Document
                 .selected          = .findNode(name)
                 .selectedShader    = .materialGraph.find(name)
                 .selectedGenerator = .generators.find(name)
+                .selectedCurve     = .animationStore.find(name)
+                .selectedSkin      = .skinStore.find(name)
             }
         }
     }
@@ -314,6 +337,8 @@ impl Document
         var index     = .selected
         var shader    = .selectedShader
         var generator = .selectedGenerator
+        var curve     = .selectedCurve
+        var skin      = .selectedSkin
         let dot       = Utf8.indexOf(name, '.')
         if dot != Swag.U64.Max and dot > 0
         {
@@ -321,6 +346,8 @@ impl Document
             index     = .findNode(owner)
             shader    = .materialGraph.find(owner)
             generator = .generators.find(owner)
+            curve     = .animationStore.find(owner)
+            skin      = .skinStore.find(owner)
             name      = name[dot until]
         }
 
@@ -333,6 +360,18 @@ impl Document
         if generator != Missing
         {
             try .generators.items[generator].read(name, ref .reader)
+            return
+        }
+
+        if curve != Missing
+        {
+            try .animationStore.readAscii(curve, name, ref .reader)
+            return
+        }
+
+        if skin != Missing
+        {
+            try .skinStore.readAscii(skin, name, ref .reader)
             return
         }
 
@@ -392,6 +431,9 @@ impl Document
                 default: fail invalidError("Maya ASCII does not recognize angle unit '%'", unit)
                 }
 
+            case "-t", "-time":
+                .animationStore.setTimeUnit(try .reader.take())
+
             default:
                 break
             }
@@ -420,18 +462,19 @@ impl Document
     {
         var included: Array!{bool}
         included.resize(.nodes.count)
+        .skinStore.includeJoints(included.toSlice())
         for index in reversed(.nodes.count)
         {
             let node = ref .nodes[index]
             if node.shape != Missing
             {
                 let shape = ref .shapes[node.shape]
-                included[index] = not shape.intermediate and shape.faceCount > 0
+                included[index] = included[index] or (not shape.intermediate and shape.faceCount > 0)
             }
             else if node.view != Missing
             {
                 let view = ref .views[node.view]
-                included[index] = view.kind != .Camera or not startupCamera(node.path.toString())
+                included[index] = included[index] or view.kind != .Camera or not startupCamera(node.path.toString())
             }
 
             if included[index] and node.parent != Missing
@@ -486,7 +529,8 @@ impl Document
             if node.shape != Missing
             {
                 let binding = bindings.isEmpty() ? null : ref bindings[node.shape]
-                var parts   = try builder.build(ref .shapes[node.shape], node.name, binding)
+                let skin    = .skinStore.binding(cast(u32, index))
+                var parts   = try builder.build(ref .shapes[node.shape], node.name, binding, skin)
                 if not parts.isEmpty()
                 {
                     var mesh = Mesh{name: node.name, primitives: #move parts}
@@ -522,6 +566,8 @@ impl Document
         }
 
         try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
+        try .skinStore.publish(ref scene, output.toSlice())
+        try .animationStore.publish(me, ref scene, output.toSlice(), .zUp)
         return scene
     }
 }

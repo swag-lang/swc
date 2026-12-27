@@ -147,6 +147,7 @@ struct VulkanEncoder
     pushOffset:    u64
     pushSize:      u64
     pushDirty:     bool
+    pushCleared:   bool
     mirrored:      bool
     boundMirrored: bool
     frontFaceSet:  bool
@@ -546,7 +547,7 @@ impl VulkanEncoder
             }
         }
 
-        // The bindless tables stay bound for the whole buffer, and push constants start at zero.
+        // The bindless tables stay bound for the whole buffer.
         let sets: [1] VkDescriptorSet = [device.bindlessSet]
         if .graphics
         {
@@ -556,8 +557,6 @@ impl VulkanEncoder
         if .graphics or .queueIndex == device.kindQueue[cast(u32, QueueKind.Compute)]
         {
             device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, device.bindless.layout, 0, 1, sets.buffer, 0, null)
-            var zeros: [MaxPushConstantBytesEncoder] u8
-            device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
         }
 
         try .findParts()
@@ -1430,15 +1429,23 @@ impl VulkanEncoder
         .pushConstants()
     }
 
-    // Records the push constants of the list when they changed.
+    // Initializes the constants at first use, then records changes.
     mtd pushConstants()
     {
+        let device = .device
+        if not .pushCleared
+        {
+            // Writing all stages before a statistics query can make lavapipe update an unbound compute shader.
+            var zeros: [MaxPushConstantBytesEncoder] u8
+            device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
+            .pushCleared = true
+        }
+
         if not .pushDirty or not .pushSize
         {
             return
         }
 
-        let device = .device
         device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, cast(u32, .pushSize), unwrap .list.data.buffer + .pushOffset)
         .pushDirty = false
         .counts.pushConstantWrites += 1

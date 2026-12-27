@@ -124,6 +124,7 @@ enum ThemeIcons
     Rows                  // Stack two views vertically.
     PlacePin              // Marks a location or the list of places.
     GroundGrid            // Show or hide the reference grid on the ground of a 3D scene.
+    PathRoot              // Root menu of a navigation path.
 }
 
 // Extensions read as each kind of file, compared without case.

@@ -171,7 +171,7 @@ through [[Prism.Renderer.cookStats]] to check that the share is serving results 
 publications. A slow or unreachable share can time out and Prism can cook locally. Once the
 cache has seen a remote mount, it rejects reads and writes to the local directory exposed by
 an unmount. When copying a hit, [[Prism.CookOptions.sharedTimeout]] includes downloading and
-verifying the pack. Transfers use local temporary storage during the exchange.
+verifying the pack. Processes exchange pack data through one reusable block of shared memory.
 
 Native applications run shared cache operations in a separate process. Closing the cache gives
 outstanding shared work a short grace period, then requests cancellation. A local record tracks

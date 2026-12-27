@@ -11,6 +11,7 @@ struct BreadcrumbItem
         icon:     Icon       // Optional leading icon.
         userData: u64        // Application-defined numeric payload.
         tag:      String     // Application-defined string payload, such as a folder path.
+        menuOnly: bool       // Keep this level and its ancestors in the persistent menu.
         hasArrow = true      // Whether the level exposes a child menu.
 
         bodyRect:  Math.Rectangle     // Body bounds in control-local coordinates.
@@ -113,7 +114,7 @@ impl BreadcrumbCtrl
 
     // Appends a level and returns its index.
     #[Swag.Discardable]
-    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null)->u64
+    mtd addItem(name: string, icon: Icon = {}, userData: u64 = 0, hasArrow = true, tag: maybe string = null, menuOnly = false)->u64
         where .items keeps icon.imageList
         where ends .items
     {
@@ -125,6 +126,7 @@ impl BreadcrumbCtrl
             .userData = userData
             .tag      = tag
             .hasArrow = hasArrow
+            .menuOnly = menuOnly
         }
 
         .items.add(#move it)
@@ -217,6 +219,11 @@ impl BreadcrumbCtrl
         while .firstVisible > 0 and (.maxVisibleItems == 0 or .items.count - .firstVisible < .maxVisibleItems)
         {
             let previous = .items[.firstVisible - 1]
+            if persistent and previous.menuOnly
+            {
+                break
+            }
+
             let width    = previous.bodyRect.width + previous.arrowRect.width
             if .firstVisible < .items.count and used + width > available
             {
@@ -395,6 +402,12 @@ impl IWnd for BreadcrumbCtrl
         var width: f32
         for ref it in .items
         {
+            if .fitToWidth and .overflowCommand and .overflowAlways and it.menuOnly
+            {
+                width = 0
+                continue
+            }
+
             width += .bodyWidth(it)
             if it.hasArrow
             {

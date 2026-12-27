@@ -37,6 +37,8 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 func configurePanePath(path: *BreadcrumbCtrl)
 {
     path.maxVisibleItems = 3
+    path.overflowIcon    = .PathRoot
+    path.overflowAlways  = true
     path.setLayoutMetrics(2, 5, 2)
 }
 
@@ -199,6 +201,12 @@ impl PaneBar
             .focusPolicy     = .Click
             configurePanePath(.breadcrumb)
             .breadcrumb.ancestorReserve = 36
+            .breadcrumb.overflowCommand = ViewerCommands.Locate
+            .breadcrumb.sigFillOverflowMenu += func(_, menu)
+            {
+                menu.addItem(ViewerCommands.CopyPath)
+            }
+
             .position.height = Explorer.ControlSize
             .sigNavigate     += func|window|(_, path)
             {
@@ -382,7 +390,7 @@ impl PaneBar
         {
             left -= 1
             let name = left != 0 ? (Path.fileName(part.toString()) orelse part.toString()) : leaf
-            breadcrumb.addItem(name, left != 0 ? Icon{} : leafIcon, hasArrow: left != 0, tag: part.toString())
+            breadcrumb.addItem(name, left != 0 ? Icon{} : leafIcon, hasArrow: left != 0, tag: part.toString(), menuOnly: part == "/")
         }
 
         .address.setText(path)

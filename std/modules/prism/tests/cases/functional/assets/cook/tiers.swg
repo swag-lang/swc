@@ -11,14 +11,15 @@ func bakerKey(seed: u64)->Cook.Key
     return builder.finish()
 }
 
-// A result cooked on one machine is published to the shared tier; another machine with an empty
-// local tier finds it there, copies it, then finds it locally.
+// A pack larger than the transfer window survives repeated handoffs in both directions.
+// Another machine with an empty local tier finds it on the share, then finds it locally.
 #test
 {
     let directory = CookDirectory.create("cookshared")
     let key       = bakerKey(1)
-    let pack      = cookPack(Baker, key, "the result")
+    let pack      = cookPack(Baker, key, testNoiseBytes(5 * 1024 * 1024, 1).toSlice())
     let name      = Cook.Cache.fileName(Baker, key)
+    Swag.require(pack.count > 4 * 1024 * 1024)
 
     scope
     {
@@ -30,9 +31,9 @@ func bakerKey(seed: u64)->Cook.Key
         Swag.require(not machineA.lookup(Baker, key).isHit())
         machineA.publish(Baker, key, pack.toSlice())
         Swag.require(machineA.lookup(Baker, key).tier == 0)
+        machineA.tiers[1].work.wait()
     }
 
-    // Dropping the cache waited for the write to the shared tier.
     Swag.require(File.exists(Path.combine(directory.file("nas"), name)))
 
     let bPath   = directory.file("b")

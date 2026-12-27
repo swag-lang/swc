@@ -403,11 +403,6 @@ func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 
     }
 
     var staged = File.stage(path)
-    try commitCookFile(ref staged, bytes, directory, minimumFreeSpace, requireRemote)
-}
-
-internal func commitCookFile(staged: *File.StagedFile, bytes: [..] const u8, directory: string, minimumFreeSpace: u64 = 0, requireRemote = false) fail
-{
     if try File.writeAllBytes(staged.path.toString(), bytes) != bytes.count
     {
         fail Errors.InvalidFormatError{"the file was not written whole"}

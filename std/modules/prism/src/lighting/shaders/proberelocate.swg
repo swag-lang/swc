@@ -1,35 +1,44 @@
 #global internal
 #global namespace Shading
 
-private const BackfaceFraction = 0.25_f32
-private const MinFrontDistance = 0.3_f32
+const BackfaceFraction = 0.25_f32
+const MinFrontDistance = 0.3_f32
 
 // Where a probe stands after its fixed rays.
-private struct ProbePlacement
+struct ProbePlacement
 {
     offset:  F32x3
     state:   u32
     isMoved: bool
 }
 
-// Relocates and classifies a probe that stood at `placed`.
-private func classifyProbe(passes: *const ProbePasses, slot: u32, spacing: f32, placed: ProbePlacement)->ProbePlacement
+// What the fixed rays of a probe found.
+struct ProbeSurroundings
 {
-    let results      = passes.raysOf(slot)
-    let fixedRays    = passes.field.constants().rays.y
-    var backfaces    = 0_u32
-    var nearestFront = 1e30_f32
-    var nearestBack  = 1e30_f32
-    var farthest     = 0.0_f32
-    var nearestFrontRay, nearestBackRay, farthestRay, contacts: F32x3
-    var isCellNear   = false
-    for ray in fixedRays
+    rays:            u32     // Rays traced.
+    backfaces:       u32     // Those that hit the back of a one-sided surface.
+    nearestFront:    f32 = 1e30_f32     // Distance of the nearest front face, then its direction.
+    nearestFrontRay: F32x3
+    nearestBack:     f32 = 1e30_f32     // Distance of the nearest back face, then its direction.
+    nearestBackRay:  F32x3
+    farthest:        f32     // Distance of the farthest front face, then its direction, for leaving a corner.
+    farthestRay:     F32x3
+    contacts:        F32x3     // Sum of the normals of the surfaces that the probe touches.
+    isCellNear:      bool      // A surface is in the cell of the probe: within the spacing along every axis.
+}
+
+// Returns what the fixed rays of a slot found.
+private func surroundingsOf(passes: *const ProbePasses, slot: u32, spacing: f32)->ProbeSurroundings
+{
+    let results = passes.raysOf(slot)
+    var result  = ProbeSurroundings{rays: passes.field.constants().rays.y}
+    for ray in result.rays
     {
         let distance = results.light(ray).w
         if distance == 0
         {
-            contacts   += results.surface(ray).yzw
-            isCellNear = true
+            result.contacts   += results.surface(ray).yzw
+            result.isCellNear = true
             continue
         }
 
@@ -38,11 +47,11 @@ private func classifyProbe(passes: *const ProbePasses, slot: u32, spacing: f32, 
         {
             // Back faces were stored at a fifth of their distance.
             let back = -distance * 5
-            backfaces += 1
-            if back < nearestBack
+            result.backfaces += 1
+            if back < result.nearestBack
             {
-                nearestBack    = back
-                nearestBackRay = direction
+                result.nearestBack    = back
+                result.nearestBackRay = direction
             }
 
             continue
@@ -55,38 +64,44 @@ private func classifyProbe(passes: *const ProbePasses, slot: u32, spacing: f32, 
 
         if Swag.vecAll(Swag.abs(direction * distance) <= spacing)
         {
-            isCellNear = true
+            result.isCellNear = true
         }
 
-        if distance < nearestFront
+        if distance < result.nearestFront
         {
-            nearestFront    = distance
-            nearestFrontRay = direction
+            result.nearestFront    = distance
+            result.nearestFrontRay = direction
         }
 
-        if distance > farthest
+        if distance > result.farthest
         {
-            farthest    = distance
-            farthestRay = direction
+            result.farthest    = distance
+            result.farthestRay = direction
         }
     }
 
-    let isInside = cast(f32, backfaces) > BackfaceFraction * cast(f32, fixedRays)
+    return result
+}
+
+// Relocates and classifies a probe that stood at `placed`.
+func placeProbe(seen: *const ProbeSurroundings, spacing: f32, placed: ProbePlacement)->ProbePlacement
+{
+    let isInside = cast(f32, seen.backfaces) > BackfaceFraction * cast(f32, seen.rays)
     var offset   = placed.offset
-    if Swag.vecDot(contacts, contacts) > 0
+    if Swag.vecDot(seen.contacts, seen.contacts) > 0
     {
-        offset += normalize(contacts) * (0.1 * spacing)
+        offset += normalize(seen.contacts) * (0.1 * spacing)
     }
-    else if isInside and nearestBack < 1e30
+    else if isInside and seen.nearestBack < 1e30
     {
-        offset += nearestBackRay * (nearestBack + 0.1 * spacing)
+        offset += seen.nearestBackRay * (seen.nearestBack + 0.1 * spacing)
     }
     else if (placed.state == ProbeFresh or placed.state == ProbeInactive) and
-            nearestFront < MinFrontDistance * spacing and
-            farthest > nearestFront
+            seen.nearestFront < MinFrontDistance * spacing and
+            seen.farthest > seen.nearestFront
     {
-        let step = Swag.min(MinFrontDistance * spacing - nearestFront, MinFrontDistance * spacing)
-        let away = farthestRay - nearestFrontRay
+        let step = Swag.min(MinFrontDistance * spacing - seen.nearestFront, MinFrontDistance * spacing)
+        let away = seen.farthestRay - seen.nearestFrontRay
         if Swag.vecDot(away, away) > 0
         {
             offset += normalize(away) * step
@@ -100,9 +115,9 @@ private func classifyProbe(passes: *const ProbePasses, slot: u32, spacing: f32, 
     // shading would read waits for a complete ray set before publishing a new atlas tile. A probe still inside geometry or far
     // from any surface after a move stays inactive: its relocation reads the fixed rays alone, so it keeps moving on those, and
     // the full rays of a pending probe would buy nothing (a probe deep in a wall steps out over several traces).
-    let isKept = not isInside and isCellNear
-    let seen   = isMoved or placed.state == ProbeInactive ? ProbePending : ProbeActive
-    return {isMoved ? offset : placed.offset, isKept ? seen : ProbeInactive, isMoved}
+    let isKept = not isInside and seen.isCellNear
+    let state  = isMoved or placed.state == ProbeInactive ? ProbePending : ProbeActive
+    return {isMoved ? offset : placed.offset, isKept ? state : ProbeInactive, isMoved}
 }
 
 // Relocates and classifies the probes this frame updates, one invocation per probe, from what their fixed rays found (Majercik
@@ -110,7 +125,6 @@ private func classifyProbe(passes: *const ProbePasses, slot: u32, spacing: f32, 
 //
 // A probe inside geometry crosses its nearest back face, one too near a front face moves away from it, and the offset never
 // leaves the probe's half cell; a probe still inside geometry, or with no surface in its cell, is inactive.
-// `Prism.ProbeSurroundings` is the CPU statement of the same rule.
 //
 // It also stamps each probe with its current grid coordinate: a probe stamped at another one entered the volume since its last
 // update, and starts again from zero offset and zero updates, so that the blending passes replace its maps rather than blend
@@ -154,7 +168,9 @@ func relocateProbes(push: ProbePush)
 
     if not isPlaced
     {
-        placement = classifyProbe(ref passes, slot, field.cascade(probe / field.storage().w).spacing, placement)
+        let spacing = field.cascade(probe / field.storage().w).spacing
+        let seen    = surroundingsOf(ref passes, slot, spacing)
+        placement = placeProbe(ref seen, spacing, placement)
     }
 
     // An active probe traced every ray: it counts the update, keeps the frame of this blend and the frames since its previous one,

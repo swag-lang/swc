@@ -1,6 +1,6 @@
 # Strict safety
 
-Status: the foundation is being built, and no rule is checked yet. The [decisions](#decisions) that are taken are given
+Status: the memory, thread and value rules are checked in the sources that ask for them, and the libraries are being moved to them. The [decisions](#decisions) that are taken are given
 as such, the others are still questions. The order of the work is in [migration.md](migration.md), its open entries in
 [design.safety.md](../../../backlog/design.safety.md), and what the design rests on was [measured](measures.md).
 

@@ -256,12 +256,20 @@ impl FileRing
     mtd reopen(name: string)
         where ends .reopened
     {
-        .mutex.lock()
-        defer .mutex.unlock()
-        if not .reopened.contains(name)
+        scope
         {
+            .mutex.lock()
+            defer .mutex.unlock()
+            if not .started or .reopened.contains(name)
+            {
+                return
+            }
+
             .reopened.add(String.from(name))
         }
+
+        // The ring may be idle, with no future read to wake it.
+        .wake()
     }
 }
 
@@ -402,7 +410,7 @@ private impl FileRing
             return
         }
 
-        let file = catch .open(read.resource) as e
+        let file = catch .open(read.resource, read.transientFile) as e
         {
             read.setFailed(Errors.message(e))
             .finish(read, queue)
@@ -597,9 +605,9 @@ private impl FileRing
     }
 
     // Returns the open file `name`, opening it, and closing the oldest idle one when too many are open.
-    mtd open(name: String)->*FileRingFile fail
+    mtd open(name: String, transient = false)->*FileRingFile fail
     {
-        for file in .files where file.name == name and not file.retired
+        for file in .files where not transient and file.name == name and not file.retired
         {
             return file
         }
@@ -617,6 +625,7 @@ private impl FileRing
         var stream = try File.openRead(name)
         let file   = Memory.new!{FileRingFile}()
         file.name   = name
+        file.retired = transient
         file.fd     = try stream.nativeFileDescriptor()
         file.stream = #move stream
         .files.add(file)

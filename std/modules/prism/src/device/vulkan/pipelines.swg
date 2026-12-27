@@ -12,19 +12,19 @@ struct VulkanRawBuffer
     allocation: VulkanAllocation
 }
 
-// Returns the text of a stage that a pipeline needs.
-func stageText(text: string)->string fail
+// A stage that a device loads.
+struct StageRequest
 {
-    if not text.count
-    {
-        fail Errors.BadParameterError{"the pipeline has no text for one of its stages"}
-    }
-
-    return text
+    source: Vulkan.Shader.Source             // Its text, and what it is.
+    code:   maybe *const Swag.ShaderCode     // Function of the program, which has no text to compile.
 }
 
-// Returns the cook source of a stage.
-func stageSource(text: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source => {text, stage, fileName}
+// Returns the request of a stage, whose text is named `fileName` in the messages.
+func stageRequest(stage: StageSource, kind: Vulkan.Shader.Stage, fileName: string)->StageRequest
+    where result from stage or fileName
+{
+    return {source: {stage.text, kind, fileName}, code: stage.code}
+}
 
 // Identifies a failed stage without using the pipeline's name as a shader cache key.
 func shaderStageError(name: string, stage: Vulkan.Shader.Stage, diagnostics: string)->Vulkan.Shader.CompileError
@@ -71,22 +71,29 @@ func addressMode(mode: AddressMode)->VkSamplerAddressMode
 
 impl VulkanDevice
 {
-    // Returns the text of a task or mesh stage.
-    mtd meshStageText(text: string)->string fail
-        where result from text
+    // Returns a task or mesh stage that a pipeline needs.
+    mtd requiredMeshStage(stage: StageSource)->StageSource fail
+        where result from stage
     {
         if not .meshShaders
         {
             fail Errors.BadParameterError{"the device has no mesh shaders"}
         }
 
-        return try stageText(text)
+        return try requiredStage(stage)
     }
 
-    // Returns the SPIR-V of `source`, loading it from a tier or compiling it on the calling
+    // Returns the SPIR-V of `request`, loading it from a tier or compiling it on the calling
     // thread. The pipeline name identifies failures independently of the stage's cache key.
-    mtd loadStage(source: Vulkan.Shader.Source, name: string, blocking = true)->Array!{u32} fail
+    // A function of the program has its SPIR-V already.
+    mtd loadStage(request: StageRequest, name: string, blocking = true)->StageWords fail
     {
+        if request.code
+        {
+            return {code: request.code}
+        }
+
+        let source    = request.source
         var stageWork = .beginPipelineWork("Load pipeline SPIR-V")
         var cooked    = .shaderCache.cook(source)
         if cooked.origin == .Cooked
@@ -110,7 +117,24 @@ impl VulkanDevice
             break
         }
 
-        return #move cooked.words
+        return {owned: #move cooked.words}
+    }
+
+    // Returns the SPIR-V of `request` when no compilation is needed for it.
+    mtd findStage(request: StageRequest)->{found: bool, words: StageWords}
+    {
+        var result: #returntype
+        if request.code
+        {
+            result.found      = true
+            result.words.code = request.code
+            return result
+        }
+
+        var cooked = .shaderCache.find(request.source)
+        result.found       = cooked.origin != .Missing
+        result.words.owned = #move cooked.words
+        return result
     }
 
     // Checks that the resources of every stage are the tables and that the push constants fit.
@@ -216,18 +240,18 @@ impl VulkanDevice
         {
             if pipeline.task != cast(VkShaderModule, 0)
             {
-                stages[stageCount] = {stage: .VK_SHADER_STAGE_TASK_BIT_EXT, module: pipeline.task, pName: "main".buffer}
+                stages[stageCount] = {stage: .VK_SHADER_STAGE_TASK_BIT_EXT, module: pipeline.task, pName: pipeline.entries.task.buffer}
                 stageCount         += 1
             }
 
-            stages[stageCount] = {stage: .VK_SHADER_STAGE_MESH_BIT_EXT, module: pipeline.mesh, pName: "main".buffer}
+            stages[stageCount] = {stage: .VK_SHADER_STAGE_MESH_BIT_EXT, module: pipeline.mesh, pName: pipeline.entries.mesh.buffer}
         }
         else
         {
-            stages[stageCount] = {stage: .VK_SHADER_STAGE_VERTEX_BIT, module: pipeline.vertex, pName: "main".buffer}
+            stages[stageCount] = {stage: .VK_SHADER_STAGE_VERTEX_BIT, module: pipeline.vertex, pName: pipeline.entries.vertex.buffer}
         }
 
-        stages[stageCount + 1] = {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: pipeline.fragment, pName: "main".buffer}
+        stages[stageCount + 1] = {stage: .VK_SHADER_STAGE_FRAGMENT_BIT, module: pipeline.fragment, pName: pipeline.entries.fragment.buffer}
         stageCount += 2
 
         // One binding per vertex buffer slot the attributes read; strides are dynamic.

@@ -23,9 +23,6 @@ struct ScreenResolvePush
 
 private const LobeMinAlpha = 0.005_f32
 
-// Offsets of the reused rays, in a disk, before the rotation of each texel.
-private const LobeDisk: [8] F32x2 = [[0, 0], [1, 0], [-0.5, 0.87], [-0.5, -0.87], [0, 2], [1.73, -1], [-1.73, -1], [2, 2]]
-
 // What the previous frame showed at a hit.
 private struct HitHistory
 {
@@ -179,7 +176,7 @@ func resolveScreenRays!{IsDiffuse: bool}(push: ScreenResolvePush)
     for k in push.samples
     {
         // The first ray belongs to this surface. Reject off-screen neighbors instead of counting clamped border rays multiple times.
-        let place = LobeDisk[k] * push.spread
+        let place = ReuseDisk[k] * push.spread
         let other = cell + cast(S32x2, Swag.Gpu.roundEven(turnX * place.x + turnY * place.y))
         if Swag.vecAny(other < 0) or Swag.vecAny(other > rayLast)
         {

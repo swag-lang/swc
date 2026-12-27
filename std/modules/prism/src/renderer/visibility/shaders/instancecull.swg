@@ -91,13 +91,13 @@ const NoCullTree    = 0xFFFFFFFF_u32
 const NoCullCounter = 0xFFFFFFFF_u32
 
 // What the input has in place of the bucket of a primitive, besides `CutNone`.
-private const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
-private const Seed       = 0xFFFFFFFD_u32     // The cut of the clusters draws it.
+const DemandOnly = 0xFFFFFFFE_u32     // It is only measured.
+const Seed       = 0xFFFFFFFD_u32     // The cut of the clusters draws it.
 
 // Flags of a slot. The higher bits are its generation.
-private const SlotMirrored   = 1_u32
-private const SlotDeformed   = 2_u32
-private const SlotMoving     = 4_u32
+const SlotMirrored = 1_u32
+const SlotDeformed = 2_u32
+const SlotMoving   = 4_u32
 private const SlotGeneration = 0xFFFFFF00_u32
 
 // Levels that the start of the lists of the tree has room for, and words of the counts before it.
@@ -105,8 +105,8 @@ private const TreeLevels = 8_u32
 private const TreeCounts = 2_u32
 
 // Workgroups in a row of a dispatch: the fewest that Vulkan allows. A level that keeps more nodes has its count folded.
-private const GroupRow  = 65535_u32
-private const FoldLevel = 2_u32
+const GroupRow  = 65535_u32
+const FoldLevel = 2_u32
 
 // Elements of the tree before its nodes, of two elements each. A node of a list has the bit when the second phase of the frame before
 // hid it, or a node above it.
@@ -114,13 +114,29 @@ private const TreeHeader = 4_u32
 private const HiddenBit  = 0x80000000_u32
 
 // Words of the demand of a primitive, and units of the share of the screen.
-private const DemandWords  = 3_u32
-private const CoverageUnit = 65536.0_f32
+const DemandWords  = 3_u32
+const CoverageUnit = 65536.0_f32
 
-// Words of the frustum of the planes of a view, of the transform to clip and of the eye.
-private const PlaneWords = 24_u32
-private const ClipWord   = 24_u32
-private const EyeWord    = 40_u32
+// The planes of a view in the input: normal, then distance.
+struct CullPlanes
+{
+    values: [24] f32
+}
+
+// The camera in the input.
+struct CullCamera
+{
+    planes: CullPlanes
+    toClip: [16] f32     // Rows of the transform from world to clip, which the second phase projects the boxes with.
+    eye:    [3] f32      // What the demand is measured with: the eye,
+    pixels: f32          // the pixels that one unit covers at a distance of one,
+    area:   f32          // and the pixels of the output.
+}
+
+private const PlaneWords = cast(u32, #sizeof(CullPlanes) / 4)
+private const ClipWord   = cast(u32, #offsetof(CullCamera.toClip) / 4)
+private const EyeWord    = cast(u32, #offsetof(CullCamera.eye) / 4)
+private const AreaWord   = cast(u32, #offsetof(CullCamera.area) / 4)
 
 // How a box is against the planes of the frustum.
 private enum Containment: u32
@@ -250,7 +266,7 @@ private impl InstanceCullPush
         }
 
         let view           = .frustumVector(EyeWord)
-        let area           = cast #bit (f32, bufferAt!{u32}(.input)[.frustum + EyeWord + 4])
+        let area           = cast #bit (f32, bufferAt!{u32}(.input)[.frustum + AreaWord])
         let pixels         = view.w
         let offset         = box.center - view.xyz
         let radius         = Swag.vecLength(box.extent)
@@ -395,7 +411,7 @@ private impl InstanceCullPush
         {
             let draws    = bufferAt!{F32x4}(.drawTable)
             let response = draws[slot * 9 + 8]
-            windReach = response.z + response.w
+            windReach = windReachOf(response)
             for i in 4_u32
             {
                 model[i] = draws[slot * 9 + i]

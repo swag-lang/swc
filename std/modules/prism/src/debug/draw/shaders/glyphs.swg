@@ -2,8 +2,8 @@
 #global namespace Shading
 
 // Em of the font atlas in texels, and the reach of its distance fields on each side of an outline.
-private const AtlasEm     = 32.0_f32
-private const AtlasSpread = 4.0_f32
+const AtlasEm     = 32.0_f32
+const AtlasSpread = 4.0_f32
 
 // A glyph: its texels in the atlas, and its edges from the pen in atlas pixels.
 private struct AtlasGlyph

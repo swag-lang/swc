@@ -183,20 +183,7 @@ struct ClusterBounds
 // A view of a hierarchy as the setup resolves it, in the cut buffer.
 struct ResolvedView
 {
-    // What the CPU writes for a view of its own ([[Prism.ClusterCutView]]).
-    planes: [24] f32     // Planes of the frustum in the space of the primitive: normal, then distance.
-    model:  [16] f32     // Rows of the transform.
-    depth:  [4] f32      // Direction of the view, then the cosine of its widest angle, or the clip w of a point for a shadow view.
-    eye:    [3] f32
-    pixels: f32
-    scale:  f32
-    error:  f32
-    mesh:   u32
-    flags:  u32
-    values: u32     // Value of each group, whether the resident cut refines it, its stamp, then the list of the visited ones.
-    bucket: u32
-    slot:   u32
-    demand: u32     // Demand of the clusters of its mesh, `CutNone` when it asks for none.
+    using view: CutView
 
     visited:    u32     // Groups visited.
     visibility: u32     // First word of its visibility.
@@ -229,13 +216,8 @@ const ResolvedWords     = cast(u32, #sizeof(ResolvedView) / 4)
 // follow.
 const ClusterVisibilityHeader = 3_u32
 
-// Flags of a view.
-private const IsShadow  = 1_u32      // Its distances are the clip w.
-private const IsPaged   = 2_u32      // It draws the resident cut.
-private const Draws     = 4_u32      // It draws into the buckets,
-private const Measures  = 8_u32      // or only counts.
-private const HasCones  = 16_u32     // It leaves out the clusters that face away.
-private const IsClassic = 32_u32     // It found no room for its values, so it draws its classic level.
+// Flag of a view, after those of [[CutView]]: it found no room for its values, so it draws its classic level.
+private const IsClassic = 32_u32
 
 private const ChoseClusters = 1_u32
 private const ChoseClassic  = 2_u32
@@ -252,7 +234,7 @@ private const GroupMask = 0x0FFFFFFF_u32
 // Marks a cluster that the first phase drew.
 private const IsDrawn = 0x80000000_u32
 
-private const RootPriority = 1e30_f32
+const RootPriority = 1e30_f32
 
 // The share by which the test of a reach is wider, for the rounding of the boxes and distances of the groups below.
 private const ReachMargin = 1e-3_f32
@@ -395,7 +377,7 @@ private impl ClusterView
     mtd const nearestTo(box: CornerBox)->f32
     {
         let placed = .placeCorners({box.low - .windReach, box.high + .windReach})
-        if .has(IsShadow)
+        if .has(CutView.Shadow)
         {
             let nearest = Swag.min(.depth.xyz * placed.low, .depth.xyz * placed.high)
             return nearest.x + nearest.y + nearest.z + .depth.w
@@ -521,7 +503,7 @@ private impl ClusterCutPush
         }
 
         let response = bufferAt!{F32x4}(.drawTable)[slot * 9 + 8]
-        return response.z + response.w
+        return windReachOf(response)
     }
 
     // Tells whether a box placed by a transform is wholly behind the depth that the first phase drew.
@@ -703,7 +685,7 @@ private impl ClusterCutPush
         view.tables = deref recordAt!{ClusterMesh}(bufferAt!{u32}(.tables), view.mesh * ClusterMeshWords)
         view.hides  = .occlusion & HidesGroups != 0 and
                       view.index >= .viewCount and
-                      view.flags & (Draws | IsShadow) == Draws and
+                      view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw and
                       (view.gate == CutNone or view.tables.bounds != CutNone)
     }
 
@@ -761,7 +743,7 @@ private impl ClusterCutPush
     mtd const measureGate(view: *const ClusterView, record: *ResolvedView)
     {
         let gate     = .gateOf(view)
-        let isCaster = view.has(IsShadow)
+        let isCaster = view.has(CutView.Shadow)
         let local    = LodBox{vectorOf(gate.center), vectorOf(gate.extent)}
         var texels   = 0.0_f32
         if local.extent.x >= 0
@@ -851,7 +833,7 @@ private impl ClusterCutPush
             view.eye        = vectorOf(frame.lodEye)
             view.pixels     = frame.pixels
             view.error      = frame.error
-            view.flags      = hasRoom ? IsPaged | (hasDraws ? Draws : Measures) | seeding.flags : IsClassic
+            view.flags      = hasRoom ? CutView.Resident | (hasDraws ? CutView.Draw : CutView.Measure) | seeding.flags : IsClassic
             view.bucket     = hasDraws ? bucket : 0
             view.visibility = .occlusion != 0 ? frame.seedBits + seed.slot * frame.seedSlot + seeding.visibility : 0
         }
@@ -862,7 +844,7 @@ private impl ClusterCutPush
             view.eye        = [0, 0, 0]
             view.pixels     = shadow.pixels
             view.error      = shadow.error
-            view.flags      = hasRoom ? IsShadow | IsPaged | Draws : IsShadow | IsClassic
+            view.flags      = hasRoom ? CutView.Shadow | CutView.Resident | CutView.Draw : CutView.Shadow | IsClassic
             view.bucket     = seeding.shadow + shadow.bucket
             view.visibility = 0
         }
@@ -889,10 +871,10 @@ private impl ClusterCutPush
         storeVector(outputs, word + 40, view.depth)
         if view.windReach > 0
         {
-            view.flags &= ~HasCones
+            view.flags &= ~CutView.Cone
         }
 
-        if view.has(HasCones)
+        if view.has(CutView.Cone)
         {
             // Every group of the view tests its cones against the camera in the space of the primitive.
             let x  = view.model[0].xyz
@@ -902,7 +884,7 @@ private impl ClusterCutPush
             let determinant = Swag.vecDot(x, yz)
             if determinant == 0
             {
-                view.flags &= ~HasCones
+                view.flags &= ~CutView.Cone
             }
             else
             {
@@ -1370,14 +1352,14 @@ private impl ClusterCutPush
             outputs[view.values + group] = cast #bit (u32, RootPriority)
         }
 
-        outputs[view.residentOf(group)] = view.has(IsPaged) and (isRoot or outputs[view.values + group] != 0) ? 1 : 0
+        outputs[view.residentOf(group)] = view.has(CutView.Resident) and (isRoot or outputs[view.values + group] != 0) ? 1 : 0
     }
 
     mtd const removeFailing()
     {
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
-        if entry == CutNone or not view.has(IsPaged) or entry & IsRevived != 0
+        if entry == CutNone or not view.has(CutView.Resident) or entry & IsRevived != 0
         {
             return
         }
@@ -1401,7 +1383,7 @@ private impl ClusterCutPush
 
         var view: ClusterView
         .loadView(index, ref view)
-        if not view.has(IsPaged)
+        if not view.has(CutView.Resident)
         {
             return
         }
@@ -1485,7 +1467,7 @@ private impl ClusterCutPush
     mtd const reserveRoom(view: *const ClusterView)->bool
     {
         let gate = .gateOf(view)
-        let run  = .runOf(view.index, view.shadow, view.gate, view.has(IsShadow)).x
+        let run  = .runOf(view.index, view.shadow, view.gate, view.has(CutView.Shadow)).x
         return .reserveRun(run, 1, gate.room, ref .feedbackOf(gate).run)
     }
 
@@ -1525,8 +1507,8 @@ private impl ClusterCutPush
         }
 
         // A cut that lacks a child improves when it comes. Tell only the levels of the shadows that it covers.
-        let isShadow = view.has(IsShadow)
-        let isPaged  = view.has(IsPaged)
+        let isShadow = view.has(CutView.Shadow)
+        let isPaged  = view.has(CutView.Resident)
         let isKept   = .keeps(ref view, group)
         if isGated and isShadow and not isKept
         {
@@ -1554,12 +1536,12 @@ private impl ClusterCutPush
 
         // The visibility is that of the frame before when its words name the same instance and mesh.
         let visibility = writableAt!{u32}(.visibility)
-        let occludes   = .occlusion != 0 and view.flags & (Draws | IsShadow) == Draws
+        let occludes   = .occlusion != 0 and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
         let isKnown    = occludes and .hasHistory(ref view)
         let resolved   = .resolvedOf(view.index)
         let isRoot     = group == view.tables.groupCount - 1
         var cone: F32x4
-        if view.has(HasCones)
+        if view.has(CutView.Cone)
         {
             cone = [resolved.cone[0], resolved.cone[1], resolved.cone[2], resolved.cone[3]]
         }
@@ -1594,9 +1576,9 @@ private impl ClusterCutPush
                 continue
             }
 
-            if not view.has(Draws)
+            if not view.has(CutView.Draw)
             {
-                if not view.has(Measures)
+                if not view.has(CutView.Measure)
                 {
                     let place = Swag.Gpu.atomicAdd(ref .header().drawn, 1)
                     if place < .listCapacity
@@ -1627,7 +1609,7 @@ private impl ClusterCutPush
                 continue
             }
 
-            if view.has(HasCones) and view.isBehind(cluster, cone)
+            if view.has(CutView.Cone) and view.isBehind(cluster, cone)
             {
                 faced += 1
                 continue
@@ -1696,7 +1678,9 @@ private impl ClusterCutPush
     {
         var view: ClusterView
         let entry = .loadOwnEntry(ref view)
-        if entry == CutNone or .occlusion == 0 or view.flags & (Draws | IsShadow) != Draws
+        if entry == CutNone or
+           .occlusion == 0 or
+           view.flags & (CutView.Draw | CutView.Shadow) != CutView.Draw
         {
             return
         }
@@ -1743,7 +1727,7 @@ private impl ClusterCutPush
 
         let gate      = recordAt!{CutGate}(bufferAt!{u32}(.views), record.gate)
         let feedback  = .feedbackOf(gate)
-        let isCaster  = record.flags & IsShadow != 0
+        let isCaster  = record.flags & CutView.Shadow != 0
         let hasValues = record.flags & IsClassic == 0
         let runs      = .runOf(index, record.shadow, record.gate, isCaster)
         let wanted    = record.wanted

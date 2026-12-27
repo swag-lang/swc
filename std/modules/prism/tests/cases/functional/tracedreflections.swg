@@ -65,10 +65,9 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 
             Swag.require(writes == 1, "the trace frame constants were uploaded more than once")
             let bytes  = device.contents[buffer.id - 1].toSlice()
-            let record = cast(*const TraceFrameData, bytes.buffer)
+            let record = cast(*const Shading.TraceFrame, bytes.buffer)
             Swag.require(record.hasTop() == gpu.features().rayQuery)
-            let address = cast(u64, record.topAddress[0]) | (cast(u64, record.topAddress[1]) << 32)
-            Swag.require(address == renderer.rayStructures.frameTopAddress())
+            Swag.require(record.top == renderer.rayStructures.frameTopAddress())
         }
     }
 }
@@ -157,7 +156,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         defer reflections.release(gpu)
         expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, false, adopted)
         let software = reflections.traceFor(false)
-        Swag.require(software.isValid() and not reflections.hardwarePipeline.isValid())
+        Swag.require(software.isValid() and not reflections.traces.find(.Panes, true).isValid())
 
         expect reflections.prepare(gpu, {enabled: true}, {enabled: true}, 32, 24, true, adopted)
         Swag.require(reflections.traceFor(false) == software)

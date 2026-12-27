@@ -54,7 +54,7 @@ using Core, Core.Math
 
     for view in Views
     {
-        var record = Shading.ResolvedView{mesh: view, bucket: view * Chunks, slot: 7 + view, visibility: view * 5}
+        var record = Shading.ResolvedView{view: {mesh: view, bucket: view * Chunks, slot: 7 + view}, visibility: view * 5}
         let scale  = 1 + cast(f32, view) * 0.2
         record.model = [scale, 0.1, 0, 0, -0.1, scale, 0, 0, 0, 0.05, scale, 0, 0.1, 0.2, -0.3, 1]
         addRecord(ref output, record)

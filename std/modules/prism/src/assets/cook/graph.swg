@@ -57,6 +57,7 @@ struct CookContext
     }
 
     graph:      *Graph
+    unreadBytes: u64          // Maximum cumulative source bytes this attempt may hold.
     node:       *GraphNode
     pending:    Array!{u32}     // Dependencies asked for and not cooked yet.
     missing:    bool            // Whether a dependency asked for is missing.
@@ -70,7 +71,17 @@ impl CookContext
     {
         let input  = .node.recipe.inputs[index]
         var stream = try File.openRead(input.path)
-        let size   = input.size == Swag.U64.Max ? try stream.size() - input.offset : input.size
+        let length = try stream.size()
+        if input.offset > length or (input.size != Swag.U64.Max and input.size > length - input.offset)
+        {
+            fail Errors.InvalidFormatError{"the input range lies outside its file"}
+        }
+        let size = input.size == Swag.U64.Max ? length - input.offset : input.size
+        if size > .unreadBytes
+        {
+            fail Errors.BadParameterError{"asset input exceeds its CPU cook memory reservation"}
+        }
+        .unreadBytes -= size
         var result: #returntype
         result.resize(size)
         if not try stream.readExactAt(input.offset, result.toSlice())
@@ -150,6 +161,7 @@ struct GraphOptions
 enum GraphNodeState
 {
     Waiting
+    WaitingMemory
     Running
     Done
     Failed
@@ -228,6 +240,7 @@ struct Graph
     inFlight:  HashTable!{String, u32}     // Node cooking each final key, by key text.
     targets:   Array!{u32}
     ready:     Array!{u32}     // Nodes whose dependencies settled, to start.
+    memoryWait: Array!{{node: u32, revision: u64}}
     remaining: u32             // Nodes not settled.
     counters:  GraphStats
     options:   GraphOptions
@@ -283,10 +296,17 @@ impl Graph
             // Each step queues what it settles; nothing else runs on this thread.
             for
             {
+                let revision = .cache.cookMemoryVersion()
+                .resumeMemory(revision)
                 let ready = .takeReady()
                 if ready.isEmpty()
                 {
-                    break
+                    if .memoryWait.isEmpty()
+                    {
+                        break
+                    }
+                    .cache.waitCookMemoryChange(revision)
+                    continue
                 }
 
                 for index in ready
@@ -298,14 +318,23 @@ impl Graph
             return
         }
 
-        .startReady()
         let graph = me
-        helpUntil(func|graph|()->bool
+        for
         {
-            graph.mutex.lock()
-            defer graph.mutex.unlock()
-            return graph.remaining == 0
-        })
+            .resumeMemory(.cache.cookMemoryVersion())
+            .startReady()
+            var done = false
+            helpUntil(func|graph, ref done|()->bool
+            {
+                Sync.scopedLock(ref graph.mutex)
+                done = graph.remaining == 0
+                return done or graph.memoryReady(graph.cache.cookMemoryVersion())
+            })
+            if done
+            {
+                return
+            }
+        }
     }
 
     // Returns what the graph made of asset `name`.
@@ -503,6 +532,29 @@ internal impl Graph
         .mutex.lock()
         defer .mutex.unlock()
         return .nodes[index]
+    }
+
+    // Checked under the graph lock. Workers never wait for memory while
+    // holding a scheduler slot needed by an admitted cook.
+    mtd const memoryReady(revision: u64)->bool
+    {
+        for waiting in .memoryWait where waiting.revision != revision
+        {
+            return true
+        }
+        return false
+    }
+
+    mtd resumeMemory(revision: u64)
+    {
+        Sync.scopedLock(ref .mutex)
+        for index in reversed(.memoryWait.count) where .memoryWait[index].revision != revision
+        {
+            let node = .memoryWait[index].node
+            .nodes[node].state = .Waiting
+            .ready.add(node)
+            .memoryWait.removeAtOrdered(index)
+        }
     }
 
     // Takes the queued nodes, marked running.
@@ -759,7 +811,24 @@ internal impl Graph
             .mutex.unlock()
         }
 
-        var context = CookContext{graph: me, node: node, asset: node.name, sourceKey: node.sourceKey}
+        let limit = .cache.cookMemoryLimit()
+        let working = node.recipe.workingBytes ? node.recipe.workingBytes : limit
+        if not limit or working > limit
+        {
+            .cache.noteLimitedCook()
+            fail Errors.BadParameterError{"asset cooking exceeds the CPU memory budget"}
+        }
+        let revision = .cache.cookMemoryVersion()
+        let memory   = .cache.reserveCookMemory(working)
+        if not memory.hasValue()
+        {
+            Sync.scopedLock(ref .mutex)
+            node.state = .WaitingMemory
+            .memoryWait.add({node: index, revision: revision})
+            return
+        }
+
+        var context = CookContext{graph: me, node: node, asset: node.name, sourceKey: node.sourceKey, unreadBytes: working}
         context.pack = Streaming.Pack.Writer.create(node.recipe.cooker.producer(), 0)
         var failure: Swag.Error
         catch (unwrap node.cooker).cook(ref context) into failure
@@ -810,7 +879,12 @@ internal impl Graph
         let bytes = context.pack.finish()
         .cache.publish(node.recipe.cooker, node.key, bytes.toSlice())
         .cache.writeManifest(manifest)
-        node.path   = .cache.find(Cache.fileName(node.recipe.cooker, node.key), 0, 0).path
+        let found = .cache.lookup(node.recipe.cooker, node.key)
+        if not found.isHit()
+        {
+            fail Errors.InvalidFormatError{"the cooked asset could not be published to its cache"}
+        }
+        node.path   = found.path
         node.cooked = true
 
         .mutex.lock()

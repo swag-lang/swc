@@ -32,6 +32,7 @@ struct Source
     inFlight:        AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
     localCook:       bool     // Regenerable local cooked payloads are read without chunk hashes.
     directLocalRead: bool     // Upload-ready ranges can be read in place without a caller-owned buffer.
+    transientFile:   bool     // File handles to evictable detail must close after each read.
 
     private callbackReady: AtomicFlag
 
@@ -206,6 +207,7 @@ impl ISource for Source
                 .outputSize     = end - start
                 .destination    = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
                 .owner          = cast(*void, job)
+                .transientFile  = me.transientFile
                 .profileCapture = read.profileCapture
                 .profileAsset   = read.profileAsset
                 .profileType    = read.profileType

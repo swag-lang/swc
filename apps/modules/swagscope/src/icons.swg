@@ -56,6 +56,7 @@ enum ViewerIcons
     Drive          // Mounted filesystem volume.
     Desktop        // The desktop folder in Places.
     FolderView     // The folder form of a pane: the listing of one folder, never a folder itself.
+    PaneMenu       // Commands for the current pane, with a downward chevron.
 }
 
 const ViewerIconValues: [29] ViewerIcons = [

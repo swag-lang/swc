@@ -2866,7 +2866,11 @@ impl MemoryChecker
                     return
                 }
 
-                var fact = StrictFact{kind: .Keeps, place: place, source: source, isMade: store.behind != .Nothing, isBehind: goal.shown != NoValue}
+                let far      = .stepsOf(goal, ref place)
+                let isNamed  = far.count > place.count
+                let isMade   = store.behind != .Nothing
+                let isBehind = goal.shown != NoValue and not isNamed
+                var fact     = StrictFact{kind: .Keeps, place: far, source: .stepsOf(root, ref source), isMade: isMade, isBehind: isBehind}
                 if .program!.checksClauses and not .isFound(ref fact)
                 {
                     fact.isFar = .isTooFar(store, root)
@@ -2984,6 +2988,34 @@ impl MemoryChecker
             result.type  = .paramPlace[root.index].type
         }
 
+        return result
+    }
+
+    // Returns a place of a private function with its second step, when one view of the parameter shows it. Without it, the callers read all that the
+    // parameter leads to by this view.
+    private mtd stepsOf(root: *const MemoryRoot, near: *const StrictPlace)->StrictPlace
+    {
+        var result = deref near
+        if root.shown == NoValue or
+           root.hops != 0 or
+           root.from == AnyOffset or
+           root.length == WholeSize or
+           result.root != .Param or
+           result.count != 1 or
+           .program!.checksClauses
+        {
+            return result
+        }
+
+        let shown = .graph.regions[root.shown].type
+        if shown == Native.Invalid
+        {
+            return result
+        }
+
+        result.count    = 2
+        result.steps[1] = {root.from, root.length}
+        result.type     = .typeAt(shown, root.from, root.length)
         return result
     }
 

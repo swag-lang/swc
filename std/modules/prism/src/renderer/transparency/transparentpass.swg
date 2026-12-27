@@ -213,7 +213,7 @@ struct TransparentPass
 {
     renderer:      *const Renderer
     world:         *const RenderWorld
-    frame:         FrameRecord
+    frame:         Shading.FrameConstants
     background:    Vector4                 // Linear backdrop already included in the transmission copy.
     keys:          [..] const u64 = []     // A slice of the sorted transparent draws.
     color:         GraphResource           // Scene color it draws into.
@@ -323,12 +323,13 @@ impl IRenderPass for TransparentPass
         else
         {
             var push = renderer.recordedDraws.constants
-            push.frameRecord   = record
-            push.drawTable     = .particles.entry
-            push.materialIndex = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
+            push.frame     = record
+            push.drawTable = .particles.entry
+            push.material  = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
+
             // Particle vertices use these forward fields for the pane mask and its requested bit.
             push.visibilityDraw = .particles.paneMasks.isValid() ? graph.bufferDescriptor(.particles.paneMasks).index : 0
-            push.drawIndex      = 1_u32 << cast(u32, .paneClip)
+            push.draw = 1_u32 << cast(u32, .paneClip)
             let count = .particles.keys.count
             if .capture.layers.isValid()
             {
@@ -369,9 +370,9 @@ impl IRenderPass for TransparentPass
         if .gpuParticles.isValid()
         {
             var push = renderer.recordedDraws.constants
-            push.frameRecord   = record
-            push.drawTable     = graph.bufferDescriptor(.gpuParticles.records).index
-            push.materialIndex = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
+            push.frame          = record
+            push.drawTable      = graph.bufferDescriptor(.gpuParticles.records).index
+            push.material       = .particles.depth.isValid() ? graph.depthDescriptor(.particles.depth).index : 0
             push.visibilityDraw = 0
             commands.setPipeline(.particles.pipeline)
             commands.setPushConstants(push)
@@ -393,7 +394,7 @@ struct TransmissionDepthPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameRecord
+    frame:    Shading.FrameConstants
     keys:     [..] const u64 = []
     depth:    GraphResource
     nearest:  GraphResource     // Read when peeling the next pane behind this depth.

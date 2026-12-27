@@ -408,7 +408,7 @@ func requireMirror(mirror, source: *const RenderWorld)
 
         for index in world.slotCount()
         {
-            requireMatrix(renderer.drawTable().records[index].model, world.transforms[index], 0)
+            requireMatrix(matrixOf(renderer.drawTable().records[index].model), world.transforms[index], 0)
         }
     }
 }
@@ -610,7 +610,7 @@ func changeWorld(thread: *const Threading.Thread)
         requireMirror(ref mirror, ref run.source)
         for slot in mirror.slotCount()
         {
-            requireMatrix(renderer.drawTable().records[slot].model, mirror.transforms[slot], 0)
+            requireMatrix(matrixOf(renderer.drawTable().records[slot].model), mirror.transforms[slot], 0)
         }
     }
 

@@ -50,8 +50,14 @@ const SamplerTable = 1_u32
 
 const Pi = 3.14159265358979_f32
 
+// Radians from a point to the next one of a spiral that leaves no gap.
+const GoldenAngle = 2.39996322972865_f32
+
 // Weights of the linear channels in the luminance of Rec. 709.
 const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
+
+// Returns how far the wind can move a vertex of an instance, in meters, from its response.
+func windReachOf(response: F32x4)->f32 => response.z + response.w
 
 // Returns a texel of level `level` of the texture of a descriptor.
 func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(Swag.Gpu.texture2D(TableSet, TextureTable, texture), at, level)
@@ -79,6 +85,66 @@ func sampleCube(texture, sampler: u32, direction: F32x3, level = 0.0_f32)->F32x4
 
 // Returns a vector of length one with the direction of `v`.
 func normalize(v: F32x3)->F32x3 => v * (1 / Swag.sqrt(Swag.vecDot(v, v)))
+
+// Decodes values that have the transfer function of sRGB (IEC 61966-2-1) into linear ones: a number or three channels.
+func decodeSrgb!{T}(encoded: T)->T
+{
+    let low  = encoded / 12.92
+    let base = (encoded + 0.055) / 1.055
+    #static if T == F32x3
+    {
+        return Swag.vecSelect(encoded >= 0.04045, Swag.pow(base, splat3(2.4)), low)
+    }
+    else
+    {
+        return encoded >= 0.04045 ? Swag.pow(base, 2.4) : low
+    }
+}
+
+// Gives the transfer function of sRGB to linear values: a number or three channels.
+func encodeSrgb!{T}(linear: T)->T
+{
+    let low = linear * 12.92
+    #static if T == F32x3
+    {
+        return Swag.vecSelect(linear >= 0.0031308, Swag.pow(linear, splat3(1.0 / 2.4)) * 1.055 - 0.055, low)
+    }
+    else
+    {
+        return linear >= 0.0031308 ? Swag.pow(linear, 1.0 / 2.4) * 1.055 - 0.055 : low
+    }
+}
+
+// Points of a disk that a reflection reuses its neighbors at, the nearest ones first. A user turns and scales them.
+const ReuseDisk: [8] F32x2 = [[0, 0], [1, 0], [-0.5, 0.87], [-0.5, -0.87], [0, 2], [1.73, -1], [-1.73, -1], [2, 2]]
+
+// Returns `Count` points of the unit disk along the golden angle, from the center out.
+//
+// A shader keeps them with `#run`: a fixed set makes no noise from frame to frame, and each part of it has the extent of the disk.
+func goldenDisk!{Count: u32}()->[Count] F32x2
+{
+    var result: [Count] F32x2
+    for ref point, index in result
+    {
+        let angle = cast(f32, index) * GoldenAngle
+        let reach = Swag.sqrt((cast(f32, index) + 0.5) / cast(f32, Count))
+        deref point = cast(F32x2, [Swag.cos(angle), Swag.sin(angle)]) * reach
+    }
+
+    return result
+}
+
+// Returns a number whose bits all depend on those of `value`: the `lowbias32` hash of Chris Wellons.
+#[Swag.Inline]
+func mixBits(value: u32)->u32
+{
+    let first  = (value ^ (value >> 16)) * #wrap 0x7FEB352D
+    let second = (first ^ (first >> 15)) * #wrap 0x846CA68B
+    return second ^ (second >> 16)
+}
+
+// Returns a number from zero to below one from the bits of a hash.
+func unitOf(hash: u32)->f32 => cast(f32, hash >> 8) * (1.0 / 16777216.0)
 
 // Returns a direction turned by the first three columns of a matrix.
 func turn(m: Columns4x4, v: F32x3)->F32x3 => m[0].xyz * v.x + m[1].xyz * v.y + m[2].xyz * v.z
@@ -160,15 +226,15 @@ private func terrainMacroCorner(x, z, wrap, seed: u32)->f32
 
 private func terrainMacroBand(at: F32x2, wrap, seed: u32)->f32
 {
-    let floor = Swag.floor(at)
-    let x = cast #bit (u32, cast(s32, floor.x))
-    let z = cast #bit (u32, cast(s32, floor.y))
-    let f = at - floor
-    let t = f * f * (3 - 2 * f)
-    let a = terrainMacroCorner(x, z, wrap, seed)
-    let b = terrainMacroCorner(x + 1, z, wrap, seed)
-    let c = terrainMacroCorner(x, z + 1, wrap, seed)
-    let d = terrainMacroCorner(x + 1, z + 1, wrap, seed)
+    let floor  = Swag.floor(at)
+    let x      = cast #bit (u32, cast(s32, floor.x))
+    let z      = cast #bit (u32, cast(s32, floor.y))
+    let f      = at - floor
+    let t      = f * f * (3 - 2 * f)
+    let a      = terrainMacroCorner(x, z, wrap, seed)
+    let b      = terrainMacroCorner(x + 1, z, wrap, seed)
+    let c      = terrainMacroCorner(x, z + 1, wrap, seed)
+    let d      = terrainMacroCorner(x + 1, z + 1, wrap, seed)
     let first  = a + (b - a) * t.x
     let second = c + (d - c) * t.x
     return first + (second - first) * t.y

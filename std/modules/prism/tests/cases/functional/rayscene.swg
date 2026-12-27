@@ -261,7 +261,7 @@ using Core, Core.Math
     let revision = renderer.rayScene.instanceRevision
     let begin    = device.bufferWrites.count
     discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({7, 0, 0}))
-    expect renderer.prepareTracedFrame(ref world, {cameraPosition: {3, 0, 0, 1}}, {0, 1, 0})
+    expect renderer.prepareTracedFrame(ref world, {cameraPosition: [3, 0, 0, 1]}, {0, 1, 0})
     Swag.require(renderer.rayScene.instanceRevision == revision)
     Swag.require(renderer.rayScene.punctual[0].position.x == 7)
     for write in device.bufferWrites[begin until device.bufferWrites.count]

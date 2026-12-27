@@ -30,6 +30,10 @@ Correctness and performance work on the shaders, including material sampling, vi
   reflection shader reduced the median trace from 52.25 to 29.69 ms and the p95 from 57.35 to
   35.76 ms. The GPU reported its power limit active at about 15 W in both runs. The general
   shader still runs when the frame uses the software hierarchy.
+- The opaque raster variant for a single explicit sun with classic shadows skips cluster lookup,
+  local lights and virtual shadow pages. On the warm Tern Inlet dive at 800×450 and 4× MSAA on
+  Lavapipe, opaque p95 went from 306.1 to 232.8 ms and frame p95 from 439.5 to 368.3 ms over
+  49 submerged frames. The 96 captured frames matched pixel for pixel.
 - Next: test a device-gated shading-rate or subgroup optimization where the visual tradeoff fits.
   Retain a full-rate comparison for each affected preset and track shader occupancy.
 - Done when: the forward pass and the lighting passes cost measurably less on a GPU at no visible
@@ -264,5 +268,54 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Analysis: the wait is in the driver, not in the compiler of Prism. Two scenes ran at a time for the
   first two numbers. The share due to the SPIR-V of Prism is unknown: with a full driver cache, the
   version that used shaderc took as long, and an unused constant in the code does not defeat that cache.
+- Evidence: on 2026-12-26 the shaders that trace the scene lost the code that looked for the range of a vertex buffer at
+  each read, which only a device with short descriptors needs. For the driver of a `navi31`, `traceProbes`, `traceGather`
+  and `traceGlassReflections` went from 35,774, 36,022 and 44,963 instructions to 23,871, 25,073 and 28,230.
 - Next: compare both versions with an empty driver cache, then find the pipelines that cost most.
 - Done when: a first open on a machine that never ran Prism shows the model within a few seconds.
+
+### std.prism.shaders.085 — Look for a descriptor once for all the reads of a mesh
+
+- Tags: #optim #investigate #gpu #3d
+- Evidence: where the invocations of a subgroup can name different buffers, the driver of AMD writes a loop around each
+  read, which runs once for each buffer that they name. `resolveSurface` still has such loops for the three corners of its
+  triangle, after its reads were grouped: without any of them, RADV estimates 0.43 to 0.65 of its cost for `navi31`.
+- Evidence: a prototype gave the language `Swag.Gpu.subgroupFirst`, the `OpGroupNonUniformBroadcastFirst` of SPIR-V, and
+  read the three corners in one loop over the meshes of the subgroup. The variants went from 133 to 55 scalar reads and
+  from 352 to 194 branches at best. RADV counts eight turns for any loop, so its latency says nothing here.
+- Analysis: the loop costs less when all the pixels of a subgroup see one mesh, but it decodes the corners again for each
+  mesh that they see, where the loops of the driver only read again. Small objects can then cost more. A device of NVIDIA
+  has no such loop to save.
+- Next: time the resolve on a dense scene and on a scene of small objects, on Intel Arc and on an AMD device. Read the words
+  in the loop and decode them after it.
+- Done when: the resolve costs less on both scenes on these devices and no more on an NVIDIA one, or this entry gives the
+  measures that rule it out.
+- Related: std.prism.shaders.001, std.prism.shaders.048
+
+### std.prism.shaders.086 — Declare once the records of the traced scene and of the culled slots
+
+- Tags: #architecture #gpu #3d
+- Evidence: the renderer fills the types of its shaders for everything else: the frames, the materials, the draws, the
+  clusters, the particles, every push block, and the records of the cut of the clusters, which it wrote word by word with
+  the number of each. What is left has a type on each side: the nodes, triangles, instances, materials and lights of
+  `rayscene.swg`, and the box, mesh and flags of an instance slot, `CullRecord`.
+- Analysis: these ones are read by rows of four numbers, where one access gives a vector with an index or flags in its
+  last float. The CPU has names for these fields, and the shader has the row. A structure of small fields in the shader
+  would be split again by the driver, so the type of the shader must keep the rows.
+- Next: give the rows of the shader type functions that pack and unpack them, such as `TraceNode.of(low, first, high,
+  count)`, call them from the renderer, and compare the code of RADV.
+- Done when: no field of these records has its place written on both sides, and no traced stage got slower.
+
+### std.prism.shaders.087 — Time the traced passes of a scene without glass
+
+- Tags: #optim #gpu #3d
+- Evidence: the final gather, its refresh, the traced reflections and the traced shadow now have a shader for the
+  materials of the scene. For a scene without glass, RADV estimates on `navi31`, with ray queries: gather 13,796
+  instructions for 20,388 and 192 registers for 252; refresh 11,099 for 17,693 and 192 for 252; reflections 11,380 for
+  14,149 and 120 for 144; shadow 2,855 for 5,838. When every surface also stops the rays, they are 11,832, 9,645, 9,804
+  and 1,900. The CPU device gives the same images as with the widest shaders.
+- Analysis: these are counts of the compiler of a driver, not times. No GPU has run them.
+- Next: time Sponza and Bistro on an Intel Arc before and after the commit that adds `TraceVariants`, with the final gather and
+  the traced reflections on.
+- Done when: the measures of a device are here, with any pass that got no faster explained.
+- Related: std.prism.shaders.001

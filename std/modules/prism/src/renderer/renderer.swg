@@ -103,7 +103,7 @@ struct Renderer
     glassRefractionPipeline:             PipelineHandle
     alphaClearPipeline:                  PipelineHandle
     alphaResolvePipeline:                PipelineHandle
-    particlePipelines: ParticlePipelines
+    particlePipelines:                   ParticlePipelines
     copyPipeline:                        PipelineHandle
     downsamplePipeline:                  PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     water:                               WaterPipelines
@@ -123,7 +123,7 @@ struct Renderer
     explicitImageStreams:                HashSet!{u32}                // Images active through the renderer independently of cells.
     meshFirst:                           Array!{u32}                  // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
-    materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
+    materialTable:                       Array!{Shading.MaterialConstants}     // Shader parameters of each material, indexed like `materials`.
     marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
@@ -356,6 +356,7 @@ impl Renderer
     {
         var result: EnvironmentBakerOptions
         result.cache = options.cook.environments ? cache : null
+        result.cookMemoryBudget = options.cook.cookMemoryBudget
         if options.brdfTableSize
         {
             result.brdfTableSize = options.brdfTableSize
@@ -429,9 +430,11 @@ impl Renderer
         let result = Memory.new!{Cook.Cache}()
         result.open({tiers: tiers.toSlice(),
                      localBudget: options.localBudget,
+                     cookMemoryBudget: options.cookMemoryBudget,
                      sharedTimeout: options.sharedTimeout,
                      copyShared: options.copyShared and not temporary,
-                     racyWindow: options.racyWindow})
+                     racyWindow: options.racyWindow,
+                     localFreeSpaceReserve: options.localFreeSpaceReserve})
         if temporary
         {
             result.temporaryDirectory = #move local
@@ -442,6 +445,7 @@ impl Renderer
 
     mtd opDrop()
     {
+        .cookCache?.beginSharedClose()
         .finishFrames()
 
         // Resources of frames still running on the GPU are destroyed only once they complete.
@@ -598,10 +602,53 @@ impl Renderer
     mtd bakeFallbacks() fail
     {
         .finishFrames()
+        for key in fallbackKeys(ScreenSpaceLighting.supports(.device.features()))
+        {
+            if .pipelines.find(key) == PipelineCache.Missing
+            {
+                discard .pipelines.add(key, try .compile(key))
+            }
+        }
+    }
 
+    // Returns the render scale of the next frame: the share of the target's width and height its
+    // scene passes render at ([[Prism.ResolutionSettings]]).
+    mtd const renderScale()->f32 => .supportsUpscaling() ? .dynamicResolution.scale : 1
+
+    // Renders the following frames at `scale` times the target's width and height, rounded to the
+    // steps of [[Prism.DynamicResolution.Step]] within the bounds of
+    // [[Prism.RenderSettings.resolution]], from the next frame on.
+    //
+    // With [[Prism.ResolutionSettings.dynamic]], the frame time moves the scale from there; without
+    // it, the scale stays until the next call, or until the settings' bounds exclude it. A scale of
+    // zero follows the settings again: their largest scale, or the dynamic one.
+    mtd setRenderScale(scale: f32)
+    {
+        .requestedScale = Math.max(scale, 0)
+        .dynamicResolution.reset(scale > 0 ? scale : 1, .settings.resolution)
+    }
+
+    // Returns the size the scene passes of a frame into a target of `width` by `height` pixels
+    // render at, with the current render scale within the bounds of the settings for that target
+    // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
+    // where the device does not upscale.
+    mtd const renderSize(width, height: u32)->{width: u32, height: u32}
+    {
+        let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
+        return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())
+    }
+}
+
+internal impl Renderer
+{
+    // Returns the keys of the neutral permutations, some of them several times. `hasGBuffer` tells whether the device has the
+    // passes of the screen-space lighting.
+    func fallbackKeys(hasGBuffer: bool)->Array!{ShaderKey}
+    {
+        var result: #returntype
         var passes: Array!{ShadingPass}
         passes.add([ShadingPass.Depth, ShadingPass.Opaque, ShadingPass.Transparent, ShadingPass.Shadow, ShadingPass.ShadowFilter, ShadingPass.Picking, ShadingPass.TransmissionDepth])
-        if ScreenSpaceLighting.supports(.device.features())
+        if hasGBuffer
         {
             passes.add(ShadingPass.GBuffer)
         }
@@ -653,54 +700,25 @@ impl Renderer
                         key.bits |= ShaderKey.PagedBit
                     }
 
-                    if .pipelines.find(key) == PipelineCache.Missing
+                    // The transparent pass only draws what blends or transmits.
+                    let isPane = pass == .Transparent and alpha != .Blend
+                    if not isPane
                     {
-                        discard .pipelines.add(key, try .compile(key))
+                        result.add(key)
                     }
 
-                    if pass == .ShadowFilter or (pass == .Transparent and alpha != .Blend)
+                    if isPane or pass == .ShadowFilter
                     {
                         key.bits |= cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift
-                        if .pipelines.find(key) == PipelineCache.Missing
-                        {
-                            discard .pipelines.add(key, try .compile(key))
-                        }
+                        result.add(key)
                     }
                 }
             }
         }
+
+        return result
     }
 
-    // Returns the render scale of the next frame: the share of the target's width and height its
-    // scene passes render at ([[Prism.ResolutionSettings]]).
-    mtd const renderScale()->f32 => .supportsUpscaling() ? .dynamicResolution.scale : 1
-
-    // Renders the following frames at `scale` times the target's width and height, rounded to the
-    // steps of [[Prism.DynamicResolution.Step]] within the bounds of
-    // [[Prism.RenderSettings.resolution]], from the next frame on.
-    //
-    // With [[Prism.ResolutionSettings.dynamic]], the frame time moves the scale from there; without
-    // it, the scale stays until the next call, or until the settings' bounds exclude it. A scale of
-    // zero follows the settings again: their largest scale, or the dynamic one.
-    mtd setRenderScale(scale: f32)
-    {
-        .requestedScale = Math.max(scale, 0)
-        .dynamicResolution.reset(scale > 0 ? scale : 1, .settings.resolution)
-    }
-
-    // Returns the size the scene passes of a frame into a target of `width` by `height` pixels
-    // render at, with the current render scale within the bounds of the settings for that target
-    // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
-    // where the device does not upscale.
-    mtd const renderSize(width, height: u32)->{width: u32, height: u32}
-    {
-        let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
-        return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())
-    }
-}
-
-internal impl Renderer
-{
     // Reports whether the device runs the upscalers, so that frames may render below the target's
     // size.
     mtd const supportsUpscaling()->bool => Upscaler.supports(.device.features())
@@ -718,7 +736,7 @@ internal impl Renderer
                 meshClusters: .meshFrame ? .meshClusters.entry : 0}
     }
 
-    mtd const forwardConstants()->ForwardConstants
+    mtd const forwardConstants()->Shading.ForwardPush
     {
         var result: #returntype
         result.drawTable     = .drawTables[.drawTableSlot].buffer.descriptor.index

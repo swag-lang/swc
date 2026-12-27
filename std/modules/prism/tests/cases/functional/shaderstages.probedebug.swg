@@ -11,7 +11,7 @@ using Core, Core.Math
     for isLarger in 2_u32
     {
         let probes = ProbeScene.create(isLarger == 1)
-        let constants: [1] GpuProbeVolume = [probes.constant]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
 
         // The nodes of a hierarchy: internal ones, then leaves.
         let first = probes.volume.origins[1]
@@ -41,7 +41,7 @@ using Core, Core.Math
             }
 
             let count = view == Shading.ProbeDebugPush.InstanceBvh ? Boxes * 36 : view == Shading.ProbeDebugPush.Irradiance or view == Shading.ProbeDebugPush.State ? probes.volume.probeCount() * Shading.ProbeDebugPush.Vertices : 3_u32
-            let push  = Shading.ProbeDebugPush{viewProjection: deref cast(*const Shading.Columns4x4, ref projection), view: view, exposure: 1.5, radius: 0.15}
+            let push  = Shading.ProbeDebugPush{viewProjection: columnsOf(projection), view: view, exposure: 1.5, radius: 0.15}
             trial.draw!{Shading.ProbeDebugPush}({desc: ProbeDebug.desc(), vertices: count, width: Size, height: Size}, push, func(push, tables)
             {
                 push.volume = tables[0]

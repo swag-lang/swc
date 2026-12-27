@@ -154,11 +154,10 @@ impl GpuParticleSystem
         let next   = 1 - .active
         let input  = ref .lists[.active]
         let output = ref .lists[next]
-        let sample = deref cast(*const Shading.WindSample, cast(*const void, ref wind))
-        var push   = Shading.GpuParticleStep{sample, [acceleration.x, acceleration.y, acceleration.z, 0],
-                                            seconds, Math.min(drag * seconds, 1), .capacity,
-                                            input.records.descriptor.index, input.counts.descriptor.index,
-                                            output.records.descriptor.index, output.counts.descriptor.index}
+        var push   = Shading.GpuParticleStep{wind.values, [acceleration.x, acceleration.y, acceleration.z, 0],
+                                             seconds, Math.min(drag * seconds, 1), .capacity,
+                                             input.records.descriptor.index, input.counts.descriptor.index,
+                                             output.records.descriptor.index, output.counts.descriptor.index}
         var commands: CommandList
         commands.barriers([Barrier.ofBuffer(output.records.buffer, .AnyRead, .ShaderWrite),
                            Barrier.ofBuffer(output.counts.buffer, .AnyRead, .ShaderWrite)])
@@ -311,7 +310,6 @@ internal impl GpuParticleBuffer
 
 #assert(#sizeof(WindSample) == #sizeof(Shading.WindSample))
 #assert(#sizeof(Shading.GpuParticleState) == 64)
-#assert(#sizeof(ParticleRecord) == #sizeof(Shading.ParticleRecord))
 
 internal const GpuParticleWindSource = #run swagFile("windfield.swg", #include("../shaders/windfield.swg"))
 internal const ParticleRecordSource  = #run swagFile("particlerecord.swg", #include("shaders/particlerecord.swg"))

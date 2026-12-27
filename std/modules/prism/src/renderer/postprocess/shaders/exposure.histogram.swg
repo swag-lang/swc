@@ -15,16 +15,11 @@ private const PartitionCount = 4_u32
 // Interleaved lanes use independent counters for frequently hit bins.
 private groupshared var Counts: [BinCount * PartitionCount] u32
 
-// Counts a texel of the source, unless it lies outside.
-private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32)
+// Returns the bin of a texel of a luminance, zero for black, and its fixed-point weight: the center of the frame and the highlights each add
+// up to half a base sample, so that the histogram keeps a useful precision without atomics on floats.
+func exposureSample(push: *const HistogramPush, texel: S32x2, luminance: f32)->{bin, weight: u32}
 {
-    if Swag.vecAny(texel >= push.size.xy)
-    {
-        return
-    }
-
     const Middle: f32 = -2.4739311883     // log2 of 0.18, a middle gray.
-    let luminance = Swag.vecDot(fetchTexel(push.tables.y, texel).xyz, Luminance)
     var bin       = 0_u32
     var highlight = 0.0_f32
     if luminance > 0
@@ -40,8 +35,19 @@ private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32
     let radialSquared = Swag.vecDot(centered, centered) * 0.5
     let c             = clamp((radialSquared - 0.0225) / 0.7, 0.0_f32, 1.0_f32)
     let center        = 1 - c * c * (3 - 2 * c)
-    let weight        = cast(u32, push.range.z) + cast(u32, center * push.range.w + 0.5) + cast(u32, highlight * push.range.w + 0.5)
-    discard Swag.Gpu.atomicAdd(ref Counts[bin * PartitionCount + partition], weight)
+    return {bin, cast(u32, push.range.z) + cast(u32, center * push.range.w + 0.5) + cast(u32, highlight * push.range.w + 0.5)}
+}
+
+// Counts a texel of the source, unless it lies outside.
+private func countTexel(push: *const HistogramPush, texel: S32x2, partition: u32)
+{
+    if Swag.vecAny(texel >= push.size.xy)
+    {
+        return
+    }
+
+    let sample = exposureSample(push, texel, Swag.vecDot(fetchTexel(push.tables.y, texel).xyz, Luminance))
+    discard Swag.Gpu.atomicAdd(ref Counts[sample.bin * PartitionCount + partition], sample.weight)
 }
 
 // Counts the texels of the half-resolution post source by log2 luminance into the 64 bins of the exposure histogram: bin

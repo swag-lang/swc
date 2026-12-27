@@ -291,8 +291,9 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
-// Draw from afar, then move close enough to require the original geometry.
-func requireRestoredDetail(sharedOnly: bool)
+// Draw from afar, then move close enough to ask for the original geometry: a shared tier has it, and a local tier without room
+// for the pack keeps what the first load gave.
+func requireDetailUpClose(sharedOnly: bool)
 {
     var files     = documentFiles()
     let directory = cookDirectory()
@@ -337,13 +338,27 @@ func requireRestoredDetail(sharedOnly: bool)
         }
         else
         {
-            Swag.require(mesh.packless and mesh.resident > 0)
+            Swag.require(mesh.limitedCook and mesh.resident > 0)
         }
 
+        let coarse = mesh.resident
         renderer.setMeshLevelError(0)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+        for sharedOnly ? 1 : 20
+        {
+            drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+        }
+
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
-        Swag.require(mesh.resident == 0 and renderer.meshStreamingStats().drawnTriangles == 48 * 48 * 2)
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.failed == 0)
+        if sharedOnly
+        {
+            Swag.require(mesh.resident == 0 and stats.drawnTriangles == 48 * 48 * 2)
+        }
+        else
+        {
+            Swag.require(mesh.resident == coarse and stats.drawnTriangles > 0 and stats.drawnTriangles < 48 * 48 * 2)
+        }
     }
 
     if sharedOnly
@@ -355,13 +370,13 @@ func requireRestoredDetail(sharedOnly: bool)
 // A read-only shared miss still needs a backing pack for its cuts.
 #test
 {
-    requireRestoredDetail(sharedOnly: true)
+    requireDetailUpClose(sharedOnly: true)
 }
 
-// A pack evicted before it can be opened cannot pin a coarse level.
+// A cache without room for the pack keeps the coarse levels until the next load.
 #test
 {
-    requireRestoredDetail(sharedOnly: false)
+    requireDetailUpClose(sharedOnly: false)
 }
 
 // A pack at the path of a paged primitive that cannot serve it is cooked again, once: one the
@@ -607,4 +622,63 @@ private impl Renderer
         Swag.require(not delivery.pagedPack and delivery.parts.count == 1)
         Swag.require(delivery.parts[0] == original.toSlice())
     }
+}
+
+// A drawable mesh whose pack is evicted keeps its levels without recooking in place.
+// A new activation may rebuild the lost pack and load the original surface again.
+#test
+{
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 48, 0.025)
+    let scene = expect Scene.load(path, {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var recorded: RecordingDevice
+    let device: IDevice = ref recorded
+    let target = expect device.createTarget({width: 64, height: 64})
+    defer device.destroyTarget(target)
+    var near: OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance = 2000
+    far.sceneRadius = 2000
+
+    var activity: ViewActivityLog
+    var renderer = expect Renderer.create(device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.activity = ref activity
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, far, target, ref levelsSettled)
+    let mesh = ref renderer.meshStreaming!.meshes[0]
+    let cache = unwrap renderer.cookCache
+    let key = mesh.cook.key
+    let pack = cache.localPath(MeshCook.cooker(), key)
+    Swag.require(mesh.pack != null and mesh.resident > 0 and mesh.resident < mesh.levels.count)
+    let published = cache.stats().published
+    let cooks = ref activity.cooks[cast(u32, ViewCook.Meshes)]
+    let cooked = cooks.cooked
+    cache.remove(MeshCook.cooker(), key)
+
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].limitedCook)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0 and not File.exists(pack))
+    Swag.require(cache.stats().published == published and cooks.cooked == cooked and cooks.failed == 1)
+
+    renderer.setMeshStreamingActive(0, false)
+    renderer.setMeshStreamingActive(0, true)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    Swag.require(not mesh.limitedCook and File.exists(pack))
+    Swag.require(cache.stats().published == published + 1 and cooks.cooked == cooked + 1)
+
+    renderer.setMeshStreamingActive(0, false)
+    Swag.require(mesh.pack != null)
+    cache.remove(MeshCook.cooker(), key)
+    renderer.setMeshStreamingActive(0, true)
+    Swag.require(not mesh.pack and mesh.stage == .Header)
+    drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreaming!.meshes[0].resident == 0)
+    Swag.require(mesh.pack != null and not mesh.limitedCook and File.exists(pack))
+    Swag.require(cache.stats().published == published + 2 and cooks.cooked == cooked + 2)
 }

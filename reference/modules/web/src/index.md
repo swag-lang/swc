@@ -28,7 +28,7 @@ answer can be read by a machine. Those are the three things Swag is built around
 <div class="feature-grid">
     <section class="feature-item">
         <h3>A compiler built for the loop</h3>
-        <p>One self-contained binary. A small program builds in about 10 ms, 4,000 functions in 0.15 s on four cores, and <code>syntax</code> and <code>sema</code> answer without generating code. <a href="performance.html">See the measurements.</a></p>
+        <p>One self-contained binary. A small program builds in 7 to 10 ms, 4,000 functions in 0.09 s on four cores, and <code>syntax</code> and <code>sema</code> answer without generating code. <a href="performance.html">See the measurements.</a></p>
     </section>
     <section class="feature-item">
         <h3>Diagnostics a machine can read</h3>

@@ -162,7 +162,7 @@ internal impl Renderer
             ready = (try .checkVisibilityDraw(item.primitive, world.mirrored[item.instance], deformed, world.cellFades[item.instance] != 0, paged)) and ready
         }
 
-        for entry, index in .gpuCulling.clusterItems where .gpuCulling.clusterViews[index].flags & ClusterCutView.Draw
+        for entry, index in .gpuCulling.clusterItems where .gpuCulling.clusterViews[index].flags & Shading.CutView.Draw
         {
             ready = (try .checkVisibilityDraw(entry.item.primitive, entry.mirrored, false, false, true)) and ready
         }

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of [[traceGlassRefraction]], with the bytes of `TraceConstants`.
+// The push constants of [[traceGlassRefraction]].
 struct GlassRefractionPush
 {
     scene:       TraceScene

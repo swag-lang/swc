@@ -26,3 +26,33 @@ func openViews(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
         }
     }
 }
+
+// Check actual hit targets in reading order, independent of the approved pixels.
+func checkPaneBar(bar: *PaneBar)
+{
+    let area = bar.surfaceRect()
+    var edge = area.x
+    var count = 0
+    var checked = 0
+    for button in bar.form.buttons where button.isLocallyVisible()
+    {
+        let rect = button.surfaceRect()
+        Swag.require(area.contains(rect) and rect.x >= edge and rect.width >= Explorer.ControlSize)
+        Swag.require((button.text().count == 0) == bar.form.compact)
+        Swag.require(button.checkIndicator == .Frame)
+        edge = rect.right()
+        count += 1
+        if button.isChecked
+        {
+            checked += 1
+        }
+    }
+
+    Swag.require(checked == 1 and count == (bar.form.folded ? 1 : 3))
+    for control in [ref bar.back.wnd, ref bar.address.wnd, ref bar.choices.wnd, ref bar.more.wnd, ref bar.close.wnd] where control.isLocallyVisible()
+    {
+        let rect = control.surfaceRect()
+        Swag.require(area.contains(rect) and rect.x >= edge and rect.width > 0)
+        edge = rect.right()
+    }
+}

@@ -164,6 +164,9 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
         count.cooking -= Math.min(count.cooking, 1)
         count.failed  += 1
 
+    case .Unavailable:
+        count.failed += 1
+
     case .Cancelled:
         count.cooking -= Math.min(count.cooking, 1)
 
@@ -207,6 +210,9 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 
 // A retry leaves no warning.
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
+    => reportViewCookProblem(log, .Meshes, name, message)
+
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string)
 {
     if not log
     {
@@ -217,7 +223,7 @@ internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, messa
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
-        hud.set(.BottomRight, cookKey(.Meshes), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
     }
 }
 

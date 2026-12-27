@@ -12,42 +12,42 @@ internal struct ViewDraw
     picking:     TargetHandle           // The pick target, when the frame also draws picking.
     job:         Threading.TaskJob      // The running job of the frame graph, or an invalid one when the passes record at once.
 
-    neutral:                bool                   // Whether the frame draws without lighting.
-    camera:                 OrbitCamera            // The camera of the view.
-    target:                 TargetHandle           // The display the view draws to.
-    background:             Vector4                // The color behind the scene.
+    neutral:                bool                               // Whether the frame draws without lighting.
+    camera:                 OrbitCamera                        // The camera of the view.
+    target:                 TargetHandle                       // The display the view draws to.
+    background:             Vector4                            // The color behind the scene.
     overlays:               [..] const IRenderOverlay = []     // The overlays the view adds to the frame.
-    eye:                    Vector3                // The camera position.
-    outputWidth:            u32                    // Width of the display, in pixels.
-    outputHeight:           u32                    // Height of the display, in pixels.
-    width:                  u32                    // Width of the scene color, in pixels.
-    height:                 u32                    // Height of the scene color, in pixels.
-    upscaling:              bool                   // Whether the scene is drawn smaller than the display.
-    frame:                  FrameRecord            // The frame record the passes read.
-    outputViewProjection:   Matrix4x4              // World to clip space without jitter.
-    exposure:               f32                    // Exposure scale of the scene color.
-    probeDebug:             ProbeDebugView         // The probe debug view the frame shows.
-    screenSpace:            bool                   // Whether the frame draws the screen-space passes.
-    temporalUpscaling:      bool                   // Whether a temporal upscaler resolves the frame.
-    antiAliasing:           bool                   // Whether temporal anti-aliasing resolves the frame.
-    streamingMeshes:        bool                   // Whether meshes stream into the frame.
-    retainShadows:          bool                   // Whether the shadow views stay valid for the next frame.
-    shadowViews:            u64                    // Shadow views planned for the frame.
-    emissive:               bool                   // Whether the frame traces emissive lighting.
-    traces:                 bool                   // Whether the frame traces the probes.
-    reflects:               bool                   // Whether the frame traces reflections.
-    tracesShadow:           bool                   // Whether the brightest directional light is traced instead of mapped.
-    contactDirection:       Vector3                // Direction of the light that casts contact shadows or traced shadows.
-    contactRadius:          f32                    // Angular radius of that light.
-    contactDirectionalSlot: u32                    // Slot of that light among the directional lights.
-    blendVisibility:        TransmissionRegion     // The region where blended draws share indirect visibility.
-    glassBounds:            Bounds                 // Bounds of the glass that reflects.
+    eye:                    Vector3                            // The camera position.
+    outputWidth:            u32                                // Width of the display, in pixels.
+    outputHeight:           u32                                // Height of the display, in pixels.
+    width:                  u32                                // Width of the scene color, in pixels.
+    height:                 u32                                // Height of the scene color, in pixels.
+    upscaling:              bool                               // Whether the scene is drawn smaller than the display.
+    frame:                  Shading.FrameConstants             // The frame record the passes read.
+    outputViewProjection:   Matrix4x4                          // World to clip space without jitter.
+    exposure:               f32                                // Exposure scale of the scene color.
+    probeDebug:             ProbeDebugView                     // The probe debug view the frame shows.
+    screenSpace:            bool                               // Whether the frame draws the screen-space passes.
+    temporalUpscaling:      bool                               // Whether a temporal upscaler resolves the frame.
+    antiAliasing:           bool                               // Whether temporal anti-aliasing resolves the frame.
+    streamingMeshes:        bool                               // Whether meshes stream into the frame.
+    retainShadows:          bool                               // Whether the shadow views stay valid for the next frame.
+    shadowViews:            u64                                // Shadow views planned for the frame.
+    emissive:               bool                               // Whether the frame traces emissive lighting.
+    traces:                 bool                               // Whether the frame traces the probes.
+    reflects:               bool                               // Whether the frame traces reflections.
+    tracesShadow:           bool                               // Whether the brightest directional light is traced instead of mapped.
+    contactDirection:       Vector3                            // Direction of the light that casts contact shadows or traced shadows.
+    contactRadius:          f32                                // Angular radius of that light.
+    contactDirectionalSlot: u32                                // Slot of that light among the directional lights.
+    blendVisibility:        TransmissionRegion                 // The region where blended draws share indirect visibility.
+    glassBounds:            Bounds                             // Bounds of the glass that reflects.
     transmission:           {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
-    transmits:              bool                   // Whether the frame has transmissive draws.
-    opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
-    sharpness:              f32                    // Sharpening of the resolved scene.
-    defocus:                Shading.F32x4          // Thin-lens constants, with a zero scale when the frame omits defocus.
-    blurMotion:             bool                   // Whether the shutter pipeline is available for this frame.
+    transmits:              bool                               // Whether the frame has transmissive draws.
+    opaqueCopy:             bool                               // Whether the reactive mask needs a copy of the opaque color.
+    sharpness:              f32                                // Sharpening of the resolved scene.
+    defocus:                Shading.F32x4                      // Thin-lens constants, with a zero scale when the frame omits defocus.
+    blurMotion:             bool                               // Whether the shutter pipeline is available for this frame.
 
     slot:        u32                                // Frame slot the view draws in.
     declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
@@ -83,7 +83,7 @@ internal struct ViewDraw
 // Returns the frame record a shadow view starts from: the camera's, without its texture bias. The
 // bias follows the render scale of the camera, which the texels of a shadow view do not, and a
 // change of it would otherwise make every page of the virtual shadow maps stale.
-internal func shadowTemplate(frame: FrameRecord)->FrameRecord
+internal func shadowTemplate(frame: Shading.FrameConstants)->Shading.FrameConstants
 {
     var result = frame
     result.viewport.w = 0
@@ -146,10 +146,9 @@ internal impl Renderer
             d.contactDirectionalSlot = .lightGrid.brightestDirectional()
             if d.contactDirectionalSlot != Swag.U32.Max
             {
-                let light  = .lightGrid.gpuLights[.lightGrid.directional[d.contactDirectionalSlot]]
-                let travel = Vector3{cast #bit (f32, light.words[4]), cast #bit (f32, light.words[5]), cast #bit (f32, light.words[6])}
-                d.contactDirection = travel * -1
-                d.contactRadius    = cast #bit (f32, light.words[19])
+                let light = ref .lightGrid.gpuLights[.lightGrid.directional[d.contactDirectionalSlot]]
+                d.contactDirection = vector3Of(-light.direction)
+                d.contactRadius    = light.axisX.w
             }
 
             if d.contactDirectionalSlot != Swag.U32.Max and not d.tracesShadow
@@ -164,7 +163,7 @@ internal impl Renderer
            .settings.screenSpace.occlusion.radius > 0 and
            .rayStructures.isBuilt()
         {
-            d.blendVisibility = .blendVisibilityRegion(d.world, d.frame.viewProjection, d.width, d.height)
+            d.blendVisibility = .blendVisibilityRegion(d.world, matrixOf(d.frame.viewProjection), d.width, d.height)
         }
 
         .postProcessing = not d.neutral and
@@ -195,7 +194,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .rayScene.traceMaterials, .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -226,7 +225,7 @@ internal impl Renderer
         }
 
         // Temporal upscaling samples the material textures at the levels of the output size.
-        d.frame.viewport = {cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias}
+        d.frame.viewport = [cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias]
     }
 
     // Takes the frame slot, then writes the draw slots, clusters and culled draws it reads.
@@ -305,21 +304,21 @@ internal impl Renderer
         let outputPass       = ref passes.outputPass
         deref palettePass = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
         deref clusterPass = LightClusterPass.of(ref .lightGrid)
-        .marks.cull(d.world, CullPlanes.from(d.frame.viewProjection), ref passes.markDraws)
-        deref depthPass                 = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
-        deref gbufferPass               = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
-        deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
-        deref visibilityPass            = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
-        deref copyPass                  = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        copyPass.background             = backgroundRadiance(d.background, .settings.background == .Environment)
-        deref transparentPass           = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.background}
-        deref overlappingBack           = deref transparentPass
-        deref overlappingFront          = deref transparentPass
-        deref betweenPanes              = deref transparentPass
-        deref rearPane                  = deref transparentPass
-        deref paneDepthPass             = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
-        deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
-        outputPass.background           = d.background
+        .marks.cull(d.world, CullPlanes.from(matrixOf(d.frame.viewProjection)), ref passes.markDraws)
+        deref depthPass                   = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
+        deref gbufferPass                 = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
+        deref forwardPass                 = ForwardPass{renderer: me, world: d.world, frame: d.frame}
+        deref visibilityPass              = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
+        deref copyPass                    = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
+        copyPass.background               = backgroundRadiance(d.background, .settings.background == .Environment)
+        deref transparentPass             = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.background}
+        deref overlappingBack             = deref transparentPass
+        deref overlappingFront            = deref transparentPass
+        deref betweenPanes                = deref transparentPass
+        deref rearPane                    = deref transparentPass
+        deref paneDepthPass               = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
+        deref outputPass                  = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
+        outputPass.background             = d.background
         outputPass.constants.toneAndGrain = packToneAndGrain(.settings.toneMapper, .settings.filmGrain, .frames.frameCount())
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
@@ -327,8 +326,8 @@ internal impl Renderer
             let range = d.camera.depthRange()
             with overlayContext
             {
-                .viewProjection        = d.frame.viewProjection
-                .inverseViewProjection = d.frame.inverseViewProjection
+                .viewProjection        = matrixOf(d.frame.viewProjection)
+                .inverseViewProjection = matrixOf(d.frame.inverseViewProjection)
                 .outputViewProjection  = d.outputViewProjection
                 .eye                   = d.eye
                 .nearPlane             = range.nearPlane
@@ -375,7 +374,7 @@ internal impl Renderer
         {
             let view        = ref .shadows.views[index]
             var shadowFrame = shadowTemplate(d.frame)
-            shadowFrame.viewProjection = view.viewProjection
+            shadowFrame.viewProjection = columnsOf(view.viewProjection)
             shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: view.tile, paged: view.paged, bias: bias, frame: shadowFrame, culled: .viewState.shadowCulling.drawsOf(index),
                                         clusters: .shadowClustersOf(index), cut: .gpuCulling.captured()})
         }
@@ -504,8 +503,8 @@ internal impl Renderer
             if d.picking.isValid()
             {
                 deref pickingPass = {renderer: me, world: d.world, frame: d.frame, target: .importTarget("picking", d.picking)}
-                pickingPass.frame.viewProjection = d.outputViewProjection
-                pickingPass.frame.viewport       = {d.outputWidth, d.outputHeight, 0, 0}
+                pickingPass.frame.viewProjection = columnsOf(d.outputViewProjection)
+                pickingPass.frame.viewport       = [d.outputWidth, d.outputHeight, 0, 0]
                 if not passes.markDraws.isEmpty()
                 {
                     try me.marks.preparePickingPipeline(me.device)
@@ -559,8 +558,8 @@ internal impl Renderer
                         }
 
                         var lightFrame = shadowTemplate(d.frame)
-                        lightFrame.viewProjection        = view.viewProjection
-                        lightFrame.inverseViewProjection = view.viewProjection.inverted()
+                        lightFrame.viewProjection        = columnsOf(view.viewProjection)
+                        lightFrame.inverseViewProjection = columnsOf(view.viewProjection.inverted())
 
                         // The filter pass uses the spare pair for the layer to peel.
                         lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
@@ -653,7 +652,7 @@ internal impl Renderer
                 let temporalVisibility = d.antiAliasing or d.temporalUpscaling
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
                 deref blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
-                                                                 constants: me.rayScene.constants()}
+                                                                 constants: {scene: me.rayScene.tables()}}
                 blendOcclusion.declare(graph, d.top, d.width, d.height, d.blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, d.streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)
                 recorders.add(blendOcclusion)
@@ -661,11 +660,11 @@ internal impl Renderer
                 let hasPrevious = temporalVisibility and
                                   me.temporal.valid and
                                   me.transparentVisibilityFrame + 1 == me.temporal.frameIndex
-                var filterConstants = TransparentVisibilityFilterConstants{reach: occlusion.radius}
+                var filterConstants = Shading.TransparentFilterPush{reach: occlusion.radius}
                 if hasPrevious
                 {
                     let previous = TemporalState.jittered(me.temporal.previousViewProjection, me.temporal.previousJitter)
-                    filterConstants.clipToPrevious = d.frame.inverseViewProjection.multiplied(previous)
+                    filterConstants.clipToPrevious = columnsOf(matrixOf(d.frame.inverseViewProjection).multiplied(previous))
                     filterConstants.depthScale     = -d.cameraFrame.projection.m[2, 2]
                     filterConstants.depthOffset    = d.cameraFrame.projection.m[3, 2]
                     filterConstants.lens           = d.frame.lens
@@ -698,7 +697,7 @@ internal impl Renderer
                 {
                     // Front-layer glass traces against the updated volume before camera geometry.
                     let asyncUpdate = d.screenSpace and not glass and me.device.features().asyncCompute
-                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.constants(), d.top, asyncUpdate)
+                    d.probes = me.globalIllumination.declare(graph, recorders, me.rayScene.tables(), d.top, asyncUpdate)
                 }
                 else
                 {
@@ -721,10 +720,10 @@ internal impl Renderer
                                   me.settings.tracedReflections.maxRoughness > GlassReflectionPass.GlossyThreshold
                 let viewIndex = reuseGlossy ? me.screenSpace.viewDescriptor.index : 0
                 deref glassReflections = GlassReflectionPass{pipeline: me.glassReflectionPipeline,
-                                                             constants: {me.rayScene.constants(), localLights, sampleFrame, viewIndex}}
-                glassReflections.declare(graph, d.top, d.probes, volume, d.width, d.height, me.settings.tracedReflections, d.glassBounds, d.frame.viewProjection)
+                                                             constants: {scene: me.rayScene.tables(), lamps: localLights, frame: sampleFrame, view: viewIndex}}
+                glassReflections.declare(graph, d.top, d.probes, volume, d.width, d.height, me.settings.tracedReflections, d.glassBounds, matrixOf(d.frame.viewProjection))
                 transparentPass.reflections = glassReflections.output
-                transparentPass.frame.glassTextures[1] = glassReflections.constants.trace.passTables[2]
+                transparentPass.frame.glassTextures[1] = cast #bit (u32, glassReflections.constants.maxRoughness)
                 transparentPass.frame.glassTextures[2] = glassReflections.grid[0]
                 transparentPass.frame.glassTextures[3] = glassReflections.grid[1]
                 recorders.add(glassReflections)
@@ -903,7 +902,7 @@ internal impl Renderer
                 .width                 = d.width
                 .height                = d.height
                 .samples               = d.sceneColorDesc.samples
-                .inverseViewProjection = d.frame.inverseViewProjection
+                .inverseViewProjection = matrixOf(d.frame.inverseViewProjection)
                 .depth                 = d.sceneColor
                 .stateBuffer           = state
                 .marksBuffer           = marks
@@ -1370,15 +1369,15 @@ internal impl Renderer
                                       screenSettings.occlusion.traced and
                                       (d.emissive or d.reflects or d.traces) and
                                       try me.screenSpace.prepareTracedOcclusion(me.device, me.deferredPipelines)
-                me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
+                me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and
                              screenSettings.diffuse.finalGather != .Off
-                me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
+                me.screenSpace.gatherTracing = gather ? ScreenTracing{true, me.rayScene.tables(), d.top} : ScreenTracing{}
                 forwardPass.screenLighting   = me.screenSpace.declare(ref me.graph, screenSettings, d.gbuffer, d.width, d.height, me.temporal.outputValid, d.reflects)
                 if d.contactDirectionalSlot != Swag.U32.Max and d.tracesShadow
                 {
-                    let tracing = ScreenShadowTracing{true, me.rayScene.constants(), d.top, d.contactDirection, d.contactRadius}
+                    let tracing = ScreenShadowTracing{true, me.rayScene.tables(), d.top, d.contactDirection, d.contactRadius}
                     forwardPass.screenLighting.contactLightSlot = d.contactDirectionalSlot
                     forwardPass.screenLighting.contactShadows   = me.screenSpace.declareTracedShadow(ref me.graph, screenSettings, me.settings.shadows.traced, tracing, d.width, d.height)
                     forwardPass.screenLighting.tracedShadow     = true
@@ -1499,7 +1498,7 @@ internal impl Renderer
                                                                 me.settings.screenSpace,
                                                                 .depthPyramid,
                                                                 .previousLit,
-                                                                me.rayScene.constants(),
+                                                                me.rayScene.tables(),
                                                                 d.top,
                                                                 d.probes,
                                                                 me.globalIllumination.probeVolumeIndex(),
@@ -1664,7 +1663,7 @@ internal impl Renderer
                 {
                     transparentPass.fog = fog.volume
                     transparentPass.frame.fogVolume = fog.words
-                    transparentPass.frame.fogView   = fog.view
+                    transparentPass.frame.fogView   = vectorOf(fog.view)
                     let tail = ref me.screenSpace.fogCompose.constants
                     transparentPass.frame.fogProfile  = tail.medium
                     transparentPass.frame.fogExtra    = tail.extra
@@ -1686,7 +1685,7 @@ internal impl Renderer
                     .draws           = passes.markDraws.toSlice()
                     .samples         = d.sceneColorDesc.samples
                     .color           = d.sceneColor
-                    .view            = MarkView.from(d.frame.viewProjection, d.eye, d.width, d.height)
+                    .view            = MarkView.from(matrixOf(d.frame.viewProjection), d.eye, d.width, d.height)
                     .view.pixelScale = cast(f32, d.height) / d.outputHeight
                     .view.exposure   = d.frame.exposure.x
                 }
@@ -1778,7 +1777,7 @@ internal impl Renderer
             if partitioned and (not splitsAlpha or orderedAlpha)
             {
                 let reserved = system and hasGpuParticles ? system.capacity : 0_u32
-                d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), d.frame.viewProjection, d.width, d.height, particles.keys.count + reserved)
+                d.overlap = me.paneOverlap(d.world, paneKeySlice, blendKeys.toSlice(), matrixOf(d.frame.viewProjection), d.width, d.height, particles.keys.count + reserved)
             }
 
             let layersPanes = not d.overlap.isEmpty()
@@ -1924,7 +1923,7 @@ internal impl Renderer
                d.gbuffer.isValid() and
                d.sceneColorDesc.samples == 1
             {
-                let volume = me.glassRefractionRegion(d.world, d.frame.viewProjection, d.width, d.height)
+                let volume = me.glassRefractionRegion(d.world, matrixOf(d.frame.viewProjection), d.width, d.height)
                 let region = volume.region
                 if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
@@ -1935,7 +1934,7 @@ internal impl Renderer
                 {
                     let strength    = Math.min(1.0, cast(f32, GlassRefractionPass.PixelBudget - GlassRefractionPass.workPixels(region)) / 8192.0)
                     let opaqueDepth = gbufferPass.itemCount() ? d.gbuffer : GraphResource{}
-                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: me.rayScene.constants(), region: region,
+                    deref glassRefraction = {pipeline: me.glassRefractionPipeline, constants: {scene: me.rayScene.tables()}, region: region,
                                              paneDepth: paneDepth, opaqueDepth: opaqueDepth, nearest: volume.nearest, sampler: me.screenSpace.nearest}
                     glassRefraction.declare(graph, d.top, d.width, d.height)
                     transparentPass.frame.glassExit[2] = region.left | (region.top << 16)
@@ -2197,7 +2196,7 @@ internal impl Renderer
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
             if d.probeDebug != .None and d.probes.irradiance.isValid()
             {
-                try me.globalIllumination.debug.declare(me.device, graph, recorders, ref me.globalIllumination, d.probes, d.probeDebug, d.sceneColor, d.frame.viewProjection, me.settings.exposure.scale, ref me.rayScene)
+                try me.globalIllumination.debug.declare(me.device, graph, recorders, ref me.globalIllumination, d.probes, d.probeDebug, d.sceneColor, matrixOf(d.frame.viewProjection), me.settings.exposure.scale, ref me.rayScene)
             }
 
             // The upscale stage, from the render size to the output size (std.prism.034). The

@@ -213,6 +213,14 @@ impl ViewCommands
         title: "Virtual Shadow Maps",
         description: "Read the pages the virtual shadow maps of the directional lights asked for, kept cached, drew, invalidated and evicted in the last completed frame."}
 
+    // Reads the [[Prism.ShaderReloadStatus]] of the view's device, as [[Prism.View.shaderReload]] does.
+    const ShaderReload = Commands.Spec{
+        name: "prism.view.shaderReload",
+        title: "Shader Reload",
+        description: "Read which shader files the device watches, the pipelines it reloaded, and the messages of the compiler for the last save.",
+        argumentHelp: "Pass rescan: true to read the files now, for a folder whose changes the system does not report.",
+        argumentType: ShaderReloadArguments}
+
     // Changes whether the view captures per-pass pipeline counters on future frames.
     const SetPipelineStatistics = Commands.Spec{
         name: "prism.view.pipelineStatistics.set",
@@ -338,6 +346,16 @@ impl ViewCommands
                         try receive(provider.view.virtualShadowStats())
                     }
                 }},
+            {spec: ShaderReload, invoke: func|provider = me|(_, arguments, receive) fail
+                {
+                    var input: ShaderReloadArguments
+                    discard try Commands.parse(ref input, arguments)
+                    let status = provider.view.shaderReload(input.rescan)
+                    if receive
+                    {
+                        try receive(status)
+                    }
+                }},
             {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail
                 {
                     var input: PipelineStatisticsArguments
@@ -458,6 +476,15 @@ private func profileCommand(view: *View, arguments: [..] const string)->Snapshot
     }
 
     fail BadParameterError{"Use one of start, stop or durationMs: with a positive value"}
+}
+
+// Arguments of [[Prism.ViewCommands.ShaderReload]].
+struct ShaderReloadArguments
+{
+    public
+    {
+        rescan: bool     // Reads the watched files now, without waiting for the system to report a change.
+    }
 }
 
 // Arguments of [[Prism.ViewCommands.SetPipelineStatistics]].

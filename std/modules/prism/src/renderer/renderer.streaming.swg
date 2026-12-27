@@ -70,7 +70,7 @@ impl Renderer
             for index in images.active.items
             {
                 let image = ref images.images[index]
-                if image.preparation or image.transfer.sequence
+                if image.preparation or image.transfer.sequence or image.hasMip0Work()
                 {
                     return false
                 }
@@ -81,6 +81,7 @@ impl Renderer
         {
             if meshes.loader.needsService() or
                meshes.pendingPacks or
+               meshes.pendingCooks or
                not meshes.ready.isEmpty() or
                .levelFades.fading
             {
@@ -185,8 +186,20 @@ internal impl Renderer
         let prepared = ref .viewPreparation
         var result: PreparationJobs
 
-        result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking|(_) fail
+        result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking, prepared|(_) fail
         {
+            prepared.opaqueSunOnly = false
+            if renderer.lighting and not request.settings.neutralLighting and
+               request.settings.shadows.enabled and not request.settings.shadows.virtual.enabled and
+               not request.settings.solarSky.enabled and world.lightCount() == 1
+            {
+                for ref light in world.lights.records where light.live
+                {
+                    prepared.opaqueSunOnly = light.kind == .Directional
+                    break
+                }
+            }
+
             let camera  = request.camera
             let eye     = camera.position()
             let forward = (camera.target - eye).normalized()
@@ -218,7 +231,7 @@ internal impl Renderer
             {
                 let tracedShadows = request.settings.shadows.traced.enabled
                 let onGpu         = gpuCulling and request.settings.gpuShadowCulling
-                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
+                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, request, tracedShadows, onGpu|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -234,8 +247,8 @@ internal impl Renderer
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
                                                 not renderer.awaitsStreamedAcceleration() and
                                                 renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
-                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.deferredPipelines)
-                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
+                                                try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.rayScene.traceMaterials, renderer.deferredPipelines)
+                        renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared, request.waterBodies), virtual)
                         renderer.retainSettledShadows(world)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
@@ -353,7 +366,7 @@ internal impl Renderer
             // The headlight stands in for punctual lighting in a world without any lights.
             if renderer.lighting and not neutral and renderer.lightGrid.lightCount()
             {
-                uniforms.lightColor = {}
+                uniforms.lightColor = [0, 0, 0, 0]
             }
 
             let mark = profiler.beginJob("traced scene")
@@ -569,11 +582,16 @@ internal impl Renderer
             {
                 return true
             }
+
+            for index in images.active.items where images.images[index].hasMip0Work()
+            {
+                return true
+            }
         }
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or meshes.pendingPacks or not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or meshes.pendingPacks or meshes.pendingCooks or not meshes.ready.isEmpty()
             {
                 return true
             }

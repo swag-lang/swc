@@ -26,9 +26,9 @@ struct EnvironmentCacheStats
 //
 // A write packs, compresses and publishes the payload on a worker of the shared pool, so the
 // thread that baked it does not wait for the disk. The cook cache writes each file to a temporary
-// name renamed over the final one, so a reader never sees a file partly written, and bounds its
-// local tier by [[Prism.Cook.CacheOptions.localBudget]], evicting the least recently written or
-// read files first, those of keys no longer computed included; the first write also removes the
+// name renamed over the final one, so a reader never sees a file partly written. It preserves
+// [[Prism.Cook.CacheOptions.localFreeSpaceReserve]] bytes free on the local volume and applies
+// [[Prism.Cook.CacheOptions.localBudget]] when configured. The first write also removes the
 // files of the format before the cook cache, which nothing reads. A read of a result still being
 // written waits for its write; [[Prism.EnvironmentCache.wait]] and dropping the cache wait for
 // every write.
@@ -48,6 +48,7 @@ struct EnvironmentWrite
     kind:    BakeKind
     key:     Cook.Key
     payload: Array!{u8}
+    memory:  Shared!{Cook.MemoryCharge}
     legacy:  String     // Directory to remove the files of the earlier format from; empty for none.
     work:    Swag.Work
 }
@@ -57,12 +58,17 @@ impl EnvironmentWrite
     // Packs the payload and publishes it to `cook`.
     mtd run(cook: *Cook.Cache)
     {
-        let cooker = EnvironmentCache.cookerFor(.kind)
-        var writer = Streaming.Pack.Writer.create(cooker.producer(), .key.value64())
-        let parts: [1] [..] const u8 = [.payload.toSlice()]
-        writer.add(cast(u32, EnvironmentCache.sectionOf(.kind)), EnvironmentCache.resourceOf(.kind), parts)
-        let bytes = writer.finish()
-        cook.publish(cooker, .key, bytes.toSlice())
+        scope
+        {
+            let cooker = EnvironmentCache.cookerFor(.kind)
+            var writer = Streaming.Pack.Writer.create(cooker.producer(), .key.value64())
+            let parts: [1] [..] const u8 = [.payload.toSlice()]
+            writer.add(cast(u32, EnvironmentCache.sectionOf(.kind)), EnvironmentCache.resourceOf(.kind), parts)
+            let bytes = writer.finish()
+            cook.publish(cooker, .key, bytes.toSlice())
+        }
+        .payload.free()
+        .memory = {}
         if .legacy.count
         {
             removeLegacyFiles(.legacy)
@@ -146,9 +152,8 @@ impl EnvironmentCache
 
     // Publishes `payload` as the result of `kind` and `key`, on a worker.
     //
-    // It returns at once. Failures are ignored: the cache only saves time, and the next run
-    // computes the result again.
-    mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8})
+    // It returns at once. A declined write leaves the live environment usable and the next load can bake again.
+    mtd write(kind: BakeKind, key: Cook.Key, payload: #move Array!{u8}, memory: Shared!{Cook.MemoryCharge})
         where ends .pending
     {
         let cook = .cook
@@ -159,6 +164,7 @@ impl EnvironmentCache
 
         .reap()
         let job = Memory.new!{EnvironmentWrite}()
+        job.memory  = memory
         job.kind    = kind
         job.key     = key
         job.payload = #move payload

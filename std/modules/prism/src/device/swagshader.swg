@@ -96,6 +96,21 @@ func swagStage(entry: string, files: [..] const string, arguments: [..] const u6
     return result
 }
 
+// Returns the text of a stage, made by [[swagStage]], for other generic arguments.
+func stageWith(text: string, arguments: [..] const u64)->String
+{
+    let lineEnd = Utf8.indexOf(text, "\n")
+    let name    = Utf8.indexOf(text, " ", SwagEntryMark.count)
+    var result  = String.from(text[0 until Math.min(name, lineEnd)])
+    for argument in arguments
+    {
+        result += Format.toString(" %", argument)
+    }
+
+    result += text[lineEnd until text.count]
+    return result
+}
+
 // Returns the text of a stage whose function `entry` is in one file, `name`, that needs no other one than the common one.
 //
 // Call it through `#run`, as [[shaderText]].
@@ -106,6 +121,56 @@ func swagShader(entry, name: string, source: [..] const u8, arguments: [..] cons
 
 // Returns a vector as the shaders have it.
 func vectorOf(value: Vector4)->Shading.F32x4 => [value.x, value.y, value.z, value.w]
+func vectorOf(value: Vector3)->Shading.F32x3 => [value.x, value.y, value.z]
+
+// Returns a vector of the shaders as the renderer has it.
+func vector3Of(value: Shading.F32x3)->Vector3 => {value.x, value.y, value.z}
+func vector4Of(value: Shading.F32x4)->Vector4 => {value.x, value.y, value.z, value.w}
+
+// Returns a matrix as the shaders have it, whose columns are the rows of a matrix for row vectors, and the other way.
+func columnsOf(matrix: Matrix4x4)->Shading.Columns4x4
+{
+    var result: #returntype
+    Memory.copy(ref result, ref matrix, #sizeof(Matrix4x4))
+    return result
+}
+
+func matrixOf(columns: Shading.Columns4x4)->Matrix4x4
+{
+    var result: #returntype
+    Memory.copy(ref result, ref columns, #sizeof(Matrix4x4))
+    return result
+}
+
+// Returns the numbers of a value for a record that starts at any word of a buffer, where a vector cannot be. Those of a matrix go
+// row by row.
+func numbersOf(value: Vector3)->[3] f32 => [value.x, value.y, value.z]
+func numbersOf(value: Vector4)->[4] f32 => [value.x, value.y, value.z, value.w]
+
+func numbersOf(matrix: Matrix4x4)->[16] f32
+{
+    var result: #returntype
+    Memory.copy(ref result, ref matrix, #sizeof(Matrix4x4))
+    return result
+}
+
+// Returns the planes of a frustum as the shaders read them: the normal, then the distance of each.
+func planesOf(frustum: Geometry.Frustum3)->[24] f32
+{
+    var result: #returntype
+    for plane, index in [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]
+    {
+        result[index * 4]     = plane.normal.x
+        result[index * 4 + 1] = plane.normal.y
+        result[index * 4 + 2] = plane.normal.z
+        result[index * 4 + 3] = plane.distance
+    }
+
+    return result
+}
+
+// Returns the words of a record that the shaders read at any word of a buffer.
+func wordsOf!{T}(record: *const T)->[..] const u32 => Swag.makeSlice(cast([*] const u32, record), #sizeof(T) / #sizeof(u32))
 
 // Returns whether a text names the function of a stage first.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

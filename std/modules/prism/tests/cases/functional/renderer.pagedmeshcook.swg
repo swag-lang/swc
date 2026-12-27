@@ -222,9 +222,9 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         if failWrite
         {
             streaming.followDemandOf(0)
-            Swag.require(mesh.packless and mesh.request.isValid() and not mesh.head.isValid())
-            streaming.loader.waitFor(mesh.request)
-            requireCompleteCuts(streaming.loader.data(mesh.request), reference)
+            Swag.require(mesh.packless and mesh.limitedCook and not mesh.request.isValid() and not mesh.head.isValid())
+            Swag.require(cache.stats().localWriteFailures == 1)
+            Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount)
         }
         else
         {
@@ -232,4 +232,42 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
             Swag.require(mesh.pack and not mesh.packless)
         }
     }
+}
+
+// A cook waiting for memory holds no geometry reads. Releasing the first
+// reservation lets the waiting mesh start and publish through its normal path.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 48, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let file = Memory.new!{PrimitiveFile}()
+    deref file = scene.meshes[0].primitives[0].deferred
+    let bytes = MeshCook.workingBytes(file, true)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}], cookMemoryBudget: bytes})
+    let streaming = MeshStreaming.create(ref cache, true)
+    defer MeshStreaming.close(streaming)
+    streaming.meshes.add({file: file, cook: {paged: true}})
+    var earlier = cache.reserveCookMemory(bytes)
+    streaming.start(1)
+    let mesh = ref streaming.meshes[0]
+    streaming.loader.waitFor(mesh.head)
+    let read = streaming.loader.stats().bytesRead
+    streaming.readLookup(0)
+    Swag.require(mesh.waitingCook and streaming.pendingCooks == 1 and not mesh.request.isValid())
+    streaming.followDemandOf(0)
+    Swag.require(streaming.loader.stats().bytesRead == read)
+    earlier = {}
+    streaming.followDemandOf(0)
+    Swag.require(not mesh.waitingCook and streaming.pendingCooks == 0 and mesh.request.isValid())
+    streaming.loader.waitFor(mesh.request)
+    Swag.require(streaming.loader.state(mesh.request) == .Ready)
+    cache.waitPublications()
+    Swag.require(streaming.loader.publication(mesh.request).state() == .Committed)
+    Swag.require(not cache.reserveCookMemory(1).hasValue())
+    streaming.stop(0)
+    Swag.require(cache.reserveCookMemory(bytes).hasValue())
 }

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// What the shaders read of an environment, with the bytes of `EnvironmentRecord`.
+// What the shaders read of an environment.
 struct EnvironmentConstants
 {
     rotation: Columns4x4     // Turns world directions into environment directions.

@@ -67,7 +67,7 @@ private func spatioTemporalNoise(p: U32x2, frame: u32)->F32x2
 // Returns the cosine-weighted integral from the view axis to one signed horizon.
 //
 // The first two lanes are the angular moment; the third is the visibility.
-private func integrateHorizon(horizon, sinN, cosN: f32)->F32x3
+func integrateHorizon(horizon, sinN, cosN: f32)->F32x3
 {
     let s          = Swag.sin(horizon)
     let c          = Swag.cos(horizon)

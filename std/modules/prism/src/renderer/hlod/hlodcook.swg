@@ -10,6 +10,7 @@ struct HlodSpool
     written:     u64
     limit:       u64
     pending:     Array!{u8}
+    memory:      Shared!{Cook.MemoryCharge}
     standalone:  bool     // The last retry must survive further cache eviction.
 }
 
@@ -27,6 +28,7 @@ impl HlodSpool
     mtd reset()
     {
         .pending = {}
+        .memory  = {}
         .written = 0
     }
 

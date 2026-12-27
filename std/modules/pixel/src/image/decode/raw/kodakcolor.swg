@@ -66,9 +66,9 @@ private func prepareKodakColor(reader: *const Reader, calibration: *const KodakC
 
 private impl KodakColorTransform
 {
-    #[Swag.Trusted("Each caller gives a pixel of its row, which has 3 samples")]
+    // Writes the 3 samples of the pixel `target`.
     #[Swag.Inline]
-    mtd const write!{Compressed: bool}(target: [*] u16, red, green, blue: u32)
+    mtd const write!{Compressed: bool}(target: [..] u16, red, green, blue: u32)
     {
         var converted: Math.Simd.F32x4
         #static if Compressed
@@ -90,44 +90,46 @@ private impl KodakColorTransform
         target[2] = kodakCode(converted[2])
     }
 
-    #[Swag.Trusted("'KodakRows.decode' gives a row of 'width' pixels, and 3 values for each one: 256 pixels take the 768 values of a block")]
-    mtd const writeRgb(target: [*] u16, width: u32, values: [*] const s16, absolute: bool) fail
+    // Writes the pixels of `target` from the 3 values of each one.
+    mtd const writeRgb(target: [..] u16, values: [..] const s16, absolute: bool) fail
     {
         var red, green, blue: s32
         if absolute
         {
-            for x in width
+            for pixel in target.count / 3
             {
-                let offset = x * 3
-                .write!{true}(target + offset, cast(u32, values[offset]),
-                              cast(u32, values[offset + 1]), cast(u32, values[offset + 2]))
+                let first  = pixel * 3
+                let source = values[first until first + 3]
+                .write!{true}(target[first until first + 3], cast(u32, source[0]), cast(u32, source[1]), cast(u32, source[2]))
             }
 
             return
         }
 
-        for x in width
+        for pixel in target.count / 3
         {
-            let offset = x * 3
-            red   += values[offset]
-            green += values[offset + 1]
-            blue  += values[offset + 2]
+            let first  = pixel * 3
+            let source = values[first until first + 3]
+            red   += source[0]
+            green += source[1]
+            blue  += source[2]
             if cast(u32, red | green | blue) > 4095
             {
                 fail InvalidFormatError{"Kodak preview RGB predictor is out of range"}
             }
 
-            .write!{true}(target + offset, cast(u32, red), cast(u32, green), cast(u32, blue))
+            .write!{true}(target[first until first + 3], cast(u32, red), cast(u32, green), cast(u32, blue))
         }
     }
 
-    #[Swag.Trusted("'KodakRows.decode' gives two rows of 'width' pixels, and 6 values for each pair of columns: 128 columns take 384 values of a block")]
-    mtd const writeYcbcr(top, bottom: [*] u16, width: u32, values: [*] const s16) fail
+    // Writes two rows of pixels from the 6 values of each pair of columns.
+    mtd const writeYcbcr(top, bottom: [..] u16, values: [..] const s16) fail
     {
         var upperY, lowerY, cb, cr: s32
-        for cell in width / 2
+        for cell in top.count / 6
         {
-            let source    = values + cell * 6
+            let first     = cell * 6
+            let source    = values[first until first + 6]
             let upperLeft = upperY + source[0]
             let lowerLeft = lowerY + source[2]
             upperY = upperLeft + source[1]
@@ -139,19 +141,20 @@ private impl KodakColorTransform
                 fail InvalidFormatError{"Kodak preview luma predictor is out of range"}
             }
 
-            let green  = -((cb + cr + 2) >> 2)
-            let red    = green + cr
-            let blue   = green + cb
-            let offset = cell * 6
-            .writeChroma(top + offset, upperLeft, red, green, blue)
-            .writeChroma(top + offset + 3, upperY, red, green, blue)
-            .writeChroma(bottom + offset, lowerLeft, red, green, blue)
-            .writeChroma(bottom + offset + 3, lowerY, red, green, blue)
+            let green = -((cb + cr + 2) >> 2)
+            let red   = green + cr
+            let blue  = green + cb
+            let upper = top[first until first + 6]
+            let lower = bottom[first until first + 6]
+            .writeChroma(upper[0 until 3], upperLeft, red, green, blue)
+            .writeChroma(upper[3 until 6], upperY, red, green, blue)
+            .writeChroma(lower[0 until 3], lowerLeft, red, green, blue)
+            .writeChroma(lower[3 until 6], lowerY, red, green, blue)
         }
     }
 
     #[Swag.Inline]
-    mtd const writeChroma(target: [*] u16, luma, red, green, blue: s32)
+    mtd const writeChroma(target: [..] u16, luma, red, green, blue: s32)
     {
         .write!{true}(target, cast(u32, Math.clamp(luma + red, 0, 4095)),
                       cast(u32, Math.clamp(luma + green, 0, 4095)), cast(u32, Math.clamp(luma + blue, 0, 4095)))
@@ -188,15 +191,17 @@ private impl KodakRows
 
             let row    = band * rowsPerBlock
             let stride = cast(u64, width) * 3
-            let target = output.buffer + (end * rowsPerBlock - 1 - row) * stride
+            let start  = (end * rowsPerBlock - 1 - row) * stride
+            let target = output[start until start + stride]
             if layout == .RgbWord
             {
                 let source = .source[cast(u64, row) * stride * 2 until]
                 for x in width
                 {
-                    let pixel = cast(u64, x) * 6
-                    .color.write!{false}(target + x * 3, Tiff.rd16(source, pixel, .preview.littleEndian),
-                                         Tiff.rd16(source, pixel + 2, .preview.littleEndian), Tiff.rd16(source, pixel + 4, .preview.littleEndian))
+                    let first = cast(u64, x) * 3
+                    let pixel = source[first * 2 until first * 2 + 6]
+                    .color.write!{false}(target[first until first + 3], Tiff.rd16(pixel, 0, .preview.littleEndian),
+                                         Tiff.rd16(pixel, 2, .preview.littleEndian), Tiff.rd16(pixel, 4, .preview.littleEndian))
                 }
 
                 continue
@@ -226,6 +231,8 @@ private impl KodakRows
                     fail InvalidFormatError{"Kodak preview block size disagrees with its index"}
                 }
 
+                let left  = cast(u64, x) * 3
+                let right = left + pixels * 3
                 if layout == .YcbcrCompressed
                 {
                     if decoded.absolute
@@ -233,11 +240,13 @@ private impl KodakRows
                         fail UnsupportedFormatError{"Kodak absolute blocks are unsupported for YCbCr"}
                     }
 
-                    try .color.writeYcbcr(target + x * 3, target - stride + x * 3, pixels, values.buffer)
+                    // The rows go from the bottom to the top.
+                    let below = output[start - stride until start]
+                    try .color.writeYcbcr(target[left until right], below[left until right], values)
                 }
                 else
                 {
-                    try .color.writeRgb(target + x * 3, pixels, values.buffer, decoded.absolute)
+                    try .color.writeRgb(target[left until right], values, decoded.absolute)
                 }
 
                 cursor += decoded.bytes
@@ -294,7 +303,6 @@ private func renderKodakDisplay(source: [..] const u16, target: [..] u8)
     }
 }
 
-#[Swag.Trusted("'linear' has 'pixels * 6' bytes, which are the 'pixels * 3' samples of 2 bytes of the slice. It is freed after the last use")]
 internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPreview, calibration: *const KodakCalibration, options: DecodeOptions)->Image fail
 {
     let width  = cast(s32, preview.width)
@@ -314,8 +322,8 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
         fail UnsupportedFormatError{"Kodak preview exceeds the color histogram limit"}
     }
 
-    let linear = cast([*] u16, Memory.alloc(pixels * 6))
-    defer Memory.free(linear, pixels * 6)
+    var linear: Array!{u16}
+    linear.resizeUninitialized(pixels * 3)
     let reader       = Reader{bytes, littleEndian: preview.littleEndian}
     let color        = prepareKodakColor(ref reader, calibration, preview.layout)
     let source       = try reader.checkedRange(preview.data.offset, preview.data.length)
@@ -331,7 +339,7 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
 
     // The rows go from the bottom to the top, and what is left below the last band stays as it is.
     let left    = cast(u64, preview.height - bandCount * rowsPerBlock) * stride
-    let samples = Swag.makeSlice(linear + left, pixels * 3 - left)
+    let samples = linear.toSlice()[left to]
     if pixels >= 256_000 and workers > 1 and (index.count or preview.layout == .RgbWord)
     {
         const MaxBatches = 8_u32
@@ -361,6 +369,6 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
     }
 
     result.allocPixels()
-    renderKodakDisplay(Swag.makeSlice(linear, pixels * 3), result.pixels.toSlice())
+    renderKodakDisplay(linear.toSlice(), result.pixels.toSlice())
     return result
 }

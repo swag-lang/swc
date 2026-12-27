@@ -45,9 +45,9 @@ func passIndex(renderer: *const Renderer, name: string)->u64
 func frameViewport(device: RecordingDevice)->Vector4
 {
     let uniforms = device.frameRecordOf(device.lastPassInto(.Rgba16Float))
-    Swag.require(uniforms.count >= #sizeof(FrameRecord))
+    Swag.require(uniforms.count >= #sizeof(Shading.FrameConstants))
     var result: Vector4
-    Memory.copy(ref result, (unwrap uniforms.buffer) + #offsetof(FrameRecord.viewport), #sizeof(Vector4))
+    Memory.copy(ref result, (unwrap uniforms.buffer) + #offsetof(Shading.FrameConstants.viewport), #sizeof(Vector4))
     return result
 }
 

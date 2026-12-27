@@ -58,9 +58,10 @@ impl GatherInputs
         const Width  = ScreenScene.Width
         const Height = ScreenScene.Height
         let views:     [1] Shading.ScreenView = [.gather.scene.view]
-        let constants: [1] GpuProbeVolume     = [.probes.constant]
+        let constants: [1] Shading.ProbeConstants     = [.probes.constant]
         let none:      [1] Shading.F32x4      = [[0, 0, 0, 0]]
         var random:    Random.Generator
+        random.seedU32(1)
         trial.device = .traced.device
         trial.add(views)
         trial.add(constants)
@@ -171,6 +172,34 @@ private func countCells(bytes: [..] const u8)->CellCount
             inputs.cells.clear()
             inputs.cells.add(next.results[3].toSlice())
         }
+    }
+}
+
+// The gather of a scene without glass, then of one whose surfaces all stop the rays, is the one of the widest shader.
+#test
+{
+    for kind in 4_u32
+    {
+        let hasTop = kind & 1 != 0
+        let device = TracedTrial.open(hasTop)
+        defer CpuDevice.close(device)
+        device.threads = false     // The cells depend on the order of the rays that claim them.
+        var inputs = GatherInputs.create(device, kind < 2 ? .Cutouts : .Opaque)
+        inputs.placeReceivers()
+        let stage     = ScreenSpaceLighting.gatherStage(false, hasTop, inputs.traced.renderer.rayScene.traceMaterials)
+        let widest    = ScreenSpaceLighting.gatherShaders(false, false, hasTop)
+        var images: [2] Array!{u8}
+        Swag.require(stage.text != widest.compute.text)
+        for i in 2
+        {
+            var trial: StageTrial
+            inputs.addTo(ref trial)
+            trial.addImage(GatherScene.Width, GatherScene.Height, .Rgba32Float)
+            trial.run!{Shading.GatherPush}(i == 0 ? stage.sources() : widest, inputs.push(10, 0), func(push, tables) => GatherInputs.fill(push, tables), [GatherScene.TilesX, GatherScene.TilesY, 1])
+            images[i].add(trial.results[4].toSlice())
+        }
+
+        Swag.require(images[0].toSlice() == images[1].toSlice())
     }
 }
 

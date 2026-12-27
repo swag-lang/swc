@@ -1,10 +1,10 @@
 #global internal
 #global namespace Shading
 
-private const ScheduleGroup  = 256_u32
-private const ScheduleNone   = 0xFFFFFFFF_u32
-private const ChangePriority = 2.0_f32         // Excess over the noise from which the light of a probe changed.
-private const FixedItem      = 0x10000_u32     // Count of a probe that traces its fixed rays only.
+private const ScheduleGroup = 256_u32
+private const ScheduleNone  = 0xFFFFFFFF_u32
+const ChangePriority        = 2.0_f32         // Excess over the noise from which the light of a probe changed.
+private const FixedItem     = 0x10000_u32     // Count of a probe that traces its fixed rays only.
 
 // A group lists at most 256 probes. A 16-bit count per list lets one inclusive scan assign both list positions and compute
 // the ray cost, without counter atomics.

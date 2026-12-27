@@ -3,10 +3,10 @@
 using Core, Core.Math
 
 // Returns shape `index` of a block of shapes.
-func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
+func instanceOf(block: *const DebugDraw.Block, index: u32)->Shading.DebugShape
 {
     var result: #returntype
-    Memory.copy(ref result, ref block.records[index * 2], #sizeof(DebugDraw.Instance))
+    Memory.copy(ref result, ref block.records[index * 2], #sizeof(Shading.DebugShape))
     return result
 }
 
@@ -146,7 +146,7 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
         let block    = frame.block(i)
         let instance = instanceOf(block, 0)
         let local    = Vector4{0, 1, 0, 1}
-        let top      = Vector3{instance.rows[0].dot(local), instance.rows[1].dot(local), instance.rows[2].dot(local)}
+        let top      = Vector3{vector4Of(instance.rows[0]).dot(local), vector4Of(instance.rows[1]).dot(local), vector4Of(instance.rows[2]).dot(local)}
         switch block.shape
         {
         case DebugDraw.Shape.Cylinder.id:   Swag.require(top.isEqualEpsilon({0, 0, 4}, 1e-5))

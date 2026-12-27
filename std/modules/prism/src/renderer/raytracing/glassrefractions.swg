@@ -9,7 +9,7 @@ struct GlassRefractionPass
     const PixelBudget  = 40960_u32
 
     pipeline:    PipelineHandle
-    constants:   TraceConstants
+    constants:   Shading.GlassRefractionPush
     output:      GraphResource
     region:      TransmissionRegion
     paneDepth:   GraphResource
@@ -39,7 +39,7 @@ impl GlassRefractionPass
     // Returns the pipeline of the pass.
     func pipelineDesc(hasTop: bool)->ComputePipelineDesc
     {
-        return {shaders: {compute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+        return {shaders: {compute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.GlassRefractionPush))}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)
@@ -47,8 +47,10 @@ impl GlassRefractionPass
     {
         let spanX = .region.right - .region.left
         let spanY = .region.bottom - .region.top
-        .output = graph.createTexture("glass refraction", {width: spanX, height: spanY, format: .Rgba16Float, storage: true})
-        .constants.passParams = [width, height, .region.left | (.region.top << 16), cast #bit (u32, .nearest)]
+        .output            = graph.createTexture("glass refraction", {width: spanX, height: spanY, format: .Rgba16Float, storage: true})
+        .constants.size    = [width, height]
+        .constants.origin  = .region.left | (.region.top << 16)
+        .constants.nearest = .nearest
         let pass = graph.addPass("glass refraction", .Compute)
         if top.isValid()
         {
@@ -74,16 +76,16 @@ impl IRenderPass for GlassRefractionPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         var constants = .constants
-        constants.passTables[0] = graph.storageDescriptor(.output).index
+        constants.destination = graph.storageDescriptor(.output).index
         if .opaqueDepth.isValid()
         {
-            constants.passTables[1] = graph.depthDescriptor(.opaqueDepth).index
+            constants.depth = graph.depthDescriptor(.opaqueDepth).index
         }
 
-        constants.passTables[3] = .sampler.index
+        constants.sampler = .sampler.index
         if .paneDepth.isValid()
         {
-            constants.passTables[2] = graph.textureDescriptor(.paneDepth).index
+            constants.pane = graph.textureDescriptor(.paneDepth).index
         }
 
         commands.setPipeline(.pipeline)

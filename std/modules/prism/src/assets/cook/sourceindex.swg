@@ -238,6 +238,11 @@ impl SourceIndex
     // Writes the index to its file when it changed since it was opened or saved.
     mtd save() fail
     {
+        try .save(0)
+    }
+
+    internal mtd save(minimumFreeSpace: u64) fail
+    {
         .mutex.lock()
         defer .mutex.unlock()
         if not .dirty or not .path.count
@@ -256,7 +261,7 @@ impl SourceIndex
             appendValue!{SourceRecord}(ref bytes, record)
         }
 
-        try writeReplacing(.path, bytes.toSlice())
+        try writeReplacing(.path, bytes.toSlice(), minimumFreeSpace: minimumFreeSpace)
         .dirty = false
     }
 
@@ -381,20 +386,46 @@ impl ByteReader
     }
 }
 
+internal struct CacheFreeSpaceError
+{
+    public using base: Swag.BaseError
+}
+
 // Writes `bytes` to `path` through a temporary file of the same directory renamed over it, so that
 // a reader never sees the file partly written. Creates the directory.
 #[Swag.NoDoc]
-func writeReplacing(path: string, bytes: [..] const u8) fail
+func writeReplacing(path: string, bytes: [..] const u8, minimumFreeSpace: u64 = 0, requireRemote = false) fail
 {
-    if let directory = Path.directoryName(path) where directory.count
+    let directory = Path.directoryName(path) orelse ""
+    if directory.count
     {
         try Directory.create(directory, true)
     }
 
     var staged = File.stage(path)
+    try commitCookFile(ref staged, bytes, directory, minimumFreeSpace, requireRemote)
+}
+
+internal func commitCookFile(staged: *File.StagedFile, bytes: [..] const u8, directory: string, minimumFreeSpace: u64 = 0, requireRemote = false) fail
+{
     if try File.writeAllBytes(staged.path.toString(), bytes) != bytes.count
     {
         fail Errors.InvalidFormatError{"the file was not written whole"}
+    }
+
+    // Include the blocks allocated by the staged write and any concurrent volume usage.
+    if minimumFreeSpace
+    {
+        let volume = try Directory.volumeSpace(directory.count ? directory : ".")
+        if volume.available < minimumFreeSpace
+        {
+            fail CacheFreeSpaceError{"the cook cache write would use the free-space reserve"}
+        }
+    }
+
+    if requireRemote and not Directory.isRemote(directory)
+    {
+        fail Swag.SystemError{"the shared cook cache mount is unavailable"}
     }
 
     try staged.commit(durable: false)

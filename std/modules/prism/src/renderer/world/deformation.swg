@@ -261,25 +261,6 @@ struct SkinVertex
     weights: Vector4     // Weights; with those of the other sets they add up to one.
 }
 
-// The per-draw constants of the deformed pipeline, pushed after the forward constants ([[DeformedConstants]]).
-struct DeformUniforms
-{
-    range:   [4] s32     // The instance's range for a single draw. For an instanced draw, only the primitive's skin flag and morph count.
-    layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
-    buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
-    skin:    [4] s32     // Influence sets past the first, the elements the previous frame's array holds, then unused.
-}
-
-// One skinned instance of a frame whose joint poses the palette pass completes, as
-// `shaders/jointpalette.swg` reads it.
-struct PaletteRecord
-{
-    joints:      u32     // First element of the instance's joints in the frame array.
-    count:       u32     // Joints the pass completes.
-    inverseBind: u32     // First element of the skin's inverse bind matrices.
-    unused:      u32
-}
-
 // GPU copy of the deformation data of one primitive.
 struct GpuDeformation
 {
@@ -288,7 +269,7 @@ struct GpuDeformation
     extraSets:   s32     // Influence sets in `influences`.
     offsets:     ElementArray     // Morph offsets, target by target, vertex by vertex.
     targetCount: s32
-    layout:      [4] s32     // As `DeformUniforms.layout`.
+    layout:      Shading.S32x4     // As `Shading.DeformedPush.morphs`.
 }
 
 // What the renderer keeps to draw skinned and morphed primitives: the per-primitive data of the
@@ -298,7 +279,7 @@ struct GpuDeformation
 // [[Prism.RenderWorld.setJointPoses]]). The frame upload lists them, and the palette pass, a
 // compute pass of the frame before any draw, multiplies each pose in place by the inverse bind
 // matrix of its joint, kept on the GPU for every skin of the uploaded scene. Without compute, the
-// upload completes them on the CPU with the same arithmetic (`jointMatrixColumns`).
+// upload completes them on the CPU with the same function.
 //
 // GPU skinning reads the first four joints of a vertex as a vertex attribute, and the sets of four
 // past them (`JOINTS_1` to `JOINTS_3` in glTF) from a storage array of the primitive, so that a
@@ -321,12 +302,12 @@ struct DeformationResources
     previous:   u32 = 1                    // Array of the upload before.
 
     // Joint poses the palette pass completes.
-    inverseBinds:    ElementArray              // Inverse bind matrices of every skin of the uploaded scene, three elements each.
-    bindColumns:     Array!{Vector4}           // The same on the CPU.
-    skinFirst:       Array!{u32}               // First element of each skin in `bindColumns`, then their count.
-    palettes:        Array!{PaletteRecord}     // Instances of the last upload whose joints hold poses.
-    completed:       Array!{Vector4}           // The frame array with its poses completed, without compute.
-    palettePipeline: PipelineHandle            // `shaders/jointpalette.swg`, when the device runs compute.
+    inverseBinds:    ElementArray        // Inverse bind matrices of every skin of the uploaded scene, three elements each.
+    bindColumns:     Array!{Vector4}     // The same on the CPU.
+    skinFirst:       Array!{u32}         // First element of each skin in `bindColumns`, then their count.
+    palettes:        Array!{Shading.JointPalette}     // Instances of the last upload whose joints hold poses.
+    completed:       Array!{Vector4}     // The frame array with its poses completed, without compute.
+    palettePipeline: PipelineHandle      // `shaders/jointpalette.swg`, when the device runs compute.
 }
 
 // One frame's joint matrices and morph weights on the GPU, and the joint poses its palette pass
@@ -416,7 +397,7 @@ impl DeformationResources
         storage.attributes.add(VertexAttribute{location: 9, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.weights))})
         var result = desc
         result.attributes        = storage.attributes.toSlice()
-        result.pushConstantBytes = cast(u32, #sizeof(DeformedConstants))
+        result.pushConstantBytes = cast(u32, #sizeof(Shading.DeformedPush))
         return result
     }
 
@@ -629,7 +610,7 @@ impl DeformationResources
 
             let first = .skinFirst[skin]
             let count = Math.min(world.jointCounts[slot], (.skinFirst[skin + 1] - first) / 3)
-            .palettes.add(PaletteRecord{world.deformFirst[slot], count, first, 0})
+            .palettes.add(Shading.JointPalette{joints: world.deformFirst[slot], count: count, inverseBind: first})
         }
     }
 
@@ -643,14 +624,13 @@ impl DeformationResources
         {
             for joint in record.count
             {
-                let element              = cast(u64, record.joints + joint * 3)
-                let bind                 = cast(u64, record.inverseBind + joint * 3)
-                let pose:    [3] Vector4 = [.completed[element], .completed[element + 1], .completed[element + 2]]
-                let inverse: [3] Vector4 = [.bindColumns[bind], .bindColumns[bind + 1], .bindColumns[bind + 2]]
-                let columns              = jointMatrixColumns(pose, inverse)
-                .completed[element]     = columns[0]
-                .completed[element + 1] = columns[1]
-                .completed[element + 2] = columns[2]
+                let element = cast(u64, record.joints + joint * 3)
+                let bind    = cast(u64, record.inverseBind + joint * 3)
+                let inverse: [3] Shading.F32x4 = [vectorOf(.bindColumns[bind]), vectorOf(.bindColumns[bind + 1]), vectorOf(.bindColumns[bind + 2])]
+                for column in 3_u64
+                {
+                    .completed[element + column] = vector4Of(Shading.productColumn(inverse, vectorOf(.completed[element + column])))
+                }
             }
         }
 
@@ -658,9 +638,9 @@ impl DeformationResources
     }
 
     // Records the vertex buffer of a deformed draw of primitive `primitive` by instance `slot` of
-    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes,
-    // which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
-    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->DeformUniforms
+    // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes
+    // after its forward ones, which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
+    mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->Shading.DeformedPush
         where ends commands.commands
     {
         let gpu = ref .primitives[primitive]
@@ -670,7 +650,7 @@ impl DeformationResources
         let skinned = gpu.skin.isValid()
         commands.setVertexBuffer(SkinSlot, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
         let targetCount = gpu.offsets.count ? gpu.targetCount : 0
-        var uniforms: DeformUniforms
+        var uniforms: #returntype
         if instanced
         {
             uniforms.range = [0, skinned ? 1 : 0, 0, targetCount]
@@ -682,7 +662,7 @@ impl DeformationResources
                               cast(s32, range.weights), Math.min(targetCount, cast(s32, world.weightCounts[slot]))]
         }
 
-        uniforms.layout  = gpu.layout
+        uniforms.morphs  = gpu.layout
         uniforms.buffers = [frame.frame, gpu.offsets.descriptor.index, frame.previous, gpu.influences.descriptor.index]
         uniforms.skin    = [skinned ? gpu.extraSets : 0, cast(s32, frame.shared), 0, 0]
         return uniforms

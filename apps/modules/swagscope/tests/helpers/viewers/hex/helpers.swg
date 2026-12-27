@@ -31,8 +31,10 @@ func settleHexWindow(host: *Testing.HeadlessHost, grid: *Hex.GridView)
 func hexTestViewer(host: *Testing.HeadlessHost, fileName: string, width, height: f32)->*Hex.Panel
 {
     Hex.registerTexts(ref host.app)
-    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 640, 36})
-    var session  = openTestViewer(Hex.viewerPlugin(), ref host.root, fileName, commandParent: commands, infoParent: commands)
+    // A shipped frame replaces the root view of the host, which then takes no new child.
+    let parent   = host.root.isPendingDestroy ? cast(*Wnd, ref host.surfaceWnd) : ref host.root
+    let commands = Wnd.create!{Wnd}(parent, {0, 0, 640, 36})
+    var session  = openTestViewer(Hex.viewerPlugin(), parent, fileName, commandParent: commands, infoParent: commands)
     let view     = assume cast(*Hex.Panel, session.view)
     completeViewerBackgroundLoad(host, ref view.load)
     assertViewerInfoButton(unwrap view.zoomLabel)

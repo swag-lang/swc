@@ -82,6 +82,7 @@ struct Read
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
     skipChunkHashes:     bool     // The pack source trusts the payload of a regenerable local cook.
+    transientFile:       bool     // Keep a file handle only for this read, so eviction can recover its disk space.
 }
 
 internal struct ReadProfile

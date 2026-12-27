@@ -168,8 +168,7 @@ func pickSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
             let encoded = encodeOctahedral(core.normal)
 
             // Store the three sRGB bytes exactly in a float. Zero in W marks an empty texel.
-            let linear = clamp(core.baseColor, splat3(0), splat3(1))
-            let srgb   = Swag.vecSelect(linear <= 0.0031308, linear * 12.92, 1.055 * Swag.pow(linear, splat3(1 / 2.4_f32)) - 0.055)
+            let srgb   = encodeSrgb(clamp(core.baseColor, splat3(0), splat3(1)))
             let color  = cast(U32x3, Swag.round(srgb * 255))
             let packed = color.x | color.y << 8 | color.z << 16
             return [Swag.Gpu.fragmentPosition().z, encoded.x, encoded.y, cast(f32, packed + 1)]

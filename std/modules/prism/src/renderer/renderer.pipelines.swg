@@ -120,7 +120,7 @@ internal impl Renderer
     func backgroundDesc()->PipelineDesc
     {
         return {shaders: {vertex: CoverFarPlaneSwag, fragment: BackgroundSwag, name: "background.frag"},
-                pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
+                pushConstantBytes: cast(u32, #sizeof(Shading.ForwardPush)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
                 depthWrite: false}
@@ -179,6 +179,11 @@ internal impl Renderer
            not (key.features() & .Clearcoat)
         {
             key.bits |= ShaderKey.GBufferNormalBit
+        }
+
+        if pass == .Opaque and .viewPreparation.opaqueSunOnly
+        {
+            key.bits |= ShaderKey.OpaqueSunOnlyBit
         }
 
         let shades = pass == .Opaque or
@@ -343,8 +348,8 @@ internal impl Renderer
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc      = PipelineDesc{shaders: {vertex: shaders.vertex, fragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
-                                     fallback: {vertex: neutral.vertex, fragment: neutral.fragment},
+        var desc      = PipelineDesc{shaders: {vertex: shaders.vertex.toString(), fragment: shaders.fragment.toString(), name: MaterialPipelineNames[cast(u64, pass)]},
+                                     fallback: {vertex: neutral.vertex.toString(), fragment: neutral.fragment.toString()},
                                      attributes: attributes.toSlice(),
                                      cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
@@ -358,7 +363,7 @@ internal impl Renderer
                                      colorWrite: pass != .Depth and not shadow and not paneDepth,
                                      alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                      blend: pass == .Transparent ? .Alpha : .Opaque}
-        desc.pushConstantBytes = #sizeof(ForwardConstants)
+        desc.pushConstantBytes = #sizeof(Shading.ForwardPush)
         desc.dynamicFrontFace  = pass != .VisibilityResolve and (.device is VulkanDevice)
 
         if shadow
@@ -405,7 +410,7 @@ internal impl Renderer
             desc.cullMode          = .None
             desc.depthTest         = false
             desc.depthWrite        = false
-            desc.pushConstantBytes = #sizeof(VisibilityResolveConstants)
+            desc.pushConstantBytes = #sizeof(Shading.VisibilityResolvePush)
         }
 
         if pass == .Picking
@@ -430,7 +435,7 @@ internal impl Renderer
         if key.has(ShaderKey.PagedBit)
         {
             desc.attributes        = []
-            desc.pushConstantBytes = #sizeof(PagedConstants)
+            desc.pushConstantBytes = #sizeof(Shading.PagedPush)
         }
 
         // The mesh permutation fetches its vertices itself, from the cluster records
@@ -438,10 +443,10 @@ internal impl Renderer
         if mesh
         {
             desc.shaders = {name: MaterialPipelineNames[cast(u64, pass)],
-                            task: shaders.task, mesh: shaders.mesh, fragment: shaders.fragment}
+                            task: shaders.task.toString(), mesh: shaders.mesh.toString(), fragment: shaders.fragment.toString()}
             desc.fallback          = {}
             desc.attributes        = []
-            desc.pushConstantBytes = #sizeof(MeshForwardConstants)
+            desc.pushConstantBytes = #sizeof(Shading.MeshletPush)
             return .deferredPipelines ? try .deferredPipelines.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
         }
 

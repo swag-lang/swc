@@ -260,14 +260,17 @@ impl TraceScene
     // the first two.
     mtd const vertexRow(index: u32)->F32x4
     {
-        let shift = .lights.w
-        if shift == 0
+        #static if HasVertexPages
         {
-            return bufferAt!{F32x4}(.geometry.y)[index]
+            let shift = .lights.w
+            if shift != 0
+            {
+                let page = bufferAt!{U32x4}(.geometry.y)[index >> shift].x
+                return bufferAt!{F32x4}(page)[index & ((1_u32 << shift) - 1)]
+            }
         }
 
-        let page = bufferAt!{U32x4}(.geometry.y)[index >> shift].x
-        return bufferAt!{F32x4}(page)[index & ((1_u32 << shift) - 1)]
+        return bufferAt!{F32x4}(.geometry.y)[index]
     }
 
     mtd const position(vertex: u32)->F32x3 => .vertexRow(vertex * 3).xyz

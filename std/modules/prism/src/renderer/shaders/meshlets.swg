@@ -13,7 +13,7 @@ const MeshletTriangles = 64_u32
 const MeshletVertices  = 192_u32
 const ClusterMeshlets  = 3_u32
 
-// The push constants of a run, with the bytes of [[Prism.MeshForwardConstants]].
+// The push constants of a run.
 struct MeshletPush
 {
     forward: ForwardPush
@@ -34,7 +34,7 @@ struct MeshletPush
 
 #assert(#sizeof(MeshletPush) == 96)
 
-// A cluster of a run, with the bytes of [[Prism.MeshClusterRecord]].
+// A cluster of a run.
 struct MeshCluster
 {
     instance:    u32     // Draw record.
@@ -138,7 +138,7 @@ impl MeshletPush
         }
 
         // Half the size of the box along W plus and less each other axis of clip space.
-        let extent = cluster.extent.xyz + draw.wind.z + draw.wind.w
+        let extent = cluster.extent.xyz + windReachOf(draw.wind)
         for axis in 3
         {
             let along: F32x3 = [sides[0][axis], sides[1][axis], sides[2][axis]]
@@ -166,7 +166,7 @@ impl MeshletPush
 
         // The rows of the inverse of the model are the cross products of its columns, by its determinant.
         let draw = .drawOf(cluster.instance)
-        if draw.normals[0].w == 0 or draw.wind.z + draw.wind.w > 0
+        if draw.normals[0].w == 0 or windReachOf(draw.wind) > 0
         {
             return false
         }
@@ -207,7 +207,7 @@ impl MeshletPush
         var sides: [3] F32x4
         for i in 3
         {
-            sides[i] = transform(frame.viewProjection, withAlpha(model[i].xyz * (cluster.extent[i] + draw.wind.z + draw.wind.w), 0))
+            sides[i] = transform(frame.viewProjection, withAlpha(model[i].xyz * (cluster.extent[i] + windReachOf(draw.wind)), 0))
         }
 
         var box = ProjectedBox{low: splat2(1), high: splat2(-1), nearest: 1}
@@ -235,11 +235,11 @@ impl MeshletPush
     // the positions holds every vertex. An offset moves a caster along the light: only X and Y count.
     private mtd const isPageVisible(cluster: *const MeshCluster)->bool
     {
-        let page     = ClusterPageView{cluster.vertices, cluster.firstIndex >> ClusterPageCornerBits}
+        let page     = pageOf(cluster.vertices, cluster.firstIndex)
         let box      = page.box()
         let draw     = .drawOf(cluster.instance)
         let model    = draw.model
-        let wind     = draw.wind.z + draw.wind.w
+        let wind     = windReachOf(draw.wind)
         let view     = frameAt(.forward.frame).viewProjection
         let center   = (box.low + box.high) * 0.5
         let extent   = (box.high - box.low) * 0.5 + wind
@@ -400,7 +400,7 @@ impl Meshlet
     {
         #static if SurfaceOptions{Options}.has(SurfaceOptions.Paged)
         {
-            let page = ClusterPageView{.cluster.vertices, .cluster.firstIndex >> ClusterPageCornerBits}
+            let page = pageOf(.cluster.vertices, .cluster.firstIndex)
             return page.vertexOf(corner)
         }
         else
@@ -456,7 +456,7 @@ impl Meshlet
         let index = .isRun ? .lowest + slot : .vertexOf!{Options}(.first * 3 + slot)
         #static if SurfaceOptions{Options}.has(SurfaceOptions.Paged)
         {
-            let page  = ClusterPageView{.cluster.vertices, .cluster.firstIndex >> ClusterPageCornerBits}
+            let page  = pageOf(.cluster.vertices, .cluster.firstIndex)
             let input = pagedInput!{Key, Options}(ref page, index)
             return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, .draw)
         }

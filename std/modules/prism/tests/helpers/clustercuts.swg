@@ -113,10 +113,10 @@ func compareClusterCuts(gpu: IDevice, isExact: bool, patterns: [..] const u32 = 
     let dags: [1] *const MeshClusterDag = [ref dag]
     expect tables.build(gpu, dags)
 
-    var records: Array!{ClusterCutView}
+    var records: Array!{Shading.CutView}
     for view in views
     {
-        records.add(ClusterCutView.of(view, 0))
+        records.add(Shading.CutView.of(view, 0))
     }
 
     var noise:       TestNoise

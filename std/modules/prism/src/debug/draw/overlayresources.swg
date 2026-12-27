@@ -210,18 +210,7 @@ impl FontResources
     }
 }
 
-// Where the edges and faces of one shape lie in the shape buffer.
-#[Swag.NoDoc]
-struct ShapeRange
-{
-    firstEdge:   u32
-    edgeCount:   u32
-    firstVertex: u32
-    vertexCount: u32     // Corners of its faces, three a triangle.
-    radius:      f32     // Farthest point from its origin.
-}
-
-impl ShapeRange
+impl Shading.ShapeRange
 {
     // Reports whether the range holds geometry.
     mtd const isEmpty()->bool => .edgeCount == 0 and .vertexCount == 0
@@ -232,13 +221,13 @@ impl ShapeRange
 #[Swag.NoDoc]
 struct ShapePacking
 {
-    ranges:     Array!{ShapeRange}     // By shape, from the first one the buffer does not hold.
-    edges:      Array!{Vector4}        // Ends of the edges, two an edge.
-    vertices:   Array!{Vector4}        // Corners of the faces, three a triangle.
-    released:   Array!{u32}            // Shapes the buffer holds, released since.
-    edgeBase:   u32                    // Ends of edges stored before `edges`.
-    vertexBase: u32                    // Corners of faces stored before `vertices`.
-    sequence:   u32                    // Change of the registered shapes gathered.
+    ranges:     Array!{Shading.ShapeRange}     // By shape, from the first one the buffer does not hold.
+    edges:      Array!{Vector4}     // Ends of the edges, two an edge.
+    vertices:   Array!{Vector4}     // Corners of the faces, three a triangle.
+    released:   Array!{u32}         // Shapes the buffer holds, released since.
+    edgeBase:   u32                 // Ends of edges stored before `edges`.
+    vertexBase: u32                 // Corners of faces stored before `vertices`.
+    sequence:   u32                 // Change of the registered shapes gathered.
 }
 
 impl ShapePacking
@@ -262,11 +251,11 @@ impl ShapePacking
             radius = Math.max(radius, point.length())
         }
 
-        .ranges.add(ShapeRange{firstEdge: cast(u32, (.edgeBase + .edges.count - geometry.edges.count) / 2),
-                               edgeCount: cast(u32, geometry.edges.count / 2),
-                               firstVertex: cast(u32, .vertexBase + .vertices.count - geometry.triangles.count),
-                               vertexCount: cast(u32, geometry.triangles.count),
-                               radius: radius})
+        .ranges.add(Shading.ShapeRange{firstEdge: cast(u32, (.edgeBase + .edges.count - geometry.edges.count) / 2),
+                                       edgeCount: cast(u32, geometry.edges.count / 2),
+                                       firstVertex: cast(u32, .vertexBase + .vertices.count - geometry.triangles.count),
+                                       vertexCount: cast(u32, geometry.triangles.count),
+                                       radius: radius})
     }
 }
 
@@ -280,12 +269,12 @@ impl ShapePacking
 struct ShapeBuffer
 {
     buffer:         BufferHandle
-    edges:          Descriptor             // The ends of the edges, as storage.
-    vertices:       Descriptor             // The corners of the faces, as storage.
-    table:          Descriptor             // The ranges, as storage.
-    ranges:         Array!{ShapeRange}     // By shape.
-    edgeCount:      u32                    // Ends of edges stored.
-    vertexCount:    u32                    // Corners of faces stored.
+    edges:          Descriptor     // The ends of the edges, as storage.
+    vertices:       Descriptor     // The corners of the faces, as storage.
+    table:          Descriptor     // The ranges, as storage.
+    ranges:         Array!{Shading.ShapeRange}     // By shape.
+    edgeCount:      u32            // Ends of edges stored.
+    vertexCount:    u32            // Corners of faces stored.
     edgeCapacity:   u32
     vertexCapacity: u32
     rangeCapacity:  u32
@@ -296,7 +285,7 @@ struct ShapeBuffer
 impl ShapeBuffer
 {
     // Bytes of one range in the table.
-    const RangeBytes = 32_u64
+    const RangeBytes = #sizeof(Shading.ShapeRange)
 
     // Offsets of the faces and of the ranges.
     mtd const vertexStart()->u64 => alignStorage(cast(u64, .edgeCapacity) * #sizeof(Vector4))
@@ -342,7 +331,11 @@ impl ShapeBuffer
             Memory.copy(target + shapes.vertexStart(), unwrap packing.vertices.buffer, cast(u64, packing.vertices.count) * #sizeof(Vector4))
         }
 
-        writeRanges(packing.ranges.toSlice(), target + tableStart)
+        if packing.ranges.count
+        {
+            Memory.copy(target + tableStart, unwrap packing.ranges.buffer, packing.ranges.count * RangeBytes)
+        }
+
         shapes.edgeCount   = cast(u32, packing.edges.count)
         shapes.vertexCount = cast(u32, packing.vertices.count)
         shapes.sequence    = packing.sequence
@@ -360,24 +353,16 @@ impl ShapeBuffer
     mtd append(device: IDevice, packing: *ShapePacking)->u64 fail
         where ends .ranges
     {
-        var table: Array!{u8}
-        table.resize(packing.ranges.count * RangeBytes)
-        if table.count
-        {
-            writeRanges(packing.ranges.toSlice(), unwrap table.buffer)
-        }
-
         var bytes = 0_u64
         bytes += try .write(device, cast(u64, .edgeCount) * #sizeof(Vector4), packing.edges.toSlice())
         bytes += try .write(device, .vertexStart() + cast(u64, .vertexCount) * #sizeof(Vector4), packing.vertices.toSlice())
-        bytes += try .write(device, .tableStart() + cast(u64, .ranges.count) * RangeBytes, table.toSlice())
+        bytes += try .write(device, .tableStart() + cast(u64, .ranges.count) * RangeBytes, packing.ranges.toSlice())
 
-        let empty: [8] u32        = [0, 0, 0, 0, 0, 0, 0, 0]
-        let zeros: [..] const u32 = empty
+        var empty: [1] Shading.ShapeRange
         for shape in packing.released
         {
             .ranges[shape] = {}
-            bytes += try .write(device, .tableStart() + cast(u64, shape) * RangeBytes, zeros)
+            bytes += try .write(device, .tableStart() + cast(u64, shape) * RangeBytes, empty)
         }
 
         .edgeCount   += cast(u32, packing.edges.count)
@@ -399,16 +384,6 @@ impl ShapeBuffer
         let bytes = Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T))
         try device.writeBuffer(.buffer, offset, bytes)
         return bytes.count
-    }
-
-    // Writes `ranges` to `target`, in the layout of the table.
-    func writeRanges(ranges: [..] const ShapeRange, target: [*] u8)
-    {
-        for range, i in ranges
-        {
-            let entry: [8] u32 = [range.firstEdge, range.edgeCount, range.firstVertex, range.vertexCount, cast #bit (u32, range.radius), 0, 0, 0]
-            Memory.copy(target + i * RangeBytes, ref entry[0], RangeBytes)
-        }
     }
 
     mtd release(device: IDevice)

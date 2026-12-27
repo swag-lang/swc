@@ -543,11 +543,15 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.007 — Keep and stagger the classic shadow maps
 
 - Tags: #optim #gpu #rendering #3d
-- Evidence: a pose change drops the whole atlas (`viewworlds.swg`), and a frame with several views
-  retains nothing. Every cascade follows the camera each frame and no local light slows its updates
-  with distance. Local tiles are handed out by importance each frame while retention matches views
-  by index, which may redraw them as the camera turns. The retained views of a streamed scene all
-  draw together every 48 plans, in one frame.
+- Evidence: static logical views without caster LODs, streamed resources or per-view textures
+  reuse their own classic tiles when the projection and caster revisions agree. Changing the
+  depth bias invalidates its view. Poses still invalidate a whole atlas (`viewworlds.swg`). Local
+  tiles are handed out by importance each frame while retention matches by index, which may
+  redraw them as the camera turns. The retained views of a streamed scene all draw together
+  every 48 plans, in one frame.
+- In the Tern Inlet dive at 800×450 and 4× MSAA on Lavapipe, the 49 submerged frames drew
+  17 cascades instead of 196. Frame GPU p95 fell from 483.3 to 447.0 ms in the alternating
+  replay. The 96 captured frames matched pixel for pixel.
 - Next: measure the Bistro at Medium at rest; invalidate a view by the boxes of the instances that
   moved; keep the tile of a light whose projection and size stay; renew the retained views in turn;
   update the far cascades in turn (the first each frame, the second every other frame, the last two

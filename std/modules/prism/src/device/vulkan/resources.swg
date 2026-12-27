@@ -232,6 +232,12 @@ impl VulkanPassFormats
     }
 }
 
+// Names of the entry points of the stages of a graphics pipeline, `main` for a text, whose variants are made later.
+struct VulkanEntryPoints
+{
+    vertex, fragment, task, mesh: String
+}
+
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
@@ -242,10 +248,11 @@ struct VulkanPipeline
     compute:          bool
     vertex:           VkShaderModule
     fragment:         VkShaderModule
-    task:             VkShaderModule       // Task stage of a mesh pipeline, or none.
-    mesh:             VkShaderModule       // Mesh stage of a mesh pipeline, which then has no vertex stage.
-    layout:           VkPipelineLayout     // The layout every pipeline shares; none until the pipeline is built.
-    pipeline:         VkPipeline           // The compute pipeline.
+    task:             VkShaderModule        // Task stage of a mesh pipeline, or none.
+    mesh:             VkShaderModule        // Mesh stage of a mesh pipeline, which then has no vertex stage.
+    entries:          VulkanEntryPoints     // Names of the functions that the stages start with.
+    layout:           VkPipelineLayout      // The layout every pipeline shares; none until the pipeline is built.
+    pipeline:         VkPipeline            // The compute pipeline.
     variants:         Array!{VulkanVariant}
     attributes:       Array!{VertexAttribute}
     cullMode:         CullMode

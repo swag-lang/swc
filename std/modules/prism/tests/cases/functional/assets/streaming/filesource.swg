@@ -488,3 +488,87 @@ impl Streaming.ISource for DelayedFileSource
     refused.submitTo(ref ring)
     Swag.require(refused.reads[0].failed and Utf8.startsWith(refused.reads[0].error, "the I/O ring is unavailable"))
 }
+
+// A reader keeps its caches hot across ranges, but cook replacement and eviction invalidate
+// the old handle even when a different cache instance writes in the same directory.
+#test
+{
+    const Size = 4096_u64
+    for backend in fileSourceBackends()
+    {
+        let directory = CookDirectory.create("evicted-reader")
+        let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+        let options = Cook.CacheOptions{tiers: tiers, localBudget: 2 * Size}
+        var cache: Cook.Cache
+        cache.open(options)
+        let cooker = MeshCook.cooker()
+        var keyBuilder = Cook.KeyBuilder.create(cooker)
+        let first = keyBuilder.finish()
+        keyBuilder.addNumber("pack", 2)
+        let second = keyBuilder.finish()
+        let firstPath = cache.localPath(cooker, first)
+        let secondPath = cache.localPath(cooker, second)
+        var bytes: Array!{u8}
+        bytes.resize(2 * Size)
+        for ref byte, index in bytes
+        {
+            deref byte = patternByte(1, index)
+        }
+        let initial = cache.putLocal(Cook.Cache.fileName(cooker, first), bytes.toSlice()[0 until Size])
+        Swag.require(initial == .Committed)
+
+        var files = Streaming.FileSource.create({backend: backend, threads: 1})
+        files.readsCookPacks()
+        var warm: RangeBatch
+        warm.add(firstPath, seed: 1, offset: 0, size: Size)
+        warm.submitTo(ref files)
+        Swag.require(warm.allHold())
+
+        for index in Size
+        {
+            bytes[index] = patternByte(2, index)
+        }
+        let replaced = cache.putLocal(Cook.Cache.fileName(cooker, first), bytes.toSlice()[0 until Size])
+        Swag.require(replaced == .Committed)
+        var newBytes: RangeBatch
+        newBytes.add(firstPath, seed: 2, offset: 0, size: Size)
+        newBytes.submitTo(ref files)
+        Swag.require(newBytes.allHold())
+
+        var writer: Cook.Cache
+        writer.open(options)
+        let admitted = writer.putLocal(Cook.Cache.fileName(cooker, second), bytes.toSlice())
+        Swag.require(admitted == .Committed and writer.stats().evicted == 1 and not File.exists(firstPath))
+        if backend == .Threads
+        {
+            let lane = files.lanes[0]
+            let path = firstPath.toString()
+            Threading.waitUntil("the idle lane releases the evicted pack", func|lane, path|()->bool
+            {
+                Sync.scopedLock(ref lane.mutex)
+                if lane.running
+                {
+                    return false
+                }
+
+                for file in lane.files where file.name == path
+                {
+                    return false
+                }
+                return true
+            })
+        }
+
+        var evicted: RangeBatch
+        evicted.add(firstPath, seed: 2, offset: 0, size: Size)
+        evicted.add(secondPath, seed: 1, offset: Size, size: Size)
+        evicted.submitTo(ref files)
+        Swag.require(evicted.reads[0].failed and evicted.holds(1))
+
+        writer.remove(cooker, second)
+        var removed: RangeBatch
+        removed.add(secondPath, seed: 1, offset: Size, size: Size)
+        removed.submitTo(ref files)
+        Swag.require(removed.reads[0].failed)
+    }
+}

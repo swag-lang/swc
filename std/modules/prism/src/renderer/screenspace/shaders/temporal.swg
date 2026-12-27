@@ -41,7 +41,7 @@ enum TemporalSignal: u32
 
 // Most samples a history counts. A still view reaches it: its weight then falls below the steady blend, so that the noise of
 // the signal keeps averaging out instead of settling at the level a fixed weight leaves.
-private const MaxHistoryLength = 64.0_f32
+const MaxHistoryLength = 64.0_f32
 
 // Frames a gather history keeps when its light has changed.
 private const GatherRestartLength = 16.0_f32
@@ -119,7 +119,8 @@ private func isLight(signal: TemporalSignal)->bool => signal != .Occlusion
 private func toSpace!{Signal: TemporalSignal}(value: F32x4)->F32x4   => isLight(Signal) ? toYCoCg(value) : value
 private func fromSpace!{Signal: TemporalSignal}(value: F32x4)->F32x4 => isLight(Signal) ? fromYCoCg(value) : value
 
-private func hitDistanceSupport(center, other: f32)->f32
+// Returns how much of the light of two hits belongs together, from their distances. A missing one does not restrict its neighbor.
+func hitAgreement(center, other: f32)->f32
 {
     if center <= 0 or other <= 0
     {
@@ -564,7 +565,7 @@ private func measureNeighborhood!{Signal: TemporalSignal}(push: *const TemporalP
             }
 
             // A diffuse receiver of the gather integrates every distance. The plane and normal tests already reject a different receiver.
-            var distanceWeight = HasHits ? hitDistanceSupport(centerHit, Swag.abs(tileHits!{Signal}()[place])) : 1.0_f32
+            var distanceWeight = HasHits ? hitAgreement(centerHit, Swag.abs(tileHits!{Signal}()[place])) : 1.0_f32
             let delta = cast(F32x2, cell) - position
             var spatial: f32
             if Signal == .Reflections
@@ -687,6 +688,14 @@ private func rectifyHistory!{Signal: TemporalSignal}(push: *const TemporalPush, 
     return result
 }
 
+// Returns the samples that a history of `previous` ones counts with this frame, once the clipping left it the share `persistence` of them.
+func historyLength(previous, persistence: f32)->f32 => Swag.min(Swag.max(previous, 0) * persistence + 1, MaxHistoryLength)
+
+// Returns the least weight of this frame: that of one of `length` samples, but no less than `steady`.
+//
+// `confidence` is the part of the samples of this frame that its neighborhood trusts.
+func frameWeight(steady, length, confidence: f32)->f32 => Swag.max(steady, 1 / (length * confidence))
+
 // What a pass keeps for the next frame.
 private struct TemporalResult
 {
@@ -699,7 +708,7 @@ private func blendGather(push: *const TemporalPush, current, history: F32x4, sta
 {
     let previousLength = Swag.max(state.x, 0)
     let edits          = Swag.max(GatherEditLength, cast(f32, Swag.min(push.editAge, 65535)) + 1)
-    var length         = Swag.min(Swag.min(previousLength * rectified.persistence + 1, MaxHistoryLength), edits)
+    var length         = Swag.min(historyLength(previousLength, rectified.persistence), edits)
     let moving         = smoothstep(0, 1, speed)
     let still          = 1 - moving
     let steady         = mix(1 / MaxHistoryLength, 0.65 * push.blend, moving)
@@ -708,7 +717,7 @@ private func blendGather(push: *const TemporalPush, current, history: F32x4, sta
     // a change in coverage. Newly visible surfaces already start with a single sample in the depth test.
     let coverageChange = Swag.max(around.low.w - history.w, history.w - around.high.w)
     let motionBlend    = Swag.min(speed * 0.08, Swag.max(coverageChange, 0))
-    var alpha          = clamp(Swag.max(Swag.max(steady, 1 / (length * around.confidence)), motionBlend), 0, 1)
+    var alpha          = clamp(Swag.max(frameWeight(steady, length, around.confidence), motionBlend), 0, 1)
 
     // The first estimates use cold world probes. Discount them while those probes settle, then accumulate the stable lighting. New
     // receivers in an established volume already see converged indirect light. Do not restart the cold-volume ramp after a pan.
@@ -771,7 +780,7 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
 
     // The broad lobe hides small changes from a single-frame clip. Track the signed discrepancy instead. Consistent changes move the
     // average, while bright and dark ray noise cancel out.
-    var length = Swag.min(Swag.max(state.x, 0) * rectified.persistence + 1, MaxHistoryLength)
+    var length = historyLength(state.x, rectified.persistence)
     let delta  = current.x * history.w - history.x * current.w
     let spread = Swag.max(around.deviation.x, 0.1 * Swag.abs(around.mean.x))
     let signal = clamp(delta / Swag.max(spread * history.w * current.w, 1e-5), -1, 1)
@@ -789,7 +798,7 @@ private func blendReflections(push: *const TemporalPush, current, history: F32x4
     let moving     = mix(smoothstep(0, 1, speed), smoothstep(0, Swag.max(1, 0.25 * lobe.width), lobe.parallax), lobe.broadness)
     let confidence = mix(around.confidence, 1, lobe.broadness)
     let steady     = mix(1 / MaxHistoryLength, push.blend, moving)
-    let alpha      = clamp(Swag.max(Swag.max(steady, 1 / (length * confidence)), motionBlend), 0, 1)
+    let alpha      = clamp(Swag.max(frameWeight(steady, length, confidence), motionBlend), 0, 1)
     return {mix(history, current, alpha), [length, mix(state.y, signal, rate), 0, 0]}
 }
 
@@ -803,9 +812,9 @@ private func blendSignal!{Signal: TemporalSignal}(push: *const TemporalPush, cur
     // a change in coverage. Newly visible surfaces already start with a single sample in the depth test.
     let coverageChange = Swag.max(around.low.w - history.w, history.w - around.high.w)
     let motionBlend    = isLight(Signal) ? Swag.min(speed * 0.08, Swag.max(coverageChange, 0)) : smoothstep(0, 2, speed) * coverageChange
-    let length         = Swag.min(Swag.max(state.x, 0) * rectified.persistence + 1, MaxHistoryLength)
+    let length         = historyLength(state.x, rectified.persistence)
     let steady         = mix(1 / MaxHistoryLength, push.blend, smoothstep(0, 1, speed))
-    let alpha          = clamp(Swag.max(Swag.max(steady, 1 / (length * around.confidence)), motionBlend), 0, 1)
+    let alpha          = clamp(Swag.max(frameWeight(steady, length, around.confidence), motionBlend), 0, 1)
     return {mix(history, current, alpha), [length, isLight(Signal) ? rectified.noise : rectified.outside, 0, 0]}
 }
 

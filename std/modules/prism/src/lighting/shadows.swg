@@ -98,7 +98,7 @@ struct VirtualShadowSettings
 // of a multisampled surface whose pixel holds another surface takes the shadow of the neighbor
 // pixel nearest in depth. The light's cascades are drawn only for the passes that sample its
 // shadow where no visible surface stands: the transparent surfaces, which keep the cascades of
-// [[ShadowSettings]], and the volumetric fog, which takes a single cascade over the whole depth.
+// [[ShadowSettings]], and volumetric fog and water caustics, which take one cascade over the whole depth.
 //
 // Masked and blended surfaces cover the rays as they cover the traced passes' rays, and a clear
 // thin pane passes the light it transmits, averaged over its color. A surface that transmits
@@ -421,6 +421,10 @@ internal struct ShadowMaps
     windRevision:     u64      // Time and origin of the wind that the retained views drew.
     meshWindRevision: u64      // Mesh responses that the retained views drew.
     retainedViews:    u64      // Valid prefix of the previous layout, zero after the casters change.
+    retainsStaticWorld: bool   // Whether this logical view can reuse its previous atlas draws.
+    staticWorld:       ChangeCursor
+    staticDepth:       u64
+    staticMaterials:   u64
     requests:         Array!{ShadowRequest}
     cullViews:        Array!{u64}     // Views whose tiles need to be drawn again.
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
@@ -476,6 +480,24 @@ internal impl ShadowMaps
         .retainedViews    = 0
     }
 
+    // A logical view owns its atlas. Keep its exact tiles only while the world
+    // and its caster inputs match. Planning still checks each tile's projection.
+    mtd retainStaticWorld(world: *const RenderWorld, eligible: bool)
+    {
+        let cursor = world.changeCursor()
+        if not eligible or not .retainsStaticWorld or cursor.origin != .staticWorld.origin or
+           cursor.serial != .staticWorld.serial or world.depthRevision != .staticDepth or
+           world.materialRevision != .staticMaterials
+        {
+            .retainedViews = 0
+        }
+
+        .retainsStaticWorld = eligible
+        .staticWorld        = cursor
+        .staticDepth        = world.depthRevision
+        .staticMaterials    = world.materialRevision
+    }
+
     // Creates the atlas of `settings` on `device`, again when its size changed.
     mtd prepare(device: IDevice, settings: ShadowSettings) fail
     {
@@ -504,7 +526,7 @@ internal impl ShadowMaps
         grid.shadowAtlas = .atlas
         grid.atlasEntry  = .atlasEntry.index
         let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
-        grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
+        grid.header.shadow = [1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft]
         .planVirtual(grid, settings, casters, virtual)
 
         if not grid.directional.isEmpty() and settings.cascadeCount and not casters.isEmpty()
@@ -737,25 +759,6 @@ internal impl ShadowMaps
         return {-2 / a, (b + 1) / a}
     }
 
-    // Returns the radius in texels of the penumbra a caster at distance `blocker` from the light
-    // casts on a receiver at distance `receiver`, as the soft shadow filter sizes it.
-    //
-    // `radius` is the light's shadow radius in meters, and `texelSize` the world size of a texel
-    // of the view at distance one. For an orthographic view of a directional light, `radius` is
-    // the tangent of the sun's angular radius and `texelSize` the world size of a texel.
-    func penumbraTexels(receiver, blocker, radius, texelSize: f32, perspective: bool)->f32
-    {
-        let gap = Math.max(receiver - blocker, 0)
-        if perspective
-        {
-            // The light's disk seen from the receiver through the caster's plane, in texels of
-            // the receiver's depth.
-            return radius * gap / (Math.max(blocker, 1e-6) * texelSize * Math.max(receiver, 1e-6))
-        }
-
-        return gap * radius / texelSize
-    }
-
     // Returns the cube faces around `light`, a bit each in the order +X, -X, +Y, -Y, +Z, -Z, that
     // see a point it lights: all six, but a one-sided light leaves dark the faces wholly behind
     // its plane, which passes through the apex of every face.
@@ -845,25 +848,18 @@ private impl ShadowMaps
         let toAtlas = viewProjection.multiplied(toTile)
 
         // The shader builds the matrix from columns, which are the rows of a row-vector matrix.
-        var record: GpuShadowView
+        var record = Shading.ShadowView{
+            rect: [start.x, start.y, start.x + scale.x, start.y + scale.y],
+            texelSize: texelSize,
+            isPerspective: perspective ? 1.0_f32 : 0.0_f32,
+            offset: settings.normalOffset,
+            margin: filterGuard / size,
+            toDistance: [depthToDistance.x, depthToDistance.y]}
         for row in 4
         {
-            for column in 4
-            {
-                record.words[row * 4 + column] = LightGrid.bits(toAtlas.m[row, column])
-            }
+            record.toView[row] = [toAtlas.m[row, 0], toAtlas.m[row, 1], toAtlas.m[row, 2], toAtlas.m[row, 3]]
         }
 
-        record.words[16] = LightGrid.bits(start.x)
-        record.words[17] = LightGrid.bits(start.y)
-        record.words[18] = LightGrid.bits(start.x + scale.x)
-        record.words[19] = LightGrid.bits(start.y + scale.y)
-        record.words[20] = LightGrid.bits(texelSize)
-        record.words[21] = LightGrid.bits(perspective ? 1 : 0)
-        record.words[22] = LightGrid.bits(settings.normalOffset)
-        record.words[23] = LightGrid.bits(filterGuard / size)
-        record.words[24] = LightGrid.bits(depthToDistance.x)
-        record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
     }
 
@@ -884,10 +880,10 @@ private impl ShadowMaps
         {
             for light, slot in grid.directional where slot < VirtualShadowMaps.MaxLights
             {
-                let words  = grid.gpuLights[light].words
-                let cosine = cast #bit (f32, words[23])
-                let radius = cosine > 0 ? cast #bit (f32, words[19]) / cosine : 0
-                inputs[count] = {cast(u32, slot), {cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}, casters, radius}
+                let record = ref grid.gpuLights[light]
+                let cosine = record.axisY.w
+                let radius = cosine > 0 ? record.axisX.w / cosine : 0
+                inputs[count] = {cast(u32, slot), vector3Of(record.direction), casters, radius}
                 count         += 1
             }
         }
@@ -1008,8 +1004,8 @@ private impl ShadowMaps
     // Plans the cascades of the directional light `light`, `slot` among the directional lights.
     mtd planCascades(grid: *LightGrid, settings: ShadowSettings, casters: Bounds, slot, light: u32, cameraEye: Vector3, cascades: u32, near, far, slope: f32)
     {
-        let words     = grid.gpuLights[light].words
-        let direction = Vector3{cast #bit (f32, words[4]), cast #bit (f32, words[5]), cast #bit (f32, words[6])}
+        let isSized   = grid.gpuLights[light].axisX.w != 0
+        let direction = vector3Of(grid.gpuLights[light].direction)
         let up        = Math.abs(direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
         let rotation  = Matrix4x4.createLookAt({}, direction, up)
         let first     = cast(u32, grid.shadowViews.count)
@@ -1047,7 +1043,7 @@ private impl ShadowMaps
             let halfSlice = (split - coveredNear) * 0.5
             let reach     = grid.orthographic ? Math.sqrt(slope + halfSlice * halfSlice) :
                             last ? split * Math.sqrt(1 + slope) : sliceReach(coveredNear, split, slope)
-            let guard       = guardBand(settings, tile.size, words[19] != 0, true)
+            let guard       = guardBand(settings, tile.size, isSized, true)
             let coversScene = sceneReach <= reach
             let radius      = Math.ceil(Math.min(reach, sceneReach) * 16) / 16 * tile.size / (tile.size - 2 * guard)
             let texel       = 2 * radius / tile.size
@@ -1063,7 +1059,7 @@ private impl ShadowMaps
             let blendStart = Math.lerp(split, start, 0.125)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false), coversScene or last ? 0 : guard)
             .views[.viewCount - 1].texelLimit = cascadeTexelLimit(grid, eye, {-offset.x, -offset.y, scene.min.z - margin}, {-offset.x, -offset.y, scene.max.z + margin}, radius, coveredNear)
-            grid.header.cascadeSplits[slot * 4 + cascade] = coversScene ? far : split
+            grid.header.splits[slot][cascade] = coversScene ? far : split
             count += 1
 
             // Farther receivers already have coverage in this tile.
@@ -1078,10 +1074,10 @@ private impl ShadowMaps
 
         if count
         {
-            grid.gpuLights[light].words[11]       = first
-            grid.gpuLights[light].words[14]       = count
-            grid.header.directional[slot * 4 + 1] = first
-            grid.header.directional[slot * 4 + 2] = count
+            grid.gpuLights[light].shadow    = first
+            grid.gpuLights[light].shadows.x = count
+            grid.header.directional[slot].y = first
+            grid.header.directional[slot].z = count
         }
     }
 
@@ -1143,11 +1139,11 @@ private impl ShadowMaps
             }
 
             let light = grid.localLights[request.bound]
-            grid.gpuLights[light].words[11] = first
-            grid.gpuLights[light].words[14] = views
+            grid.gpuLights[light].shadow    = first
+            grid.gpuLights[light].shadows.x = views
             if record.kind != .Spot
             {
-                grid.gpuLights[light].words[15] = faces
+                grid.gpuLights[light].shadows.y = faces
             }
 
             budget -= views

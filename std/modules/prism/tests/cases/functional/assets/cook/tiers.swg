@@ -111,6 +111,122 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.require(cache.stats().damaged == 1)
 }
 
+// Recomputing a shared miss repairs an existing corrupt payload under the same key.
+#test
+{
+    let directory = CookDirectory.create("shared-repair")
+    let nas = directory.file("nas")
+    let key = bakerKey(9)
+    let name = Cook.Cache.fileName(Baker, key)
+    let path = Path.combine(nas, name)
+    let pack = cookPack(Baker, key, testNoiseBytes(20_000, 9).toSlice())
+    var damaged = pack
+    damaged[damaged.count - 2] ^= 1
+    expect Directory.create(nas, true)
+    discard expect File.writeAllBytes(path, damaged.toSlice())
+
+    var publisher, reader: Cook.Cache
+    publisher.open({tiers: [{path: directory.file("a")}, {path: nas, shared: true}], sharedTimeout: PatientTimeout})
+    reader.open({tiers: [{path: directory.file("b")}, {path: nas, access: .Read, shared: true}], sharedTimeout: PatientTimeout})
+    Swag.require(not publisher.lookup(Baker, key).isHit())
+
+    publisher.publish(Baker, key, pack.toSlice())
+    publisher.tiers[1].work.wait()
+    Swag.require(publisher.stats().sharedPublished == 1 and publisher.stats().sharedWriteFailures == 0)
+    let hit = reader.lookup(Baker, key)
+    Swag.require(hit.tier == 1 and reader.lookupUsesLocalFile(ref hit))
+    let repaired = expect File.readAllBytes(hit.path)
+    Swag.check(repaired.toSlice() == pack.toSlice())
+    Swag.check(countCookFiles(nas, ".tmp") == 0)
+}
+
+// An unavailable share cannot turn a durable local result into a failed cook.
+#test
+{
+    let directory = CookDirectory.create("shared-write-failure")
+    let unavailable = directory.file("file-in-place-of-share")
+    discard expect File.writeAllBytes(unavailable, "not a directory")
+    let key = bakerKey(10)
+    let pack = cookPack(Baker, key, "local result")
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.file("a")}, {path: unavailable, shared: true}], sharedTimeout: PatientTimeout})
+    cache.publish(Baker, key, pack.toSlice())
+    cache.tiers[1].work.wait()
+
+    let stats = cache.stats()
+    Swag.check(stats.published == 1 and stats.sharedPublished == 0 and stats.sharedWriteFailures == 1)
+    Swag.check(cache.lookup(Baker, key).tier == 0)
+
+    cache.tiers[1].setOffline(PatientTimeout)
+    cache.publish(Baker, key, pack.toSlice())
+    Swag.check(cache.stats().sharedWriteSkipped == 1)
+}
+
+// Losing a mount can expose a writable directory underneath it. An established remote tier
+// ignores files in that directory and rejects publications until a share is mounted there again.
+#test
+{
+    let directory = CookDirectory.create("shared-unmounted")
+    let exposed = directory.file("mount-point")
+    let key = bakerKey(11)
+    let readKey = bakerKey(12)
+    let pack = cookPack(Baker, key, "local result")
+    let unrelated = cookPack(Baker, readKey, "file under the mount")
+    expect Directory.create(exposed, true)
+    discard expect File.writeAllBytes(Path.combine(exposed, Cook.Cache.fileName(Baker, readKey)), unrelated.toSlice())
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory.file("local")}, {path: exposed, shared: true}], sharedTimeout: PatientTimeout})
+    cache.tiers[1].wasRemote = true
+    Swag.check(not cache.lookup(Baker, readKey).isHit())
+    cache.publish(Baker, key, pack.toSlice())
+    cache.tiers[1].work.wait()
+    let stats = cache.stats()
+    Swag.check(stats.published == 1 and stats.sharedPublished == 0 and stats.sharedWriteFailures == 1)
+    Swag.check(not File.exists(Path.combine(exposed, Cook.Cache.fileName(Baker, key))))
+}
+
+// Recovery may remove one interrupted upload while another publisher still owns its stage.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let directory = CookDirectory.create("shared-stages")
+    let nas = directory.file("nas")
+    let local = directory.file("local")
+    let journal = Path.combine(local, Format.toString(".prism-shared-%", Hash.xxHash64(nas)))
+    expect Directory.create(nas, true)
+    expect Directory.create(journal, true)
+    let path = Path.combine(nas, "result.swagpack")
+    var orphan = File.stage(path)
+    var active = File.stage(path)
+    var unrelated = File.stage(path)
+    for stage in [orphan.path.toString(), active.path.toString(), unrelated.path.toString()]
+    {
+        discard expect File.writeAllBytes(stage, "unfinished")
+    }
+
+    let orphanRecord = Path.combine(journal, Path.fileName(orphan.path) orelse "")
+    let activeRecord = Path.combine(journal, Path.fileName(active.path) orelse "")
+    discard expect File.writeAllBytes(orphanRecord, "")
+    var lease = expect Cook.tryLockLocalWriter(activeRecord)
+    Swag.require(lease.isOpen())
+    let pending = Cook.cleanSharedStages(nas, journal, requireRemote: false)
+    Swag.check(pending)
+    Swag.check(not File.exists(orphan.path) and not File.exists(orphanRecord))
+    Swag.check(File.exists(active.path) and File.exists(unrelated.path))
+
+    lease.close()
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: local}, {path: nas, shared: true}], sharedTimeout: PatientTimeout})
+    cache.tiers[1].work.wait()
+    Swag.check(not File.exists(active.path) and countCookFiles(journal, ".tmp") == 0)
+    Swag.check(File.exists(unrelated.path))
+}
+
 // Publishers of one key at once, as two machines or threads cooking the same inputs, leave one
 // valid file and no temporary one.
 #test
@@ -176,18 +292,21 @@ func bakerKey(seed: u64)->Cook.Key
     let localPath = directory.file("local")
     let nasPath   = directory.file("nas")
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
-    var cache: Cook.Cache
-    cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: size * 7 / 2})
+    let budget = size * 7 / 2
+    var cache, reader: Cook.Cache
+    cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: budget})
+    reader.open({tiers: [{path: localPath}], localBudget: budget})
     for i in 3
     {
         cache.publish(Baker, keys[i], packs[i].toSlice())
         waitForFileClock()
     }
 
-    // The first is used again without writing its recent timestamp. The second is now the least recently used.
+    // Another cache reads the first result without writing its timestamp. That read still
+    // makes the second result the least recently used for the writer.
     let firstPath = Path.combine(localPath, Cook.Cache.fileName(Baker, keys[0]))
     let before    = expect File.info(firstPath)
-    Swag.require(cache.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
+    Swag.require(reader.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
     let after = expect File.info(firstPath)
     Swag.require(before.lastWriteTime == after.lastWriteTime)
     waitForFileClock()
@@ -200,14 +319,41 @@ func bakerKey(seed: u64)->Cook.Key
         Swag.require(entry.key != keys[1] and entry.cooker == "baker" and entry.size == size)
     }
 
+    // The shared tier is written in the background: a result may still be on its way.
+    Threading.waitUntil("the shared tier holds the four results", func|path = ref nasPath|()->bool
+    {
+        return countCookFiles(deref path, Cook.Cache.PackExtension) == 4
+    })
+
     let missing = cache.lookup(Baker, keys[1])
     let state   = cache.stats()
     Swag.require(missing.tier == 1, Format.toString("tier % timeouts % damaged % published % evicted % shared files % local files %", missing.tier, state.sharedTimeouts, state.damaged, state.sharedPublished, state.evicted, countCookFiles(directory.file("nas"), Cook.Cache.PackExtension), countCookFiles(localPath, Cook.Cache.PackExtension)))
     cache.evict()
 
-    // The shared tier is written in the background: the last result may still be on its way.
-    Threading.waitUntil("the shared tier holds the four results", func|path = ref nasPath|()->bool
-    {
-        return countCookFiles(deref path, Cook.Cache.PackExtension) == 4
-    })
+}
+
+// An oversized new revision leaves the old pack available. A succeeding
+// revision can use the space of the older result without exceeding the budget.
+#test
+{
+    let directory = CookDirectory.create("limited-revisions")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    let oldKey   = bakerKey(80)
+    let newKey   = bakerKey(81)
+    let hugeKey  = bakerKey(82)
+    let old      = cookPack(Baker, oldKey, testNoiseBytes(20_000, 80).toSlice())
+    let changed  = cookPack(Baker, newKey, testNoiseBytes(20_000, 81).toSlice())
+    let huge     = cookPack(Baker, hugeKey, testNoiseBytes(80_000, 82).toSlice())
+    let limit    = Math.max(old.count, changed.count)
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, localBudget: limit})
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, oldKey), old.toSlice()) == .Committed)
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, hugeKey), huge.toSlice()) == .CacheFull)
+    Swag.require(cache.lookup(Baker, oldKey).isHit() and not cache.lookup(Baker, hugeKey).isHit())
+    Swag.require(cache.putLocal(Cook.Cache.fileName(Baker, newKey), changed.toSlice()) == .Committed)
+    let entries = expect cache.entries(0)
+    Swag.require(entries.count == 1 and entries[0].key == newKey and entries[0].size <= limit)
+    let stats = cache.stats()
+    Swag.require(stats.evicted == 1 and stats.localCacheFull == 1 and stats.localWriteFailures == 1)
+    Swag.require(countCookFiles(directory.path.toString(), ".tmp") == 0)
 }

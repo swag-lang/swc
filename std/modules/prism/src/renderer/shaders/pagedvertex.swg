@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of a draw of a packed page of clusters, with the bytes of [[Prism.PagedConstants]].
+// The push constants of a draw of a packed page of clusters.
 struct PagedPush
 {
     forward: ForwardPush
@@ -51,7 +51,7 @@ func placePagedSurface!{Key: u64, Options: u64}(given: PagedPush)->SurfaceVertex
 {
     let push  = ref given
     let index = Swag.Gpu.vertexIndex()
-    let page  = ClusterPageView{push.pages.x, index >> ClusterPageCornerBits}
+    let page  = pageOf(push.pages.x, index)
     let input = pagedInput!{Key, Options}(ref page, index & ClusterPageCornerMask)
     return surfaceVertex!{Key, Options}(ref input, input.position, ref push.forward, SurfaceDraw.of!{Key, Options}(ref push.forward))
 }

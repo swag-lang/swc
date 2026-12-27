@@ -30,7 +30,7 @@ const VP8_CATEGORY_PROB: [48] u8 = [
 
 func vp8Clip8(value: s32)->u8 => cast(u8, vp8Clip(value, 0, 255))
 
-func vp8InverseDct4(decoder: *Vp8Decoder, y, x, coeffBase: s32)
+func vp8InverseDct4(decoder: *Vp8State, y, x, coeffBase: s32)
 {
     using Math.Simd
 
@@ -81,7 +81,7 @@ func vp8InverseDct4(decoder: *Vp8Decoder, y, x, coeffBase: s32)
     Slice.storeAt(output, 3 * Stride, result[3])
 }
 
-func vp8InverseDct4Dc(decoder: *Vp8Decoder, y, x, coeffBase: s32)
+func vp8InverseDct4Dc(decoder: *Vp8State, y, x, coeffBase: s32)
 {
     using Math.Simd
 
@@ -409,7 +409,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
     return nzDcMask == 0 and coded == 0
 }
 
-func vp8PrepareYbr(decoder: *Vp8Decoder, mbX, mbY: s32)
+func vp8PrepareYbr(decoder: *Vp8State, mbX, mbY: s32)
 {
     if mbX == 0
     {
@@ -602,7 +602,7 @@ func vp8DecodeMacroblockResidual(decoder: *Vp8Decoder, mbX, mbY: s32, skipped: b
 }
 
 #[Swag.Inline]
-func vp8StoreMacroblock(decoder: *Vp8Decoder, mbX, storedRow: s32)
+func vp8StoreMacroblock(decoder: *Vp8State, mbX, storedRow: s32)
 {
     const Stride = VP8_YBR_STRIDE
     let samples = Slice.asBytes(decoder.ybr)[Stride until 26 * Stride]

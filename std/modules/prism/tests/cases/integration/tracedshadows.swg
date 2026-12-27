@@ -288,7 +288,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     // Queue the shadow without letting a fast worker publish it in this call.
     let lanes = device.pipelineLaneLimit
     device.pipelineLaneLimit = 0
-    Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, device)))
+    Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, renderer.rayScene.traceMaterials, device)))
     device.pipelineLaneLimit = lanes
     device.waitForShaderCooks()
     var shadow: maybe *VulkanPreparedPipeline

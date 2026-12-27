@@ -285,8 +285,8 @@ impl Streaming.ISource for CatalogReadSource
     camera.fit(squareBounds(0))
     let placeholder = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.ColorWhite)].entry.index
     let dark        = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.ColorBlack)].entry.index
-    Swag.require(placeholder != dark and renderer.materials[0].maps[0].texture == placeholder)
-    Swag.require(renderer.materials[0].maps[cast(u32, TextureSlot.Emissive)].texture == dark and renderer.materials[1].maps[0].texture == placeholder)
+    Swag.require(placeholder != dark and renderer.materials[0].maps[0].x == placeholder)
+    Swag.require(renderer.materials[0].maps[cast(u32, TextureSlot.Emissive)].x == dark and renderer.materials[1].maps[0].x == placeholder)
 
     renderer.setImageStreamingActive(1, true)
     renderer.setImageStreamingActive(1, false)

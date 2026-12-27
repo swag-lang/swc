@@ -154,8 +154,8 @@ impl Renderer
         try .deformation.uploadFrame(.device, world, inFlight: true)
         try .uploadMaterialTable()
 
-        let frame = FrameRecord{viewProjection: projection, cameraPosition: {eye.x, eye.y, eye.z, capture ? Shading.ImpostorCaptureFlag : 1_f32},
-                                viewport: {viewWidth, viewHeight, 0, 0}, wind: world.windSample()}
+        let frame = Shading.FrameConstants{viewProjection: columnsOf(projection), cameraPosition: [eye.x, eye.y, eye.z, capture ? Shading.ImpostorCaptureFlag : 1_f32],
+                                           viewport: [viewWidth, viewHeight, 0, 0], wind: world.windSample().values}
         var pass = PickingPass{renderer: me, world: world, frame: frame}
         if not .pickingMarks.isEmpty()
         {
@@ -167,10 +167,10 @@ impl Renderer
         .recordedDraws = .capturedDraws()
 
         // The draws read the frame record through the buffer table, as in a graph's records.
-        let recordBytes = Swag.makeSlice(cast([*] const u8, ref frame), #sizeof(FrameRecord))
-        let record      = try .device.createBuffer(BufferDesc{size: #sizeof(FrameRecord), usage: .Storage, memory: .Upload}, recordBytes)
+        let recordBytes = Swag.makeSlice(cast([*] const u8, ref frame), #sizeof(Shading.FrameConstants))
+        let record      = try .device.createBuffer(BufferDesc{size: #sizeof(Shading.FrameConstants), usage: .Storage, memory: .Upload}, recordBytes)
         defer .device.destroyBuffer(record)
-        let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(FrameRecord))
+        let recordEntry = try .device.createBufferDescriptor(record, 0, #sizeof(Shading.FrameConstants))
         defer .device.destroyDescriptor(recordEntry)
         var commands: CommandList
         let deformation = .recordedDraws.deformation
@@ -328,14 +328,14 @@ internal impl Renderer
         let prepared = ref .viewPreparation
         deref prepared = {}
         let frame = ref prepared.frame
-        frame.viewProjection        = cameraFrame.viewProjection
-        frame.inverseViewProjection = frame.viewProjection.inverted()
-        frame.cameraPosition        = {eye.x, eye.y, eye.z, 1}
-        frame.lens                  = {cameraFrame.lens.x, cameraFrame.lens.y, 0, 0}
-        frame.lightDirection        = {toLight.x, toLight.y, toLight.z, 0}
-        frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
+        frame.viewProjection        = columnsOf(cameraFrame.viewProjection)
+        frame.inverseViewProjection = columnsOf(cameraFrame.viewProjection.inverted())
+        frame.cameraPosition        = [eye.x, eye.y, eye.z, 1]
+        frame.lens                  = [cameraFrame.lens.x, cameraFrame.lens.y, 0, 0]
+        frame.lightDirection        = [toLight.x, toLight.y, toLight.z, 0]
+        frame.lightColor            = [.settings.headlight, .settings.headlight, .settings.headlight, 1]
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
-        frame.exposure = {exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0}
+        frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0]
 
         prepared.lightingBounds = bounds ? deref bounds : Bounds{}
         let range = camera.depthRange()
@@ -352,7 +352,7 @@ internal impl Renderer
         // casters the streaming changed are drawn again ([[retainSettledShadows]]).
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
-        prepared.retainShadows   = .retainShadowAtlas and not .activeView.isValid()
+        prepared.retainShadows   = .activeView.isValid() ? .shadows.retainsStaticWorld : .retainShadowAtlas
         if not prepared.retainShadows
         {
             .shadows.retainedViews = 0
@@ -397,7 +397,7 @@ internal impl Renderer
             .temporal.reset()
         }
 
-        prepared.frame.wind         = world.windSample()
+        prepared.frame.wind         = world.windSample().values
         prepared.frame.previousWind = .temporal.finished ? .temporal.wind : prepared.frame.wind
         if not .settings.neutralLighting
         {
@@ -422,7 +422,7 @@ internal impl Renderer
             prepared.frame.lens.z = .temporal.previousLens.x
             prepared.frame.lens.w = .temporal.previousLens.y
             try .screenSpace.prepare(.device)
-            try .screenSpace.writeView(.device, ref .temporal, prepared.frame.viewProjection, cameraFrame.view, cameraFrame.projection, {eye.x, eye.y, eye.z})
+            try .screenSpace.writeView(.device, ref .temporal, matrixOf(prepared.frame.viewProjection), cameraFrame.view, cameraFrame.projection, {eye.x, eye.y, eye.z})
         }
         else
         {

@@ -99,7 +99,7 @@ internal impl Stats
 }
 
 // Records of one block, and the number of records of a block.
-const BlockRecords = 256_u32
+const BlockRecords = Shading.BlockRecords
 
 // Kind of record a block holds.
 #[Swag.NoDoc]

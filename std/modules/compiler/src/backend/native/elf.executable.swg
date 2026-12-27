@@ -175,7 +175,7 @@ private impl ImageWriter
         .align(PageSize)
         .text = .size()
         .copy(code.text.storage(), code.text.count)
-        .section = .endLoaded(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: 16}, .text)
+        .section = .endLoaded(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: Native.LinkedAlign}, .text)
         .writeLinked(.Text)
         .endSegment(.Read | .Execute, .text, .size() - .text)
         if .program.linked != null

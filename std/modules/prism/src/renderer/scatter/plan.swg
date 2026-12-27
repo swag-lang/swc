@@ -136,11 +136,11 @@ impl Plan
 
             area += cast(f64, size) * 0.5 * triangle.density
             result.faces.add({triangle.a, edgeB, edgeC, cross / size, area,
-                              Shading.scatterMix(options.seed ^ cast(u32, index))})
+                              Shading.mixBits(options.seed ^ cast(u32, index))})
         }
 
         // The shifted prefix assigns even sub-sample faces a share without independent rounding.
-        let phase     = cast(f64, Shading.scatterMix(options.seed ^ 0x4CF5AD43_u32) >> 8) / Shading.ScatterUnit
+        let phase     = cast(f64, Shading.mixBits(options.seed ^ 0x4CF5AD43_u32) >> 8) / Shading.ScatterUnit
         let requested = Math.floor(area * options.density + phase)
         result.count = cast(u32, Math.min(requested, cast(f64, options.maxInstances)))
         if not result.count
@@ -192,7 +192,7 @@ impl Plan
                 var rotation       = Quaternion.Identity
                 if prototype.randomYaw
                 {
-                    let yawPhase  = Shading.scatterMix(sample.w ^ span.seed) >> 8
+                    let yawPhase  = Shading.mixBits(sample.w ^ span.seed) >> 8
                     let halfAngle = cast(f32, yawPhase) * (UnitScale * ConstF32.Pi)
                     rotation = {0, Math.sin(halfAngle), 0, Math.cos(halfAngle)}
                 }

@@ -30,7 +30,7 @@ struct TemporalState
     viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
     lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
-    wind:                   WindSample
+    wind:                   Shading.WindSample
     meshWindRevision:       u64
     previousLens:           Vector2
     exposure:               f32 = 1

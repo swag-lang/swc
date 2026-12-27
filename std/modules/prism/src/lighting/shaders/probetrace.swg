@@ -11,7 +11,7 @@
 // A driver copies a function wherever it is called. One loop holds the only query for the nearest hit, and another one the only
 // query to a light.
 
-// The push constants of the passes, with the bytes of `TraceConstants`.
+// The push constants of the passes.
 struct ProbeTracePush
 {
     scene:    TraceScene

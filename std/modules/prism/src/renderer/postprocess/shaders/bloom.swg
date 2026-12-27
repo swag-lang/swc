@@ -10,7 +10,7 @@ struct BloomPush
 }
 
 // Offset that names the source texture instead of a level of the chain.
-private const SourceTexture = 0xFFFFFFFF_u32
+const SourceTexture = 0xFFFFFFFF_u32
 
 private const BloomGroup = 8_s32
 

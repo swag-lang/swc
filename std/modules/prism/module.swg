@@ -326,6 +326,10 @@ of their request; a damaged or foreign cooked result is a miss, never an error.
 {
     #import("linux")
 }
+#static if #os == Swag.TargetOs.Windows
+{
+    #import("win32")
+}
 
 #run
 {

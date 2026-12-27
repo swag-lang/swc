@@ -97,6 +97,14 @@ The program names the functions, not their text:
 let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), fragment: Swag.shaderOf(pointFragment)}
 ```
 
+A stage of Prism is a `StageSource`, to which such a function and a text both convert. A function brings its SPIR-V, so
+the device neither compiles it nor looks it up in a tier, and it does not copy the words. The stage, the workgroup and
+the size of the push constants come with it: the pipeline checks the first, `CommandList.dispatchInvocations` rounds by
+the second, and the third is the default of `pushConstantBytes`. The devices read the name of the entry point in the
+module. A pipeline prepared ahead is found again by the content of the words, not by their address. A program or a
+script writes its shaders this way. Prism itself keeps its texts, because a scene decides their variants: see
+[Permutations](#permutations).
+
 ### Rules of the surface
 
 - **Entry points.** `Swag.Shader` marks a function that a GPU starts. Any other function is usable from a shader when
@@ -403,6 +411,11 @@ func shadeMaterial!{Key: u64, Pass: ShadingPass}(input: SurfaceVaryings, push: D
 }
 ```
 
+A pass that traces rays is chosen the same way, by the materials of the whole scene (`TraceMaterials`). A scene without glass has
+no code for the panes that a ray goes through, and one whose surfaces all stop the rays reads no material to know it. The program
+only embeds the widest stage: the text of another one has other arguments on its first line, and is made when its pipeline is. While
+that pipeline compiles, a wider one gives the same image, and a narrower one sees new panes as surfaces for some frames.
+
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
 
@@ -634,6 +647,46 @@ A shader file is compiled twice.
 
 So these files are in the namespace `Shading`, and only use each other and `Swag`.
 
+### One function for both sides
+
+**A formula has one text.** The renderer calls the functions of its shaders in place of copies of them: the shape of the
+cluster pages, the exposure, the area lights, the occlusion of the horizon, the lights of a cluster, sRGB, the wind and all
+the rules of the probes are written once.
+Their constants have one declaration too. A test then checks what the GPU runs, by an ordinary call.
+
+- **What can run on both sides** calls no function of `Swag.Gpu` that a processor lacks, and gets its memory by a pointer:
+  the shader makes it from a descriptor, and the CPU from its own array.
+- **`#static if #arch == .SpirV`** is for the rare line that differs, such as a limit that a device checks by itself.
+- **`private`** hides from the renderer what only a shader needs.
+- **A table of numbers is `#run` of the function that makes it**, in the text of a shader as in the renderer. The disks of
+  the filters are `goldenDisk`, and the 256 values of sRGB that the CPU device reads come from the `decodeSrgb` that a
+  shader calls. Nothing has to be computed when the program starts, and no list of digits hides where it comes from.
+
+**A structure has one declaration too, in the shader.** The renderer makes a value of this type and gives its fields by
+name, so a field that moves, or that changes its type, moves on both sides or does not compile. An `#assert` of the size,
+which compared two declarations before, sees neither.
+
+- The renderer never gives the fields by position, as `{tables, lights, frame}`: numbers convert to each other, so a value in
+  another field compiles, and only an image shows it.
+- The host has its own matrices and vectors: `columnsOf`, `vectorOf` and `numbersOf` of `swagshader.swg` convert them.
+- A record that starts at any word of a buffer has arrays of `f32` in place of vectors, and its words are taken by
+  `#offsetof` of the field, never by a number.
+- What the renderer computes about such a record is an `impl Shading.X` in its own files, as `MaterialConstants.from`.
+
+**A fact of the device is a constant of the text.** A shader is compiled on the machine where it runs, so what is known
+there does not have to be tested for each pixel. `vertexpages.swg` holds one constant, which Prism writes again for a
+device whose buffer descriptors are short. The shaders of the others lost a third of their instructions, in the driver of
+AMD, when the traced passes stopped testing it at each vertex.
+
+### Reading memory
+
+An access costs more than a few computations, on every GPU. Where the descriptor differs between the invocations, the
+driver of AMD also writes a loop around it.
+
+- Read a structure by rows of four numbers rather than field by field.
+- Read at once the words that a packed record can need, then take the fields apart, rather than test which word each field
+  is in. A vertex of a cluster page is three groups of words, whatever its layout.
+
 ### Cooking
 
 A stage in Swag is one text: a line that names the function and the bits of its generic arguments, then the files. `ShaderCache.find` looks it up in the tiers without ever compiling,
@@ -654,6 +707,24 @@ A stage in Swag is one text: a line that names the function and the bits of its 
   word with a compilation alone.
 - **It is not a sandbox.** The device program refuses what a shader cannot do, but the shader is one that the program
   chose to load.
+
+### Reload
+
+With `VulkanDeviceOptions.shaderSources`, or `SWAG_PRISM_SHADER_SOURCES`, a device draws with the shader files of a folder as
+soon as they are saved. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
+and gives it to a lane.
+
+- **The text finds the file.** The names in a stage are not always those on the disk. The file is the one whose text, once
+  embedded, is equal. For a file edited since the build, it is the one with a fitting name and the most lines in
+  common. The program embeds nothing for this.
+- **The host does not change.** The structures and the constants of a shader file are also compiled into the renderer.
+  A lane compares the push constants, the groups and the attributes of the new stage with those of the embedded text, and
+  refuses what differs. SPIR-V does not tell which records of a buffer the renderer fills, so a structure that changed is only
+  pointed out.
+- **No tier gets the result.** The words found in a tier are used, such as when an edit is undone, but those of an edit stay in
+  the process.
+- **It costs nothing when it is off.** The device then has a null pointer, tested once per submission and once per pipeline
+  created or destroyed.
 
 ### The cost of a cook
 

@@ -133,16 +133,24 @@ const LevelBytes = 262_144_u64
     let resource = index.find(TextureCook.Resource)
     let levels   = cast(u32, cooked.levels.count)
     let tail     = ImageStreaming.tailLevel(cooked.width, cooked.height, levels)
+    let detailPath = cache.localPath(TextureCook.mip0Cooker(), cook.key)
+    let detailBytes = expect File.readAllBytes(detailPath)
+    let detailIndex = expect Streaming.Pack.Index.parse(detailBytes.toSlice())
+    let detail = detailIndex.find(TextureCook.Resource)
+    Swag.require(index.partCount(resource) == levels - 1 and detailIndex.partCount(detail) == 1)
     var file: Streaming.MemorySource
     file.add(path, bytes.toSlice())
+    file.add(detailPath, detailBytes.toSlice())
     for localTexture in [false, true]
     {
         var source: Streaming.Pack.Source
         source.open(index, path, ref file, localTexture)
-        let reader: Streaming.ISource = ref source
+        var mip0: Streaming.Pack.Source
+        mip0.open(detailIndex, detailPath, ref file, localTexture)
         for level in tail + 1
         {
-            let part  = index.part(resource, levels - 1 - level)
+            let reader: Streaming.ISource = level == 0 ? ref mip0 : ref source
+            let part = level == 0 ? detailIndex.part(detail, 0) : index.part(resource, levels - 1 - level)
             let start = level == tail ? 0 : part.offset
             let size  = part.offset + part.size - start
             var buffer: Array!{u8}
@@ -212,7 +220,7 @@ const LevelBytes = 262_144_u64
         cache.waitPublications()
         let scalar   = streamed(ref renderer, 0)
         let key      = scalar.cook.key
-        let pack     = expect Prism.Streaming.Pack.Index.load(cache.localPath(TextureCook.cooker(), key))
+        let pack     = expect Prism.Streaming.Pack.Index.load(cache.localPath(TextureCook.mip0Cooker(), key))
         let resource = pack.find(TextureCook.Resource)
         Swag.require(pack.part(resource, pack.partCount(resource) - 1).size == TextureFormat.Bc4.byteCount(17, 9))
         if pass
@@ -471,7 +479,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             let blue  = device.texture(image.normalZ.texture.id)
             let xy    = device.texture(renderer.dataTextures[index].id)
             Swag.require(blue.format == .Bc4 and xy.format == .Bc5 and blue.levels == xy.levels)
-            Swag.require(renderer.materialTable[index].textures[Normal].row1.w == cast(f32, image.normalZ.entry.index))
+            Swag.require(renderer.materialTable[index].mappings[Normal * 2 + 1].w == cast(f32, image.normalZ.entry.index))
             var bytes = 0_u64
             for level in blue.levels
             {
@@ -481,7 +489,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             Swag.require(image.residentBytes == bytes)
         }
 
-        Swag.require(renderer.materialTable[3].textures[Normal].row1.w == 0)
+        Swag.require(renderer.materialTable[3].mappings[Normal * 2 + 1].w == 0)
         if pass
         {
             let normal   = streamed(ref renderer, 2)
@@ -490,7 +498,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             Swag.require(expect renderer.lowerResidency(unwrap renderer.imageStreaming, 2, normal))
             Swag.require(normal.resident == 1 and normal.normalZ.texture.id != previous.id)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 68)
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == cast(f32, normal.normalZ.entry.index))
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
 
@@ -498,13 +506,13 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             let normalBytes = normal.residentBytes
             renderer.setImageStreamingActive(2, false)
             Swag.require(not normal.normalZ.texture.isValid())
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == 0)
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == 0)
             Swag.require(renderer.imageStreamingStats().resident == resident - normalBytes)
 
             renderer.setImageStreamingActive(2, true)
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 6)
             Swag.require(device.texture(normal.normalZ.texture.id).width == 137)
-            Swag.require(renderer.materialTable[2].textures[Normal].row1.w == cast(f32, normal.normalZ.entry.index))
+            Swag.require(renderer.materialTable[2].mappings[Normal * 2 + 1].w == cast(f32, normal.normalZ.entry.index))
         }
     }
 }
@@ -755,7 +763,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         let write = device.bufferWrites[index]
         if write.buffer == table
         {
-            Swag.require(write.offset % #sizeof(MaterialRecord) == 0 and write.offset + write.size <= 2 * #sizeof(MaterialRecord))
+            Swag.require(write.offset % #sizeof(Shading.MaterialConstants) == 0 and write.offset + write.size <= 2 * #sizeof(Shading.MaterialConstants))
             result[0] += 1
         }
         else if write.buffer == traced
@@ -818,7 +826,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(renderer.colorEntries[1].index == waiting)
     Swag.require(renderer.rayScene.materials[0].textures[0] == renderer.colorEntries[0].index)
     Swag.require(renderer.rayScene.materials[0].textures[2] == renderer.dataEntries[0].index)
-    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].texture == renderer.dataEntries[0].index)
+    Swag.require(renderer.materialTable[0].maps[cast(u32, TextureSlot.Normal)].x == renderer.dataEntries[0].index)
 
     expect renderer.pumpImages()
     Swag.require(streaming.changes == 2 and streaming.residentBytes == 4 * TailBytes)
@@ -1086,4 +1094,113 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
             Swag.require(last.pixels[channel] == 51)
         }
     }
+}
+
+// A texture bigger than the cache publishes a temporary smaller chain. A new
+// load with storage available cooks and caches the original full-resolution key.
+#test
+{
+    var image = Pixel.Image.create(64, 64, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let encoded = expect image.encode("texture.bmp")
+    let bytes = encoded.toArray()
+    let digests: [1] Hash.Md5.Digest = [Hash.Md5.compute(bytes.toSlice())]
+    var cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    cook.key = cook.recipe("", 0, 0).sourceKey(digests, [])
+
+    let directory = CookDirectory.create("limited-texture")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    for limited in [true, false]
+    {
+        var cache: Cook.Cache
+        cache.open({tiers: tiers, localBudget: limited ? 4096_u64 : 262144_u64})
+        var files: Streaming.MemorySource
+        files.add("texture", bytes.toSlice())
+        var loader = Streaming.Loader.create({manual: true})
+        let owner = ref cache
+        let load = loader.request({source: ref files, resource: "texture", size: bytes.count,
+                                   decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                   {
+                                       discard try decodeCooked(context, cook, owner, null)
+                                   }})
+        loader.waitFor(load)
+        Swag.require(loader.state(load) == .Ready, loader.error(load))
+        let data = loader.data(load)
+        var head: StreamedLevels
+        Swag.require(data.count >= #sizeof(StreamedLevels))
+        Memory.copy(ref head, data.buffer, #sizeof(StreamedLevels))
+        Swag.require(head.width == (limited ? 32 : 64) and head.height == head.width)
+        cache.waitPublications()
+        Swag.require(cache.lookup(TextureCook.cooker(), cook.key).isHit() == not limited)
+        Swag.require(cache.stats().textureCacheLimited == (limited ? 1 : 0))
+        loader.release(load)
+    }
+}
+
+// A mesh uses the space of the newest optional mip before evicting older cache entries.
+// A new activation keeps drawing the smaller mips under pressure and repairs only mip zero
+// when the cache has space again.
+#test
+{
+    const Budget = 128 * 1024_u64
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "mip-zero.png")
+    var image = Pixel.Image.create(64, 64, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(35, 91, 177))
+    discard expect File.writeAllBytes(path, expect image.encode("mip-zero.png"))
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+
+    var recorded: RecordingDevice
+    let device: IDevice = ref recorded
+    let target = expect device.createTarget({width: 64, height: 64})
+    defer device.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var renderer = expect Renderer.create(device, {quality: .Reference, cook: {directory: directory, environments: false, localBudget: Budget, racyWindow: 0}})
+    let cache = unwrap renderer.cookCache
+    let older = "previous-scene.swagpack"
+    var olderBytes: [8192] u8
+    Swag.require(cache.putLocal(older, olderBytes) == .Committed)
+    expect renderer.upload(ref scene)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 1)
+    cache.waitPublications()
+
+    let key      = streamed(ref renderer, 0).cook.key
+    let tail     = cache.localPath(TextureCook.cooker(), key)
+    let detail   = cache.localPath(TextureCook.mip0Cooker(), key)
+    let tailData = expect File.readAllBytes(tail)
+    let mipData  = expect File.readAllBytes(detail)
+    const Room = 1024_u64
+    const MeshName = "prism-mesh-pressure.swagpack"
+    var mesh: Array!{u8}
+    mesh.resize(Budget - tailData.count - olderBytes.count - Room)
+    Swag.require(cache.putLocal(MeshName, mesh.toSlice()) == .Committed)
+    Swag.require(not File.exists(detail) and File.exists(tail))
+    Swag.require(File.exists(Path.combine(directory, older)))
+
+    renderer.setImageStreamingActive(0, false)
+    renderer.setImageStreamingActive(0, true)
+    let refused = cache.stats().localCacheFull
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool
+    {
+        let texture = streamed(r, 0)
+        return texture.resident == 1 and not texture.hasMip0Work() and r.imageStreamingStats().drawable == 1
+    })
+    Swag.require(streamed(ref renderer, 0).pack != null and not File.exists(detail))
+    Swag.require(cache.stats().localCacheFull == refused + 1 and cache.stats().textureCacheLimited == 1)
+    Swag.require(File.exists(Path.combine(directory, MeshName)))
+
+    // Free space and reactivate the same image. The original tail is still reused.
+    let published = cache.stats().published
+    expect File.delete(Path.combine(directory, MeshName))
+    renderer.setImageStreamingActive(0, false)
+    renderer.setImageStreamingActive(0, true)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => streamed(r, 0).mip0Pack != null)
+    Swag.require(cache.stats().published == published + 1)
+    Swag.require((expect File.readAllBytes(tail)).toSlice() == tailData.toSlice())
+    Swag.require((expect File.readAllBytes(detail)).toSlice() == mipData.toSlice())
 }

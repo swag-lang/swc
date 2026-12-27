@@ -46,10 +46,10 @@ using Core, Core.Math, Prism.Vulkan
                 skinBuffers += 1
                 Swag.require(command.buffer.id == renderer.deformation.primitives[0].skin.id)
             }
-            else if command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+            else if command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.DeformedPush)
             {
                 deformUniforms += 1
-                let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
+                let uniforms = cast(*const Shading.DeformedPush, ref submission.uniforms[command.dataOffset])
                 Swag.require(uniforms.range[1] == 8 and uniforms.range[3] == 0)
                 Swag.require(uniforms.buffers[0] == frame.descriptor.index and uniforms.buffers[1] == 0)
             }
@@ -135,7 +135,7 @@ using Core, Core.Math, Prism.Vulkan
                 }
 
             case .SetPushConstants:
-                range = range or command.dataSize == #sizeof(DeformedConstants)
+                range = range or command.dataSize == #sizeof(Shading.DeformedPush)
 
             case .DrawIndexed:
                 Swag.require(skin and range, "the shadow draw did not bind the skinned caster")
@@ -217,9 +217,9 @@ using Core, Core.Math, Prism.Vulkan
     var named = 0_u32
     for submission in device.framePasses()
     {
-        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.DeformedPush)
         {
-            let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
+            let uniforms = cast(*const Shading.DeformedPush, ref submission.uniforms[command.dataOffset])
             Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == influencesIndex)
             named += 1
         }
@@ -416,7 +416,7 @@ using Core, Core.Math, Prism.Vulkan
     }
 
     Swag.require(resources.palettes[0].joints != resources.palettes[1].joints)
-    let table = cast([*] const PaletteRecord, cast([*] const void, unwrap device.contents[resources.frameArray().palettes.buffer.id - 1].buffer))
+    let table = cast([*] const Shading.JointPalette, cast([*] const void, unwrap device.contents[resources.frameArray().palettes.buffer.id - 1].buffer))
     Swag.require(table[1].joints == resources.palettes[1].joints)
 
     // The dispatch, one workgroup per record, precedes every deformed draw of the frame.
@@ -440,7 +440,7 @@ using Core, Core.Math, Prism.Vulkan
                 }
 
             case .SetPushConstants:
-                deformed = deformed or command.dataSize == #sizeof(DeformedConstants)
+                deformed = deformed or command.dataSize == #sizeof(Shading.DeformedPush)
 
             case .DrawIndexed:
                 drawn = drawn or deformed
@@ -543,14 +543,14 @@ using Core, Core.Math, Prism.Vulkan
 }
 
 // Returns the constants of every deformed draw `device` submitted since `start`.
-func deformedDraws(device: *RecordingDevice, start: u64)->Array!{DeformUniforms}
+func deformedDraws(device: *RecordingDevice, start: u64)->Array!{Shading.DeformedPush}
 {
     var result: #returntype
     for ref submission in device.submissions.toSlice()[start until device.submissions.count]
     {
-        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.DeformedPush)
         {
-            result.add(cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform)
+            result.add(deref cast(*const Shading.DeformedPush, ref submission.uniforms[command.dataOffset]))
         }
     }
 

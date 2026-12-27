@@ -105,7 +105,8 @@ impl Explorer
 {
     mtd layoutTools()
     {
-        if .layingHeader or .grid == null
+        // A page that is being destroyed still lays out, and moves nothing.
+        if .layingHeader or .grid == null or .isPendingDestroy or .header.isPendingDestroy
         {
             return
         }
@@ -174,18 +175,17 @@ impl Explorer
             .searchButton.hide()
         }
 
+        .moreButton.toolTip  = texts.scene_PaneMenu
+        .closeButton.toolTip = texts.scene_CloseView
         .moreButton.show(acting and (.window.workspace != null or space >= 420))
         .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
 
-        // A field or a filter chip needs the room the names of the forms would take.
-        let filtering = listing and (open or query.count != 0 or .hasKindFilter())
-        .paneForm.refresh(space < (filtering ? 960 : 640), folded: space < PaneSelector.FoldWidth)
         .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = ControlGap
 
-        // Move archive extraction into View first, then the sort control if its label cannot fit.
+        // Move archive extraction into View when the path no longer fits.
         let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
         var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
@@ -200,16 +200,11 @@ impl Explorer
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+            .paneForm.fit(.header.clientRect().width, space - 2 * HeaderGap - toolsWidth - wanted)
             if space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted
             {
                 break
             }
-        }
-
-        // Then the form selector folds into one button.
-        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
-        {
-            .paneForm.refresh(true, folded: true)
         }
 
         // A very narrow cell then gives up the pane controls, which the menu of the path still
@@ -780,8 +775,14 @@ impl Explorer
         for tool in [.modeMenu, .sortButton] where tool.isLocallyVisible()
         {
             let width = tool.position.width
+            if right - left < width
+            {
+                tool.hide()
+                continue
+            }
+
             right -= width
-            tool.setPosition({Math.max(right, left), top, width, ControlSize})
+            tool.setPosition({right, top, width, ControlSize})
             right -= ControlGap
         }
 
@@ -792,7 +793,7 @@ impl Explorer
             .readButton.setIcon(.theme().icon(.ExploreFolder, themeRowIconSize(.themeMetrics())))
             .readButton.setToolTip(appStrings().cmd_ReadDocument, Input.formatKeyShortcut(.Alt, .Down))
             .readButton.setChecked(true)
-            if inContents
+            if .readButton.isLocallyVisible()
             {
                 right -= ControlSize
                 .readButton.setPosition({Math.max(right, left), top, ControlSize, ControlSize})
@@ -800,20 +801,28 @@ impl Explorer
             }
         }
 
+        // A short foot gives priority to the selection actions over the disk reading.
+        // Measure afresh so that making the pane wider restores every action.
+        for link in [.stopLink, .skippedLink, .compareLink, .openLink] where link.isLocallyVisible()
+        {
+            let width = Math.ceil(link.itf.measureContent({}).x)
+            let fits  = width <= right - left
+            link.setPosition({fits ? right - width : left, top, fits ? width : 0, ControlSize})
+            if fits
+            {
+                right -= width + HeaderGap
+            }
+        }
+
         if .footSpace.isLocallyVisible()
         {
             let width = Math.ceil(.footSpace.itf.measureContent({}).x)
-            right -= width
-            .footSpace.setPosition({Math.max(right, left), 0, width, FootHeight})
-            right -= HeaderGap
-        }
-
-        for link in [.compareLink, .openLink, .skippedLink, .stopLink] where link.isLocallyVisible()
-        {
-            let width = link.position.width
-            right -= width
-            link.setPosition({Math.max(right, left), top, width, ControlSize})
-            right -= HeaderGap
+            let fits  = width <= right - left
+            .footSpace.setPosition({fits ? right - width : left, 0, fits ? width : 0, FootHeight})
+            if fits
+            {
+                right -= width + HeaderGap
+            }
         }
 
         .footLabel.setPosition({left, 0, Math.max(right - left, 0), FootHeight})

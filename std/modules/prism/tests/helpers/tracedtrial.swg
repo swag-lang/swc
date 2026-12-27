@@ -27,6 +27,8 @@ enum TracedLayers
     Stacks     // Two lit ones over a part of the floor, a third one over a corner of them, and a metal under a lamp.
     Panels     // One before a half of the camera, under large panels that emit light.
     Signs      // None, and only the image sees the light of the emitters. A sheet is partly a polished metal.
+    Cutouts    // None, and no glass.
+    Opaque     // None, and every surface stops the rays.
     Terrain    // None, and layers of a terrain paint the floor and the balls along the axes, and a slope along its coordinates.
 }
 
@@ -95,12 +97,8 @@ impl TracedTrial
             expect result.renderer.render(ref result.world, camera, result.target, {0, 0, 0, 1})
         }
 
-        let tables = result.renderer.rayScene.constants()
         Swag.require(result.renderer.rayScene.frame.hasTop() == gpu.features().rayQuery)
-        result.trace = {
-            [tables.sceneTables[0], tables.sceneTables[1], tables.sceneTables[2], tables.sceneTables[3]],
-            [tables.worldTables[0], tables.worldTables[1], tables.worldTables[2], tables.worldTables[3]],
-            [tables.lightTables[0], tables.lightTables[1], tables.lightTables[2], tables.lightTables[3]]}
+        result.trace = result.renderer.rayScene.tables()
         return result
     }
 
@@ -211,6 +209,20 @@ impl TracedTrial
             result.materials.add(moss)
             result.materials.add(Material{baseColor: {0.6, 0.6, 0.7, 1}, metallic: 0})
             placeQuad(ref result, Slope, {-5, 0, -1.5}, {10, 0, 0}, {0, 3, -2})
+        }
+
+        if layers == .Cutouts or layers == .Opaque
+        {
+            for ref material in result.materials
+            {
+                material.transmission = 0
+                if layers == .Opaque
+                {
+                    material.alphaMode       = .Opaque
+                    material.shadowless      = false
+                    material.frontFaceShadow = false
+                }
+            }
         }
 
         // The floor and the balls of the screen.

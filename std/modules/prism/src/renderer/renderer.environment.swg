@@ -153,13 +153,12 @@ internal impl Renderer
 // An environment background covers every sample, so its color is never read.
 internal func backgroundRadiance(background: Vector4, environment: bool)->Vector4
 {
-    func decode(value: f32)->f32 => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
     if environment
     {
         return {}
     }
 
-    return {decode(background.x), decode(background.y), decode(background.z), 1}
+    return vector4Of(Shading.withAlpha(Shading.decodeSrgb(vectorOf(background).xyz), 1))
 }
 
 private impl Renderer

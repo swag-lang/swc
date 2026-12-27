@@ -117,7 +117,9 @@ impl ShaderCache
     // With `compile` off, only the tiers answer.
     mtd open(options: ShaderCacheOptions)
     {
-        .store.open(options.cook)
+        var cook = options.cook
+        cook.devicePrerequisite = true
+        .store.open(cook)
         .shaderCooker = {me}
         .compiles     = options.compile
         if .compiles

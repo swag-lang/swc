@@ -45,13 +45,15 @@ an organic pond and a warmer tint for mineral silt.
 | Stagnant pond | `3.4` | `{0.31, 0.44, 0.16}` |
 
 For still water, set the current and wave height to zero and keep capillary slopes low.
-Shallow-water caustics estimate how the refracted sun rays spread from the capillary
-normal map and, where available, the simulated surface. They brighten and darken the
-visible submerged bed inside the water pass. The shallow-water upload prepares the local
-curvature once per cell, and the capillary map supplies filtered slope differences.
-Dry simulation cells do not focus the light.
-The incoming sunlight fades with depth and suspended matter. Calm water with no capillary
-slopes produces no focusing pattern.
+Water caustics reconstruct opaque receivers from scene depth and project them toward the
+sun to find the refracting patches. The directional shadow map supplies sun visibility
+at those patches. The shallow-water field rejects dry patches and limits paths through
+the bed. Its stored curvature and the capillary map estimate light focusing. A half-resolution
+projection is filtered against opaque depth before it enters the water scene capture, keeping
+caustics from leaking across depth edges. Water seen from above and the underwater camera
+share the captured radiance. Extinction uses the body's absorption, scattering and turbidity.
+Depth and pixel footprint fade the detail. Calm water with no capillary slopes produces no
+focusing pattern.
 The prefiltered environment supplies off-screen reflection. Nearby detail comes from
 opaque depth along a projected ray. At grazing angles Prism traces a filtered reflection
 direction and keeps the finer wave slopes for Fresnel and sun glints. It checks the
@@ -61,9 +63,11 @@ Set [[Prism.WaterSurface.reflectionDistance]] to zero to use the environment alo
 Prism captures the opaque HDR scene once per view that draws water. Every body reads that
 capture. When the camera enters water, the renderer also attenuates and scatters light
 on the camera's side of the interface. Opaque geometry that hides the surface receives
-the same depth-dependent color. An interface clipped at the near plane still contributes
-the underwater part of the ray. The volume uses one body at the camera and a local
-approximation to its surface. The shared capture contains opaque geometry and sky.
+the same depth-dependent color. When the perspective near plane straddles the water,
+Prism rasterizes the part of the same displaced mesh between the eye and the near plane.
+Its last crossing identifies air or water at the start of each visible ray. The mask
+uses the view's multisample coverage. Beyond the near plane, the surface draw ends the
+water segment at its geometric depth. The shared capture contains opaque geometry and sky.
 
 The timings of the capture, FFT axes, surface and camera medium are visible in
 [[Prism.FrameStats]].
@@ -82,7 +86,7 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 Use the `waterline` capture to replay the same path alongside the rocks, through
 the surface and back into air. Choose `waterline-split` to hold the camera at the
 moving waterline. The timed captures log the scene copy, water surface, camera
-medium and full GPU frame, in milliseconds.
+medium, full GPU frame and waterline mask, in milliseconds.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
@@ -119,9 +123,11 @@ tracked front to fold the visible surface locally.
 Tern Inlet's `extras.prismShallows` names the world-space meshes used for its bed and holds the
 grid and boundary forcing. To capture a five-second sequence at 24 frames per second, pass
 `surf`, `beach` or `estuary` and a frame count to the preview tool.
-Use `caustics` for a closer view of the submerged shelf or `grazing` for a pan along the
-rocks at water level. A nonzero timing argument prints per-frame water-pass time and the
-time to advance and upload the field alongside these captures. The example uses Swag shaders.
+Use `caustics` to look down onto the shelf, `caustic-shelf` to see its opaque bed from
+underwater and `caustic-dive` to follow it through the waterline. Use `grazing` for a pan
+along the rocks at water level. A nonzero timing argument
+prints per-frame water-pass times. The shoreline shots also report time to advance and
+upload the field. The example uses Swag shaders.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \
@@ -134,13 +140,13 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 
 Set a river's inlet stage and inward speed with [[Prism.ShallowWaterBoundary]]. Where a
 river drains out of the grid, a transmissive open edge continues its local flow. Model
-riffles and cobbles as part of the bed to split the current. Steep bed faces above the
-local water level reflect momentum and generate foam on the side hit by the current.
-That foam travels with the flow around the obstacle and persists downstream. Aeration
-at a hydraulic front uses the wet velocity field and the advancing edge of floodable
-cells. A steady current sliding past a dry bank therefore stays clear. In the shader,
-low concentrations appear as scattered flecks. Give an obstacle several simulation
-cells across so the water can resolve both sides. Use a
+riffles and cobbles as part of the bed to split the current. An incoming current
+aerates where a steep step blocks most of its depth, including when water flows over
+the top. That foam travels around the obstacle and persists downstream. Opposing
+currents can generate foam at their meeting point even when the net flow there is
+slow. A steady current sliding past a dry bank stays clear. In the shader, low
+concentrations appear as scattered flecks. Give an obstacle several simulation cells
+across so the water can resolve both sides. Use a
 bounded [[Prism.WaterSurface]] over the grid and choose absorption and scattering for the
 water's clarity and color. [[Prism.WaterSurface.rippleStrength]] controls capillary slopes
 independently of the solver's waves. Lower it for a sheltered lake.

@@ -851,3 +851,20 @@ func checkStagedHlodAttributes(indices: [..] const u32)
         Swag.require(proxy.primitives[0].positions[0].x == cast(f32, index * 4) - 1)
     }
 }
+
+// HLOD preparation reserves before decoding or emitting blocks, even when it
+// does not have a writable cache. An admitted cook in another cache can defer it.
+#test
+{
+    let scene = texturedSquares(1, {})
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    const Limit = 4 * 1024 * 1024_u64
+    var cache: Cook.Cache
+    cache.open({cookMemoryBudget: Limit})
+    var competing = cache.reserveCookMemory(Limit)
+    let options = CookOptions{enabled: false, cookMemoryBudget: Limit}
+    requireError(try scene.buildHlod(placements, ratio: 1, cook: options), Cook.MemoryBudgetError)
+    competing = {}
+    let result = expect scene.buildHlod(placements, ratio: 1, cook: options)
+    Swag.require(result.primitives.count != 0 and cache.reserveCookMemory(Limit).hasValue())
+}

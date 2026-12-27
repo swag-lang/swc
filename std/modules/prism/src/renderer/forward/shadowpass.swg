@@ -34,7 +34,7 @@ struct ShadowPass
     tile:       AtlasTile                               // Tile of the view in the atlas.
     paged:      bool                                    // Whether the pass is a page slot of the virtual shadow maps.
     bias:       Vector2                                 // Constant and slope bias of the view when the pass was declared.
-    frame:      FrameRecord                             // Constants of the frame, the view's transform in place of the camera's.
+    frame:      Shading.FrameConstants                  // Constants of the frame, the view's transform in place of the camera's.
     atlas:      GraphResource                           // Shadow atlas it draws into.
     culled:     ShadowCulledDraws                       // The casters of the view culled on the GPU.
     clusters:   [..] const ShadowClusterBucket = []     // The buckets of the GPU cut that draw clusters of its casters,
@@ -172,7 +172,7 @@ struct ShadowFilterPass
     world:      *const RenderWorld
     keys:       [..] const u64     // The thin casters of the view, sorted.
     slots:      u32     // Position of `keys` in the frame's draw slot table.
-    frame:      FrameRecord
+    frame:      Shading.FrameConstants
     target:     GraphResource
     region:     PassRegion          // The region of `target` the pass draws into; all of it when empty.
     pageRecord: u32 = ShadowPass.NoRecord     // Buffer table entry of the frame record the GPU wrote, in place of `frame`.

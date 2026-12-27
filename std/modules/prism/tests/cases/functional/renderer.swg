@@ -23,7 +23,7 @@ struct RecordedDraw
     pipeline:   u32                        // Pipeline id.
     vertices:   u32                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
-    constants:  ForwardConstants           // Push constants of the draw.
+    constants:  Shading.ForwardPush           // Push constants of the draw.
     textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
     samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
     indexCount: u32                        // Indices drawn.
@@ -43,8 +43,8 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
         let record = materialRecord(device, draw)
         for slot in TextureSlotCount
         {
-            draw.textures[slot] = entryId(device, .Texture, record.maps[slot].texture)
-            draw.samplers[slot] = entryId(device, .Sampler, record.maps[slot].sampler)
+            draw.textures[slot] = entryId(device, .Texture, record.maps[slot].x)
+            draw.samplers[slot] = entryId(device, .Sampler, record.maps[slot].y)
         }
     }
 
@@ -67,10 +67,10 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
             draw.vertices = command.buffer.id
             draw.stride   = command.stride
 
-        case .SetPushConstants where command.dataSize == #sizeof(ForwardConstants):
+        case .SetPushConstants where command.dataSize == #sizeof(Shading.ForwardPush):
 
             // The light grid pushes its own, shorter constants once per pass.
-            Memory.copy(ref draw.constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(ForwardConstants))
+            Memory.copy(ref draw.constants, (unwrap pass.uniforms.buffer) + command.dataOffset, #sizeof(Shading.ForwardPush))
 
         case .DrawIndexed:
             draw.indexCount = command.count
@@ -91,15 +91,15 @@ func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u32
 }
 
 // Returns the material record `draw` reads from the material table.
-func materialRecord(device: RecordingDevice, draw: RecordedDraw)->MaterialRecord
+func materialRecord(device: RecordingDevice, draw: RecordedDraw)->Shading.MaterialConstants
 {
     let buffer = entryId(device, .Buffer, draw.constants.materialTable)
     Swag.require(buffer != 0)
     let bytes  = device.contents[buffer - 1]
-    let offset = cast(u64, draw.constants.materialIndex) * #sizeof(MaterialRecord)
-    Swag.require(offset + #sizeof(MaterialRecord) <= bytes.count)
-    var result: MaterialRecord
-    Memory.copy(ref result, (unwrap bytes.buffer) + offset, #sizeof(MaterialRecord))
+    let offset = cast(u64, draw.constants.material) * #sizeof(Shading.MaterialConstants)
+    Swag.require(offset + #sizeof(Shading.MaterialConstants) <= bytes.count)
+    var result: Shading.MaterialConstants
+    Memory.copy(ref result, (unwrap bytes.buffer) + offset, #sizeof(Shading.MaterialConstants))
     return result
 }
 
@@ -184,20 +184,20 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     let instance = first.instanceOf(0)
     let initial  = first.transforms[instance.slot]
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawTable().records[instance.slot].model, initial, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[instance.slot].model), initial, 0)
 
     var second = first
     let moved  = Matrix4x4.createTranslation({1, 2, 3})
     second.setTransform(instance, moved)
     expect renderer.render(ref second, camera, target, {})
-    requireMatrix(renderer.drawTable().records[instance.slot].model, moved, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[instance.slot].model), moved, 0)
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawTable().records[instance.slot].model, initial, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[instance.slot].model), initial, 0)
 
     scene.nodes[0].translation = {4, 5, 6}
     discard first.refresh(ref scene, [0])
     expect renderer.render(ref first, camera, target, {})
-    requireMatrix(renderer.drawTable().records[instance.slot].model, Matrix4x4.createTranslation({4, 5, 6}), 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[instance.slot].model), Matrix4x4.createTranslation({4, 5, 6}), 0)
 }
 
 // The variant of a surface shader, as the text of its fragment stage names it.
@@ -344,8 +344,8 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
-    Swag.require(materialRecord(device, draws[0]).baseColor.isEqualEpsilon({1, 1, 1, 1}))
-    Swag.require(materialRecord(device, draws[1]).baseColor.isEqualEpsilon({0, 1, 0, 1}))
+    Swag.require(vector4Of(materialRecord(device, draws[0]).baseColor).isEqualEpsilon({1, 1, 1, 1}))
+    Swag.require(vector4Of(materialRecord(device, draws[1]).baseColor).isEqualEpsilon({0, 1, 0, 1}))
     Swag.require(device.pipeline(draws[0].pipeline).cullMode == .Back)
     Swag.require(device.pipeline(draws[1].pipeline).cullMode == .None)
     Swag.require(device.pipeline(draws[0].pipeline).frontFace == .CounterClockwise)
@@ -558,7 +558,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 
     device.bufferQuota = Swag.U32.Max
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.drawTable().buffer.buffer.isValid() and renderer.drawTable().buffer.count == 2 * #sizeof(DrawRecord) / #sizeof(Vector4))
+    Swag.require(renderer.drawTable().buffer.buffer.isValid() and renderer.drawTable().buffer.count == 2 * #sizeof(Shading.DrawConstants) / #sizeof(Vector4))
 }
 
 // The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
@@ -574,7 +574,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     renderer.settings.toneMapper = .Aces
     render(ref device, ref renderer, ref scene)
 
-    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(FrameRecord.exposure))
+    let exposure = readF32(forwardUniforms(device).toSlice(), #offsetof(Shading.FrameConstants.exposure))
     Swag.require(Math.abs(exposure - 1 / (1.2 * 4)) < Tolerance)
     Swag.require(Math.abs(Exposure.fromCamera(16, 1 / 100.0, 100).ev100() - Math.log2(cast(f32, 25600))) < 0.001)
 
@@ -820,9 +820,9 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     Swag.require(levels.second != 0 and levels.third != 0 and levels.second != levels.third)
 
     // The frame record of the transparent pass names the copy and a sampler in the tables.
-    var record: FrameRecord
+    var record: Shading.FrameConstants
     let recordBytes = device.frameRecordOf(passes[3])
-    Memory.copy(ref record, unwrap recordBytes.buffer, #sizeof(FrameRecord))
+    Memory.copy(ref record, unwrap recordBytes.buffer, #sizeof(Shading.FrameConstants))
     let source = device.tables[cast(u32, DescriptorKind.Texture)][record.transmissionSource[0]]
     let bound  = source.id == copy[0].texture.id and record.transmissionSource[1] != 0
 
@@ -1046,7 +1046,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     Swag.require(draws.count != 0 and draws.count == expected.count)
     for draw, index in draws
     {
-        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.draw == expected[index].constants.draw)
     }
 
     // The device jobs, those the draw spawned included, ran on the device thread, and the
@@ -1206,7 +1206,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     Swag.require(draws.count != 0 and draws.count == expected.count)
     for draw, index in draws
     {
-        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.draw == expected[index].constants.draw)
     }
 }
 
@@ -1339,7 +1339,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
     Swag.require(draws.count != 0 and draws.count == expected.count)
     for draw, index in draws
     {
-        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.draw == expected[index].constants.draw)
     }
 }
 
@@ -1385,12 +1385,12 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     var result: #returntype
     for submission in submissions
     {
-        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.DeformedPush)
         {
-            var constants: DeformedConstants
-            Memory.copy(ref constants, (unwrap submission.uniforms.buffer) + command.dataOffset, #sizeof(DeformedConstants))
-            let frame    = entryId(device, .Buffer, constants.deform.buffers[0])
-            let previous = entryId(device, .Buffer, constants.deform.buffers[2])
+            var constants: Shading.DeformedPush
+            Memory.copy(ref constants, (unwrap submission.uniforms.buffer) + command.dataOffset, #sizeof(Shading.DeformedPush))
+            let frame    = entryId(device, .Buffer, constants.buffers[0])
+            let previous = entryId(device, .Buffer, constants.buffers[2])
             if result.isEmpty() or result.back().frame != frame or result.back().previous != previous
             {
                 result.add({frame, previous})
@@ -1736,7 +1736,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(draws.count != 0 and draws.count == expected.count)
     for draw, index in draws
     {
-        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
+        Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.draw == expected[index].constants.draw)
     }
 }
 

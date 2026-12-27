@@ -46,6 +46,7 @@ impl SurfaceOptions
     const Deformed    = 0x2000_u64     // The vertices have joints, which move them.
     const DoubleSided = 0x4000_u64     // The back faces of the clusters are drawn too.
     const Paged       = 0x8000_u64     // The clusters are packed pages.
+    const SunOnly     = 0x10000_u64    // A single directional light with classic shadow maps.
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
@@ -215,13 +216,13 @@ struct SurfaceVertex!{Key: u64, Options: u64}
     }
 }
 
-// The transforms and the deformation of a draw, with the bytes of [[Prism.DrawRecord]].
+// The transforms and the deformation of a draw.
 struct DrawConstants
 {
     model:       Columns4x4
     normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, then the side of the tangent frame.
-    deformation: U32x4
-    wind:        F32x4
+    deformation: U32x4         // First joint element, joint count, first weight element, weight count.
+    wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
 }
 
 private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)
@@ -358,8 +359,8 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         // A reflection flips the side of the transformed tangent frame.
         let side = draw.normals[1].w < 0 ? -input.tangent.w : input.tangent.w
         result.place  = world.xyz
-        result.normal = draw.normal(draw.wind.z + draw.wind.w > 0 ? bend.normal(input.normal) : input.normal)
-        let tangent = draw.wind.z + draw.wind.w > 0 ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
+        result.normal = draw.normal(windReachOf(draw.wind) > 0 ? bend.normal(input.normal) : input.normal)
+        let tangent = windReachOf(draw.wind) > 0 ? bend.tangent(input.tangent.xyz) : input.tangent.xyz
         result.tangent  = withAlpha(turn(draw.model, tangent), side)
         result.texCoord = input.texCoord
         result.instance = given.instance

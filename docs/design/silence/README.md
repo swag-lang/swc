@@ -798,7 +798,7 @@ the screen to its work.
   the kind's glyph in its hue, signature ink when it is not the default), the pane menu and close.
   It alone names the file and carries its cross: no title-strip duplicate. In a tab of several
   panes, only the focused or hovered pane shows the chip, the menu and the cross, and the focused
-  pane carries a 2 px Arc line on its top edge. A tab with one pane draws no line. One quiet glyph starts the bottom line of a pane that follows another, or
+  pane carries a 3 × 16 px Arc mark in the leading margin of its header. A single pane draws no mark. One quiet glyph starts the bottom line of a pane that follows another, or
   could, and cuts or restores that link; the edge two panes share carries no mark. A
   drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
   the viewer's own actions. A pane narrower

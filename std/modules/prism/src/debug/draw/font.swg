@@ -46,8 +46,8 @@ const AtlasGlyphCount = GlyphCount * FaceCount + IconCount
 const MissingChar = 63_u32
 
 // Em of the atlas in pixels, the reach of its distance fields, and its width.
-const AtlasEm     = 32_u32
-const AtlasSpread = 4_u32
+const AtlasEm     = cast(u32, Shading.AtlasEm)
+const AtlasSpread = cast(u32, Shading.AtlasSpread)
 const AtlasWidth  = 512_u32
 
 private const FontBytes   = #include("fonts/robotomono-ascii.ttf")

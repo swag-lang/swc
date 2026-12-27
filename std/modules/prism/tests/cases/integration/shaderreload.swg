@@ -1,0 +1,415 @@
+#global private
+
+using Core, Core.Math
+
+// The shader file of these tests, as a developer has it: with comments, which the program does not embed, and indentation.
+const ReloadSource = """
+    #global internal
+    #global namespace Shading
+
+    struct ReloadPush
+    {
+        color:  F32x4
+        values: u32
+        base:   u32
+        spare:  U32x2
+    }
+
+    struct ReloadVertex
+    {
+        #[Swag.ShaderField(.Position)]
+        position: F32x4
+        color:    F32x4
+    }
+
+    // The color of every pipeline of the file.
+    func tint(color: F32x4)->F32x4
+    {
+        return color // As it comes.
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintReload!{Scale: u32}(push: ReloadPush)->F32x4 => tint(push.color) * cast(f32, Scale)
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    func fillReload(push: ReloadPush)
+    {
+        let at = Swag.Gpu.globalInvocationId().x
+        writableAt!{u32}(push.values)[at] = push.base + at
+    }
+
+    #[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+    func coverReload(push: ReloadPush, vertices: *[3] ReloadVertex, triangles: *[1] U32x3)
+    {
+        Swag.Gpu.setMeshOutputs(3, 1)
+        for corner in 3_u32
+        {
+            let place = squareCorner(corner) * 4 - 1
+            (deref vertices)[corner] = {[place.x, place.y, 0, 1], tint(push.color)}
+        }
+
+        (deref triangles)[0] = [0, 1, 2]
+    }
+
+    #[Swag.Shader(.Fragment)]
+    func paintMeshReload(#[Swag.StageInput] point: ReloadVertex)->F32x4 => point.color
+
+    """
+
+// The constants that the test gives to these shaders.
+struct ReloadConstants
+{
+    color:  Vector4 = {0, 1, 0, 1}
+    values: u32
+    base:   u32     = 100
+    spare:  [2] u32
+}
+
+const ReloadFile: string = #run swagFile("paint.swg", ReloadSource)
+
+func reloadStage(entry: string, arguments: [..] const u64 = [])->string => kept(swagStage(entry, [SwagCommon, SwagFullScreen, ReloadFile], arguments))
+
+const PaintReload:     string = #run reloadStage("paintReload", [1])
+const PaintReloadMore: string = #run reloadStage("paintReload", [2])
+const FillReload:      string = #run reloadStage("fillReload")
+const CoverReload:     string = #run reloadStage("coverReload")
+const PaintMeshReload: string = #run reloadStage("paintMeshReload")
+
+// A device that watches a copy of the file in a temporary folder.
+#[Swag.NoCopy]
+struct ReloadTrial
+{
+    folder:      String
+    path:        String
+    late device: *VulkanDevice
+    saves:       u64
+}
+
+impl ReloadTrial
+{
+    func create(source: string = ReloadSource)->ReloadTrial
+    {
+        var result: #returntype
+        result.folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-prism-reload-%", Guid128.random()))
+        let shaders = Path.combine(result.folder, "src", "shaders")
+        expect Directory.create(shaders, recurse: true)
+
+        // The name on the disk is longer than the one in the stages, and another file has the end of its name.
+        result.path = Path.combine(shaders, "reload.paint.swg")
+        expect File.writeAllText(result.path, source)
+        expect File.writeAllText(Path.combine(shaders, "other.paint.swg"), "#global internal\n#global namespace Shading\n")
+        result.device = openTestDevice({validation: true, shaderFallbacks: false, shaderSources: result.folder})
+        return result
+    }
+
+    mtd close()
+    {
+        closeTestDevice(.device)
+        catch Directory.delete(.folder, recurse: true)
+    }
+
+    // Writes the file with `what` replaced by `by`, and waits until the device has read it.
+    mtd save(what: string = "", by: string = "")
+    {
+        var source = String.from(ReloadSource)
+        if what.count
+        {
+            Swag.require(source.contains(what))
+            source.replace(what, by)
+        }
+
+        expect File.writeAllText(.path, source)
+        .saves += 1
+        while .device.shaderReload().saves < .saves
+        {
+            Swag.require(expect .device.reload!.saved.waitFor(Time.Duration.fromSeconds(20)), "the device did not see the change of the file")
+        }
+    }
+
+    // Submits until every changed pipeline is built and took the place of the former one.
+    mtd settle()
+    {
+        let gpu: IDevice = .device
+        for
+        {
+            var commands: CommandList
+            discard expect submitList(gpu, ref commands)
+            if .device.shaderReload().pending == 0 and not .device.reload!.hasWaiting
+            {
+                return
+            }
+
+            .device.waitForShaderCooks()
+        }
+    }
+
+    // Returns the color that a pipeline gives to the middle of a target.
+    mtd color(pipeline: PipelineHandle, isMesh = false)->u32
+    {
+        let gpu: IDevice = .device
+        let target       = expect gpu.createTarget({width: 8, height: 8})
+        defer gpu.destroyTarget(target)
+        var commands: CommandList
+        commands.beginPass(target, {0, 0, 0, 1})
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(ReloadConstants{})
+        if isMesh
+        {
+            commands.drawMeshTasks(1)
+        }
+        else
+        {
+            commands.draw(3)
+        }
+
+        commands.endPass()
+        discard expect submitList(gpu, ref commands)
+        return (expect gpu.readTarget(target)).pixelColor(4, 4).argb
+    }
+
+    // Returns the second value that a compute pipeline writes.
+    mtd value(pipeline: PipelineHandle)->u32
+    {
+        let gpu: IDevice = .device
+        let values       = expect gpu.createBuffer({size: 16, usage: .Storage | .CopySource}, [])
+        let readback     = expect gpu.createBuffer({size: 16, usage: .CopyDest, memory: .Readback}, [])
+        let entry        = expect gpu.createBufferDescriptor(values, 0, 0)
+        defer
+        {
+            gpu.destroyDescriptor(entry)
+            gpu.destroyBuffer(values)
+            gpu.destroyBuffer(readback)
+        }
+
+        var commands: CommandList
+        commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
+        commands.setPipeline(pipeline)
+        commands.setPushConstants(ReloadConstants{values: entry.index})
+        commands.dispatch(1)
+        commands.barrier(Barrier.ofBuffer(values, .ShaderWrite, .CopySource))
+        commands.copyBuffer(values, 0, readback, 0, 16)
+        expect gpu.wait(expect submitList(gpu, ref commands))
+        expect gpu.invalidateBuffer(readback, 0, 16)
+        var result: u32
+        Memory.copy(ref result, (expect gpu.mapBuffer(readback)).buffer + 4, 4)
+        return result
+    }
+
+    mtd createPaint(fragment: string, depthTest = false)->PipelineHandle
+    {
+        let gpu: IDevice = .device
+        return expect gpu.createPipeline({shaders: {CoverScreenSwag, fragment, name: "test.reload.paint"}, cullMode: .None, depthTest: depthTest, pushConstantBytes: #sizeof(ReloadConstants)})
+    }
+
+    mtd createFill()->PipelineHandle
+    {
+        let gpu: IDevice = .device
+        return expect gpu.createComputePipeline({shaders: {compute: FillReload, name: "test.reload.fill"}, pushConstantBytes: #sizeof(ReloadConstants)})
+    }
+}
+
+// A saved file changes every pipeline that holds it, under the same handle: the variants of a shader, a compute one and a mesh
+// one. A mistake leaves what was drawn and tells where it is, once for all of them, until it is corrected.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let gpu:  IDevice = trial.device
+    let paint         = trial.createPaint(PaintReload)
+    let deep          = trial.createPaint(PaintReload, depthTest: true)
+    let more          = trial.createPaint(PaintReloadMore)
+    let fill          = trial.createFill()
+    let isMeshed      = gpu.features().meshShaders
+    var mesh: PipelineHandle
+    if isMeshed
+    {
+        mesh = expect gpu.createPipeline({shaders: {mesh: CoverReload, fragment: PaintMeshReload, name: "test.reload.mesh"}, cullMode: .None, depthTest: false, pushConstantBytes: #sizeof(ReloadConstants)})
+    }
+
+    let count = isMeshed ? 5_u64 : 4
+    let check = func|ref trial, paint, deep, more, mesh, isMeshed|(color: Pixel.Argb)
+    {
+        Swag.require(trial.color(paint) == color)
+        Swag.require(trial.color(deep) == color)
+        Swag.require(trial.color(more) == color)
+        Swag.require(not isMeshed or trial.color(mesh, isMesh: true) == color)
+    }
+
+    check(Pixel.Argb.Lime)
+    Swag.require(trial.value(fill) == 101)
+    Swag.require(trial.device.shaderReload().files == 2)
+    let shaders = trial.device.stats().shaderCompiles
+
+    trial.save("return color", "return color.yxzw")
+    trial.settle()
+    check(Pixel.Argb.Red)
+    Swag.require(trial.value(fill) == 101)
+    Swag.require(trial.device.shaderReload().reloaded == count)
+    Swag.require(trial.device.shaderReload().message.isEmpty())
+
+    // No tier holds a shader that comes from the folder.
+    Swag.require(trial.device.stats().shaderCompiles == shaders)
+
+    trial.save("push.base + at", "push.base * 2 + at")
+    trial.settle()
+    check(Pixel.Argb.Lime)
+    Swag.require(trial.value(fill) == 201)
+
+    // The line and the column are those of the file, and the pipelines say it once. The one that does not need the wrong
+    // function goes on.
+    trial.save("return color", "return missingColor")
+    trial.settle()
+    check(Pixel.Argb.Lime)
+    Swag.require(trial.value(fill) == 101)
+    let broken = trial.device.shaderReload()
+    Swag.require(broken.failed == count - 1)
+    Swag.require(Utf8.startsWith(broken.message, Format.toString("%:22:12: ", trial.path)), broken.message)
+    Swag.require(Utf8.contains(broken.message, "missingColor"))
+    Swag.require(Utf8.indexOf(broken.message, "missingColor", Utf8.indexOf(broken.message, "\n")) == Swag.U64.Max or not Utf8.contains(broken.message, "\n"))
+
+    // A pipeline created from now on takes the text of the folder too.
+    trial.save("return color", "return color.yxzw")
+    trial.settle()
+    check(Pixel.Argb.Red)
+    Swag.require(trial.value(fill) == 101)
+    Swag.require(trial.device.shaderReload().message.isEmpty())
+    let newer = trial.createPaint(PaintReload)
+    trial.settle()
+    Swag.require(trial.color(newer) == Pixel.Argb.Red)
+
+    trial.save()
+    trial.settle()
+    check(Pixel.Argb.Lime)
+    Swag.require(trial.color(newer) == Pixel.Argb.Lime)
+    for pipeline in [paint, deep, more, fill, newer, mesh]
+    {
+        gpu.destroyPipeline(pipeline)
+    }
+}
+
+// A program older than its shader files draws with the files from the start.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var source = String.from(ReloadSource)
+    source.replace("return color", "return color.yxzw")
+    var trial = ReloadTrial.create(source)
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    trial.settle()
+    Swag.require(trial.color(paint) == Pixel.Argb.Red)
+    Swag.require(trial.device.shaderReload().saves == 0)
+}
+
+// What the program gives to a shader is what it was built with: another size of the push constants or of the groups is refused,
+// a constant that is no longer read is not, and a structure with other fields is pointed out.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var trial = ReloadTrial.create()
+    defer trial.close()
+    let paint = trial.createPaint(PaintReload)
+    let fill  = trial.createFill()
+
+    trial.save("    base:   u32\n", "    base:   u32\n    more:   U32x4\n")
+    trial.settle()
+    let grown = trial.device.shaderReload()
+    Swag.require(grown.failed == 2 and grown.reloaded == 0)
+    Swag.require(Utf8.contains(grown.message, "push constants") and Utf8.contains(grown.message, "rebuild the program"), grown.message)
+    Swag.require(Utf8.contains(grown.message, "the structure 'ReloadPush' changed"), grown.message)
+    Swag.require(trial.color(paint) == Pixel.Argb.Lime and trial.value(fill) == 101)
+
+    trial.save("Workgroup(4)", "Workgroup(8)")
+    trial.settle()
+    let wide = trial.device.shaderReload()
+    Swag.require(Utf8.contains(wide.message, "8 x 1 x 1") and Utf8.contains(wide.message, "rebuild the program"), wide.message)
+    Swag.require(trial.value(fill) == 101)
+
+    trial.save("=> tint(push.color) * cast(f32, Scale)", "=> [0, 0, cast(f32, Scale), 1]")
+    trial.settle()
+    Swag.require(trial.device.shaderReload().message.isEmpty())
+    Swag.require(trial.color(paint) == Pixel.Argb.Blue)
+    let gpu: IDevice = trial.device
+    gpu.destroyPipeline(paint)
+    gpu.destroyPipeline(fill)
+}
+
+// A view follows the shaders of Prism named by the environment: every file that its pipelines hold is found from the text of the
+// program, none differs before an edit, and the next frame after one shows it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let sources = Path.combine(testSourceRoot(), "..", "src")
+    let copy    = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-prism-reload-%", Guid128.random()))
+    defer catch Directory.delete(copy, recurse: true)
+    for file in expect readShaderFiles(sources)
+    {
+        let place = Path.combine(copy, file.path[sources.length + 1 until])
+        expect Directory.create(unwrap Path.directoryName(place), recurse: true)
+        expect File.duplicate(place, file.path)
+    }
+
+    expect Env.setVariable("SWAG_PRISM_SHADER_SOURCES", copy)
+    defer catch Env.removeVariable("SWAG_PRISM_SHADER_SOURCES")
+    let view = expect View.open(shaderFallbacks: false)
+    defer View.close(view)
+    var camera: OrbitCamera
+    var scene = screenCube()
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let before = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+    Swag.require(before.pixelColor(0, 0).argb == Pixel.Argb.Black)
+
+    let provider = ViewCommands{view: view, camera: ref camera, cameraChanged: func||()->CameraChange => {}}
+    var catalog: Commands.Catalog
+    expect provider.register(ref catalog, "main", "Headless View")
+    var status: ShaderReloadStatus
+    let read = func|ref catalog, ref status|(arguments: [..] const string)
+    {
+        expect catalog.run("main",
+                           ViewCommands.ShaderReload.name,
+                           arguments,
+                           receive: func|ref status|(value) fail
+                           {
+                               if value is ShaderReloadStatus as result
+                               {
+                                   status = deref result
+                               }
+                           })
+    }
+
+    read([])
+    Swag.require(status.files > 100 and status.saves == 0 and status.pending == 0 and status.reloaded == 0)
+    scope
+    {
+        let reload = unwrap view.reloading!.reload
+        Sync.scopedLock(ref reload.lock)
+        Swag.require(reload.embedded.count > 20)
+        for file in reload.embedded
+        {
+            Swag.require(file.file != Swag.U32.Max, file.name)
+            Swag.require(reload.files[file.file].text == file.text, file.name)
+        }
+    }
+
+    let edited = Path.combine(copy, "renderer", "shaders", "tonemap.swg")
+    var text   = expect File.readAllText(edited)
+    text.replace("return withAlpha(behind, push.background.w)", "return [1, 0, 1, 1]")
+    expect File.writeAllText(edited, text)
+    read(["rescan: true"])
+    Swag.require(status.saves == 1)
+
+    // Each frame publishes what the lanes built since the one before.
+    while status.reloaded == 0
+    {
+        discard expect view.render(camera, 32, 32, {0, 0, 0, 1})
+        Swag.require(status.failed == 0, status.message)
+        read([])
+    }
+
+    let after = expect view.render(camera, 32, 32, {0, 0, 0, 1})
+    Swag.require(after.pixelColor(0, 0).argb == Pixel.Argb.Magenta)
+    let middle = after.pixelColor(16, 16)
+    Swag.require(middle.g > 0 and middle.argb != Pixel.Argb.Magenta)
+}

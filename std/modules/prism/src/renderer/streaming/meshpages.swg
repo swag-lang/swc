@@ -182,7 +182,7 @@ struct MeshClusterLoad
 impl MeshClusterDag
 {
     // Highest priority of a cluster, that of the children of the root, which every cut needs.
-    const RootPriority = 1e30_f32
+    const RootPriority = Shading.RootPriority
 
     mtd const isEmpty()->bool => .groups.isEmpty()
 
@@ -855,7 +855,7 @@ private impl Renderer
 
                     // Measure demand while the classic draw supplies coverage.
                     let cut = .gpuCulling.clusterViews.backPtr()
-                    cut.flags = (cut.flags & ~ClusterCutView.Draw) | ClusterCutView.Measure
+                    cut.flags = (cut.flags & ~Shading.CutView.Draw) | Shading.CutView.Measure
                 }
             }
             else
@@ -1093,9 +1093,9 @@ private impl Renderer
 
         if not cluster.request.isValid()
         {
-            // A classic repair keeps the old pack as the owner of the resident cut. Reads
-            // resume once its replacement has been adopted.
-            if mesh.packless or (mesh.stage != .Levels and mesh.stage != .Resident)
+            // The coarse cut can draw before publication, while the pack still names its old
+            // generation. Wait for the replacement index before requesting any more pages.
+            if mesh.packless or mesh.awaitingClusters or (mesh.stage != .Levels and mesh.stage != .Resident)
             {
                 return
             }
@@ -1108,7 +1108,10 @@ private impl Renderer
         switch streaming.loader.state(cluster.request)
         {
         case .Failed:
-            mesh.clustersFailed = true
+            if not streaming.keepEvictedLevels(load.mesh)
+            {
+                mesh.clustersFailed = true
+            }
             .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:

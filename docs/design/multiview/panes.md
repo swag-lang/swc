@@ -42,13 +42,24 @@ The top bar says where the reader is. The bottom line says what is being read.
   does not show, Outline when the file has one, and Add Pane, whose two columns hold the three
   forms, each glyph in its hue: tree in Arc, folder in the folder tint, file in Soft ink.
 - In a tab of several panes only the focused or hovered pane shows the chip, the pane menu and the
-  cross. The focused pane carries a 2 px Arc line on its top edge.
+  cross. The focused pane carries a 3 × 16 px Arc mark in the leading margin of its header.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
 - A pane narrower than 440 pixels, such as a cell of a grid of three, shows the selector as one
   icon with a menu, at rest too. A narrow pane shortens the
   path to `... > name`, and folds the chip into the pane menu.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.
+
+The form selector marks only the current button with the Arc selection ground and ring.
+From 640 pixels it shows all three names when they fit beside the path and actions.
+Otherwise it shows the three icons until the pane needs the folded menu.
+
+## Closing an empty pane
+
+Select an empty cell to show its close button when a smaller layout can hold every open
+document. Close View packs the remaining documents in reading order, retaining the active
+document and the links. A single column stays vertical. With one document left the pane fills
+the tab. Closing a linked reader once clears its file. Closing the empty reader removes the pane.
 
 ## Changing form
 

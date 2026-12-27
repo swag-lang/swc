@@ -82,14 +82,17 @@ func gpuParticleRegion(d: *const ViewDraw)->TransmissionRegion
 
     let box = WorldBox.from(system.bounds)
     let matrix = d.frame.viewProjection
-    if CullPlanes.from(matrix).classify(box) == .Outside
+    if CullPlanes.from(matrixOf(matrix)).classify(box) == .Outside
     {
         return {}
     }
 
-    let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), matrix)
-    if projected.nearest <= 0 or not (Math.isFinite(projected.low.x) and Math.isFinite(projected.low.y) and
-                                      Math.isFinite(projected.high.x) and Math.isFinite(projected.high.y))
+    let projected = OccludedDrawBounds.of(box, Matrix4x4.createIdentity(), matrixOf(matrix))
+    if projected.nearest <= 0 or
+       not (Math.isFinite(projected.low.x) and
+            Math.isFinite(projected.low.y) and
+            Math.isFinite(projected.high.x) and
+            Math.isFinite(projected.high.y))
     {
         return full
     }
@@ -129,8 +132,8 @@ impl Renderer
         let capacity = system.capacity
         if visible
         {
-            state = graph.importBuffer("GPU particle live list", list.records.buffer)
-            records = graph.createBuffer("GPU particle draw records", {size: cast(u64, capacity) * #sizeof(ParticleRecord), usage: .Storage})
+            state   = graph.importBuffer("GPU particle live list", list.records.buffer)
+            records = graph.createBuffer("GPU particle draw records", {size: cast(u64, capacity) * #sizeof(Shading.ParticleRecord), usage: .Storage})
             if budget
             {
                 let groups = (capacity + Shading.GpuParticleGroup - 1) / Shading.GpuParticleGroup
@@ -159,11 +162,11 @@ impl Renderer
 
         graph.write(compact, arguments)
 
-        let projection = deref cast(*const Shading.Columns4x4, ref d.frame.viewProjection)
-        let draw = GpuParticleDraws{records, arguments, d.gpuParticleRegion}
-        let push = Shading.GpuParticleCull{projection: projection, size: [d.width, d.height], capacity: capacity, budget: budget,
-                                           counts: system.initialized ? list.counts.descriptor.index : 0,
-                                           state: list.records.descriptor.index, arguments: stats.descriptor.index}
+        let projection = d.frame.viewProjection
+        let draw       = GpuParticleDraws{records, arguments, d.gpuParticleRegion}
+        let push       = Shading.GpuParticleCull{projection: projection, size: [d.width, d.height], capacity: capacity, budget: budget,
+                                                 counts: system.initialized ? list.counts.descriptor.index : 0,
+                                                 state: list.records.descriptor.index, arguments: stats.descriptor.index}
         passes.gpuParticleDraw = {.particlePipelines.gpuReset, .particlePipelines.gpuCompact, .particlePipelines.gpuMeasure,
                                   .particlePipelines.gpuPrefix, draw, counts, scratch, push}
         passes.recorders.add(ref passes.gpuParticleDraw)

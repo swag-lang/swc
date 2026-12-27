@@ -482,6 +482,7 @@ struct ViewerHome
     late removeButton:  *IconButton
     late resumeButton:  *PushButton
     late restartButton: *PushButton
+    late closePane:     *IconButton
     late openButton:    *PushButton
     late exploreButton: *PushButton
 
@@ -603,6 +604,13 @@ impl ViewerHome
         {
             .tabIndex   = 2
             .sigPressed += func|home = result|(_) { home.restartRow(0) }
+            .hide()
+        }
+
+        with result.closePane = IconButton.createQuiet(result, menu: false, id: ViewerCommands.Close)
+        {
+            .setIcon(result.theme().icon(.WndClose, themeRowIconSize(metrics)))
+            .updateFlags(add: .IconOnly)
             .hide()
         }
 
@@ -975,8 +983,8 @@ impl ViewerHome
         return .linkedExplorer() ? texts.home_LinkedInvite : texts.home_VacantInvite
     }
 
-    // Returns the stroke under the sentence of a chosen empty cell: an empty cell has no name to
-    // outline and nothing to close, so its choice reads as one light rule under its invitation.
+    // Returns the stroke under the sentence of a chosen empty cell: the invitation marks focus
+    // when the empty cell has no header.
     mtd vacantUnderline(place: *const ViewerHomeLayout)->Math.Rectangle
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
@@ -1363,6 +1371,7 @@ impl ViewerHome
 
         let place   = .layout()
         let vacant  = .isVacant()
+        .closePane.hide()
         let metrics = .themeMetrics()
         let height  = metrics.btnPush_Height
         for target, index in .rowTargets
@@ -1389,6 +1398,17 @@ impl ViewerHome
             let room   = Math.max(client.width - 2 * VacantMargin, 0)
             let width  = Math.min(Math.max(.openButton.position.width, .exploreButton.position.width), room)
             let left   = Math.round(client.horzCenter() - width * 0.5)
+            let size = Explorer.ControlSize
+            let x = client.right() - Explorer.PageMargin - size
+            let top = Math.round((Explorer.HeaderHeight - size) * 0.5)
+            let clear = top + size <= place.column.y or left + width <= x
+            if clear and x >= 0 and (.linkedExplorer() or (.window.workspace?.scene()?.canReduce() orelse false))
+            {
+                .closePane.toolTip = appStrings().scene_CloseView
+                .closePane.setPosition({x, top, size, size})
+                .closePane.show()
+            }
+
             .openButton.setPosition({left, place.actions, width, height})
             .exploreButton.setPosition({left, place.actions + height + ActionsGap, width, height})
             return

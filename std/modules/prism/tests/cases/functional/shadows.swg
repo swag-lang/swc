@@ -50,9 +50,8 @@ func cascadesOf(maps: *ShadowMaps, grid: *LightGrid, world: *RenderWorld, view: 
 // Returns where the world origin falls in the atlas, in texels, through shadow view `index`.
 func originTexel(grid: *const LightGrid, index: u32)->Vector2
 {
-    let words = grid.shadowViews[index].words
-    func at(words: [LightGrid.ShadowViewTexels * 4] u32, index: u32)->f32 => cast #bit (f32, words[index])
-    return {at(words, 12) / at(words, 15) * 4096, at(words, 13) / at(words, 15) * 4096}
+    let origin = grid.shadowViews[index].toView[3]
+    return {origin.x / origin.w * 4096, origin.y / origin.w * 4096}
 }
 
 // The directional windows and their overlap stay fixed through a turn and a small orbit.
@@ -67,28 +66,28 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var grid: LightGrid
     var view = gridView()
     cascadesOf(ref maps, ref grid, ref world, view)
-    Swag.require(maps.viewCount == 4 and grid.gpuLights[0].words[11] == 0 and grid.gpuLights[0].words[14] == 4)
-    Swag.require(grid.header.directional[1] == 0 and grid.header.directional[2] == 4)
+    Swag.require(maps.viewCount == 4 and grid.gpuLights[0].shadow == 0 and grid.gpuLights[0].shadows.x == 4)
+    Swag.require(grid.header.directional[0].y == 0 and grid.header.directional[0].z == 4)
     for cascade in 3
     {
-        Swag.require(grid.header.cascadeSplits[cascade] < grid.header.cascadeSplits[cascade + 1])
+        Swag.require(grid.header.splits[0][cascade] < grid.header.splits[0][cascade + 1])
     }
 
-    Swag.require(Math.abs(grid.header.cascadeSplits[3] - 40) < 1e-3)
+    Swag.require(Math.abs(grid.header.splits[0][3] - 40) < 1e-3)
 
     // The local windows are centered on the eye and leave an inner border for blending.
     let toWorld = view.view.inverted()
     let eye     = toWorld.transformPoint({})
     for cascade in 3
     {
-        let guard  = cast #bit (f32, grid.shadowViews[cascade].words[23])
+        let guard  = grid.shadowViews[cascade].margin
         let center = maps.views[cascade].viewProjection.transformPoint(eye)
         Swag.require(guard > 0 and guard < 0.0625)
         Swag.require(Math.abs(center.x) < 0.002 and Math.abs(center.y) < 0.002)
     }
 
     // A non-scene-fitting final window still covers the far corners.
-    let far = grid.header.cascadeSplits[3]
+    let far = grid.header.splits[0][3]
     for corner in 4
     {
         let x    = corner & 1 ? grid.tanX : -grid.tanX
@@ -153,7 +152,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 
     let last       = maps.viewCount - 1
     let projection = maps.views[last].viewProjection
-    Swag.require(grid.header.cascadeSplits[last] == settings.cascadeDistance)
+    Swag.require(grid.header.splits[0][last] == settings.cascadeDistance)
     let lightBounds = bounds.transformed(projection)
     Swag.require(lightBounds.min.x > -1 and lightBounds.max.x < 1)
     Swag.require(lightBounds.min.y > -1 and lightBounds.max.y < 1)
@@ -192,8 +191,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var shadowed = 0
     for light, index in grid.gpuLights
     {
-        let views = light.words[14]
-        if light.words[11] == Swag.U32.Max
+        let views = light.shadows.x
+        if light.shadow == Swag.U32.Max
         {
             Swag.require(views == 0)
             continue
@@ -207,7 +206,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(shadowed == 4)
 
     // All six faces of a light use one resolution and cover diagonals with a filter margin.
-    let first = grid.gpuLights[0].words[11]
+    let first = grid.gpuLights[0].shadow
     let side  = maps.views[first].tile.size
     for face in first until first + 6
     {
@@ -235,8 +234,8 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var settings: ShadowSettings
     settings.localViews = 1
     maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
-    Swag.require(grid.gpuLights[0].words[11] != Swag.U32.Max)
-    Swag.require(grid.gpuLights[1].words[11] == Swag.U32.Max)
+    Swag.require(grid.gpuLights[0].shadow != Swag.U32.Max)
+    Swag.require(grid.gpuLights[1].shadow == Swag.U32.Max)
 }
 
 // The shade is five centimeters in front of a bare bulb with no explicit range.
@@ -347,7 +346,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
             switch command.kind
             {
             case .SetPushConstants:
-                frame = frame or cast(*const ForwardConstants, ref submission.uniforms[command.dataOffset]).frameRecord != 0
+                frame = frame or cast(*const Shading.ForwardPush, ref submission.uniforms[command.dataOffset]).frame != 0
 
             case .SetPipeline:
                 let pipeline = device.pipeline(command.pipeline.id)
@@ -430,17 +429,20 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
 // and vanishes where they touch or the receiver is nearer than the caster.
 #test
 {
+    let lamp = Shading.ShadowReceiver{texelSize: 0.005, isPerspective: true}
+
     // A light of radius 10 cm, a caster at 2 m and a receiver at 4 m: the penumbra has a radius
     // of 10 cm at the receiver, 2.5 cm at distance one, five texels of 5 mm.
-    Swag.require(Math.abs(ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true) - 5) < 1e-4)
-    Swag.require(ShadowMaps.penumbraTexels(2, 2, 0.1, 0.005, true) == 0)
-    Swag.require(ShadowMaps.penumbraTexels(1, 2, 0.1, 0.005, true) == 0)
-    Swag.require(ShadowMaps.penumbraTexels(4, 1, 0.1, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
-    Swag.require(ShadowMaps.penumbraTexels(4, 2, 0.2, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
+    Swag.require(Math.abs(lamp.penumbra(4, 2, 0.1) - 5) < 1e-4)
+    Swag.require(lamp.penumbra(2, 2, 0.1) == 0)
+    Swag.require(lamp.penumbra(1, 2, 0.1) == 0)
+    Swag.require(lamp.penumbra(4, 1, 0.1) > lamp.penumbra(4, 2, 0.1))
+    Swag.require(lamp.penumbra(4, 2, 0.2) > lamp.penumbra(4, 2, 0.1))
 
     // The sun, half a degree wide, behind a caster 3 m above the ground, in texels of 2 cm.
     let tangent = Math.tan(Math.toRadians(cast(f32, 0.25)))
-    Swag.require(Math.abs(ShadowMaps.penumbraTexels(13, 10, tangent, 0.02, false) - 3 * tangent / 0.02) < 1e-5)
+    let sun     = Shading.ShadowReceiver{texelSize: 0.02}
+    Swag.require(Math.abs(sun.penumbra(13, 10, tangent) - 3 * tangent / 0.02) < 1e-5)
 }
 
 // Every local light with a size but a spot takes six views, as a point light does, but for the
@@ -468,11 +470,11 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(maps.viewCount == 3 * 6 + 5 + 1)
     for light, index in grid.gpuLights
     {
-        Swag.require(light.words[14] == (index == 4 ? 1 : index == 2 ? 5 : 6))
+        Swag.require(light.shadows.x == (index == 4 ? 1 : index == 2 ? 5 : 6))
     }
 
-    Swag.require(grid.gpuLights[2].words[15] == 0x2F and grid.gpuLights[0].words[15] == 0x3F)
-    let rectFirst = grid.gpuLights[2].words[11]
+    Swag.require(grid.gpuLights[2].shadows.y == 0x2F and grid.gpuLights[0].shadows.y == 0x3F)
+    let rectFirst = grid.gpuLights[2].shadow
     let behind    = maps.views[rectFirst + 4].viewProjection.transformPoint({0, 1, 1})
     Swag.require(Math.abs(behind.x) < 1 and Math.abs(behind.y) < 1, "the fifth view of the rectangle is not its -Z face")
 
@@ -483,11 +485,11 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(ShadowMaps.litFaces({kind: .Disk, direction: tilted}) == 0x3F)
     Swag.require(ShadowMaps.litFaces({kind: .Disk, direction: {0, -1, 0}, twoSided: true}) == 0x3F)
 
-    Swag.require(grid.header.shadowAtlas.w == settings.maxPenumbra)
+    Swag.require(grid.header.shadow.w == settings.maxPenumbra)
 
     settings.softShadows = false
     maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
-    Swag.require(grid.header.shadowAtlas.w == 0)
+    Swag.require(grid.header.shadow.w == 0)
 }
 
 // A single available tile must cover the whole requested range, even when
@@ -503,7 +505,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     maps.atlasSize = 512
     let settings = ShadowSettings{cascadeCount: 4, cascadeSize: 512, cascadeDistance: 40}
     maps.plan(ref grid, settings, Bounds{min: {-100, -100, -100}, max: {100, 100, 100}})
-    Swag.require(maps.viewCount == 1 and grid.header.cascadeSplits[0] == 40)
+    Swag.require(maps.viewCount == 1 and grid.header.splits[0][0] == 40)
     let corner = view.view.inverted().transformPoint({grid.tanX * 40, grid.tanY * 40, -40})
     let clip   = maps.views[0].viewProjection.transformPoint(corner)
     Swag.require(Math.abs(clip.x) < 1 and Math.abs(clip.y) < 1)

@@ -26,7 +26,7 @@ The root contains the command runner and its host helpers. Other tools are group
 | `std/core/casefold/` | Generate Core's Unicode case-fold table from its pinned UCD input. |
 | `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
-| `std/prism/` | Bake Prism shaders, fit lighting tables, and prepare model fixtures. |
+| `std/prism/` | Bake Prism shaders, run a compute shader written as a function of a script, fit lighting tables, and prepare model fixtures. |
 | `std/math/` | Generate the tables and the test vectors of the runtime math functions, and compare them with MPFR and the C library. |
 | `std/ogl/` | Generate the OpenGL extension entry points of Pixel from their signature list. |
 | `std/vulkan/` | Generate the Vulkan bindings of Prism from the pinned Khronos registry. |
@@ -91,14 +91,15 @@ A release is also what users download, for Windows and for Linux:
 | File | For |
 | --- | --- |
 | `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, the runtime, the standard modules without their tests, the examples and the reference. `tool.py swc` takes its base from it too |
-| `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>[-devmode]` | A user of an application |
+| `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>-x86_64[-devmode]` | A user of an application |
 
 Each archive has a `README.md` that tells its user what to do, and a `files.txt` that lists its files, one per line,
 so that an update can remove the files that a new version no longer has. These texts and the page of the release are in
 `tools/compiler/release/`. Before publishing, extract each archive in an empty folder outside the checkout, and follow its
 text. To publish a release:
 
-1. On Windows, run `python tools/tool.py swc package` on a pushed commit, without any other change.
+1. On Windows, run `python tools/tool.py swc package` on a pushed commit, without any other change, from a
+   checkout outside the home directory, as on Linux.
 2. On Linux, on that commit, run `python3 tools/tool.py swc package-apps`. The programs hold the path of their sources,
    so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
@@ -707,7 +708,7 @@ clean offline Windows profile, opening the viewer fixtures without placing them 
 
 | Launcher | Purpose |
 | --- | --- |
-| `python tools/tool.py unittests [dm] [suite] [options...]` | C++, lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
+| `python tools/tool.py unittests [dm] [suite] [options...]` | Lexer, parser, semantic, JIT, safety, sanity, native, and workspace input suites |
 | `python tools/tool.py build [dm] [options...]` | Build the standard library, examples, applications, and reference |
 | `python tools/tool.py tests [dm] [functional\|goldens\|smoke\|integrations] [options...]` | Run a repository test pass |
 | `python tools/tool.py vault [dm]` | Build and run the Swag Vault integration in temporary storage |

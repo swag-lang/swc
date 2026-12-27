@@ -21,7 +21,7 @@ using Core, Core.Math
 struct GlobalIllumination
 {
     volume:           ProbeVolume
-    constants:        GpuProbeVolume
+    constants:        Shading.ProbeConstants
     irradiance:       TextureHandle     // Irradiance maps with the emission history below, Rgba16Float.
     visibility:       TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
     irradianceEntry:  Descriptor
@@ -32,15 +32,15 @@ struct GlobalIllumination
     dataEntry:        Descriptor
     schedule:         BufferHandle     // The probes a frame updates and the arguments of its dispatches (`shaders/probecommon.swg`).
     scheduleEntry:    Descriptor
-    constantBuffer:   BufferHandle     // The GpuProbeVolume of the frame.
+    constantBuffer:   BufferHandle     // The constants of the frame.
     constantEntry:    Descriptor
     rays:             BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
     raysEntry:        Descriptor
-    cache:            RadianceCache      // Persistent world-space radiance gathered by probe rays.
-    irradianceStore:  Descriptor         // The irradiance atlas as a storage image.
-    visibilityStore:  Descriptor         // The distance atlas as a storage image.
-    trace:            TraceConstants     // Tables of the traced scene of the frame, for the trace.
-    hits:             BufferHandle       // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
+    cache:            RadianceCache          // Persistent world-space radiance gathered by probe rays.
+    irradianceStore:  Descriptor             // The irradiance atlas as a storage image.
+    visibilityStore:  Descriptor             // The distance atlas as a storage image.
+    scene:            Shading.TraceScene     // Tables of the traced scene of the frame, for the trace.
+    hits:             BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:        Descriptor
     pipelines:        [7] PipelineHandle     // By ProbeStage.
     tracePipelines:   [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
@@ -120,23 +120,17 @@ impl IRenderPass for ProbePass
 
         case .Trace:
 
-            // The trace shares the push constants of the traced scene; the probe's are its pass
-            // tables, the last one telling the dispatch of the probes that trace their fixed rays
-            // only.
-            var constants = probes.trace
-            constants.passTables = [push.volume, push.rays, push.data, 0]
-            constants.passParams = [probes.cache.descriptor.index, 0, 0, probes.defersLight ? probes.hitsEntry.index : 0]
+            // The second dispatch is that of the probes that trace their fixed rays only.
+            var constants = Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data,
+                                                   cache: probes.cache.descriptor.index, hits: probes.defersLight ? probes.hitsEntry.index : 0}
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, 0)
-            constants.passTables[3] = 1
+            constants.isFixed = 1
             commands.setPushConstants(constants)
             commands.dispatchIndirect(probes.schedule, ArgumentBytes)
 
         case .Light:
-            var constants = probes.trace
-            constants.passTables = [push.volume, push.rays, push.data, 0]
-            constants.passParams = [0, 0, 0, probes.hitsEntry.index]
-            commands.setPushConstants(constants)
+            commands.setPushConstants(Shading.ProbeTracePush{scene: probes.scene, volume: push.volume, rays: push.rays, data: push.data, hits: probes.hitsEntry.index})
             commands.dispatchIndirect(probes.hits, 0)
 
         case .Cache:
@@ -181,9 +175,6 @@ const SwagProbes              = #run swagFile("probes.swg", #include("shaders/pr
 private const SwagProbeCommon = #run swagFile("probecommon.swg", #include("shaders/probecommon.swg"))
 const SwagRadianceCache       = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))
 const SwagReflectance         = #run swagFile("reflectance.swg", #include("shaders/reflectance.swg"))
-
-#assert(#sizeof(GpuProbeVolume) == #sizeof(Shading.ProbeConstants))
-#assert(#sizeof(TraceConstants) == #sizeof(Shading.ProbeTracePush))
 
 impl GlobalIllumination
 {
@@ -247,40 +238,40 @@ impl GlobalIllumination
         device.destroyBuffer(.constantBuffer)
         device.destroyBuffer(.rays)
         device.destroyBuffer(.hits)
-        .irradiance            = {}
-        .visibility            = {}
-        .sampler               = {}
-        .data                  = {}
-        .schedule              = {}
-        .constantBuffer        = {}
-        .rays                  = {}
-        .irradianceEntry       = {}
-        .visibilityEntry       = {}
-        .samplerEntry          = {}
-        .dataEntry             = {}
-        .scheduleEntry         = {}
-        .constantEntry         = {}
-        .raysEntry             = {}
-        .hits                  = {}
-        .hitsEntry             = {}
-        .irradianceStore       = {}
-        .visibilityStore       = {}
-        .pipelines             = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines        = [{}, {}, {}, {}]
-        .lightPipelines        = [{}, {}]
-        .defersLight           = false
-        .traceVariant          = .Software
-        .traceRayQuery         = false
-        .active                = false
-        .updated               = false
-        .volume                = {}
-        .lightingKnown         = false
-        .lightingFrame         = 0
-        .lightingMoving        = false
-        .placementFrame        = 0
-        .geometryRevision      = 0
-        .geometryFrame         = 0
-        .constants.cascades[3] = 0
+        .irradiance       = {}
+        .visibility       = {}
+        .sampler          = {}
+        .data             = {}
+        .schedule         = {}
+        .constantBuffer   = {}
+        .rays             = {}
+        .irradianceEntry  = {}
+        .visibilityEntry  = {}
+        .samplerEntry     = {}
+        .dataEntry        = {}
+        .scheduleEntry    = {}
+        .constantEntry    = {}
+        .raysEntry        = {}
+        .hits             = {}
+        .hitsEntry        = {}
+        .irradianceStore  = {}
+        .visibilityStore  = {}
+        .pipelines        = [{}, {}, {}, {}, {}, {}, {}]
+        .tracePipelines   = [{}, {}, {}, {}]
+        .lightPipelines   = [{}, {}]
+        .defersLight      = false
+        .traceVariant     = .Software
+        .traceRayQuery    = false
+        .active           = false
+        .updated          = false
+        .volume           = {}
+        .lightingKnown    = false
+        .lightingFrame    = 0
+        .lightingMoving   = false
+        .placementFrame   = 0
+        .geometryRevision = 0
+        .geometryFrame    = 0
+        .constants.cascades[0].origin.w = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -390,7 +381,7 @@ impl GlobalIllumination
 
         .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
         .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
-        .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
+        .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ProbeConstants), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])
         if device.features().rayQuery
         {
@@ -522,7 +513,7 @@ impl GlobalIllumination
 
         let previous = .constants.cascades
         .volume.fillConstants(ref .constants, settings, .volume.frame)
-        if .volume.frame == 1 or previous != .constants.cascades
+        if .volume.frame == 1 or not Memory.bytesEqual(ref previous, ref .constants.cascades)
         {
             // A grid that follows a moving camera keeps most of its probes.
             .scrollFrame = .volume.frame
@@ -578,16 +569,16 @@ impl GlobalIllumination
         else if .geometryFrame and .volume.frame - .geometryFrame >= .sweepFrames()
         {
             // The fourth word after the first grid origin is free.
-            .constants.cascades[3] = .volume.frame
-            .placementFrame        = .volume.frame
-            .geometryFrame         = 0
+            .constants.cascades[0].origin.w = cast(s32, .volume.frame)
+            .placementFrame = .volume.frame
+            .geometryFrame  = 0
         }
     }
 
     // Sends the constants of the frame to the device.
     mtd writeConstants(device: IDevice) fail
     {
-        try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(GpuProbeVolume)))
+        try device.writeBuffer(.constantBuffer, 0, Swag.makeSlice(cast([*] const u8, ref .constants), #sizeof(Shading.ProbeConstants)))
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
@@ -643,7 +634,7 @@ impl GlobalIllumination
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
-            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse), pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+            deref pipeline = try device.createComputePipeline({shaders: traceShaders(.traceRayQuery, diffuse), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))})
             compiled       = true
         }
 
@@ -651,7 +642,7 @@ impl GlobalIllumination
         let light = ref .lightPipelines[cast(u32, diffuse)]
         if .traceRayQuery and not light.isValid()
         {
-            let desc = ComputePipelineDesc{shaders: traceShaders(true, diffuse, lights: true), pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+            let desc = ComputePipelineDesc{shaders: traceShaders(true, diffuse, lights: true), pushConstantBytes: cast(u32, #sizeof(Shading.ProbeTracePush))}
             if interactive
             {
                 deref light = interactive.adoptCompute(desc)
@@ -721,7 +712,7 @@ impl GlobalIllumination
 
     // Adds the passes of the update of the frame to `graph` and their recorders to `recorders`.
     // The trace uses `top` when present, or the scene's BVH.
-    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, trace: TraceConstants, top: GraphResource, asyncUpdate: bool)->ProbeResources
+    mtd declare(graph: *RenderGraph, recorders: *Array!{IRenderPass}, scene: Shading.TraceScene, top: GraphResource, asyncUpdate: bool)->ProbeResources
         where recorders keeps me
         where ends graph
         where ends recorders
@@ -747,7 +738,7 @@ impl GlobalIllumination
             result.cache = graph.importBuffer("probe radiance cache", .cache.buffer)
         }
 
-        .trace   = trace
+        .scene   = scene
         .updated = true
         let queue = asyncUpdate ? QueueKind.Compute : .Graphics
         if asyncUpdate

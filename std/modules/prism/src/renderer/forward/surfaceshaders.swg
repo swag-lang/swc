@@ -4,26 +4,11 @@ using Core
 
 #assert(Shading.SurfaceKey.FeatureShift == ShaderKey.FeatureShift)
 #assert(Shading.SurfaceKey.AlphaShift == ShaderKey.AlphaShift)
-#assert(Shading.SurfaceKey.VertexColor == ShaderKey.VertexColorBit)
-#assert(Shading.SurfaceKey.ExtraSetShift == ShaderKey.TexCoordShift)
-#assert(Shading.SurfaceKey.AlphaToCoverage == ShaderKey.MultisampleBit)
-#assert(Shading.SurfaceKey.FlatNormals == ShaderKey.FlatNormalBit)
-#assert(Shading.SurfaceKey.LevelFade == ShaderKey.LevelFadeBit)
-#assert(Shading.SurfaceKey.Dielectric == ShaderKey.DielectricBit)
-#assert(Shading.SurfaceKey.SharedOcclusion == ShaderKey.SharedOcclusionRoughnessBit)
-#assert(Shading.SurfaceKey.ViewTextures == ShaderKey.ViewTexturesBit)
-#assert(Shading.SurfaceKey.SurfaceLayers == ShaderKey.SurfaceLayersBit)
 #assert(Shading.SurfaceKey.Fiber == ShaderKey.FiberBit)
 #assert(Shading.SurfaceKey.CapturesVisibility == ShaderKey.VisibilityBit)
 #assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))
 #assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
-#assert(#sizeof(Shading.MaterialConstants) == #sizeof(MaterialRecord))
-#assert(#sizeof(Shading.DrawConstants) == #sizeof(DrawRecord))
-#assert(#sizeof(Shading.PagedPush) == #sizeof(PagedConstants))
-#assert(#sizeof(Shading.DeformedPush) == #sizeof(DeformedConstants))
-#assert(#sizeof(Shading.MeshletPush) == #sizeof(MeshForwardConstants))
-#assert(#sizeof(Shading.MeshCluster) == #sizeof(MeshClusterRecord))
 #assert(Shading.TaskClusters == MeshClusterTable.TaskClusters)
 
 // The files of the forward passes.
@@ -177,8 +162,14 @@ func surfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores, mesh, i
         options |= Shading.SurfaceOptions.Lights
     }
 
+    let sunOnly = pass == .Opaque and key.has(ShaderKey.OpaqueSunOnlyBit)
+    if sunOnly
+    {
+        options |= Shading.SurfaceOptions.SunOnly
+    }
+
     // The keys that share a code share its text, and so its compilation.
-    let bits       = key.bits & ~StateMask
+    let bits       = key.bits & ~(StateMask | (sunOnly ? ShaderKey.OpaqueSunOnlyBit : 0_u64))
     let visibility = pass == .Visibility or (pass == .GBuffer and key.has(ShaderKey.VisibilityBit)) ? ShaderKey.VisibilityBit : 0
     let vertexBits = bits & (ShaderKey.PrimitiveMask | (3_u64 << ShaderKey.AlphaShift)) | visibility
     if pass == .VisibilityResolve

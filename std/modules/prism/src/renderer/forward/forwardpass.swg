@@ -2,48 +2,6 @@
 
 using Core, Core.Math
 
-// The constants of a forward pass, as `renderer/shaders/surface.swg` reads them.
-//
-// A pass writes one into the graph's records as it records ([[RenderGraph.writeRecord]]) and
-// pushes its buffer table entry with every draw ([[ForwardConstants.frameRecord]]), so the shaders
-// bind nothing by name. Its layout is the same in std140 and std430.
-struct FrameRecord
-{
-    viewProjection:           Matrix4x4
-    inverseViewProjection:    Matrix4x4
-    cameraPosition:           Vector4
-    lightDirection:           Vector4               // Unit direction toward the headlight, in world space.
-    lightColor:               Vector4               // Radiance of the headlight; black for none.
-    exposure:                 Vector4               // Exposure scale, neutral-lighting flag, reciprocal exposure.
-    viewport:                 Vector4               // Width and height of the scene color, mean extent of the transmission source, level bias of the material maps.
-    screenTextures:           [4] u32               // Screen-space occlusion, reflections and diffuse light, then a clamped sampler, in the tables; zero for none.
-    contactShadows:           [4] u32               // Contact visibility texture, directional-light slot, traced-shadow flag, then the final gather's temporal state descriptor.
-    emissiveLighting:         [4] u32               // Entry of the emissive radiance of each pixel, zero for none, then the grid width and height in 16 bits each.
-    indirectOcclusion:        [4] u32               // Transparent visibility texture, sampler and near-field reach in float bits.
-    glassTextures:            [4] u32               // Reflection texture, signed roughness limit (negative for temporal samples), packed origin and grid size.
-    glassExit:                [4] u32               // Refraction texture, sampler, packed origin and strength.
-    transmissionDepth:        [4] u32               // Opaque depth texture and sampler, then nearest pane depth and pane clip mode.
-    transparentLayers:        [4] u32               // Alpha storage, second pane depth, filtered glass radiance and filtered glass depth.
-    fogVolume:                [4] u32               // Integrated volumetric fog texture, linear sampler, slices, then the far depth in float bits.
-    fogView:                  Vector4               // Unit forward direction of the camera, then the near depth of the fog volume; zero without fog.
-    unjitteredViewProjection: Matrix4x4             // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
-    previousViewProjection:   Matrix4x4             // World to clip of the previous frame, without jitter.
-    environment:              EnvironmentRecord     // The environment the shading passes read.
-    transmissionSource:       [4] u32               // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
-    previousTransforms:       [4] u32               // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
-    fogProfile:               Vector4
-    fogExtra:                 Vector4
-    fogRadiance:              Vector4
-    fogAmbient:               Vector4
-    fogLights:                [4] u32
-    lens:                     Vector4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
-    wind:                     WindSample
-    previousWind:             WindSample
-    wetnessSources:           [4] u32     // Table, count and clamped sampler of the projected wetness fields.
-}
-
-#assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
-
 // Where one texture of a material reads: its coordinate set and its `KHR_texture_transform`, as
 // the two rows of an affine map, in std140 layout.
 struct TextureMapping
@@ -69,89 +27,49 @@ impl TextureMapping
     }
 }
 
-// The table entries of the map of one texture slot: its texture, then its sampler, zero for none.
-struct MaterialMap
-{
-    texture: u32
-    sampler: u32
-}
-
-// The parameters of one material as the shaders read them, in std430 layout.
-//
-// The renderer packs one record per material into its material table, a storage buffer of the
-// bindless buffer table, at upload. A draw names the table and the record of its material in its
-// push constants ([[ForwardConstants]]), and the shaders read the maps through the texture and
-// sampler table entries of the record: a material change binds nothing.
-struct MaterialRecord
-{
-    baseColor:           Vector4     // Linear base color and opacity.
-    emissive:            Vector4     // Emitted radiance in RGB, mask of display-encoded view maps in W.
-    surface:             Vector4     // Metallic, roughness, normal scale, occlusion strength.
-    dielectric:          Vector4     // Index of refraction, specular factor, alpha cutoff, transmission.
-    specularColor:       Vector4     // Dielectric specular color in RGB, parallax depth in W.
-    clearcoat:           Vector4     // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
-    sheen:               Vector4     // Sheen color, then sheen roughness in W.
-    volume:              Vector4     // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
-    attenuationColor:    Vector4     // Color white light takes after the attenuation distance.
-    iridescence:         Vector4     // Iridescence factor, film index of refraction, thickness range in nanometers.
-    anisotropy:          Vector4     // Strength and rotation, then the fiber cuticle angle plus one, negated for appearance color, or zero.
-    diffuseTransmission: Vector4     // Diffuse transmission color, then its factor in W.
-    subsurfaceRadius:    Vector4     // Scattering lengths in world units, then the share scattered.
-    subsurfaceColor:     Vector4     // Scattering albedo, with W set when supplied.
-    textures:            [TextureSlotCount] TextureMapping
-    maps:                [TextureSlotCount] MaterialMap     // Set by the renderer from the textures it uploaded.
-    terrainLayers:       [4] u32     // Material indices plus one. Zero terminates the palette.
-    terrainParameters:   Vector2     // Height blending and projection scale.
-    wetnessResponse:     f32
-    terrainMacro:        f32
-    iris:                Vector4                            // Inverse radius, axial center and limbus in radii, caustic weight.
-}
-
-#assert(#sizeof(MaterialRecord) % 16 == 0)
-
-impl MaterialRecord
+impl Shading.MaterialConstants
 {
     // Returns the record of `material`.
-    func from(material: Material)->MaterialRecord
+    func from(material: Material)->Shading.MaterialConstants
     {
         let rotation = material.anisotropy.rotation
         var result: #returntype
         with material
         {
-            result.baseColor  = .baseColor
-            result.emissive   = {.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0}
-            result.surface    = {.metallic, .roughness, .normalScale, .occlusionStrength}
-            result.dielectric = {.ior, .specular.factor, .alphaCutoff, .transmission}
+            result.baseColor  = vectorOf(.baseColor)
+            result.emissive   = [.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0]
+            result.surface    = [.metallic, .roughness, .normalScale, .occlusionStrength]
+            result.dielectric = [.ior, .specular.factor, .alphaCutoff, .transmission]
             let height   = .texture(.MetallicRoughness)
             let parallax = .alphaMode == .Opaque and
                            .transmission == 0 and
                            height.isPresent() and
                            height.texCoord == 0 and
                            Math.isFinite(.parallaxDepthUv) ? Math.clamp(.parallaxDepthUv, 0, 0.25) : 0
-            result.specularColor    = {.specular.color.x, .specular.color.y, .specular.color.z, parallax}
-            result.clearcoat        = {.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, Math.saturate(.diffuseTransmission.directionality)}
-            result.sheen            = {.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness}
-            result.attenuationColor = {.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0}
-            result.iridescence      = {.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum}
+            result.specularColor    = [.specular.color.x, .specular.color.y, .specular.color.z, parallax]
+            result.clearcoat        = [.clearcoat.factor, .clearcoat.roughness, .clearcoat.normalScale, Math.saturate(.diffuseTransmission.directionality)]
+            result.sheen            = [.sheen.color.x, .sheen.color.y, .sheen.color.z, .sheen.roughness]
+            result.attenuationColor = [.volume.attenuationColor.x, .volume.attenuationColor.y, .volume.attenuationColor.z, 0]
+            result.iridescence      = [.iridescence.factor, .iridescence.ior, .iridescence.thicknessMinimum, .iridescence.thicknessMaximum]
             let fiber = .fiber.enabled ? 1 + Math.clamp(.fiber.cuticleTilt.radians, 0, Math.ConstF32.Pi / 18) : 0
-            result.anisotropy = {.anisotropy.strength, rotation.cos(), rotation.sin(), .fiber.usesReflectance ? -fiber : fiber}
-            result.diffuseTransmission = {.diffuseTransmission.color.x, .diffuseTransmission.color.y, .diffuseTransmission.color.z, .diffuseTransmission.factor}
+            result.anisotropy = [.anisotropy.strength, rotation.cos(), rotation.sin(), .fiber.usesReflectance ? -fiber : fiber]
+            result.diffuseTransmission = [.diffuseTransmission.color.x, .diffuseTransmission.color.y, .diffuseTransmission.color.z, .diffuseTransmission.factor]
 
             let radius = .subsurface.radius
             if .subsurface.factor > 0 and (radius.x > 0 or radius.y > 0 or radius.z > 0)
             {
-                result.subsurfaceRadius = {Math.max(radius.x, 0), Math.max(radius.y, 0), Math.max(radius.z, 0), Math.saturate(.subsurface.factor)}
+                result.subsurfaceRadius = [Math.max(radius.x, 0), Math.max(radius.y, 0), Math.max(radius.z, 0), Math.saturate(.subsurface.factor)]
             }
 
             if not .subsurface.useBaseColor
             {
                 let color = .subsurface.color
-                result.subsurfaceColor = {Math.saturate(color.x), Math.saturate(color.y), Math.saturate(color.z), 1}
+                result.subsurfaceColor = [Math.saturate(color.x), Math.saturate(color.y), Math.saturate(color.z), 1]
             }
 
             // The shader reads an infinite distance as zero: no attenuation.
             let distance = .volume.attenuationDistance
-            result.volume = {.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0}
+            result.volume = [.volume.thickness, distance < Swag.F32.Inf ? distance : 0, .dispersion, .volume.refractionPlane ? 1 : 0]
 
             // The forward specular permutation also hosts the matte receiver behind a cornea.
             // Its other lobes belong to the separate cornea mesh.
@@ -169,104 +87,48 @@ impl MaterialRecord
                not .fiber.enabled
             {
                 let inverse = 1 / iris.corneaRadius
-                result.iris = {inverse, iris.corneaCenterZ * inverse, iris.apertureRadius * inverse, Math.saturate(iris.caustic)}
+                result.iris = [inverse, iris.corneaCenterZ * inverse, iris.apertureRadius * inverse, Math.saturate(iris.caustic)]
             }
         }
 
         for reference, slot in material.textures
         {
-            result.textures[slot] = TextureMapping.of(reference)
+            let mapping = TextureMapping.of(reference)
+            result.mappings[slot * 2]     = vectorOf(mapping.row0)
+            result.mappings[slot * 2 + 1] = vectorOf(mapping.row1)
         }
 
         return result
     }
 }
 
-// The transforms and deformation range of one instance in the forward shader's std430 table.
-struct DrawRecord
-{
-    model:        Matrix4x4
-    normalMatrix: [3] Vector4     // Normal columns. Their first two W components hold invertibility and tangent handedness.
-    deformation:  [4] u32         // First joint element, joint count, first weight element, weight count.
-    wind:         Vector4         // Base Y, inverse height, branch bend, leaf flutter.
-}
-
-#assert(#offsetof(DrawRecord.normalMatrix) == 64)
-#assert(#offsetof(DrawRecord.deformation) == 112)
-#assert(#sizeof(DrawRecord) == 144)
-
-impl DrawRecord
+impl Shading.DrawConstants
 {
     // Updates the record after its transform or deformation range changed.
     mtd refresh(world: *const RenderWorld, slot: u64, uploaded: bool)->bool
     {
-        let model = ref world.transforms[slot]
-        let range = world.deformationOf(slot)
-        let deformation: [4] u32 = [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]]
-        let wind  = world.windOf(world.meshes[slot])
+        let model       = columnsOf(world.transforms[slot])
+        let range       = world.deformationOf(slot)
+        let deformation = cast(Shading.U32x4, [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]])
+        let wind        = vectorOf(world.windOf(world.meshes[slot]))
         if uploaded and
            Memory.bytesEqual(ref .wind, ref wind) and
-           Memory.bytesEqual(ref .model, model) and
+           Memory.bytesEqual(ref .model, ref model) and
            Memory.bytesEqual(ref .deformation, ref deformation)
         {
             return false
         }
 
-        .model       = deref model
+        .model       = model
         .deformation = deformation
         .wind        = wind
-        Memory.copy(ref .normalMatrix, ref world.normalMatrices[slot], 3 * #sizeof(Vector4))
-        .normalMatrix[0].w = world.singular[slot] ? 0 : 1
-        .normalMatrix[1].w = world.mirrored[slot] ? -1 : 1
+        let normals = columnsOf(world.normalMatrices[slot])
+        .normals      = [normals[0], normals[1], normals[2]]
+        .normals[0].w = world.singular[slot] ? 0 : 1
+        .normals[1].w = world.mirrored[slot] ? -1 : 1
         return true
     }
 }
-
-// The push constants of a forward draw, as the prelude of the forward shaders declares them.
-//
-// Everything that changes from draw to draw is an index: the draw records nothing else, so a
-// material or instance change costs one push and no descriptor set.
-struct ForwardConstants
-{
-    lightData:      u32     // Buffer table entry of the light data, first as the light functions read it.
-    drawTable:      u32     // Buffer table entry of the frame's draw records.
-    materialTable:  u32     // Buffer table entry of the material records.
-    drawIndex:      u32     // Instance whose record the draw reads; with `drawSlots`, position of the draw's first instance in that table.
-    materialIndex:  u32     // Material whose record the draw reads.
-    probeVolume:    u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
-    probeData:      u32     // Buffer table entry of the data of its probes.
-    levelFade:      f32     // Dither threshold: positive keeps lower ranks, negative keeps ranks at or above its magnitude, zero keeps every pixel.
-    casterOffset:   f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
-    drawSlots:      u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
-    frameRecord:    u32     // Buffer table entry of the pass's [[FrameRecord]].
-    visibilityDraw: u32     // Position of the draw in the frame's opaque draws, which the visibility pass stores; unused elsewhere. The constants of a deformation start on 16 bytes after it, as the shaders place them.
-}
-
-#assert(#sizeof(ForwardConstants) % 16 == 0)
-#assert(#sizeof(ForwardConstants) == #sizeof(Shading.ForwardPush))
-#assert(#sizeof(FrameRecord) == #sizeof(Shading.FrameConstants))
-
-// The push constants of a deformed forward draw: its forward constants, then those of its
-// deformation, as `renderer/shaders/deformedvertex.swg` reads them.
-struct DeformedConstants
-{
-    forward: ForwardConstants
-    deform:  DeformUniforms
-}
-
-#assert(#sizeof(DeformedConstants) <= 128)
-
-// The push constants of a draw of a packed cluster page ([[ClusterPagePool]]): its forward
-// constants, then the storage entry of the words of the chunk that holds the page, as the paged
-// permutation of `shaders/forward.swg` reads them. The vertex offset of the draw is the corner
-// address of the page.
-struct PagedConstants
-{
-    forward: ForwardConstants
-    pages:   [4] u32     // Storage entry of the chunk, then three unused words.
-}
-
-#assert(#sizeof(PagedConstants) <= 128)
 
 // The first vertex stream: what every primitive has.
 struct Vertex
@@ -286,7 +148,7 @@ internal struct FrameDraws
     pipelines:        [..] const DrawPipelines = []     // Pipelines of each of `items`.
     keys:             [..] const u64           = []     // Opaque draws, sorted.
     transparentKeys:  [..] const u64           = []     // Transparent draws, sorted.
-    constants:        ForwardConstants                  // The tables the draws read.
+    constants:        Shading.ForwardPush               // The tables the draws read.
     drawSlots:        u32                               // Entry of the frame's draw slot table, or zero.
     deformation:      DeformationFrame                  // The joint matrices and morph weights the deformed draws read.
     culled:           CulledDraws                       // The opaque draws culled on the GPU, drawn after `keys` ([[GpuCulling]]).
@@ -350,7 +212,7 @@ impl DrawRange
 // With a position, consecutive draws that differ only by their instance become one instanced
 // draw that reads its instances and deformation ranges from the table; the G-buffer pass reads
 // the previous transform of each instance by slot, so its draws merge too. Every draw pushes
-// `frameRecord`, the buffer table entry of the pass's [[FrameRecord]]. The keys index the draws
+// `frameRecord`, the buffer table entry of the pass's [[Shading.FrameConstants]]. The keys index the draws
 // the renderer handed to the passes that record ([[Renderer.recordedDraws]]). The clusters drawn
 // through the mesh stages test their boxes against the depth pyramid `occlusion`, when it is set.
 // With `gate`, each draw is one indirect draw of the arguments of its key in `gate`, which the GPU
@@ -371,7 +233,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     var primitive  = Swag.U32.Max
     var indexBound = BufferHandle{}
     var constants  = draws.constants
-    constants.frameRecord = frameRecord
+    constants.frame = frameRecord
     for key, position in keys
     {
         if skipped
@@ -456,11 +318,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
         let run      = merges ? sameDraws(draws, keys, position, item.primitive, state) : 1
-        constants.drawIndex     = run == 1 ? item.instance : gated ? 0 : slots + cast(u32, position)
-        constants.drawSlots     = run > 1 ? draws.drawSlots : 0
-        constants.materialIndex = gpu.material
-        constants.levelFade     = state.fade
-        constants.casterOffset  = state.casterOffset
+        constants.draw         = run == 1 ? item.instance : gated ? 0 : slots + cast(u32, position)
+        constants.drawSlots    = run > 1 ? draws.drawSlots : 0
+        constants.material     = gpu.material
+        constants.levelFade    = state.fade
+        constants.casterOffset = state.casterOffset
         if pass == .Visibility or pass == .GBuffer
         {
             constants.visibilityDraw = slots + cast(u32, position)
@@ -468,12 +330,13 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         if deformed
         {
-            let deform = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
-            commands.setPushConstants(DeformedConstants{constants, deform})
+            var push = renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices, run > 1, draws.deformation)
+            push.forward = constants
+            commands.setPushConstants(push)
         }
         else if packed
         {
-            commands.setPushConstants(PagedConstants{constants, [storage, 0, 0, 0]})
+            commands.setPushConstants(Shading.PagedPush{forward: constants, pages: [storage, 0, 0, 0]})
         }
         else
         {
@@ -586,7 +449,7 @@ struct DepthPrepass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameRecord
+    frame:    Shading.FrameConstants
     color:    GraphResource     // Scene color whose depth it writes.
     second:   bool     // Whether it draws the second lists of the buckets alone.
 }
@@ -646,7 +509,7 @@ struct ForwardPass
 {
     renderer:         *const Renderer
     world:            *const RenderWorld
-    frame:            FrameRecord
+    frame:            Shading.FrameConstants
     color:            GraphResource             // Scene color it draws into.
     screenLighting:   ScreenLightingInputs      // What the screen-space passes computed, when the frame has them.
     visibility:       GraphResource             // Visibility buffer whose resolved draws it shades last, when the frame has one.
@@ -661,7 +524,7 @@ impl ForwardPass
 {
     // Returns `frame` with what every shading pass reads besides: the environment, and the solar
     // disk of the background.
-    func shadingRecord(renderer: *const Renderer, frame: FrameRecord)->FrameRecord
+    func shadingRecord(renderer: *const Renderer, frame: Shading.FrameConstants)->Shading.FrameConstants
     {
         let environment = unwrap renderer.frameEnvironment
         var result      = frame
@@ -722,7 +585,7 @@ impl IRenderPass for ForwardPass
         if background and items.first <= drawn and end > drawn
         {
             var constants = renderer.recordedDraws.constants
-            constants.frameRecord = record
+            constants.frame = record
             commands.setPipeline(renderer.backgroundPipeline)
             commands.setPushConstants(constants)
             commands.draw(3)

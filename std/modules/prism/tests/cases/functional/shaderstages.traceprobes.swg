@@ -92,7 +92,7 @@ private func requireSheets(trial: *StageTrial)
                 hits[0].w = 640
             }
 
-            let constants: [1] GpuProbeVolume = [probes.constant]
+            let constants: [1] Shading.ProbeConstants = [probes.constant]
             var trial:     StageTrial
             trial.device    = device
             trial.add(constants)

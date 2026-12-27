@@ -41,7 +41,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     Swag.require(bold != regular and view.document.typeFace.isBold())
     Swag.require(bold.styleName == "Bold" and view.document.hasCharacter('ع'))
     Swag.require(view.faceButton.text() == view.faceNames[1] and view.faceIndex == 1)
-    let sheet = InfoSheet.create(ref host.root)
+    let sheet = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     Swag.require(Utf8.contains(sheet.text(), "PostScript name\nSwagScopeArabicFixture-Bold"))
 
@@ -504,7 +504,7 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
     Swag.require(doc.cellAt(point) == index and doc.cellAt({doc.layout.gridLeft - 4, point.y}) == Swag.U64.Max)
 
     doc.shown = 'ع'
-    let sheet = InfoSheet.create(ref host.root)
+    let sheet = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Unicode\nU+0639 · ع") and Utf8.contains(text, "Glyph index\n"), text)

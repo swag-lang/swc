@@ -269,9 +269,9 @@ impl Document
             else
             {
                 let alpha = color.w == OpaqueAlpha ? 1_f32 : Math.clamp(color.w * scale, 0, 1)
-                deref color = {linearFromSrgb(Math.clamp(color.x * scale, 0, 1)),
-                               linearFromSrgb(Math.clamp(color.y * scale, 0, 1)),
-                               linearFromSrgb(Math.clamp(color.z * scale, 0, 1)),
+                deref color = {Shading.decodeSrgb(Math.clamp(color.x * scale, 0, 1)),
+                               Shading.decodeSrgb(Math.clamp(color.y * scale, 0, 1)),
+                               Shading.decodeSrgb(Math.clamp(color.z * scale, 0, 1)),
                                alpha}
             }
 

@@ -1569,6 +1569,12 @@ impl ViewerWindow
     // Aligns the query with the active viewer's header or the document's right edge.
     mtd layoutSearchBar()
     {
+        // A window that is being destroyed still lays out, and moves nothing.
+        if .isPendingDestroy
+        {
+            return
+        }
+
         if .infoSheet.docked
         {
             .setInformationMargins(.fullScreen ? 0 : .stripInset(), 0)
@@ -2000,7 +2006,7 @@ impl ViewerWindow
 
             // Trailing actions are registered from the window controls toward the title.
             result.createAppearanceChrome()
-            with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .More, "scope.window.menu")
+            with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .Settings, "scope.window.menu")
             {
                 .sigPressed     += func|window = result|(_) { window.captionDocument().showWindowMenu() }
                 .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
@@ -2100,7 +2106,33 @@ impl ViewerWindow
     mtd openCommandMenu()
     {
         let document = .captionDocument()
-        document.lens.openCommandMenu(ref .commandsCaptionButton.button)
+        let menu = document.lens.createCommandMenu()
+        let text = appStrings()
+        let gui  = Gui.strings()
+        let size = .themeMetrics().menuPopup_IconSize
+        for family in menu.items where family and family.popup != null
+        {
+            let name = family.name.text
+            if name == text.lens_File            { family.icon = .theme().icon(.File, size) }
+            else if name == text.scene_SceneList { family.icon = .theme().icon(.Duplicate, size) }
+            else if name == text.lens_View       { family.icon = .theme().icon(.Eye, size) }
+            else if name == text.lens_Find       { family.icon = .theme().icon(.Search, size) }
+            else if name == text.lens_Folder     { family.icon = .theme().icon(.Folder, size) }
+            else if name == text.lens_Playback   { family.icon = .theme().icon(.Play, size) }
+            else if name == gui.lens_Application { family.icon = .theme().icon(.Settings, size) }
+
+            for group in family.popup.items where group and group.popup != null
+            {
+                let title = group.name.text
+                if title == text.scene_Layout          { group.icon = .theme().icon(.Grid, size) }
+                else if title == text.menu_ThisFile    { group.icon = .theme().icon(.File, size) }
+                else if title == text.scene_Transport  { group.icon = .theme().icon(.Link, size) }
+                else if title == gui.appearance_Theme  { group.icon = .theme().icon(.Appearance, size) }
+                else if title == gui.appearance_Language { group.icon = .scopeIcon(.Html, size) }
+            }
+        }
+
+        discard menu.doModal(ref .commandsCaptionButton.button, autoDestroy: true)
     }
 
     // Opens the standard product identity and provenance dialog.

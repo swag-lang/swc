@@ -71,7 +71,7 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
                 streaming.loader.waitFor(streamed.head)
                 streaming.readCookedHeader(streamed)
                 Swag.require(streamed.pack != null)
-                streaming.levelsFailed(streamed)
+                streaming.levelsFailed(streamed, streamed.tailFirst)
             }
 
             streaming.loader.waitFor(streamed.whole)
@@ -79,7 +79,7 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
             cache.waitPublications()
             let cooks = ref activity.cooks[cast(u32, ViewCook.Textures)]
             Swag.check(cooks.cooked == (onDemand ? 1 : 0) and cooks.queued == 0 and cooks.failed == 0)
-            Swag.check(cache.stats().published == published + (onDemand ? 1_u64 : 0))
+            Swag.check(cache.stats().published == published + (onDemand ? 2_u64 : 0))
             if not Swag.jit()
             {
                 Swag.check(File.exists(pack) == onDemand)
@@ -182,4 +182,51 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
             loader.release(second)
         }
     }
+}
+
+// A mip read submitted after eviction must fail even when the file was read earlier.
+// Such a failure leaves the drawable mip chain intact for the rest of the activation.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "source.png")
+    let image = Pixel.Image.create(1536, 1536, .RGBA8)
+    let bytes = expect image.encode("source.png")
+    discard expect File.writeAllBytes(path, bytes)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    cookImage(ref cache, path, bytes.count())
+
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.localFiles.options.threads = 1
+    streaming.loader = Streaming.Loader.create({manual: true})
+    streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let texture = ref streaming.images[0]
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    streaming.readLookup(texture)
+    streaming.loader.waitFor(texture.head)
+    streaming.readCookedHeader(texture)
+    streaming.loader.waitFor(texture.mip0Request)
+    streaming.advanceMip0(texture)
+    let tail = texture.pack
+    Swag.require(tail != null and texture.mip0Pack != null)
+    let detail = cache.localPath(TextureCook.mip0Cooker(), texture.cook.key)
+    let prefix = expect Streaming.Pack.Index.readPrefix(detail)
+    Swag.require(prefix.count > Streaming.Pack.Alignment)
+    let first = streaming.requestCookedRange(texture, 0, 1)
+    streaming.loader.waitFor(first)
+    Swag.require(streaming.loader.state(first) == .Ready)
+    streaming.loader.release(first)
+
+    expect File.delete(detail)
+    texture.resident = texture.tailFirst
+    texture.requests[0] = streaming.requestCookedRange(texture, 0, 1)
+    streaming.loader.waitFor(texture.requests[0])
+    Swag.require(streaming.loader.state(texture.requests[0]) == .Failed)
+    streaming.levelsFailed(texture, 0)
+    Swag.require(texture.stage == .Levels and texture.pack == tail and texture.resident == texture.tailFirst)
+    Swag.require(not texture.mip0Pack and texture.mip0Retried and not texture.hasMip0Work())
 }

@@ -11,7 +11,7 @@ using Core
     let gpu: IDevice = device
 
     var words              = SoftGpu.loadWords("device-address.spv")
-    let pipeline           = expect device.createComputeOf(ComputePipelineDesc{shaders: {name: "test.AddressCompute"}, pushConstantBytes: 16}, words.toSlice())
+    let pipeline           = expect device.createComputeOf(ComputePipelineDesc{shaders: {name: "test.AddressCompute"}, pushConstantBytes: 16}, {owned: words})
     let values:    [8] u32 = [1, 2, 3, 4, 5, 6, 7, 8]
     let bytes              = Swag.makeSlice(cast([*] const u8, values.buffer), 32)
     let source             = expect gpu.createBuffer(BufferDesc{size: 32, usage: .Storage, deviceAddress: true}, bytes)

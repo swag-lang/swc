@@ -467,7 +467,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
     let culling = ref onGpu.viewState.gpuCulling
     let views   = seededShadowViews(ref onGpu)
     let draws   = shadowCutDraws(gpu, ref onGpu)
-    Swag.require(culling.seeded and culling.seeds[0].shadow != ClusterSeedPrimitive.NoBucket, "the shadow culling seeds no caster of the cut")
+    Swag.require(culling.seeded and culling.seeds[0].shadow != Shading.CutNone, "the shadow culling seeds no caster of the cut")
     Swag.require(views.views == onGpu.shadows.viewCount and draws.clusters > 0, "the seeded casters draw no cluster")
     Swag.require(draws.classic > 0, "no seeded caster draws its classic level: the test shows nothing of the gate")
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")

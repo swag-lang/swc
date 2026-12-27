@@ -229,7 +229,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, ProbeFragment, name: "test.probeSky"},
                                               cullMode: .None,
                                               depthTest: false,
-                                              pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
+                                              pushConstantBytes: cast(u32, #sizeof(Shading.EnvironmentConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 8, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
@@ -661,7 +661,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     let pipeline = expect gpu.createPipeline({shaders: {CoverScreenSwag, SheenFurnaceFragment, name: "test.probeSheen"},
                                               cullMode: .None,
                                               depthTest: false,
-                                              pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
+                                              pushConstantBytes: cast(u32, #sizeof(Shading.EnvironmentConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)

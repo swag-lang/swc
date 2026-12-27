@@ -399,7 +399,7 @@ impl SceneMarks
             let emission = material.emissive
             let scale    = view.exposure
             let toClip   = world.transforms[draw.instance].multiplied(view.viewProjection)
-            var push     = Shading.MarkPush{toClip: deref cast(*const Shading.Columns4x4, ref toClip),
+            var push     = Shading.MarkPush{toClip: columnsOf(toClip),
                                             baseColor: [color.x * scale, color.y * scale, color.z * scale, color.w],
                                             view: [view.width, view.height, view.clipDepth, view.pull],
                                             size: size, vertices: set.vertices.index, flags: flags, instance: draw.instance}

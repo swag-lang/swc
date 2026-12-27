@@ -192,15 +192,14 @@ func occlusionStage()->string
 
     const Stage = #run occlusionStage()
     let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.probeocclusion"},
-                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+                                                     pushConstantBytes: cast(u32, #sizeof(Shading.TransparentVisibilityPush))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 13, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
 
-    var constants = renderer.rayScene.constants()
-    constants.passTables[0] = destination.index
+    let constants = Shading.TransparentVisibilityPush{scene: renderer.rayScene.tables(), destination: destination.index}
     var commands: CommandList
     commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
@@ -307,7 +306,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     commands.barrier(Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
     commands.barrier(Barrier.ofTexture(placements, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
-    commands.setPushConstants(TransparentVisibilityFilterConstants{clipToPrevious: Matrix4x4.createIdentity(),
+    commands.setPushConstants(Shading.TransparentFilterPush{clipToPrevious: columnsOf(Matrix4x4.createIdentity()),
                                                                    source: sourceEntry.index, destination: filteredEntry.index,
                                                                    previous: priorEntry.index, previousPlacements: priorPlacementsEntry.index,
                                                                    placements: placementsEntry.index, reach: 0.3})

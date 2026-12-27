@@ -2,21 +2,12 @@
 
 using Core, Core.Math
 
-struct ParticleRecord
-{
-    sphere: Vector4
-    color:  Vector4
-    effect: Vector4
-}
-
-#assert(#sizeof(ParticleRecord) == 48)
-
 // Only ribbons need the two extra records, stored after the sorted draw records.
 private struct ParticleRibbonSegment
 {
-    start: ParticleRecord
-    end:   ParticleRecord
-    side:  ParticleRecord
+    start: Shading.ParticleRecord
+    end:   Shading.ParticleRecord
+    side:  Shading.ParticleRecord
 }
 
 struct ParticleDraws
@@ -35,7 +26,7 @@ impl ParticleDraws
 {
     const MinPaneSegments = 256_u32
 
-    mtd const record(commands: *CommandList, constants: ForwardConstants, first, end: u64)
+    mtd const record(commands: *CommandList, constants: Shading.ForwardPush, first, end: u64)
         where ends commands.commands
     {
         commands.setPipeline(.pipeline)
@@ -56,7 +47,7 @@ impl ParticleUpload
     mtd create(device: IDevice, count: u64) fail
     {
         let capacity = Math.max(256_u64, 1_u64 << (64 - Math.leadingZeros(count - 1)))
-        .buffer = try device.createBuffer({size: capacity * #sizeof(ParticleRecord), usage: .Storage, memory: .Upload}, [])
+        .buffer = try device.createBuffer({size: capacity * #sizeof(Shading.ParticleRecord), usage: .Storage, memory: .Upload}, [])
         defer #fail .release(device)
         .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
         .capacity   = capacity
@@ -140,15 +131,15 @@ impl Renderer
         }
 
         var bytes   = try .device.mapBuffer(upload.buffer)
-        let records = cast([*] ParticleRecord, bytes.buffer)
+        let records = cast([*] Shading.ParticleRecord, bytes.buffer)
         for key, index in keys.toSlice()
         {
             let source = key & DrawIndexMask
             if source < sprites.count
             {
                 let sprite = ref sprites[source]
-                records[index] = {{sprite.position.x, sprite.position.y, sprite.position.z, sprite.radius},
-                                  sprite.color, {sprite.emission, sprite.softDistance, 0, 0}}
+                records[index] = {sphere: [sprite.position.x, sprite.position.y, sprite.position.z, sprite.radius],
+                                  color: vectorOf(sprite.color), effect: [sprite.emission, sprite.softDistance, 0, 0]}
             }
             else
             {
@@ -161,8 +152,8 @@ impl Renderer
             }
         }
 
-        try .device.flushBuffer(upload.buffer, 0, recordCount * #sizeof(ParticleRecord))
-        let projected = OccludedDrawBounds.of(WorldBox.from(bounds), Matrix4x4.createIdentity(), d.frame.viewProjection)
+        try .device.flushBuffer(upload.buffer, 0, recordCount * #sizeof(Shading.ParticleRecord))
+        let projected = OccludedDrawBounds.of(WorldBox.from(bounds), Matrix4x4.createIdentity(), matrixOf(d.frame.viewProjection))
         let region    = projected.nearest <= 0 ? TransmissionRegion.full(d.width, d.height)
                         : TransmissionRegion.projected(projected.low, projected.high, d.width, d.height)
         return {keys: keys.toSlice(), entry: upload.descriptor.index, ribbonCount: cast(u32, ribbons.count), depth: d.gbuffer, region: region}
@@ -239,11 +230,11 @@ private func collectRibbon(strip: *const ParticleTrailStrip, d: *const ViewDraw,
                 let center = start.position * 0.5 + end.position * 0.5
                 let distance = (center - d.eye).dot(forward)
                 keys.add((cast(u64, ~orderedBits(distance)) << 32) | (spriteCount + ribbons.count))
-                ribbons.add({start: {{start.position.x, start.position.y, start.position.z, 0}, start.color,
-                                    {strip.emission, strip.softDistance, 0, 0}},
-                             end: {{end.position.x, end.position.y, end.position.z, 0}, end.color,
-                                   {startSide.x, startSide.y, startSide.z, 0}},
-                             side: {sphere: {endSide.x, endSide.y, endSide.z, 0}}})
+                ribbons.add({start: {[start.position.x, start.position.y, start.position.z, 0], vectorOf(start.color),
+                                     [strip.emission, strip.softDistance, 0, 0]},
+                             end: {[end.position.x, end.position.y, end.position.z, 0], vectorOf(end.color),
+                                   [startSide.x, startSide.y, startSide.z, 0]},
+                             side: {sphere: [endSide.x, endSide.y, endSide.z, 0]}})
                 bounds.add(segmentBounds)
             }
         }

@@ -93,9 +93,49 @@ their push constants carry ([[Prism.CommandList.setPushConstants]], at most 128 
 constant blocks hold only 32-bit scalars, vectors of four and matrices of four columns. Index zero of the first three tables is a null entry; index zero of the storage texture
 and acceleration structure tables is empty and must not be read.
 
-Shaders are functions of Swag with `Swag.Shader`. A stage of [[Prism.ShaderSources]] is one text: a line that names its
-function, with the bits of its generic arguments, then the files that declare it, each after a line with its name. The
-files use each other and `Swag`, and nothing else.
+Shaders are functions of Swag with `Swag.Shader`. A stage of [[Prism.ShaderSources]] is a
+[[Prism.StageSource]]: a function that is compiled with the program, or a text that the device compiles.
+
+### Functions of the program
+
+`Swag.shaderOf(f)` is the way for a program or a script that knows its shaders when it is built:
+
+```swag
+struct BlurPush
+{
+    source: u32
+    target: u32
+    width:  u32
+    height: u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func blur!{Radius: u32}(push: BlurPush) { ... }
+
+let shader   = Swag.shaderOf(blur!{4})
+let pipeline = try device.createComputePipeline({shaders: {compute: shader}})
+
+commands.setPipeline(pipeline)
+commands.setPushConstants(BlurPush{source: from.index, target: to.index, width: width, height: height})
+commands.dispatchInvocations(shader, width, height)
+```
+
+- A mistake of the shader is an error of the build, and the program and the shader share their structures and functions.
+- Every stage of a graphics, compute or mesh pipeline and of its fallback takes one, beside texts when needed.
+- Such a stage needs neither the compiler of the device nor a cook tier, so it works with `compileShaders` off.
+- What the function tells is not said again. A `pushConstantBytes` of zero is the size that the functions read, and a
+  smaller one than that fails. An empty `ShaderSources.name` is the name of the function of the mesh, vertex or compute stage.
+- [[Prism.CommandList.dispatchInvocations]] takes the size of the work and rounds it up to the workgroup of the shader.
+- A function given as another stage than its own fails the creation of the pipeline.
+- What runs at compile time has no SPIR-V to give: create the pipeline when the program runs.
+
+`tools/std/prism/shader-function.swgs` is a complete script, which runs on [[Prism.CpuDevice]].
+
+### Texts
+
+A text is for a shader whose variants are only known while the program runs, as the materials of Prism: a line that names
+its function, with the bits of its generic arguments, then the files that declare it, each after a line with its name.
+The files use each other and `Swag`, and nothing else.
 
 ```swag
 const Tint = """
@@ -121,6 +161,8 @@ const Tint = """
     }
     """
 ```
+
+### What a shader reads
 
 A parameter with `Swag.StageInput` is what the stage before gives, and the other structure is the push constants. The functions of `Swag.Gpu` take the set, the binding and
 the index of an entry of a table:
@@ -163,7 +205,7 @@ queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
 the images a graphics pipeline draws into, from [[Prism.AttachmentLayout]].
 
-Vulkan takes SPIR-V. The device cooks it through `Prism.ShaderCache`, as an asset of `Prism.Cook`: it
+Vulkan takes SPIR-V. A function given by `Swag.shaderOf` brings its own. The device cooks the one of a text through `Prism.ShaderCache`, as an asset of `Prism.Cook`: it
 looks a stage up in its local tier, in the baked set that ships with a program, built by
 `tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with
 `swc`, which Prism contains. A device opened with `compileShaders` off runs from the tiers alone. A pipeline that names fallback stages
@@ -268,7 +310,7 @@ and bake a shader set that a device that compiles nothing then draws from.
 | suspended and resumed lists | `VK_RENDERING_SUSPENDING_BIT`, `VK_RENDERING_RESUMING_BIT` | `D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS`, `D3D12_RENDER_PASS_FLAG_RESUMING_PASS` |
 | `beginDepthPass`, `PassRegion` | `vkCmdBeginRendering` with a depth attachment only, render area, viewport and scissor on the region | depth-only render pass, viewport and scissor on the region |
 | `SamplerDesc.compare` | `compareEnable`, `VK_COMPARE_OP_LESS_OR_EQUAL` | comparison filter, `D3D12_COMPARISON_FUNC_LESS_EQUAL` |
-| `dispatch`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` |
+| `dispatch`, `dispatchInvocations`, `dispatchIndirect` | `vkCmdDispatch`, `vkCmdDispatchIndirect` | `Dispatch`, `ExecuteIndirect` |
 | `drawIndexed` with `instances` | `vkCmdDrawIndexed`, first instance zero | `DrawIndexedInstanced`, start instance zero |
 | `drawIndirect`, `drawIndexedIndirect` | `vkCmdDraw*Indirect` | `ExecuteIndirect` |
 | timestamps | timestamp query pool, `timestampPeriod` | timestamp query heap, queue frequency |
@@ -282,4 +324,4 @@ and bake a shader set that a device that compiles nothing then draws from.
 
 ## Finding a pipeline in Vulkan tools
 
-Set `ShaderSources.name` on every graphics and compute pipeline, including pipelines prepared in advance. Use the main shader filename or a stable pass name. Pipeline creation fails for an empty name. With `VK_EXT_debug_utils`, Prism labels the shader modules and native pipelines with this name and labels command buffers with their render graph pass while recording. To instrument selected shaders with Khronos GPU-assisted validation, set `VK_KHRONOS_VALIDATION_GPUAV_SELECT_INSTRUMENTED_SHADERS=1` and set `VK_KHRONOS_VALIDATION_GPUAV_SHADERS_TO_INSTRUMENT` to the matching names.
+Set `ShaderSources.name` on every graphics and compute pipeline, including pipelines prepared in advance. Use the main shader filename or a stable pass name. Pipeline creation fails for an empty name, unless its main stage is a function of the program, which gives its own. With `VK_EXT_debug_utils`, Prism labels the shader modules and native pipelines with this name and labels command buffers with their render graph pass while recording. To instrument selected shaders with Khronos GPU-assisted validation, set `VK_KHRONOS_VALIDATION_GPUAV_SELECT_INSTRUMENTED_SHADERS=1` and set `VK_KHRONOS_VALIDATION_GPUAV_SHADERS_TO_INSTRUMENT` to the matching names.

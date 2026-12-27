@@ -110,22 +110,6 @@ private func bloomAt(push: *const TonemapPush, fragment, outputSize: F32x2)->F32
     return mix(mix(texels[0], texels[1], part.x), mix(texels[2], texels[3], part.x), part.y)
 }
 
-// Encodes linear values with the sRGB transfer function of IEC 61966-2-1.
-private func encodeSrgb(linear: F32x3)->F32x3
-{
-    let low  = linear * 12.92
-    let high = power(linear, 1.0 / 2.4) * 1.055 - 0.055
-    return Swag.vecSelect(linear >= splat3(0.0031308), high, low)
-}
-
-// Decodes values encoded with the sRGB transfer function.
-private func decodeSrgb(encoded: F32x3)->F32x3
-{
-    let low  = encoded / 12.92
-    let high = power((encoded + 0.055) / 1.055, 2.4)
-    return Swag.vecSelect(encoded >= splat3(0.04045), high, low)
-}
-
 private func localCell(push: *const TonemapPush, at: S32x2)->F32x4
 {
     let size = push.localGrid

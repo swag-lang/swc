@@ -32,7 +32,7 @@ impl WindBend
 func windBend(wind: WindSample, response: F32x4, model: Columns4x4, position: F32x3)->WindBend
 {
     var result: WindBend
-    if response.z + response.w <= 0 or Swag.vecAll(wind.mean.xyz == 0)
+    if windReachOf(response) <= 0 or Swag.vecAll(wind.mean.xyz == 0)
     {
         return result
     }

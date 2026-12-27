@@ -51,10 +51,7 @@ struct ShadowReceiver
 
 // Points of a disk, along the golden angle. Every receiver has the same ones, so that a moving camera does not change what they read.
 private const DiskPoints = 16_u32
-private const ShadowDisk: [DiskPoints] F32x2 = [[0.176777, 0], [-0.225772, 0.206826], [0.034558, -0.393771], [0.284571, 0.371173],
-                                                [-0.522223, -0.092374], [0.494695, -0.314685], [-0.165466, 0.615525], [-0.315561, -0.607594],
-                                                [0.684642, 0.250030], [-0.712256, 0.294009], [0.343355, -0.733729], [0.253730, 0.808932],
-                                                [-0.764746, -0.443186], [0.897134, -0.197232], [-0.547507, 0.778772], [-0.126487, -0.976090]]
+private const ShadowDisk: [DiskPoints] F32x2 = #run goldenDisk!{DiskPoints}()
 
 // Weight that a search finds when all its points are behind casters, but for their rounding.
 const Umbra = 15.999_f32
@@ -173,8 +170,10 @@ impl ShadowReceiver
         return .isPerspective ? 1 / line : line
     }
 
-    // Returns the radius in texels of the penumbra of a caster at the distance `blocker`, on the receiver.
-    private mtd const penumbra(receiver, blocker, radius: f32)->f32
+    // Returns the radius in texels of the penumbra of a caster at the distance `blocker`, on a receiver at the distance `receiver`, for a
+    // light of radius `radius`: see [[LightRecord.shadowRadius]]. In perspective, it is the disk of the light seen from the receiver
+    // through the plane of the caster.
+    mtd const penumbra(receiver, blocker, radius: f32)->f32
     {
         let spread = Swag.max(receiver - blocker, 0) * radius
         return .isPerspective ? spread / (Swag.max(blocker, 1e-6) * .texelSize * Swag.max(receiver, 1e-6)) : spread / .texelSize
@@ -467,13 +466,59 @@ impl SceneLights
         return coverage > 0 ? lit : splat3(1)
     }
 
+    // Samples opaque directional casters at a projected light entry point. The
+    // bilinear comparison filters the map over one texel without tracing a penumbra.
+    mtd const directionalPointVisibility(slot: u32, place: F32x3)->f32
+    {
+        let header      = .header()
+        let directional = header.directional[slot]
+        if directional.w != 0
+        {
+            let pages = ShadowPages{.descriptor, directional.w}
+            var lit: f32
+            if pages.pointVisibility(place, pages.shadow().levelAt(place), header.textures.w, ref lit)
+            {
+                return lit
+            }
+        }
+
+        let count = directional.z
+        if count == 0 or Swag.vecDot(withAlpha(place, 1), header.viewDepth) > header.splits[slot][count - 1]
+        {
+            return 1
+        }
+
+        let texel = header.shadow.x
+        let bias  = .shadowView(directional.y).texelSize
+        for cascade in count
+        {
+            let view  = .shadowView(directional.y + cascade)
+            let clip  = transform(view.toView, [place.x, place.y + bias * view.offset, place.z, 1])
+            if clip.w <= 0 or clip.z < 0 or clip.z > clip.w
+            {
+                continue
+            }
+
+            let at = clip.xyz / clip.w
+            if Swag.vecAny(at.xy < view.rect.xy + view.margin) or Swag.vecAny(at.xy > view.rect.zw - view.margin)
+            {
+                continue
+            }
+
+            let uv = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
+            return Swag.Gpu.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+        }
+
+        return 1
+    }
+
     // Returns the share of the light that reaches a surface past the casters, one for a light without a shadow. A directional light reads
     // its pages first, and the cascades where no drawn page holds the surface. `HasMarks` asks for the pages of a surface that no depth
     // marks, as a transparent one.
-    mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
+    mtd const casterVisibility!{IsDirectional: bool, IsPunctual: bool, HasFilters: bool, HasMarks: bool, ClassicOnly: bool = false}(light: *const LightRecord, surface: *const ShadowSurface)->F32x3
     {
         let radius = IsPunctual ? 0.0_f32 : light.shadowRadius()
-        #static if IsDirectional
+        #static if IsDirectional and not ClassicOnly
         {
             let record = .header().directional[light.shadows.y].w
             if record != 0

@@ -802,7 +802,7 @@ impl VirtualShadowMaps
     // the slot. The records of the slots take the template with no filter to peel; those of the
     // second filter pool peel the tints of the first. The slot keeps the counters the CPU knows
     // until it is submitted ([[VirtualShadowMaps.submitted]]).
-    mtd capture(device: IDevice, slot: u32, template: FrameRecord, frameIndex: u64 = 0, frameStart: u64 = 0, profile: maybe *ProfileSnapshot = null)->u32 fail
+    mtd capture(device: IDevice, slot: u32, template: Shading.FrameConstants, frameIndex: u64 = 0, frameStart: u64 = 0, profile: maybe *ProfileSnapshot = null)->u32 fail
         where ends .frames
     {
         if .frames.count <= slot
@@ -849,8 +849,8 @@ impl VirtualShadowMaps
         var mapped = try device.mapBuffer(frame.input)
         let target = cast([*] u32, mapped.buffer)
         Memory.copy(target, .input.toSlice().buffer, .input.count * #sizeof(u32))
-        Memory.copy(target + .input.count, ref first, #sizeof(FrameRecord))
-        Memory.copy(target + .input.count + RecordWords, ref second, #sizeof(FrameRecord))
+        Memory.copy(target + .input.count, ref first, #sizeof(Shading.FrameConstants))
+        Memory.copy(target + .input.count + RecordWords, ref second, #sizeof(Shading.FrameConstants))
         target[6] = .secondPool.isValid() ? 2 : 1
         target[7] = .clearState ? 0 : 1
         try device.flushBuffer(frame.input, 0, bytes)
@@ -2240,7 +2240,7 @@ impl IRenderPass for VirtualPagePass
             commands.setPipeline(.markPipeline)
             commands.setPushConstants(Shading.VirtualMarkPush{lights: .lightData, depth: depth.index, sampler: .sampler, marks: .marks,
                                                               size: [.width, .height], samples: .samples,
-                                                              toWorld: deref cast(*const Shading.Columns4x4, ref .inverseViewProjection)})
+                                                              toWorld: columnsOf(.inverseViewProjection)})
             commands.dispatch((.width + 7) / 8, (.height + 7) / 8)
 
         case .Allocate:

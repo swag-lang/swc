@@ -8,7 +8,7 @@ struct ViewWarning
 {
     public
     {
-        key:      String     // Identity of the budget: `device-memory`, `geometry-budget` or `image-budget`.
+        key:      String     // Stable identity of the pressure warning.
         message:  String     // What is exceeded, on one line.
         severity: DebugDraw.HudSeverity = .Error
     }
@@ -28,6 +28,12 @@ internal struct ViewWarnings
     items:        Array!{HeldViewWarning}
     revision:     u64     // Changes with `items`.
     meshEvicted:  u64 = Swag.U64.Max     // Geometry levels evicted at the last check; none before the first.
+    cookLimited:  u64
+    textureLimited: u64
+    otherLimited: u64
+    cacheFull:    u64
+    cacheWrites:  u64
+    sharedWrites: u64
     imageEvicted: u64 = Swag.U64.Max     // Image levels evicted at the last check; none before the first.
 }
 
@@ -39,6 +45,12 @@ internal impl ViewWarnings
     const DeviceMemoryKey = "device-memory"
     const GeometryKey     = "geometry-budget"
     const ImageKey        = "image-budget"
+    const MeshCookKey     = "mesh-cook-budget"
+    const TextureCookKey  = "texture-cook-budget"
+    const CookCacheKey    = "cook-cache-space"
+    const CookWriteKey    = "cook-cache-write"
+    const SharedCookWriteKey = "shared-cook-cache-write"
+    const CookMemoryKey   = "cook-memory-budget"
 
     // Returns whether the warning `key` is shown.
     mtd const has(key: string)->bool
@@ -88,7 +100,7 @@ internal impl ViewWarnings
     // The device memory warns while the process uses more than its budget, and, once shown, until
     // its use falls under 97 percent of it. A streaming budget warns while it is nine tenths full
     // and evicts levels the frames need.
-    mtd check(memory: RendererMemory, now: u64)
+    mtd check(memory: RendererMemory, now: u64, cook: Cook.CacheStats = {})
         where ends .items
     {
         let device = memory.device
@@ -112,6 +124,31 @@ internal impl ViewWarnings
             .raise(ImageKey, message, .Warning, now)
         }
 
+        if evicting(ref .cookLimited, cook.meshCookLimited)
+        {
+            .raise(MeshCookKey, "CPU memory budget limited mesh cooking", .Warning, now)
+        }
+        if evicting(ref .textureLimited, cook.textureCookLimited)
+        {
+            .raise(TextureCookKey, "CPU memory budget limited texture cooking", .Warning, now)
+        }
+        if evicting(ref .otherLimited, cook.otherCookLimited)
+        {
+            .raise(CookMemoryKey, "CPU memory budget limited asset cooking", .Warning, now)
+        }
+        if evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
+        {
+            .raise(CookCacheKey, "Cook cache is full. Some assets have temporary detail.", .Warning, now)
+        }
+        let writeErrors = cook.localWriteFailures - Math.min(cook.localWriteFailures, cook.localCacheFull)
+        if evicting(ref .cacheWrites, writeErrors)
+        {
+            .raise(CookWriteKey, "Cook cache write failed. See the cooking log.", .Warning, now)
+        }
+        if evicting(ref .sharedWrites, cook.sharedWriteFailures)
+        {
+            .raise(SharedCookWriteKey, "Could not publish results to the shared cook cache.", .Warning, now)
+        }
         .expire(now)
     }
 

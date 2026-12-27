@@ -1227,8 +1227,8 @@ func coveredPixels(image: Pixel.Image)->u32
     let gated   = onGpu.meshFirst[0]
     let ungated = gated + 1
     Swag.require(onGpu.meshFirst[1] == gated + 2, "the waves are not two primitives of one mesh")
-    Swag.require(onGpu.viewState.gpuCulling.seeds[gated].camera != ClusterSeedPrimitive.NoBucket and
-                 onGpu.viewState.gpuCulling.seeds[ungated].camera != ClusterSeedPrimitive.NoBucket,
+    Swag.require(onGpu.viewState.gpuCulling.seeds[gated].gates[1] != Shading.CutNone and
+                 onGpu.viewState.gpuCulling.seeds[ungated].gates[1] != Shading.CutNone,
                  "the camera views of the waves are not gated")
 
     // The classic levels of the second primitive leave the GPU: its camera views lose their gate.
@@ -1240,9 +1240,9 @@ func coveredPixels(image: Pixel.Image)->u32
 
     let settled = expect gpu.readTarget(target)
     let culling = ref onGpu.viewState.gpuCulling
-    Swag.require(culling.seeds[ungated].mesh != ClusterSeedPrimitive.NoMesh and culling.seeds[ungated].camera == ClusterSeedPrimitive.NoBucket,
+    Swag.require(culling.seeds[ungated].mesh != Shading.CutNone and culling.seeds[ungated].gates[1] == Shading.CutNone,
                  "the second primitive is not seeded without a gate")
-    Swag.require(culling.seeds[gated].camera != ClusterSeedPrimitive.NoBucket, "the first primitive loses its gate")
+    Swag.require(culling.seeds[gated].gates[1] != Shading.CutNone, "the first primitive loses its gate")
     Swag.require(culling.seedRoom.measured() and culling.cameraPool.measured(), "the rooms of the gated views were not measured")
 
     // Frames that find room for one gated seed, one cluster and one value, each read back.

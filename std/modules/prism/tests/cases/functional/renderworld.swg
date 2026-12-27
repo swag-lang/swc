@@ -588,11 +588,11 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     Swag.require(device.bufferWrites.count == writes + 2)
     for write in device.bufferWrites[writes until device.bufferWrites.count]
     {
-        Swag.require(write.size == #sizeof(DrawRecord))
+        Swag.require(write.size == #sizeof(Shading.DrawConstants))
     }
 
-    requireMatrix(renderer.drawTable().records[first.slot].model, moved, 0)
-    requireMatrix(renderer.drawTable().records[second.slot].model, moved, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[first.slot].model), moved, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[second.slot].model), moved, 0)
 
     // Placing an instance where it already is writes nothing.
     world.setTransform(first, moved)
@@ -603,10 +603,10 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     var copy = world
     copy.setTransform(first, Matrix4x4.createIdentity())
     expect renderer.uploadDrawTable(ref copy)
-    requireMatrix(renderer.drawTable().records[first.slot].model, Matrix4x4.createIdentity(), 0)
-    requireMatrix(renderer.drawTable().records[second.slot].model, moved, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[first.slot].model), Matrix4x4.createIdentity(), 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[second.slot].model), moved, 0)
     expect renderer.uploadDrawTable(ref world)
-    requireMatrix(renderer.drawTable().records[first.slot].model, moved, 0)
+    requireMatrix(matrixOf(renderer.drawTable().records[first.slot].model), moved, 0)
 }
 
 // Refreshing a node leaves alone the skins it does not reach: their poses, set since from

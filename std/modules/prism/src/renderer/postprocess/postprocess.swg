@@ -75,7 +75,7 @@ impl PostProcess
         name: "exposure.resolve.comp"}
 
     // Level offset that names the source texture instead of a level of the chain.
-    const SourceTexture = 0xFFFFFFFF_u32
+    const SourceTexture = Shading.SourceTexture
 
     // Bins of the exposure histogram, the first for black.
     const HistogramBins = 64_u32
@@ -244,7 +244,7 @@ impl PostProcess
             return
         }
 
-        let level  = .levels[0]
+        let level = .levels[0]
         output.constants.post.y = cast(f32, level.width)
         output.constants.post.z = cast(f32, level.height)
         let source = graph.createTexture("post source", {width: level.width, height: level.height,
@@ -306,11 +306,11 @@ impl PostProcess
                 graph.write(mapped, local)
                 recorders.add(ref .localPass)
 
-                output.localExposure          = local
-                output.constants.localGrid    = [cast(s32, width), cast(s32, height)]
-                output.constants.spacing      = cast(f32, LocalMapStep)
-                output.constants.contrast     = auto.localContrast.z > 0 ?
-                                                packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
+                output.localExposure       = local
+                output.constants.localGrid = [cast(s32, width), cast(s32, height)]
+                output.constants.spacing   = cast(f32, LocalMapStep)
+                output.constants.contrast  = auto.localContrast.z > 0 ?
+                                             packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
             }
         }
     }
@@ -326,76 +326,6 @@ impl PostProcess
         }
 
         return 1 - Math.exp(-seconds * speed)
-    }
-
-    // Returns the EV100 that `bins`, a histogram of exposed luminance as
-    // `shaders/exposure.histogram.swg` counts it, meters under `settings`, before adaptation,
-    // or `current` for a black frame. The reference of `shaders/exposure.resolve.swg`.
-    func meterEv100(bins: [..] const u32, settings: AutoExposure, manualScale, current: f32)->f32
-    {
-        Swag.assert(bins.count == HistogramBins, "the histogram has 64 bins")
-        var total = 0.0_f32
-        for index in 1 until bins.count
-        {
-            total += cast(f32, bins[index])
-        }
-
-        if total <= 0
-        {
-            return current
-        }
-
-        let low  = total * settings.lowPercentile
-        let high = total * settings.highPercentile
-        var seen, sumWeight, sumLog: f32
-        for index in 1 until bins.count
-        {
-            let count  = cast(f32, bins[index])
-            let weight = Math.clamp(seen + count, low, high) - Math.clamp(seen, low, high)
-            sumWeight += weight
-            sumLog    += weight * (MinLog2 + (cast(f32, index) - 0.5) / 63 * RangeLog2)
-            seen      += count
-        }
-
-        let average = sumWeight > 0 ? sumLog / sumWeight : MinLog2
-        return Math.clamp(average - Math.log2(manualScale) + 3, settings.minEv100, settings.maxEv100) - settings.compensation
-    }
-
-    // Returns the bin `shaders/exposure.histogram.swg` counts a texel of exposed `luminance` in.
-    func histogramBin(luminance: f32)->u32
-    {
-        if luminance <= 0
-        {
-            return 0
-        }
-
-        let t = Math.clamp((Math.log2(luminance) - MinLog2) / RangeLog2, 0, 1)
-        return Math.min(cast(u32, t * 63), 62) + 1
-    }
-
-    // Returns the fixed-point weight of a source texel: the center and highlights each add up to
-    // half a base sample, so the histogram keeps useful integer precision without float atomics.
-    func histogramWeight(x, y, width, height: u32, luminance: f32)->u32
-    {
-        let centeredX     = (cast(f32, x) + 0.5) / cast(f32, width) * 2 - 1
-        let centeredY     = (cast(f32, y) + 0.5) / cast(f32, height) * 2 - 1
-        let radialSquared = (centeredX * centeredX + centeredY * centeredY) * 0.5
-        let centerT       = Math.clamp((radialSquared - 0.0225) / 0.70, 0, 1)
-        let center        = 1 - centerT * centerT * (3 - 2 * centerT)
-
-        var highlight = 0.0_f32
-        if luminance > 0
-        {
-            let logLuminance   = Math.log2(luminance)
-            let highlightStart = Math.log2(0.18_f32)
-            let highlightRange = Math.log2(4.0_f32) - highlightStart
-            let highlightT     = Math.clamp((logLuminance - highlightStart) / highlightRange, 0, 1)
-            highlight = highlightT * highlightT * (3 - 2 * highlightT)
-        }
-
-        let centerWeight    = cast(u32, center * HistogramWeightAccent + 0.5)
-        let highlightWeight = cast(u32, highlight * HistogramWeightAccent + 0.5)
-        return cast(u32, HistogramWeightBase) + centerWeight + highlightWeight
     }
 }
 

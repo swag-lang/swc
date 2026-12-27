@@ -4,7 +4,8 @@
 //   swc run -f tools/std/prism/shaders/bake-shaders.swgs -bc release --run-arg OUTPUT [--run-arg SCENES]
 // The set is `OUTPUT/shaders`; ship it as `prism-shaders` beside the executable, or name it with
 // `SWAG_PRISM_SHADERS` or `VulkanDeviceOptions.bakedShaders`. The device compiles under the
-// validation layer and reads no other tier, so the set holds all it drew.
+// validation layer and reads no other tier, so the set holds all it drew. A device with other features,
+// such as ray queries or shorter buffer descriptors, cooks its own variants of the traced passes.
 #import("core", location: "swag@std")
 #import("prism", location: "swag@std")
 

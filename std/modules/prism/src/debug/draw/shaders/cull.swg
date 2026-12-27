@@ -29,14 +29,14 @@ private struct BlockBounds
     high:  F32x4     // Highest anchor, then the reach in pixels.
 }
 
-// What it reads for each shape.
-private struct ShapeRange
+// Where the edges and faces of a shape are in the buffers of the shapes.
+struct ShapeRange
 {
     firstEdge:   u32
     edgeCount:   u32
     firstVertex: u32
-    vertexCount: u32
-    radius:      f32
+    vertexCount: u32     // Corners of its faces, three a triangle.
+    radius:      f32     // Farthest point from its origin.
     pad:         [3] f32
 }
 
@@ -47,10 +47,10 @@ private struct DrawArguments
 }
 
 // Kinds of the blocks of shapes, records of a block, and vertices drawn for each record.
-private const KindWire       = 4_u32
-private const KindSolid      = 5_u32
-private const BlockRecords   = 256_u32
-private const RecordVertices = 6_u32
+private const KindWire  = 4_u32
+private const KindSolid = 5_u32
+const BlockRecords      = 256_u32
+const RecordVertices    = 6_u32
 
 // Reports whether the box from `low` to `high` lies past one side of the view, the sides moved out by `margin`, in clip
 // units, or behind the clip depth.

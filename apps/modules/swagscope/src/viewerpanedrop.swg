@@ -19,6 +19,7 @@ struct PaneDropZones
     areas:     [5] Math.Rectangle     // Indexed by zone; an empty one is not offered.
     labels:    [5] String
     hot:       PaneDropZone
+    centreIcon: ThemeIcons = .File
 }
 
 impl PaneDropZones
@@ -50,29 +51,60 @@ impl IWnd for PaneDropZones
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let corner  = metrics.corner_Control
-        let font    = .theme().createDefaultFontFs(14)
+        let font    = .theme().createDefaultFont(metrics.defaultFontSize)
+        let gap     = Explorer.HeaderGap
 
-        // The pane recedes under its zones, so their names read over any content.
-        painter.fillRect(.clientRect(), colors.surface.withAlphaF32(0.86))
+        // Keep the destination visible. Only the area under the pointer gets a ground.
+        painter.fillRect(.clientRect(), colors.surface.withAlphaF32(0.90))
         for index in 5
         {
             var area = .areas[index]
+            area.inflate(-gap * 0.5)
             if area.isEmpty()
             {
                 continue
             }
 
             let hot = cast(u32, .hot) == cast(u32, index)
-            area.inflate(-4)
-            var pen = Pen.createSolid(hot ? Voltage : colors.faintText.withAlphaF32(0.4), hot ? metrics.focusRing_Size : painter.hairline(metrics.wnd_BorderSize))
-            pen.borderPos = .Inside
             if hot
             {
-                painter.fillRoundRect(area, corner, corner, Voltage.withAlphaF32(0.12))
+                painter.fillRoundRect(area, corner, corner, colors.selection)
             }
 
-            painter.drawRoundRect(area, corner, corner, pen)
-            painter.drawStringCenter(area.horzCenter(), area.vertCenter(), .labels[index], font, hot ? colors.text : colors.softText)
+            let side   = index == 2 or index == 3
+            let size   = metrics.menuPopup_IconSize
+            let height = side ? PaneArtSize.y : size
+            if area.width < (side ? PaneArtSize.x : size) or area.height < height
+            {
+                continue
+            }
+
+            // The split picture also identifies its side when the translation is too wide.
+            let label = .labels[index].toString()
+            var width = Painter.measureString(label, font).width
+            if side
+            {
+                let other = .labels[index == 2 ? 3 : 2].toString()
+                width = Math.max(width, Painter.measureString(other, font).width)
+            }
+
+            let fits  = width + 2 * gap <= area.width and height + gap + font.height <= area.height
+            let x     = Math.round(area.horzCenter())
+            let y     = Math.round(area.vertCenter() - (height + (fits ? gap + font.height : 0)) * 0.5)
+            if side
+            {
+                paintAddPaneArt(me, painter, {Math.round(x - PaneArtSize.x * 0.5), y, PaneArtSize.x, PaneArtSize.y}, index == 2)
+            }
+            else
+            {
+                let icon = .theme().icon(index == 4 ? .ChevronDown : .centreIcon, size)
+                icon.paint(painter, Math.round(x - size * 0.5), y, hot ? colors.arc : colors.softText)
+            }
+
+            if fits
+            {
+                painter.drawStringCenter(x, y + height + gap + font.height * 0.5, label, font, hot ? colors.text : colors.softText)
+            }
         }
     }
 }
@@ -105,10 +137,9 @@ impl ViewerWorkspace
     }
 
     // What releasing `path` onto the pane of `document` does, in words.
-    private mtd dropCentreName(document: *ViewerWindow, path: string)->String
+    private mtd dropCentreName(document: *ViewerWindow, path: string, folder: bool)->String
     {
-        let text   = appStrings()
-        let folder = Directory.exists(path)
+        let text = appStrings()
         switch document.paneForm()
         {
         case .Tree:
@@ -176,14 +207,20 @@ impl ViewerWorkspace
             zones.areas[index] = area
         }
 
-        zones.labels[1] = ownPane ? String{} : .dropCentreName(document, path)
+        let folder = not ownPane and Directory.exists(path)
+        zones.labels[1] = ownPane ? String{} : .dropCentreName(document, path, folder)
+        zones.centreIcon = document.paneForm() == .Tree ? .Outline :
+                           document.paneForm() == .Folder or folder ? .Folder : .File
         if ownPane
         {
             zones.areas[1] = {}
         }
 
-        zones.labels[2] = String.from(text.drop_NewLeft)
-        zones.labels[3] = String.from(text.drop_NewRight)
+        let font = zones.theme().createDefaultFont(zones.themeMetrics().defaultFontSize)
+        let full = Math.max(Painter.measureString(text.drop_NewLeft, font).width, Painter.measureString(text.drop_NewRight, font).width)
+        let compact = full + 3 * Explorer.HeaderGap > areas[2].width
+        zones.labels[2] = String.from(compact ? text.scene_AddLeft : text.drop_NewLeft)
+        zones.labels[3] = String.from(compact ? text.scene_AddRight : text.drop_NewRight)
         zones.labels[4] = String.from(text.drop_NewBelow)
         zones.present(rect, zone)
         return zone

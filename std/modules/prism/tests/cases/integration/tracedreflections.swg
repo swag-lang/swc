@@ -32,8 +32,11 @@ using Core, Core.Math
         }
 
         """, files: [SwagScreenSpace, RayScene.SwagRays])
-    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.tracedreflections"},
-                                                     pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+    // The ranges below are short, whatever the device can name.
+    const RangeBytes = 256_u64
+    let stage        = RayVertexStorage.stageOf(Stage, RangeBytes)
+    let pipeline     = expect gpu.createComputePipeline({shaders: {compute: stage.toString(), name: "test.tracedreflections"},
+                                                     pushConstantBytes: cast(u32, #sizeof(TestTracePush))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
     defer gpu.destroyTexture(output)
@@ -42,11 +45,11 @@ using Core, Core.Math
 
     func checkReads(gpu: Prism.IDevice, pipeline: PipelineHandle, output: TextureHandle, destination: Descriptor, vertices: *const RayVertexStorage, indices: [4] u32, values: [..] const Vector4, upper = false)
     {
-        var constants: TraceConstants
-        constants.sceneTables[1] = vertices.binding()
-        constants.lightTables[3] = vertices.pageShift
-        constants.passTables[0]  = destination.index
-        constants.passTables[1]  = cast(u32, upper)
+        var constants: TestTracePush
+        constants.scene.geometry.y = vertices.binding()
+        constants.scene.lights.w = vertices.pageShift
+        constants.tables.x  = destination.index
+        constants.tables.y  = cast(u32, upper)
 
         var commands: CommandList
         commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
@@ -70,7 +73,6 @@ using Core, Core.Math
         deref value = {number, -number, 0.25, 1}
     }
 
-    const RangeBytes = 256_u64
     var vertices: RayVertexStorage
     defer vertices.release(gpu)
     expect vertices.write(gpu, values[0 until 15], RangeBytes)

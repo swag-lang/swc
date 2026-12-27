@@ -126,15 +126,15 @@ impl Renderer
             // The renderer sets the texture entries, the maps that views override and the scale of
             // streamed normals, whatever the values of the material are.
             let record = ref .materialTable[material.index]
-            var next   = MaterialRecord.from(material.current)
+            var next   = Shading.MaterialConstants.from(material.current)
             next.maps              = record.maps
             next.terrainLayers     = record.terrainLayers
             next.terrainParameters = record.terrainParameters
             next.wetnessResponse   = record.wetnessResponse
             next.emissive.w        = record.emissive.w
-            for slot in next.textures.count
+            for slot in next.maps.count
             {
-                next.textures[slot].row1.w = record.textures[slot].row1.w
+                next.mappings[slot * 2 + 1].w = record.mappings[slot * 2 + 1].w
             }
 
             deref record = next

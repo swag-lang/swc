@@ -38,7 +38,7 @@ internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1
 // What the passes read for one material.
 internal struct GpuMaterial
 {
-    maps:            [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    maps:            [TextureSlotCount] Shading.U32x2     // Table entries of each slot's texture and sampler.
     key:             u64      // Shader key bits of the material.
     viewTextures:    u64      // Texture slot bits overridden by the current view.
     transparent:     bool     // Whether it is drawn by the transparent pass.
@@ -54,8 +54,8 @@ internal struct DrawPipelines
     shading:        u32                             // In the pass that shades it.
     gbuffer:        u32                             // In the G-buffer pass for opaque and masked draws, when the frame has one.
     level:          u32                             // Entry of `Renderer.meshLevels` it draws, `NoLevel` for the buffers of its primitive.
-    fade:           f32                             // Its share of a crossfade between two levels, as `ForwardConstants.levelFade` takes it.
-    casterOffset:   f32                             // How far a caster moves away from the light, as `ForwardConstants.casterOffset` takes it.
+    fade:           f32                             // Its share of a crossfade between two levels, as `Shading.ForwardPush.levelFade` takes it.
+    casterOffset:   f32                             // How far a caster moves away from the light, as `Shading.ForwardPush.casterOffset` takes it.
     picking:        u32 = PipelineCache.Missing     // In the optional editor pass.
     visibility:     u32 = PipelineCache.Missing     // In the visibility buffer, for opaque and masked draws, when the frame has one.
     resolve:        u32 = PipelineCache.Missing     // In the resolve of the visibility buffer that shades it, instead of the forward pass.
@@ -100,7 +100,8 @@ struct CookOptions
         shared:        string = ""                         // Shared tier, searched after the local one; empty for none.
         sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
         copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
-        localBudget:   u64    = 4 * 1024 * 1024 * 1024     // Bytes the local tier keeps; the results used least recently are deleted beyond. Zero for no bound.
+        cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
+        localBudget:   u64    = 0                         // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
         sharedTimeout: u32    = 2000                       // Milliseconds a lookup waits for the shared tier.
         racyWindow:    u32    = 2000                       // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
         onDemand:      bool   = true                       // Whether a result found in no tier is cooked; otherwise the source is used as it is.
@@ -111,6 +112,8 @@ struct CookOptions
         // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
         // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
         vulkanBc7: bool
+
+        localFreeSpaceReserve: u64 = Cook.DefaultLocalFreeSpaceReserve // Minimum free bytes to leave on the local cache volume. Zero reserves no space.
     }
 }
 
@@ -204,13 +207,14 @@ internal struct ShaderTexts
 // What the preparation of a view hands to the job that draws its passes.
 internal struct ViewPreparation
 {
-    frame:           FrameRecord     // The frame's record, completed by the traced scene's job.
-    lightingBounds:  Bounds          // What the probes and the shadows enclose.
-    lightView:       LightView       // The camera as the light grid sees it.
-    lightsJob:       ProfileJob      // The profile mark of the light jobs.
+    frame:           Shading.FrameConstants     // The frame's record, completed by the traced scene's job.
+    lightingBounds:  Bounds         // What the probes and the shadows enclose.
+    lightView:       LightView      // The camera as the light grid sees it.
+    lightsJob:       ProfileJob     // The profile mark of the light jobs.
     mipBias:         f32
     shadowViews:     u64     // Shadow views planned for the frame.
     streamingMeshes: bool
+    opaqueSunOnly:   bool     // One directional light and no virtual shadow maps.
     retainShadows:   bool     // Whether the frame's shadow views stay valid for the next frame.
     emissive:        bool
     traces:          bool
@@ -277,7 +281,9 @@ internal struct ViewPassState
     overlayContext:       OverlayContext
     copyPass:             TransmissionCopyPass
     waterCapture:         WaterCapturePass
+    waterCaustics:        WaterCausticPass
     waterMedium:          WaterMediumPass
+    waterlineMask:        WaterlineMaskPass
     transparentPass:      TransparentPass
     behindGlass:          TransparentPass
     overlappingBack:      TransparentPass

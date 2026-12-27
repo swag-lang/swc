@@ -88,7 +88,7 @@ using Core, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/christmas-carol.epub"), false)
     let view   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(ref host.root)
+    let sheet  = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "4 chapters") and

@@ -614,7 +614,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   own levels. Crossfade: a draw whose level changes draws both levels for
   `setMeshLevelFade(duration, unit)` (a quarter of a second by default, or a count of frames) in
   the same pass, through complementary masks of an 8x8 Bayer dither of the screen position:
-  the push constant `ForwardConstants.levelFade` holds the incoming share (positive for the
+  the push constant `ForwardPush.levelFade` holds the incoming share (positive for the
   incoming draw, negated for the outgoing one, zero outside a fade), and `forward.frag`
   discards against the rank of its pixel. The dither depends on the screen pixel alone, so it is
   stable from frame to frame, and the two masks cover every pixel exactly once, so the depth
@@ -655,7 +655,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   turns into a partial shadow for the length of the fade, and doubles the shadow draws, for a
   change that happens only when a cascade or the light moves. The mismatch between a coarse
   caster and the finer receiver is handled by moving the caster away from the light by its
-  level's error times the instance's largest scale (`ForwardConstants.casterOffset`, applied in
+  level's error times the instance's largest scale (`ForwardPush.casterOffset`, applied in
   `forward.vert` for the shadow pass along the view's depth axis), not by a global bias: a level
   of error `e` lies within `e` of the surface, so the offset removes the self-shadowing and costs
   no light leak on full-detail casters, whose error is zero. The levels shadows ask for stream

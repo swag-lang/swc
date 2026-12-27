@@ -139,13 +139,13 @@ using Core.Math, Prism.Vulkan
                 // Both the first frame and a return from diagnostics must
                 // seed a new atlas before the filter can read any probes.
                 let lighting = ref renderer.viewState.screenSpace
-                const Atlas = #sizeof(TraceConstants) + 16
+                const Atlas = #offsetof(Shading.GatherPush.history)
                 let previous  = boundResource(lighting, lighting.gatherPipeline, Atlas)
                 let current   = boundResource(lighting, lighting.gatherPipeline, Atlas + 4, .Storage)
                 let sectors   = boundResource(lighting, lighting.gatherFilterPipeline, 12)
                 let diffuse   = boundResource(lighting, lighting.gatherFilterPipeline, 16, .Storage)
-                let proposals = boundResource(lighting, lighting.gatherPlacementPipeline, #offsetof(TraceConstants.passParams), .Storage)
-                let receivers = boundResource(lighting, lighting.gatherPipeline, #offsetof(TraceConstants.passParams))
+                let proposals = boundResource(lighting, lighting.gatherPlacementPipeline, #offsetof(Shading.GatherPush.params), .Storage)
+                let receivers = boundResource(lighting, lighting.gatherPipeline, #offsetof(Shading.GatherPush.params))
                 let prior     = boundResource(lighting, lighting.gatherPlacementPipeline, Atlas)
                 Swag.check(proposals.isValid() and proposals.id == receivers.id and proposals.id != current.id)
                 Swag.check(prior.id == previous.id)
@@ -181,7 +181,7 @@ using Core.Math, Prism.Vulkan
 
             // The extra rays after a pan must use the previous state
             // of this view, never the texture being written this frame.
-            let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
+            let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(Shading.GatherPush.params) + 12)
             let filterState = boundResource(screen, gather, #offsetof(Shading.TemporalPush.previousLength))
             Swag.check(rayState.isValid() and rayState.id == filterState.id)
             let spatial = boundResource(screen, screen.gatherFilterPipeline, 16, .Storage)

@@ -6,8 +6,8 @@ using Core, Gui
 // The names of the sheets a workbook can show, on the reading line.
 //
 // The sheet in view reads in the label ink and the others faint; a click on a name shows that
-// sheet. When the names do not all fit, the line keeps the first ones that do, the sheet in view
-// always among them, and `+N` opens the others as a menu.
+// sheet. When the names do not all fit, the line keeps the first ones that do, reserving the active
+// sheet first. In a narrow cell the menu alone can offer every sheet.
 struct SheetStrip
 {
     using wnd: Wnd
@@ -22,13 +22,18 @@ struct SheetStrip
 
 impl IWnd for SheetStrip
 {
-    // The strip asks for every name; the reading line gives it what it has.
-    mtd impl measureContent(_: Math.Point)->Math.Point
+    // The strip can use less than its natural width by moving names to the menu.
+    mtd impl measureContent(available: Math.Point)->Math.Point
     {
         var width = 0.0
         for name in .names
         {
             width += name.position.width
+        }
+
+        if available.x > 0
+        {
+            width = Math.min(width, Math.floor(available.x))
         }
 
         return {width, .position.height}
@@ -59,7 +64,7 @@ impl SheetStrip
             .commandTarget   = commandTarget
         }
 
-        with result.more = IconButton.createQuiet(result, "scope.xlsx.moreSheets")
+        with result.more = IconButton.createQuiet(result, "scope.xlsx.moreSheetsButton")
         {
             .toolTip = appStrings().ui_MoreSheetsTip
             .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
@@ -134,7 +139,7 @@ impl SheetStrip
         }
     }
 
-    // Places the names that fit from the left, the sheet in view always among them, then `+N`.
+    // Places the names that fit from the left, reserving the active name when possible, then `+N`.
     private mtd arrange()
     {
         let client = .clientRect()
@@ -159,6 +164,10 @@ impl SheetStrip
             if shown < .names.count
             {
                 budget -= .names[shown].position.width
+                if budget < 0
+                {
+                    shown = Swag.U64.Max
+                }
             }
         }
 
@@ -189,7 +198,7 @@ impl SheetStrip
             x += name.position.width
         }
 
-        .more.show(hidden > 0)
+        .more.show(hidden > 0 and .more.position.width <= client.width)
         if hidden
         {
             .more.setQuietText(Format.toString(appStrings().ui_MoreSheets, hidden))
@@ -215,7 +224,8 @@ impl SheetStrip
                 for index, i in me.sheets where index == sheet
                 {
                     let option = Format.toString("sheet: %", sheet + 1)
-                    .addItem(me.names[i].text(), WorkbookCommands.Sheet).setArguments([option.toString()])
+                    let item = menu.addRadioItem(me.names[i].text(), WorkbookCommands.Sheet, checked: sheet == me.active)
+                    item.setArguments([option.toString()])
                 }
             }
         }

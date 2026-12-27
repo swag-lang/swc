@@ -149,7 +149,7 @@ func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Ima
 }
 
 // Returns the sRGB value that decodes to `linear`.
-private func encodedByte(linear: f32)->u8 => unitByte(linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055)
+private func encodedByte(linear: f32)->u8 => unitByte(Shading.encodeSrgb(linear))
 
 // Encodes a linear scalar as the gray sRGB color that decodes to it.
 private func encodeScalar(image: *Pixel.Image)

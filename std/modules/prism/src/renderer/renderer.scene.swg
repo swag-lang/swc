@@ -292,10 +292,18 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     .rayStructures.isBuilt() and
-                                                     TracedReflections.supports(vulkan.caps)
+                                                     TracedReflections.supports(vulkan.caps) and
+                                                     (.rayStructures.isBuilt() or not vulkan.caps.rayQuery)
             {
-                TracedReflections.prepareHardwareTrace(vulkan)
+                TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials)
+            }
+
+            if let vulkan = .deferredPipelines where .settings.screenSpace.enabled and
+                                                     .settings.screenSpace.diffuse.enabled and
+                                                     .settings.screenSpace.diffuse.finalGather != .Off and
+                                                     probesUsed
+            {
+                ScreenSpaceLighting.prepareGather(vulkan, .rayScene.traceMaterials)
             }
 
             if let vulkan = .deferredPipelines where probesUsed
@@ -746,7 +754,7 @@ internal impl Renderer
         .materials.clear()
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
-        .materialTable.add(MaterialRecord.from({}))
+        .materialTable.add(Shading.MaterialConstants.from({}))
         .markMaterials()
     }
 
@@ -766,7 +774,7 @@ internal impl Renderer
     mtd uploadMaterialTable() fail
     {
         let slot = .drawTableSlot
-        try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(MaterialRecord) / #sizeof(Vector4))
+        try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(Shading.MaterialConstants) / #sizeof(Vector4))
     }
 
     // Returns the uploaded copy in `textures` of `image`, or the invalid handle when there is none.
@@ -831,7 +839,7 @@ private impl Renderer
     {
         var gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
         .thinShadows = .thinShadows or gpu.filtersLight
-        var record = MaterialRecord.from(material)
+        var record = Shading.MaterialConstants.from(material)
         for entry, layer in material.terrain.layers where entry != NoMaterial
         {
             record.terrainLayers[layer] = materialFirst + entry + 1
@@ -919,12 +927,12 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.maps[slot].texture = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot)
-                result.maps[slot].sampler = .defaultEntry.index
+                result.maps[slot].x = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot)
+                result.maps[slot].y = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < scene.samplers.count
                 {
-                    result.maps[slot].sampler = .samplerEntries[samplerFirst + sampler].index
+                    result.maps[slot].y = .samplerEntries[samplerFirst + sampler].index
                 }
             }
         }

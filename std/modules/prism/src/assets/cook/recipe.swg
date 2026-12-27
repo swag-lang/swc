@@ -18,6 +18,9 @@ struct Recipe
         cooker:       Cooker             // What cooks the result, by name and version.
         inputs:       Array!{Input}      // Source ranges read, in order.
         parameters:   Array!{u8}         // Labelled values, as [[Prism.Cook.Recipe.addParameter]] wrote them.
+        // Estimated peak working bytes, excluding inputs already held by the caller. Zero runs
+        // the cooker alone under the cache budget. Admission never enters the content key.
+        workingBytes: u64
         dependencies: Array!{String}     // Names of the assets of a graph this cook depends on, known before it cooks.
     }
 }

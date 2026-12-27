@@ -1,13 +1,13 @@
 #global internal
 #global namespace Shading
 
-// The push constants of a resolve of the visibility buffer, with the bytes of [[Prism.VisibilityResolveConstants]].
+// The push constants of a resolve of the visibility buffer.
 struct VisibilityResolvePush
 {
     forward:    ForwardPush
     visibility: U32x4     // Buffer table entries of the decoded pixels and of the draws, permutation resolved, from one, then G-buffer texture.
     tiles:      U32x4     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row.
-    size:       U32x4     // Width and height of the view.
+    size:       U32x4     // Width and height of the view, then the sampler of the G-buffer.
 }
 
 // A corner of a tile.

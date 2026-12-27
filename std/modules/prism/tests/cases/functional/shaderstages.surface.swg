@@ -10,7 +10,7 @@ struct SurfaceStand
     const Maps  = 5_u32
 
     renderer: Renderer
-    push:     ForwardConstants
+    push:     Shading.ForwardPush
     vertices: BufferHandle
     streams:  BufferHandle
     indices:  BufferHandle
@@ -51,7 +51,7 @@ func standMaterial()->Material
 struct StandDeformation
 {
     skin:   BufferHandle
-    deform: DeformUniforms
+    deform: Shading.DeformedPush
 }
 
 impl StandDeformation
@@ -99,7 +99,7 @@ impl StandDeformation
         let bytes = skin.toSlice()
         return {skin: expect gpu.createBuffer(BufferDesc{size: skin.count * #sizeof(SkinVertex), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, bytes.buffer), skin.count * #sizeof(SkinVertex))),
                 deform: {range: [0, 1, 0, cast(s32, Targets) - 1],
-                         layout: [cast(s32, Vertices), 3, 1, 2],
+                         morphs: [cast(s32, Vertices), 3, 1, 2],
                          buffers: [storageEntry(gpu, frame.toSlice()), storageEntry(gpu, offsets.toSlice()), storageEntry(gpu, previous.toSlice()), storageEntry(gpu, more.toSlice())],
                          skin: [1, cast(s32, previous.count), 0, 0]}}
     }
@@ -183,17 +183,17 @@ impl SurfaceStand
         result.count    = cast(u32, indices.count)
 
         // The second instance is mirrored, and the third one flat, so that its normals need the plane that is left.
-        var draws:    [3] DrawRecord
+        var draws:    [3] Shading.DrawConstants
         var previous: [3] Matrix4x4
         for ref draw, i in draws
         {
             let scale = i == 1 ? Vector3{-0.8, 0.9, 1} : i == 2 ? Vector3{0.9, 0.9, 0} : Vector3{1, 0.7, 1.2}
-            draw.model           = Matrix4x4.createScale(scale).multiplied(Matrix4x4.createTranslation({cast(f32, i) * 0.9 - 0.9, cast(f32, i) * 0.3 - 0.2, cast(f32, i) * -0.6}))
+            draw.model           = columnsOf(Matrix4x4.createScale(scale).multiplied(Matrix4x4.createTranslation({cast(f32, i) * 0.9 - 0.9, cast(f32, i) * 0.3 - 0.2, cast(f32, i) * -0.6})))
             draw.deformation     = [cast(u32, i) * 20, 6, cast(u32, i) * 20 + 18, cast(u32, i) * 2 + 1]
-            draw.normalMatrix[0] = {i == 2 ? 0 : 1 / scale.x, 0, 0, i == 2 ? 0 : 1}
-            draw.normalMatrix[1] = {0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1}
-            draw.normalMatrix[2] = {0, 0, i == 2 ? 1 : 1 / scale.z, 0}
-            previous[i]          = draw.model.multiplied(Matrix4x4.createTranslation({0.05, -0.02, 0.1}))
+            draw.normals[0] = [i == 2 ? 0 : 1 / scale.x, 0, 0, i == 2 ? 0 : 1]
+            draw.normals[1] = [0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1]
+            draw.normals[2] = [0, 0, i == 2 ? 1 : 1 / scale.z, 0]
+            previous[i]          = matrixOf(draw.model).multiplied(Matrix4x4.createTranslation({0.05, -0.02, 0.1}))
         }
 
         // A device needs a power of two for the levels.
@@ -210,18 +210,18 @@ impl SurfaceStand
         }
 
         let sampler = (expect gpu.createSamplerDescriptor(expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .Linear}))).index
-        var materials: [2] MaterialRecord
+        var materials: [2] Shading.MaterialConstants
         for ref material in materials
         {
-            deref material = MaterialRecord.from(standMaterial())
+            deref material = Shading.MaterialConstants.from(standMaterial())
             for ref map, slot in material.maps
             {
-                deref map = {maps[slot % Maps], sampler}
+                deref map = [maps[slot % Maps], sampler]
             }
         }
 
         // The normal map has a companion, and the emissive one shows a view.
-        materials[0].textures[cast(u64, TextureSlot.Normal)].row1.w = cast(f32, maps[2])
+        materials[0].mappings[cast(u64, TextureSlot.Normal) * 2 + 1].w = cast(f32, maps[2])
         materials[0].emissive.w = cast(f32, 1_u32 << cast(u32, TextureSlot.Emissive) | 1_u32 << cast(u32, TextureSlot.BaseColor))
 
         // The cells of the grid of the decals have the two of them, or one, or none.
@@ -248,16 +248,16 @@ impl SurfaceStand
 
         let view       = Matrix4x4.createLookAt({0.3, 0.5, 3}, {}, {0, 1, 0})
         let projection = Matrix4x4.createPerspective(0.9, 1, 1, 50)
-        var frame: FrameRecord
-        frame.viewProjection           = view.multiplied(projection)
-        frame.inverseViewProjection    = frame.viewProjection.inverted()
-        frame.cameraPosition           = {0.3, 0.5, 3, 1}
-        frame.viewport                 = {cast(f32, Size), cast(f32, Size), 0, -0.5}
+        var frame: Shading.FrameConstants
+        frame.viewProjection           = columnsOf(view.multiplied(projection))
+        frame.inverseViewProjection    = columnsOf(view.multiplied(projection).inverted())
+        frame.cameraPosition           = [0.3, 0.5, 3, 1]
+        frame.viewport                 = [cast(f32, Size), cast(f32, Size), 0, -0.5]
         frame.unjitteredViewProjection = frame.viewProjection
-        frame.previousViewProjection   = Matrix4x4.createLookAt({0.35, 0.45, 3.1}, {}, {0, 1, 0}).multiplied(projection)
+        frame.previousViewProjection   = columnsOf(Matrix4x4.createLookAt({0.35, 0.45, 3.1}, {}, {0, 1, 0}).multiplied(projection))
         frame.previousTransforms[0]    = storageEntry(gpu, previous)
         result.slots                   = storageEntry(gpu, [2_u32, 0, 1])
-        result.push                    = {drawTable: storageEntry(gpu, draws), materialTable: storageEntry(gpu, materials), frameRecord: storageEntry(gpu, [frame]), drawSlots: result.slots,
+        result.push                    = {drawTable: storageEntry(gpu, draws), materialTable: storageEntry(gpu, materials), frame: storageEntry(gpu, [frame]), drawSlots: result.slots,
                                           levelFade: 0.6, casterOffset: 0.5, visibilityDraw: 7}
         result.deformed = StandDeformation.create(gpu, ref random)
         result.paged    = StandPages.create(gpu)
@@ -270,7 +270,7 @@ impl SurfaceStand
     {
         if key.has(ShaderKey.PagedBit)
         {
-            list.setPushConstants(PagedConstants{.push, [.paged.chunk, 0, 0, 0]})
+            list.setPushConstants(Shading.PagedPush{forward: .push, pages: [.paged.chunk, 0, 0, 0]})
             list.setIndexBuffer(.paged.corners, .U32)
             list.drawIndexed(.paged.count, instances: 3)
             return
@@ -278,7 +278,9 @@ impl SurfaceStand
 
         if key.has(ShaderKey.DeformedBit)
         {
-            list.setPushConstants(DeformedConstants{.push, .deformed.deform})
+            var deform = .deformed.deform
+            deform.forward = .push
+            list.setPushConstants(deform)
             list.setVertexBuffer(DeformationResources.SkinSlot, .deformed.skin, #sizeof(SkinVertex))
         }
         else
@@ -309,16 +311,16 @@ func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{
             let texts = stand.renderer.forwardShaders(key)
             Swag.require(not texts.vertex.isEmpty() and not texts.fragment.isEmpty(), "the variant has no stage")
 
-            var desc = PipelineDesc{shaders: {texts.vertex, texts.fragment, name: "test.surface"}, cullMode: .None}
+            var desc = PipelineDesc{shaders: {texts.vertex.toString(), texts.fragment.toString(), name: "test.surface"}, cullMode: .None}
 
             let attributes = forwardAttributes(key)
             desc.attributes        = attributes.toSlice()
-            desc.pushConstantBytes = #sizeof(ForwardConstants)
+            desc.pushConstantBytes = #sizeof(Shading.ForwardPush)
             var storage: DeformedPipelineDesc
             if key.has(ShaderKey.PagedBit)
             {
                 desc.attributes        = []
-                desc.pushConstantBytes = #sizeof(PagedConstants)
+                desc.pushConstantBytes = #sizeof(Shading.PagedPush)
             }
 
             var target = TargetDesc{width: SurfaceStand.Size, height: SurfaceStand.Size, format: .Rgba32Float, sampled: true, sampledDepth: true}
@@ -439,4 +441,19 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
     Swag.require(key.has(ShaderKey.MultisampleBit))
     let pipeline = expect stand.renderer.compile(key)
     Swag.require(pipeline.id != 0)
+}
+
+// Each neutral variant that a tool compiles ahead has its stages.
+#test
+{
+    for hasGBuffer in [false, true]
+    {
+        let keys = Renderer.fallbackKeys(hasGBuffer)
+        Swag.require(keys.count > 0)
+        for key in keys
+        {
+            let stages = surfaceStages(key, false, true, false, false, false)
+            Swag.require(stages.vertex.length and stages.fragment.length)
+        }
+    }
 }

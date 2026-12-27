@@ -6,19 +6,6 @@ alias VisibilityDraw = Shading.VisibilityDraw
 
 #assert(#sizeof(VisibilityDraw) == 5 * #sizeof(Vector4))
 
-// The push constants of one resolve of the visibility buffer: the forward constants, then where
-// the visibility buffer and its draws are, and the permutation the resolve shades.
-struct VisibilityResolveConstants
-{
-    forward:    ForwardConstants
-    visibility: [4] u32     // Buffer table entries of the decoded pixels ([[VisibilityTiles]]) and of the draws, permutation, G-buffer texture.
-    tiles:      [4] u32     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row, unused.
-    size:       [4] u32     // Width and height of the view, G-buffer sampler, unused.
-}
-
-#assert(#sizeof(VisibilityResolveConstants) <= 128)
-#assert(#sizeof(VisibilityResolveConstants) == #sizeof(Shading.VisibilityResolvePush))
-
 // The storage entries of the vertex streams and indices of one primitive, through which a
 // resolve fetches the triangles it shades. They are made on first use and follow the buffers
 // they were made for.
@@ -101,7 +88,7 @@ struct VisibilityPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    frame:    FrameRecord
+    frame:    Shading.FrameConstants
     target:   GraphResource     // The visibility buffer and its depth.
     tail:     GraphResource     // The hardware tail of a software-rasterized frame ([[VisibilityRaster]]).
     second:   bool     // Whether it draws the second lists of the buckets alone.
@@ -198,11 +185,11 @@ func recordVisibilityResolve(renderer: *const Renderer,
     }
 
     let draws     = ref renderer.recordedDraws
-    var constants = VisibilityResolveConstants{forward: draws.constants}
-    constants.forward.frameRecord = frameRecord
-    constants.visibility = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
-    constants.tiles      = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
-    constants.size       = [tiles.width, tiles.height, 0, 0]
+    var constants = Shading.VisibilityResolvePush{forward: draws.constants}
+    constants.forward.frame = frameRecord
+    constants.visibility    = [graph.bufferDescriptor(tiles.decoded).index, draws.visibilityDraws, 0, 0]
+    constants.tiles         = [graph.bufferDescriptor(tiles.lists).index, tiles.tiles, tiles.tilesPerRow, 0]
+    constants.size          = [tiles.width, tiles.height, 0, 0]
     if materialBuffer.isValid()
     {
         constants.visibility[3] = graph.colorDescriptor(materialBuffer, 0).index

@@ -1065,3 +1065,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   last step of the migration (design.safety.004).
 - Done when: the strict checker replaces it, or both cases have the right answer whatever the shape of the callee.
 - Related: design.safety.004, design.safety.008
+
+### std.compiler.127 — The formatter leaves the comments of a struct out of line
+
+- Tags: #bug #format
+- Evidence: `tool.py format` on `f4f42ef77a` (release 0.1.1202): in `Voice` of `std/modules/audio/src/voice.swg` the trailing comments of the
+  fields lose their common column around a field that carries an attribute. A second pass changes nothing.
+- Next: reduce to a struct with one attributed field and see how `src/format/align.swg` cuts the run of lines.
+- Done when: the trailing comments of one block of fields stay in one column, with an attribute on one of them.

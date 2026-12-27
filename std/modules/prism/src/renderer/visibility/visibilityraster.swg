@@ -625,7 +625,7 @@ private func dispatchGroups(groups: u32)->{x: u32, y: u32}
 struct VisibilityRasterPass
 {
     pipelines:   [3] PipelineHandle     // The clear, the rasterization, then that of the masked chunks.
-    frame:       FrameRecord
+    frame:       Shading.FrameConstants
     texels:      GraphResource
     tail:        GraphResource
     dispatch:    GraphResource
@@ -795,7 +795,7 @@ func recordVisibilityTail(renderer: *const Renderer,
     let capacity = second ? raster.secondTailCapacity : raster.tailCapacity
     let base     = meshTailBase(capacity, raster.buckets)
     var forward  = draws.constants
-    forward.frameRecord  = frameRecord
+    forward.frame        = frameRecord
     forward.drawSlots    = 0
     forward.levelFade    = 0
     forward.casterOffset = 0
@@ -809,9 +809,9 @@ func recordVisibilityTail(renderer: *const Renderer,
 
         let gpu   = ref renderer.primitives[bucket.primitive]
         let first = base + list - 1
-        var push  = MeshForwardConstants{forward: forward}
-        push.forward.materialIndex  = gpu.material
-        push.forward.drawIndex      = cast(u32, first + VisibilityRaster.MeshTailHeader + cast(u64, bucket.capacity) * 5)
+        var push  = Shading.MeshletPush{forward: forward}
+        push.forward.material       = gpu.material
+        push.forward.draw           = cast(u32, first + VisibilityRaster.MeshTailHeader + cast(u64, bucket.capacity) * 5)
         push.forward.visibilityDraw = cast(u32, draws.keys.count) + bucket.entry
         push.clusters               = [constants.tail, cast(u32, first + VisibilityRaster.MeshTailHeader), bucket.capacity, cast(u32, first + VisibilityRaster.MeshTailCount)]
         push.cut                    = [bucket.meshBuffers[0], bucket.meshBuffers[1], bucket.meshBuffers[2], gpu.extraStride / cast(u32, #sizeof(f32))]
@@ -834,7 +834,7 @@ impl Renderer
                features.compute and
                features.indirect and
                features.fragmentInt64Atomics and
-               features.maxPushConstantBytes >= #sizeof(VisibilityResolveConstants)
+               features.maxPushConstantBytes >= #sizeof(Shading.VisibilityResolvePush)
     }
 
     // Declares, before the visibility pass, the compute pass that empties the 64-bit buffer and
@@ -843,7 +843,7 @@ impl Renderer
     mtd declareVisibilityRaster(graph: *RenderGraph,
                                 recorders: *Array!{IRenderPass},
                                 passes: *VisibilityRasterPasses,
-                                frame: FrameRecord,
+                                frame: Shading.FrameConstants,
                                 culled: GraphResource,
                                 inputTextures: [..] const GraphResource,
                                 width,

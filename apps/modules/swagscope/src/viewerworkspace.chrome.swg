@@ -1271,12 +1271,15 @@ impl ViewerWorkspace
         }
         else
         {
-            // The pane is outlined, and its zones stand over the outline.
             .dropView = index
-            let targetScene = unwrap scene
-            let rect        = view == Swag.U64.Max ? .gridCellRect(targetScene, index) : .dropRect(targetScene, view)
-            .dropHighlight?.showTargetIn(rect)
-            .dropZones?.bringToFront()
+            if view == Swag.U64.Max
+            {
+                .dropHighlight?.showTargetIn(.gridCellRect(unwrap scene, index))
+            }
+            else
+            {
+                .dropHighlight?.hide()
+            }
         }
 
         evt.effect = effect

@@ -195,15 +195,21 @@ impl SceneLights
     mtd const cosineEntry(nv, roughness: f32)->F32x4
     {
         let table = .header().textures.y
-        let size  = Swag.Gpu.extent(textureAt(table), 0)
-        let last  = cast(F32x2, size - 1)
-        let at    = clamp(cast(F32x2, [roughness, Swag.sqrt(Swag.max(1 - nv, 0))]) * last, splat2(0), last)
-        let base  = Swag.min(cast(S32x2, at), size - 2)
-        let f     = at - cast(F32x2, base)
-        let low   = mix(fetchTexel(table, base), fetchTexel(table, base + cast(S32x2, [1, 0])), f.x)
-        let high  = mix(fetchTexel(table, base + cast(S32x2, [0, 1])), fetchTexel(table, base + 1), f.x)
-        return mix(low, high, f.y)
+        let place = cosinePlace(Swag.Gpu.extent(textureAt(table), 0), nv, roughness)
+        let low   = mix(fetchTexel(table, place.texel), fetchTexel(table, place.texel + cast(S32x2, [1, 0])), place.share.x)
+        let high  = mix(fetchTexel(table, place.texel + cast(S32x2, [0, 1])), fetchTexel(table, place.texel + 1), place.share.x)
+        return mix(low, high, place.share.y)
     }
+}
+
+// Returns where a table of `size` entries holds a view of cosine `nv` and a perceptual roughness: the first of its four nearest texels,
+// and the share of the next one on each axis.
+func cosinePlace(size: S32x2, nv, roughness: f32)->{texel: S32x2, share: F32x2}
+{
+    let last  = cast(F32x2, size - 1)
+    let at    = clamp(cast(F32x2, [roughness, Swag.sqrt(Swag.max(1 - nv, 0))]) * last, splat2(0), last)
+    let texel = Swag.min(cast(S32x2, at), size - 2)
+    return {texel, at - cast(F32x2, texel)}
 }
 
 // Returns the optical depth of a fog whose density is constant below its base height and decays above it, along a ray that leaves
@@ -394,7 +400,7 @@ impl CosineFrame
 }
 
 // Returns the vector form factor of the elliptic cone through an ellipse: its axis times the form factor around it, without a horizon.
-private func ellipseFormFactor(center, a, b: F32x3)->F32x3
+func ellipseFormFactor(center, a, b: F32x3)->F32x3
 {
     var normal = Swag.vecCross(a, b)
     let area   = Swag.sqrt(Swag.vecDot(normal, normal))

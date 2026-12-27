@@ -1508,12 +1508,10 @@ impl ViewerWindow
 
         case ViewerCommands.Close:
             let views = .workspace?.documentCount() orelse 0
-            name   = views > 1 or (browsing and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
+            let empty = .home != null and .home.isLocallyVisible() and .home.isVacant()
+            name   = empty or views > 1 or (browsing and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
             icon   = .commandGlyph(.WndClose)
-            hidden = not hasFile and
-                     not browsing and
-                     not .isLocationViewer() and
-                     not (.workspace and .workspace.vacancy == me)
+            hidden = not empty and not hasFile and not browsing and not .isLocationViewer() and not (.workspace and .workspace.vacancy == me)
 
         case ViewerCommands.Dismiss:
             name     = Gui.strings().dlg_Close

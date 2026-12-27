@@ -75,7 +75,7 @@ using Core, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/poi-sample.pptx"), false)
     let view   = assume cast(*Pptx.Panel, window.instances[window.activeChoiceIndex].view)
-    let sheet  = InfoSheet.create(ref host.root)
+    let sheet  = InfoSheet.create(ref host.surfaceWnd)
     view.describeInformation(sheet)
     let text = sheet.text()
     Swag.require(Utf8.contains(text, "Title\nSlideShow Sample") and Utf8.contains(text, "Author\nNick Burch"), text)

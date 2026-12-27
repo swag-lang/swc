@@ -128,13 +128,6 @@ internal impl RenderLight
         .axisY = (-.direction).cross(.axisX)
     }
 
-    // Returns the spot falloff toward the unit direction `toPoint` from the light.
-    mtd const spotFalloff(toPoint: Vector3)->f32
-    {
-        let x = Math.clamp(.direction.dot(toPoint) * .spotScale + .spotOffset, 0, 1)
-        return x * x
-    }
-
     // Returns the luminous intensity, in candela, of the brightest direction of the light: its
     // intensity for a point, spot or tube light, and luminance times area for a rect or disk
     // light, seen across its face.

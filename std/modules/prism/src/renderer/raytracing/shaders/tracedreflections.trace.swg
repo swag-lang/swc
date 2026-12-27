@@ -1,7 +1,7 @@
 #global internal
 #global namespace Shading
 
-// The push constants of [[traceReflections]], with the bytes of `TracedReflectionTraceConstants`.
+// The push constants of [[traceReflections]].
 struct ReflectionTracePush
 {
     scene:       TraceScene
@@ -17,7 +17,7 @@ struct ReflectionTracePush
     reserved:    [3] u32
 }
 
-private const NoCache = 0xFFFFFFFF_u32
+const NoCache = 0xFFFFFFFF_u32
 
 // Draws of an emitter for a hit.
 //

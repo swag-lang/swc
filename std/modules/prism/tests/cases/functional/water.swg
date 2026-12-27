@@ -5,6 +5,17 @@ using Core, Core.Math
 const WaterWidth  = 72_u32
 const WaterHeight = 48_u32
 
+#test
+{
+    var scene: Scene
+    scene.waterSurfaces.add({center: {7, -3}, halfSize: {2, 4}, elevation: 1.5})
+    scene.waterSurfaces.add({geometry: .Ocean, elevation: -1})
+    let summary = SceneSummary.of(ref scene)
+    Swag.require(summary.counts.waterSurfaces == 2)
+    Swag.require(summary.bounds.min == Vector3{5, 1.5, -7})
+    Swag.require(summary.bounds.max == Vector3{9, 1.5, 1})
+}
+
 func waterTestBeach()->Scene
 {
     var floor = primitiveOf(0)

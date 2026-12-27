@@ -18,6 +18,32 @@ struct TerrainSample
 // A cook uses the same sampler across region borders and also samples outside the region for normals.
 alias TerrainSampler = func||(x: f64, z: f64)->TerrainSample fail
 
+impl Primitive
+{
+    // Appends the upward-facing triangles of a square height field.
+    // The leading `(quads + 1)` squared vertices are in row-major XZ order, with X varying fastest.
+    mtd appendTerrainGridIndices(quads: u32) fail
+    {
+        if not quads or quads >= 65535 or (cast(u64, quads) + 1) * (cast(u64, quads) + 1) > .positions.count
+        {
+            fail Errors.BadParameterError{"invalid terrain grid dimensions"}
+        }
+
+        let side = quads + 1
+        for row in quads
+        {
+            for column in quads
+            {
+                let a = cast(u32, row * side + column)
+                let b = a + 1
+                let c = a + side
+                let cell: [6] u32 = [a, c, b, b, c, c + 1]
+                .indices.add(cell)
+            }
+        }
+    }
+}
+
 // Supplies a vertical offset in meters for a terrain vertex at absolute X and Z in meters.
 //
 // Use `spacing` to filter detail smaller than the current cascade can represent. The cook
@@ -179,19 +205,7 @@ private impl TerrainCook
             }
         }
 
-        for row in quads
-        {
-            for column in quads
-            {
-                let a = cast(u32, row * side + column)
-                let b = a + 1
-                let c = a + side
-                let d = c + 1
-                let cell: [6] u32 = [a, c, b, b, c, d]
-                part.indices.add(cell)
-            }
-        }
-
+        try part.appendTerrainGridIndices(quads)
         try .appendSkirt(ref part, origin, level, 0, 1)
         try .appendSkirt(ref part, origin, level, cast(s32, quads), cast(s32, side))
         try .appendSkirt(ref part, origin, level, cast(s32, side * side - 1), -1)

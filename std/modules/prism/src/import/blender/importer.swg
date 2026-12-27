@@ -1,0 +1,49 @@
+#global namespace Blender
+
+using Core, Core.Errors
+
+struct Importer {}
+
+impl ISceneImporter for Importer
+{
+    mtd impl format()->SceneFormat => {"Blender - Blender Scene", ".blend"}
+
+    mtd impl matches(head: [..] const u8)->bool => Utf8.startsWith(head, Signature)
+
+    mtd impl load(bytes: [..] const u8, _: maybe string, options: ImportOptions)->Scene fail
+    {
+        if bytes.count > options.maxInputBytes
+        {
+            fail limitError("Blender input exceeds the byte limit")
+        }
+
+        try checkImportCancellation("Blender")
+        if bytes.count >= 4 and
+           bytes[0] == 0x28 and
+           bytes[1] == 0xB5 and
+           bytes[2] == 0x2F and
+           bytes[3] == 0xFD
+        {
+            let inflated = try Compress.Zstd.decompress(bytes, options.maxInputBytes)
+            return try decode(inflated.toSlice(), options)
+        }
+
+        if bytes.count >= 2 and bytes[0] == 0x1F and bytes[1] == 0x8B
+        {
+            var gzip: Compress.Gzip
+            let inflated = try gzip.decompress(bytes, maxOutputSize: options.maxInputBytes)
+            return try decode(inflated.toSlice(), options)
+        }
+
+        return try decode(bytes, options)
+    }
+}
+
+private func decode(bytes: [..] const u8, options: ImportOptions)->Scene fail
+{
+    var document = Document{reader: {bytes: bytes}}
+    try document.read()
+    var builder = Builder{document: ref document, options: options}
+    try builder.build()
+    return #move builder.scene
+}

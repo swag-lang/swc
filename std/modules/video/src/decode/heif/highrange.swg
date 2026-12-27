@@ -177,14 +177,14 @@ impl DeepPlanes
     }
 
     // Interpolates one row of a chroma plane at the centers of the luma samples.
-    private mtd const chromaRow(plane: [*] const u16, y: s32, target: [*] f32, middle, scale: f32)
+    private mtd const chromaRow(plane: [..] const u16, y: s32, target: [..] f32, middle, scale: f32)
     {
         // The nearest chroma sample holds three quarters of the weight along a halved axis.
         let last  = (.height + .subHeightC - 1) / .subHeightC - 1
         let near  = y / .subHeightC
         let far   = .subHeightC == 1 ? near : Math.clamp(y & 1 ? near + 1 : near - 1, 0_s32, last)
-        let first = plane + cast(u64, near) * cast(u64, .chromaWidth)
-        let other = plane + cast(u64, far) * cast(u64, .chromaWidth)
+        let first = plane[cast(u64, near) * cast(u64, .chromaWidth) to]
+        let other = plane[cast(u64, far) * cast(u64, .chromaWidth) to]
         for x in .width
         {
             let column    = x / .subWidthC
@@ -219,10 +219,11 @@ impl DeepPlanes
         let lumaScale = 1 / (studioRange ? 219 * unit : maximum)
         var rows: Array!{f32}
         rows.resize(3 * width)
-        let first  = rows.storage()
-        let second = first + width
-        let third  = second + width
-        let source = .luma.storage() + cast(u64, y) * width
+        let samples = rows.toSlice()
+        let first   = samples[until width]
+        let second  = samples[width until 2 * width]
+        let third   = samples[2 * width to]
+        let source  = .luma.storage() + cast(u64, y) * width
         for x in width
         {
             first[x] = (cast(f32, source[x]) - black) * lumaScale
@@ -237,16 +238,16 @@ impl DeepPlanes
         if identity
         {
             // The coded planes contain green, blue and red.
-            .chromaRow(.chromaB.storage(), y, second, black, lumaScale)
-            .chromaRow(.chromaR.storage(), y, third, black, lumaScale)
+            .chromaRow(.chromaB.toSlice(), y, second, black, lumaScale)
+            .chromaRow(.chromaR.toSlice(), y, third, black, lumaScale)
             color.writeRow(output, layout, third, first, second)
             return
         }
 
         let middle      = 128 * unit
         let chromaScale = 1 / (studioRange ? 224 * unit : maximum)
-        .chromaRow(.chromaB.storage(), y, second, middle, chromaScale)
-        .chromaRow(.chromaR.storage(), y, third, middle, chromaScale)
+        .chromaRow(.chromaB.toSlice(), y, second, middle, chromaScale)
+        .chromaRow(.chromaR.toSlice(), y, third, middle, chromaScale)
         let redWeight   = matrix == .Bt709 ? 0.2126_f32 : matrix == .Bt2020 ? 0.2627_f32 : 0.299_f32
         let blueWeight  = matrix == .Bt709 ? 0.0722_f32 : matrix == .Bt2020 ? 0.0593_f32 : 0.114_f32
         let greenWeight = 1 - redWeight - blueWeight

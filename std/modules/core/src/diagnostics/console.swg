@@ -1,5 +1,6 @@
 #global public
 #global namespace Console
+#global #[Swag.StrictSafety]
 
 // Names a console text or background color.
 enum Color
@@ -30,10 +31,24 @@ private var g_Lock: Swag.Mutex
 //
 // Console functions do not take this lock themselves: a caller that writes from several
 // threads locks around each write, and releases the lock with [[Core.Console.unlock]].
-func lock() => g_Lock.lock()
+#[Swag.NeedsTrust("The task that takes the lock gives it back with 'unlock', also when it fails")]
+func lock()
+{
+    #[Swag.Trusted("The caller answers for the balance, since the function needs trust")]
+    {
+        g_Lock.lock()
+    }
+}
 
 // Releases the console lock taken by [[Core.Console.lock]].
-func unlock() => g_Lock.unlock()
+#[Swag.NeedsTrust("The task that gives the lock back took it with 'lock'")]
+func unlock()
+{
+    #[Swag.Trusted("The caller answers for the balance, since the function needs trust")]
+    {
+        g_Lock.unlock()
+    }
+}
 
 // Silences console output when `value` is true, and undoes one earlier silencing when it is false.
 //

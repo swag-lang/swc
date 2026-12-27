@@ -2,6 +2,7 @@
 //! Supported: The first embedded WPG1 or WPG2 bitmap, with byte RLE and packed indexed or RGB pixels.
 //! Role: Extracts the bitmap without evaluating the metafile's drawing commands.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wpg
 
 using Core, Core.Errors
@@ -13,6 +14,7 @@ internal struct Decoder {}
 
 private struct Cursor
 {
+    #[Swag.View]
     bytes: [..] const u8
     at:    u64
 }
@@ -29,14 +31,15 @@ private struct Bitmap
     bits:          u16
     version:       u8
     compressed:    bool
-    bytes:         [..] const u8
-    palette:       Palette
+    #[Swag.View]
+    bytes:   [..] const u8
+    palette: Palette
 }
 
 private struct Output
 {
-    bytes:    [*] u8
-    count:    u64
+    #[Swag.View]
+    bytes:    [..] u8
     rowBytes: u64
     position: u64
 }
@@ -44,14 +47,15 @@ private struct Output
 private impl Cursor
 {
     #[Swag.Inline]
-    mtd take(count: u64)->[*] const u8 fail
+    mtd take(count: u64)->[..] const u8 fail
+        where result from .bytes
     {
         if count > .bytes.count - .at
         {
             fail InvalidFormatError{"WPG data ends inside a record"}
         }
 
-        let result = .bytes.buffer + .at
+        let result = .bytes[.at to][until count]
         .at += count
         return result
     }
@@ -67,13 +71,13 @@ private impl Cursor
             return prefix
         }
 
-        let word = try Math.readLittleEndian!{u16}(.take(2))
+        let word = try Math.readLittleEndian!{u16}(.take(2), 0)
         if word < 0x8000
         {
             return word
         }
 
-        return (cast(u64, word & 0x7FFF) << 16) | try Math.readLittleEndian!{u16}(.take(2))
+        return (cast(u64, word & 0x7FFF) << 16) | try Math.readLittleEndian!{u16}(.take(2), 0)
     }
 }
 
@@ -86,8 +90,8 @@ private impl Palette
             fail InvalidFormatError{"WPG palette header is truncated"}
         }
 
-        let start = cast(u64, Math.readLittleEndian!{u16}(bytes.buffer))
-        let count = cast(u64, Math.readLittleEndian!{u16}(bytes.buffer + 2))
+        let start = cast(u64, Math.readLittleEndian!{u16}(bytes, 0))
+        let count = cast(u64, Math.readLittleEndian!{u16}(bytes, 2))
         if start >= 256 or count > 256 - start or count > (bytes.count - 4) / channels
         {
             fail InvalidFormatError{"WPG palette range exceeds the record"}
@@ -95,7 +99,7 @@ private impl Palette
 
         for i in count
         {
-            let color = bytes.buffer + 4 + i * channels
+            let color = bytes[4 + i * channels to][until channels]
             let index = start + i
             .colors[index][0] = color[0]
             .colors[index][1] = color[1]
@@ -122,22 +126,23 @@ private impl Palette
 private impl Bitmap
 {
     func read(buffer: [..] const u8)->Bitmap fail
+        where result from buffer
     {
         if buffer.count < HeaderSize or
-           Math.readLittleEndian!{u32}(buffer.buffer) != Signature or
+           Math.readLittleEndian!{u32}(buffer, 0) != Signature or
            buffer[9] != 0x16
         {
             fail InvalidFormatError{"WPG header is invalid or truncated"}
         }
 
-        let offset = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 4))
+        let offset = cast(u64, Math.readLittleEndian!{u32}(buffer, 4))
         if offset < HeaderSize or offset >= buffer.count
         {
             fail InvalidFormatError{"WPG record offset is outside the file"}
         }
 
         let version = buffer[10]
-        if (version != 1 and version != 2) or Math.readLittleEndian!{u16}(buffer.buffer + 12) != 0
+        if (version != 1 and version != 2) or Math.readLittleEndian!{u16}(buffer, 12) != 0
         {
             fail UnsupportedFormatError{"unsupported WPG version or encrypted file"}
         }
@@ -170,7 +175,7 @@ private impl Bitmap
 
             if kind == paletteType
             {
-                try palette.read(Swag.makeSlice(start, size), v2 ? 4 : 3)
+                try palette.read(start, v2 ? 4 : 3)
                 continue
             }
 
@@ -186,10 +191,10 @@ private impl Bitmap
                 fail InvalidFormatError{"WPG bitmap header is truncated"}
             }
 
-            let dimensions = start + dimensionsOffset
-            let width      = cast(s32, Math.readLittleEndian!{u16}(dimensions))
-            let height     = cast(s32, Math.readLittleEndian!{u16}(dimensions + 2))
-            var bits       = Math.readLittleEndian!{u16}(dimensions + 4)
+            let dimensions = start[dimensionsOffset to]
+            let width      = cast(s32, Math.readLittleEndian!{u16}(dimensions, 0))
+            let height     = cast(s32, Math.readLittleEndian!{u16}(dimensions, 2))
+            var bits       = Math.readLittleEndian!{u16}(dimensions, 4)
             var compressed = true
             if v2
             {
@@ -204,7 +209,7 @@ private impl Bitmap
                 bits       = Depths[format]
                 compressed = method == 1
             }
-            else if kind == 0x14 and Math.readLittleEndian!{u16}(start)
+            else if kind == 0x14 and Math.readLittleEndian!{u16}(start, 0)
             {
                 fail UnsupportedFormatError{"WPG1 bitmap transformations are unsupported"}
             }
@@ -222,7 +227,7 @@ private impl Bitmap
                 palette.present[1] = true
             }
 
-            return {width, height, bits, version, compressed, Swag.makeSlice(start + pixelsOffset, size - pixelsOffset), palette}
+            return {width, height, bits, version, compressed, start[pixelsOffset to], palette}
         }
 
         fail UnsupportedFormatError{"WPG does not contain a supported raster bitmap"}
@@ -232,14 +237,15 @@ private impl Bitmap
 private impl Output
 {
     #[Swag.Inline]
-    mtd advance(count: u64)->[*] u8 fail
+    mtd advance(count: u64)->[..] u8 fail
+        where result from .bytes
     {
-        if count > .count - .position
+        if count > .bytes.count - .position
         {
             fail InvalidFormatError{"WPG packet exceeds the raster"}
         }
 
-        let result = .bytes + .position
+        let result = .bytes[.position to][until count]
         .position += count
         return result
     }
@@ -251,11 +257,11 @@ private impl Output
             fail InvalidFormatError{"WPG row repeat is outside a scanline boundary"}
         }
 
-        let row    = .bytes + .position - .rowBytes
+        let row    = .bytes[.position - .rowBytes to][until .rowBytes]
         let target = try .advance(count * .rowBytes)
         for i in count
         {
-            Memory.copy(target + i * .rowBytes, row, .rowBytes)
+            Slice.copy(target[i * .rowBytes to][until .rowBytes], row)
         }
     }
 }
@@ -263,7 +269,7 @@ private impl Output
 private func unpackV1(source: [..] const u8, raster: *Output) fail
 {
     var input: Cursor = {bytes: source}
-    while raster.position < raster.count
+    while raster.position < raster.bytes.count
     {
         let header = try input.byte()
         let count  = cast(u64, header & 127)
@@ -272,17 +278,17 @@ private func unpackV1(source: [..] const u8, raster: *Output) fail
             let value = try input.byte()
             if count
             {
-                Memory.set(try raster.advance(count), value, count)
+                Slice.fill(try raster.advance(count), value)
             }
             else
             {
-                Memory.set(try raster.advance(value), 255, value)
+                Slice.fill(try raster.advance(value), 255)
             }
         }
         else if count
         {
             let bytes = try input.take(count)
-            Memory.copy(try raster.advance(count), bytes, count)
+            Slice.copy(try raster.advance(count), bytes)
         }
         else
         {
@@ -291,18 +297,19 @@ private func unpackV1(source: [..] const u8, raster: *Output) fail
     }
 }
 
-private func repeatSample(raster: *Output, sample: [*] const u8, size, count: u64) fail
+private func repeatSample(raster: *Output, sample: [..] const u8, count: u64) fail
 {
+    let size   = sample.count
     let target = try raster.advance(size * count)
     if size == 1
     {
-        Memory.set(target, sample[0], count)
+        Slice.fill(target, sample[0])
         return
     }
 
     for item in count
     {
-        Memory.copy(target + item * size, sample, size)
+        Slice.copy(target[item * size to][until size], sample)
     }
 }
 
@@ -311,7 +318,7 @@ private func unpackV2(source: [..] const u8, raster: *Output) fail
     var input:   Cursor = {bytes: source}
     var pattern: [8] u8
     var sampleSize      = 1_u64
-    while raster.position < raster.count
+    while raster.position < raster.bytes.count
     {
         let header = try input.byte()
         switch header
@@ -323,23 +330,23 @@ private func unpackV2(source: [..] const u8, raster: *Output) fail
                 fail InvalidFormatError{"WPG2 sample size is outside its supported range"}
             }
 
-            Swag.init(ref pattern)
+            Slice.clear(pattern[0 to])
 
         case 0x7E:
             fail UnsupportedFormatError{"WPG2 XOR raster prediction is unsupported"}
 
         case 0x7F, 0xFF:
             let count = (cast(u64, try input.byte()) + 1) * sampleSize
-            Memory.set(try raster.advance(count), header & 128 ? 255 : 0, count)
+            Slice.fill(try raster.advance(count), header & 128 ? 255_u8 : 0)
 
         case 0xFD:
-            try repeatSample(raster, pattern.buffer, sampleSize, cast(u64, try input.byte()) + 1)
+            try repeatSample(raster, pattern[until sampleSize], cast(u64, try input.byte()) + 1)
 
         case 0xFE:
             var repetitions = cast(u64, try input.byte()) + 1
 
             // Some WPG2 writers count the previous row in the final repeat.
-            let remainingRows = (raster.count - raster.position) / raster.rowBytes
+            let remainingRows = (raster.bytes.count - raster.position) / raster.rowBytes
             if input.at == source.count and repetitions == remainingRows + 1
             {
                 repetitions -= 1
@@ -351,20 +358,20 @@ private func unpackV2(source: [..] const u8, raster: *Output) fail
             let count = cast(u64, header & 127) + 1
             if header & 128
             {
-                Memory.copy(pattern.buffer, try input.take(sampleSize), sampleSize)
-                try repeatSample(raster, pattern.buffer, sampleSize, count)
+                Slice.copy(pattern[until sampleSize], try input.take(sampleSize))
+                try repeatSample(raster, pattern[until sampleSize], count)
             }
             else
             {
                 let length = count * sampleSize
                 let bytes  = try input.take(length)
-                Memory.copy(try raster.advance(length), bytes, length)
+                Slice.copy(try raster.advance(length), bytes)
             }
         }
     }
 }
 
-private func expandIndices!{BITS: u64, CHANNELS: u64}(source: [*] const u8, target: [*] u8, width: u64, palette: *const Palette) fail
+private func expandIndices!{BITS: u64, CHANNELS: u64}(source: [..] const u8, target: [..] u8, width: u64, palette: *const Palette) fail
 {
     const Mask = (1_u32 << BITS) - 1
     for x in width
@@ -386,21 +393,21 @@ private func expandIndices!{BITS: u64, CHANNELS: u64}(source: [*] const u8, targ
             fail UnsupportedFormatError{"WPG raster requires a missing palette entry"}
         }
 
-        let rgb    = palette.colors[index].buffer
-        let output = target + x * CHANNELS
+        let rgb    = palette.colors[index][to]
+        let output = target[x * CHANNELS to][until CHANNELS]
         #static if CHANNELS == 4
         {
-            deref cast(*u32, output) = deref cast(*const u32, rgb)
+            Slice.storeAt(output, 0, Slice.loadAt!{u32}(rgb, 0))
         }
         else
         {
-            deref cast(*u16, output) = deref cast(*const u16, rgb)
+            Slice.storeAt(output, 0, Slice.loadAt!{u16}(rgb, 0))
             output[2] = rgb[2]
         }
     }
 }
 
-private func writeIndexedRow!{CHANNELS: u64}(source: [*] const u8, target: [*] u8, width: u64, bits: u16, palette: *const Palette) fail
+private func writeIndexedRow!{CHANNELS: u64}(source: [..] const u8, target: [..] u8, width: u64, bits: u16, palette: *const Palette) fail
 {
     switch bits
     {
@@ -409,6 +416,32 @@ private func writeIndexedRow!{CHANNELS: u64}(source: [*] const u8, target: [*] u
     case 4:  try expandIndices!{4, CHANNELS}(source, target, width, palette)
     case 8:  try expandIndices!{8, CHANNELS}(source, target, width, palette)
     default: unreachable
+    }
+}
+
+// Converts the rows of `source`, from the top to the bottom, to the format of `image`.
+private func writeRows(image: *Image, bitmap: *const Bitmap, source: [..] const u8, rowBytes: u64) fail
+{
+    let width        = cast(u64, image.width)
+    let height       = cast(u64, image.height)
+    let pixels       = image.pixels.toSlice()
+    let targetStride = cast(u64, image.rowStride)
+    for y in height
+    {
+        let row    = source[y * rowBytes to][until rowBytes]
+        let target = pixels[(height - y - 1) * targetStride to][until targetStride]
+        if bitmap.bits == 24
+        {
+            Slice.copy(target, row)
+        }
+        else if image.pixelFormat == .RGBA8
+        {
+            try writeIndexedRow!{4}(row, target, width, bitmap.bits, ref bitmap.palette)
+        }
+        else
+        {
+            try writeIndexedRow!{3}(row, target, width, bitmap.bits, ref bitmap.palette)
+        }
     }
 }
 
@@ -439,11 +472,10 @@ internal impl IImageDecoder for Decoder
         }
 
         var unpacked: Array!{u8}
-        var source = bitmap.bytes.buffer
         if bitmap.compressed
         {
-            unpacked.grow(rasterBytes)
-            var raster: Output = {unpacked.storage(), rasterBytes, rowBytes, 0}
+            unpacked.resize(rasterBytes)
+            var raster: Output = {unpacked.toSlice(), rowBytes, 0}
             if bitmap.version == 1
             {
                 try unpackV1(bitmap.bytes, ref raster)
@@ -452,28 +484,16 @@ internal impl IImageDecoder for Decoder
             {
                 try unpackV2(bitmap.bytes, ref raster)
             }
-
-            source = unpacked.storage()
         }
 
         image.allocPixels()
-        let targetStride = cast(u64, image.rowStride)
-        for y in height
+        if bitmap.compressed
         {
-            let row    = source + y * rowBytes
-            let target = image.pixels.storage() + (height - y - 1) * targetStride
-            if bitmap.bits == 24
-            {
-                Memory.copy(target, row, rowBytes)
-            }
-            else if hasAlpha
-            {
-                try writeIndexedRow!{4}(row, target, width, bitmap.bits, ref bitmap.palette)
-            }
-            else
-            {
-                try writeIndexedRow!{3}(row, target, width, bitmap.bits, ref bitmap.palette)
-            }
+            try writeRows(ref image, ref bitmap, unpacked.toSlice(), rowBytes)
+        }
+        else
+        {
+            try writeRows(ref image, ref bitmap, bitmap.bytes, rowBytes)
         }
 
         return image

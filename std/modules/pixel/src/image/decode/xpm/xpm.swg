@@ -2,15 +2,16 @@
 //! Supported: XPM3 C arrays, natural XPM2 text, X11 colors, and transparent pixels.
 //! Role: Parses the pixmap as data and reconstructs its indexed raster.
 //
+#global #[Swag.StrictSafety]
 #global namespace Xpm
 
 using Swag, Core, Core.Errors
 
 internal struct Decoder {}
 
+// The text of the pixmap is a parameter of each function, as a row can show it or show `scratch`.
 private struct Lines
 {
-    source:        [..] const u8
     offset:        u64
     plain:         bool
     readArrayItem: bool
@@ -25,6 +26,7 @@ private struct Tokens
 
 #[Swag.Inline]
 internal func isSpace(value: u8)->bool
+    where never locks
     where never writes => value == ' ' or (value >= 9 and value <= 13)
 
 impl Tokens
@@ -60,7 +62,7 @@ private func findCStringByte(source: [..] const u8, offset: u64)->u64
         let zero           = Math.Simd.splat(0_u8)
         while source.count - index >= VectorBytes
         {
-            let bytes = Math.Simd.load(source.buffer + index)
+            let bytes = Slice.loadAt!{Math.Simd.U8x16}(source, index)
             let marks = Math.Simd.bitmask(bytes == quote) | Math.Simd.bitmask(bytes == escape) |
                         Math.Simd.bitmask(bytes == lineFeed) | Math.Simd.bitmask(bytes == carriageReturn) |
                         Math.Simd.bitmask(bytes == zero)
@@ -89,27 +91,27 @@ private func findCStringByte(source: [..] const u8, offset: u64)->u64
 
 impl Lines
 {
-    mtd skipCTrivia() fail
+    mtd skipCTrivia(source: [..] const u8) fail
     {
-        while .offset < .source.count
+        while .offset < source.count
         {
-            let value = .source[.offset]
+            let value = source[.offset]
             if isSpace(value)
             {
                 .offset += 1
                 continue
             }
 
-            if value != '/' or .source.count - .offset < 2
+            if value != '/' or source.count - .offset < 2
             {
                 return
             }
 
-            let next = .source[.offset + 1]
+            let next = source[.offset + 1]
             if next == '/'
             {
                 .offset += 2
-                while .offset < .source.count and .source[.offset] != 10
+                while .offset < source.count and source[.offset] != 10
                 {
                     .offset += 1
                 }
@@ -117,13 +119,13 @@ impl Lines
             else if next == '*'
             {
                 .offset += 2
-                while .source.count - .offset >= 2 and
-                      (.source[.offset] != '*' or .source[.offset + 1] != '/')
+                while source.count - .offset >= 2 and
+                      (source[.offset] != '*' or source[.offset + 1] != '/')
                 {
                     .offset += 1
                 }
 
-                if .source.count - .offset < 2
+                if source.count - .offset < 2
                 {
                     fail InvalidFormatError{"XPM C comment is unterminated"}
                 }
@@ -137,18 +139,18 @@ impl Lines
         }
     }
 
-    mtd begin() fail
+    mtd begin(source: [..] const u8) fail
     {
-        while .offset < .source.count and isSpace(.source[.offset])
+        while .offset < source.count and isSpace(source[.offset])
         {
             .offset += 1
         }
 
         let start = .offset
-        if .source.count - start >= 6 and
-           cast(string, .source[start until start + 6]) == "! XPM2"
+        if source.count - start >= 6 and
+           cast(string, source[start until start + 6]) == "! XPM2"
         {
-            let magic = try .readNaturalLine()
+            let magic = try .readNaturalLine(source)
             var words = Tokens{magic, 0}
             if cast(string, words.read()) != "!" or
                cast(string, words.read()) != "XPM2" or
@@ -161,21 +163,21 @@ impl Lines
             return
         }
 
-        if .source.count - start < 9 or cast(string, .source[start until start + 9]) != "/* XPM */"
+        if source.count - start < 9 or cast(string, source[start until start + 9]) != "/* XPM */"
         {
             fail InvalidFormatError{"XPM signature is invalid"}
         }
 
         .offset += 9
-        while .offset < .source.count
+        while .offset < source.count
         {
-            try .skipCTrivia()
-            if .offset == .source.count
+            try .skipCTrivia(source)
+            if .offset == source.count
             {
                 break
             }
 
-            let value = .source[.offset]
+            let value = source[.offset]
             .offset += 1
             if value == '{'
             {
@@ -191,25 +193,26 @@ impl Lines
         fail InvalidFormatError{"XPM C initializer was not found"}
     }
 
-    mtd readNaturalLine()->[..] const u8 fail
+    mtd readNaturalLine(source: [..] const u8)->[..] const u8 fail
+        where result from source
     {
-        if .offset == .source.count
+        if .offset == source.count
         {
             fail InvalidFormatError{"XPM text raster is truncated"}
         }
 
         let first = .offset
-        while .offset < .source.count and .source[.offset] != 10 and .source[.offset] != 13
+        while .offset < source.count and source[.offset] != 10 and source[.offset] != 13
         {
             .offset += 1
         }
 
-        let line = .source[first until .offset]
-        if .offset < .source.count
+        let line = source[first until .offset]
+        if .offset < source.count
         {
-            let delimiter = .source[.offset]
+            let delimiter = source[.offset]
             .offset += 1
-            if delimiter == 13 and .offset < .source.count and .source[.offset] == 10
+            if delimiter == 13 and .offset < source.count and source[.offset] == 10
             {
                 .offset += 1
             }
@@ -218,14 +221,15 @@ impl Lines
         return line
     }
 
-    mtd appendCEscape() fail
+    mtd appendCEscape(source: [..] const u8) fail
+        where ends .scratch
     {
-        if .offset == .source.count
+        if .offset == source.count
         {
             fail InvalidFormatError{"XPM C escape is truncated"}
         }
 
-        let value = .source[.offset]
+        let value = source[.offset]
         .offset += 1
         switch value
         {
@@ -259,7 +263,7 @@ impl Lines
             return
 
         case 13:
-            if .offset < .source.count and .source[.offset] == 10
+            if .offset < source.count and source[.offset] == 10
             {
                 .offset += 1
             }
@@ -268,9 +272,9 @@ impl Lines
             if value >= '0' and value <= '7'
             {
                 var code = cast(u32, value - '0')
-                for 2 where .offset < .source.count
+                for 2 where .offset < source.count
                 {
-                    let digit = .source[.offset]
+                    let digit = source[.offset]
                     if digit < '0' or digit > '7'
                     {
                         break
@@ -290,9 +294,9 @@ impl Lines
             {
                 let start = .offset
                 var code: u32
-                while .offset < .source.count and Latin1.isHexDigit(.source[.offset])
+                while .offset < source.count and Latin1.isHexDigit(source[.offset])
                 {
-                    let byte  = .source[.offset]
+                    let byte  = source[.offset]
                     let digit = Latin1.isDigit(byte) ? byte - '0' : Latin1.toLower(byte) - 'a' + 10
                     code = (code << 4) | digit
                     if code > Swag.U8.Max
@@ -314,9 +318,11 @@ impl Lines
         }
     }
 
-    mtd readCString()->[..] const u8 fail
+    mtd readCString(source: [..] const u8)->[..] const u8 fail
+        where result from source or .scratch
+        where ends .scratch
     {
-        if .offset == .source.count or .source[.offset] != '"'
+        if .offset == source.count or source[.offset] != '"'
         {
             fail InvalidFormatError{"XPM C initializer requires a quoted row"}
         }
@@ -326,13 +332,13 @@ impl Lines
         var start = .offset
         while true
         {
-            .offset = findCStringByte(.source, .offset)
-            if .offset == .source.count
+            .offset = findCStringByte(source, .offset)
+            if .offset == source.count
             {
                 break
             }
 
-            let value = .source[.offset]
+            let value = source[.offset]
             if value == 10 or value == 13 or value == 0
             {
                 break
@@ -340,7 +346,7 @@ impl Lines
 
             if value == '"'
             {
-                let tail = .source[start until .offset]
+                let tail = source[start until .offset]
                 .offset += 1
                 if .scratch.isEmpty()
                 {
@@ -351,22 +357,24 @@ impl Lines
                 return .scratch.toSlice()
             }
 
-            .scratch.add(.source[start until .offset])
+            .scratch.add(source[start until .offset])
             .offset += 1
-            try .appendCEscape()
+            try .appendCEscape(source)
             start = .offset
         }
 
         fail InvalidFormatError{"XPM C string is unterminated"}
     }
 
-    mtd read()->[..] const u8 fail
+    mtd read(source: [..] const u8)->[..] const u8 fail
+        where result from source or .scratch
+        where ends .scratch
     {
         if .plain
         {
             while true
             {
-                let line = try .readNaturalLine()
+                let line = try .readNaturalLine(source)
                 if line.count and line[0] != '!'
                 {
                     return line
@@ -374,53 +382,54 @@ impl Lines
             }
         }
 
-        try .skipCTrivia()
+        try .skipCTrivia(source)
         if .readArrayItem
         {
-            if .offset == .source.count or .source[.offset] != ','
+            if .offset == source.count or source[.offset] != ','
             {
                 fail InvalidFormatError{"XPM C initializer is missing a row separator"}
             }
 
             .offset += 1
-            try .skipCTrivia()
+            try .skipCTrivia(source)
         }
 
         .readArrayItem = true
-        return try .readCString()
+        return try .readCString(source)
     }
 
-    mtd finish(hasExtensions: bool) fail
+    mtd finish(source: [..] const u8, hasExtensions: bool) fail
+        where ends .scratch
     {
         if .plain
         {
             return
         }
 
-        try .skipCTrivia()
-        if .offset < .source.count and .source[.offset] == ','
+        try .skipCTrivia(source)
+        if .offset < source.count and source[.offset] == ','
         {
             .offset += 1
-            try .skipCTrivia()
+            try .skipCTrivia(source)
         }
 
         if hasExtensions
         {
-            while .offset < .source.count and .source[.offset] == '"'
+            while .offset < source.count and source[.offset] == '"'
             {
-                discard try .readCString()
-                try .skipCTrivia()
-                if .offset == .source.count or .source[.offset] != ','
+                discard try .readCString(source)
+                try .skipCTrivia(source)
+                if .offset == source.count or source[.offset] != ','
                 {
                     break
                 }
 
                 .offset += 1
-                try .skipCTrivia()
+                try .skipCTrivia(source)
             }
         }
 
-        if .offset == .source.count or .source[.offset] != '}'
+        if .offset == source.count or source[.offset] != '}'
         {
             fail InvalidFormatError{"XPM C initializer has no closing brace"}
         }
@@ -532,12 +541,12 @@ private func readPaletteColor(line: [..] const u8)->u32 fail
 }
 
 #[Swag.Inline]
-private func packKey(bytes: [*] const u8, count: u64)->u64
+private func packKey(bytes: [..] const u8)->u64
 {
     var result: u64
-    for i in count
+    for byte in bytes
     {
-        result = (result << 8) | bytes[i]
+        result = (result << 8) | byte
     }
 
     return result
@@ -546,18 +555,18 @@ private func packKey(bytes: [*] const u8, count: u64)->u64
 // Zero means undeclared, and one is the palette marker for transparent black.
 private const TransparentEntry = 1_u32
 
-private func decodeDirectRow!{Symbols: u64}(target: [*] u32, line: [*] const u8, width: u64, palette: [*] const u32) fail
+private func decodeDirectRow!{Symbols: u64}(target: [..] u8, line: [..] const u8, palette: [..] const u32) fail
 {
-    for x in width
+    for x in target.count / 4
     {
-        let key   = packKey(line + x * Symbols, Symbols)
+        let key   = packKey(line[x * Symbols to][until Symbols])
         let color = palette[key]
         if not color
         {
             fail InvalidFormatError{"XPM raster contains an undeclared pixel code"}
         }
 
-        target[x] = color == TransparentEntry ? 0_u32 : color
+        Slice.storeAt(target, x * 4, color == TransparentEntry ? 0_u32 : color)
     }
 }
 
@@ -567,9 +576,9 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        var lines = Lines{source: buffer}
-        try lines.begin()
-        let header        = try lines.read()
+        var lines: Lines
+        try lines.begin(buffer)
+        let header        = try lines.read(buffer)
         var tokens        = Tokens{header, 0}
         let width         = try readDecimal(tokens.read())
         let height        = try readDecimal(tokens.read())
@@ -640,13 +649,13 @@ internal impl IImageDecoder for Decoder
 
         for colors
         {
-            let line = try lines.read()
+            let line = try lines.read(buffer)
             if line.count <= symbols or not isSpace(line[symbols])
             {
                 fail InvalidFormatError{"XPM palette entry does not contain a full pixel code and color"}
             }
 
-            let key   = packKey(line.buffer, symbols)
+            let key   = packKey(line[until symbols])
             let color = Math.littleEndianToNative(try readPaletteColor(line[symbols until line.count]))
             if useDirect
             {
@@ -669,42 +678,42 @@ internal impl IImageDecoder for Decoder
         }
 
         var image  = Image.create(imageWidth, imageHeight, .RGBA8)
-        let output = cast([*] u32, image.pixels.storage())
+        let output = image.pixels.toSlice()
         for y in height
         {
-            let line = try lines.read()
+            let line = try lines.read(buffer)
             if line.count != rasterWidth
             {
                 fail InvalidFormatError{"XPM raster row does not match the declared pixel count"}
             }
 
-            let target = output + cast(u64, height - y - 1) * width
+            let target = output[cast(u64, height - y - 1) * cast(u64, image.rowStride) to][until image.rowStride]
             if symbols == 1
             {
-                try decodeDirectRow!{1}(target, line.buffer, width, direct.storage())
+                try decodeDirectRow!{1}(target, line, direct.toSlice())
                 continue
             }
 
             if useDirect
             {
-                try decodeDirectRow!{2}(target, line.buffer, width, direct.storage())
+                try decodeDirectRow!{2}(target, line, direct.toSlice())
                 continue
             }
 
-            for x in width
+            for x in cast(u64, width)
             {
-                let key   = packKey(line.buffer + x * symbols, symbols)
+                let key   = packKey(line[x * symbols to][until symbols])
                 let entry = palette.tryFind(key)
                 if not entry
                 {
                     fail InvalidFormatError{"XPM raster contains an undeclared pixel code"}
                 }
 
-                target[x] = entry.value
+                Slice.storeAt(target, x * 4, entry.value)
             }
         }
 
-        try lines.finish(hasExtensions)
+        try lines.finish(buffer, hasExtensions)
         return #move image
     }
 }

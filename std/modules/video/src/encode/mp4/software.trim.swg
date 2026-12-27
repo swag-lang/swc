@@ -88,6 +88,7 @@ private struct SoftwareTrimPlan
 // Core.Console.println("Pictures copied: ", work.copiedVideoFrames)
 // ```
 func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, afterLastFrame: u64, options: FragmentedOptions = {60, 4 * 1024 * 1024, 100, true}, edits: SoftwareTrimEdits = {}, progress: maybe SoftwareTrimProgress = null)->SoftwareTrimResult fail
+    where ends any ConcatBuffer.firstBucket
 {
     if firstFrame >= afterLastFrame
     {

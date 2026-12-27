@@ -195,6 +195,7 @@ impl Encoder
 {
     // Appends the header of a chunk and returns its payload, which the caller writes. 'finishChunk' comes next.
     func beginChunk(stream: *ConcatBuffer, type: [4] const u8, length: u64)->[..] u8 fail
+        where result from stream
         where ends stream.firstBucket
     {
         try validateChunkLength(length)

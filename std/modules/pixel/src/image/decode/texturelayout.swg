@@ -171,6 +171,7 @@ internal impl Layout
 
     // Extracts the blocks that a GPU format carries unchanged.
     mtd const readCompressed(target: *CompressedTextureSource, bytes: [..] const u8, surface: Surface)->bool fail
+        where ends target.blocks
     {
         var format: CompressedTextureFormat
         if not compressedFormat(.blocks, ref format)

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -16,10 +18,10 @@ impl Image
         // The crop coordinates start at the top, while stored rows start at the bottom.
         let bottom = cast(u64, .height - y - destination.height)
         let left   = cast(u64, x) * .bytesPerPixel
-        let source = .pixels.storage() + bottom * sourceStride + left
+        let source = .pixels.toSlice()[bottom * sourceStride + left to]
         parallel for |source, target, sourceStride, rowBytes| row in target.count()
         {
-            Memory.copy(target[row].buffer, source + row * sourceStride, rowBytes)
+            Slice.copy(target[row], source[row * sourceStride to][until rowBytes])
         }
     }
 
@@ -29,6 +31,7 @@ impl Image
     // pixel.
     public mtd crop(x, y, w, h: s32)
         where ends .pixels
+        where ends .workingBuffer
     {
         let cx = Math.clamp(x, 0, .width - 1)
         let cy = Math.clamp(y, 0, .height - 1)
@@ -36,14 +39,15 @@ impl Image
         let ch = Math.min(h, .height - cy)
         Swag.assert(cw > 0 and ch > 0)
 
-        .allocWorkingBuffer(cw, ch, .pixelFormat)
-        .doCrop(.safeWorkingBuffer(), cx, cy)
-        .applyWorkingBuffer()
+        var result = .takeWorkingImage(cw, ch, .pixelFormat)
+        .doCrop(ref result, cx, cy)
+        .applyWorkingImage(ref result)
     }
 
     // Crops the image in place to `cropRect`, clamped as by the pixel-coordinate overload.
     public mtd crop(cropRect: Math.Rectangle)
         where ends .pixels
+        where ends .workingBuffer
     {
         .crop(cast(s32, cropRect.x), cast(s32, cropRect.y), cast(s32, cropRect.width), cast(s32, cropRect.height))
     }

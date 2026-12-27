@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -53,8 +55,9 @@ impl Image
         PrewittVertical3x3   = [3, 0, 1, 0, -1, 1, 0, -1, 1, 0, -1]           // Prewitt vertical-edge detector.
     }
 
-    #[Swag.Safety(.All, false)]
     mtd doKernel(dstImage: *Image, kernel: Kernel)
+        where lends me
+        where lends dstImage
     {
         if not .pixelFormat.isPacked()
         {
@@ -80,24 +83,27 @@ impl Image
                 let params       = deref cast(*const #decltype(context), unwrap userData)
                 let image        = params.source
                 let radius       = params.kernel[0] / 2
-                var coefficients = params.kernel.buffer + 2
+                let coefficients = params.kernel[2 to]
+                var next         = 0_u64
                 var sum          = PixelValue{0, 0, 0, 0}
                 var alphaSum: f32
 
                 // The same pixel of the source.
-                let own = image.pixels.storage() + cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
+                let size   = cast(u64, image.bytesPerPixel)
+                let stride = cast(u64, image.rowStride)
+                let own    = image.pixels.toSlice()[cast(u64, y) * stride + cast(u64, x) * size to][until size]
 
                 // The buffer is bottom-up, so the top kernel row reads the highest buffer row.
                 for var dy = -radius; dy <= radius; dy += 1
                 {
                     let sourceY   = Math.clamp(y - dy, 0, image.height - 1)
-                    let sourceRow = image.pixels.storage() + cast(u64, sourceY) * cast(u64, image.rowStride)
+                    let sourceRow = image.pixels.toSlice()[cast(u64, sourceY) * stride to][until stride]
                     for var dx = -radius; dx <= radius; dx += 1
                     {
                         let sourceX     = Math.clamp(x + dx, 0, image.width - 1)
-                        let source      = sourceRow + cast(u64, sourceX) * image.bytesPerPixel
+                        let source      = sourceRow[cast(u64, sourceX) * size to][until size]
                         let sample      = readLogicalPixelValue(source, image.pixelFormat, image.alphaMode)
-                        let coefficient = cast(f32, deref coefficients)
+                        let coefficient = cast(f32, coefficients[next])
                         if params.filterAlpha
                         {
                             let weightedAlpha = sample.a * coefficient
@@ -113,7 +119,7 @@ impl Image
                             sum.b += sample.b * coefficient
                         }
 
-                        coefficients += 1
+                        next += 1
                     }
                 }
 
@@ -162,30 +168,30 @@ impl Image
             let rowStride     = image.rowStride
             let width         = image.width
             let height        = image.height
-            let pixels        = cast([*] const u8, image.pixels.storage())
-            var coefficients  = params.kernel.buffer + 2
+            let pixels        = image.pixels.toSlice()
+            let coefficients  = params.kernel[2 to]
+            var next          = 0_u64
 
             var channel0Sum, channel1Sum, channel2Sum: s32
 
             // Interior pixels use contiguous rows without clamping each sample.
             if x >= radius and x <= width - radius - 1 and y >= radius and y <= height - radius - 1
             {
-                var source      = pixels + ((x - radius) * bytesPerPixel) + ((y + radius) * rowStride)
-                let kernelWidth = (radius * 2) + 1
-                let rowStep     = cast(u64, (rowStride + (kernelWidth * bytesPerPixel)))
-                for kernelWidth
+                let kernelWidth = cast(u64, radius) * 2 + 1
+                let step        = cast(u64, bytesPerPixel)
+                for row in kernelWidth
                 {
-                    for kernelWidth
+                    // The rows go down in the picture, and back in the buffer.
+                    let start  = (cast(u64, y + radius) - row) * cast(u64, rowStride) + cast(u64, x - radius) * step
+                    let source = pixels[start to][until kernelWidth * step]
+                    let line   = coefficients[row * kernelWidth to][until kernelWidth]
+                    for coefficient, column in line
                     {
-                        let coefficient = deref coefficients
-                        channel0Sum  += cast(s32, source[0]) * coefficient
-                        channel1Sum  += cast(s32, source[1]) * coefficient
-                        channel2Sum  += cast(s32, source[2]) * coefficient
-                        coefficients += 1
-                        source       += bytesPerPixel
+                        let sample = source[column * step to][until 3]
+                        channel0Sum += cast(s32, sample[0]) * coefficient
+                        channel1Sum += cast(s32, sample[1]) * coefficient
+                        channel2Sum += cast(s32, sample[2]) * coefficient
                     }
-
-                    source -= rowStep     // Move to the row below after walking the kernel width.
                 }
             }
             // Border pixels repeat the nearest edge sample.
@@ -197,12 +203,12 @@ impl Image
                     for var dx = -radius; dx <= radius; dx += 1
                     {
                         let sourceX     = Math.clamp(x + dx, 0, width - 1)
-                        let source      = pixels + (sourceX * bytesPerPixel) + (sourceY * rowStride)
-                        let coefficient = deref coefficients
-                        channel0Sum  += cast(s32, source[0]) * coefficient
-                        channel1Sum  += cast(s32, source[1]) * coefficient
-                        channel2Sum  += cast(s32, source[2]) * coefficient
-                        coefficients += 1
+                        let source      = pixels[cast(u64, (sourceX * bytesPerPixel) + (sourceY * rowStride)) to][until 3]
+                        let coefficient = coefficients[next]
+                        channel0Sum += cast(s32, source[0]) * coefficient
+                        channel1Sum += cast(s32, source[1]) * coefficient
+                        channel2Sum += cast(s32, source[2]) * coefficient
+                        next        += 1
                     }
                 }
             }
@@ -230,11 +236,13 @@ impl Image
     // filter color channels directly.
     public mtd applyKernel(kernel: Kernel)
         where ends .pixels
+        where ends .workingBuffer
+        where lends me
     {
         Swag.assert(.pixels.buffer != null)
-        .allocWorkingBuffer()
-        .doKernel(.safeWorkingBuffer(), kernel)
-        .applyWorkingBuffer()
+        var result = .takeWorkingImage()
+        .doKernel(ref result, kernel)
+        .applyWorkingImage(ref result)
     }
 
     // Returns a copy of the image convolved with a predefined kernel.
@@ -243,6 +251,7 @@ impl Image
     // preserving each destination pixel's alpha. Kernels with negative weights preserve alpha and
     // filter color channels directly.
     public mtd withKernelApplied(kernel: Kernel)->Image
+        where lends me
     {
         Swag.assert(.pixels.buffer != null)
         var result: #returntype = .createSimilar(.width, .height)

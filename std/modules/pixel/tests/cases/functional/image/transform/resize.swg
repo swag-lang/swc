@@ -11,7 +11,7 @@ private func referenceScaleRow(imgDst: *Image, imgSrc: *const Image, row: s64, c
         var weight       = contribution.weights.storage()
         for var sourceX = contribution.left; sourceX <= contribution.right; sourceX += 1
         {
-            let value  = readPixelValue(srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel, imgSrc.pixelFormat)
+            let value  = readPixelValue(Swag.makeSlice(srcRow + cast(u64, sourceX) * imgSrc.bytesPerPixel, imgSrc.bytesPerPixel), imgSrc.pixelFormat)
             let factor = cast(f32, deref weight)
             sum.r  += value.r * factor
             sum.g  += value.g * factor
@@ -20,7 +20,7 @@ private func referenceScaleRow(imgDst: *Image, imgSrc: *const Image, row: s64, c
             weight += 1
         }
 
-        writePixelValue(dstRow + cast(u64, x) * imgDst.bytesPerPixel, imgDst.pixelFormat, sum)
+        writePixelValue(Swag.makeSlice(dstRow + cast(u64, x) * imgDst.bytesPerPixel, imgDst.bytesPerPixel), imgDst.pixelFormat, sum)
     }
 }
 
@@ -35,7 +35,7 @@ private func referenceScaleCol(imgDst: *Image, imgSrc: *const Image, col: s64, c
         var weight       = contribution.weights.storage()
         for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
         {
-            let value  = readPixelValue(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.pixelFormat)
+            let value  = readPixelValue(Swag.makeSlice(srcCol + cast(u64, sourceY) * cast(u64, imgSrc.rowStride), imgSrc.bytesPerPixel), imgSrc.pixelFormat)
             let factor = cast(f32, deref weight)
             sum.r  += value.r * factor
             sum.g  += value.g * factor
@@ -44,7 +44,7 @@ private func referenceScaleCol(imgDst: *Image, imgSrc: *const Image, col: s64, c
             weight += 1
         }
 
-        writePixelValue(dstCol + cast(u64, y) * cast(u64, imgDst.rowStride), imgDst.pixelFormat, sum)
+        writePixelValue(Swag.makeSlice(dstCol + cast(u64, y) * cast(u64, imgDst.rowStride), imgDst.bytesPerPixel), imgDst.pixelFormat, sum)
     }
 }
 
@@ -161,7 +161,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     {
         if legacy
         {
-            ResizeTools.scaleRow(rows[row], ref intermediate, workSource, row, ref horizontal)
+            ResizeTools.scaleRow(rows[row], workSource, row, ref horizontal)
         }
         else if format == .RGBAF32
         {
@@ -169,7 +169,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
         }
         else
         {
-            ResizeTools.scaleRowGeneric(rows[row], ref intermediate, workSource, row, ref horizontal)
+            ResizeTools.scaleRowGeneric(rows[row], workSource, row, ref horizontal)
         }
     }
 
@@ -185,7 +185,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
         }
         else
         {
-            ResizeTools.scaleColGeneric(columns[column], ref result, ref intermediate, column, ref vertical)
+            ResizeTools.scaleColGeneric(columns[column], ref intermediate, column, ref vertical)
         }
     }
 

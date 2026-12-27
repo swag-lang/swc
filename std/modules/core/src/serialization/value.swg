@@ -369,6 +369,7 @@ public impl Value
     }
 
     internal mtd const textBytes()->[..] const u8 fail
+        where result from me
     {
         if not (.payload is .Text)
         {
@@ -390,6 +391,7 @@ public impl Value
     }
 
     internal mtd const bytesView()->[..] const u8 fail
+        where result from me
     {
         if not (.payload is .Bytes)
         {
@@ -400,24 +402,28 @@ public impl Value
     }
 
     internal mtd textBuffer()->*String
+        where result from me
     {
         Swag.assert(.payload is .Text)
         return ref .payload.textValue
     }
 
     internal mtd bytesBuffer()->*Array!{u8}
+        where result from me
     {
         Swag.assert(.payload is .Bytes)
         return ref .payload.bytesValue
     }
 
     internal mtd arrayBuffer()->*Array!{Value}
+        where result from me
     {
         Swag.assert(.payload is .Array)
         return ref .payload.items
     }
 
     internal mtd recordFieldsBuffer()->*Array!{ValueField}
+        where result from me
     {
         Swag.assert(.payload is .Record)
         return ref .payload.record.fields
@@ -436,6 +442,7 @@ public impl Value
     }
 
     internal mtd const arrayItems()->[..] const Value fail
+        where result from me
     {
         if not (.payload is .Array)
         {
@@ -446,6 +453,7 @@ public impl Value
     }
 
     internal mtd const mapEntries()->[..] const ValueMapEntry fail
+        where result from me
     {
         if not (.payload is .Map)
         {
@@ -456,6 +464,7 @@ public impl Value
     }
 
     internal mtd const recordFields()->[..] const ValueField fail
+        where result from me
     {
         if not (.payload is .Record)
         {
@@ -760,6 +769,7 @@ public impl Value
 
     // Returns the fields of a record that can take a new field `id`.
     private mtd fieldsForNew(id: u32)->*Array!{ValueField} fail
+        where result from me
     {
         if not (.payload is .Record)
         {
@@ -865,6 +875,7 @@ public impl Value
     //
     // The pointer is invalidated when this record is changed.
     mtd const findField(id: u32)->maybe *const Value
+        where result from me
     {
         if not (.payload is .Record)
         {

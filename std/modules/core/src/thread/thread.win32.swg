@@ -1,35 +1,64 @@
 #global if WINDOWS
 #global namespace Threading
+#global #[Swag.StrictSafety]
 
 using Win32, Math, Time
 
 const MaxThreadWaitCount = MAXIMUM_WAIT_OBJECTS
 
+alias NativeThread = HANDLE
+
 func sleepNative(milliseconds: u32)
+    where never locks
 {
-    Sleep(milliseconds)
+    #[Swag.Trusted("The call only takes a number")]
+    {
+        Sleep(milliseconds)
+    }
 }
 
 func yieldNative()
 {
-    SwitchToThread()
+    #[Swag.Trusted("The call takes nothing")]
+    {
+        SwitchToThread()
+    }
 }
 
-func createSuspendedNative(entry: LPTHREAD_START_ROUTINE, param: *void, id: *u64)->ThreadHandle fail
+#[Swag.CallingConvention(.C)]
+private func threadEntry(param: maybe *void)->u32
+{
+    #[Swag.Trusted("'createSuspendedNative' gives this value, and its owner releases it once this thread has ended")]
+    {
+        runThread(cast(*Thread, unwrap param))
+    }
+
+    return 0
+}
+
+func createSuspendedNative(published: *Thread, id: *u64)->NativeThread fail
     where result from nothing
 {
     var nativeId: DWORD
-    let handle = try CreateThread(null, 0, entry, param, CREATE_SUSPENDED, ref nativeId)
+    var handle:   NativeThread
+    #[Swag.Trusted("The entry reads the type that it receives, and the system writes the number of the thread")]
+    {
+        handle = try CreateThread(null, 0, ref threadEntry, published, CREATE_SUSPENDED, ref nativeId)
+    }
+
     deref id = nativeId
-    return cast(ThreadHandle, handle)
+    return handle
 }
 
-func startNative(handle: ThreadHandle) fail
+func startNative(handle: *const void) fail
 {
-    try ResumeThread(handle)
+    #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
+    {
+        try ResumeThread(handle)
+    }
 }
 
-func setPriorityNative(handle: ThreadHandle, priority: ThreadPriority) fail
+func setPriorityNative(handle: *const void, priority: ThreadPriority) fail
 {
     var nativePriority = 0
     switch #complete priority
@@ -41,19 +70,35 @@ func setPriorityNative(handle: ThreadHandle, priority: ThreadPriority) fail
     case .Highest:     nativePriority = THREAD_PRIORITY_HIGHEST
     }
 
-    try SetThreadPriority(handle, nativePriority)
+    #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
+    {
+        try SetThreadPriority(handle, nativePriority)
+    }
 }
 
-func waitOneNative(handle: ThreadHandle)
+func waitOneNative(handle: *const void)
+    where waits
 {
-    expect WaitForSingleObject(handle, INFINITE)
+    #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
+    {
+        expect WaitForSingleObject(handle, INFINITE)
+    }
 }
 
-func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
+private func waitStatusNative(handle: *const void, milliseconds: DWORD)->{ result: DWORD, errorCode: DWORD }
+{
+    #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
+    {
+        return waitForSingleObjectStatus(handle, milliseconds)
+    }
+}
+
+func waitForNative(handle: *const void, milliseconds: u64)->bool fail
+    where waits
 {
     if not milliseconds
     {
-        let status = waitForSingleObjectStatus(handle, 0)
+        let status = waitStatusNative(handle, 0)
         if status.result == WAIT_OBJECT_0
         {
             return true
@@ -79,7 +124,7 @@ func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
 
         let remaining = milliseconds - elapsed
         let chunk     = Math.min(remaining, cast(u64, Swag.U32.Max - 1))
-        let status    = waitForSingleObjectStatus(handle, cast(DWORD, chunk))
+        let status    = waitStatusNative(handle, cast(DWORD, chunk))
         if status.result == WAIT_OBJECT_0
         {
             return true
@@ -97,14 +142,24 @@ func waitForNative(handle: ThreadHandle, milliseconds: u64)->bool fail
     }
 }
 
-func waitManyNative(handles: [..] const ThreadHandle)
+func waitManyNative(handles: [..] const NativeThread)
+    where waits
 {
-    expect WaitForMultipleObjects(cast(u32, handles.count), cast(*const HANDLE, handles.buffer), TRUE, INFINITE)
+    #[Swag.Trusted("The system reads this count of handles, and checks each of them")]
+    {
+        expect WaitForMultipleObjects(cast(u32, handles.count), cast(*const HANDLE, handles.buffer), TRUE, INFINITE)
+    }
 }
 
-func isDoneNative(handle: ThreadHandle)->bool => expect WaitForSingleObject(handle, 0) != WAIT_TIMEOUT
-
-func closeNative(handle: ThreadHandle)
+func isDoneNative(handle: *const void)->bool
 {
-    CloseHandle(handle)
+    #[Swag.Trusted("The system checks the handle, which its owner closes only after this call")]
+    {
+        return expect WaitForSingleObject(handle, 0) != WAIT_TIMEOUT
+    }
+}
+
+func closeNative(handle: *const void)
+{
+    WinApi.closeHandle(handle)
 }

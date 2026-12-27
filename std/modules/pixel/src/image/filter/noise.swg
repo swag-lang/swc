@@ -6,6 +6,7 @@ public impl Image
 {
     // Replaces the image's RGB channels with samples from `generator`.
     mtd fillNoise(generator: *Noise.FastNoise)
+        where lends me
     {
         if not .pixelFormat.isPacked()
         {

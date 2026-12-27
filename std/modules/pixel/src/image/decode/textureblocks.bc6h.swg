@@ -221,7 +221,7 @@ internal func decodeBc6hBlock!{Signed: bool}(source: [..] const u8, output: *[16
         return
     }
 
-    var bits = BlockBits{loadAlphaBits(source.buffer), loadAlphaBits(source[8 to].buffer)}
+    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source[8 to])}
     discard bits.read((prefix & 3) <= 1 ? 2 : 5)
     let mode = ref Bc6hModes[index]
     var components: [12] s32
@@ -283,15 +283,15 @@ internal func decodeBc6hBlock!{Signed: bool}(source: [..] const u8, output: *[16
     }
 }
 
-internal func decodeBc6hRange!{Signed: bool}(image: *Image, source: [..] const u8, columns, first, end: u64, sourceTopDown: bool)
+internal func decodeBc6hRange!{Signed: bool}(pixels: [..] u8, shape: *const BlockShape, source: [..] const u8)
 {
     const PixelBytes = 6_u64
-    let width  = cast(u64, image.width)
-    let height = cast(u64, image.height)
-    let stride = cast(u64, image.rowStride)
-    let pixels = image.pixels.toSlice()
+    let width   = shape.width
+    let columns = shape.columns
+    let stride  = shape.stride
+    let height  = pixels.count / stride
 
-    for blockY in first until end
+    for blockY in (height + 3) / 4
     {
         let firstY    = blockY * 4
         let countY    = Math.min(4_u64, height - firstY)
@@ -305,7 +305,7 @@ internal func decodeBc6hRange!{Signed: bool}(image: *Image, source: [..] const u
             let blockData = Slice.asBytes(block)
             for row in countY
             {
-                let y    = sourceTopDown ? height - 1 - firstY - row : firstY + row
+                let y    = shape.topDown ? height - 1 - firstY - row : firstY + row
                 let into = y * stride + firstX * PixelBytes
                 let from = row * 4 * PixelBytes
                 Slice.copy(pixels[into until into + rowBytes], blockData[from until from + rowBytes])

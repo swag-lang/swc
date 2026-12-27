@@ -1,13 +1,14 @@
+#global #[Swag.StrictSafety]
 #global namespace ImageStatistics
 
 using Core, Core.Math
 
-func haarTransform2D(data: [*] f32, size: u32, output: [*] f32)
+func haarTransform2D(data: [..] const f32, size: u32, output: [..] f32)
 {
-    Memory.copy(output, data, size * size * #sizeof(f32))
+    Slice.copy(output, data)
     var scratch: Array!{f32}
     scratch.resize(size)
-    let temp = scratch.storage()
+    let temp = scratch.toSlice()
 
     // Decompose by levels
     var currentSize = size
@@ -28,7 +29,7 @@ func haarTransform2D(data: [*] f32, size: u32, output: [*] f32)
 }
 
 // 1D Haar transform on a row
-func haarTransform1D(data: [*] f32, offset: s32, length: s32, temp: [*] f32)
+func haarTransform1D(data: [..] f32, offset: s32, length: s32, temp: [..] f32)
 {
     if length <= 1
     {
@@ -53,7 +54,7 @@ func haarTransform1D(data: [*] f32, offset: s32, length: s32, temp: [*] f32)
 }
 
 // 1D Haar transform on a column
-func haarTransform1DVertical(data: [*] f32, col: s32, length: s32, stride: s32, temp: [*] f32)
+func haarTransform1DVertical(data: [..] f32, col: s32, length: s32, stride: s32, temp: [..] f32)
 {
     if length <= 1
     {
@@ -78,7 +79,7 @@ func haarTransform1DVertical(data: [*] f32, col: s32, length: s32, stride: s32, 
     }
 }
 
-func resampleToGrayscale(image: Image, targetWidth, targetHeight: s32, output: [*] f32)
+func resampleToGrayscale(image: Image, targetWidth, targetHeight: s32, output: [..] f32)
 {
     Swag.assert(targetWidth > 0 and targetHeight > 0, "Target dimensions must be positive")
     let scaleX = cast(f32, image.width) / cast(f32, targetWidth)
@@ -154,10 +155,10 @@ public func extractHaarFeatures(image: Image, windowSize: u32 = 128)->HaarFeatur
     // Convert image to grayscale and resize
     var grayImage: Array!{f32}
     grayImage.resize(targetSize * targetSize)
-    image.resampleToGrayscale(cast(s32, targetSize), cast(s32, targetSize), grayImage.storage())
+    image.resampleToGrayscale(cast(s32, targetSize), cast(s32, targetSize), grayImage.toSlice())
 
     // 2D Haar transform
-    haarTransform2D(grayImage.storage(), targetSize, features.coefficients.storage())
+    haarTransform2D(grayImage.toSlice(), targetSize, features.coefficients.toSlice())
     return features
 }
 
@@ -292,7 +293,7 @@ public func quickExtractHaarFeatures(image: Image, windowSize: u32 = 32)->HaarFe
     // Fast grayscale resizing with proper bounds checking
     var grayData: Array!{f32}
     grayData.resize(windowSize * windowSize)
-    let grayBuf = grayData.storage()
+    let grayBuf = grayData.toSlice()
 
     let stepX = cast(f32, image.width) / cast(f32, windowSize)
     let stepY = cast(f32, image.height) / cast(f32, windowSize)
@@ -310,7 +311,7 @@ public func quickExtractHaarFeatures(image: Image, windowSize: u32 = 32)->HaarFe
     }
 
     // 2D Haar transform
-    haarTransform2D(grayData.storage(), windowSize, features.coefficients.storage())
+    haarTransform2D(grayData.toSlice(), windowSize, features.coefficients.toSlice())
     return features
 }
 

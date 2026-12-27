@@ -1140,6 +1140,7 @@ impl Decoder
 
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
         where ends .dcmpBuf
+        where ends result.pixels
     {
         if previewFactor > 1
         {
@@ -1233,6 +1234,7 @@ impl Decoder
 
     mtd renderPreviewRows(result: *Image, compressed: [..] const u8, factor: u32) fail
         where ends .dcmpBuf
+        where ends result.pixels
     {
         let rowBytes    = cast(u64, .header.width) * cast(u64, .inChannels)
         let decodedSize = .getExpectedDecompressedSize()

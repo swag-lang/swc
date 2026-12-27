@@ -9,7 +9,12 @@ func collectControls(wnd: *Wnd, controls: *Array!{*Wnd})
         return
     }
 
-    if wnd is IconButton or wnd is PushButton or wnd is ToggleButton or wnd is CheckButton or wnd is RadioButton or wnd is CaptionButton
+    if wnd is IconButton or
+       wnd is PushButton or
+       wnd is ToggleButton or
+       wnd is CheckButton or
+       wnd is RadioButton or
+       wnd is CaptionButton
     {
         controls.add(wnd)
     }
@@ -22,18 +27,22 @@ func collectControls(wnd: *Wnd, controls: *Array!{*Wnd})
 
 struct MenuPath
 {
-    first: String
+    first:  String
     second: String
 }
 
 // Opening a branch must leave the panel inside the window. Menu shadows may overhang.
 func checkPanel(host: *Testing.HeadlessHost, wnd: *Wnd, label: string)
 {
-    let area = host.surfaceWnd.surfaceRect()
-    let rect = wnd.surfaceRect()
+    let area   = host.surfaceWnd.surfaceRect()
+    let rect   = wnd.surfaceRect()
     let shadow = wnd.themeMetrics().menuPopup_ShadowSize
-    Swag.require(not rect.isEmpty() and rect.x >= area.x - shadow and rect.y >= area.y - shadow and
-                 rect.right() <= area.right() + shadow and rect.bottom() <= area.bottom() + shadow, label)
+    Swag.require(not rect.isEmpty() and
+                 rect.x >= area.x - shadow and
+                 rect.y >= area.y - shadow and
+                 rect.right() <= area.right() + shadow and
+                 rect.bottom() <= area.bottom() + shadow,
+                 label)
 }
 
 func inspectSheet(host: *Testing.HeadlessHost, sheet: *OptionSheet.View, label: string)
@@ -71,7 +80,7 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
         var path = queue[index]
         index += 1
         var handled = false
-        var frames = 0
+        var frames  = 0
         host.app.sigFrame += func|host, label, ref handled, ref queue, ref path, ref frames|(_)
         {
             frames += 1
@@ -148,7 +157,7 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                 var host: Testing.HeadlessHost
                 let workspace = testWorkspace(ref host, width: width, height: width == 780 ? 520 : 900)
                 defer host.shutdown()
-                let path = scopeTestFixturePath(plugin.smokeFixture)
+                let path  = scopeTestFixturePath(plugin.smokeFixture)
                 let other = scopeTestFixturePath("txt/comprehensive.txt")
                 if layout == .Single
                 {
@@ -209,6 +218,7 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                 exercise(ref host, workspace.tabs, Format.toString("%|tab|Context", label), true)
                 var controls: Array!{*Wnd}
                 collectControls(ref host.surfaceWnd, ref controls)
+
                 // Exercise menus before the controls that change the panel underneath them.
                 for control in controls.reversed()
                 {
@@ -221,7 +231,7 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                     }
 
                     let point = control.surfaceRect().center()
-                    let hit = host.surfaceWnd.windowAt(point.x, point.y)
+                    let hit   = host.surfaceWnd.windowAt(point.x, point.y)
                     if not window.isAncestorOf(control) and not (control is CaptionButton)
                     {
                         continue
@@ -229,11 +239,16 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
 
                     // File and tab navigation retire the view, invalidating the remaining targets.
                     let text = appStrings()
-                    if control.isEnabled() and hit == control and
-                       control.id != "scope.pane.close" and control.id != "scope.file.openDefault" and
-                       control.id != "scope.previousFile" and control.id != "scope.nextFile" and
-                       control.id != "scope.scene.tab.new" and control.id != "scope.reading.contents" and
-                       control.toolTip != text.scene_FormTree and (control.toolTip != text.scene_FormFolder or window.isExploring()) and
+                    if control.isEnabled() and
+                       hit == control and
+                       control.id != "scope.pane.close" and
+                       control.id != "scope.file.openDefault" and
+                       control.id != "scope.previousFile" and
+                       control.id != "scope.nextFile" and
+                       control.id != "scope.scene.tab.new" and
+                       control.id != "scope.reading.contents" and
+                       control.toolTip != text.scene_FormTree and
+                       (control.toolTip != text.scene_FormFolder or window.isExploring()) and
                        (control.toolTip != text.scene_FormFile or not window.isExploring()) and
                        (control.toolTip.count != 0 or control.id.count != 0)
                     {
@@ -244,12 +259,14 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
                 }
 
                 // Consume only the platform command. The headless host owns its surface until shutdown.
-                var closing = false
-                host.surface.wnd.view.hookOnEvent = func|ref closing|(_, evt)->bool
+                // The count has its own block, because the hook lies in a view that other code reads.
+                let closed = Memory.new!{u32}()
+                defer Memory.delete(closed)
+                host.surface.wnd.view.hookOnEvent = func|closed|(_, evt)->bool
                 {
                     if evt is SysCommandEvent as command where command.kind == .Close
                     {
-                        closing = true
+                        deref closed += 1
                         return true
                     }
 
@@ -258,7 +275,7 @@ func exercise(host: *Testing.HeadlessHost, control: *Wnd, label: string, right =
 
                 host.clickWnd(unwrap host.surfaceWnd.closeBtn)
                 host.surface.wnd.view.hookOnEvent = null
-                Swag.require(closing, label)
+                Swag.require(deref closed != 0, label)
             }
         }
     }

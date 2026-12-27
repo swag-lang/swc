@@ -98,7 +98,12 @@ public impl HdrPlanarView
             // An image stores its rows from the bottom.
             var rows = CodedRows.create(view)
             view.codedRow(cast(s32, row), ref rows)
-            converter.writeRow(stored.fromEnd(row), ref output, rows.red, rows.green, rows.blue)
+            let width = cast(u64, view.width)
+            converter.writeRow(stored.fromEnd(row),
+                               ref output,
+                               Swag.makeSlice(rows.red, width),
+                               Swag.makeSlice(rows.green, width),
+                               Swag.makeSlice(rows.blue, width))
         }
 
         target.setColorEncoding(.Linear)

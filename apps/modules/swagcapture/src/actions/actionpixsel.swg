@@ -117,7 +117,7 @@ impl MainWnd
 
                 if f.isInside(pt)
                 {
-                    deref cast(*u32, pix) = p.argb
+                    Slice.storeAt(pix, 0, p.argb)
                     break
                 }
             }

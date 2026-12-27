@@ -103,7 +103,7 @@ impl FormImage
             pix1 += maskImg.width * y * 4
             if not pix1[0]
             {
-                deref cast(*u32, pix) = 0
+                Slice.storeAt(pix, 0, 0_u32)
             }
         }
 

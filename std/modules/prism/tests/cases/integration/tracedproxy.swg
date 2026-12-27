@@ -63,7 +63,7 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // The room streamed with `deferMeshBuffers` is lit by the probes once its proxies entered the

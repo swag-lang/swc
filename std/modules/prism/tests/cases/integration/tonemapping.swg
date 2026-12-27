@@ -133,7 +133,7 @@ impl IRenderPass for FillPass
 
         let recorders: [2] IRenderPass = [ref fill, ref output]
         expect graph.execute(gpu, recorders)
-        let image = expect gpu.readTarget(display)
+        let image = expect Prism.readTarget(gpu, display)
         return image.pixelColor(1, 1)
     }
 
@@ -198,7 +198,6 @@ impl IRenderPass for FillPass
         return
     }
 
-    let readback: ITargetTexelReadback = device
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     let display  = expect gpu.createTarget({width: 4, height: 4, format: .Rgba32Float})
     defer gpu.destroyTarget(display)
@@ -245,10 +244,11 @@ impl IRenderPass for FillPass
 
             let recorders: [2] IRenderPass = [ref fill, ref output]
             expect graph.execute(gpu, recorders)
-            let texels = expect readback.readTargetTexels(display)
+            let readback = expect gpu.readTargetTexels(display)
+            let texels   = readback.bytes.toSlice()
             Swag.require(texels.count == 16 * #sizeof(Vector4))
             var actual: Vector4
-            Memory.copy(ref actual, unwrap texels.buffer, #sizeof(Vector4))
+            Memory.copy(ref actual, texels.buffer, #sizeof(Vector4))
             let actualRgb = [actual.x, actual.y, actual.z]
             for channel in 3
             {

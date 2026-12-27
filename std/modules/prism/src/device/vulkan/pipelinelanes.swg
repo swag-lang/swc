@@ -96,9 +96,9 @@ impl VulkanDevice
             let work = lane.cook ? ref lane.cook.work : ref (unwrap lane.prepared).work
             work.submit(func|device = me, lane|()
             {
-                let start = snapshotNow()
+                let start = deviceProfileNow()
                 lane.run()
-                device.releaseLane(lane, snapshotNow() - start)
+                device.releaseLane(lane, deviceProfileNow() - start)
             },
                         .Background,
                         ref lane.executor)
@@ -142,7 +142,8 @@ impl VulkanDevice
     // the lock: a program that does not close its device would otherwise build it all again.
     private mtd saveBuiltPipelines()
     {
-        if .pipelineBuildNs < VulkanPipelineLane.UnsavedNs or
+        if not .pipelineStore or
+           .pipelineBuildNs < VulkanPipelineLane.UnsavedNs or
            .waitingCooks.count or
            .pipelineSave.isPending()
         {

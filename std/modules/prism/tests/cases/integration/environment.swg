@@ -202,12 +202,12 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     Swag.require(Math.abs(expected.x - radiance.x) < 0.01 and Math.abs(expected.z - radiance.z) < 0.01)
     for face in 6
     {
-        let cube = expect gpu.readTexture({environment.radiance.texture, 0, face})
+        let cube = expect Prism.readTexture(gpu, {environment.radiance.texture, 0, face})
         requireTexel(cube, 0, 0, expected, 0.002)
         requireTexel(cube, 17, 9, expected, 0.002)
         for level in environment.specular.levels
         {
-            let specular = expect gpu.readTexture({environment.specular.texture, level, face})
+            let specular = expect Prism.readTexture(gpu, {environment.specular.texture, level, face})
             let last     = specular.width - 1
             requireTexel(specular, 0, 0, expected, 0.002)
             requireTexel(specular, last, last, expected, 0.002)
@@ -216,7 +216,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     }
 
     // A constant radiance projects on the first harmonic only: c times 0.282095 times 4 pi.
-    let harmonics = expect gpu.readTexture({environment.irradiance})
+    let harmonics = expect Prism.readTexture(gpu, {environment.irradiance})
     let band0     = 0.282095 * 4 * Math.ConstF32.Pi
     requireTexel(harmonics, 0, 0, {expected.x * band0, expected.y * band0, expected.z * band0, 1}, 0.001)
     for index in 1 until 9
@@ -244,7 +244,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let lit     = expect gpu.readTexture({output})
+    let lit     = expect Prism.readTexture(gpu, {output})
     let doubled = Vector4{expected.x * 2, expected.y * 2, expected.z * 2, 1}
     requireTexel(lit, 0, 0, doubled, 0.003)
     requireTexel(lit, 1, 0, doubled, 0.003)
@@ -305,7 +305,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
     let environment = expect baker.bake(equirectImage(64, 32, paint), {cubeSize: 16, specularSize: 16, specularSamples: 4, irradianceSize: 4})
 
-    func center(gpu: IDevice, cube: TextureHandle, face: u32)->Pixel.Image => expect gpu.readTexture({cube, 0, face})
+    func center(gpu: IDevice, cube: TextureHandle, face: u32)->Pixel.Image => expect Prism.readTexture(gpu, {cube, 0, face})
     let cube = environment.radiance.texture
     requireTexel(center(gpu, cube, 0), 7, 7, {1, 0, 0, 1}, 0.002)
     requireTexel(center(gpu, cube, 1), 7, 7, {1, 1, 1, 1}, 0.002)
@@ -317,7 +317,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     requireTexel(center(gpu, cube, 0), 7, 15, {ground.x, ground.y, ground.z, 1}, 0.002)
 
     // Brighter above than below: the linear harmonic along +Y is positive in red and green.
-    let harmonics = expect gpu.readTexture({environment.irradiance})
+    let harmonics = expect Prism.readTexture(gpu, {environment.irradiance})
     let up        = texelAt(harmonics, 1, 0)
     Swag.require(up.x > 0.1 and up.y > 0.1)
 }
@@ -332,7 +332,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
 
     const Size = 32
     let baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: Size, brdfTableSamples: 1024})
-    let table = expect gpu.readTexture({baker.brdfTable})
+    let table = expect Prism.readTexture(gpu, {baker.brdfTable})
     Swag.require(table.width == Size and table.height == Size)
 
     // Columns are the cosine between view and normal, rows the perceptual roughness.
@@ -389,7 +389,7 @@ func readCubeTexels(gpu: Prism.IDevice, cube: Prism.CubeMap)->CubeTexels
     let step = 2 / cast(f32, size)
     for face in 6
     {
-        let image = expect gpu.readTexture({cube.texture, 0, face})
+        let image = expect Prism.readTexture(gpu, {cube.texture, 0, face})
         for row in size
         {
             for column in size
@@ -473,7 +473,7 @@ func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         var error, energy, worst: f64
         for face in 6
         {
-            let image = expect gpu.readTexture({environment.specular.texture, level, face})
+            let image = expect Prism.readTexture(gpu, {environment.specular.texture, level, face})
             for row in size
             {
                 for column in size
@@ -569,7 +569,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
         var error, energy, worst: f64
         for face in 6
         {
-            let image = expect gpu.readTexture({environment.sheen.texture, level, face})
+            let image = expect Prism.readTexture(gpu, {environment.sheen.texture, level, face})
             for row in size
             {
                 for column in size
@@ -609,7 +609,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
 
     const Size = 32
     let baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: Size, brdfTableSamples: 1024})
-    let table = expect gpu.readTexture({baker.brdfTable})
+    let table = expect Prism.readTexture(gpu, {baker.brdfTable})
 
     // Columns are the cosine between view and normal, rows the sheen roughness.
     let columns: [4] s32 = [6, 16, 28, 16]
@@ -676,7 +676,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let lit = expect gpu.readTexture({output})
+    let lit = expect Prism.readTexture(gpu, {output})
     for column in 4
     {
         requireTexel(lit, column, 0, expected, 0.003)
@@ -718,7 +718,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let image = expect gpu.readTexture({output})
+    let image = expect Prism.readTexture(gpu, {output})
     for i in 5
     {
         let nv       = 0.2_f32 * (cast(f32, i) + 0.5)

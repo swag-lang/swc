@@ -141,7 +141,7 @@ impl RayTracingScene
             return false
         }
 
-        .cook.pending = try device.beginAccelerationRestore(handles.toSlice(), blobs.toSlice(), activity)
+        .cook.pending = try device.beginAccelerationRestore(handles.toSlice(), blobs.toSlice(), viewPipelineObserver(activity))
         return true
     }
 

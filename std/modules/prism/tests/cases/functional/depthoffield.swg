@@ -110,25 +110,25 @@ func apertureLights(camera: OrbitCamera)->Scene
     defer gpu.destroyTarget(display)
 
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let sharp    = expect gpu.readTarget(display)
+    let sharp    = expect Prism.readTarget(gpu, display)
     let contrast = stripeContrast(ref sharp, 40)
     Swag.require(contrast > 0.35)
 
     renderer.settings.depthOfField = {enabled: true, aperture: 64, focusDistance: 0.12}
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let stopped = expect gpu.readTarget(display)
+    let stopped = expect Prism.readTarget(gpu, display)
     Swag.require(sharp.pixels.toSlice() == stopped.pixels.toSlice(), "subpixel defocus leaves the image intact")
 
     renderer.settings.depthOfField.aperture = 0.85
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let blurred = expect gpu.readTarget(display)
+    let blurred = expect Prism.readTarget(gpu, display)
     Swag.require(stripeContrast(ref blurred, 8) < contrast * 0.5, "the near chart blurs")
     Swag.require(stripeContrast(ref blurred, 72) < contrast * 0.5, "the far chart blurs")
     Swag.require(Math.abs(stripeContrast(ref blurred, 40) - contrast) < 0.02, "the focus plane stays sharp")
 
     renderer.settings.depthOfField.focusDistance = 0.06
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let shifted = expect gpu.readTarget(display)
+    let shifted = expect Prism.readTarget(gpu, display)
     Swag.require(stripeContrast(ref shifted, 8) > contrast * 0.95 and stripeContrast(ref shifted, 40) < contrast * 0.5)
 }
 
@@ -157,14 +157,14 @@ func apertureLights(camera: OrbitCamera)->Scene
         expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     }
 
-    let sharp = expect gpu.readTarget(display)
+    let sharp = expect Prism.readTarget(gpu, display)
     renderer.settings.depthOfField = {enabled: true, aperture: 0.85, focusDistance: 0.12}
     for 6
     {
         expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     }
 
-    let blurred = expect gpu.readTarget(display)
+    let blurred = expect Prism.readTarget(gpu, display)
     Swag.require(stripeContrast(ref blurred, 8) < stripeContrast(ref sharp, 8) * 0.65)
     Swag.require(stripeContrast(ref blurred, 72) < stripeContrast(ref sharp, 72) * 0.65)
     Swag.require(Math.abs(stripeContrast(ref blurred, 40) - stripeContrast(ref sharp, 40)) < 0.06)
@@ -187,7 +187,7 @@ func apertureLights(camera: OrbitCamera)->Scene
     let display = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(display)
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let image = expect gpu.readTarget(display)
+    let image = expect Prism.readTarget(gpu, display)
     for center in [24_s32, 73]
     {
         var minimum = 255_u8

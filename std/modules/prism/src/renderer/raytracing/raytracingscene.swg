@@ -75,19 +75,6 @@ struct RayProxyBuild
     triangles: u32
 }
 
-struct ProxyBuildSample
-{
-    count:        u64
-    triangles:    u64
-    fastBuilds:   u64
-    opaqueBuilds: u64
-    budgetNs:     f64
-    admissionNs:  f64
-    predictedNs:  f64
-    elapsedNs:    f64
-    gpuTimed:     bool
-}
-
 // Submissions have a cost per structure as well as a cost that grows with the geometry.
 struct ProxyBuildPace
 {

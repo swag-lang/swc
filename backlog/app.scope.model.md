@@ -218,3 +218,42 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   a row passed.
 - Next: the requirement now names the state that failed; read it on the next failure.
 - Done when: the failure has a cause, fixed in the view or in the test.
+
+### app.scope.model.015 — Resolve and report Unreal editor package dependencies
+
+- Tags: #feature #conformance #3d
+- Evidence: Obstacle Assault's Lvl_TestLevel only references engine meshes, including
+  `/Engine/BasicShapes/Cube`. Scope resolves only `/Game/`. Lvl_ObstacleAssault references the
+  separately acquired Lower Sector Modular pack. Lvl_ThirdPerson opens when its external actor
+  packages and the native Oodle-compatible decoder are present. These cases share a generic
+  decode error in Scope even though the reader can distinguish their causes.
+  [Obstacle Assault package notes](https://github.com/Prasham-Desai/ObstacleAssault/blob/2446f986095ca1e571365ee6d36bceb9d55e6bed/README.md#-required-fab-marketplace-assets)
+- Next: resolve permitted local engine and plugin mounts and provide built-in geometry for simple
+  stock primitives when feasible. Collect unresolved package paths and native decoder requirements
+  without dropping the supported placements. Present those diagnostics through the model viewer.
+- Done when: an engine-only blockout can show its cubes, a missing pack names its unresolved mount
+  and an absent Oodle decoder identifies the required capability. The remaining placements stay
+  navigable when the map contains supported local geometry.
+- Related: std.prism.import.001, std.prism.validation.017.
+
+### app.scope.model.016 — Extend coverage of Unreal terrain, foliage and authored surfaces
+
+- Tags: #feature #conformance #3d
+- Evidence: Scope sends Landscape heights to Prism as indexed patches, groups serialized static
+  and foliage instances by their component, projects decals and sends horizontal water planes and
+  ocean components to the existing water renderer. Action Roguelike exercises Landscape components
+  and decals; Treatment Station supplies Blueprint decal defaults and water planes. A controlled
+  editor package exercises placed foliage instances. The tested game maps have no serialized
+  foliage placements suitable for establishing real-project foliage coverage.
+- Next: use two authored landscape paint layers and a terrain hole to extend the heightmap import.
+  Find an editor map with painted foliage instances and verify its saved transforms. Treat
+  runtime-generated grass and procedural placement as separate inputs. Exercise the outcomes in
+  the repeatable importer corpus (std.prism.validation.017).
+- Next: resolve authored decal fade and water material parameters, and evaluate whether supported
+  spline water can preserve its shoreline through Prism's existing water geometry. Route skeletal
+  meshes or reference poses into the existing skinning path. Action Roguelike's AnimPerfTests has
+  24 skeletal components and produces no scene today.
+- Done when: each supported source component keeps the authored placement, required render
+  inputs and coverage in the view, and remaining omissions are reported by type.
+- Related: std.prism.025, std.prism.import.001, std.prism.geometry.002, std.prism.materials.005,
+  std.prism.materials.009, std.prism.materials.022, std.prism.validation.017.

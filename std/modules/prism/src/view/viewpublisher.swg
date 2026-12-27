@@ -530,6 +530,7 @@ internal func renderViewRequest(renderer: *Renderer,
                                 view: *View,
                                 target: TargetHandle,
                                 request: FrameRequest,
+                                water: [..] const WaterSurface,
                                 overlays: [..] const IRenderOverlay,
                                 picking: *PickingBuffer,
                                 completed: maybe func||(string),
@@ -564,6 +565,8 @@ internal func renderViewRequest(renderer: *Renderer,
         target: target,
         settings: request.settings,
         background: request.background,
+        waterBodies: water,
+        waterTime: request.waterTime,
         overlays: overlays}
     if request.picking
     {

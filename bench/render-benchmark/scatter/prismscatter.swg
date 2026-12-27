@@ -69,7 +69,7 @@ func draw(gpu: IDevice, scene: *const Scene, world: *const RenderWorld, output: 
     {
         camera.yaw = Angle.fromDegrees(cast(f32, frame) * 0.8)
         renderer.render(world, camera, target, {0.05, 0.07, 0.09, 1})
-        image = gpu.readTarget(target)
+        image = Prism.readTarget(gpu, target)
         if renderer.isStreamingSettled()
         {
             stableFrames += 1

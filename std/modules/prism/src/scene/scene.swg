@@ -58,6 +58,7 @@ struct Scene
         meteringVolumes:   Array!{MeteringVolume}      // Local overrides in increasing priority order, applied after scene metering.
         fog:               VolumetricFogSettings       // Height fog used by a view without its own density. The view selects quality and enablement.
         decals:            Array!{Decal}               // World-space projections in paint order, last on top.
+        waterSurfaces:     Array!{WaterSurface}        // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
         cameras:           Array!{Camera}              // Cameras placed by nodes.
         environment:       Pixel.Image                 // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:             Array!{Skin}                // Joint hierarchies that deform skinned meshes.
@@ -176,7 +177,7 @@ impl Scene
         return sampler < .samplers.count ? .samplers[sampler] : Sampler{}
     }
 
-    // Returns the world-space box of every mesh the hierarchy places, every instance included.
+    // Returns the world-space box of the placed meshes and bounded water surfaces.
     mtd const bounds()->Bounds => .placedBounds([])
 
     // Upload already visits every vertex. Reuse its mesh boxes for the initial probe layout.
@@ -198,6 +199,12 @@ impl Scene
             {
                 result.add(local.transformed(instance.toMatrix4x4().multiplied(transforms[index])))
             }
+        }
+
+        for ref water in .waterSurfaces where water.geometry == .Bounded
+        {
+            result.add(Vector3{water.center.x - water.halfSize.x, water.elevation, water.center.y - water.halfSize.y})
+            result.add(Vector3{water.center.x + water.halfSize.x, water.elevation, water.center.y + water.halfSize.y})
         }
 
         return result

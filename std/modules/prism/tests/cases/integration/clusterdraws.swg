@@ -32,7 +32,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Flattening an axis perpendicular to a plane leaves its triangles and their shading intact.
@@ -73,11 +73,11 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         }
 
         expect renderer.render(ref world, camera, target, clear)
-        let expected = expect gpu.readTarget(target)
+        let expected = expect Prism.readTarget(gpu, target)
         Swag.require(coveredPixels(expected) > 0)
         world.setTransform(instance, Matrix4x4.createScale({1, 0, 1}))
         expect renderer.render(ref world, camera, target, clear)
-        let planar = expect gpu.readTarget(target)
+        let planar = expect Prism.readTarget(gpu, target)
         Swag.require(planar.pixels.toSlice() == expected.pixels.toSlice(), "collapsing the perpendicular axis changed a plane")
         if paged
         {
@@ -86,7 +86,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
 
         world.setTransform(instance, Matrix4x4.createScale({0, 0, 0}))
         expect renderer.render(ref world, camera, target, clear)
-        let point = expect gpu.readTarget(target)
+        let point = expect Prism.readTarget(gpu, target)
         Swag.require(coveredPixels(point) == 0, "a fully collapsed placement drew pixels")
     }
 
@@ -129,7 +129,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     mesh.resident = cast(u32, mesh.levels.count)
     mesh.stage    = .Whole
     expect renderer.render(ref world, camera, target, clear)
-    let early = expect gpu.readTarget(target)
+    let early = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.primitives[0].indexCount == 0)
     Swag.require(renderer.meshStreamingStats().drawnRegions > 0, "camera dropped the resident CPU cut")
     Swag.require(early.pixels.toSlice() == expected.pixels.toSlice(), "early pages changed camera coverage or shading")
@@ -191,7 +191,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         device.waitForShaderCooks()
         device.swapCooked()
         expect renderer.render(ref world, camera, target, clear)
-        let expected = expect gpu.readTarget(target)
+        let expected = expect Prism.readTarget(gpu, target)
         let covered  = coveredPixels(expected)
         Swag.require(covered > 0)
         if onGpu
@@ -228,7 +228,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
 
             let before = device.stats()
             expect renderer.render(ref world, camera, target, clear)
-            let fallback = expect gpu.readTarget(target)
+            let fallback = expect Prism.readTarget(gpu, target)
             let frame    = ref renderer.frameSlots[renderer.frameSlot]
             var classic: [2] u32
             for key in frame.keys
@@ -255,7 +255,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         }
 
         expect renderer.render(ref world, camera, target, clear)
-        let recovered = expect gpu.readTarget(target)
+        let recovered = expect Prism.readTarget(gpu, target)
         Swag.require(recovered.pixels.toSlice() == expected.pixels.toSlice())
         if onGpu
         {
@@ -674,7 +674,7 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
         let culling = ref (unwrap onGpu.stateOf(view.view)).gpuCulling
         Swag.require(culling.clusters and culling.seeded, "the instance culling of a view seeds no view of the cut")
         Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
-        let image = expect gpu.readTarget(targets[index])
+        let image = expect Prism.readTarget(gpu, targets[index])
         Swag.require(image.pixels.toSlice() == expected[index].pixels.toSlice(), "a view of the batch draws other clusters than the CPU for its camera")
         visited += culling.cut.visited
     }
@@ -714,7 +714,7 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
 
     camera.target.x = 0.6
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let first   = expect gpu.readTarget(target)
+    let first   = expect Prism.readTarget(gpu, target)
     let waiting = cameraCutDraws(gpu, ref renderer)
     Swag.require(waiting.classic == 1 and waiting.clusters == 0, "a partial cut replaced the resident original")
 
@@ -866,14 +866,14 @@ func coveredPixels(image: Pixel.Image)->u32
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let fallback = expect gpu.readTarget(target)
+    let fallback = expect Prism.readTarget(gpu, target)
     Swag.require(not renderer.viewState.gpuCulling.seeded and not renderer.clusterTables.dirty.isEmpty())
     Swag.require(cameraDrawsOf(ref renderer, 0) > 0 and renderer.meshStreamingStats().drawnRegions == 0,
                  "the camera did not restore the seeded instances as classic draws")
     Swag.require(coveredPixels(fallback) * 10 >= covered * 9, "a rejected residency upload hides visible instances")
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let recovered = expect gpu.readTarget(target)
+    let recovered = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.viewState.gpuCulling.seeded and renderer.clusterTables.dirty.isEmpty())
     Swag.require(recovered.pixels.toSlice() == image.pixels.toSlice(), "retrying the upload changes the recovered cut")
 
@@ -890,7 +890,7 @@ func coveredPixels(image: Pixel.Image)->u32
     Swag.require(streaming.meshes[meshIndex].stage == .Whole and streaming.meshes[meshIndex].pack == oldPack)
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let repairing = expect gpu.readTarget(target)
+    let repairing = expect Prism.readTarget(gpu, target)
     Swag.require(renderer.viewState.gpuCulling.seeded)
     Swag.require(coveredPixels(repairing) * 10 >= covered * 9, "a repair frame lost the cluster cut")
 
@@ -958,7 +958,7 @@ func coveredPixels(image: Pixel.Image)->u32
             expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image   = expect gpu.readTarget(target)
+        let image   = expect Prism.readTarget(gpu, target)
         let draws   = cameraCutDraws(gpu, ref onGpu)
         let pixels  = expect onGpu.visibilityTiles.readCounters(gpu)
         let culling = ref onGpu.viewState.gpuCulling
@@ -1063,7 +1063,7 @@ func coveredPixels(image: Pixel.Image)->u32
         cameras = Math.max(cameras, onGpu.viewState.gpuCulling.overflowCameras)
     }
 
-    let short   = expect gpu.readTarget(target)
+    let short   = expect Prism.readTarget(gpu, target)
     let covered = coveredPixels(expected)
     let kept    = coveredPixels(short)
     Swag.require(seeds > 0 and onGpu.viewState.gpuCulling.overflows > 0, "no frame lacked room: the test shows nothing")
@@ -1154,7 +1154,7 @@ func coveredPixels(image: Pixel.Image)->u32
         cameras = Math.max(cameras, onGpu.viewState.gpuCulling.overflowCameras)
     }
 
-    let short   = expect gpu.readTarget(target)
+    let short   = expect Prism.readTarget(gpu, target)
     let covered = coveredPixels(expected)
     let kept    = coveredPixels(short)
     Swag.require(livePasses(ref onGpu, "visibility") == 1, "a frame short of room leaves the visibility buffer")
@@ -1238,7 +1238,7 @@ func coveredPixels(image: Pixel.Image)->u32
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let settled = expect gpu.readTarget(target)
+    let settled = expect Prism.readTarget(gpu, target)
     let culling = ref onGpu.viewState.gpuCulling
     Swag.require(culling.seeds[ungated].mesh != Shading.CutNone and culling.seeds[ungated].gates[1] == Shading.CutNone,
                  "the second primitive is not seeded without a gate")
@@ -1256,7 +1256,7 @@ func coveredPixels(image: Pixel.Image)->u32
         seeds = Math.max(seeds, onGpu.viewState.gpuCulling.overflowSeeds)
     }
 
-    let short   = expect gpu.readTarget(target)
+    let short   = expect Prism.readTarget(gpu, target)
     let covered = coveredPixels(settled)
     let kept    = coveredPixels(short)
     let cut     = ref onGpu.viewState.gpuCulling.cut

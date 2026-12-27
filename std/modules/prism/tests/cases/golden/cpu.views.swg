@@ -57,12 +57,12 @@ const PanelSize = 48_u32
             expect rig.renderer.composeViews(display, layout, {0.05, 0.05, 0.1, 1})
         }
 
-        shown.add(expect gpu.readTarget(display))
+        shown.add(expect Prism.readTarget(gpu, display))
         if mapped
         {
             // A second composition of the same frames repeats.
             expect rig.renderer.composeViews(display, layout, {0.05, 0.05, 0.1, 1})
-            Swag.require(countDifferent(shown[0], expect gpu.readTarget(display)) == 0)
+            Swag.require(countDifferent(shown[0], expect Prism.readTarget(gpu, display)) == 0)
         }
     }
 

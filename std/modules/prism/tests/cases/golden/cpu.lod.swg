@@ -46,7 +46,7 @@ func settledFrame(rig: *GoldenRig, renderer: *Prism.Renderer, world: *const Pris
     }
 
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
-    return expect rig.gpu.readTarget(target)
+    return expect Prism.readTarget(rig.gpu, target)
 }
 
 // Three turned pieces seen from afar to close by, the camera zooming in by small steps: each step

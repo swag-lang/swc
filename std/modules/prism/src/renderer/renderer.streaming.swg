@@ -189,9 +189,12 @@ internal impl Renderer
         result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking, prepared|(_) fail
         {
             prepared.opaqueSunOnly = false
-            if renderer.lighting and not request.settings.neutralLighting and
-               request.settings.shadows.enabled and not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and world.lightCount() == 1
+            if renderer.lighting and
+               not request.settings.neutralLighting and
+               request.settings.shadows.enabled and
+               not request.settings.shadows.virtual.enabled and
+               not request.settings.solarSky.enabled and
+               world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live
                 {
@@ -591,7 +594,10 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or meshes.pendingPacks or meshes.pendingCooks or not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or
+               meshes.pendingPacks or
+               meshes.pendingCooks or
+               not meshes.ready.isEmpty()
             {
                 return true
             }
@@ -676,7 +682,7 @@ internal impl Renderer
                                                  .rayStructures.isBuilt() and
                                                  (.firstPresentation?.isRaised() orelse false)
         {
-            catch vulkan.prepareStreamedProxyWarmup(.rayStructures.preferFastBuild, .profileCapture)
+            catch vulkan.prepareStreamedProxyWarmup(.rayStructures.preferFastBuild, deviceProfile(.profileCapture))
         }
 
         if let scheduler = .streamScheduler

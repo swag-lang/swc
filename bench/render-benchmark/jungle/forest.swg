@@ -462,7 +462,7 @@ func runForest(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld, 
             globalFrame += 1
         }
 
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         try image.save(Format.toString("%-%.png", output, name))
         Console.printf("view_end name=% eye_y=% distance=%\n", name, camera.position().y, camera.distance)
     }

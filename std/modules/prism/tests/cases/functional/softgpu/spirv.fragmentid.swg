@@ -195,7 +195,7 @@ const IdSource = """
         list.endPass()
         discard expect submitList(gpu, ref list)
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var seen: [5] u32
         for y in 64
         {

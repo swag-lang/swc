@@ -327,24 +327,25 @@ using Core, Core.Math
     var hud:  DebugDraw.Hud
     var view: View
     view.activity.hud = ref hud
-    let log = ref view.activity
-    reportViewCook(log, .Pipelines, .Queued)
+    let log      = ref view.activity
+    let observer = unwrap viewPipelineObserver(log)
+    observer.queue(.Queued)
     reportViewCook(log, .Shaders, .Started)
     settleViewCooks(log, true)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
     resetViewCooks(log)
     Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
-    let ticket = beginViewPipeline(log, "material.Opaque", queued: true)
+    let ticket = observer.begin("material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
     reportViewCook(log, .Shaders, .Finished)
     Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
-    endViewPipeline(log, ticket, true)
+    observer.finish(ticket, true)
     Swag.require(not hud.hasGroup(PrepareGroup))
 
     // A queued pipeline given up before it began leaves the total.
-    reportViewCook(log, .Pipelines, .Queued)
+    observer.queue(.Queued)
     Swag.require(hud.hasGroup(PrepareGroup))
-    reportViewCook(log, .Pipelines, .Dropped)
+    observer.queue(.Dropped)
     Swag.require(view.cookStats().pipelines.queued == 0 and not hud.hasGroup(PrepareGroup))
 }
 

@@ -1218,6 +1218,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
   (std.prism.gi.005), off-screen objects reflect only the environment, and interiors show the sky
   in their mirrors and floors.
+- Evidence: the Treatment Station demo has two serialized local reflection cubemaps in its
+  built-data package. Prism's scene can carry a single environment, leaving those capture
+  assets without a local position or volume to shade from.
+- Next: let a placed local probe carry an imported, prefiltered cubemap. Specify its orientation,
+  influence bounds, blend and parallax correction. Test with two adjacent captures whose colors
+  are distinguishable in a reflective surface and stable when the camera turns.
 - Next: capture local reflection probes placed by nodes (std.prism.025) as prefiltered cube
   maps, relit over frames from the G-buffer of their faces, with parallax correction against
   their boxes; blend them by influence volume under the screen reflections and use them as the
@@ -3350,7 +3356,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: the original Treatment Station demo supplies lightmap atlases with per-placement
   UV regions. Prism’s scene has direct lights and dynamic diffuse GI, but no per-placement
   irradiance binding for an importer to attach those atlases to.
-- Next: define an indirect irradiance binding with its UV set and atlas transform. Check the
-  combination with dynamic direct light in raster and traced shading.
+- Next: define an indirect irradiance binding with its UV set and atlas transform. Establish
+  the decoded linear format, including directional coefficients if the source carries them.
+  Check that raster and traced shading combine the baked term with dynamic direct light
+  while each receiver draws its indirect light from the chosen source.
 - Done when: two placements of the same mesh can use separate regions of a shared lightmap
   and keep their authored indirect lighting when a dynamic light moves.

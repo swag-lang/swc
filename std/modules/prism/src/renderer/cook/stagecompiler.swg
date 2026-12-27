@@ -2,6 +2,16 @@
 
 using Core
 
+// Compiles shader text for the cook cache. The implementation must outlive the cache.
+interface IStageCompiler
+{
+    // Identifies the compiler and the code it generates for the cache.
+    mtd const identity()->String
+
+    // Compiles a stage to SPIR-V with the entry point named `main`. Calls may run concurrently.
+    mtd const compile(text: string)->Array!{u32} fail
+}
+
 // Names the compiler and the code it generates, for the keys of the cooked shaders.
 func stageCompilerIdentity()->String => Compiler.Driver.ShaderText.identity()
 
@@ -14,7 +24,7 @@ func compileStage(text: string)->Array!{u32} fail
     let lineEnd = Utf8.indexOf(text, "\n")
     if not isSwagStage(text) or lineEnd == Swag.U64.Max
     {
-        fail Vulkan.Shader.CompileError{"the text of a stage starts with the name of its function"}
+        fail ShaderCompilationError{"the text of a stage starts with the name of its function"}
     }
 
     let words = Tokenize.split(text[SwagEntryMark.count until lineEnd], " ")
@@ -29,7 +39,7 @@ func compileStage(text: string)->Array!{u32} fail
     var made = sources.compile(words[0], arguments.toSlice(), entryPoint: "main")
     if not made.failure.isEmpty()
     {
-        fail Vulkan.Shader.CompileError{Errors.mkString(made.failure)}
+        fail ShaderCompilationError{Errors.mkString(made.failure)}
     }
 
     return #move made.words

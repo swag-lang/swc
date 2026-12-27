@@ -113,7 +113,7 @@ using Core, Core.Math
     expect gpu.readTextureBytes(TextureView{texture, 1, 0, 0}, ref small)
     Swag.require(small.count == 16 and small[0] == 200 and small[1] == 100)
 
-    let image = expect gpu.readTexture(TextureView{texture, 1, 0, 0})
+    let image = expect Prism.readTexture(gpu, TextureView{texture, 1, 0, 0})
     Swag.require(image.width == 2 and image.height == 2)
     requireTexel(image, 0, 0, {200.0 / 255, 100.0 / 255, 50.0 / 255, 1}, 0.01)
 

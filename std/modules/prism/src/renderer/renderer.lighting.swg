@@ -823,7 +823,7 @@ private impl Renderer
                 }
                 else
                 {
-                    catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                    catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), .rayStructures.preferFastBuild)
                 }
             }
 
@@ -842,13 +842,13 @@ private impl Renderer
                     return .rayStructures.frameTopAddress()
                 }
 
-                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), .rayStructures.preferFastBuild)
             }
 
             if cook.restored and .rayStructures.instanceRevision != .rayScene.instanceRevision
             {
                 cook.restored = false
-                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), .rayStructures.preferFastBuild)
             }
 
             if not vulkan.accelerationReady() and not cook.restored
@@ -861,7 +861,7 @@ private impl Renderer
                vulkan.accelerationWarmupStarted and
                not vulkan.accelerationWarmupBottoms
             {
-                catch vulkan.prepareAccelerationWarmup(.activity, .rayStructures.preferFastBuild)
+                catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), .rayStructures.preferFastBuild)
                 if not vulkan.accelerationReady()
                 {
                     return 0

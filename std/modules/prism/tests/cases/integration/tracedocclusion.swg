@@ -132,7 +132,7 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
 
     Swag.require(livePasses(ref renderer, "traced occlusion") == 1)
     Swag.require(occlusionReadsHistory(ref renderer))
-    let image    = expect gpu.readTarget(target)
+    let image    = expect Prism.readTarget(gpu, target)
     let covered  = occlusionAt(image, camera, {0, 0, -1}, Width, Rows) / 255
     let open     = occlusionAt(image, camera, {0, 0, 1.2}, Width, Rows) / 255
     let expected = (Height / Radius) * (Height / Radius)

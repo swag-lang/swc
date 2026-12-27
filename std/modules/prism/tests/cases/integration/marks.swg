@@ -57,7 +57,7 @@ using Core, Core.Math
     {
         renderer.settings.samples = samples
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var blue: [2] u32
         for y in 96_u32
         {

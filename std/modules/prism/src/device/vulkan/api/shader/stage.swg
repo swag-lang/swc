@@ -2,17 +2,7 @@
 #global namespace Vulkan.Shader
 
 // A programmable stage of a graphics or compute pipeline.
-enum Stage: u32
-{
-    Vertex                     // Vertex shader.
-    TessellationControl        // Tessellation control (hull) shader.
-    TessellationEvaluation     // Tessellation evaluation (domain) shader.
-    Geometry                   // Geometry shader.
-    Fragment                   // Fragment (pixel) shader.
-    Compute                    // Compute shader.
-    Task                       // Task (amplification) shader of a mesh pipeline.
-    Mesh                       // Mesh shader.
-}
+alias Stage = ShaderTextStage
 
 // A set of [[Prism.Vulkan.Shader.Stage]] values.
 //
@@ -35,20 +25,4 @@ impl Stage
 {
     // Returns the set that holds only this stage.
     func toFlags(me)->StageFlags => cast(StageFlags, 1_u32 << cast(u32, me))
-
-    // Returns the stable lower-case name of the stage, used in cache keys.
-    func name(me)->string
-    {
-        switch me
-        {
-        case .Vertex:                 return "vertex"
-        case .TessellationControl:    return "tesscontrol"
-        case .TessellationEvaluation: return "tessevaluation"
-        case .Geometry:               return "geometry"
-        case .Fragment:               return "fragment"
-        case .Compute:                return "compute"
-        case .Task:                   return "task"
-        case .Mesh:                   return "mesh"
-        }
-    }
 }

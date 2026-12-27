@@ -386,9 +386,8 @@ impl CpuDevice
         }
     }
 
-    // Reads one level of a texture back: the texture, the size of the level, and its texels,
-    // tightly packed, first row first.
-    mtd readView(view: TextureView)->(*CpuTexture, u32, u32, [..] const u8) fail
+    // Returns the format, dimensions and tightly packed texels of a view, first row first.
+    mtd readView(view: TextureView)->(TextureFormat, u32, u32, [..] const u8) fail
     {
         let (texture, width, height) = try .textureView(view)
         if texture.desc.format.isCompressed()
@@ -396,7 +395,7 @@ impl CpuDevice
             fail Errors.BadParameterError{"a block-compressed texture is not read back"}
         }
 
-        return (texture, width, height, .readImage(ref texture.texture, view.level, imageOf(texture.desc.dimension, view)))
+        return (texture.desc.format, width, height, .readImage(ref texture.texture, view.level, imageOf(texture.desc.dimension, view)))
     }
 
     // Returns the images a target of `desc` holds, with the sample count it chose.

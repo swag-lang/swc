@@ -60,7 +60,7 @@ using Core, Core.Math
 
         Swag.require(renderer.gpuCulling.instanced == culls)
         Swag.require(renderer.visibilityFrame == culls)
-        let baseline = expect gpu.readTarget(target)
+        let baseline = expect Prism.readTarget(gpu, target)
         Swag.require(baseline.pixelColor(32, 32).r > 80 and baseline.pixelColor(64, 32).r > 80)
         device.waitForShaderCooks()
         device.swapCooked()
@@ -71,14 +71,14 @@ using Core, Core.Math
 
         world.setTransform(instance, reflected)
         expect renderer.render(ref world, camera, target, {})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         Swag.require(renderer.gpuCulling.instanced == culls)
         Swag.require(image.pixelColor(64, 32).r > 80, "the reflected instance disappeared while the pipeline worker was busy")
         Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice(), "reflection changes the silhouette or the tangent frame")
 
         world.setTransform(instance, original)
         expect renderer.render(ref world, camera, target, {})
-        let restored = expect gpu.readTarget(target)
+        let restored = expect Prism.readTarget(gpu, target)
         Swag.require(restored.pixels.toSlice() == baseline.pixels.toSlice())
         let after = device.stats()
         Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)

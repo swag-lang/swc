@@ -296,7 +296,7 @@ impl Renderer
                         // The streaming worker records real bottom levels. The first top level
                         // still needs to be safe to record on the frame thread.
                         let topOnly = deferred and .rayStructures.building.isEmpty()
-                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild, topOnly: topOnly)
+                        catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), fastBuild, topOnly: topOnly)
                     }
                 }
                 else
@@ -862,8 +862,8 @@ private impl Renderer
         record.terrainParameters.x = material.terrain.heightBlend
         let period = material.terrain.triplanarPeriod
         record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
-        record.terrainMacro = material.terrain.macroVariation
-        record.wetnessResponse = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
+        record.terrainMacro        = material.terrain.macroVariation
+        record.wetnessResponse     = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
         if record.terrainLayers[0]
         {
             gpu.key &= ~ShaderKey.DielectricBit

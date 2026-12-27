@@ -538,7 +538,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
             fail Errors.BadParameterError{"flight lost material or terrain coverage or exceeded its streaming budget"}
         }
 
-        let image = try gpu.readTarget(target)
+        let image = try Prism.readTarget(gpu, target)
         if compute
         {
             terrainRaster = try renderer.visibilityRasterStats()

@@ -26,7 +26,7 @@ func drawCover(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, col
     commands.draw(3)
     commands.endPass()
     discard assume submitList(gpu, ref commands)
-    let image = assume gpu.readTarget(target)
+    let image = assume Prism.readTarget(gpu, target)
     return image.pixelColor(8, 8)
 }
 

@@ -69,11 +69,11 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
             if index == 0 and frame == 3
             {
-                startup = meanGreen(expect gpu.readTarget(target))
+                startup = meanGreen(expect Prism.readTarget(gpu, target))
             }
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         if index < 2
         {
             means[index] = meanGreen(image)
@@ -159,7 +159,7 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         floor[index] = image.pixelColor(91, 86)
         wall[index]  = image.pixelColor(117, 45)
         let a = floor[index]

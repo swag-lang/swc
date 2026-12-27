@@ -57,7 +57,7 @@ func renderGi(gpu: Prism.IDevice, name: string, size: u32, settings: Prism.Rende
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Returns the mean of the three channels of `image`, from 0 to 255.

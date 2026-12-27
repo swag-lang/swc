@@ -200,6 +200,10 @@ samples through a texture table entry the device keeps for it, whose index it pu
 queue move the data into buffers ([[Prism.CommandList.copyBuffer]]) and texture levels
 ([[Prism.CommandList.copyBufferToTexture]]). This is the path for streaming mips and mesh levels.
 
+[[Prism.IDevice.readTextureTexels]] and [[Prism.IDevice.readTargetTexels]] return owned bytes,
+dimensions and the native format. Use [[Prism.readTexture]] or [[Prism.readTarget]] when the
+caller needs a Pixel image.
+
 ## Pipelines and shaders
 
 Graphics and compute pipelines are immutable objects. Explicit backends compile the formats of
@@ -210,7 +214,7 @@ looks a stage up in its local tier, in the baked set that ships with a program, 
 `tools/std/prism/shaders/bake-shaders.swgs`, and in an optional shared tier, then compiles the source with
 `swc`, which Prism contains. A device opened with `compileShaders` off runs from the tiers alone. A pipeline that names fallback stages
 ([[Prism.PipelineDesc]]) draws with them while its own stages cook off the frame. Clip depth runs
-from -1 to 1, and row zero of [[Prism.IDevice.readTarget]] is the bottom row, at clip y -1.
+from -1 to 1, and row zero of [[Prism.IDevice.readTargetTexels]] is the bottom row, at clip y -1.
 
 ## Resources of the lighting
 

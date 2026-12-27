@@ -107,7 +107,7 @@ func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    let image   = expect gpu.readTarget(target)
+    let image   = expect Prism.readTarget(gpu, target)
     var covered = 0
     for y in 8
     {
@@ -176,7 +176,7 @@ struct QuadPush
     list.endPass()
     discard expect submitList(gpu, ref list)
 
-    let image    = expect gpu.readTarget(target)
+    let image    = expect Prism.readTarget(gpu, target)
     var distinct = 0
     var left:  [4] u8
     var right: [4] u8

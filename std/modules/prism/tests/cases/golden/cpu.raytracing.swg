@@ -52,7 +52,7 @@ func renderTraced(gpu: Prism.IDevice, scene: *const Prism.Scene, settings: Prism
 
     Swag.require(renderer.viewPreparation.reflects, "the frames do not trace the scene")
     Swag.require(renderer.rayScene.frame.hasTop() == gpu.features().rayQuery, "the frames do not trace with the queries of the device")
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Returns the settings of these goldens: the scene is traced, and no traced effect shows yet.

@@ -102,7 +102,7 @@ func renderFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const P
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Check every fused reduction against the previous stored level, including the tail where
@@ -112,10 +112,10 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
 {
     for resource in graph.resources where resource.name == "hierarchical depth"
     {
-        var below = expect gpu.readTexture({resource.texture})
+        var below = expect Prism.readTexture(gpu, {resource.texture})
         for level in 1 until resource.textureDesc.levels
         {
-            let image = expect gpu.readTexture({resource.texture, level})
+            let image = expect Prism.readTexture(gpu, {resource.texture, level})
             for y in image.height
             {
                 for x in image.width
@@ -202,7 +202,7 @@ func checkDepthPyramid(gpu: Prism.IDevice, graph: *const RenderGraph)
     {
         grazing.target = {cast(f32, frame) * 0.035, 0, 1.4}
         expect renderer.render(ref world, grazing, target, {0, 0, 0, 1})
-        let frameImage = expect gpu.readTarget(target)
+        let frameImage = expect Prism.readTarget(gpu, target)
         leastVisible = Math.min(leastVisible, meanRed(frameImage, pixelOf(grazing, grazing.target, 96, 64)))
     }
 
@@ -568,7 +568,7 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     world.setTransform(moving, Matrix4x4.createTranslation({0.1, 0, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
 
     let onCube  = pixelOf(camera, {0.1, 0.4, 0.4}, 96, 64)
     let onFloor = pixelOf(camera, {2, 0, 1.5}, 96, 64)
@@ -806,7 +806,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
 
     world.setTransform(world.instanceOf(2), Matrix4x4.createTranslation({4, 0, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     var peak  = 0_f32
     for x in 40 until 57
     {
@@ -945,7 +945,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        images[variant] = expect gpu.readTarget(target)
+        images[variant] = expect Prism.readTarget(gpu, target)
     }
 
     let rested  = pixelOf(camera, {-1.2, 0.3, 0.3}, 96, 64)
@@ -980,7 +980,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     world.setTransform(moving, Matrix4x4.createTranslation({1.2, 0, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let exposed = pixelOf(camera, {-1.2, 0.3, 0.3}, 96, 64)
-    let turned  = expect gpu.readTarget(target)
+    let turned  = expect Prism.readTarget(gpu, target)
     Swag.require(Math.abs(meanRed(turned, exposed) - trail[0]) <= 6, "a pure turn cannot carry the moving cube onto the floor")
 }
 
@@ -1166,7 +1166,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         trail[variant] += meanLinearRed(image, rested) / endings
         box[variant]   += meanLinearRed(image, arrived) / endings
     }
@@ -1287,7 +1287,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
                 expect renderer.render(ref checker, after, target, {0, 0, 0, 1})
             }
 
-            images[variant] = expect gpu.readTarget(target)
+            images[variant] = expect Prism.readTarget(gpu, target)
         }
 
         let reference = redMoments(images[0], {24, 16}, {72, 48})
@@ -1379,7 +1379,7 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
             // particular half-pixel phase. Check every phase and the mean.
             if variant == 4 and frame >= Frames - Cycle
             {
-                let sample = expect gpu.readTarget(target)
+                let sample = expect Prism.readTarget(gpu, target)
                 let value  = linearContrast(sample, {16, 16}, {80, 48})
                 Swag.require(value >= contrast[2] * 0.75, "no jitter phase loses a quarter of the contrast")
                 contrast[variant] += value / Cycle
@@ -1388,7 +1388,7 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
 
         if variant != 4
         {
-            let image = expect gpu.readTarget(target)
+            let image = expect Prism.readTarget(gpu, target)
             contrast[variant] = linearContrast(image, {16, 16}, {80, 48})
         }
     }

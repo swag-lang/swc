@@ -13,7 +13,7 @@ func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pri
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Requires every pixel of `image` to be black: nothing but the background was drawn.
@@ -110,7 +110,7 @@ func requireSameFrame(a, b: Pixel.Image)
     })
 
     renderer.finishFrames()
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     Swag.require(image.pixelColor(32, 32).r != image.pixelColor(0, 0).r)
 }
 
@@ -521,7 +521,7 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
             expect renderer.render(world, camera, target, {0, 0, 0, 1})
         }
 
-        return expect gpu.readTarget(target)
+        return expect Prism.readTarget(gpu, target)
     }
 
     var renderer = streamingRenderer(gpu, ref scene, directory.toString())

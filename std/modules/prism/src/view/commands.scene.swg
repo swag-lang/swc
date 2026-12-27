@@ -31,6 +31,7 @@ struct SceneCounts
         images:            u64              // Decoded images.
         lights:            u64              // Lights placed by nodes.
         decals:            u64              // World-space material projections.
+        waterSurfaces:     u64              // Placed water surfaces of the scene.
         cameras:           u64              // Authored cameras.
         skins:             u64              // Joint hierarchies.
         animations:        u64              // Clips.
@@ -614,6 +615,7 @@ private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
     result.images            = scene.images.count
     result.lights            = scene.lights.count
     result.decals            = scene.decals.count
+    result.waterSurfaces     = scene.waterSurfaces.count
     result.cameras           = scene.cameras.count
     result.skins             = scene.skins.count
     result.animations        = scene.animations.count

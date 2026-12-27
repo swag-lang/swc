@@ -110,7 +110,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
         let ticket = expect gpu.submit(SubmitDesc{lists: lists})
         expect gpu.wait(ticket)
         Swag.require(gpu.isComplete(ticket))
-        return (expect gpu.readTarget(target)).pixelColor(4, 4).argb
+        return (expect Prism.readTarget(gpu, target)).pixelColor(4, 4).argb
     }
 
     Swag.require(drawWith(gpu, pipeline, target, {greenEntry.index, samplerEntry.index}, {}) == Pixel.Argb.Lime)
@@ -255,7 +255,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     expect frames.waitIdle(gpu)
 
     // Rows are staged first row first, as the texture keeps them.
-    let image = expect gpu.readTexture({texture})
+    let image = expect Prism.readTexture(gpu, {texture})
     requireTexel(image, 0, 0, {1, 0, 0, 1})
     requireTexel(image, 1, 0, {0, 1, 0, 1})
     requireTexel(image, 0, 1, {0, 0, 1, 1})

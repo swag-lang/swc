@@ -79,8 +79,7 @@ const ShowSwag = #run testStage("showImage", """
 // Returns the texels of `image` as four floats each, on a device that reads the texels of its targets.
 func readImage(device: *CpuDevice, image: Descriptor, width, height: u32, isInteger: bool = false)->Array!{u8}
 {
-    let gpu:      IDevice = device
-    let readback: ITargetTexelReadback = device
+    let gpu: IDevice = device
     let shown = expect gpu.createTarget({width: width, height: height, format: .Rgba32Float})
     var list: CommandList
     list.beginPass(shown, {})
@@ -93,5 +92,6 @@ func readImage(device: *CpuDevice, image: Descriptor, width, height: u32, isInte
     list.draw(3)
     list.endPass()
     discard expect submitList(gpu, ref list)
-    return expect readback.readTargetTexels(shown)
+    var readback = expect gpu.readTargetTexels(shown)
+    return #move readback.bytes
 }

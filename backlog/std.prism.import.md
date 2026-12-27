@@ -14,11 +14,14 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   subdivision surface, animated camera and light properties, and a linked roughness value with an
   empty `ignoredExtensions` list. Maya skips many unrecognized DAG and DG forms. GoZ reports
   masks, creases and levels that cannot be read from its mesh transfer.
+- Evidence: Scope's Unreal reader reports aggregate missing mesh and material counts. A blank
+  editor map, an unavailable native decoder and a missing asset also reach the same decode-error
+  presentation in Scope. Keep the failing package or component and reason with the import result.
 - Next: mark each of those supported fallbacks or rejected features at the point that detects it,
   distinguish visible omissions from irrelevant editor metadata, and keep the remaining scene.
 - Done when: fixtures exercise one unsupported feature and one missing dependency per codec.
   Each retained scene has an actionable report identifying the source object or resource.
-- Related: app.scope.model.003, std.prism.193, std.prism.194
+- Related: app.scope.model.003, app.scope.model.015, std.prism.193, std.prism.194
 
 ### std.prism.import.002 — Carry image decode budgets through deferred texture loads
 

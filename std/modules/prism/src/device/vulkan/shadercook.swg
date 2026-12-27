@@ -92,10 +92,10 @@ impl VulkanPreparedPipeline
     mtd run()
     {
         let device   = unwrap .device
-        let activity = device.shaderCache.viewActivity
+        let observer = device.pipelineObserver
         device.profilePipelineQueue("Queue prepared pipeline", .state.name, .queuedNs)
-        let ticket = beginViewPipeline(activity, .state.name, queued: true)
-        defer endViewPipeline(activity, ticket, .built)
+        let ticket = observer?.begin(.state.name, queued: true) orelse 0
+        defer observer?.finish(ticket, .built)
         defer
         {
             .vertex.clear()
@@ -148,11 +148,11 @@ impl VulkanCookJob
     mtd run()
     {
         let device   = unwrap .device
-        let activity = device.shaderCache.viewActivity
+        let observer = device.pipelineObserver
         let queue    = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
         device.profilePipelineQueue(queue, .state.name, .queuedNs)
-        let ticket = beginViewPipeline(activity, .state.name, queued: true)
-        defer endViewPipeline(activity, ticket, .error.isEmpty())
+        let ticket = observer?.begin(.state.name, queued: true) orelse 0
+        defer observer?.finish(ticket, .error.isEmpty())
         if not .built
         {
             if not .reloaded.isEmpty()
@@ -357,7 +357,6 @@ public impl VulkanDevice
     // creation reports the error.
     mtd preparePipeline(desc: PipelineDesc)
         where ends .preparedJobs
-        where ends any DebugDraw.Hud.groups
     {
         discard .queueGraphicsPipeline(desc)
     }
@@ -400,7 +399,6 @@ public impl VulkanDevice
     // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
     mtd prepareComputePipeline(desc: ComputePipelineDesc)
         where ends .preparedJobs
-        where ends any DebugDraw.Hud.groups
     {
         discard .queueComputePipeline(desc)
     }
@@ -410,7 +408,6 @@ impl VulkanDevice
 {
     mtd queueComputePipeline(given: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
         where ends .preparedJobs
-        where ends any DebugDraw.Hud.groups
     {
         let desc = catch given.resolved()
         {
@@ -475,7 +472,6 @@ impl VulkanDevice
     // Checks whether a frame can adopt the native compute pipeline without waiting or compiling.
     mtd preparedComputeReady(desc: ComputePipelineDesc)->bool
         where ends .preparedJobs
-        where ends any DebugDraw.Hud.groups
     {
         let job = .queueComputePipeline(desc)
         Sync.scopedLock(ref .pipelineLock)
@@ -528,12 +524,12 @@ impl VulkanDevice
     // Returns a compute stage as the device compiles it: a text depends on the size of its storage buffers.
     mtd const computeStage(stage: StageSource)->KeptStage
     {
-        if stage.code
+        if not stage.code and .shaderCache
         {
-            return KeptStage.of(stage)
+            return {text: .shaderCache.specializeCompute(stage.text, .caps.maxStorageBufferBytes, false)}
         }
 
-        return {text: RayVertexStorage.stageOf(stage.text, .caps.maxStorageBufferBytes)}
+        return KeptStage.of(stage)
     }
 
     // Returns the key of prepared stages: a hash of their text, as the device compiles it, or of their SPIR-V.
@@ -566,14 +562,13 @@ impl VulkanDevice
     mtd queuePrepared(job: *VulkanPreparedPipeline)
         where .preparedJobs keeps job
         where ends .preparedJobs
-        where ends any DebugDraw.Hud.groups
     {
         .pipelineLock.lock()
-        job.queuedNs = .pipelineProfile ? snapshotNow() : 0
+        job.queuedNs = .pipelineProfile ? deviceProfileNow() : 0
         .preparedJobs.add(job)
         .pipelineLock.unlock()
         .counters.preparedPipelines += 1
-        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
+        .pipelineObserver?.queue(.Queued)
     }
 
     // Returns the prepared pipeline no creation took yet with stages `key` and `state`, if any.
@@ -590,15 +585,10 @@ impl VulkanDevice
         return null
     }
 
-    mtd beginPipelineWork(operation: string)->ProfileWork
+    mtd beginPipelineWork(operation: string)->DeviceProfileWork
         where result from me or operation
     {
-        if let profile = .pipelineProfile where profile.isRecording()
-        {
-            return profile.beginWork(operation, pipeline: true)
-        }
-
-        return {}
+        return .pipelineProfile?.begin(operation, true) orelse DeviceProfileWork{}
     }
 
     // Queue timing begins at enqueue and is emitted on the worker when it takes the job.
@@ -637,7 +627,7 @@ impl VulkanDevice
         .pipelineLock.unlock()
         if not started
         {
-            reportViewCook(.shaderCache.viewActivity, .Pipelines, .Dropped)
+            .pipelineObserver?.queue(.Dropped)
         }
 
         if started and job.work.isPending()
@@ -808,8 +798,8 @@ impl VulkanDevice
 
     mtd submitMaterialCook(job: *VulkanCookJob)
     {
-        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
-        job.queuedNs = .pipelineProfile ? snapshotNow() : 0
+        .pipelineObserver?.queue(.Queued)
+        job.queuedNs = .pipelineProfile ? deviceProfileNow() : 0
 
         // Without a thread to build it, the pipeline is built here.
         if Swag.jit()
@@ -918,7 +908,7 @@ impl VulkanDevice
 
         let fragment = try requiredStage(desc.shaders.fragment)
         var fallback: VulkanShaderText
-        if not .shaderCache.canCompile() and
+        if not (.shaderCache?.canCookStage() orelse false) and
            not desc.fallback.vertex.isEmpty() and
            not desc.fallback.fragment.isEmpty()
         {

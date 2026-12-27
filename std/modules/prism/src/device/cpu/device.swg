@@ -313,9 +313,8 @@ struct CpuDevice
         queueValues: [3] u64     // Last ticket value given on each queue.
         clock:       u64         // Nanoseconds of the timestamp clock.
 
-        shaderCache:  ShaderCache
-        identity:     String     // Identity the features report.
-        shaderPath:   String
+        shaderCache:  maybe IShaderStore
+        identity:     String          // Identity the features report.
         threads:      bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
         checkShaders: bool            // Whether the modules of the pipelines report what is undefined.
     }
@@ -323,15 +322,14 @@ struct CpuDevice
 
 impl CpuDevice
 {
-    internal func open(options: CpuDeviceOptions, compiler: maybe IStageCompiler)->*CpuDevice fail
-        where result keeps compiler
+    internal func open(options: CpuDeviceOptions, shaderCache: maybe IShaderStore)->*CpuDevice fail
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
         result.heapSize      = options.heapSize
         result.checkShaders  = options.checkShaders
         result.caps.rayQuery = options.rayQuery
-        try result.createCaches(options, compiler)
+        result.shaderCache   = shaderCache
         try result.createDefaults()
         result.describe()
         if options.meshShaders
@@ -346,6 +344,7 @@ impl CpuDevice
     func close(device: *CpuDevice)
         where ends device
     {
+        device.shaderCache?.release()
         Memory.delete(device)
     }
 
@@ -353,14 +352,11 @@ impl CpuDevice
     mtd stats()->CpuDeviceStats
     {
         var result  = .counters
-        let shaders = .shaderCache.stats()
+        let shaders = (.shaderCache?.counts() orelse {0, 0})
         result.shaderCompiles = shaders.compiled
         result.shadersFound   = shaders.found
         return result
     }
-
-    // Returns the cache of the cooked shaders of the device.
-    mtd shaders()->*ShaderCache => ref .shaderCache
 
     // Returns the bytes behind a fake device address, from the address to the end of its buffer, or
     // an empty slice when no buffer holds it.
@@ -415,48 +411,6 @@ impl CpuDevice
 
 internal impl CpuDevice
 {
-    // Opens the tiers of the cooked shaders, which the Vulkan device shares.
-    mtd createCaches(options: CpuDeviceOptions, compiler: maybe IStageCompiler) fail
-        where .shaderCache keeps compiler
-    {
-        var directory = String.from(options.cacheDirectory)
-        if directory.isEmpty()
-        {
-            directory = defaultCacheDirectory()
-        }
-
-        catch Directory.create(directory, true)
-        var baked = String.from(options.bakedShaders)
-        if baked.isEmpty()
-        {
-            baked = Env.variable("SWAG_PRISM_SHADERS")
-        }
-
-        if baked.isEmpty()
-        {
-            let executable = Env.executablePath()
-            if let location = Path.directoryName(executable)
-            {
-                baked = Path.combine(location, "prism-shaders")
-            }
-        }
-
-        var tiers: Array!{Cook.Tier}
-        .shaderPath = Path.combine(directory, "shaders")
-        tiers.add(Cook.Tier{path: .shaderPath})
-        if Directory.exists(baked)
-        {
-            tiers.add(Cook.Tier{path: baked, access: .Read})
-        }
-
-        if options.sharedShaders.count
-        {
-            tiers.add(Cook.Tier{path: options.sharedShaders, shared: true})
-        }
-
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: options.compileShaders}, compiler)
-    }
-
     // Creates the null resources behind index zero of the tables.
     mtd createDefaults() fail
     {

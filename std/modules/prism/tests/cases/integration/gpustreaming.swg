@@ -34,7 +34,7 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
     let texture = renderer.colorTextures[image]
     for level in LevelsFileLevels - first
     {
-        let read = expect gpu.readTexture({texture, level})
+        let read = expect Prism.readTexture(gpu, {texture, level})
         Swag.require(read.width == cast(s32, LevelsFileSide >> (first + level)))
         let color = levelColor(first + level, tint)
         requireTexel(read, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
@@ -117,7 +117,7 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
         for renderer, index in renderers
         {
             drawSquareUntil(renderer, ref world, camera, target, budget, square)
-            frames[index] = expect gpu.readTarget(target)
+            frames[index] = expect Prism.readTarget(gpu, target)
         }
 
         requireCulledOnGpu(ref onGpu, "images", true)
@@ -181,7 +181,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // A square hidden behind another loses the demand of its image when the streaming depth of a
@@ -353,7 +353,7 @@ func drawHiddenSquare(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *con
 
     expect renderer.render(ref world, squares.camera, target, {0, 0, 0, 1})
     requireCulledOnGpu(ref renderer, "after picking", renderer.viewState.gpuCulling.measured)
-    let after = expect gpu.readTarget(target)
+    let after = expect Prism.readTarget(gpu, target)
     Swag.require(after.pixels.toSlice() == before.pixels.toSlice(), "the frame after picking differs")
 }
 
@@ -368,7 +368,7 @@ func drawSettled(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Returns the instances the cubes' bucket of the last frame of `renderer` drew, read back from

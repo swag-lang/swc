@@ -12,6 +12,7 @@ internal struct FrameRequest
     settings:   RenderSettings
     serial:     u64
     picking:    bool
+    waterTime:  f64
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
@@ -272,13 +273,14 @@ impl View
 
     // Also captures a [[Prism.PickingBuffer]] when `picking` is true.
     //
-    // Take it using the returned serial once the display frame has arrived.
+    // Take it using the returned serial once the display frame has arrived. `waterTime` gives
+    // the scene's water animation time in seconds and must be finite at shader precision.
     #[Swag.Discardable]
-    mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool)->u64
+    mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
         if .settings.autoExposure.enabled and
            (.sceneMetering.enabled or
             not .sceneVolumes.isEmpty() or
@@ -865,7 +867,8 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
-        vulkan.shaderCache.viewActivity = activity
+        vulkan.shaders().viewActivity = activity
+        vulkan.pipelineObserver       = viewPipelineObserver(activity)
         if vulkan.reload
         {
             Sync.scopedLock(ref view.reloadMutex)
@@ -1040,7 +1043,7 @@ internal impl View
             var replacingScene     = false
             var newEnvironment: Pixel.Image
             var newColorLut:    ColorLut
-            var changeColorLut      = false
+            var changeColorLut     = false
             var request:        FrameRequest
             var requested          = false
             var relight            = false
@@ -1112,9 +1115,9 @@ internal impl View
                     view.requested = false
                     if view.colorLutSet
                     {
-                        newColorLut       = #move view.colorLut
-                        changeColorLut    = true
-                        view.colorLutSet  = false
+                        newColorLut      = #move view.colorLut
+                        changeColorLut   = true
+                        view.colorLutSet = false
                     }
                 }
 
@@ -1155,7 +1158,13 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or newScene or relight or changeColorLut or newOverlays or sharedSlot or measuring
+            if pickRequests.count or
+               newScene or
+               relight or
+               changeColorLut or
+               newOverlays or
+               sharedSlot or
+               measuring
             {
                 renderer.finishFrames()
                 output.presenting.wait()
@@ -1223,7 +1232,7 @@ internal impl View
                 }
             }
 
-            var work:    ViewSceneWork
+            var work: ViewSceneWork
             if newScene
             {
                 output.published.forgetReadbacks()
@@ -1303,7 +1312,7 @@ internal impl View
                     catch
                     {
                         deref slot = try vulkan.createSharedTarget(request.width, request.height)
-                        export     = try vulkan.exportSharedTarget(slot)
+                        export     = try exportPainterImage(vulkan, slot)
                     }
                     {
                         vulkan.destroySharedTarget(slot)
@@ -1332,6 +1341,7 @@ internal impl View
                                               view,
                                               slot.target,
                                               request,
+                                              scene.waterSurfaces.toSlice(),
                                               drawn.toSlice(),
                                               ref frame.picking,
                                               null,
@@ -1392,6 +1402,7 @@ internal impl View
                                           view,
                                           target,
                                           request,
+                                          scene.waterSurfaces.toSlice(),
                                           drawn.toSlice(),
                                           ref frame.picking,
                                           overlapped ? completed : null,

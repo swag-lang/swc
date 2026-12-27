@@ -49,7 +49,7 @@ func redCube()->Prism.Scene
     let target = expect gpu.createTarget({width: 64, height: 48})
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
 
     let center = image.pixelColor(32, 24)
     Swag.require(center.r > 60 and center.r > center.g * 2 and center.r > center.b * 2)
@@ -59,12 +59,12 @@ func redCube()->Prism.Scene
     renderer.settings.environmentIntensity = 0
     renderer.settings.exposure = Exposure{}.compensated(-8)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let dark = expect gpu.readTarget(target)
+    let dark = expect Prism.readTarget(gpu, target)
     Swag.require(dark.pixelColor(32, 24).r < 10)
 
     renderer.settings.neutralLighting = true
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let preview = expect gpu.readTarget(target)
+    let preview = expect Prism.readTarget(gpu, target)
     let bright  = preview.pixelColor(32, 24)
     Swag.require(bright.r > 150 and bright.g > 65 and bright.b > 65 and bright.r > bright.g)
 
@@ -76,7 +76,7 @@ func redCube()->Prism.Scene
     renderer.settings.environmentIntensity = 2
     renderer.settings.exposure = Exposure{}.compensated(8)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let previewWithLight = expect gpu.readTarget(target)
+    let previewWithLight = expect Prism.readTarget(gpu, target)
     Swag.require(previewWithLight.pixelColor(32, 24).argb == bright.argb)
 }
 
@@ -94,7 +94,7 @@ func frontColor(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Color fail
     let target = try gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     return image.pixelColor(16, 16)
 }
 
@@ -164,7 +164,7 @@ func distance(a, b: Pixel.Color)->s32
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let center = image.pixelColor(48, 36)
         Swag.require(center.r > 60 and center.r > center.g and center.r > center.b)
         Swag.require(image.pixelColor(1, 1).r < center.r)

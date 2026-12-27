@@ -208,7 +208,7 @@ func occlusionStage()->string
     commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let result = expect gpu.readTexture({output})
+    let result = expect Prism.readTexture(gpu, {output})
     requireTexel(result, 0, 0, {1, 0, 0, 1})
     requireTexel(result, 1, 0, {0.5, 0, 0, 1})
     requireTexel(result, 2, 0, {0.25, 0, 0, 1})
@@ -314,7 +314,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     commands.barrier(Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let result        = expect gpu.readTexture({filtered})
+    let result        = expect Prism.readTexture(gpu, {filtered})
     let contact       = texelAt(result, 0, 0)
     let swapped       = texelAt(result, 1, 0)
     let reconstructed = texelAt(result, 2, 0)
@@ -434,7 +434,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
 
-            let image = expect gpu.readTarget(target)
+            let image = expect Prism.readTarget(gpu, target)
             openLight[glazing, probes] = corridorLinear(image, open)
             contrast[glazing, probes]  =
                 corridorLinear(image, covered) / Math.max(openLight[glazing, probes], 1e-4)
@@ -536,7 +536,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        frames[order] = expect gpu.readTarget(target)
+        frames[order] = expect Prism.readTarget(gpu, target)
     }
 
     var changed = 0_u32
@@ -645,7 +645,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image = try gpu.readTarget(target)
+        let image = try Prism.readTarget(gpu, target)
         return {corridorLinear(image, middle), corridorLinear(image, corner)}
     }
 
@@ -767,7 +767,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let image = try gpu.readTarget(target)
+        let image = try Prism.readTarget(gpu, target)
         return image.pixelColor(CorridorSize / 2, CorridorSize / 2)
     }
 

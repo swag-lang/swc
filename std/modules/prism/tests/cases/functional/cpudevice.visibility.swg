@@ -30,7 +30,7 @@ func visibilityDifference(scene: *Prism.Scene, softwareRaster: bool)->s32
         renderer.settings.visibilityBuffer = visibility != 0
         renderer.settings.softwareRaster   = softwareRaster
         expect renderer.render(ref world, camera, target, {0, 0, 0.5, 1})
-        images[visibility] = expect gpu.readTarget(target)
+        images[visibility] = expect Prism.readTarget(gpu, target)
         Swag.require(livePasses(ref renderer, "visibility") == visibility)
         Swag.require(livePasses(ref renderer, "visibility raster") == (visibility and softwareRaster ? 1 : 0))
     }

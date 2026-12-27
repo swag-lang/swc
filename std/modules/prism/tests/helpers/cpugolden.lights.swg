@@ -94,7 +94,7 @@ func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pr
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         previous = #move result
-        result   = try gpu.readTarget(target)
+        result   = try Prism.readTarget(gpu, target)
     }
 
     if frames > 1 and check

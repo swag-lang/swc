@@ -54,19 +54,19 @@ func shutterScene()->Scene
     // The first frame draws the motion buffers and has no shutter interval yet.
     renderer.settings.motionBlur = {enabled: true, shutterAngle: 270}
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let sharp = expect gpu.readTarget(display)
+    let sharp = expect Prism.readTarget(gpu, display)
     Swag.require(sharp.pixelColor(56, 32).r > 140 and sharp.pixelColor(48, 32).r == 0)
 
     world.setTransform(moving, Matrix4x4.createTranslation({-0.3, 0, 0}))
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     world.setTransform(moving, Matrix4x4.createIdentity())
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let blurred = expect gpu.readTarget(display)
+    let blurred = expect Prism.readTarget(gpu, display)
     Swag.require(blurred.pixelColor(48, 32).r > 24, "the moving card extends over the background")
     Swag.require(blurred.pixelColor(56, 32).r < sharp.pixelColor(56, 32).r, "the shutter integrates across the moving card")
     Swag.require(blurred.pixelColor(65, 32) == sharp.pixelColor(65, 32), "a stationary nearer card keeps its color")
 
     expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
-    let stopped = expect gpu.readTarget(display)
+    let stopped = expect Prism.readTarget(gpu, display)
     Swag.require(sharp.pixels.toSlice() == stopped.pixels.toSlice(), "stationary frames bypass reconstruction")
 }

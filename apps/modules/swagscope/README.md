@@ -133,6 +133,9 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
 
 - Open a `.umap` to see the static meshes placed in the map. Scope also reads static mesh
   components in the matching `__ExternalActors__` directory when present.
+- The map reader also places Landscape heightmap patches, serialized instanced meshes including
+  foliage, decal projections and water surfaces. Bounded water uses horizontal static planes from
+  water Blueprints. An Unreal Water Body Ocean supplies a camera-centered ocean at its elevation.
 - Open a static-mesh `.uasset` to inspect that mesh on its own.
 - Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
   arranged side by side. For a project with several maps, open the desired `.umap` file.
@@ -149,9 +152,11 @@ and materials that required approximation.
 Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
 and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
 When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
-direction and uses serialized sky colors where available. Blueprint scripts, built lighting atlases, reflection captures, custom shaders,
-world-dependent material layers, terrain, foliage instances and cooked archives are outside the
-current coverage. The reader resolves `/Game/` assets under `Content`.
+direction and uses serialized sky colors where available. The heightmap path uses the landscape's
+base material when available. Painted terrain layers, terrain holes, vegetation generated at
+runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
+execution and cooked archives are outside the current coverage. The reader resolves `/Game/`
+assets under `Content`.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed

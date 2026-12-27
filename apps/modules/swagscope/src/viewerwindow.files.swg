@@ -986,11 +986,12 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
     {
     case TabCommands.OpenItem:                                        return .Duplicate
     case ViewerCommands.ExploreContents:                              return .ExploreFolder
-    case ViewerCommands.Locate, ViewerCommands.ShowInItsFolder:       return .ParentFolder
+    case ViewerCommands.ShowInItsFolder:                              return .ParentFolder
+    case ViewerCommands.Locate:                                       return .GoTo
     case ViewerCommands.OpenDefault, ViewerCommands.OpenSystemFolder: return .OpenExternal
     case ViewerCommands.OpenWith:                                     return .Options
-    case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:        return .Link
-    case ViewerCommands.CopyName:                                     return .Copy
+    case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:        return .Copy
+    case ViewerCommands.CopyName:                                     return .File
     case ViewerCommands.RevealArchive:                                return .FileArchive
     default: return .File
     }

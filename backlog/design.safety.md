@@ -94,6 +94,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
   does not take any bytes (`memory.plain_union.swg`). A union of this kind that shows something is refused when a function returns it as it came
   (`tests/strict/open/memory.union_copied.swg`).
+- Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
+  (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
+  (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.
+- Decided: a part of a larger object is not released, nor given to an owner, also through an interface (`memory.released_part.swg`). An object that a
+  `maybe IText` marked `Swag.Owns` receives new from `Memory.new` is still refused, as before: this right program needs a trusted block.
+- Evidence: a typed object made from the bytes of an owner ends with these bytes (`memory.made_of_bytes.swg`). No right place of `std` and `apps` is
+  refused. Open: a function without trusted code that passes on such an object, when the object has a view of its own room; and blocks of `f32` or
+  `f64`, which do not count as numbers here.
 - Open: `readonly using value: union` does not hold for the fields that it lends, in any code: `Uuid` (`core/src/system/guid128.swg`) says it, and
   `filestore.swg` (5), `filestorecatalog.swg`, `scc.swg` and `tagbin/wire.swg` write its `bytes` from outside. Making it hold refuses these 8 places and none
   in the other modules, the applications and the examples. `Uuid` has to give a function that takes the 16 bytes first.

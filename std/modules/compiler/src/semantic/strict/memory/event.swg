@@ -829,8 +829,11 @@ impl MemoryChecker
         if event.kind == .Class
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
+            let isSaid = .isSaidAny(event)
             .graph.steps += .graph.regions.count / 4
-            for i in .graph.regions.count where .graph.ups[i] == i and not .graph.isFixed(cast(u32, i))
+            for i in .graph.regions.count where .graph.ups[i] == i and
+                                                not .graph.isFixed(cast(u32, i)) and
+                                                not (isSaid and .isCallerView(cast(u32, i)))
             {
                 let type = .graph.regions[i].type
                 if .graph.regions[i].isLoose and .graph.regions[i].flags != .Zero
@@ -873,9 +876,98 @@ impl MemoryChecker
             let owned = .queue.count
             .pushParts(region, place.first, place.size, place.type)
             .pushOthers(region, place.type, owned, event)
+            if not .classes.isEmpty()
+            {
+                .pushGiven(region, ref place)
+            }
         }
 
         .spreadDown(event)
+    }
+
+    // Adds the parameters that can be a part of what ends, when only a clause `ends any` says this end. A call keeps apart from what such a clause
+    // ends the texts and the slices that it gives, and what it moves, but not the objects: these can be the very ones that the function ends.
+    private mtd pushGiven(region: u32, place: *const MemoryPlace)
+    {
+        let types = ref .program!.types
+        let type  = .graph.regions[region].type
+        for ref known in .classes
+        {
+            let field = known.steps[0]
+            let held  = known.count == 0 ? known.type : .typeAt(known.type, field.first, field.size)
+            let isIts = known.count != 0 and
+                        type != Native.Invalid and
+                        startsWith(types, type, known.type) and
+                        meets(place.first, place.size, field.first, field.size)
+            if held == Native.Invalid or not isIts and not (known.count == 0 ? .types.holds(held, type) : .types.ownsInside(held, type))
+            {
+                continue
+            }
+
+            .graph.steps += .graph.regions.count / 4
+            for i in .graph.regions.count where .graph.ups[i] == i and .graph.regions[i].flags & .Param
+            {
+                let given = cast(u32, i)
+                if given != region and not .isCallerView(given) and .endsRegion(held, given, known.count == 0) and not .isHolderOf(given, region, 0)
+                {
+                    .push(given)
+                }
+            }
+        }
+    }
+
+    // Returns whether a region is what a text or a slice of the caller shows, or a value that the caller gave up.
+    private mtd const isCallerView(region: u32)->bool
+    {
+        let item = ref .graph.regions[region]
+        let info = unwrap .info
+        if item.flags & .Given
+        {
+            return true
+        }
+
+        if item.flags != .Param or item.firstAlias != NoValue or item.root >= info.paramCount
+        {
+            return false
+        }
+
+        // Another object can show it too, but it is in none.
+        var at = item.firstLink
+        while at != NoValue
+        {
+            if .graph.links[at].kind != .Shown
+            {
+                return false
+            }
+
+            at = .graph.links[at].next
+        }
+
+        let types = ref .program!.types
+        return TypeTable.isPair(types.storageKind(types.plainOf(.program.params[info.firstParam + item.root].type)))
+    }
+
+    // Returns whether a region is a part of an object, in it or behind what it owns.
+    private mtd isHolderOf(holder, region, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+        if region == holder
+        {
+            return true
+        }
+
+        var at = depth == MaxDepth ? NoValue : .graph.regions[region].firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            at = link.next
+            if link.kind == .Inside and .isHolderOf(holder, .graph.find(link.region), depth + 1)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Adds what the regions found so far own, and gives them all to the event.
@@ -915,6 +1007,20 @@ impl MemoryChecker
     private mtd endsRegion(held: TypeId, region: u32, isStorage: bool)->bool
     {
         let item = ref .graph.regions[region]
+        var link = item.isCarved ? item.firstLink : NoValue
+        while link != NoValue
+        {
+            // Its type does not tell where it is: what it was made from does.
+            let part = ref .graph.links[link]
+            let type = .graph.regions[.graph.find(part.region)].type
+            if part.kind == .Inside and (.types.holds(type, held) or .types.holds(held, type))
+            {
+                return true
+            }
+
+            link = part.next
+        }
+
         if item.firstType == NoValue
         {
             return isStorage ? .types.endsWith(held, item.type) : .types.ownsInside(held, item.type)
@@ -1174,7 +1280,11 @@ impl MemoryChecker
             }
         }
 
-        if part != region and .graph.regions[part].isLoose
+        if part != region and .graph.regions[part].isCarved
+        {
+            .push(part)
+        }
+        else if part != region and .graph.regions[part].isLoose
         {
             let held = .graph.regions[part].type
             if .types.ownsInside(type, held)
@@ -1654,26 +1764,9 @@ impl MemoryChecker
 
     private mtd judgeClass(event: *const MemoryEvent)
     {
-        if .isOwn(event)
+        if .isOwn(event) or .isSaidAny(event)
         {
             return
-        }
-
-        for ref known in .classes
-        {
-            if known.count == 0 and (known.type == event.place.type or .types.endsWith(known.type, event.place.type))
-            {
-                return
-            }
-
-            if known.count != 0 and
-               known.type == event.place.type and
-               not event.isStorage and
-               event.place.first >= known.steps[0].first and
-               event.place.first + event.place.size <= known.steps[0].first + known.steps[0].size
-            {
-                return
-            }
         }
 
         var place = StrictPlace{root: .Class, type: event.place.type}
@@ -1707,6 +1800,32 @@ impl MemoryChecker
         let known = .findings!.count
         .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
         .keepSilent(isSilent, known)
+    }
+
+    // Returns whether a call ends a hidden field of every object of a type, which a clause does not have to say.
+    private mtd isHiddenAny(event: *const MemoryEvent)->bool => not event.isStorage and .hiddenIn(event.place.type, event.place.first, event.place.size).type != Native.Invalid
+
+    // Returns whether a clause `ends any` of the function covers a call with one.
+    private mtd isSaidAny(event: *const MemoryEvent)->bool
+    {
+        for ref known in .classes
+        {
+            if known.count == 0 and (known.type == event.place.type or .types.endsWith(known.type, event.place.type))
+            {
+                return true
+            }
+
+            if known.count != 0 and
+               known.type == event.place.type and
+               not event.isStorage and
+               event.place.first >= known.steps[0].first and
+               event.place.first + event.place.size <= known.steps[0].first + known.steps[0].size
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns the part of a parameter that an object was found from, for the check of the clauses.
@@ -3079,6 +3198,15 @@ impl MemoryChecker
         for e in .events.count
         {
             let event = .events[e]
+            if event.callee != NoValue and
+               event.given == NoValue and
+               not .isTrusted[event.at] and
+               not .isEnd[event.at] and
+               (.judgeHidden(ref event) or event.kind == .Class)
+            {
+                continue
+            }
+
             if event.callee == NoValue or
                event.param == NoValue and
                event.given == NoValue or
@@ -3133,6 +3261,149 @@ impl MemoryChecker
                 }
 
                 at += TypeTable.isPair(kind) ? 2_u64 : 1
+            }
+        }
+    }
+
+    // Refuses the arguments of a call that show what it ends where the callee cannot know it: a part of a struct that its module cannot name, and
+    // the texts and the slices, which it takes as apart from what a clause `ends any` names. Returns whether there is one.
+    private mtd judgeHidden(event: *const MemoryEvent)->bool
+    {
+        let program = unwrap .program
+        let info    = ref program.functions[event.callee]
+        let owner   = moduleOf(program, info.unit)
+        let module  = info.slot != 0 and owner < program.modules.count ? owner | OpenModule : owner
+        let args    = rangeOf(ref .code!.arguments, .code.code[event.at].b, .code.code[event.at].imm)
+        let held    = event.isStorage ? event.place.type : .typeAt(event.place.type, event.place.first, event.place.size)
+        let isFar   = module != moduleOf(program, .info!.unit) and held != Native.Invalid and .types.hasUnseenPart(module, held, event.isStorage)
+        let isAny   = event.kind == .Class
+        if not isFar and not isAny
+        {
+            return false
+        }
+
+        .startEnded(event)
+        var at = returnsInMemory(program, info.returnType) ? 1_u64 : 0
+        for i in info.paramCount
+        {
+            let type   = program.types.plainOf(program.params[info.firstParam + i].type)
+            let kind   = program.types.storageKind(type)
+            let isPair = TypeTable.isPair(kind)
+            if at < args.count and .isAddress(args[at])
+            {
+                let shown = .graph.find(.regionOf[args[at]])
+                if isAny and isPair and .endedSeen.contains(shown) and .canBeIn(shown, held, 0) and not (.isCallerView(shown) and (.isInferred() and not .isHiddenAny(event) or .isSaidAny(event))) or
+                   isFar and .showsHidden(event, held, module, shown, TypeTable.isAggregate(kind) ? type : .types.goalOf(type, .types.targetOf(type)))
+                {
+                    .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(event))})
+                    return true
+                }
+            }
+
+            at += isPair ? 2_u64 : 1
+        }
+
+        return false
+    }
+
+    // Returns whether a view that a call receives leads to such a part. What the function does not know of it is asked to its type.
+    private mtd showsHidden(event: *const MemoryEvent, held: TypeId, module, start: u32, type: TypeId)->bool
+    {
+        if .endedSeen.contains(start) and .types.hidesFrom(module, held, type, event.isStorage) and .canBeIn(start, held, 0)
+        {
+            return true
+        }
+
+        let seen = ref .reached
+        seen.clear()
+        .reachedSeen.start(.graph.regions.count)
+        discard .reachedSeen.add(start)
+        seen.add(start)
+        var types: Array!{TypeStep}
+        var at = 0_u64
+        while at < seen.count
+        {
+            let region = seen[at]
+            let item   = .graph.regions[region]
+            at += 1
+            var word = item.firstWord
+            while word != NoValue
+            {
+                let way  = .graph.words[word]
+                let next = .graph.find(way.target)
+                word          = way.next
+                .graph.steps += 1
+                let isIn = item.type != Native.Invalid and way.offset != AnyOffset and way.offset + 8 <= .types.sizeOf(item.type)
+                let fact = isIn ? .types.wordAt(item.type, way.offset) : AddressWord{}
+                let goal = fact.target != Native.Invalid ? .types.goalOf(fact.type, fact.target) : .graph.regions[next].type
+
+                // A place of the type without an address is the one that tells the type of the object: a cast reads it.
+                if way.use != .Owned and
+                   way.use != .None and
+                   not (isIn and fact.use == .None) and
+                   goal != Native.Invalid and
+                   not .graph.regions[next].isEmpty and
+                   .endedSeen.contains(next) and
+                   .types.hidesFrom(module, held, goal, event.isStorage) and
+                   .canBeIn(next, held, 0)
+                {
+                    return true
+                }
+
+                if .reachedSeen.add(next)
+                {
+                    seen.add(next)
+                }
+            }
+
+            // A variable of the function has nothing in the fields that no code writes.
+            if item.type != Native.Invalid and not (.graph.isOne(region) and item.flags == .Local)
+            {
+                .addUnread(region, {item.type, false, false}, ref types)
+            }
+        }
+
+        var k = 0_u64
+        while k < types.count
+        {
+            let known = types[k]
+            k += 1
+            if known.isContent and .types.hidesFrom(module, held, known.type, event.isStorage)
+            {
+                return true
+            }
+
+            .addUnread(NoValue, known, ref types)
+        }
+
+        return false
+    }
+
+    // Adds the types of what the addresses of an object show, except for those that the function knows, with whether they are views.
+    private mtd addUnread(region: u32, from: TypeStep, types: *Array!{TypeStep})
+    {
+        if from.type == TextBytes
+        {
+            return
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(from.type, 0, ref words)
+        for ref word in words where word.target != Native.Invalid and
+                                    word.use != .None and
+                                    (region == NoValue or word.offset == AnyOffset or .graph.wordOf(region, word.offset) == NoValue)
+        {
+            let step = TypeStep{.types.goalOf(word.type, word.target), word.use != .Owned and not from.isOwner, word.isList}
+            .graph.steps += 1
+            var isKnown: bool
+            for ref other in types
+            {
+                isKnown = isKnown or other.type == step.type and other.isOwner == step.isOwner and (other.isContent or not step.isContent)
+            }
+
+            if not isKnown
+            {
+                types.add(step)
             }
         }
     }

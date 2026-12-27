@@ -318,7 +318,7 @@ impl MemoryChecker
                 continue
             }
 
-            .items.add({at, isPointer ? source.base : NoValue})
+            .items.add({at: at, value: isPointer ? source.base : NoValue, type: target})
             if isPointer
             {
                 .joinWord(word, .graph.words[word].target, source.region, source.first)
@@ -553,12 +553,86 @@ impl MemoryChecker
                 continue
             }
 
+            if item.value != NoValue and .isAddress(item.value) and .reportPart(item.at, .regionOf[item.value], .shiftOf[item.value], item.type)
+            {
+                continue
+            }
+
             .origins.clear()
             if not .findOrigins(item.value, 0) or not .areFree(item.at) or .isGiven(item.at)
             {
                 .report(.StrictErrEscapingView, item.at)
             }
         }
+    }
+
+    // Refuses to release a part of a larger object, or to give it to an owner, which would release it alone. Returns whether it is one.
+    private mtd reportPart(at, start: u32, first: u64, type: TypeId)->bool
+    {
+        let item = ref .graph.regions[.graph.find(start)]
+        if item.isVaried and item.firstType == NoValue
+        {
+            // It stands for objects of too many types: one of them can be larger.
+            .report(.StrictErrEscapingView, at)
+            return true
+        }
+
+        let whole = .wholeOf(start, first, type)
+        if whole == Native.Invalid
+        {
+            return false
+        }
+
+        .report(.StrictErrEscapingView, at, {"whole", String.from(.program!.typeName(whole))})
+        return true
+    }
+
+    // Returns the type of the larger object that has an object of `type` at an offset, or `Invalid` when nothing tells that there is one.
+    private mtd wholeOf(start: u32, first: u64, type: TypeId)->TypeId
+    {
+        let item = ref .graph.regions[.graph.find(start)]
+        if type == Native.Invalid or first == AnyOffset
+        {
+            return Native.Invalid
+        }
+
+        if item.firstType == NoValue
+        {
+            return .isPartIn(item.type, first, type) ? item.type : Native.Invalid
+        }
+
+        var at = item.firstType
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .isPartIn(known.type, first, type)
+            {
+                return known.type
+            }
+
+            at = known.next
+        }
+
+        return Native.Invalid
+    }
+
+    private mtd const isPartIn(whole: TypeId, first: u64, type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        if whole == Native.Invalid or types.kindOf(types.plainOf(whole)) != .Struct
+        {
+            return false
+        }
+
+        if types.kindOf(types.plainOf(type)) == .Interface
+        {
+            // The method of the interface releases the struct that has the implementation.
+            let goal = types.interfaceOf(types.plainOf(type)).type
+            return first != 0 or implementerOf(.program, whole, goal, 0).type == Native.Invalid
+        }
+
+        return types.sizeOf(whole) > types.sizeOf(type) and
+               types.plainOf(.typeAt(whole, first, types.sizeOf(type))) == types.plainOf(type)
     }
 
     private mtd saysDrops(type: TypeId)->bool
@@ -654,6 +728,11 @@ impl MemoryChecker
         {
             let region = .graph.find(event.place.region)
             let isKept = .isItem(region)
+            if not .isTrusted[event.at] and .reportPart(event.at, region, event.place.first, event.released != Native.Invalid ? event.released : event.place.type)
+            {
+                return false
+            }
+
             .origins.clear()
             let isOurs  = .findOrigins(event.place.base, 0)
             let isTaken = .hasTaken()

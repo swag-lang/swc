@@ -23,6 +23,7 @@ struct Tier
         path:   string     = ""             // Directory of the results.
         access: TierAccess = .ReadWrite     // What the cache does with it.
         shared: bool     // Whether other machines use it too, as a directory on a network volume.
+        compression: SharedCompression = .None // Format of new shared packs. Ignored for local tiers.
     }
 }
 
@@ -162,14 +163,15 @@ A lookup tries the tiers in order: a local tier answers from its directory; a sh
 network volume that other machines fill, answers within [[Prism.Cook.CacheOptions.sharedTimeout]]
 or counts as a miss, and is then skipped for a while, so that a slow or unreachable volume never
 blocks its caller for long. A result found in a shared tier is checked whole, then copied to the
-first writable local tier, or read where it is. A file is found only when its header, version,
-index, producer, key and size are right, and a copy also checks every chunk: a damaged, cut or
-foreign file is a miss and is never copied.
+first writable local tier. Standard packs can also be read where they are. A file is found only
+when its header, version, index, producer, key and size are right. A copy also checks every chunk.
+A damaged, cut or foreign file is a miss.
 
 [[Prism.Cook.Cache.publish]] writes a result to every writable local tier, then, in the background,
 to every writable shared tier. Each write goes to a temporary file of the same directory renamed
 over the final name, so no reader sees a file partly written, and two machines or threads that
-publish the same key write the same bytes: whichever rename comes last wins, harmlessly. Local
+publish the same key write the same pack contents. Shared tiers can use
+[[Prism.Cook.Tier.compression]] to store those contents in a smaller file. Local
 tiers leave [[Prism.Cook.CacheOptions.localFreeSpaceReserve]] bytes free on their volume by
 default. [[Prism.Cook.CacheOptions.localBudget]] can also set a fixed ceiling. A publication
 that needs room may evict older results. The renderer's texture and mesh streaming lookups record
@@ -233,6 +235,7 @@ struct CacheTier
     path:       String
     access:     TierAccess
     shared:     bool
+    compression: SharedCompression
     local:      maybe *LocalCacheDirectory
 
     // A shared tier orders its jobs on a dedicated executor.
@@ -459,6 +462,9 @@ struct TierJob
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
     bytes:     Array!{u8}     // What a write writes; the file a find read whole.
     charge:    u64            // Bytes reserved for a streaming write in the shared tier.
+    cache:     maybe *Cache   // Owns the budget for a compressed download.
+    downloadMemory: Shared!{MemoryCharge}
+    compression: SharedCompression
     found:     bool
     written:   bool
     mutex:     Mutex
@@ -495,6 +501,7 @@ impl Cache
             entry.path   = tier.shared ? String.from(tier.path) : (catch Path.absolute(tier.path) orelse String.from(tier.path))
             entry.access = tier.access
             entry.shared = tier.shared
+            entry.compression = tier.compression
             if tier.shared
             {
                 entry.executor.start("Prism Cook", .Background)
@@ -1194,10 +1201,18 @@ internal impl Cache
                 continue
             }
 
-            result.path = path
             if let target = copyTo where .writeLocal(target, name, job.bytes.toSlice()) == .Committed
             {
                 result.path = Path.combine(target.path, name)
+            }
+            else if job.downloadMemory.hasValue()
+            {
+                // A compressed file on the share cannot serve pack ranges in place.
+                continue
+            }
+            else
+            {
+                result.path = path
             }
 
             result.tier = cast(u32, index)
@@ -1330,10 +1345,15 @@ internal impl Cache
             return .CacheFull
         }
 
-        // The entire staged pack must fit while the old destination is still on disk.
+        let path = Path.combine(tier.path, name)
+        let old  = catch File.info(path) orelse File.FileInfo{}
+        let otherBytes = local.used - Math.min(local.used, old.size)
+
+        // The quota counts published packs. The volume must also hold the staged
+        // pack while the old destination is still on disk.
         let needed = bytes.count + reserve
         let reclaim = needed - Math.min(needed, volume.available)
-        if reclaim or (budget and local.used > budget - bytes.count)
+        if reclaim or (budget and otherBytes > budget - bytes.count)
         {
             if not .evictTier(tier, local, bytes.count, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, needed))
@@ -1343,8 +1363,6 @@ internal impl Cache
             }
         }
 
-        let path = Path.combine(tier.path, name)
-        let old  = catch File.info(path) orelse File.FileInfo{}
         catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
         {
             return .noteLocalWriteError(error)
@@ -1455,7 +1473,7 @@ internal impl Cache
         for file in files
         {
             let extension = Path.extension(file.fullName) orelse ""
-            if extension == ".tmp"
+            if extension == ".tmp" and File.isStagedPath(file.fullName)
             {
                 if file.lastWriteTime.isValid() and
                    cast(u64, now.ticks) > cast(u64, Time.Timestamp.fromDateTime(file.lastWriteTime).ticks) + 36_000_000_000
@@ -1477,16 +1495,19 @@ internal impl Cache
             }
         }
 
+        // The destination is kept until commit, so its blocks cannot satisfy
+        // `reclaim`. Its bytes leave the quota when the replacement is published.
+        var otherBytes = used - protectedBytes
         let budget = .options.localBudget
         let quotaRoom = budget ? budget - Math.min(budget, incoming) : Swag.U64.Max
-        let diskRoom   = reclaim ? used - Math.min(used, reclaim) : Swag.U64.Max
+        let diskRoom   = reclaim ? otherBytes - Math.min(otherBytes, reclaim) : Swag.U64.Max
         let room       = Math.min(quotaRoom, diskRoom)
-        if reclaim > used - protectedBytes or protectedBytes > quotaRoom
+        if reclaim > otherBytes
         {
             local.used = used
             return false
         }
-        if used > room
+        if otherBytes > room
         {
             // Optional detail uses spare space. Rescan first in case another process freed room.
             if isTextureMip0(protect)
@@ -1522,10 +1543,10 @@ internal impl Cache
 
                 return a.lastWriteTime <=> b.lastWriteTime
             })
-            let target = not detailFirst and used > quotaRoom ? Math.min(room, budget / 10 * 9) : room
+            let target = not detailFirst and otherBytes > quotaRoom ? Math.min(room, budget / 10 * 9) : room
             for file in kept
             {
-                if used <= target
+                if otherBytes <= target
                 {
                     break
                 }
@@ -1542,15 +1563,15 @@ internal impl Cache
                 let name = Path.fileName(file.fullName) orelse ""
                 Streaming.retireCookFile(Path.combine(tier.path, name))
                 local.forgetHit(name)
-                used -= file.size
+                otherBytes -= file.size
                 Sync.scopedLock(ref .mutex)
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
             }
         }
 
-        local.used = used
-        return used <= room
+        local.used = otherBytes + protectedBytes
+        return otherBytes <= room
     }
 
     // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the
@@ -1568,6 +1589,7 @@ internal impl Cache
         job.producer = producer
         job.key      = key
         job.whole    = whole
+        job.cache    = me
         tier.post(job)
 
         var watch: Time.Stopwatch
@@ -1604,13 +1626,13 @@ internal impl Cache
     {
         for tier in .tiers where tier.access != .Read and tier.shared
         {
-            .postShared(tier, Path.combine(tier.path, name), bytes, waitForSpace)
+            .postShared(tier, name, bytes, waitForSpace)
         }
     }
 
     // A best-effort shared tier must not hold cooked deliveries and their
     // memory reservations indefinitely when the network stops making progress.
-    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8, waitForSpace: bool)
+    mtd postShared(tier: *CacheTier, name: string, bytes: [..] const u8, waitForSpace: bool)
     {
         if not bytes.count
         {
@@ -1642,9 +1664,14 @@ internal impl Cache
 
         let job = Memory.new!{TierJob}()
         job.kind      = .Write
-        job.path      = path
+        job.path      = Path.combine(tier.path, name)
         job.abandoned = true
         job.charge    = bytes.count
+        // Mip zero can be read from the share without consuming any local cache space.
+        if Utf8.endsWith(name, PackExtension) and not isTextureMip0(name)
+        {
+            job.compression = tier.compression
+        }
         job.bytes.add(bytes)
         tier.post(job)
     }
@@ -1720,7 +1747,7 @@ impl CacheTier
                 .wasRemote = .wasRemote or remote
                 if remote or not .wasRemote
                 {
-                    current.run(requireRemote: .wasRemote)
+                    current.run(requireRemote: .wasRemote, directory: .path, journal: .sharedJournal)
                 }
             }
             else
@@ -1764,14 +1791,37 @@ impl CacheTier
 impl TierJob
 {
     // Performs synchronous filesystem work in the process that owns the job.
-    mtd run(requireRemote: bool)
+    mtd run(requireRemote: bool, directory: string = "", journal: string = "")
     {
         if .kind == .Write
         {
             // A cook after a shared miss also repairs a damaged result under the same key.
-            catch writeReplacing(.path, .bytes.toSlice(), requireRemote: requireRemote)
+            if .compression == .None
             {
-                return
+                catch writeReplacing(.path, .bytes.toSlice(), requireRemote: requireRemote)
+                {
+                    return
+                }
+            }
+            else
+            {
+                let bytes = .bytes.toSlice()
+                let codec = .compression
+                let write = func|bytes, codec|(file: *File.FileStream) fail
+                {
+                    try writeSharedPackHeader(file, codec, bytes.count)
+                    var offset = 0_u64
+                    while offset < bytes.count
+                    {
+                        let end = offset + Math.min(SharedBlockBytes, bytes.count - offset)
+                        try writeSharedPackBlock(file, codec, bytes[offset until end])
+                        offset = end
+                    }
+                }
+                catch publishSharedStage(.path, directory, journal, requireRemote, write)
+                {
+                    return
+                }
             }
 
             .written = true
@@ -1796,8 +1846,46 @@ impl TierJob
             return
         }
 
-        .bytes = catch File.readAllBytes(.path) orelse Array!{u8}{}
+        catch .readSharedDownload()
+        {
+            return
+        }
         .verifyPack()
+    }
+
+    private mtd readSharedDownload() fail
+    {
+        var reader = try SharedPackReader.open(.path)
+        if reader.codec != .None and not .reserveSharedDownload(reader.size)
+        {
+            return
+        }
+
+        while reader.remaining
+        {
+            let count = Math.min(SharedBlockBytes, reader.remaining)
+            let offset = .bytes.count
+            .bytes.resizeUninitialized(offset + count)
+            try reader.readBlock(.bytes.toSlice()[offset to])
+        }
+    }
+
+    internal mtd reserveSharedDownload(size: u64)->bool
+    {
+        let cache = unwrap .cache
+        let limit = cache.options.localBudget
+        if limit and size > limit
+        {
+            cache.noteWriteFailure(.CacheFull)
+            return false
+        }
+        .downloadMemory = cache.reserveCookMemory(size)
+        if not .downloadMemory.hasValue()
+        {
+            return false
+        }
+        .bytes.reserve(size)
+        return true
     }
 
     internal mtd verifyPack()

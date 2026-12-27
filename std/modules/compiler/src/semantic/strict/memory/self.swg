@@ -328,6 +328,7 @@ impl MemoryChecker
         .program    = program
         .signatures = signatures
         .types.start(program, ref signatures.structs)
+        .types.view(NoModule)
     }
 
     // Forgets what the last function relied on: each one says all that it needs.

@@ -1385,7 +1385,7 @@ impl MemoryChecker
     }
 
     // Adds what others can show of the content that ends.
-    private mtd pushOthers(region: u32, type: TypeId, owned: u64, event: *const MemoryEvent)
+    private mtd pushOthers(region: u32, type: TypeId, owned: u64, event: *MemoryEvent)
     {
         let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .reachAt(region, event)
         if kind == OnlyLocal
@@ -1402,8 +1402,11 @@ impl MemoryChecker
                .endsRegion(type, cast(u32, i), false) and
                (i != region or kind == OfOthers) and
                not .isApart(cast(u32, i), 0, event) and
+               not .isSaidApart(cast(u32, i), event) and
                not .isBelow(cast(u32, i), owned, 0)
             {
+                event.hasLost = event.hasLost or .canSay and .isAssumedApart(cast(u32, i), event)
+                .hasLost      = .hasLost or event.hasLost
                 .push(cast(u32, i))
             }
         }
@@ -3170,9 +3173,9 @@ impl MemoryChecker
         let info      = ref .program!.functions[function]
         let signature = .signatures!.of(function)
         var text: String
-        for ref clause in signature.clauses where clause.kind == .Keeps or clause.kind == .Ends and not .isOnlyShared(at, clause)
+        for ref clause in signature.clauses where clause.kind == .Keeps or clause.kind == .Apart or clause.kind == .Ends and not .isOnlyShared(at, clause)
         {
-            text = String.from(clause.kind == .Ends ? "ends" : "keeps")
+            text = String.from(clause.kind == .Ends ? "ends" : clause.kind == .Apart ? "apart from" : "keeps")
         }
 
         // What a closure ends of what it captured says which objects end with it: `drops` alone is no other end.
@@ -3181,7 +3184,7 @@ impl MemoryChecker
                                               (fact.kind != .Ends or fact.place.root != .Global or not .isShared(at, fact.place.index)) and
                                               (fact.place.root != .Param or fact.place.index < info.paramCount)
         {
-            text = String.from(fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : "keeps")
+            text = String.from(fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : fact.kind == .Apart ? "apart from" : "keeps")
         }
 
         if not text.isEmpty()
@@ -3227,6 +3230,7 @@ impl MemoryChecker
                event.kind != .Class and
                .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
             {
+                .canAssume = .canAssume or .hasLost
                 .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
                 continue
             }
@@ -3240,6 +3244,7 @@ impl MemoryChecker
                    .isAddress(args[at]) and
                    .sharesWay(ref event, args[at], .program.params[info.firstParam + i].type)
                 {
+                    .canAssume = .canAssume or .hasLost
                     .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
                     break
                 }
@@ -3256,7 +3261,25 @@ impl MemoryChecker
                     let size = isOne and .types.sizeOf(target) != 0 ? .types.sizeOf(target) : WholeSize
                     if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size)
                     {
-                        .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                        .canAssume = .canAssume or event.hasLost
+                        let clause = .apartText(.graph.find(.regionOf[args[at]]), ref event)
+                        if clause.isEmpty()
+                        {
+                            .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                        }
+                        else
+                        {
+                            .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))}, {"tok", clause})
+                        }
+
+                        break
+                    }
+
+                    if .needsApart(ref event, i) and .canLeadToEnded(ref event, .shiftOf[args[at]], size)
+                    {
+                        .canAssume = true
+                        let name = .program.names.get(.program.params[info.firstParam + i].name)
+                        .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))}, {"sym", String.from(name)})
                         break
                     }
                 }
@@ -3301,6 +3324,7 @@ impl MemoryChecker
                    isAny and .showsEndedAny(shown, .shiftOf[args[at]], .sizeShown(type), isTold) or
                    isFar and .showsHidden(event, held, module, shown, TypeTable.isAggregate(kind) ? type : .types.goalOf(type, .types.targetOf(type)))
                 {
+                    .canAssume = .canAssume or .hasLost
                     .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(event))})
                     return true
                 }
@@ -3602,7 +3626,8 @@ impl MemoryChecker
             let isPlace = not isOwn and
                           region == goal and
                           (at != 0 or meets(first, size, event.place.first, event.place.size))
-            if not isInside and (isPlace or .endedSeen.contains(region))
+            let isOther = goal != NoValue and .canBeSame(region, goal)
+            if not isInside and (isPlace or isOther or .endedSeen.contains(region))
             {
                 return true
             }
@@ -3641,6 +3666,43 @@ impl MemoryChecker
             }
 
             at += 1
+        }
+
+        return false
+    }
+
+    // Returns whether two regions can stand for one object: two calls gave them from one place, as two elements of a list.
+    private mtd canBeSame(left, right: u32)->bool
+    {
+        let first  = ref .graph.regions[left]
+        let second = ref .graph.regions[right]
+        if left == right or
+           first.flags != .Zero or
+           second.flags != .Zero or
+           not first.isLoose and
+           not second.isLoose or
+           first.type != second.type
+        {
+            return false
+        }
+
+        var at = first.firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            at            = link.next
+            .graph.steps += 1
+            var other = second.firstLink
+            while link.kind == .Inside and other != NoValue
+            {
+                let part = .graph.links[other]
+                if part.kind == .Inside and .graph.find(part.region) == .graph.find(link.region)
+                {
+                    return true
+                }
+
+                other = part.next
+            }
         }
 
         return false

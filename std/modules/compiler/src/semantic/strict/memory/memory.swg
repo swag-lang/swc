@@ -66,6 +66,7 @@ struct MemoryEvent
     isDeleted:   bool                        // It is one object, that the call releases
     released:    TypeId = Native.Invalid     // The interface of this object, when one of its methods releases it
     isList:      bool                        // The call says that it ends the objects of such a list
+    hasLost:     bool                        // It ends a view that the callers can prove apart from it
     isWholeList: bool                        // The value that ends is more than such a list
     effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns
     effectType:  TypeId = Native.Invalid     // Type of this value
@@ -81,6 +82,7 @@ struct MemoryEvent
     innerCount:  u32
     firstCase:   u32     // The same for the parts with a union that a call ends in hidden storage, in [[Compiler.Semantic.MemoryChecker.heldCases]]
     caseCount:   u32
+    madeAt:      u32    = NoValue            // Call that made the object that the place is in, when nothing was put in it since
     guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
 }
 
@@ -316,6 +318,21 @@ struct MemoryChecker
     hooksFound:   Array!{u32}
     codeOfType:   MarkTable             // By type: whether it can lead to code
     goalsEnded:   MarkTable             // By hidden field and type of a view: whether a function ends from it what the view shows
+    contentLed:   MarkTable             // By type and type of what owns: whether the addresses of the first lead to what the second owns
+    pathEnded:    Array!{TypeId}        // Types of the objects that have the place of the event looked at inside
+    apart:        Array!{ApartPlace}    // Places that the clauses `apart from` of the function name
+    joining:      Joining               // Whether the function can join such a place with what it is apart from
+    joiningOf:    MarkTable             // By parameter: the same, when the function relies on its callers
+    isAssuming:   bool                  // The function is judged as if its parameters were apart from each other
+    canAssume:    bool                  // An error is about a view that this would keep
+    hasLost:      bool                  // An event ends such a view
+    canSay:       bool                  // The callers can learn what the function relies on
+    assumed:      Array!{u64}           // What the function relied on: a parameter that something ends in, and one that is apart from it
+    fromParams:   Array!{u32}           // Parameters that the last origin asked came from
+    fromList:     Array!{u32}           // Regions that lead to the one whose origin is asked
+    fromSeen:     RegionVisits          // These
+    outList:      Array!{u32}           // Regions that a view stored in a place of the callers leads to
+    outSeen:      RegionVisits          // These
     typesGive:    MarkTable             // By type and type of an object: whether the first one leads to the second one
     globalsGive:  MarkTable             // By type of an object: whether a variable of the program leads to one
     typeWays:     Array!{TypeId}        // Types that a search still has to follow
@@ -499,7 +516,6 @@ impl MemoryChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
-        where .findings keeps findings
         where .code keeps function
         where .info keeps function
         where .marks keeps function
@@ -512,8 +528,6 @@ impl MemoryChecker
     {
         .program    = function.program
         .signatures = function.signatures
-        .code       = function.code
-        .marks      = ref function.marks
         .effects    = function.effects
         .info       = function.info
         .index      = function.index
@@ -522,6 +536,20 @@ impl MemoryChecker
         .types.view(moduleOf(function.program, function.info.unit))
         .firstFinding = findings.count
         .firstSilent  = .silentFindings.count
+        .judge(function)
+        .judgeApart(function)
+        .refuseLarge()
+        .judgeRaws()
+        .findings = null
+    }
+
+    private mtd judge(function: *const StrictFunction)
+        where .code keeps function
+        where .marks keeps function
+    {
+        // The variables are split in a copy, which these show next.
+        .code  = function.code
+        .marks = function.marks
         .graph.clear()
         .tolds.clear()
         .casts.clear()
@@ -560,9 +588,6 @@ impl MemoryChecker
             .judgePrototype()
             .followViews()
         }
-
-        .refuseLarge()
-        .judgeRaws()
     }
 
     // Refuses the operations that nothing proves. Trusted code keeps them.
@@ -799,6 +824,7 @@ impl MemoryChecker
             .readCaptures(place.region)
         }
 
+        .readApart()
         let signature = .signatures!.of(.index)
         for ref clause in signature.clauses where clause.kind == .Ends
         {

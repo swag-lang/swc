@@ -169,10 +169,12 @@ impl MemoryChecker
         let what = String.from(.eventName(ref event))
         if name != 0
         {
+            .canAssume = .canAssume or .hasLost
             .report(.StrictErrEndedView, event.at, {"sym", String.from(.program!.names.get(name))}, {"what", what})
         }
         else
         {
+            .canAssume = .canAssume or .hasLost
             .report(.StrictErrEndedView, event.at, {"what", what})
         }
     }

@@ -7,8 +7,8 @@ result refers to, what it keeps, what it ends, which locks it takes. A clause is
 compiler, which refuses a name that does not exist, and it is part of the interface of the module.
 
 > WARNING:
-> The compiler checks `holds`, `lends`, `locks`, `waits` and `never` in a file with 'Swag.StrictSafety'.
-> It does not check the other clauses yet. They are written now for the checks that come later.
+> The compiler compares the clauses with the body in a file with 'Swag.StrictSafety' only. In another
+> file, a clause can say less than what the body does, and nothing reports it.
 
 A clause never takes part in overload resolution, unlike a condition. A function can have both,
 each one after its own `where`.
@@ -30,6 +30,7 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 | `ends any Pool`, `ends any Pool.items` | The same, for any object of this type |
 | `ends released` | The same, for each clause of the group `released` |
 | `ends tls` | The call can run other code of this thread, which changes its `tls` variables |
+| `.items apart from other` | What the call ends of `.items` is not shown by `other`, nor by what it leads to |
 | `drops T` | The call can end a value of type `T` |
 
 A call cannot give a text, a slice or a value moved with `#move` that is in what `ends any` names: the function takes these as apart.
@@ -40,6 +41,10 @@ the pair shows. In a generic function, `keeps value` with a `value` of type `*T`
 
 `result keeps` names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function
 that returns a new object or one that `value` has says both `result from value` and `result keeps value`.
+
+`apart from` goes with a clause `ends` for the same place or for the one that has it, and names one parameter or several, as in
+`.items apart from first, second`. In a file with 'Swag.StrictSafety', the function keeps its views of these parameters after the end, and each
+call proves that they are apart. Without the clause, the function loses its views of any other parameter of a type that can lead there.
 */
 
 struct Pool
@@ -88,6 +93,16 @@ impl Pool
     {
         .items = null
         .first = null
+    }
+
+    // Replaces the items, and returns the value that the caller still has.
+    mtd replace(items: [..] const s32, kept: *const s32)->s32
+        where .items keeps items
+        where ends .items
+        where .items apart from kept
+    {
+        .items = items
+        return deref kept
     }
 }
 
@@ -144,6 +159,10 @@ var Answer = 42_s32
     pool.clear()
     Swag.require(pool.first == null)
     Swag.require(longest("one", "three") == "three")
+
+    let numbers = [1, 2, 3]
+    Swag.require(pool.replace(numbers, ref Answer) == 42)
+    Swag.require(pool.items != null and pool.items.count == 3)
 
     let last  = Step{rank: 2}
     let first = Step{next: ref last, rank: 1}

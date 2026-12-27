@@ -21,7 +21,8 @@ public impl FontFileFace
     //
     // The returned pointer remains valid until module shutdown and must not be deleted.
     // Reports file or font errors when the face has not already been cached.
-    mtd const load()->*TypeFace fail
+    mtd const load()->*const TypeFace fail
+        where result from g_TypeFaces
         where waits => try TypeFace.loadAt(.path.toString(), .faceIndex)
 }
 

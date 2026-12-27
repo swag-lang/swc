@@ -405,7 +405,7 @@ private struct SvgTextCell
 private struct SvgTextRun
 {
     text:          String
-    late typeFace: *TypeFace
+    late typeFace: *const TypeFace
     x, y:          f32
     dx, dy:        f32
     fontSize:      f32
@@ -987,7 +987,7 @@ private struct Parser
     spaceBeforeText:   bool          // The same for the content before the last text that was read.
     externalImages:    HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
     options:           ParseOptions
-    typeFaces:         [FontFamilyKind.count] maybe *TypeFace
+    typeFaces:         [FontFamilyKind.count] maybe *const TypeFace
     svgDepth:          u32
     inDefs:            bool     // Whether parsing currently sits inside a `defs` element.
     dimensionsOnly:    bool
@@ -7298,7 +7298,7 @@ private impl Parser
     // A machine that does not carry the configured serif or monospace file still has to
     // draw the text, so a family that cannot be loaded falls back to the default face
     // instead of failing the document; only a document with no usable face at all fails.
-    mtd typeFaceFor(kind: FontFamilyKind)->*TypeFace fail
+    mtd typeFaceFor(kind: FontFamilyKind)->*const TypeFace fail
     {
         let slot = cast(u64, kind)
         if .typeFaces[slot]

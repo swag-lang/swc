@@ -638,7 +638,7 @@ func shipFrame(host: *Testing.HeadlessHost)
 }
 
 // Builds the shipped frame at the test viewport, ready to open a document.
-func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
+func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
 {
     // A new window opens models as a first run of Scope does, with the factory settings.
     Viewers.Model.g_ModelMemory = {}
@@ -669,7 +669,7 @@ func createFramedViewerWindow(host: *Testing.HeadlessHost, light: bool, width = 
 }
 
 // Opens `fileName` in the shipped frame and lets the viewer finish loading.
-func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
+func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
 {
     let window = createFramedViewerWindow(host, light, width, height, fallbackFaces)
     window.openFile(fileName)
@@ -707,7 +707,7 @@ func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.Mod
 func goldenTempFile(name: string)->String => Path.combine(privateReadingFolder("scope-golden-"), name)
 
 // Also paints the initial frame for tests that inspect rendered content or its caches.
-func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*TypeFace) = [])->*ViewerWindow
+func framedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light: bool, width = 960, height = 600, fallbackFaces: [..] const (*const TypeFace) = [])->*ViewerWindow
 {
     let window = openFramedViewerWindow(host, fileName, light, width, height, fallbackFaces)
     host.settleAnimations(window, 4)

@@ -130,6 +130,7 @@ public struct Face
         // The tables below name their bytes by their place in the bytes of the font, which the source shares
         // with the other faces opened from it.
         fontSource:        FontSource
+        memberIndex:       u32     // Which face of the source this one is.
         fontData:          SharedBytes
         tables:            Array!{TableRecord}
         sfntDirectory:     FontRange     // Validated directory of the tables.
@@ -311,6 +312,7 @@ private func openFace(face: *Face, bytes: [..] const u8, faceIndex: u32, fallbac
         face.setFontBytes(#move owned)
     }
 
+    face.memberIndex = memberIndex
     let detected = detectProgramSource(face.fontBytes())
     if detected.sfnt
     {
@@ -581,6 +583,16 @@ public impl Face
     func identityAt(bytes: [..] const u8, faceIndex: u32)->FaceIdentity fail
         where waits => try identityIn(bytes, faceIndex)
 
+    // Returns another face of the same font, with its own size, glyph and workspace.
+    //
+    // The bytes of the font and what was read from them are shared, so the call costs little: use one face
+    // for each thread, or keep one that nothing changes beside one that loads glyphs. The allocator and the
+    // cleanup match [[TrueType.Face.load]].
+    mtd const duplicate(allocator: maybe IAllocator = null)->*Face fail
+        where result from nothing
+        where waits =>
+            try loadFaceBytes("", .memberIndex, .familyName.toString(), allocator, source: ref .fontSource)
+
     // Releases this face and every resource borrowed from it.
     //
     // The pointer and all strings, outlines, and bitmaps obtained from it become
@@ -743,13 +755,13 @@ public impl Face
     //
     // Zero is returned when the character is absent or the character map cannot
     // be read; zero also identifies the font's conventional missing-glyph entry.
-    mtd glyphIndex(charCode: rune)->u32
+    mtd const glyphIndex(charCode: rune)->u32
     {
         return catch lookupGlyphIndex(me, cast(u32, charCode)) orelse 0
     }
 
     // Returns whether the selected character map contains a glyph for `charCode`.
-    mtd hasChar(charCode: rune)->bool => .glyphIndex(charCode) != 0
+    mtd const hasChar(charCode: rune)->bool => .glyphIndex(charCode) != 0
 
     // Visits mapped Unicode scalars in ascending order, starting at or after `first`.
     //
@@ -788,7 +800,7 @@ public impl Face
     //     Swag.print("glyph name: ", name)
     // }
     // ```
-    mtd glyphName(glyphIndex: u32)->maybe string => .nameOfGlyph(glyphIndex)
+    mtd const glyphName(glyphIndex: u32)->maybe string => .nameOfGlyph(glyphIndex)
 
     // Resolves a code through the font program's own built-in encoding.
     //
@@ -819,7 +831,7 @@ public impl Face
     // the same code point through `U+FE0E` and `U+FE0F`. When the face registers no
     // distinct glyph for the pair, the selector is ignored and the result is the one
     // [[TrueType.Face.glyphIndex]] gives for `charCode` alone.
-    mtd glyphIndexVariant(charCode, selector: rune)->u32
+    mtd const glyphIndexVariant(charCode, selector: rune)->u32
     {
         let variant = lookupVariationGlyph(me, cast(u32, charCode), cast(u32, selector))
         return variant != 0 ? variant : .glyphIndex(charCode)
@@ -830,7 +842,7 @@ public impl Face
     // A false answer means [[TrueType.Face.glyphIndexVariant]] ignores the selector,
     // not that the character is absent. The face declares no variation sequence at
     // all when it ships no `cmap` format-14 subtable.
-    mtd hasVariant(charCode, selector: rune)->bool
+    mtd const hasVariant(charCode, selector: rune)->bool
     {
         return hasVariationSequence(me, cast(u32, charCode), cast(u32, selector))
     }

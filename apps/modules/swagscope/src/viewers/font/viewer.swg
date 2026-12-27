@@ -211,7 +211,7 @@ struct ViewerContent
 {
     source:            FontSource
     face:              maybe *Face
-    typeFace:          maybe *TypeFace
+    typeFace:          maybe *const TypeFace
     faceCount:         u32
     faceNames:         Array!{String}
     faceIndices:       Array!{u32}     // Original TTC member indices for the faces the parser can load.

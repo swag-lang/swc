@@ -16,11 +16,11 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
     var reader = expect Reader.open(guiTestFixturePath(name))
     var page   = expect reader.loadPage(pageIndex)
 
-    var faces: Array!{maybe *TypeFace}
+    var faces: Array!{maybe *const TypeFace}
     result.fonts = page.fonts.count
     for font in page.fonts
     {
-        var face: maybe *TypeFace
+        var face: maybe *const TypeFace
         if font.programBytes().count
         {
             result.embedded += 1

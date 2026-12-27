@@ -29,6 +29,7 @@ private struct SceneReader
     lighting:        LightingReader
     surfaces:        MapSurfaces
     meshSlots:       Array!{Array!{u32}}
+    lightmapUvSets:  Array!{s32}
     unresolved:      HashSet!{String}
     vertices:        u64
     instances:       u32
@@ -249,6 +250,12 @@ private impl SceneReader
                     .result.scene.skippedPrimitives += 1
                 }
             }
+        }
+
+        catch readMapBuiltLighting(ref .result.scene, .root, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice()) as error
+        {
+            try checkCancellation()
+            .lastAssetError = String.from(Errors.message(error))
         }
     }
 
@@ -526,7 +533,7 @@ private impl SceneReader
             primitive.material = materials[index]
         }
 
-        let index = try .recordMesh(#move copy, slots.toSlice())
+        let index = try .recordMesh(#move copy, slots.toSlice(), .lightmapUvSets[mesh])
         .variants[key] = index
         return index
     }
@@ -543,10 +550,19 @@ private impl SceneReader
             }
         }
 
-        return try .recordMesh(#move imported.mesh, imported.slots.toSlice())
+        var uv = -1_s32
+        catch
+        {
+            uv = try meshLightmapUv(package, package.exports[index])
+        }
+        {
+            // A missing chart never prevents the mesh itself from being shown.
+        }
+
+        return try .recordMesh(#move imported.mesh, imported.slots.toSlice(), uv)
     }
 
-    mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32)->u32 fail
+    mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
     {
         var count = 0_u64
         for ref primitive in mesh.primitives
@@ -562,6 +578,7 @@ private impl SceneReader
         .vertices += count
         let meshIndex = cast(u32, .result.scene.meshes.count)
         .result.scene.meshes.add(#move mesh)
+        .lightmapUvSets.add(lightmapUv)
         var copy: Array!{u32}
         copy.add(slots)
         .meshSlots.add(#move copy)
@@ -629,7 +646,7 @@ func readVector(reader: *Archive)->Vector3 fail
     return {values[0], values[1], values[2]}
 }
 
-private func unrealRotation(rotation: Vector3)->Quaternion
+func unrealRotation(rotation: Vector3)->Quaternion
 {
     let pitch = Angle.fromDegrees(rotation.x * 0.5).radians
     let yaw   = Angle.fromDegrees(rotation.y * 0.5).radians
@@ -644,7 +661,7 @@ private func unrealRotation(rotation: Vector3)->Quaternion
             cr * sp * cy + sr * cp * sy, cr * cp * cy + sr * sp * sy}
 }
 
-private func checkCancellation() fail
+func checkCancellation() fail
 {
     if Swag.isCancelled()
     {

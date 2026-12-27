@@ -33,13 +33,16 @@ struct Property
 
 struct Package
 {
-    data:      Array!{u8}
-    path:      String
-    version:   u32
-    bulkStart: u64
-    names:     Array!{String}
-    imports:   Array!{ObjectImport}
-    exports:   Array!{ObjectExport}
+    data:              Array!{u8}
+    path:              String
+    version:           u32
+    bulkStart:         u64
+    renderingVersion:  s32 = -1
+    reflectionVersion: s32 = -1
+    mobileVersion:     s32 = -1
+    names:             Array!{String}
+    imports:           Array!{ObjectImport}
+    exports:           Array!{ObjectExport}
 }
 
 impl Package
@@ -87,7 +90,25 @@ impl Package
         }
 
         let customVersions = try reader.count(1024)
-        try reader.skip(cast(u64, customVersions) * 20)
+        for customVersions
+        {
+            let first    = try reader.number!{u64}()
+            let second   = try reader.number!{u64}()
+            let revision = try reader.number!{s32}()
+            if first == 0x88754AFC12F88B9F_u64 and second == 0x383ABD29A67CD90C_u64
+            {
+                result.renderingVersion = revision
+            }
+            else if first == 0x1EC74B8F6B266CEC_u64 and second == 0x0942FC07A30BE4D9_u64
+            {
+                result.reflectionVersion = revision
+            }
+            else if first == 0xBB2044E9B02B49B5_u64 and second == 0x52E40360A30432B7_u64
+            {
+                result.mobileVersion = revision
+            }
+        }
+
         if version < 1016
         {
             try reader.skip(4)

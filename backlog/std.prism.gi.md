@@ -1218,11 +1218,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
   (std.prism.gi.005), off-screen objects reflect only the environment, and interiors show the sky
   in their mirrors and floors.
-- Evidence: the Treatment Station demo has two serialized local reflection cubemaps in its
-  built-data package. The UMAP reader does not decode them into the prefiltered cubemaps and
-  placement volumes of the Prism scene.
-- Next: decode the saved face order, roughness levels and influence radii from Unreal and compare
-  the two capture regions in Treatment Station while the camera turns.
+- Evidence: the UMAP reader brings both Treatment Station HDR cubemaps and their authored mip
+  levels into Prism. It uses a box with the capture radius as its half extent for each sphere.
+- Next: compare both capture regions while the camera turns and check the box approximation
+  against spherical coverage and projection.
 - Next: capture local reflection probes placed by nodes (std.prism.025) as prefiltered cube
   maps, relit over frames from the G-buffer of their faces, with parallax correction against
   their boxes; blend them by influence volume under the screen reflections and use them as the
@@ -3352,11 +3351,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.156 — Preserve directionality in imported baked irradiance
 
 - Tags: #feature #rendering #3d #import
-- Evidence: Treatment Station supplies lightmap atlases with per-placement UV regions. The
-  UMAP reader does not decode the irradiance and directional coefficient textures into the
-  scene's `BakedIrradiance` binding.
-- Next: identify the coefficient basis and exposure stored in the built data. Connect the
-  decoded atlases and UV transforms to their placements and verify the source's response when
-  mapped onto the world-space normal.
+- Evidence: Treatment Station binds six directional atlases to 167 placements with matching
+  texture coordinates. Another 1,043 placements reference generated lightmap UV sets that the
+  editor mesh sources do not contain.
+- Next: read the matching generated UV sets from derived mesh data when available and verify
+  the source's directional response against the world-space normal.
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.

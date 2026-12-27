@@ -48,6 +48,7 @@ enum CastStep: u8
     Null               // `null` in a `maybe` type
     ArrayToSlice       // Array to a view of its elements
     ArrayToPointer     // Array to the address of its first element
+    SliceToSlice       // Slice to a view of the same bytes, whose elements are smaller
     PairToPointer      // String or slice to the address of its data
     CStringToPair      // Address of bytes that a zero ends to a string or a slice
     ToAddress          // Struct to its address
@@ -702,6 +703,17 @@ private func addsNull(program: *Program, source, target: TypeId)->bool
            program.types.withoutFlags(target, .Maybe) == source
 }
 
+// Returns the bytes of a value of `element`, whose fields nothing can have asked for yet.
+private func elementSize(program: *Program, element: TypeId)->u64
+{
+    if program.types.kindOf(element) == .Struct and program.types.structOf(element).state != .Running
+    {
+        completeType(program, element)
+    }
+
+    return program.types.sizeOf(element)
+}
+
 // A slice that is only read can show values that are never null as values that can be.
 private func planToSlice(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
@@ -740,7 +752,20 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
             return refuse(.SemaErrCannotCastConst)
         }
 
-        return isSameLayout ? plan(.Retype) : refuse()
+        if not isSameLayout or source.element == result.element or not explicit
+        {
+            return isSameLayout ? plan(.Retype) : refuse()
+        }
+
+        // The view shows the same bytes, as the one of an array does. Larger elements could leave some of them out, or read more.
+        let from = elementSize(program, source.element)
+        let into = elementSize(program, result.element)
+        if from == into
+        {
+            return plan(.Retype)
+        }
+
+        return into != 0 and from != 0 and from % into == 0 ? plan(.SliceToSlice) : refuse()
 
     case .Array:
         if not isSameLayout
@@ -1852,6 +1877,16 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
 
         let address = body.addressOf(value)
         return Operand.value(target, address, builder.constant(.I64, count))
+
+    case .SliceToSlice:
+        let ratio = body.sizeOf(body.typeOf(value.type).element) / body.sizeOf(body.typeOf(target).element)
+        if value.kind == .Data
+        {
+            return Operand.data(target, value.bits, value.count * ratio)
+        }
+
+        let view = body.pair(value)
+        return Operand.value(target, view.first, builder.compute(.Mul, .I64, view.second, builder.constant(.I64, ratio)))
 
     case .ArrayToPointer:
         return value.kind == .Data

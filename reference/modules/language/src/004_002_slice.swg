@@ -265,3 +265,19 @@ all, which is what a '?' slice records.
     let missing: maybe [..] const u8 = null
     Swag.require(missing == null)
 }
+
+/**
+# Viewing the Bytes of a Slice
+
+A cast shows the same memory with smaller elements, and counts them: a slice of two 'u32'
+gives eight bytes. The other way is refused, as the last bytes could be too few for one
+more element.
+*/
+
+#test
+{
+    let words: [..] const u32 = [1, 2]
+    let bytes = cast([..] const u8, words)
+    Swag.require(bytes.count == 8)
+    Swag.require(bytes[4] == 2)
+}

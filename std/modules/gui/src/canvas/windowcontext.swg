@@ -17,37 +17,47 @@ private struct SharedSlot
     returned: bool     // Whether OpenGL had the image, so that Vulkan takes it back.
 }
 
-// Owns the drawing device and bridges its target to the window's painter.
+// Connects the canvas target to the window's painter, using the application device when available.
 #[Swag.NoCopy]
 struct WindowContext
 {
     drawing:     Gpu.Canvas.Context
     liveMessage: String
 
-    device:   maybe IDevice
-    vulkan:   maybe *VulkanDevice
-    cpu:      maybe *CpuDevice
-    slots:    [3] SharedSlot
-    slot:     u32
-    shown:    u32
-    isCopied: bool
-    target:   TargetHandle
-    current:  TargetHandle
-    copy:     Pixel.Texture
-    renderer: maybe Pixel.IRenderer
-    width:    u32
-    height:   u32
-    live:     maybe *LiveShaders
-    edited:   Array!{*LiveShader}
+    device:             maybe IDevice
+    applicationDevice:  maybe *VulkanDevice
+    sampled:            Pixel.Texture
+    targetInShaderRead: bool
+    vulkan:             maybe *VulkanDevice
+    cpu:                maybe *CpuDevice
+    slots:              [3] SharedSlot
+    slot:               u32
+    shown:              u32
+    isCopied:           bool
+    target:             TargetHandle
+    current:            TargetHandle
+    copy:               Pixel.Texture
+    renderer:           maybe Pixel.IRenderer
+    width:              u32
+    height:             u32
+    live:               maybe *LiveShaders
+    edited:             Array!{*LiveShader}
 }
 
 impl WindowContext
 {
-    mtd open(options: WindowContextOptions) fail
+    mtd open(options: WindowContextOptions, applicationDevice: maybe *VulkanDevice = null) fail
+        where .device keeps applicationDevice
+        where .applicationDevice keeps applicationDevice
     {
         Swag.assert(.device == null, "the canvas is already open")
         defer #fail .close()
-        if not options.software
+        if applicationDevice and not options.software
+        {
+            .applicationDevice = applicationDevice
+            .device = applicationDevice
+        }
+        else if not options.software
         {
             catch
             {
@@ -75,7 +85,7 @@ impl WindowContext
         try .drawing.open(.device, observe)
     }
 
-    // Releases the device with every image and buffer. The renderer of the painter must still live.
+    // Releases Canvas resources and any device it opened. The painter's renderer must still live.
     mtd close()
     {
         if let live = .live
@@ -96,9 +106,15 @@ impl WindowContext
             }
 
             renderer.removeTexture(ref .copy)
+            renderer.removeTexture(ref .sampled)
         }
 
         .drawing.close()
+        if let device = .device
+        {
+            device.destroyTarget(.target)
+        }
+
         if let vulkan = .vulkan
         {
             for ref slot in .slots
@@ -130,6 +146,13 @@ impl WindowContext
         .width    = Math.max(width, 1)
         .height   = Math.max(height, 1)
         .slot     = 0
+        if .applicationDevice
+        {
+            try .beginSampled()
+            try .drawing.begin(.current, frame, fromShaderRead: .targetInShaderRead, toShaderRead: true)
+            return
+        }
+
         if .vulkan and not .isCopied and renderer.needsNativeWindow()
         {
             catch .beginShared()
@@ -152,6 +175,12 @@ impl WindowContext
         let device = unwrap .device
         let lists: [1] *const CommandList = [.drawing.finish()]
         discard try device.submit({lists: lists})
+        if .applicationDevice
+        {
+            .targetInShaderRead = true
+            return .sampled
+        }
+
         if .slot
         {
             return try .presentShared()
@@ -303,6 +332,29 @@ private impl WindowContext
 
         .shown = .slot
         return slot.texture
+    }
+
+    mtd beginSampled() fail
+    {
+        let device = unwrap .device
+        let desc   = .target.isValid() ? try device.targetDesc(.target) : TargetDesc{}
+        if desc.width != .width or desc.height != .height
+        {
+            let renderer = unwrap .renderer
+            let gpu      = try cast(*Pixel.RenderGpu, renderer)
+            let target   = try device.createTarget({width: .width, height: .height, sampled: true})
+            defer #fail device.destroyTarget(target)
+
+            // Canvas stages use bottom-left coordinates, so the painter reverses the sampled rows.
+            let sampled = try gpu.borrowTargetColor(target, bottomUp: true)
+            renderer.removeTexture(ref .sampled)
+            device.destroyTarget(.target)
+            .target  = target
+            .sampled = sampled
+            .targetInShaderRead = false
+        }
+
+        .current = .target
     }
 
     mtd beginCopied() fail

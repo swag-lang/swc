@@ -1277,7 +1277,7 @@ impl Prism.IDevice for RecordingDevice
             fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
         }
 
-        let (width, height) = .viewSize(view)
+        let (width, height)     = .viewSize(view)
         var result: #returntype = {width: width, height: height, format: format}
         result.bytes.resize(cast(u64, width) * height * format.bytesPerTexel())
         return result

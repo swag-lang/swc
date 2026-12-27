@@ -3,7 +3,7 @@
 
 using Core, Core.Math, Gpu.Canvas
 
-// Steps of one image of a canvas, called between [[Gpu.Canvas.Context.begin]] and [[Gpu.Canvas.Context.present]].
+// Steps of one image of a canvas, called between [[Gpu.Canvas.Context.begin]] and [[Gpu.Canvas.Context.finish]].
 alias DrawImage = func||(canvas: *Gpu.Canvas.Context) fail
 
 // A key or a gesture, and what it does.
@@ -29,8 +29,10 @@ struct ViewOptions
 
 // Shows an animated image that the shaders of the program draw, at the size of the window and at its rate.
 //
-// The view opens its [[Gpu.Canvas.Context]] on its first paint and releases it with the window. When a step fails, it
-// stops there, writes the reason in the console and shows it in place of the image.
+// The view opens its [[Gpu.Canvas.Context]] on its first paint and releases it with the window.
+// When software rendering is disabled, a Vulkan application supplies the device and the painter
+// samples the resulting target directly.
+// When a step fails, the view writes the reason to the console and shows it in place of the image.
 //
 // While the compiler runs a script, the view draws with the shaders that were saved last: save the file, and the image changes
 // where it is. When they do not compile, the view shows the errors over the image, which goes on with the former ones.
@@ -319,7 +321,7 @@ private impl View
         let app = .app()
         if not .images
         {
-            try .context.open({software: .options.software, live: true})
+            try .context.open({software: .options.software, live: true}, app.vulkanDevice())
             .clock.start()
         }
 

@@ -52,6 +52,9 @@ impl Renderer
         try scene.validateBakedIrradiance()
         .releaseScene()
         defer #fail .releaseScene()
+        .brdfRetryAt   = 0
+        .studioRetryAt = 0
+        .solarRetryAt  = 0
         .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 

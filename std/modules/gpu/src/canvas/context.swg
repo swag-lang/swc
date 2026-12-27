@@ -128,6 +128,7 @@ struct Context
     target:             TargetHandle
     targetFormat:       TextureFormat
     targetSamples:      u32
+    targetToShaderRead: bool
     isDrawn:            bool
     isOpen:             bool
 }
@@ -295,7 +296,9 @@ impl Context
     // Starts recording a frame for a target that belongs to the canvas's device.
     //
     // The target has one color attachment. The canvas sets the frame size and sampler indices.
-    mtd begin(target: TargetHandle, frame: Frame) fail
+    // Set `fromShaderRead` when the preceding commands left a sampled target in `.ShaderRead`,
+    // and `toShaderRead` to leave it there for the next consumer when `finish` closes the frame.
+    mtd begin(target: TargetHandle, frame: Frame, fromShaderRead = false, toShaderRead = false) fail
     {
         let desc = try .device!.targetDesc(target)
         if desc.colorCount != 1
@@ -303,18 +306,28 @@ impl Context
             fail Errors.BadParameterError{"a canvas target needs one color image"}
         }
 
-        .target        = target
-        .targetFormat  = desc.format
-        .targetSamples = desc.samples
-        .frame         = frame
-        .frame.width   = cast(f32, desc.width)
-        .frame.height  = cast(f32, desc.height)
-        .frame.smooth  = {.samplerDescriptors[0].index}
-        .frame.tiled   = {.samplerDescriptors[1].index}
-        .frame.nearest = {.samplerDescriptors[2].index}
-        .isDrawn       = false
-        .isOpen        = false
+        if (fromShaderRead or toShaderRead) and not desc.sampled
+        {
+            fail Errors.BadParameterError{"a canvas target in ShaderRead must support sampling"}
+        }
+
+        .target             = target
+        .targetFormat       = desc.format
+        .targetSamples      = desc.samples
+        .frame              = frame
+        .frame.width        = cast(f32, desc.width)
+        .frame.height       = cast(f32, desc.height)
+        .frame.smooth       = {.samplerDescriptors[0].index}
+        .frame.tiled        = {.samplerDescriptors[1].index}
+        .frame.nearest      = {.samplerDescriptors[2].index}
+        .isDrawn            = false
+        .isOpen             = false
+        .targetToShaderRead = toShaderRead
         .commands.clear()
+        if fromShaderRead
+        {
+            .commands.barrier(Barrier.ofTarget(target, .Color, .ShaderRead, .ColorTarget))
+        }
     }
 
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
@@ -377,6 +390,12 @@ impl Context
         }
 
         .endWindow()
+        if .targetToShaderRead
+        {
+            .commands.barrier(Barrier.ofTarget(.target, .Color, .ColorTarget, .ShaderRead))
+            .targetToShaderRead = false
+        }
+
         return ref .commands
     }
 

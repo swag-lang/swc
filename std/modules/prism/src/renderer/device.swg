@@ -83,14 +83,8 @@ internal func openObservedVulkanDevice(options: VulkanDeviceOptions, onCompile: 
     where result from nothing
     where ends profile.startupWork
 {
-    let directory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
-    let started   = profile ? snapshotNow() : 0
-    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders)
-    cache.profileCapture = profile
-    cache.setCompileObserver(onCompile)
-    discard (profile?.recordStartupWork("Open cooked shader cache", started) orelse 0)
-    let pipelineStore = openPipelineStore(directory, cache.cookCache())
-    return try VulkanDevice.openObserved(options, cache, directory, deviceProfile(profile), loader, pipelineStore: pipelineStore)
+    let services = rendererDeviceServices(options, deviceProfile(profile), onCompile)
+    return try VulkanDevice.openObserved(options, services.shaders, services.directory, services.profile, loader, pipelineStore: services.pipelines)
 }
 
 // Returns the number of shader compilations performed by a Prism Vulkan device.

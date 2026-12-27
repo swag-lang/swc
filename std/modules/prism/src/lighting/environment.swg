@@ -166,6 +166,37 @@ impl Environment
         return result
     }
 
+    // A constant sky uses one texel per face and a single diffuse coefficient.
+    internal func neutral(device: IDevice)->Environment fail
+        where result from device
+    {
+        func cube(device: IDevice)->CubeMap fail
+        {
+            var faces: [6] [4] u8
+            for ref face in faces
+            {
+                deref face = [128, 128, 128, 255]
+            }
+            let texture = try device.createTexture({width: 1, height: 1, dimension: .Cube, mipmaps: false},
+                                                   Slice.asBytes!{[4] u8}(faces))
+            defer #fail device.destroyTexture(texture)
+            return {texture, 1, 1, try device.createTextureDescriptor(texture)}
+        }
+
+        // A constant radiance needs only the zero-order spherical harmonic.
+        const gray = (128 / 255.0_f32) / 0.282095
+        var diffuse: [9] [4] f32
+        diffuse[0] = [gray, gray, gray, 0]
+        var result = Environment{device: device, contentKey: 1}
+        result.radiance   = try cube(device)
+        result.specular   = try cube(device)
+        result.sheen      = try cube(device)
+        result.irradiance = try device.createTexture({width: 9, height: 1, format: .Rgba32Float, mipmaps: false},
+                                                    Slice.asBytes!{[4] f32}(diffuse))
+        result.irradianceEntry = try device.createTextureDescriptor(result.irradiance)
+        return result
+    }
+
     mtd opDrop()
     {
         let device = .device
@@ -223,11 +254,18 @@ struct EnvironmentBaker
     tableEntry:          Descriptor
     brdfEntry:           Descriptor     // Texture table entry of `brdfTable`.
     commands:            CommandList
+    internal pendingBrdf: BrdfRecipe
 
     public readonly
     {
         brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen albedo in alpha, by cosine along `s` and roughness along `t`.
     }
+}
+
+internal struct BrdfRecipe
+{
+    size, samples: u32
+    key: Cook.Key
 }
 
 impl EnvironmentBaker
@@ -275,6 +313,10 @@ impl EnvironmentBaker
     // it from the cache directory of `options`.
     func create(device: IDevice, options: EnvironmentBakerOptions = {})->EnvironmentBaker fail
         where result from device or options
+        => try create(device, options, allowApproximation: false)
+
+    internal func create(device: IDevice, options: EnvironmentBakerOptions, allowApproximation: bool)->EnvironmentBaker fail
+        where result from device or options
     {
         if not options.brdfTableSize or not options.brdfTableSamples
         {
@@ -317,7 +359,24 @@ impl EnvironmentBaker
         table.addNumber("sources", sourcesHash(identity, tableSources))
         let build = buildIdentity()
         table.add("build", build.toSlice())
-        try result.createBrdfTable(options.brdfTableSize, options.brdfTableSamples, table.finish())
+        let recipe = BrdfRecipe{options.brdfTableSize, options.brdfTableSamples, table.finish()}
+        catch
+        {
+            result.brdfTable = try result.buildBrdfTable(recipe)
+        } as error
+        {
+            if not allowApproximation or not (error is Cook.MemoryBudgetError or error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+
+            // Binary16 values for a neutral reflectance scale of 0.5 and zero bias.
+            let texel: [4] u16 = [0x3800, 0, 0, 0]
+            result.pendingBrdf = recipe
+            result.brdfTable = try device.createTexture({width: 1, height: 1, format: .Rgba16Float, mipmaps: false},
+                                                        Slice.asBytes!{u16}(texel))
+        }
+
         result.brdfEntry = try device.createTextureDescriptor(result.brdfTable)
         return result
     }
@@ -764,12 +823,26 @@ internal impl EnvironmentBaker
         .cache.cook?.noteLimitedCook()
         reportViewCook(.activity, .Environment, .Unavailable)
         let reason = Format.toString("Environment bake could not reserve % of CPU cook memory. The current lighting stays active.", formatBytes(bytes))
-        reportViewCookProblem(.activity, .Environment, "Environment", reason.toString())
+        reportViewCookProblem(.activity, .Environment, "Environment", reason.toString(), DebugDraw.Hud.Lifetime)
     }
 
-    // Creates the BRDF table, read from the cache under `key` or integrated with `samples` per texel.
-    mtd createBrdfTable(size, samples: u32, key: Cook.Key) fail
+    // Exchanges the approximation only after both the table and its descriptor are ready.
+    mtd restoreBrdfTable() fail
     {
+        let table = try .buildBrdfTable(.pendingBrdf)
+        defer #fail .device.destroyTexture(table)
+        let entry = try .device.createTextureDescriptor(table)
+        .device.destroyDescriptor(.brdfEntry)
+        .device.destroyTexture(.brdfTable)
+        .brdfTable   = table
+        .brdfEntry   = entry
+        .pendingBrdf = {}
+    }
+
+    // Reads a cached table or integrates the recipe's samples per texel.
+    mtd buildBrdfTable(recipe: BrdfRecipe)->TextureHandle fail
+    {
+        let size    = recipe.size
         let desc    = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
         let pixels  = cast(u64, size) * size
         let payload = pixels * desc.format.bytesPerTexel()
@@ -778,11 +851,10 @@ internal impl EnvironmentBaker
             let restore = .reserveBake(Cook.addWorkingBytes(4 * 1024, payload, 3))
             if restore.hasValue()
             {
-                let cached = .cache.read(.BrdfTable, key, payload)
+                let cached = .cache.read(.BrdfTable, recipe.key, payload)
                 if cached.count == payload
                 {
-                    .brdfTable = try .device.createTexture(desc, cached.toSlice())
-                    return
+                    return try .device.createTexture(desc, cached.toSlice())
                 }
             }
         }
@@ -793,34 +865,37 @@ internal impl EnvironmentBaker
             .cache.cook?.noteLimitedCook()
             fail Cook.MemoryBudgetError{"the BRDF table could not reserve CPU cook memory"}
         }
-        .brdfTable = try .device.createTexture(desc, [])
+        let table = try .device.createTexture(desc, [])
+        defer #fail .device.destroyTexture(table)
         let pipeline = try .createPass(BrdfSwag, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
-        drawInto(ref .commands, .brdfTable)
+        drawInto(ref .commands, table)
         with .commands
         {
-            .beginTexturePass({me.brdfTable}, {})
+            .beginTexturePass({table}, {})
             .setPipeline(pipeline)
-            .setPushConstants(Shading.FilterPush{samples: cast(s32, samples), size: cast(f32, size), largest: HalfMax})
+            .setPushConstants(Shading.FilterPush{samples: cast(s32, recipe.samples), size: cast(f32, size), largest: HalfMax})
             .draw(3)
             .endPass()
         }
 
-        rest(ref .commands, .brdfTable, .ColorTarget)
+        rest(ref .commands, table, .ColorTarget)
 
         let lists: [1] *const CommandList = [ref .commands]
         discard try .device.submit(SubmitDesc{lists: lists})
         if .cache.enabled()
         {
             var payload: Array!{u8}
-            catch .device.readTextureBytes({.brdfTable}, ref payload)
+            catch .device.readTextureBytes({table}, ref payload)
             {
-                return
+                return table
             }
 
-            .cache.write(.BrdfTable, key, #move payload, memory)
+            .cache.write(.BrdfTable, recipe.key, #move payload, memory)
         }
+
+        return table
     }
 
     // Fills `result` with the environment of `key` read from the cache, and returns whether the

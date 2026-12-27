@@ -111,7 +111,7 @@ def main() -> None:
     parser.add_argument('--output', type=Path, required=True, help='new .tar.gz archive to write')
     parser.add_argument('--prefix', type=prefix_path, default=PurePosixPath('/usr/local'))
     args = parser.parse_args()
-    checkout = Path(__file__).resolve().parent.parent
+    checkout = Path(__file__).resolve().parents[2]
     build_dir = args.build_dir or (checkout / 'apps' / '.output' / args.app / 'executable' /
                                    args.configuration / 'x86_64')
     package(args.app, build_dir.resolve(), args.output.absolute(), args.prefix, checkout)

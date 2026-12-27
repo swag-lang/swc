@@ -178,7 +178,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: what a view kept in one element of a block shows is known for all the elements together (`memory.element_places.swg`). An element with
   a constant place after the first one was read as if nothing had come there, so `s[1].text` was accepted after the end of what it showed, and so was
   an element that a call had moved. A value given to one element repairs none, unless the function names no other element.
-- Next: `tools/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
+- Next: `tools/repo/clauses.txt` accepts 37 clauses that the check finds without reason, or that a wider clause says: a move inside one parameter whose
   places it does not tell apart. They are `.tess keeps me` where `Painter` cuts polygons (`fillRect`, `fillRoundRect`, `fillCircle`, `fillEllipse`,
   `fillPath`, `fillPolygon`, `drawTexture`, `drawMath`, `drawMathCenter`, and `BackdropEffect.draw`, `ImageCanvas.toImage`, `Svg.Drawing.paint`);
   `font keeps font` where a text looks for a fallback font (`measureString`, `measureStringSnapped`, `elideString`, `elideStringMiddle`, `shapeRun`, `drawString`,

@@ -2678,7 +2678,7 @@ internal impl Renderer
             }
 
             vulkan = device
-            try device.keepStreamRead(ref streaming.loader, delivery.request)
+            try keepStreamRead(device, ref streaming.loader, delivery.request)
         }
 
         var buffers: GeometryBuffers

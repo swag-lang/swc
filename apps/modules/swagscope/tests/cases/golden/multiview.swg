@@ -446,6 +446,9 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let controls = host.renderSettled(ref host.surfaceWnd)
     let sound    = unwrap ScenePlayer.from(audio).sound
     Swag.require(sound.waveform.surfaceRect().bottom() <= audio.viewerBar.surfaceRect().y + 1)
+    Swag.require(sound.timeLabel.isLocallyVisible())
+    Swag.require(sound.timeLabel.surfaceRect().right() <= sound.timeline.surfaceRect().x)
+    Swag.require(sound.timeline.position.width >= 80)
     assertScopeImageGolden(ref controls, "scene.sound.controls.encre")
 }
 

@@ -56,6 +56,8 @@ information sheet.
 
 Opening a folder, or choosing Explore Folder (`Ctrl+E`), shows one header line in the cell: its
 Tree, Folder and File icons, the breadcrumb, a search glyph, the pane menu and, in a split view, a close button.
+A divider separates these three modes from the path. Below 440 pixels, or when the path
+needs more room, the active mode opens a menu with all three choices.
 The pane menu offers Back, Forward and Parent Folder. The View button in the footer opens a sheet with the view mode,
 sort order, filter by type, search options, and, depending on the mode, Extract All for an archive,
 Organization, Framing, Artwork and Captions for thumbnails, the Columns of Details, and Refresh.
@@ -136,17 +138,20 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
 Use the model viewer's free camera to look around and move through the scene. The native reader
-handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Prism
-renders the geometry under its own lighting. Scope assigns materials by mesh slot, applies placed
-component overrides and follows material instances to their parents. The preview reads local
-texture source pixels, including PNG, JPEG and supported raw formats, and translates base color,
-normals, metallic, roughness, occlusion, emission and opacity to Prism. Swag Scope reduces
-texture resolution when needed to keep the preview within its memory budget. The information
-bar reports unresolved references and materials whose shader graphs required approximation.
+handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Scope
+assigns materials by mesh slot, applies placed component overrides and follows inherited material
+parameters and static switches. It reads local texture source pixels and evaluates supported graph
+operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
+color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
+resolution to fit the preview memory budget. The information bar reports unresolved references
+and materials that required approximation.
 
-The reader resolves `/Game/` assets under `Content`. Engine material functions, custom shaders,
-layered and world-dependent material effects, generated actors, terrain, foliage instances and
-cooked archives are outside the current preview coverage.
+Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
+and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
+When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
+direction and uses serialized sky colors where available. Blueprint scripts, built lighting atlases, reflection captures, custom shaders,
+world-dependent material layers, terrain, foliage instances and cooked archives are outside the
+current coverage. The reader resolves `/Game/` assets under `Content`.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed
@@ -271,7 +276,13 @@ Subtle dividers separate grid cells below the title bar. A short vertical mark i
 identifies the active pane. The cross on the right of a cell's header removes that pane and
 reduces the layout when the remaining panes fit. Ctrl+W closes the active document,
 keeping a linked reader available for the next selection. The header shows the file name or Explorer path. Hover the viewer icon
-to read its name, or click it to choose another viewer. Each scene has its own tab.
+to read its name, or click it to choose another viewer. When the icon moves into the pane
+menu, the file glyph returns beside the name. Each scene has its own tab.
+
+The reading line keeps the current position, dimensions or count relevant to the viewer.
+It drops trailing fields as space runs out and restores them as the pane grows. Open
+Information for file size and technical details. In the 3D viewer, the renderer’s Overlay
+options enable frame times, memory usage, resolution and the preparation log.
 
 ## Shipped viewers
 
@@ -635,8 +646,8 @@ are also available.
   aligned to 64 KiB boundaries, uses 64-bit offsets, and its options set the row width and an
   independent scalar width, representation, and explicit Little/Big byte order; zoom sets the
   fixed-width font. Its
-  reading line reports the caret or selection bounds and length in hexadecimal and decimal, the
-  active value, and whole-file percentage; its tooltip retains the complete line. The inspector
+  reading line shows the active value and caret. Its tooltip includes selection bounds,
+  length and whole-file percentage. The inspector
   shows the same bytes as signed and unsigned integers, `f16`/`f32`/`f64`, ULEB128/SLEB128, packed
   BCD, FAT date and time, `FILETIME`, IPv4 and IPv6 addresses, RGBA8, and GUID readings; the
   commands lens copies either the main value or any individual reading.
@@ -792,8 +803,8 @@ and counts.
 | Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. Shared search covers both, saved outputs and table cells included. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
 | HTML, Markdown, EPUB, Code, Plain text | The same zoom control and gesture mapping handle Ctrl+wheel, Ctrl+plus/minus and reset. The two streamed editors also share their loading budget, look-ahead and paint guard. | Zoom stays with the adjustment. Code identifies the detected language and plain text reports encoding and reading position. |
 | Image, Font | The shared page controls step through images or glyph ranges. The font reader also offers a character-block chooser in the lens. Image controls adapt separately for still images, image sets and animations. | An independent image reports its own dimensions once. A paused animation can report its frame delay. The font specimen chooses characters the selected face actually covers. |
-| Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time. The footer adds picture dimensions and frame rate, or sample rate, channels and bit depth. |
-| Subtitles, MIDI | Both use the shared media-clock formatting. The transcript follows cues and the score uses musical positions. | The transcript opens on its first cue. Cue position, format and playhead time share the reading line. The score summary gives meter, tracks, notes and duration. |
+| Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time when the track has enough room. The footer keeps channel count and playback changes. Information holds technical details. |
+| Subtitles, MIDI | Both use the shared media-clock formatting. The transcript follows cues and the score uses musical positions. | The transcript opens on its first cue. The reading line keeps the cue count and playhead time. The score summary gives tracks and duration. |
 | Table | The virtual grid reports selection and structure through the host reading line. | Column headers identify the data. The margin contracts when the columns need the width. File facts, focused row and column sum share one footer. |
 | Archive, Binary, Hexadecimal | These readers use the host's search and inspection entry points. Archives reuse the registered reader for an opened entry. | Archive listing and entry preview have distinct contexts. Binary inspection identifies decoded structures and reveals history controls after navigation. Hexadecimal reports byte values and exact offsets, including selection bounds. |
 

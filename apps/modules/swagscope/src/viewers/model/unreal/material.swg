@@ -177,7 +177,23 @@ impl MaterialLibrary
             return {}
         }
 
-        let key = Format.toString("%#%", value.texture, cast(u32, usage))
+        var key = Format.toString("%#%", value.texture, cast(u32, usage))
+        if usage == .Color and value.singleChannel
+        {
+            key += Format.toString("/channel%", value.channel)
+        }
+
+        for operation in value.operations
+        {
+            let p = operation.amount
+            key += Format.toString("/%,%,%,%,%", cast(u32, operation.kind), cast #bit (u32, p.x), cast #bit (u32, p.y), cast #bit (u32, p.z), cast #bit (u32, p.w))
+        }
+
+        if usage == .Normal and value.flatten != 0
+        {
+            key += Format.toString("/normal%", cast #bit (u32, value.flatten))
+        }
+
         if let cached = .textures.tryFind(key)
         {
             return {texture: cached.value, texCoord: value.coordinate, transform: value.transform}
@@ -192,7 +208,7 @@ impl MaterialLibrary
             {
                 var texture = try readTexture(ref package, object)
                 limitTextureSize(ref texture.image, .sideLimit)
-                prepareTexture(ref texture, usage)
+                prepareTexture(ref texture, usage, value)
                 index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
                 break
             }
@@ -215,7 +231,7 @@ impl MaterialLibrary
             return original
         }
 
-        let key = Format.toString("%#red%", input.texture, input.channel)
+        let key = Format.toString("texture%#red%", original.texture, input.channel)
         if let known = .textures.tryFind(key)
         {
             return {texture: known.value, texCoord: input.coordinate, transform: input.transform}
@@ -247,7 +263,7 @@ impl MaterialLibrary
             return {image: {}, differentCoordinates: false}
         }
 
-        let key    = Format.toString("%#rough%:%#metal%", roughness.texture, roughness.channel, metallic.texture, metallic.channel)
+        let key    = Format.toString("texture%#rough%:texture%#metal%", rough.texture, roughness.channel, metal.texture, metallic.channel)
         let layout = rough.isPresent() ? rough : metal
         let differentCoordinates = rough.isPresent() and metal.isPresent() and not sameTextureCoordinates(ref rough, ref metal)
         if not differentCoordinates and
@@ -329,40 +345,79 @@ private func limitTextureSize(image: *Pixel.Image, side: s32)
     }
 }
 
-private func prepareTexture(texture: *SourceTexture, usage: ImageUsage)
+private func prepareTexture(texture: *SourceTexture, usage: ImageUsage, input: *const SurfaceValue)
 {
     if texture.image.pixelFormat != .RGBA8
     {
         texture.image = texture.image.convertedSamplesTo(.RGBA8)
     }
 
-    if usage == .Color
+    if input.operations.isEmpty() and usage == .Data
     {
-        for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
-        {
-            let pixel = index * 4
-            if not texture.srgb
-            {
-                for channel in 3
-                {
-                    texture.image.pixels[pixel + channel] = Pixel.linearToSrgbByte(texture.image.pixels[pixel + channel] / 255.0)
-                }
-            }
+        return
+    }
 
+    // Per-channel graph operations are independent of UVs and can be evaluated once per byte value.
+    var table: [256] [4] u8
+    for index in table.count
+    {
+        let code   = cast(u8, index)
+        let sample = code / 255.0
+        var value  = usage == .Color and texture.srgb ? Pixel.Color{r: code, g: code, b: code, a: code}.toLinear() :
+                     Vector4{sample, sample, sample, sample}
+        for operation in input.operations
+        {
+            value = surfaceOperation(value, operation)
+        }
+
+        if usage == .Color
+        {
             // Unreal connects coverage separately from its RGB inputs.
-            texture.image.pixels[pixel + 3] = 255
+            table[index] = [Pixel.linearToSrgbByte(Math.saturate(value.x)),
+                            Pixel.linearToSrgbByte(Math.saturate(value.y)),
+                            Pixel.linearToSrgbByte(Math.saturate(value.z)),
+                            input.singleChannel and input.channel == 3 ? Pixel.linearToSrgbByte(Math.saturate(value.w)) : 255]
+        }
+        else
+        {
+            table[index] = [byteSample(value.x), byteSample(usage == .Normal and not texture.flipGreen ? 1 - value.y : value.y),
+                            byteSample(value.z), byteSample(value.w)]
         }
     }
 
-    if usage == .Normal and not texture.flipGreen
+    for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
     {
-        for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
+        let pixel = index * 4
+        for channel in 4
         {
-            let green = index * 4 + 1
-            texture.image.pixels[green] = 255 - texture.image.pixels[green]
+            texture.image.pixels[pixel + channel] = table[texture.image.pixels[pixel + channel]][channel]
+        }
+
+        if usage == .Color and input.singleChannel
+        {
+            let sample = texture.image.pixels[pixel + input.channel]
+            texture.image.pixels[pixel]     = sample
+            texture.image.pixels[pixel + 1] = sample
+            texture.image.pixels[pixel + 2] = sample
+            texture.image.pixels[pixel + 3] = 255
+        }
+
+        if usage == .Normal and input.flatten != 0
+        {
+            let scale = 1 - input.flatten
+            var n     = Vector3{(texture.image.pixels[pixel] * (2.0 / 255) - 1) * scale,
+                                (texture.image.pixels[pixel + 1] * (2.0 / 255) - 1) * scale,
+                                (texture.image.pixels[pixel + 2] * (2.0 / 255) - 1) * scale + input.flatten}
+            let length = n.length()
+            n = length > 1e-6 ? n / length : Vector3{0, 0, 1}
+            texture.image.pixels[pixel]     = byteSample(n.x * 0.5 + 0.5)
+            texture.image.pixels[pixel + 1] = byteSample(n.y * 0.5 + 0.5)
+            texture.image.pixels[pixel + 2] = byteSample(n.z * 0.5 + 0.5)
         }
     }
 }
+
+private func byteSample(value: f32)->u8 => cast(u8, Math.saturate(value) * 255 + 0.5)
 
 private func channelFactor(value: *const SurfaceValue)->f32
 {

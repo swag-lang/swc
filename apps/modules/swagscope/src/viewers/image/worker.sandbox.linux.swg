@@ -4,8 +4,6 @@
 
 using Core
 
-#assert(#arch == Swag.TargetArch.X86_64)
-
 private const InputDescriptor  = 0_s32
 private const OutputDescriptor = 1_s32
 private const SeccompDeny      = Linux.SECCOMP_RET_ERRNO | cast(u32, Linux.EPERM)
@@ -52,6 +50,9 @@ private func verifyPipe(descriptor, access: s32, link: string)->bool
 // descriptor check fails. The application opens no document paths in this process.
 func enterLinuxSandbox()->bool
 {
+    // Check the architecture of the worker, not that of the viewer's shaders.
+    #assert(#arch == Swag.TargetArch.X86_64)
+
     if not verifyPipe(InputDescriptor, Linux.O_RDONLY, "/proc/self/fd/0") or
        not verifyPipe(OutputDescriptor, Linux.O_WRONLY, "/proc/self/fd/1") or
        Linux.syscall(Linux.SYS_close_range, 2_u32, Swag.U32.Max, 0_u32) != 0 or

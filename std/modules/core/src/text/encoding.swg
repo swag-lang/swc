@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Text
 
@@ -79,7 +80,7 @@ internal func countZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
     var index = 0_u64
     while bytes.count - index >= VectorSize
     {
-        let mask = Math.Simd.bitmask(Math.Simd.load(bytes.buffer + index) == zero)
+        let mask = Math.Simd.bitmask(Slice.loadAt!{Math.Simd.U8x16}(bytes, index) == zero)
         result.even += Math.countOnes(mask & 0x5555)
         result.odd  += Math.countOnes(mask & 0xAAAA)
         index       += VectorSize
@@ -183,27 +184,35 @@ private const Windows1252Reverse = #run
 private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
 {
     var result: #returntype
-    result.reserve(source.count)
-    let start  = result.storage()
-    var target = start
-    var input  = source.buffer
-    var left   = source.count
+    #[Swag.Trusted("The conversion writes the bytes that it counts, and the others leave the array before anything reads them")]
+    {
+        result.truncate(try encodeWindows1252(result.emplaceSlice(source.count), source))
+    }
+
+    return result
+}
+
+// Writes the result in `target`, which has the size of `source`, and returns the number of bytes written.
+private func encodeWindows1252(target: [..] u8, source: [..] const u8)->u64 fail
+{
+    var input   = source
+    var written = 0_u64
 
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    while left
+    while input.count
     {
-        if left >= VectorSize
+        if input.count >= VectorSize
         {
-            let block = Math.Simd.load(input)
+            let block = Slice.loadAt!{Math.Simd.U8x16}(input)
             let mask  = Math.Simd.bitmask(block)
             if not (mask & 1)
             {
-                // The allocation has room for the whole block. The next output overwrites
+                // The target has room for the whole block. The next output overwrites
                 // any bytes after its ASCII prefix.
-                Math.Simd.store(target, block)
+                Slice.storeAt(target, written, block)
                 let ascii = mask ? cast(u64, Swag.trailingZeros(mask)) : VectorSize
-                input, target += ascii
-                left -= ascii
+                input   = input[ascii to]
+                written += ascii
                 continue
             }
 
@@ -220,10 +229,9 @@ private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
                         if Math.Simd.allTrue(values >= Math.Simd.splat(0xA0_u16))
                         {
                             let signed = cast #bit(Math.Simd.S16x8, values)
-                            Math.Simd.storeLow8(target, Math.Simd.packUnsigned(signed, signed))
-                            input  += VectorSize
-                            left   -= VectorSize
-                            target += 8
+                            Slice.storeAt(target, written, cast #bit(Math.Simd.U64x2, Math.Simd.packUnsigned(signed, signed))[0])
+                            input   = input[VectorSize to]
+                            written += 8
                             continue
                         }
                     }
@@ -234,7 +242,7 @@ private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
         let {c, eat} = Utf8.decodeValidRune(input)
         if c <= 0x7F or 0xA0 <= c and c <= 0xFF
         {
-            deref target = cast(u8, c)
+            target[written] = cast(u8, c)
         }
         else
         {
@@ -244,16 +252,14 @@ private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
                 fail InvalidFormatError{"text contains a rune that Windows-1252 cannot encode"}
             }
 
-            deref target = byte
+            target[written] = byte
         }
 
-        target += 1
-        input  += eat
-        left   -= eat
+        written += 1
+        input   = input[eat to]
     }
 
-    result.resizeUninitialized(cast(u64, target - start))
-    return result
+    return written
 }
 
 // Appends the bytes of one unit in the requested order, whatever the order of the host.
@@ -267,11 +273,11 @@ private func appendUnit!{T}(output: *Array!{u8}, value: T, littleEndian: bool)
 }
 
 #[Swag.Inline]
-private func storeFourTextRunes!{Unit, Swapped: bool, Supplementary: bool}(target: [*] Unit, values: Math.Simd.U32x4)
+private func storeFourTextRunes!{Unit, Swapped: bool, Supplementary: bool}(target: [..] Unit, index: u64, values: Math.Simd.U32x4)
 {
     #static if Unit == u32
     {
-        Math.Simd.store(target, Swapped ? Swag.byteSwap(values) : values)
+        Slice.storeAt(target, index, Swapped ? Swag.byteSwap(values) : values)
     }
     else if Supplementary
     {
@@ -279,14 +285,14 @@ private func storeFourTextRunes!{Unit, Swapped: bool, Supplementary: bool}(targe
         let first   = (payload >> 10) | Math.Simd.splat(0xD800_u32)
         let last    = ((payload & Math.Simd.splat(0x3FF_u32)) | Math.Simd.splat(0xDC00_u32)) << 16
         let words   = cast #bit(Math.Simd.U16x8, first | last)
-        Math.Simd.store(target, Swapped ? Swag.byteSwap(words) : words)
+        Slice.storeAt(target, index, Swapped ? Swag.byteSwap(words) : words)
     }
     else
     {
         let signed = cast #bit(Math.Simd.S32x4, values)
         let words  = Math.Simd.packUnsigned(signed, signed)
         let native = Swapped ? Swag.byteSwap(words) : words
-        Math.Simd.storeLow8(cast([*] u8, target), cast #bit(Math.Simd.U8x16, native))
+        Slice.storeAt(target, index, cast #bit(Math.Simd.U64x2, native)[0])
     }
 }
 
@@ -294,19 +300,29 @@ private func storeFourTextRunes!{Unit, Swapped: bool, Supplementary: bool}(targe
 private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [..] const u8)
 {
     // Neither encoding needs more units than there are bytes in valid UTF-8.
-    output.reserve(output.count + #sizeof(Unit) * source.count)
-    let start  = cast([*] Unit, unwrap output.buffer + output.count)
-    var target = start
-    var input  = source.buffer
-    var left   = source.count
+    let first = output.count
+    output.reserve(first + #sizeof(Unit) * source.count)
+    #[Swag.Trusted("The new bytes have room for this count of units. The conversion writes those that it counts, and the others leave the array before anything reads them")]
+    {
+        let room  = output.emplaceSlice(#sizeof(Unit) * source.count)
+        let units = Swag.makeSlice(cast([*] Unit, room.buffer), source.count)
+        output.truncate(first + #sizeof(Unit) * encodeWideUtf8!{Unit, Swapped}(units, source))
+    }
+}
+
+// Writes validated UTF-8 as units in `target`, which has one for each byte of `source`, and returns the number of units written.
+private func encodeWideUtf8!{Unit, Swapped: bool}(target: [..] Unit, source: [..] const u8)->u64
+{
+    var input   = source
+    var written = 0_u64
 
     const VectorSize   = #sizeof(Math.Simd.U8x16)
     const TripletLanes = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
-    while left
+    while input.count
     {
-        if left >= VectorSize
+        if input.count >= VectorSize
         {
-            let bytes = Math.Simd.load(input)
+            let bytes = Slice.loadAt!{Math.Simd.U8x16}(input)
             let mask  = Math.Simd.bitmask(bytes)
             if not (mask & 1)
             {
@@ -314,8 +330,8 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                 let high = Math.Simd.widenHigh(bytes)
                 #static if Unit == u16
                 {
-                    Math.Simd.store(target, Swapped ? low << 8 : low)
-                    Math.Simd.store(target + 8, Swapped ? high << 8 : high)
+                    Slice.storeAt(target, written, Swapped ? low << 8 : low)
+                    Slice.storeAt(target, written + 8, Swapped ? high << 8 : high)
                 }
                 else
                 {
@@ -323,24 +339,24 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                     let second = Math.Simd.widenHigh(low)
                     let third  = Math.Simd.widenLow(high)
                     let fourth = Math.Simd.widenHigh(high)
-                    Math.Simd.store(target, Swapped ? first << 24 : first)
-                    Math.Simd.store(target + 4, Swapped ? second << 24 : second)
-                    Math.Simd.store(target + 8, Swapped ? third << 24 : third)
-                    Math.Simd.store(target + 12, Swapped ? fourth << 24 : fourth)
+                    Slice.storeAt(target, written, Swapped ? first << 24 : first)
+                    Slice.storeAt(target, written + 4, Swapped ? second << 24 : second)
+                    Slice.storeAt(target, written + 8, Swapped ? third << 24 : third)
+                    Slice.storeAt(target, written + 12, Swapped ? fourth << 24 : fourth)
                 }
 
                 // There is capacity for the entire block. Only commit the leading ASCII
                 // units, so the next iteration overwrites any following lanes.
                 if not mask
                 {
-                    input, target += VectorSize
-                    left -= VectorSize
+                    input   = input[VectorSize to]
+                    written += VectorSize
                 }
                 else
                 {
                     let ascii = Swag.trailingZeros(mask)
-                    input, target += ascii
-                    left -= ascii
+                    input   = input[ascii to]
+                    written += ascii
                 }
 
                 continue
@@ -359,17 +375,16 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                         let values = ((pairs & Math.Simd.splat(0x1F_u16)) << 6) | ((pairs >> 8) & Math.Simd.splat(0x3F_u16))
                         #static if Unit == u16
                         {
-                            Math.Simd.store(target, Swapped ? Swag.byteSwap(values) : values)
+                            Slice.storeAt(target, written, Swapped ? Swag.byteSwap(values) : values)
                         }
                         else
                         {
-                            storeFourTextRunes!{Unit, Swapped, false}(target, Math.Simd.widenLow(values))
-                            storeFourTextRunes!{Unit, Swapped, false}(target + 4, Math.Simd.widenHigh(values))
+                            storeFourTextRunes!{Unit, Swapped, false}(target, written, Math.Simd.widenLow(values))
+                            storeFourTextRunes!{Unit, Swapped, false}(target, written + 4, Math.Simd.widenHigh(values))
                         }
 
-                        input  += VectorSize
-                        left   -= VectorSize
-                        target += 8
+                        input   = input[VectorSize to]
+                        written += 8
                         continue
                     }
                 }
@@ -381,10 +396,9 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                         let low    = (triples >> 16) & Math.Simd.splat(0x3F_u32)
                         let middle = ((triples >> 8) & Math.Simd.splat(0x3F_u32)) << 6
                         let high   = (triples & Math.Simd.splat(0xF_u32)) << 12
-                        storeFourTextRunes!{Unit, Swapped, false}(target, low | middle | high)
-                        input  += 12
-                        left   -= 12
-                        target += 4
+                        storeFourTextRunes!{Unit, Swapped, false}(target, written, low | middle | high)
+                        input   = input[12 to]
+                        written += 4
                         continue
                     }
                 }
@@ -397,10 +411,9 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
                         let middle = (((groups >> 16) & Math.Simd.splat(0x3F_u32)) << 6) |
                                      (((groups >> 8) & Math.Simd.splat(0x3F_u32)) << 12)
                         let high = (groups & Math.Simd.splat(7_u32)) << 18
-                        storeFourTextRunes!{Unit, Swapped, true}(target, low | middle | high)
-                        input  += VectorSize
-                        left   -= VectorSize
-                        target += Unit == u16 ? 8 : 4
+                        storeFourTextRunes!{Unit, Swapped, true}(target, written, low | middle | high)
+                        input   = input[VectorSize to]
+                        written += Unit == u16 ? 8 : 4
                         continue
                     }
                 }
@@ -415,20 +428,19 @@ private func appendWideUtf8!{Unit, Swapped: bool}(output: *Array!{u8}, source: [
             {
                 let supplementary = scalar - 0x10000
                 let high = cast(u16, 0xD800 + (supplementary >> 10))
-                deref target = Swapped ? Math.byteSwap(high) : high
-                target       += 1
-                scalar       = 0xDC00 + (supplementary & 0x3FF)
+                target[written] = Swapped ? Math.byteSwap(high) : high
+                written += 1
+                scalar  = 0xDC00 + (supplementary & 0x3FF)
             }
         }
 
         let value = cast(Unit, scalar)
-        deref target = Swapped ? Math.byteSwap(value) : value
-        target       += 1
-        input        += decoded.eat
-        left         -= decoded.eat
+        target[written] = Swapped ? Math.byteSwap(value) : value
+        written += 1
+        input   = input[decoded.eat to]
     }
 
-    output.resizeUninitialized(output.count + #sizeof(Unit) * cast(u64, target - start))
+    return written
 }
 
 #[Swag.Inline]
@@ -534,20 +546,29 @@ func windows1252Rune(value: u8)->rune
 
 private func appendWindows1252(result: *String, bytes: [..] const u8)
 {
+    let first = result.length
+    #[Swag.Trusted("The conversion writes the bytes that it counts, and the others leave the string before anything reads them")]
+    {
+        result.truncate(first + decodeWindows1252(result.emplaceSlice(bytes.count * 3 + 1), bytes))
+    }
+}
+
+// Writes the runes of `bytes` in `target`, which has three bytes for each of them and one more, since an encoder of runes asks for
+// four, and returns the number of bytes written.
+private func decodeWindows1252(target: [..] u8, bytes: [..] const u8)->u64
+{
     const VectorSize = #sizeof(Math.Simd.U8x16)
-    result.grow(result.length + bytes.count * 3 + 1)
-    let destination = result.storage() + result.length
-    var written     = 0_u64
-    var offset      = 0_u64
+    var written = 0_u64
+    var offset  = 0_u64
     while offset < bytes.count
     {
         let length = Math.min(VectorSize, bytes.count - offset)
         if length == VectorSize
         {
-            let block = Math.Simd.load(bytes.buffer + offset)
+            let block = Slice.loadAt!{Math.Simd.U8x16}(bytes, offset)
             if not Math.Simd.bitmask(block)
             {
-                Math.Simd.store(destination + written, block)
+                Slice.storeAt(target, written, block)
                 written += length
                 offset  += length
                 continue
@@ -558,8 +579,8 @@ private func appendWindows1252(result: *String, bytes: [..] const u8)
             {
                 let lead = (block >> 6) | Math.Simd.splat(0xC0_u8)
                 let tail = (block & Math.Simd.splat(0x3F_u8)) | Math.Simd.splat(0x80_u8)
-                Math.Simd.store(destination + written, Math.Simd.interleaveLow(lead, tail))
-                Math.Simd.store(destination + written + VectorSize, Math.Simd.interleaveHigh(lead, tail))
+                Slice.storeAt(target, written, Math.Simd.interleaveLow(lead, tail))
+                Slice.storeAt(target, written + VectorSize, Math.Simd.interleaveHigh(lead, tail))
                 written += 2 * length
                 offset  += length
                 continue
@@ -571,33 +592,33 @@ private func appendWindows1252(result: *String, bytes: [..] const u8)
             let byte = bytes[offset + index]
             if Latin1.isAscii(byte)
             {
-                destination[written] = byte
+                target[written] = byte
                 written += 1
             }
             else
             {
-                written += Utf8.encodeRune(Swag.makeSlice(destination + written, 4), windows1252Rune(byte))
+                written += Utf8.encodeRune(target[written to], windows1252Rune(byte))
             }
         }
 
         offset += length
     }
 
-    result.resizeUninitialized(result.length + written)
+    return written
 }
 
 // Stops at a byte that could begin a valid UTF-8 scalar.
-private func skipInvalidUtf8Blocks(start, end: [*] const u8)->[*] const u8
+private func skipInvalidUtf8Blocks(bytes: [..] const u8, start: u64)->u64
 {
     const BlockSize = #sizeof(Math.Simd.U8x16)
     var next = start
-    while end - next > BlockSize
+    while bytes.count - next > BlockSize
     {
-        let block = Math.Simd.load(next)
+        let block = Slice.loadAt!{Math.Simd.U8x16}(bytes, next)
         let ascii = 0xFFFF_u32 ^ Math.Simd.bitmask(block)
         let leads = Math.Simd.bitmask((block >= Math.Simd.splat(0xC2_u8)) &
                                       (block <= Math.Simd.splat(0xF4_u8)))
-        let following    = Math.Simd.load(next + 1)
+        let following    = Slice.loadAt!{Math.Simd.U8x16}(bytes, next + 1)
         let continuation = Math.Simd.bitmask((following & Math.Simd.splat(0xC0_u8)) == Math.Simd.splat(0x80_u8))
         let candidates   = ascii | (leads & continuation)
         if candidates
@@ -631,28 +652,27 @@ internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
     var result: #returntype
     let slack = bytes.count >= StringSmallSize ? 2 * Math.min(bytes.count - firstInvalid, ReplacementCount) : 0_u64
     result.reserve(bytes.count + 1 + slack)
-    let end    = bytes.buffer + bytes.count
-    var cursor = bytes.buffer
+    var cursor = 0_u64
     var valid  = firstInvalid
-    while cursor < end
+    while cursor < bytes.count
     {
-        result.append(Swag.makeString(cursor, valid))
+        result.append(cast(string, bytes[cursor to][until valid]))
         cursor += valid
-        if cursor == end
+        if cursor == bytes.count
         {
             break
         }
 
         let invalidStart = cursor
         cursor += 1
-        while cursor < end
+        while cursor < bytes.count
         {
-            if cursor - invalidStart == 8 and end - cursor > #sizeof(Math.Simd.U8x16)
+            if cursor - invalidStart == 8 and bytes.count - cursor > #sizeof(Math.Simd.U8x16)
             {
-                cursor = skipInvalidUtf8Blocks(cursor, end)
+                cursor = skipInvalidUtf8Blocks(bytes, cursor)
             }
 
-            let first = deref cursor
+            let first = bytes[cursor]
             if first < 0x80
             {
                 break
@@ -660,9 +680,9 @@ internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
 
             if first >= 0xC2 and
                first <= 0xF4 and
-               end - cursor >= 2 and
-               (cursor[1] & 0xC0) == 0x80 and
-               Utf8.decodeRune(Swag.makeSlice(cursor, cast(u64, end - cursor))).eat > 1
+               bytes.count - cursor >= 2 and
+               (bytes[cursor + 1] & 0xC0) == 0x80 and
+               Utf8.decodeRune(bytes[cursor to]).eat > 1
             {
                 break
             }
@@ -670,28 +690,15 @@ internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
             cursor += 1
         }
 
-        let count = cast(u64, cursor - invalidStart)
-        if count <= ReplacementCount
+        let count = cursor - invalidStart
+        result.grow(result.length + count * 3 + 1)
+        for count / ReplacementCount
         {
-            result.append(Swag.makeString(ref Replacements[0], count * 3))
-        }
-        else
-        {
-            let newLength = result.length + count * 3
-            result.grow(newLength + 1)
-            let target = result.storage()
-            var output = target + result.length
-            for count / ReplacementCount
-            {
-                Memory.copy(output, ref Replacements[0], #sizeof(Replacements))
-                output += #sizeof(Replacements)
-            }
-
-            Memory.copy(output, ref Replacements[0], (count % ReplacementCount) * 3)
-            result.resizeUninitialized(newLength)
+            result.append(cast(string, Replacements[to]))
         }
 
-        valid = Utf8.validPrefixLength(Swag.makeSlice(cursor, cast(u64, end - cursor)))
+        result.append(cast(string, Replacements[until (count % ReplacementCount) * 3]))
+        valid = Utf8.validPrefixLength(bytes[cursor to])
     }
 
     return result
@@ -762,6 +769,17 @@ internal func completeEncodedPrefix(bytes: [..] const u8, encoding: Encoding)->u
     return complete
 }
 
+// Returns the numbers that `bytes` holds in the byte order of the target, without those that are not complete.
+#[Swag.Inline]
+private func numbersOf!{T}(bytes: [..] const u8)->[..] const T
+    where result from bytes
+{
+    #[Swag.Trusted("The bytes have this count of numbers, which can be at any address, and any bytes make a number")]
+    {
+        return Swag.makeSlice(cast([*] const T, bytes.buffer), bytes.count / #sizeof(T))
+    }
+}
+
 // Appends complete non-UTF-8 code units into owned UTF-8 storage.
 internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding: Encoding)
     where ends result
@@ -794,7 +812,7 @@ internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding
         }
         else
         {
-            let units = Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
+            let units = numbersOf!{u16}(bytes)
             if encoding == .Utf16Be
             {
                 Utf8.appendUtf16!{true}(result, units)
@@ -808,22 +826,20 @@ internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding
     case .Utf32Le, .Utf32Be:
         #static if BIG_ENDIAN
         {
-            var runes: Array!{rune}
+            var runes: Array!{s32}
             runes.resize(bytes.count / 4)
             let bigEndian = encoding == .Utf32Be
             for i in runes.count
             {
-                let unit = bytes.buffer + 4 * i
-                let code = bigEndian ? Math.make32(unit[0], unit[1], unit[2], unit[3]) :
-                           Math.make32(unit[3], unit[2], unit[1], unit[0])
-                runes[i] = cast #bit(rune, code)
+                let code = bigEndian ? Math.readBigEndian!{u32}(bytes, 4 * i) : Math.readLittleEndian!{u32}(bytes, 4 * i)
+                runes[i] = cast #bit(s32, code)
             }
 
             Utf8.appendUnicode!{false}(result, runes.toSlice())
         }
         else
         {
-            let runes = Swag.makeSlice(cast([*] const rune, bytes.buffer), bytes.count / 4)
+            let runes = numbersOf!{s32}(bytes)
             if encoding == .Utf32Be
             {
                 Utf8.appendUnicode!{true}(result, runes)

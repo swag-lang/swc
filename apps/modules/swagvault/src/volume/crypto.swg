@@ -121,6 +121,7 @@ namespace Crypto
 
     // Encrypts and authenticates one record in a single pass over the data.
     func seal(keys: *const Keys, kind: u32, recordId: u64, plaintext: [..] const u8, nonce: [..] u8, ciphertext: [..] u8, tag: [..] u8) fail
+        where lends ciphertext
     {
         Swag.assert(nonce.count == NonceSize)
         Swag.assert(ciphertext.count == plaintext.count)
@@ -132,6 +133,7 @@ namespace Crypto
     // Verifies and decrypts one record. Reports whether the record was authentic
     // for this key, kind, and position; `plaintext` is untouched when it was not.
     func open(keys: *const Keys, kind: u32, recordId: u64, nonce, ciphertext, tag: [..] const u8, plaintext: [..] u8)->bool fail
+        where lends plaintext
     {
         if nonce.count != NonceSize or tag.count != TagSize or ciphertext.count != plaintext.count
         {

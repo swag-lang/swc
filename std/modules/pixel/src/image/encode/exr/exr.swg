@@ -293,7 +293,11 @@ private impl BlockJob
         let firstRow = block * .blockRows
         let rows     = Math.min(.blockRows, .height - firstRow)
         var bytes: Array!{u8}
-        bytes.resizeUninitialized(rows * .rowBytes)
+        #[Swag.Trusted("The loop below writes each row")]
+        {
+            bytes.resizeUninitialized(rows * .rowBytes)
+        }
+
         for row in rows
         {
             let start = .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
@@ -503,7 +507,7 @@ internal impl IImageEncoder for Encoder
 
         // Compressed blocks start from the same rows, which are laid out in a temporary buffer.
         var stored: Array!{u8}
-        stored.resizeUninitialized(scanlineBytes)
+        stored.resize(scanlineBytes)
         writeStoredScanlines(stored.toSlice(), source, 0, fullFloat)
         try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names, pixelType, userOptions)
     }

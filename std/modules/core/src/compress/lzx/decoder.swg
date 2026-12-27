@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Compress.Lzx
 
 using Core.Errors
@@ -330,8 +331,9 @@ public impl Decoder
         }
     }
 
-    // Copies `count` bytes of an uncompressed block.
-    private mtd const copyStored(bits: *Bits, result: *Array!{u8}, count: u64) fail
+    // Passes over `count` bytes of an uncompressed block, and returns them.
+    private mtd const readStored(bits: *Bits, count: u64)->[..] const u8 fail
+        where result from bits.data
     {
         let at = bits.at / 8
         if at + count > bits.data.count
@@ -339,8 +341,8 @@ public impl Decoder
             fail InvalidFormatError{"LZX data ends early"}
         }
 
-        result.add(bits.data[at until at + count])
         bits.at += count * 8
+        return bits.data[at until at + count]
     }
 
     // Reads the distance of a match in `slot`, and moves it to the front of the repeated offsets.
@@ -482,7 +484,7 @@ public impl Decoder
             let run = Math.min(.blockRemaining, end - result.count)
             if .blockType == Uncompressed
             {
-                try .copyStored(ref bits, result, run)
+                result.add(try .readStored(ref bits, run))
             }
             else
             {

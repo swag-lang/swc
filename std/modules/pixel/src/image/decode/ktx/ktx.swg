@@ -289,7 +289,7 @@ private impl Decoder
 
         const NativeOrder  = 0x0403_0201_u32
         const SwappedOrder = 0x0102_0304_u32
-        let order = Math.readLittleEndian!{u32}(buffer.buffer + 12)
+        let order = Math.readLittleEndian!{u32}(buffer, 12)
         if order != NativeOrder and order != SwappedOrder
         {
             fail InvalidFormatError{"KTX byte order mark is invalid"}

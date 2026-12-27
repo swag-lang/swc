@@ -375,7 +375,7 @@ func restoreZipPlanes(data: [..] u8)
 func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
     where ends reordered
 {
-    reordered.resizeUninitialized(data.count)
+    reordered.resize(data.count)
     if not data.count
     {
         return
@@ -416,7 +416,7 @@ func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8
 {
     // Complete later packets overwrite any unconsumed bytes in the scratch row.
     const VectorBytes = #sizeof(Simd.U8x16)
-    decoded.resizeUninitialized(expected)
+    decoded.resize(expected)
     let output = decoded.toSlice()
     var source, target: u64
     while source < packed.count

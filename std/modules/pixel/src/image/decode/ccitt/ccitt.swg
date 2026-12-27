@@ -357,7 +357,7 @@ private func writeBlackRun!{BlackIs1: bool}(row: [..] u8, first, last: s32)
 private func writeRow!{BlackIs1: bool}(result: *Array!{u8}, changes: [..] const s32, columns: s32)
 {
     let rowBytes = (cast(u64, columns) + 7) / 8
-    let row      = result.emplaceSlice(rowBytes)
+    let row      = result.emplaceInitSlice(rowBytes)
     Slice.fill(row, BlackIs1 ? 0_u8 : 0xFF_u8)
 
     var color = 0_u32
@@ -476,7 +476,7 @@ public func decodeFax(data: [..] const u8, params: Parameters)->Array!{u8} fail
     // A stream that stopped early still describes an image of the declared height.
     while params.rows > 0 and rows < params.rows
     {
-        let row = result.emplaceSlice(rowBytes)
+        let row = result.emplaceInitSlice(rowBytes)
         Slice.fill(row, params.blackIs1 ? 0_u8 : 0xFF_u8)
         rows += 1
     }

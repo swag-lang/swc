@@ -219,13 +219,13 @@ private impl Decoder
 
         .layout = {}
         .surfaces.clear()
-        if Math.readLittleEndian!{u32}(buffer.buffer) == Magic3
+        if Math.readLittleEndian!{u32}(buffer, 0) == Magic3
         {
             try .indexVersion3(buffer, options)
             return
         }
 
-        if Math.readLittleEndian!{u32}(buffer.buffer + Magic2Place) != Magic2 or Math.readLittleEndian!{u32}(buffer.buffer) != HeaderSize
+        if Math.readLittleEndian!{u32}(buffer, Magic2Place) != Magic2 or Math.readLittleEndian!{u32}(buffer, 0) != HeaderSize
         {
             fail InvalidFormatError{"PVR signature is invalid"}
         }
@@ -236,30 +236,29 @@ private impl Decoder
     mtd indexVersion3(buffer: [..] const u8, options: DecodeOptions) fail
     {
         const Premultiplied = 2_u32
-        let fields = cast([*] const u8, buffer.buffer)
-        let format = Math.readLittleEndian!{u64}(fields + 8)
+        let format = Math.readLittleEndian!{u64}(buffer, 8)
         let known  = format >> 32 ?
-                     channelLayout(buffer[8 until 12], buffer[12 until 16], Math.readLittleEndian!{u32}(fields + 20), ref .layout) :
+                     channelLayout(buffer[8 until 12], buffer[12 until 16], Math.readLittleEndian!{u32}(buffer, 20), ref .layout) :
                      numberedLayout(format, ref .layout)
         if not known
         {
             fail UnsupportedFormatError{"PVR pixel format is not supported"}
         }
 
-        if Math.readLittleEndian!{u32}(fields + 4) & Premultiplied
+        if Math.readLittleEndian!{u32}(buffer, 4) & Premultiplied
         {
             .layout.alphaMode = .Premultiplied
         }
 
-        .layout.isSrgb = Math.readLittleEndian!{u32}(fields + 16) == 1
+        .layout.isSrgb = Math.readLittleEndian!{u32}(buffer, 16) == 1
         let extent = Extent{
-            height: Math.readLittleEndian!{u32}(fields + 24),
-            width: Math.readLittleEndian!{u32}(fields + 28),
-            depth: Math.readLittleEndian!{u32}(fields + 32),
-            layers: Math.readLittleEndian!{u32}(fields + 36),
-            faces: Math.readLittleEndian!{u32}(fields + 40),
-            levels: Math.readLittleEndian!{u32}(fields + 44)}
-        let metadataSize = Math.readLittleEndian!{u32}(fields + 48)
+            height: Math.readLittleEndian!{u32}(buffer, 24),
+            width: Math.readLittleEndian!{u32}(buffer, 28),
+            depth: Math.readLittleEndian!{u32}(buffer, 32),
+            layers: Math.readLittleEndian!{u32}(buffer, 36),
+            faces: Math.readLittleEndian!{u32}(buffer, 40),
+            levels: Math.readLittleEndian!{u32}(buffer, 44)}
+        let metadataSize = Math.readLittleEndian!{u32}(buffer, 48)
         if metadataSize > buffer.count - HeaderSize
         {
             fail InvalidFormatError{"PVR metadata is truncated"}
@@ -287,27 +286,26 @@ private impl Decoder
         const Volume  = 0x4000_u32
         const Alpha   = 0x8000_u32
         const Flipped = 0x1_0000_u32
-        let fields = cast([*] const u8, buffer.buffer)
-        let flags  = Math.readLittleEndian!{u32}(fields + 16)
+        let flags  = Math.readLittleEndian!{u32}(buffer, 16)
         if flags & Volume
         {
             fail UnsupportedFormatError{"PVR version 2 volume textures are not supported"}
         }
 
-        let hasAlpha = (flags & Alpha) != 0 or Math.readLittleEndian!{u32}(fields + 40) != 0
+        let hasAlpha = (flags & Alpha) != 0 or Math.readLittleEndian!{u32}(buffer, 40) != 0
         if not legacyLayout(flags & 0xFF, hasAlpha, ref .layout)
         {
             fail UnsupportedFormatError{"PVR pixel format is not supported"}
         }
 
         // Cube maps count their faces as surfaces, and the count of older files can be zero.
-        let surfaces = Math.max(Math.readLittleEndian!{u32}(fields + 48), 1_u32)
+        let surfaces = Math.max(Math.readLittleEndian!{u32}(buffer, 48), 1_u32)
         let faces    = flags & CubeMap ? 6_u32 : 1
         let extent   = Extent{
-            height: Math.readLittleEndian!{u32}(fields + 4),
-            width: Math.readLittleEndian!{u32}(fields + 8),
+            height: Math.readLittleEndian!{u32}(buffer, 4),
+            width: Math.readLittleEndian!{u32}(buffer, 8),
             depth: 1,
-            levels: Math.min(Math.readLittleEndian!{u32}(fields + 12), 32_u32) + 1,
+            levels: Math.min(Math.readLittleEndian!{u32}(buffer, 12), 32_u32) + 1,
             layers: Math.max(surfaces / faces, 1_u32),
             faces: faces}
         try .checkExtent(extent, options)

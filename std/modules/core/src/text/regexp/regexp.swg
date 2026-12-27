@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser
 
 using Errors
@@ -123,6 +124,7 @@ public impl RegExp
     // With `ignoreCase`, every literal and every class in the pattern matches both cases;
     // `(?i)` and `(?-i)` change that for part of a pattern.
     func create(expr: string, ignoreCase = false)->RegExp fail
+        where result from nothing
     {
         var result: #returntype
         try result.compile(expr, ignoreCase)
@@ -189,6 +191,7 @@ public impl RegExp
 
     // Releases everything the expression holds.
     mtd opDrop()
+        where ends me
     {
         .clear()
     }
@@ -400,7 +403,7 @@ public impl RegExp
             return result
         }
 
-        .keepSlots(.backtracker.slots.buffer)
+        .keepSlots(.backtracker.slots.toSlice())
         return {status: .Match, span: .matchedSpan()}
     }
 
@@ -459,12 +462,7 @@ public impl RegExp
     // The result is empty when there is no such group or it did not take part in the match.
     mtd getCapture(name: string)->string
     {
-        for captureName, rank in .captureNames where captureName.toString() == name
-        {
-            return .getCapture(cast(u32, rank))
-        }
-
-        return ""
+        return .getCapture(.rankOf(name))
     }
 
     // Returns where capture group `rank` matched in the last successful match.
@@ -549,7 +547,7 @@ public impl RegExp
             }
 
             result.append(subject[copied until step.span.start])
-            .appendReplacement(ref result, replacement)
+            .appendReplacement(ref result, subject, replacement)
             copied = step.span.end
             at     = step.next
         }
@@ -606,6 +604,7 @@ private struct SpanSearch
 private impl RegExp
 {
     mtd clearMatchResult(subject: string)
+        where .subject keeps subject
     {
         .matched    = false
         .subject    = subject
@@ -667,6 +666,12 @@ private impl RegExp
     // simulation over that span alone. The simulation runs over the whole subject only when
     // an automaton refuses it.
     mtd search(subject: string, start: u64, anchored, wholeSubject: bool)->bool
+        where .subject keeps subject
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         .clearMatchResult(subject)
 
@@ -687,7 +692,7 @@ private impl RegExp
                 return false
             }
 
-            .keepSlots(.backtracker.slots.buffer)
+            .keepSlots(.backtracker.slots.toSlice())
             return true
         }
 
@@ -704,7 +709,7 @@ private impl RegExp
             let budget = Math.min(AnchoredBudgetBase + AnchoredBudgetRate * limit, Regex.BacktrackBudget)
             if .backtracker.run(ref .program, hay, start, limit, true, wholeSubject, budget)
             {
-                .keepSlots(.backtracker.slots.buffer)
+                .keepSlots(.backtracker.slots.toSlice())
                 return true
             }
 
@@ -732,24 +737,22 @@ private impl RegExp
             return false
         }
 
-        .keepSlots(.vm.matchSlots.buffer)
+        .keepSlots(.vm.matchSlots.toSlice())
         return true
     }
 
     // Keeps what a capture engine reported, and takes the span of the whole match out of it.
-    mtd keepSlots(source: maybe [*] const u64)
+    mtd keepSlots(source: [..] const u64)
     {
-        let count = .program.slotCount
-        if count < 2 or source == null
+        if source.count < 2
         {
             return
         }
 
-        let destination = .slots.storage()
-        let filled      = source
-        for s in count
+        let destination = .slots.toSlice()
+        for slot, index in source
         {
-            destination[s] = filled[s]
+            destination[index] = slot
         }
 
         .matchStart = destination[0]
@@ -763,6 +766,11 @@ private impl RegExp
     // it may not read, or a state cache that filled up — nothing is settled and the caller
     // falls back to the simulation.
     mtd searchWithAutomata(hay: [..] const u8, start, limit: u64, anchored: bool)->bool
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         .automataAnswered = false
 
@@ -796,6 +804,9 @@ private impl RegExp
     // Finds the leftmost occurrence at or after 'at' the cheapest way the pattern allows.
     #[Swag.Inline]
     mtd spanAt(hay: [..] const u8, at, limit: u64, anchored: bool)->SpanSearch
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
     {
         // A pattern that can only match at the start of the subject is searched there and
         // nowhere else, whatever the caller asked for.
@@ -825,6 +836,8 @@ private impl RegExp
     // This is the search whose cost never exceeds the length of the subject, so the two
     // cheaper ones hand over to it when their attempts stop paying.
     mtd twoPassSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
+        where ends .forwardDfa
+        where ends .reverseDfa
     {
         let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit)
         if forward.quit or not forward.found
@@ -846,6 +859,8 @@ private impl RegExp
     // The offsets come in order, so the first one that matches is the leftmost match, and its
     // start is where the attempt began — nothing has to be read backwards to find it.
     mtd candidateSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
+        where ends .forwardDfa
+        where ends .reverseDfa
     {
         var scanAt = at
         .forwardDfa.walked = 0
@@ -889,6 +904,9 @@ private impl RegExp
     // automaton then confirms it and finds the end. A hit that leads nowhere costs the two
     // short walks and the scan moves on.
     mtd innerSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
     {
         var scanAt = at
         .forwardDfa.walked = 0
@@ -949,6 +967,8 @@ private impl RegExp
     // Keeps the span an automaton found, and replays the simulation over it when the pattern
     // has capture groups to report.
     mtd recordSpan(hay: [..] const u8, matchStart, matchEnd, limit: u64)->bool
+        where ends .backtracker
+        where ends .vm
     {
         if .program.captureCount != 0
         {
@@ -965,7 +985,7 @@ private impl RegExp
                 let budget = ShortSpanBudgetBase + ShortSpanBudgetRate * span
                 if .backtracker.run(ref .program, hay, matchStart, limit, true, false, budget)
                 {
-                    .keepSlots(.backtracker.slots.buffer)
+                    .keepSlots(.backtracker.slots.toSlice())
                     return true
                 }
             }
@@ -976,7 +996,7 @@ private impl RegExp
                 return false
             }
 
-            .keepSlots(.vm.matchSlots.buffer)
+            .keepSlots(.vm.matchSlots.toSlice())
             return true
         }
 
@@ -996,6 +1016,11 @@ private impl RegExp
     // backreference, a scan that answers by itself, an automaton that gives up — is left to
     // the general path, which starts where this one stopped.
     mtd findAllFast(subject: string, out: *Array!{Span})->u64
+        where .subject keeps subject
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends out
     {
         if not .compiled or .program.hasBackref or .program.captureCount != 0
         {
@@ -1080,7 +1105,7 @@ private impl RegExp
             held        += 1
             if held == BatchSize
             {
-                out.add(Swag.makeSlice(cast([*] const Span, ref batch[0]), held))
+                out.add(batch[until held])
                 held = 0
             }
 
@@ -1101,7 +1126,7 @@ private impl RegExp
 
         if held != 0
         {
-            out.add(Swag.makeSlice(cast([*] const Span, ref batch[0]), held))
+            out.add(batch[until held])
         }
 
         return quit ? at : limit + 1
@@ -1114,6 +1139,12 @@ private impl RegExp
     // resumes at is the next scalar value rather than the next byte: a match never starts
     // inside the encoding of one.
     mtd nextMatch(subject: string, at: u64)->{ found: bool, span: Span, next: u64 }
+        where .subject keeps subject
+        where ends .backtracker
+        where ends .forwardDfa
+        where ends .innerDfa
+        where ends .reverseDfa
+        where ends .vm
     {
         var result: #returntype
 
@@ -1138,8 +1169,31 @@ private impl RegExp
     // The text of the whole match.
     mtd matchedText()->string => .subject[.matchStart until .matchEnd]
 
-    // Appends one replacement, expanding the group references it names.
-    mtd appendReplacement(dest: *String, replacement: string)
+    // Returns the rank of the capture group called 'name', or `U32.Max`, the rank of no group.
+    mtd const rankOf(name: string)->u32
+    {
+        for captureName, rank in .captureNames where captureName.toString() == name
+        {
+            return cast(u32, rank)
+        }
+
+        return Swag.U32.Max
+    }
+
+    // Appends what one capture group matched in 'subject', the subject of the last match.
+    mtd appendCapture(dest: *String, subject: string, rank: u32)
+        where ends dest
+    {
+        let captured = .captureSpan(rank)
+        if captured.found
+        {
+            dest.append(subject[captured.span.start until captured.span.end])
+        }
+    }
+
+    // Appends one replacement, expanding the group references it names. 'subject' is the one of the last match.
+    mtd appendReplacement(dest: *String, subject, replacement: string)
+        where ends dest
     {
         var i = 0_u64
         while i < replacement.count
@@ -1162,7 +1216,7 @@ private impl RegExp
 
             if next >= '0' and next <= '9'
             {
-                dest.append(.getCapture(cast(u32, (next - '0'))))
+                .appendCapture(dest, subject, cast(u32, (next - '0')))
                 i += 2
                 continue
             }
@@ -1177,7 +1231,7 @@ private impl RegExp
 
                 if j < replacement.count
                 {
-                    dest.append(.getCapture(replacement[i + 2 until j]))
+                    .appendCapture(dest, subject, .rankOf(replacement[i + 2 until j]))
                     i = j + 1
                     continue
                 }

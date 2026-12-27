@@ -191,7 +191,7 @@ internal func decodePentaxSensor(bytes: [..] const u8, options: DecodeOptions)->
     if options.decodePixels
     {
         let count = cast(u64, layout.width) * layout.height
-        try unpackPentaxSensor(bytes, ref layout, result.samples.emplaceSlice(count))
+        try unpackPentaxSensor(bytes, ref layout, result.samples.emplaceInitSlice(count))
     }
 
     return #move result

@@ -253,7 +253,7 @@ internal impl IImageEncoder for Encoder
 
         // One band per worker bounds the memory held besides the result.
         var work: Array!{u8}
-        work.resizeUninitialized(Math.min(workers, (height + rows - 1) / rows) * workBytes)
+        work.resize(Math.min(workers, (height + rows - 1) / rows) * workBytes)
         let parts = Swag.partsOf(work.toSlice(), workBytes)
         for var start = 0_u64; start < height; start += rows * workers
         {

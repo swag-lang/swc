@@ -700,7 +700,7 @@ namespace ResizeTools
         const Blue = 2 - Red
         let source = rowOf(imgSrc, row)
         var line: Array!{F32x4}
-        line.resizeUninitialized(cast(u64, imgSrc.width))
+        line.resize(cast(u64, imgSrc.width))
         for ref value, x in line
         {
             let pixel = source[x * 4 to][until 4]

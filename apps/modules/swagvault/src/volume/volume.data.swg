@@ -123,9 +123,12 @@ impl Volume
         parallel for |ref batch, keys, const sealed, source, physical| index in count
         {
             let record     = sealed[index]
-            let nonce      = record[until Crypto.NonceSize]
             let ciphertext = record[Crypto.NonceSize until Crypto.NonceSize + BlockSize]
-            let tag        = record[Crypto.NonceSize + BlockSize until BlockRecordSize]
+
+            // The tasks that seal the block have its place in the record for them, so the nonce and the tag are apart.
+            var nonce: [Crypto.NonceSize] u8
+            var tag:   [Crypto.TagSize] u8
+            Slice.copy(nonce, record[until Crypto.NonceSize])
             discard catch Core.Crypto.chacha20Poly1305Seal(keys.record,
                                                            nonce,
                                                            source[index * BlockSize until (index + 1) * BlockSize],
@@ -135,6 +138,8 @@ impl Volume
             {
                 batch.keepFirstError(e)
             }
+
+            Slice.copy(record[Crypto.NonceSize + BlockSize until BlockRecordSize], tag)
         }
 
         try batch.error.raise()

@@ -400,7 +400,7 @@ private func restorePredictedWords(row: [..] u8, width: u64)
 private func restorePredictedFloats(row: [..] u8, width: u64, scratch: *Array!{u8})
     where ends scratch.buffer
 {
-    scratch.resizeUninitialized(width * 4)
+    scratch.resize(width * 4)
     let bytes = scratch.toSlice()
     PackedPixel.restoreHorizontalDeltas(row[until width * 4], bytes, 1)
     let first  = bytes[until width]
@@ -643,7 +643,7 @@ impl ColorLayout
         let rowBytes = .rowBytes(cast(u64, image.width))
         let count    = .colors() + cast(u32, image.pixelFormat.hasAlpha())
         var scratch: Array!{u8}
-        scratch.resizeUninitialized(rowBytes * count)
+        scratch.resize(rowBytes * count)
         try .storeRowsThrough(scratch.toSlice(), output, image, planes, below)
     }
 

@@ -46,18 +46,6 @@ public impl ByteStream
     #[Swag.Inline]
     mtd const length()->u64 => .writeBuffer ? .writeBuffer.count : (.readBuffer).count
 
-    // Returns the start of the underlying buffer.
-    #[Swag.Inline]
-    internal mtd data()->[*] const u8
-    {
-        if .writeBuffer
-        {
-            return .writeBuffer.storage()
-        }
-
-        return .readBuffer.buffer orelse cast([*] const u8, cast(u64, 1))
-    }
-
     // Returns the whole underlying buffer.
     #[Swag.Inline]
     internal mtd bytes()->[..] const u8 => .writeBuffer ? .writeBuffer.toSlice() : .readBuffer orelse []

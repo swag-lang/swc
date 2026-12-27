@@ -49,7 +49,7 @@ func writeIndices!{T}(result: *PaletteImage, table: *const PaletteMap, image: *c
     var target       = Image.create(cast(s32, width), cast(s32, height), #sizeof(T) == 2 ? .Gray16 : .Gray8)
     let targetStride = cast(u64, target.rowStride)
     var indices: Array!{T}
-    indices.resizeUninitialized(width)
+    indices.resize(width)
     for y in cast(u64, height)
     {
         let row = source[y * sourceStride to][until cast(u64, width) * channels]

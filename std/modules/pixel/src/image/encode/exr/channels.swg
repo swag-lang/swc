@@ -53,7 +53,7 @@ private impl PartJob
         let firstRow = block * .blockRows
         let rows     = Math.min(.blockRows, .height - firstRow)
         var bytes: Array!{u8}
-        bytes.resizeUninitialized(rows * .rowBytes)
+        bytes.resize(rows * .rowBytes)
         for ref plane, index in .planes
         {
             let count  = plane.width * plane.sampleBytes

@@ -163,7 +163,7 @@ internal func developCanonPreview(bytes: [..] const u8, options: DecodeOptions, 
         }
 
         var words: Array!{u16}
-        let samples = words.emplaceSlice(count)
+        let samples = words.emplaceInitSlice(count)
         discard try decodeCanonLossless(jpeg, ref sensor.slices, samples.buffer)
         let pixels = Slice.asBytes(samples)
         layout.data.length = pixels.count

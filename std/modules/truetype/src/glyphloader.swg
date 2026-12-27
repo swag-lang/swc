@@ -232,7 +232,7 @@ func appendSimpleGlyph(face: *Face, glyphData: [..] const u8, xPpem, yPpem: u16)
     }
 
     // The output tags hold expanded flags until their coordinate deltas have been read.
-    let flags = face.work.tags.emplaceSlice(pointCount)
+    let flags = face.work.tags.emplaceInitSlice(pointCount)
     var coordinateBytes = 0_u64
     var i     = 0_u32
     while i < pointCount
@@ -306,12 +306,12 @@ func appendSimpleGlyph(face: *Face, glyphData: [..] const u8, xPpem, yPpem: u16)
         face.pointScaleKey = scaleKey
     }
 
-    let points = face.work.points.emplaceSlice(pointCount)
+    let points = face.work.points.emplaceInitSlice(pointCount)
     try checkPointCount(ref face.work)
     let yOffset = try decodeGlyphAxis!{true}(glyphData, offset, flags, points, ref face.pointScaleX)
     discard try decodeGlyphAxis!{false}(glyphData, yOffset, flags, points, ref face.pointScaleY)
 
-    let contours = face.work.contours.emplaceSlice(contourCount)
+    let contours = face.work.contours.emplaceInitSlice(contourCount)
     for index in contourCount
     {
         contours[index] = cast(s16, startPoint + Math.readBigEndian!{u16}(contourEnds, cast(u64, index) * 2))

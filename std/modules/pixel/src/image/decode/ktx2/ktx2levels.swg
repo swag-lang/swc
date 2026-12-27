@@ -49,7 +49,7 @@ impl Ktx2Levels
     func indexSize(prefix: [..] const u8)->u64 fail
     {
         try checkHeader(prefix)
-        return HeaderSize + cast(u64, Math.max(Math.readLittleEndian!{u32}(prefix.buffer + 40), 1_u32)) * 24
+        return HeaderSize + cast(u64, Math.max(Math.readLittleEndian!{u32}(prefix, 40), 1_u32)) * 24
     }
 
     // Parses the level index from a prefix of a KTX2 file holding at least
@@ -66,19 +66,18 @@ impl Ktx2Levels
             fail InvalidFormatError{"KTX2 level index is truncated"}
         }
 
-        let bytes = prefix.buffer
-        if Math.readLittleEndian!{u32}(bytes + 28) > 1 or
-           Math.readLittleEndian!{u32}(bytes + 32) > 1 or
-           Math.readLittleEndian!{u32}(bytes + 36) != 1
+        if Math.readLittleEndian!{u32}(prefix, 28) > 1 or
+           Math.readLittleEndian!{u32}(prefix, 32) > 1 or
+           Math.readLittleEndian!{u32}(prefix, 36) != 1
         {
             fail UnsupportedFormatError{"only KTX2 textures of one 2D image per level stream by level"}
         }
 
         var result: #returntype
-        result.width      = Math.readLittleEndian!{u32}(bytes + 20)
-        result.height     = Math.max(Math.readLittleEndian!{u32}(bytes + 24), 1_u32)
-        result.levelCount = Math.max(Math.readLittleEndian!{u32}(bytes + 40), 1_u32)
-        result.vkFormat   = Math.readLittleEndian!{u32}(bytes + 12)
+        result.width      = Math.readLittleEndian!{u32}(prefix, 20)
+        result.height     = Math.max(Math.readLittleEndian!{u32}(prefix, 24), 1_u32)
+        result.levelCount = Math.max(Math.readLittleEndian!{u32}(prefix, 40), 1_u32)
+        result.vkFormat   = Math.readLittleEndian!{u32}(prefix, 12)
         if not result.width or result.levelCount > 32
         {
             fail InvalidFormatError{"KTX2 dimensions or level count are invalid"}
@@ -86,11 +85,11 @@ impl Ktx2Levels
 
         // The metadata ends where the last of its sections ends.
         var metadata    = needed
-        let formatEnd   = cast(u64, Math.readLittleEndian!{u32}(bytes + 48)) + Math.readLittleEndian!{u32}(bytes + 52)
-        let keyValueEnd = cast(u64, Math.readLittleEndian!{u32}(bytes + 56)) + Math.readLittleEndian!{u32}(bytes + 60)
+        let formatEnd   = cast(u64, Math.readLittleEndian!{u32}(prefix, 48)) + Math.readLittleEndian!{u32}(prefix, 52)
+        let keyValueEnd = cast(u64, Math.readLittleEndian!{u32}(prefix, 56)) + Math.readLittleEndian!{u32}(prefix, 60)
         metadata = Math.max(metadata, formatEnd, keyValueEnd)
-        let globalOffset = Math.readLittleEndian!{u64}(bytes + 64)
-        let globalLength = Math.readLittleEndian!{u64}(bytes + 72)
+        let globalOffset = Math.readLittleEndian!{u64}(prefix, 64)
+        let globalLength = Math.readLittleEndian!{u64}(prefix, 72)
         if globalLength
         {
             try checkRange(globalOffset, globalLength)
@@ -100,8 +99,8 @@ impl Ktx2Levels
         result.metadataSize = metadata
         for level in result.levelCount
         {
-            let entry = bytes + HeaderSize + cast(u64, level) * 24
-            let range = Ktx2LevelRange{Math.readLittleEndian!{u64}(entry), Math.readLittleEndian!{u64}(entry + 8)}
+            let entry = HeaderSize + cast(u64, level) * 24
+            let range = Ktx2LevelRange{Math.readLittleEndian!{u64}(prefix, entry), Math.readLittleEndian!{u64}(prefix, entry + 8)}
             if range.offset < metadata or not range.size
             {
                 fail InvalidFormatError{"a KTX2 level overlaps the metadata or is empty"}

@@ -509,7 +509,7 @@ internal func unpackReducedSonySensor(bytes: [..] const u8, sensor: *const SonyS
     let first     = bytes[sensor.data.offset until sensor.data.offset + sensor.data.length]
     let pitch     = cast(u64, sensor.width)
     var scratch: Array!{u16}
-    let samples   = scratch.emplaceSlice(pitch)
+    let samples   = scratch.emplaceInitSlice(pitch)
     var output    = target
     let firstX    = crop.cropX + 2 * (step / 2)
     let lastX     = (width - 1) * step
@@ -559,7 +559,7 @@ internal func decodeSonySensor(bytes: [..] const u8, options: DecodeOptions)->So
     {
         let count = cast(u64, layout.width) * layout.height
         result.samples.reserve(count)
-        result.samples.resizeUninitialized(count)
+        result.samples.resize(count)
         try unpackSonySensor(bytes, ref layout, result.samples.toSlice())
     }
 

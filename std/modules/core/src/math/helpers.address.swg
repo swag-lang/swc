@@ -6,23 +6,23 @@
 using Swag
 
 // Reads the big-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, NeedsTrust("nothing says how many bytes the address has")]
 func readBigEndian!{T}(source: [*] const u8)->T => bigEndianToNative(cast([*] const T, source)[0])
 
 // Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, NeedsTrust("nothing says how many bytes the address has")]
 func readLittleEndian!{T}(source: [*] const u8)->T
     where never writes => littleEndianToNative(cast([*] const T, source)[0])
 
 // Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, NeedsTrust("nothing says how many bytes the address has")]
 func writeBigEndian!{T}(target: [*] u8, value: T)
 {
     cast([*] T, target)[0] = nativeToBigEndian(value)
 }
 
 // Stores `value` at `target` as a little-endian integer. `target` needs no alignment.
-#[ConstExpr, Inline]
+#[ConstExpr, Inline, NeedsTrust("nothing says how many bytes the address has")]
 func writeLittleEndian!{T}(target: [*] u8, value: T)
 {
     cast([*] T, target)[0] = nativeToLittleEndian(value)

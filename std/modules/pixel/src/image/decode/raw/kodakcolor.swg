@@ -323,7 +323,7 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
     }
 
     var linear: Array!{u16}
-    linear.resizeUninitialized(pixels * 3)
+    linear.resize(pixels * 3)
     let reader       = Reader{bytes, littleEndian: preview.littleEndian}
     let color        = prepareKodakColor(ref reader, calibration, preview.layout)
     let source       = try reader.checkedRange(preview.data.offset, preview.data.length)

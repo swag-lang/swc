@@ -449,7 +449,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
     if info.workingDirectory
     {
         directory16  = Utf16.toZeroTerminated(nativePath(info.workingDirectory).toString())
-        directoryPtr = directory16.storage()
+        directoryPtr = directory16.toSlice().buffer
     }
 
     var environmentBlock: Array!{u16}
@@ -458,7 +458,7 @@ internal func startProcessNative(info: StartInfo)->Process fail
     if info.environment
     {
         environmentBlock = buildEnvironmentBlock(info.environment)
-        environmentPtr   = cast(LPVOID, environmentBlock.storage())
+        environmentPtr   = cast(LPVOID, environmentBlock.toSlice().buffer)
         creationFlags    |= CREATE_UNICODE_ENVIRONMENT
     }
 

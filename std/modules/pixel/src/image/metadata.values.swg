@@ -70,8 +70,8 @@ func densityOf(metadata: [..] const ImageMetadata)->Density
 
     for ref record in metadata where isDensityRecord(record) and record.value[8] == 1
     {
-        let x = Math.readBigEndian!{u32}(record.value.storage())
-        let y = Math.readBigEndian!{u32}(record.value.storage() + 4)
+        let x = Math.readBigEndian!{u32}(record.value.toSlice(), 0)
+        let y = Math.readBigEndian!{u32}(record.value.toSlice(), 4)
         if x and y
         {
             return Density{perInch(x), perInch(y)}
@@ -226,8 +226,8 @@ internal func meterRecord(x, y: u32)->ImageMetadata
     var result: #returntype
     result.tag = DensityTag
     result.value.resize(9)
-    Math.writeBigEndian!{u32}(result.value.storage(), x)
-    Math.writeBigEndian!{u32}(result.value.storage() + 4, y)
+    Math.writeBigEndian!{u32}(result.value.toSlice(), 0, x)
+    Math.writeBigEndian!{u32}(result.value.toSlice(), 4, y)
     result.value[8] = 1
     return result
 }
@@ -251,8 +251,8 @@ internal func writeJfifDensity(output: [..] u8, density: Density)
                    Math.abs(Math.round(metric) - metric) < 0.01 and
                    Math.abs(Math.round(height) - height) < 0.01
     output[0] = isMetric ? 2 : 1
-    Math.writeBigEndian!{u16}(output.buffer + 1, cast(u16, Math.clamp(Math.round(isMetric ? metric : density.x), 1.0, 65535.0)))
-    Math.writeBigEndian!{u16}(output.buffer + 3, cast(u16, Math.clamp(Math.round(isMetric ? height : density.y), 1.0, 65535.0)))
+    Math.writeBigEndian!{u16}(output, 1, cast(u16, Math.clamp(Math.round(isMetric ? metric : density.x), 1.0, 65535.0)))
+    Math.writeBigEndian!{u16}(output, 3, cast(u16, Math.clamp(Math.round(isMetric ? height : density.y), 1.0, 65535.0)))
 }
 
 // Writes the payload of a PNG `iTXt` chunk that holds an XMP packet.
@@ -298,8 +298,8 @@ private
                 return 0
             }
 
-            let bottom = Math.readLittleEndian!{u32}(field.bytes.storage() + 4)
-            return bottom ? cast(f64, Math.readLittleEndian!{u32}(field.bytes.storage())) / cast(f64, bottom) : 0.0
+            let bottom = Math.readLittleEndian!{u32}(field.bytes.toSlice(), 4)
+            return bottom ? cast(f64, Math.readLittleEndian!{u32}(field.bytes.toSlice(), 0)) / cast(f64, bottom) : 0.0
         }
 
         let unit  = fields.find(Exif.TagResolutionUnit)

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Parser.Regex
 #global internal
 
@@ -721,14 +722,14 @@ func assertionHolds(kind: AssertKind, hay: [..] const u8, pos: u64)->bool
     var beforeIsWord = false
     if pos > 0
     {
-        let before = Utf8.decodeLastRune(Swag.makeSlice(hay.buffer, pos))
+        let before = Utf8.decodeLastRune(hay[until pos])
         beforeIsWord = Unicode.isWord(before.c)
     }
 
     var afterIsWord = false
     if pos < count
     {
-        let after = Utf8.decodeRune(Swag.makeSlice(hay.buffer + pos, count - pos))
+        let after = Utf8.decodeRune(hay[pos to])
         afterIsWord = Unicode.isWord(after.c)
     }
 

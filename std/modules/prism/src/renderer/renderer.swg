@@ -148,6 +148,7 @@ struct Renderer
     defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
     decalGrid:                           ElementArray         // World-space projection lists in material paint order.
     bakedIrradianceTable: BakedIrradianceTable
+    reflectionCaptureTable: ReflectionCaptureTable
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.
@@ -196,6 +197,7 @@ struct Renderer
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
     cooking:                             CookChoices             // What is cooked into `cookCache`.
+    meshDecodeBudget:                    u64 = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
     interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
@@ -296,6 +298,7 @@ impl Renderer
                               lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
+                              meshDecodeBudget: options.cook.cookMemoryBudget,
                               streamOnUpload: options.streamOnUpload,
                               fixedFrameSeconds: fixedFrameSecondsOf(options.pacing),
                               frames: FrameRing.create(2),

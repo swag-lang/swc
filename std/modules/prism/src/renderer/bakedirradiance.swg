@@ -22,6 +22,13 @@ impl Scene
             {
                 fail InvalidFormatError{"Invalid baked irradiance texture, UV set, transform or strength."}
             }
+
+            let direction = ref binding.direction
+            if direction.texture != NoTexture and
+               (.imageOf({texture: direction.texture}) >= .images.count or not direction.scale.isFinite() or not direction.offset.isFinite())
+            {
+                fail InvalidFormatError{"Invalid baked irradiance direction texture or coefficients."}
+            }
         }
 
         if .bakedIrradiance.isEmpty()
@@ -71,14 +78,15 @@ struct BakedIrradianceTable
 {
     buffer: ElementArray = {concurrentRead: true}
     data:   Array!{Vector4}
-    atlas:  HashTable!{u32, u32}
+    atlas:  HashTable!{u64, u32}     // Image index and whether it is read as sRGB, in the low bit.
     dirty:  DirtyRecords
     demand: Array!{BakedIrradianceDemand}
 }
 
 struct BakedIrradianceDemand
 {
-    image: u32 = NoImage
+    image:        u32 = NoImage
+    coefficients: u32 = NoImage
     set:   u32
     scale: f32
 }
@@ -97,46 +105,72 @@ impl BakedIrradianceTable
         for ref binding, index in scene.bakedIrradiance
         {
             let image = scene.imageOf(binding.map)
-            var record: u32
-            if let found = .atlas.tryFind(image)
-            {
-                record = found.value
-            }
-            else
-            {
-                record = cast(u32, .data.count)
-                .atlas[image] = record
-                let entry = renderer.colorEntries[image]
-                let texture = renderer.isImagePlaceholder(entry) ? 0 : entry.index
-                .data.add({cast #bit(f32, texture), 0, 0, 0})
-            }
-
-            let sampler = scene.textures[binding.map.texture].sampler
-            let entry = sampler < scene.samplers.count ? renderer.samplerEntries[sampler].index : renderer.clampEntry.index
+            let record = .registerImage(renderer, image, true)
+            let sampler = samplerOf(renderer, scene, binding.map.texture)
             let rows  = TextureMapping.of(binding.map)
             let first = index * Shading.BakedIrradianceStride
             .data[first] = rows.row0
             .data[first + 1] = rows.row1
-            .data[first + 2] = {cast #bit(f32, record), cast #bit(f32, entry), cast #bit(f32, binding.map.texCoord), binding.strength}
-            if let streaming = renderer.imageStreaming where streaming.images[image].stage != .Idle
-            {
-                if .demand.isEmpty()
-                {
-                    .demand.resize(count)
-                }
+            .data[first + 2] = {cast #bit(f32, record), cast #bit(f32, sampler), cast #bit(f32, binding.map.texCoord), binding.strength}
 
-                let axes = binding.map.transform.axes()
-                let scale = Math.max(axes.u.length(), axes.v.length())
-                .demand[index] = {image, binding.map.texCoord, scale}
+            let direction = ref binding.direction
+            let coefficients = scene.imageOf({texture: direction.texture})
+            if coefficients != NoImage
+            {
+                let location = .registerImage(renderer, coefficients, false)
+                let directionSampler = samplerOf(renderer, scene, direction.texture)
+                .data[first + 1].w = cast #bit(f32, cast(u32, .data.count))
+                .data.add([direction.scale, direction.offset, {cast #bit(f32, location), cast #bit(f32, directionSampler), 0, 0}])
+            }
+
+            if let streaming = renderer.imageStreaming
+            {
+                let color = streaming.images[image].stage != .Idle ? image : NoImage
+                let data = coefficients != NoImage and streaming.images[coefficients].stage != .Idle ? coefficients : NoImage
+                if color != NoImage or data != NoImage
+                {
+                    if .demand.isEmpty()
+                    {
+                        .demand.resize(count)
+                    }
+
+                    let axes = binding.map.transform.axes()
+                    let scale = Math.max(axes.u.length(), axes.v.length())
+                    .demand[index] = {image: color, coefficients: data, set: binding.map.texCoord, scale: scale}
+                }
             }
         }
 
         .dirty.markAll()
     }
 
-    mtd publish(image, texture: u32)
+    private func samplerOf(renderer: *const Renderer, scene: *const Scene, texture: u32)->u32
     {
-        if let found = .atlas.tryFind(image)
+        let sampler = scene.textures[texture].sampler
+        return sampler < scene.samplers.count ? renderer.samplerEntries[sampler].index : renderer.clampEntry.index
+    }
+
+    private func imageKey(image: u32, color: bool)->u64 => cast(u64, image) * 2 + cast(u64, color)
+
+    private mtd registerImage(renderer: *const Renderer, image: u32, color: bool)->u32
+    {
+        let key = imageKey(image, color)
+        if let found = .atlas.tryFind(key)
+        {
+            return found.value
+        }
+
+        let record = cast(u32, .data.count)
+        let entry = color ? renderer.colorEntries[image] : renderer.dataEntries[image]
+        let texture = renderer.isImagePlaceholder(entry) ? 0 : entry.index
+        .data.add({cast #bit(f32, texture), 0, 0, 0})
+        .atlas[key] = record
+        return record
+    }
+
+    mtd publish(image, texture: u32, color: bool)
+    {
+        if let found = .atlas.tryFind(imageKey(image, color))
         {
             let entry = ref .data[found.value].x
             if cast #bit(u32, deref entry) != texture

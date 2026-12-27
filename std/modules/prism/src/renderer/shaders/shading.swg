@@ -191,8 +191,8 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
     }
 
-    let irradiance = reader.bakedIrradiance(frame.previousTransforms.y, draw)
-    var color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended, irradiance, reader.material)
+    let irradiance = reader.bakedIrradiance(frame.previousTransforms.y, draw, core.normal)
+    var color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended, irradiance, reader.material, frame.previousTransforms.z)
     if surface.iris.x > 0
     {
         color *= surface.irisAmbient()

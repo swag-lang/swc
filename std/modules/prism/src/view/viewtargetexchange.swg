@@ -192,6 +192,24 @@ impl ViewTargetExchange
         return true
     }
 
+    // Gets the last slot retirement ticket, once the presenter has returned all frames.
+    internal mtd drainTicket()->{ready: bool, ticket: Gpu.SubmitTicket}
+    {
+        Sync.scopedLock(ref .lock)
+        var value = 0_u64
+        for slot in .slots
+        {
+            if slot.state != .Idle and slot.state != .Retired
+            {
+                return {false, {}}
+            }
+
+            value = Math.max(value, slot.retirement)
+        }
+
+        return {true, {.Graphics, value}}
+    }
+
     private mtd find(lease: ViewTargetLease, state: ViewTargetState)->maybe *ViewTargetSlot
         where result from me
     {

@@ -149,32 +149,51 @@ impl MeshCook
         return result
     }
 
-    // Estimate peak ordinary allocations from the declared geometry before any
-    // source ranges are queued. Scale for generated tangents that can split
-    // vertices and for both the compressed and inflated forms of a range.
-    internal func workingBytes(file: *const PrimitiveFile, paged: bool)->u64
+    // Source ranges only overlap the decode phase. Account for staging alignment
+    // and both the stored and the inflated forms of encoded views.
+    internal func decodeBytes(file: *const PrimitiveFile)->u64
     {
-        func add(bytes: u64, count, stride: u64)->u64
-        {
-            return count > (Swag.U64.Max - bytes) / stride ? Swag.U64.Max : bytes + count * stride
-        }
-
-        let indices  = Math.max(file.indexCount, file.vertexCount)
-        let splits   = not file.hlod and file.recipe.tangentSet != Gltf.Missing
+        let indices = Math.max(file.indexCount, file.vertexCount)
+        let splits  = not file.hlod and file.recipe.tangentSet != Gltf.Missing
         let vertices = splits ? indices : file.vertexCount
-        var bytes    = add(8 * 1024 * 1024, vertices, paged ? 256 : 320)
-        bytes = add(bytes, indices, paged ? 64 : 48)
+        var codec = file.recipe.dracoDecoder != null
+        var bytes = 8 * 1024 * 1024_u64
         for range in file.ranges
         {
-            bytes = add(bytes, range.size, 1)
+            if range.size > Swag.U64.Max / 2
+            {
+                return Swag.U64.Max
+            }
+
+            let staged = Streaming.StagingArena.classOf(Math.max(range.size, 1))
+            bytes = Cook.addWorkingBytes(bytes, Streaming.StagingArena.capacityOf(staged), 1)
             if range.isEncoded()
             {
-                bytes = add(bytes, range.encoding.byteLength, 1)
-                bytes = add(bytes, range.encoding.count, Math.max(range.encoding.byteStride, 1))
+                codec = true
+                bytes = Cook.addWorkingBytes(bytes, range.encoding.byteLength, 1)
+                bytes = Cook.addWorkingBytes(bytes, range.encoding.count, Math.max(range.encoding.byteStride, 1))
             }
         }
 
-        return bytes
+        // Allow both decoded attributes and packed vertices during conversion,
+        // with up to three further UV sets and a color. Codec and tangent work
+        // keep the more conservative workspace for temporary and split data.
+        const PackedVertexBytes = #sizeof(Vertex) + 10 * #sizeof(f32)
+        let extra = codec or splits
+        bytes = Cook.addWorkingBytes(bytes, vertices, extra ? 320 : 2 * PackedVertexBytes)
+        return Cook.addWorkingBytes(bytes, indices, extra ? 48 : 2 * #sizeof(u32))
+    }
+
+    // Decoding and building the hierarchy share one reservation. Its size must
+    // cover either phase because the cook releases the source ranges before
+    // starting the simplifier.
+    internal func workingBytes(file: *const PrimitiveFile, paged: bool)->u64
+    {
+        let indices  = Math.max(file.indexCount, file.vertexCount)
+        let splits   = not file.hlod and file.recipe.tangentSet != Gltf.Missing
+        let vertices = splits ? indices : file.vertexCount
+        let bytes    = Cook.addWorkingBytes(8 * 1024 * 1024, vertices, paged ? 256 : 320)
+        return Math.max(decodeBytes(file), Cook.addWorkingBytes(bytes, indices, paged ? 64 : 48))
     }
 
     // Cooks the levels of `primitive`: level zero as imported, then coarser ones while the
@@ -533,15 +552,17 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         }
     }
 
-    let primitive = try file.decode(ranges.toSlice())
+    var primitive = try file.decode(ranges.toSlice())
+    let publish = cacheable and
+                  digests.count == ranges.count and
+                  MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
+    ranges.clear()
+    context.releaseSourceRanges()
     if context.isCancelled()
     {
         return false
     }
 
-    let publish = cacheable and
-                  digests.count == ranges.count and
-                  MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
     context.sourceChanged = cacheable and not publish
     if cook.paged and MeshPageCook.supports(ref primitive)
     {
@@ -563,10 +584,17 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     return true
 }
 
-private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *const Primitive, cook: MeshCook, cache: *Cook.Cache, publish: bool)->bool
+private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Primitive, cook: MeshCook, cache: *Cook.Cache, publish: bool)->bool
 {
     let streams = GeometryStreams.build(primitive)
     let head    = geometryHead(primitive, streams)
+
+    // The partitioner still needs positions and indices. The other attributes
+    // are already interleaved into the vertex streams used to write the pages.
+    primitive.normals.free()
+    primitive.tangents.free()
+    primitive.texCoordSets.free()
+    primitive.colors.free()
     let view    = streams.view(primitive.indices.toSlice())
     let dag     = MeshPageCook.build(primitive, head, view, context)
     if context.isCancelled()

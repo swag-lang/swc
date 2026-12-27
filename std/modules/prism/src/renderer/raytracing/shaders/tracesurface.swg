@@ -55,7 +55,7 @@ func refract(direction, normal: F32x3, ratio: f32)->F32x3
 
 impl TraceScene
 {
-    mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates)->F32x4
+    mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates, normal: F32x3)->F32x4
     {
         let index = bufferAt!{u32}(tables.y)[instance]
         if index == 0
@@ -70,15 +70,30 @@ impl TraceScene
         }
 
         let place = .setPlace(at, map.set)
-        var level = 0_f32
-        if place.area > 0
+        let area = place.area * edgeArea(map.u.xy, map.v.xy)
+        let uv = map.position(place.uv)
+        let value = tracedIrradianceTexel(map.texture, map.sampler, uv, area)
+        let coefficients = irradianceCoefficients(tables.x, map.coefficientRecord)
+        var strength = map.strength
+        if coefficients.x != 0
         {
-            let size = cast(F32x2, Swag.Gpu.extent(textureAt(map.texture)))
-            let area = place.area * edgeArea(map.u.xy, map.v.xy)
+            let sample = tracedIrradianceTexel(coefficients.x, coefficients.y, uv, area)
+            strength *= directionalIrradiance(tables.x, map.coefficientRecord, sample, normal)
+        }
+
+        return withAlpha(value.xyz * strength, 1)
+    }
+
+    private func tracedIrradianceTexel(texture, sampler: u32, uv: F32x2, area: f32)->F32x4
+    {
+        var level = 0_f32
+        if area > 0
+        {
+            let size = cast(F32x2, Swag.Gpu.extent(textureAt(texture)))
             level = 0.5 * Swag.log2(Swag.max(1, area * size.x * size.y))
         }
 
-        return withAlpha(sampleTexture(map.texture, map.sampler, map.position(place.uv), level).xyz * map.strength, 1)
+        return sampleTexture(texture, sampler, uv, level)
     }
 
 
@@ -139,12 +154,6 @@ impl TraceScene
             at.uvArea    = at.footprint * edgeArea(uvB - uvA, uvC - uvA)
         }
 
-        let irradiance = .frame().irradiance.xy
-        if irradiance.x != 0 and irradiance.y != 0
-        {
-            result.irradiance = .bakedIrradiance(irradiance, hit.instance, ref at)
-        }
-
         let material = .material(primitive.z)
         let emission = material.emission
         let flags    = cast #bit (u32, emission.w)
@@ -203,6 +212,12 @@ impl TraceScene
 
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
+        let irradiance = .frame().irradiance.xy
+        if irradiance.x != 0 and irradiance.y != 0 and not result.isUnlit
+        {
+            result.irradiance = .bakedIrradiance(irradiance, hit.instance, ref at, result.normal)
+        }
+
         if result.isFront or (flags & MaterialDoubleSided) != 0
         {
             var emitted = emission.xyz

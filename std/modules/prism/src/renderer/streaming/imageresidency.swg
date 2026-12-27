@@ -1084,8 +1084,7 @@ internal impl Renderer
         for slot, binding in world.irradianceSlots where binding <= bindings.count
         {
             let map = ref bindings[binding - 1]
-            let box = world.boxes[slot]
-            if map.image == NoImage or planes.classify(box) == .Outside
+            if (map.image == NoImage and map.coefficients == NoImage) or planes.classify(world.boxes[slot]) == .Outside
             {
                 continue
             }
@@ -1110,7 +1109,15 @@ internal impl Renderer
 
             if demand != UnseenDemand
             {
-                streaming.addDemand(map.image, demand, coverage * weight)
+                if map.image != NoImage
+                {
+                    streaming.addDemand(map.image, demand, coverage * weight)
+                }
+
+                if map.coefficients != NoImage and map.coefficients != map.image
+                {
+                    streaming.addDemand(map.coefficients, demand, coverage * weight)
+                }
             }
         }
     }

@@ -89,6 +89,8 @@ impl TraceScene
             diffuse = surface.irradiance.xyz / Pi
         }
 
+        let local = localReflection(.frame().irradiance.z, surface.position, mirror, surface.roughness)
+        radiance = mix(radiance, local.xyz, local.w)
         let material = .material(surface.material)
         let texture = cast #bit(u32, material.reflectionU.w)
         if texture != 0 and material.terrainParameters.w != 0

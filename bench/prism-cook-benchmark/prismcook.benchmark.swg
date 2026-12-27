@@ -24,7 +24,10 @@ using Core, Core.Math, Core.Math.Geometry, Core.Threading
     let device:   IDevice = ref recorded
     let target = expect device.createTarget({width: 64, height: 64})
     defer device.destroyTarget(target)
-    var renderer = expect Renderer.create(device, {quality: .Reference, cook: {directory: directory.toString(), racyWindow: 0}})
+    let budget = Env.variable("PRISM_COOK_BENCH_MEMORY")
+    let cookMemoryBudget = budget.isEmpty() ? Cook.DefaultMemoryBudget : expect StrConv.toU64(budget)
+    var renderer = expect Renderer.create(device, {quality: .Reference,
+                                                  cook: {directory: directory.toString(), racyWindow: 0, cookMemoryBudget: cookMemoryBudget}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
 
@@ -53,6 +56,7 @@ using Core, Core.Math, Core.Math.Geometry, Core.Threading
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.failed == 0, "mesh streaming failed")
+        Swag.require(not mesh.limitedCook, "the cook budget did not admit the full hierarchy")
         let settled = stats.resident == 1 and
                       mesh.cuts and
                       not mesh.clusters.isEmpty() and
@@ -68,6 +72,9 @@ using Core, Core.Math, Core.Math.Geometry, Core.Threading
     cookBenchEvent("hierarchy_published")
     total.report("total")
     let cached   = unwrap renderer.cookCache
+    let reserved = cached.stats().cookMemoryPeak
+    Swag.require(reserved <= cookMemoryBudget)
+    Console.println(Format.toString("PRISM_BENCH memory % %", cookMemoryBudget, reserved))
     let packPath = cached.localPath(MeshCook.cooker(), mesh.cook.key)
     let pack     = expect Streaming.Pack.Index.load(packPath.toString())
     Swag.require(pack.find(MeshCook.Resource) == Streaming.Pack.NoResource, "pack contains classic levels")

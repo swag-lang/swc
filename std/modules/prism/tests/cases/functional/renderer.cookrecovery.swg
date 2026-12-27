@@ -283,3 +283,50 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
         }
     }
 }
+
+// Deferred geometry still needs a reservation with the cook cache disabled.
+// Contending loads wait without reading, and a smaller budget gives a temporary preview.
+#test
+{
+    var files = documentFiles()
+    let path = writeWavesDocument(ref files, 192, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref scene.meshes[0].primitives[0].deferred
+    let full = MeshCook.decodeBytes(primitive)
+    let preview = meshPreviewBytes(primitive) + 1024 * 1024
+    Swag.require(preview < full)
+
+    for budget in [full, preview]
+    {
+        let streaming = MeshStreaming.create(null, false, decodeBudget: budget)
+        defer MeshStreaming.close(streaming)
+        streaming.loader = Streaming.Loader.create({manual: true})
+        let file = Memory.new!{PrimitiveFile}()
+        deref file = deref primitive
+        streaming.meshes.add({file: file, profileName: "Uncooked wave"})
+        let mesh = ref streaming.meshes[0]
+        scope
+        {
+            let competing = Cook.reserveProcessCookMemory(budget, budget)
+            Swag.require(competing.hasValue())
+            streaming.start(1)
+            Swag.require(mesh.waitingCook and not mesh.request.isValid())
+            Swag.check(streaming.loader.stats().bytesRead == 0)
+        }
+
+        streaming.followDemandOf(0)
+        Swag.require(not mesh.waitingCook and mesh.request.isValid())
+        streaming.loader.waitFor(mesh.request)
+        let geometry = expect geometryOf(streaming.loader.data(mesh.request))
+        Swag.check(not mesh.wholeCooking and geometry.view.indices.count != 0)
+        if budget == full
+        {
+            Swag.check(not mesh.limitedCook and geometry.view.indices.count == primitive.indexCount)
+        }
+        else
+        {
+            Swag.check(mesh.limitedCook and geometry.view.indices.count < primitive.indexCount)
+            Swag.check(streaming.loader.stats().bytesRead == 0)
+        }
+    }
+}

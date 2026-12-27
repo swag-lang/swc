@@ -235,7 +235,7 @@ struct CacheTier
     shared:     bool
     local:      maybe *LocalCacheDirectory
 
-    // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
+    // A shared tier orders its jobs on a dedicated executor.
     executor:     Executor
     work:         Work
     mutex:        Mutex
@@ -249,6 +249,9 @@ struct CacheTier
     writeFailures: u64
     skippedWrites: u64
     wasRemote:     bool    // The worker has seen a remote mount at this path.
+    sharedJournal: String
+    sharedReserve: u64
+    closeAt:       u64     // Zero while the cache accepts shared work. Guarded by mutex.
 }
 
 // Renderers may open separate caches on the same local directory. Its writers must
@@ -442,6 +445,7 @@ enum TierJobKind
 {
     Find
     Write
+    Clean
 }
 
 // One operation on a shared tier, owned by its waiter until it gives up, then by the tier.
@@ -515,12 +519,41 @@ impl Cache
         }
 
         .sources.open(indexPath, options.racyWindow)
+        let temporary = Env.getSpecialDirectory(.Temp)
+        for tier in .tiers where tier.shared
+        {
+            let local = Path.directoryName(indexPath) orelse temporary.toString()
+            tier.sharedJournal = Path.combine(local, Format.toString(".prism-shared-%", Hash.xxHash64(tier.path)))
+            tier.sharedReserve = options.localFreeSpaceReserve
+            if not Swag.jit() and tier.access != .Read and Directory.exists(tier.sharedJournal)
+            {
+                let job = Memory.new!{TierJob}()
+                job.kind = .Clean
+                job.abandoned = true
+                tier.post(job)
+            }
+        }
         .evict()
     }
 
-    // Finishes queued writes, saves the source index, and stops the cache workers.
+    // Let streaming and baking callers stop waiting for shared work during shutdown.
+    internal mtd beginSharedClose()
+    {
+        for tier in .tiers where tier.shared
+        {
+            Sync.scopedLock(ref tier.mutex)
+            if not tier.closeAt
+            {
+                tier.closeAt = monotonicMilliseconds() + 500
+                tier.space.wakeAll()
+            }
+        }
+    }
+
+    // Finishes local writes, saves the source index, and gives shared I/O a short grace period.
     mtd opDrop()
     {
+        .beginSharedClose()
         .writes.close()
         catch .flush()
         for tier in .tiers
@@ -1592,7 +1625,7 @@ internal impl Cache
             while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count)
             {
                 let spent = monotonicMilliseconds() - start
-                if not waitForSpace or spent >= .options.sharedTimeout or tier.offlineUntil > monotonicMilliseconds()
+                if not waitForSpace or spent >= .options.sharedTimeout or tier.closeAt or tier.offlineUntil > monotonicMilliseconds()
                 {
                     tier.skippedWrites += 1
                     return
@@ -1600,7 +1633,7 @@ internal impl Cache
                 discard tier.space.waitFor(ref tier.mutex, cast(u32, .options.sharedTimeout - spent))
             }
 
-            if tier.offlineUntil > monotonicMilliseconds()
+            if tier.closeAt or tier.offlineUntil > monotonicMilliseconds()
             {
                 tier.skippedWrites += 1
                 return
@@ -1627,7 +1660,7 @@ impl CacheTier
     {
         .mutex.lock()
         defer .mutex.unlock()
-        return .offlineUntil > monotonicMilliseconds()
+        return .closeAt != 0 or .offlineUntil > monotonicMilliseconds()
     }
 
     // Skips the tier for `milliseconds`.
@@ -1683,16 +1716,18 @@ impl CacheTier
             }
 
             let current = unwrap job
-            // A disconnected mount can expose a writable local directory at the same path.
-            let remote = Directory.isRemote(.path)
-            .wasRemote = .wasRemote or remote
-            if remote or not .wasRemote
+            if Swag.jit()
             {
-                current.run(requireRemote: .wasRemote)
-                if .wasRemote and current.found and not Directory.isRemote(.path)
+                let remote = Directory.isRemote(.path)
+                .wasRemote = .wasRemote or remote
+                if remote or not .wasRemote
                 {
-                    current.found = false
+                    current.run(requireRemote: .wasRemote)
                 }
+            }
+            else
+            {
+                catch .runSharedJob(current)
             }
             if current.charge
             {
@@ -1730,7 +1765,7 @@ impl CacheTier
 #[Swag.NoDoc]
 impl TierJob
 {
-    // Performs the job on the thread of its tier.
+    // Performs synchronous filesystem work in the process that owns the job.
     mtd run(requireRemote: bool)
     {
         if .kind == .Write

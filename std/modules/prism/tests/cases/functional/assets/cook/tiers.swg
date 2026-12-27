@@ -186,6 +186,47 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.check(not File.exists(Path.combine(exposed, Cook.Cache.fileName(Baker, key))))
 }
 
+// Recovery may remove one interrupted upload while another publisher still owns its stage.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let directory = CookDirectory.create("shared-stages")
+    let nas = directory.file("nas")
+    let local = directory.file("local")
+    let journal = Path.combine(local, Format.toString(".prism-shared-%", Hash.xxHash64(nas)))
+    expect Directory.create(nas, true)
+    expect Directory.create(journal, true)
+    let path = Path.combine(nas, "result.swagpack")
+    var orphan = File.stage(path)
+    var active = File.stage(path)
+    var unrelated = File.stage(path)
+    for stage in [orphan.path.toString(), active.path.toString(), unrelated.path.toString()]
+    {
+        discard expect File.writeAllBytes(stage, "unfinished")
+    }
+
+    let orphanRecord = Path.combine(journal, Path.fileName(orphan.path) orelse "")
+    let activeRecord = Path.combine(journal, Path.fileName(active.path) orelse "")
+    discard expect File.writeAllBytes(orphanRecord, "")
+    var lease = expect Cook.tryLockLocalWriter(activeRecord)
+    Swag.require(lease.isOpen())
+    let pending = Cook.cleanSharedStages(nas, journal, requireRemote: false)
+    Swag.check(pending)
+    Swag.check(not File.exists(orphan.path) and not File.exists(orphanRecord))
+    Swag.check(File.exists(active.path) and File.exists(unrelated.path))
+
+    lease.close()
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: local}, {path: nas, shared: true}], sharedTimeout: PatientTimeout})
+    cache.tiers[1].work.wait()
+    Swag.check(not File.exists(active.path) and countCookFiles(journal, ".tmp") == 0)
+    Swag.check(File.exists(unrelated.path))
+}
+
 // Publishers of one key at once, as two machines or threads cooking the same inputs, leave one
 // valid file and no temporary one.
 #test

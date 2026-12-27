@@ -445,6 +445,7 @@ impl Renderer
 
     mtd opDrop()
     {
+        .cookCache?.beginSharedClose()
         .finishFrames()
 
         // Resources of frames still running on the GPU are destroyed only once they complete.

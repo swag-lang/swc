@@ -70,6 +70,7 @@ def export_cuts(directory, views):
 def read_probe(output, pass_name, cache, source):
     events, levels, views = [], [], []
     timings = {}
+    memory = {}
     for line in output.splitlines():
         if not line.startswith(MARK):
             continue
@@ -83,6 +84,9 @@ def read_probe(output, pass_name, cache, source):
             stage['cpu_s'] += int(cpu) / 1e9
         elif record == 'counts':
             triangles, threads, clusters, groups, pages, depth = map(int, payload.split())
+        elif record == 'memory':
+            budget, reserved = map(int, payload.split())
+            memory = dict(cook_budget_bytes=budget, peak_cook_reserved_bytes=reserved)
         elif record == 'cut':
             levels.append(int(payload))
         elif record == 'pack':
@@ -97,7 +101,7 @@ def read_probe(output, pass_name, cache, source):
         require(sha256(source.parent / file) == expected['sha256'], f'geometry source changed on disk: {file}')
     return dict(configuration='Release', **{'pass': pass_name}, geometry_sha256=stats['geometry_sha256'],
                 input_triangles=triangles, threads=threads, cache_dir=str(cache), events=events,
-                **timings.pop('total'), stages=timings, peak_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
+                **timings.pop('total'), **memory, stages=timings, peak_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
                 hierarchy=dict(clusters=clusters, groups=groups, pages=pages, depth=depth, cut_triangles=levels,
                                sha256=sha256(pack), pack_bytes=pack.stat().st_size)), views, stats
 
@@ -111,8 +115,11 @@ def main():
     parser.add_argument('--pass', dest='pass_name', required=True, choices=('cold', 'warm'))
     parser.add_argument('--trace', type=Path, required=True)
     parser.add_argument('--cut-output', type=Path)
+    parser.add_argument('--cook-memory-budget', type=int, help='renderer CPU cook budget in bytes')
     parser.add_argument('--timeout', type=float, required=True)
     args = parser.parse_args()
+    if args.cook_memory_budget is not None and not 0 <= args.cook_memory_budget < 2**64:
+        parser.error('--cook-memory-budget must be an unsigned 64-bit byte count')
     stage = args.stage.resolve()
     binary = stage / 'tree/std/.output/prism/test/release/x86_64/prism.test'
     require(binary.is_file(), f'Release probe missing: {binary}')
@@ -121,7 +128,8 @@ def main():
         require(not any(cache.iterdir()), 'cold cache directory is not empty')
     env = dict(os.environ, PRISM_COOK_BENCH_SOURCE=str(args.source.resolve()), PRISM_COOK_BENCH_CACHE=str(cache),
                TMPDIR=str(stage / 'temp'), SWAG_PATH=str(stage / 'tree'), SWAG_RUNTIME_THREADS=str(args.threads),
-               PRISM_COOK_BENCH_CUTS=str(args.cut_output.resolve()) if args.cut_output else '')
+               PRISM_COOK_BENCH_CUTS=str(args.cut_output.resolve()) if args.cut_output else '',
+               PRISM_COOK_BENCH_MEMORY=str(args.cook_memory_budget) if args.cook_memory_budget is not None else '')
     process = subprocess.run([str(binary), 'swag.test', 'swag.test-file=prismcook.benchmark.swg'], cwd=stage,
                              env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=args.timeout)
     print(process.stdout, end='')

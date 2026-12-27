@@ -32,7 +32,11 @@ python3 tools/tool.py std test prism -bc release --no-test-jit \
 ```
 
 For a large mesh, build the benchmark with `prism-cook-benchmark/stage_probe.py` and cook the
-mesh in a fresh cache. Pass the resulting `prism-mesh-<key>.swagpack` and the staged Release
+mesh in a fresh cache. Use `probe.py --cook-memory-budget BYTES` to set the CPU workspace
+budget. The trace reports the budget, peak reserved bytes and peak process RSS. The full
+hierarchy probe fails if the budget forces a preview or classic levels.
+
+Pass the resulting `prism-mesh-<key>.swagpack` and the staged Release
 test executable to the compaction benchmark. It copies the original into a new workspace,
 checks range reads in both representations and verifies that restoration returns the same
 SHA-256.

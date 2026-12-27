@@ -60,8 +60,8 @@ def instrument(tree):
     replace_once(time, [('const TIMER_ABSTIME', 'const CLOCK_PROCESS_CPUTIME_ID = 2_s32\nconst TIMER_ABSTIME')])
     cook = prism / 'src/renderer/cook/meshcook.swg'
     replace_once(cook, [
-        ('    let primitive = try file.decode(ranges.toSlice())',
-         '    let benchDecode = CookBenchClock.read()\n    let primitive = try file.decode(ranges.toSlice())\n'
+        ('    var primitive = try file.decode(ranges.toSlice())',
+         '    let benchDecode = CookBenchClock.read()\n    var primitive = try file.decode(ranges.toSlice())\n'
          '    benchDecode.report("decode")'),
         ('        return decodePagedMesh(context, ref primitive, cook, cache, publish)',
          '        cookBenchEvent("MeshPageCook.supports=true")\n'

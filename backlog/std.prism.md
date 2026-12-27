@@ -19,7 +19,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 ## Model formats
 
 Prism imports glTF, USD, OBJ, FBX, COLLADA, 3D Studio, 3MF, STL, PLY, ZBrush GoZ,
-Maya ASCII and Blender. These formats are left out on purpose, so no entry tracks them:
+Autodesk Maya (ASCII and Binary) and Blender. These formats are left out on purpose, so no entry tracks them:
 Alembic, STEP, IGES, X3D and VRML, LightWave,
 AutoCAD DXF, AMF, OFF, MagicaVoxel and MikuMikuDance. An application can still add one with
 `Scene.registerImporter`.

@@ -197,6 +197,10 @@ impl Reader
         return parsed.value
     }
 
+    mtd stringValue()->string fail => try .take()
+
+    mtd vector2()->Vector2 fail => {try .number(), try .number()}
+
     mtd vector3()->Vector3 fail => {try .number(), try .number(), try .number()}
 
     mtd boolean()->bool fail

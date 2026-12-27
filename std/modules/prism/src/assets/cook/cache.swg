@@ -1345,10 +1345,15 @@ internal impl Cache
             return .CacheFull
         }
 
-        // The entire staged pack must fit while the old destination is still on disk.
+        let path = Path.combine(tier.path, name)
+        let old  = catch File.info(path) orelse File.FileInfo{}
+        let otherBytes = local.used - Math.min(local.used, old.size)
+
+        // The quota counts published packs. The volume must also hold the staged
+        // pack while the old destination is still on disk.
         let needed = bytes.count + reserve
         let reclaim = needed - Math.min(needed, volume.available)
-        if reclaim or (budget and local.used > budget - bytes.count)
+        if reclaim or (budget and otherBytes > budget - bytes.count)
         {
             if not .evictTier(tier, local, bytes.count, name, reclaim) or
                (reclaim and not waitForReclaimedSpace(tier.path, needed))
@@ -1358,8 +1363,6 @@ internal impl Cache
             }
         }
 
-        let path = Path.combine(tier.path, name)
-        let old  = catch File.info(path) orelse File.FileInfo{}
         catch writeReplacing(path, bytes, minimumFreeSpace: reserve) as error
         {
             return .noteLocalWriteError(error)
@@ -1470,7 +1473,7 @@ internal impl Cache
         for file in files
         {
             let extension = Path.extension(file.fullName) orelse ""
-            if extension == ".tmp"
+            if extension == ".tmp" and File.isStagedPath(file.fullName)
             {
                 if file.lastWriteTime.isValid() and
                    cast(u64, now.ticks) > cast(u64, Time.Timestamp.fromDateTime(file.lastWriteTime).ticks) + 36_000_000_000
@@ -1492,16 +1495,19 @@ internal impl Cache
             }
         }
 
+        // The destination is kept until commit, so its blocks cannot satisfy
+        // `reclaim`. Its bytes leave the quota when the replacement is published.
+        var otherBytes = used - protectedBytes
         let budget = .options.localBudget
         let quotaRoom = budget ? budget - Math.min(budget, incoming) : Swag.U64.Max
-        let diskRoom   = reclaim ? used - Math.min(used, reclaim) : Swag.U64.Max
+        let diskRoom   = reclaim ? otherBytes - Math.min(otherBytes, reclaim) : Swag.U64.Max
         let room       = Math.min(quotaRoom, diskRoom)
-        if reclaim > used - protectedBytes or protectedBytes > quotaRoom
+        if reclaim > otherBytes
         {
             local.used = used
             return false
         }
-        if used > room
+        if otherBytes > room
         {
             // Optional detail uses spare space. Rescan first in case another process freed room.
             if isTextureMip0(protect)
@@ -1537,10 +1543,10 @@ internal impl Cache
 
                 return a.lastWriteTime <=> b.lastWriteTime
             })
-            let target = not detailFirst and used > quotaRoom ? Math.min(room, budget / 10 * 9) : room
+            let target = not detailFirst and otherBytes > quotaRoom ? Math.min(room, budget / 10 * 9) : room
             for file in kept
             {
-                if used <= target
+                if otherBytes <= target
                 {
                     break
                 }
@@ -1557,15 +1563,15 @@ internal impl Cache
                 let name = Path.fileName(file.fullName) orelse ""
                 Streaming.retireCookFile(Path.combine(tier.path, name))
                 local.forgetHit(name)
-                used -= file.size
+                otherBytes -= file.size
                 Sync.scopedLock(ref .mutex)
                 .counters.evicted      += 1
                 .counters.evictedBytes += file.size
             }
         }
 
-        local.used = used
-        return used <= room
+        local.used = otherBytes + protectedBytes
+        return otherBytes <= room
     }
 
     // Asks a shared tier for the file `path` and waits at most the shared timeout; returns the

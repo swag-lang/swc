@@ -61,6 +61,7 @@ struct Shape
     uv:           HashTable!{u32, Vector2}
     colors:       HashTable!{u32, Vector4}
     faces:        HashTable!{u32, Face}
+    groups:       HashTable!{u32, Array!{IndexRange}}
     faceCount:    u32
     intermediate: bool
 }
@@ -73,6 +74,16 @@ impl Shape
         {
             .intermediate = try reader.boolean()
             return
+        }
+
+        if isGroupComponents(name)
+        {
+            let group = objectGroup(name[1 until])
+            if group != Missing
+            {
+                discard .groups.add(group, try readComponents(reader))
+                return
+            }
         }
 
         let bracket = Utf8.lastIndexOf(name, '[')

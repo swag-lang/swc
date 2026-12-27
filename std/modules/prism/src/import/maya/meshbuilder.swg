@@ -21,6 +21,13 @@ private struct NormalLink
     rank:   u8
 }
 
+private struct FaceFragment
+{
+    firstVertex, vertexCount: u64
+    firstIndex, indexCount:   u64
+    material: u32
+}
+
 // Builds triangles and joins face normals across the soft edges of each shape.
 struct MeshBuilder
 {
@@ -41,11 +48,12 @@ struct MeshBuilder
 
 impl MeshBuilder
 {
-    mtd build(shape: *const Shape, name: string)->Primitive fail
+    mtd build(shape: *const Shape, name: string, binding: maybe *const MeshMaterialBindings)
+        ->Array!{Primitive} fail
     {
         if shape.faces.count != shape.faceCount
         {
-            fail invalidError("Maya ASCII mesh '%' is missing polygon faces", name)
+            fail invalidError("Maya mesh '%' is missing polygon faces", name)
         }
 
         .edgeCorners.clear()
@@ -56,14 +64,29 @@ impl MeshBuilder
             primitive.texCoordSets.add({})
         }
 
+        var fragments: Array!{FaceFragment}
+        let split = binding and not binding.faces.isEmpty()
+        if binding
+        {
+            primitive.material = binding.fallback
+        }
+
         for index in shape.faceCount
         {
             if index % 4096 == 0
             {
-                try checkImportCancellation("Maya ASCII")
+                try checkImportCancellation("Maya")
             }
 
+            let firstVertex = primitive.positions.count
+            let firstIndex  = primitive.indices.count
             try .addFace(shape, name, ref shape.faces[index], ref primitive)
+            if split and firstIndex != primitive.indices.count
+            {
+                fragments.add({firstVertex, primitive.positions.count - firstVertex,
+                               firstIndex, primitive.indices.count - firstIndex,
+                               (unwrap binding).material(index)})
+            }
         }
 
         if not .edgeCorners.isEmpty()
@@ -73,7 +96,74 @@ impl MeshBuilder
 
         .vertices += primitive.positions.count
         .indices  += primitive.indices.count
-        return primitive
+        if primitive.indices.isEmpty()
+        {
+            return {}
+        }
+
+        if not fragments.isEmpty()
+        {
+            let material = fragments[0].material
+            for fragment in fragments where fragment.material != material
+            {
+                return try partition(ref primitive, fragments.toSlice())
+            }
+
+            primitive.material = material
+        }
+
+        var result: #returntype
+        result.add(#move primitive)
+        return result
+    }
+
+    // The full shape supplies its normals before material boundaries split the triangles.
+    private func partition(primitive: *const Primitive, fragments: [..] const FaceFragment)
+        ->Array!{Primitive} fail
+    {
+        var result: #returntype
+        var parts:  HashTable!{u32, u32}
+        for fragment, ordinal in fragments
+        {
+            if ordinal % 4096 == 0
+            {
+                try checkImportCancellation("Maya")
+            }
+
+            if not parts.contains(fragment.material)
+            {
+                discard parts.add(fragment.material, cast(u32, result.count))
+                result.add({material: fragment.material})
+            }
+
+            let target = ref result[parts[fragment.material]]
+            let first  = fragment.firstVertex
+            let end    = first + fragment.vertexCount
+            let offset = target.positions.count
+            target.positions.add(primitive.positions[first until end])
+            target.normals.add(primitive.normals[first until end])
+            if not primitive.colors.isEmpty()
+            {
+                target.colors.add(primitive.colors[first until end])
+            }
+
+            if not primitive.texCoordSets.isEmpty()
+            {
+                if target.texCoordSets.isEmpty()
+                {
+                    target.texCoordSets.add({})
+                }
+
+                target.texCoordSets[0].add(primitive.texCoordSets[0][first until end])
+            }
+
+            for index in primitive.indices[fragment.firstIndex until fragment.firstIndex + fragment.indexCount]
+            {
+                target.indices.add(cast(u32, index - first + offset))
+            }
+        }
+
+        return result
     }
 
     private mtd addFace(shape: *const Shape, name: string, face: *const Face, primitive: *Primitive) fail
@@ -88,7 +178,7 @@ impl MeshBuilder
             let edge     = shape.edges.tryFind(id)
             if not edge
             {
-                fail invalidError("Maya ASCII mesh '%' references missing edge %", name, id)
+                fail invalidError("Maya mesh '%' references missing edge %", name, id)
             }
 
             let e     = edge.value
@@ -96,19 +186,19 @@ impl MeshBuilder
             let end   = reversed ? e.start : e.end
             if index != 0 and .corners[index - 1].end != start
             {
-                fail invalidError("Maya ASCII mesh '%' has polygon edges that do not join", name)
+                fail invalidError("Maya mesh '%' has polygon edges that do not join", name)
             }
 
             let point = shape.positions.tryFind(start)
             if not point
             {
-                fail invalidError("Maya ASCII mesh '%' references missing vertex %", name, start)
+                fail invalidError("Maya mesh '%' references missing vertex %", name, start)
             }
 
             let position = (point.value + shape.offsets.getOrDefault(start, {})) * .meters
             if not position.isFinite()
             {
-                fail invalidError("Maya ASCII mesh '%' has a vertex outside the finite position range", name)
+                fail invalidError("Maya mesh '%' has a vertex outside the finite position range", name)
             }
 
             .corners.add({id, start, end, reversed, e.smooth})
@@ -117,17 +207,17 @@ impl MeshBuilder
 
         if .corners[count - 1].end != .corners[0].start
         {
-            fail invalidError("Maya ASCII mesh '%' has a polygon whose edges do not close", name)
+            fail invalidError("Maya mesh '%' has a polygon whose edges do not close", name)
         }
 
         for uv in face.uv where uv != Missing and not shape.uv.contains(uv)
         {
-            fail invalidError("Maya ASCII mesh '%' references missing UV %", name, uv)
+            fail invalidError("Maya mesh '%' references missing UV %", name, uv)
         }
 
         for color in face.color where color != Missing and not shape.colors.contains(color)
         {
-            fail invalidError("Maya ASCII mesh '%' references missing vertex color %", name, color)
+            fail invalidError("Maya mesh '%' references missing vertex color %", name, color)
         }
 
         .cutter.cut(.outline.toSlice())
@@ -140,12 +230,12 @@ impl MeshBuilder
         let maxIndices  = Math.min(.options.maxIndices, Swag.U32.Max)
         if .vertices + primitive.positions.count + count > maxVertices
         {
-            fail limitError("Maya ASCII scene exceeds the limit of % output vertices", maxVertices)
+            fail limitError("Maya scene exceeds the limit of % output vertices", maxVertices)
         }
 
         if .indices + primitive.indices.count + .cutter.triangles.count > maxIndices
         {
-            fail limitError("Maya ASCII scene exceeds the limit of % triangle indices", maxIndices)
+            fail limitError("Maya scene exceeds the limit of % triangle indices", maxIndices)
         }
 
         let first  = cast(u32, primitive.positions.count)

@@ -193,6 +193,35 @@ using Core
     Swag.require(countCookFiles(directory.path, Cook.Cache.PackExtension) == 1)
 }
 
+// An atomic replacement needs space for staging, but only its final size counts against
+// the cache quota. It can replace a full-sized pack without evicting an unrelated result.
+#test
+{
+    const Size = 16 * 1024_u64
+    const Replaced = "prism-mesh-replaced.swagpack"
+    const Neighbor = "prism-mesh-neighbor.swagpack"
+    let directory = CookDirectory.create("replacement-quota")
+    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, localBudget: 3 * Size})
+
+    var bytes: Array!{u8}
+    bytes.resize(2 * Size)
+    let first = cache.putLocal(Replaced, bytes.toSlice()[until Size])
+    let neighbor = cache.putLocal(Neighbor, bytes.toSlice()[until Size])
+    Swag.require(first == .Committed and neighbor == .Committed)
+    bytes[0] = 17
+    let growing = cache.putLocal(Replaced, bytes.toSlice())
+    Swag.check(growing == .Committed and File.exists(directory.file(Neighbor)))
+
+    bytes[0] = 23
+    let replacing = cache.putLocal(Replaced, bytes.toSlice())
+    Swag.require(replacing == .Committed)
+    let stored = expect File.readAllBytes(directory.file(Replaced))
+    Swag.check(stored.toSlice() == bytes.toSlice())
+    Swag.check(File.exists(directory.file(Neighbor)) and cache.stats().evicted == 0)
+}
+
 // A process may have opened its cache before another writer published anything. After a
 // handoff it must count the other writer's results before admitting its own pack.
 #test

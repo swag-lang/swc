@@ -9,6 +9,7 @@ struct Placement
     scale:           Vector3 = {1, 1, 1}
     shear:           Vector3
     rotateAxis:      Vector3
+    jointOrient:     Vector3
     rotatePivot:     Vector3
     rotatePivotMove: Vector3
     scalePivot:      Vector3
@@ -19,72 +20,76 @@ struct Placement
 
 impl Placement
 {
-    mtd read(name: string, reader: *Reader) fail
+    mtd read!{T}(name: string, reader: *T) fail
     {
-        switch name
+        let attribute = name.count != 0 and name[0] == '.' ? name[1 until] : name
+        switch attribute
         {
-        case ".t", ".translate":
+        case "t", "translate":
             .translation = try reader.vector3()
 
-        case ".tx", ".translateX":
+        case "tx", "translateX":
             .translation.x = try reader.number()
 
-        case ".ty", ".translateY":
+        case "ty", "translateY":
             .translation.y = try reader.number()
 
-        case ".tz", ".translateZ":
+        case "tz", "translateZ":
             .translation.z = try reader.number()
 
-        case ".r", ".rotate":
+        case "r", "rotate":
             .rotation = try reader.vector3()
 
-        case ".rx", ".rotateX":
+        case "rx", "rotateX":
             .rotation.x = try reader.number()
 
-        case ".ry", ".rotateY":
+        case "ry", "rotateY":
             .rotation.y = try reader.number()
 
-        case ".rz", ".rotateZ":
+        case "rz", "rotateZ":
             .rotation.z = try reader.number()
 
-        case ".s", ".scale":
+        case "s", "scale":
             .scale = try reader.vector3()
 
-        case ".sx", ".scaleX":
+        case "sx", "scaleX":
             .scale.x = try reader.number()
 
-        case ".sy", ".scaleY":
+        case "sy", "scaleY":
             .scale.y = try reader.number()
 
-        case ".sz", ".scaleZ":
+        case "sz", "scaleZ":
             .scale.z = try reader.number()
 
-        case ".sh", ".shear":
+        case "sh", "shear":
             .shear = try reader.vector3()
 
-        case ".ra", ".rotateAxis":
+        case "ra", "rotateAxis":
             .rotateAxis = try reader.vector3()
 
-        case ".rp", ".rotatePivot":
+        case "jo", "jointOrient":
+            .jointOrient = try reader.vector3()
+
+        case "rp", "rotatePivot":
             .rotatePivot = try reader.vector3()
 
-        case ".rpt", ".rotatePivotTranslate":
+        case "rpt", "rotatePivotTranslate":
             .rotatePivotMove = try reader.vector3()
 
-        case ".sp", ".scalePivot":
+        case "sp", "scalePivot":
             .scalePivot = try reader.vector3()
 
-        case ".spt", ".scalePivotTranslate":
+        case "spt", "scalePivotTranslate":
             .scalePivotMove = try reader.vector3()
 
-        case ".it", ".inheritsTransform":
+        case "it", "inheritsTransform":
             .inherits = try reader.boolean()
 
-        case ".ro", ".rotateOrder":
+        case "ro", "rotateOrder":
             let order = try reader.integer()
             if order < 0 or order >= 6
             {
-                fail invalidError("Maya ASCII rotation order needs a value from 0 to 5, found %", order)
+                fail invalidError("Maya rotation order needs a value from 0 to 5, found %", order)
             }
 
             .order = cast(u32, order)
@@ -113,12 +118,17 @@ impl Placement
         matrix = matrix.multiplied(Matrix4x4.createTranslation(afterScale * meters))
         matrix = matrix.multiplied(axis.toMatrix4x4())
         matrix = matrix.multiplied(rotation.toMatrix4x4())
+        if not .jointOrient.isZero()
+        {
+            matrix = matrix.multiplied(Fbx.eulerRotation(.jointOrient * degrees, 0).toMatrix4x4())
+        }
+
         matrix = matrix.multiplied(Matrix4x4.createTranslation(afterRotation * meters))
         for row in 4
         {
             for column in 4 where not Math.isFinite(matrix.m[row, column])
             {
-                fail InvalidFormatError{"Maya ASCII transform exceeds the finite matrix range"}
+                fail InvalidFormatError{"Maya transform exceeds the finite matrix range"}
             }
         }
 

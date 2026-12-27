@@ -9,8 +9,13 @@ struct MeshSource
     positions:      AttributeData
     cornerVertices: AttributeData
     uvs:            AttributeData
+    sharpFaces:     AttributeData
+    colors:         ColorAttribute
+    materialIndex:  AttributeData
     vertexCount, cornerCount, faceCount: u64
     faceOffsets:    u64
+    legacyFlags:    AttributeData
+    legacyMaterial: AttributeData
     legacyStartOffset, legacyCountOffset, legacyStride: u64
 }
 
@@ -51,6 +56,9 @@ impl MeshSource
         result.positions      = try readAttribute(document, mesh, .Position, result.vertexCount, "mvert", "MVert", "co", 12)
         result.cornerVertices = try readAttribute(document, mesh, .CornerVertex, result.cornerCount, "mloop", "MLoop", "v", 4)
         result.uvs            = try document.attribute(mesh, .Uv, result.cornerCount)
+        result.sharpFaces     = try document.attribute(mesh, .SharpFace, result.faceCount)
+        result.colors         = try document.colorAttribute(mesh, result.vertexCount, result.cornerCount)
+        result.materialIndex  = try document.attribute(mesh, .MaterialIndex, result.faceCount)
 
         var offsetAddress: u64
         if let field = document.schema.find(mesh.structure, "face_offset_indices")
@@ -81,10 +89,14 @@ impl MeshSource
         result.legacyStartOffset = try document.fieldOffset(first, try document.field(first, "loopstart"), 4)
         result.legacyCountOffset = try document.fieldOffset(first, try document.field(first, "totloop"), 4)
         result.legacyStride      = document.schema.structures[first.structure].size
+        result.legacyFlags       = {try document.fieldOffset(first, try document.field(first, "flag"), 1),
+                                    result.legacyStride}
+        result.legacyMaterial = {try document.fieldOffset(first, try document.field(first, "mat_nr"), 2),
+                                 result.legacyStride}
         return result
     }
 
-    mtd const build(document: *const Document, vertexBudget, indexBudget: u64)->Primitive fail
+    mtd const build(document: *const Document, vertexBudget, indexBudget, slots: u64, triangleSlots: *Array!{u32}, shapeVertices: maybe *Array!{u32})->Primitive fail
     {
         var result: Primitive
         if not .faceCount
@@ -92,7 +104,25 @@ impl MeshSource
             return result
         }
 
-        let outputVertices = .uvs.offset ? .cornerCount : .vertexCount
+        var splitCorners = .uvs.offset != 0 or .colors.isCorner
+        if not splitCorners and (.sharpFaces.offset or .legacyFlags.offset)
+        {
+            for face in .faceCount
+            {
+                if .isSharp(document, face)
+                {
+                    splitCorners = true
+                    break
+                }
+
+                if face % 4096 == 0
+                {
+                    try checkImportCancellation("Blender")
+                }
+            }
+        }
+
+        let outputVertices = splitCorners ? .cornerCount : .vertexCount
         if .vertexCount > vertexBudget or outputVertices > vertexBudget
         {
             fail limitError("Blender mesh exceeds the output vertex limit")
@@ -115,14 +145,28 @@ impl MeshSource
             }
         }
 
-        var cutter:  PolygonCutter
-        var outline: Array!{Vector3}
-        var corners: Array!{u32}
-        var uv:      Array!{Vector2}
-        if .uvs.offset
+        var cutter:    PolygonCutter
+        var outline:   Array!{Vector3}
+        var corners:   Array!{u32}
+        var uv:        Array!{Vector2}
+        var smoothing: Array!{Vector3}
+        smoothing.resize(.vertexCount)
+        var smoothSource: Array!{u32}
+        if splitCorners
         {
             result.positions.reserve(outputVertices)
+            result.normals.reserve(outputVertices)
+            smoothSource.reserve(outputVertices)
+        }
+
+        if .uvs.offset
+        {
             uv.reserve(outputVertices)
+        }
+
+        if .colors.data.offset
+        {
+            result.colors.reserve(outputVertices)
         }
 
         var previousEnd = 0_u64
@@ -171,7 +215,30 @@ impl MeshSource
                 fail limitError("Blender mesh exceeds the triangle index limit")
             }
 
-            if .uvs.offset
+            if slots > 1
+            {
+                let slot  = .faceMaterial(document, face)
+                let valid = slot < slots ? cast(u32, slot) : 0_u32
+                for cutter.triangles.count / 3
+                {
+                    triangleSlots.add(valid)
+                }
+            }
+
+            let normal = faceNormal(outline.toSlice(), cutter.triangles.toSlice())
+            let sharp  = .isSharp(document, face)
+            if not sharp and not normal.isZero()
+            {
+                for vertex, corner in corners
+                {
+                    let before = outline[corner ? corner - 1 : corners.count - 1]
+                    let after  = outline[corner + 1 < corners.count ? corner + 1 : 0]
+                    let angle  = cornerAngle(before, outline[corner], after)
+                    smoothing[vertex] += normal * angle
+                }
+            }
+
+            if splitCorners
             {
                 let base = cast(u32, result.positions.count)
                 for corner in cutter.triangles
@@ -179,17 +246,33 @@ impl MeshSource
                     result.indices.add(base + corner)
                 }
 
-                for index in start until end
+                for vertex, corner in corners
                 {
-                    let offset = .uvs.at(index)
-                    let u      = document.reader.floatAt(offset)
-                    let v      = 1 - document.reader.floatAt(offset + 4)
-                    if not Math.isFinite(u) or not Math.isFinite(v)
+                    if let shapeSources = shapeVertices
                     {
-                        fail invalidError("Blender UV coordinate is not finite")
+                        shapeSources.add(vertex)
                     }
 
-                    uv.add({u, v})
+                    let index = start + corner
+                    result.normals.add(normal)
+                    smoothSource.add(sharp ? Swag.U32.Max : vertex)
+                    if .uvs.offset
+                    {
+                        let offset = .uvs.at(index)
+                        let u      = document.reader.floatAt(offset)
+                        let v      = 1 - document.reader.floatAt(offset + 4)
+                        if not Math.isFinite(u) or not Math.isFinite(v)
+                        {
+                            fail invalidError("Blender UV coordinate is not finite")
+                        }
+
+                        uv.add({u, v})
+                    }
+
+                    if .colors.data.offset
+                    {
+                        result.colors.add(try .colors.read(ref document.reader, vertex, index))
+                    }
                 }
 
                 result.positions.add(outline.toSlice())
@@ -213,15 +296,66 @@ impl MeshSource
             fail invalidError("Blender face ranges do not cover the mesh corners")
         }
 
-        if .uvs.offset
+        for ref normal in smoothing
         {
-            result.texCoordSets.add(#move uv)
+            normal.normalizeOrZero()
+        }
+
+        if splitCorners
+        {
+            for vertex, corner in smoothSource where vertex != Swag.U32.Max
+            {
+                let average = smoothing[vertex]
+                if not average.isZero()
+                {
+                    result.normals[corner] = average
+                }
+            }
         }
         else
         {
             result.positions = #move sourcePositions
+            result.normals   = #move smoothing
+            if .colors.data.offset
+            {
+                for vertex in .vertexCount
+                {
+                    result.colors.add(try .colors.read(ref document.reader, vertex, 0))
+                }
+            }
+        }
+
+        if .uvs.offset
+        {
+            result.texCoordSets.add(#move uv)
+        }
+
+        for ref normal in result.normals where normal.isZero()
+        {
+            deref normal = Vector3.UnitZ
         }
 
         return #move result
+    }
+
+    private mtd const faceMaterial(document: *const Document, face: u64)->u64
+    {
+        if .materialIndex.offset
+        {
+            return document.reader.number(.materialIndex.at(face), 4)
+        }
+
+        return .legacyMaterial.offset ? document.reader.number(.legacyMaterial.at(face), 2) : 0
+    }
+
+    private mtd const isSharp(document: *const Document, face: u64)->bool
+    {
+        if .sharpFaces.offset
+        {
+            return document.reader.number(.sharpFaces.at(face), 1) != 0
+        }
+
+        // Older files store ME_SMOOTH as the lowest bit of MPoly.flag.
+        return .legacyFlags.offset != 0 and document.reader.number(.legacyFlags.at(face), 1) & 1 == 0
     }
 }

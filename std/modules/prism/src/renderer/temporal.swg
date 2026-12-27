@@ -163,14 +163,15 @@ impl TemporalState
     // current one when the slot held another instance then, or nothing.
     mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
     {
-        if (.valid or .outputValid) and
+        return .hadInstance(world, slot) ? .previousTransforms[slot] : world.transforms[slot]
+    }
+
+    // Reports whether slot `slot` of `world` held its current instance in the previous frame.
+    mtd const hadInstance(world: *const RenderWorld, slot: u32)->bool
+    {
+        return (.valid or .outputValid) and
            slot < .previousGenerations.count and
            .previousGenerations[slot] == world.generations[slot]
-        {
-            return .previousTransforms[slot]
-        }
-
-        return world.transforms[slot]
     }
 
     // Returns the transform from this frame's clip coordinates to the previous frame's, both

@@ -346,6 +346,9 @@ internal struct StreamedMesh
     cuts:             bool                             // Whether its levels are cuts of `clusters`, read from the clusters they draw: its pack holds no other.
     awaitingClusters: bool                             // A cold cook uploaded only its fallback before opening its cluster hierarchy.
     clustersFailed:   bool                             // A bad cluster falls back to the classic mesh.
+    clusterFailures:    u32                              // Reads of clusters that failed since one of the cluster `clusterFailed` arrived.
+    clusterFailed:      u32                              // The last cluster whose read failed.
+    clusterRetry:       u32                              // Plan that reads the clusters again, zero for none.
 }
 
 // One delivery waiting for a frame with room in the upload budget: a level of a primitive, or
@@ -411,6 +414,7 @@ internal struct MeshStreaming
     previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
+    clusterRetries:  bool                          // Whether some mesh waits to read its clusters again.
     retention:       u32 = RetainedPlans           // Plans a resident cluster no view needs stays resident.
 }
 
@@ -462,6 +466,10 @@ internal impl MeshStreaming
     // memory budget needs its bytes: a view moving back and forth reads it once.
     const RetainedPlans = 120_u32
 
+    // Plans before the clusters of a mesh are read again after a failure, doubled each time, and how many times they are.
+    const ClusterRetryPlans = 32_u32
+    const ClusterRetries    = 3_u32
+
     // Urgency of the first data of a primitive: the index of its pack, its coarsest level, or its
     // whole geometry, above every finer level.
     const CoarsePriority = 64_f32
@@ -480,8 +488,7 @@ internal impl MeshStreaming
     // Change of priority, in powers of two, below which a load keeps the one it was given.
     const PriorityStep = 0.25_f32
 
-    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null,
-                decodeBudget: u64 = Cook.DefaultMemoryBudget)->*MeshStreaming
+    func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null, decodeBudget: u64 = Cook.DefaultMemoryBudget)->*MeshStreaming
         where result from nothing
     {
         let result = Memory.new!{MeshStreaming}()
@@ -646,6 +653,7 @@ internal impl MeshStreaming
             streamed.limitedCook = false
             streamed.packless    = false
         }
+
         if streamed.pack and not streamed.reopen and not streamed.packless
         {
             if not streamed.localCook or File.exists(streamed.cookPath)
@@ -705,6 +713,7 @@ internal impl MeshStreaming
         {
             streamed.cook.key = lookup.key
         }
+
         streamed.cookDigests = #move result.digests
         if lookup.isHit()
         {
@@ -817,7 +826,8 @@ internal impl MeshStreaming
             return
         }
 
-        let verify = cooking and not limited and
+        let verify = cooking and
+                     not limited and
                      not streamed.packless and
                      not cook.key.isEmpty() and
                      streamed.cookDigests.count == file.ranges.count
@@ -983,6 +993,7 @@ internal impl MeshStreaming
             reportViewCook(activity, .Meshes, .Failed)
             reportViewMeshLoadFailure(activity, asset, "CPU memory budget allows temporary coarse geometry. The full mesh will be retried on the next load.")
         }
+
         streamed.request = .loader.request(desc)
         .owners.add(streamed.request.id(), index)
         return true
@@ -1097,6 +1108,7 @@ internal impl MeshStreaming
                                                    "Could not write the cooked mesh. Keeping the available mesh detail until the next load."
                 reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message)
             }
+
             .keepCookedLevels(index)
             return true
         }
@@ -1154,12 +1166,65 @@ internal impl MeshStreaming
         }
     }
 
+    // Falls back to the classic levels after cluster `cluster` failed to load as `request`. A read can fail for a moment only: the
+    // clusters are read again after some plans, more after each failure, and no more after [[ClusterRetries]] of them.
+    mtd clusterReadFailed(mesh: *StreamedMesh, cluster: u32, request: Streaming.Request)
+    {
+        mesh.clustersFailed = true
+        mesh.clusterRetry   = 0
+        if .loader.requestFailure(request).kind != .Read or mesh.clusterFailures >= ClusterRetries
+        {
+            return
+        }
+
+        mesh.clusterRetry    = .plans + (ClusterRetryPlans << mesh.clusterFailures)
+        mesh.clusterFailures += 1
+        mesh.clusterFailed   = cluster
+        .clusterRetries      = true
+    }
+
+    // Lets the meshes whose wait is over read their clusters again.
+    mtd retryClusters()
+    {
+        if not .clusterRetries
+        {
+            return
+        }
+
+        .clusterRetries = false
+        for index in .active.items
+        {
+            let mesh = ref .meshes[index]
+            if not mesh.clusterRetry
+            {
+                continue
+            }
+
+            if .plans < mesh.clusterRetry
+            {
+                .clusterRetries = true
+                continue
+            }
+
+            mesh.clusterRetry = 0
+            if mesh.pack and mesh.cuts
+            {
+                mesh.clustersFailed = false
+                if not mesh.cookPath.isEmpty()
+                {
+                    .source.reopen(mesh.cookPath)
+                }
+            }
+        }
+    }
+
     // Keep an already drawable mesh when disk eviction removes the rest of its detail.
     // Cooking it immediately can evict the other mesh that just took its place.
     mtd keepEvictedLevels(index: u32)->bool
     {
         let streamed = ref .meshes[index]
-        if not streamed.localCook or streamed.cookPath.isEmpty() or
+        if not streamed.localCook or
+           streamed.cookPath.isEmpty() or
            (not streamed.whole and streamed.resident >= streamed.levels.count) or
            File.exists(streamed.cookPath)
         {
@@ -1246,10 +1311,13 @@ internal impl MeshStreaming
             // The first classic detail request uses the new hierarchy's visibility.
             mesh.scale = 0
         }
-
-        if not mesh.cuts and not mesh.clusters.isEmpty()
+        else if not mesh.clusters.isEmpty()
         {
-            mesh.clustersFailed = true
+            // The clusters on the GPU keep the hierarchy they came with: only a pack that holds the same one can feed it, and
+            // such a pack, just read and checked, makes up for the failure of an earlier one.
+            mesh.clustersFailed  = not mesh.cuts or not mesh.clusters.isSame(ref header.clusters)
+            mesh.clusterRetry    = 0
+            mesh.clusterFailures = 0
         }
 
         mesh.awaitingClusters = false
@@ -1471,6 +1539,7 @@ internal impl MeshStreaming
         .clusterDemand  = #move previous
         .clusterDemand.clear()
         .plans += 1
+        .retryClusters()
 
         // The clusters the shadow views of the last frame and the GPU's cuts needed stream beside
         // those the camera measures.
@@ -2234,8 +2303,10 @@ internal impl Renderer
     {
         if not .meshStreaming
         {
-            .meshStreaming          = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand,
-                                                           .streamingScheduler(), .meshDecodeBudget)
+            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null,
+                                                  .cooking.onDemand,
+                                                  .streamingScheduler(),
+                                                  .meshDecodeBudget)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }

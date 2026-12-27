@@ -63,6 +63,7 @@ struct Loader
     sequence:        u64     // Order of creation, which breaks priority ties.
     readsInFlight:   u32
     decodesInFlight: u32
+    submissions:     Array!{LoadSubmission}     // One per thread that submits loads, under the lock.
     readBatches:     u32     // Callbacks collecting requests before their reads can start.
     closing:         bool
     statistics:      LoaderStats
@@ -115,6 +116,14 @@ private struct ScheduledLoads
 {
     reads:   Array!{*Read}
     decodes: Array!{*LoadEntry}
+}
+
+// The loads that one thread gives to the sources and to the pool of a loader. A batch reserved while one of them runs on this
+// thread waits for its turn, so that a chain of loads does not deepen the stack.
+private struct LoadSubmission
+{
+    thread:  u64
+    waiting: Array!{ScheduledLoads}
 }
 
 // Owns batches selected by the loader until its submission thread gives them to the sources.
@@ -1595,11 +1604,57 @@ private impl Loader
         batch.add(ref entry.read)
     }
 
-    // Source and scheduler calls can run callbacks inline. Submit without the loader lock.
+    // Source and scheduler calls can run callbacks inline, which reserve more loads. Submit without the loader lock, and one
+    // batch after the other.
     mtd submitLoads(batch: #move ScheduledLoads, dispatchLock: maybe *ProfileInterval = null)
     {
+        if not batch.reads.count and not batch.decodes.count
+        {
+            return
+        }
+
+        let thread = Env.Process.currentThreadId()
+        scope
+        {
+            .lock()
+            defer .unlock()
+            for ref outer in .submissions where outer.thread == thread
+            {
+                outer.waiting.add(#move batch)
+                return
+            }
+
+            .submissions.add({thread: thread})
+        }
+
         .submit(#move batch.reads, dispatchLock)
         .submitDecodes(batch.decodes.toSlice())
+        for
+        {
+            var batches: Array!{ScheduledLoads}
+            scope
+            {
+                .lock()
+                defer .unlock()
+                for ref own, index in .submissions where own.thread == thread
+                {
+                    if own.waiting.isEmpty()
+                    {
+                        .submissions.removeAt(index)
+                        return
+                    }
+
+                    batches = #move own.waiting
+                    break
+                }
+            }
+
+            for ref next in batches
+            {
+                .submit(#move next.reads)
+                .submitDecodes(next.decodes.toSlice())
+            }
+        }
     }
 
     // Selected reads count as in flight even while they wait for source submission. A source

@@ -162,6 +162,7 @@ internal struct StreamedImage
     mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
+    cookFile:     File.FileInfo                    // What the file at `cookPath` was when its header was requested.
     localCook:    bool                             // The cooked pack is read from the local cache.
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
     packFormat:   TextureFormat                    // Format recorded in the validated pack descriptor.
@@ -371,6 +372,7 @@ internal impl ImageStreaming
             .retiredPacks.add(pack)
             image.pack = null
         }
+
         .retireMip0(image)
     }
 
@@ -870,10 +872,14 @@ internal impl ImageStreaming
 
                 image.stage   = .Levels
                 image.urgency = .need(image)
-                if image.pack and image.levels.levelCount > 1 and not image.mip0Pack and not image.mip0Retried
+                if image.pack and
+                   image.levels.levelCount > 1 and
+                   not image.mip0Pack and
+                   not image.mip0Retried
                 {
                     .lookupMip0(image)
                 }
+
                 .requestLevels(image)
             }
             else
@@ -1196,6 +1202,7 @@ impl Renderer
             image.levels      = {}
             image.mip0Retried = false
         }
+
         image.demand   = UnseenDemand
         image.coverage = 0
         image.stage    = .Dormant

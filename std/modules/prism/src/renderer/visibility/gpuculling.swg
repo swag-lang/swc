@@ -328,7 +328,7 @@ struct GpuCulling
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     cutDeclared:        bool                                 // Whether the graph of the current frame declared the cut.
     shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
-    gate:               HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
+    gate:               ClusterGates                     // Whether each draw cut before draws clusters rather than its classic level.
     demanding:          HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
 
     // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
@@ -1164,9 +1164,13 @@ impl Renderer
         let streaming = .meshStreaming
         for gpu, index in .primitives
         {
-            let streamed = streaming and index < streaming.byPrimitive.count and
+            let streamed = streaming and
+                           index < streaming.byPrimitive.count and
                            streaming.byPrimitive[index] != MeshStreaming.NotStreamed
-            .cullPrimitives.add(gpu.indexCount != 0 and not streamed and not gpu.levelCount and not .materials[gpu.material].transparent)
+            .cullPrimitives.add(gpu.indexCount != 0 and
+                                not streamed and
+                                not gpu.levelCount and
+                                not .materials[gpu.material].transparent)
         }
 
         for mesh in .meshFirst.count - 1

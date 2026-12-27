@@ -210,6 +210,7 @@ struct Renderer
     profileCapture:                      maybe *ProfileSnapshot
     firstPresentation:                   maybe *const Swag.AtomicFlag
     streamFailure:                       Swag.Error
+    settledStreaming:                    u64     // [[Renderer.streamingState]] that a step without a scheduler left as it was, zero when it changed.
     streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.

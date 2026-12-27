@@ -1115,6 +1115,74 @@ impl Streaming.ISource for ManualWaitSource
             Swag.check(cast(string, loader.data(other)) == "geometry")
             loader.release(other)
         }
+
         loader.release(decode)
     }
+}
+
+// Counts how many submissions run one inside the other.
+struct DepthSource
+{
+    source:  Streaming.MemorySource
+    nested:  AtomicValue!{u32}
+    deepest: AtomicValue!{u32}
+}
+
+impl Streaming.ISource for DepthSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
+    {
+        let depth = .nested.add(1) + 1
+        .deepest.store(Math.max(.deepest.load(), depth))
+        let inner: Streaming.ISource = ref .source
+        inner.submit(reads, completions)
+        discard .nested.sub(1)
+    }
+}
+
+// A source that completes its reads inside `submit` lets each load start the next one on the same thread, and so does a pool
+// without workers for the decodes. The loads run one after the other, not one inside the other.
+#test
+{
+    const Loads = 200_u64
+    var source: DepthSource
+    source.source.add("data", "x")
+    var lowest, highest: AtomicValue!{u64}
+    lowest.store(Swag.U64.Max)
+    var loader = Streaming.Loader.create({maxReadsInFlight: 1, maxDecodesInFlight: 1})
+    var requests: Array!{Streaming.Request}
+
+    // The only read slot is taken until every load is queued.
+    var held: FakeSource
+    held.add("first", "x")
+    let first = loader.request({source: ref held, resource: "first", size: 1})
+    for index in Loads
+    {
+        requests.add(loader.request({source: ref source, resource: "data", size: 1, key: index + 1, decode: func|ref lowest, ref highest|(context: *Streaming.DecodeContext) fail
+        {
+            // The address of a local gives the depth of the stack.
+            var here: u8
+            let place = cast(u64, cast(*const void, ref here))
+            lowest.store(Math.min(lowest.load(), place))
+            highest.store(Math.max(highest.load(), place))
+            context.output.add(context.input)
+        }}))
+    }
+
+    Swag.require(source.deepest.load() == 0)
+    held.advance()
+    loader.waitFor(first)
+    loader.release(first)
+    for request in requests
+    {
+        loader.waitFor(request)
+        Swag.require(cast(string, loader.data(request)) == "x")
+        loader.release(request)
+    }
+
+    Swag.require(loader.isIdle())
+    Swag.require(source.deepest.load() < 10, "a read runs inside the submission of another")
+    Swag.require(Swag.workerCount() != 0 or highest.load() - lowest.load() < 64 * 1024, "a decode runs inside another")
 }

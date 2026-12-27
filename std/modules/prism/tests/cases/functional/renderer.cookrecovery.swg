@@ -241,7 +241,9 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     let primitive = ref scene.meshes[0].primitives[0].deferred
     let preview = meshPreviewBytes(primitive)
     let budget = preview + 1024 * 1024
-    Swag.require(preview != 0 and MeshCook.workingBytes(primitive, false) > budget and MeshCook.workingBytes(primitive, true) > budget)
+    Swag.require(preview != 0 and
+                 MeshCook.workingBytes(primitive, false) > budget and
+                 MeshCook.workingBytes(primitive, true) > budget)
 
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -328,5 +330,85 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
             Swag.check(mesh.limitedCook and geometry.view.indices.count < primitive.indexCount)
             Swag.check(streaming.loader.stats().bytesRead == 0)
         }
+    }
+}
+
+// Another consumer can repair a pack before the failed read of the old one arrives: the repaired file stays.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = Path.combine(directory, "source.png")
+    var image = Pixel.Image.create(16, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(40, 90, 200))
+    let bytes = expect image.encode("source.png")
+    discard expect File.writeAllBytes(path.toString(), bytes)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    cookImage(ref cache, path.toString(), bytes.count())
+    for isRepaired in [true, false]
+    {
+        let streaming = ImageStreaming.create({}, ref cache, false)
+        defer ImageStreaming.close(streaming)
+        streaming.loader = Streaming.Loader.create({manual: true})
+        streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+        streaming.active.add(0)
+        let streamed = ref streaming.images[0]
+        streaming.beginCooked(streamed)
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        streaming.loader.waitFor(streamed.head)
+        streaming.readCookedHeader(streamed)
+        Swag.require(streamed.pack != null)
+
+        let pack = cache.localPath(TextureCook.cooker(), streamed.cook.key)
+        let file = String.from(streamed.cookPath.toString())
+        Swag.require(File.exists(file))
+        if isRepaired
+        {
+            // The recipe gives the same bytes: only the file differs.
+            let content = expect File.readAllBytes(file)
+            cache.publish(TextureCook.cooker(), streamed.cook.key, content.toSlice())
+        }
+
+        streaming.levelsFailed(streamed, streamed.tailFirst)
+        Swag.require(File.exists(pack) == isRepaired, "the failure of an old pack only removes that pack")
+    }
+}
+
+// An image that starts again looks for the pack of each encoder again, and keeps their keys apart.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "source.png")
+    discard expect File.writeAllBytes(path.toString(), [1_u8, 2, 3])
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true})
+    if not streaming.vulkanBc7
+    {
+        streaming.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+    }
+
+    streaming.images.add({path: path, size: 3, cook: TextureCook.create(true, .Bc7, linearLight: false)})
+    let streamed = ref streaming.images[0]
+    var keys: [2] Cook.Key
+    for attempt in 2
+    {
+        streaming.beginCooked(streamed)
+        Swag.require(streamed.cook.cpuKey.isEmpty())
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        Swag.require(streamed.looking and not streamed.whole.isValid(), "the pack of the other encoder is not looked for")
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        Swag.require(streamed.whole.isValid() and streamed.cook.key != streamed.cook.cpuKey)
+        let found: [2] Cook.Key = [streamed.cook.key, streamed.cook.cpuKey]
+        Swag.require(attempt == 0 or found == keys)
+        keys = found
+        streaming.stop(streamed)
     }
 }

@@ -188,6 +188,30 @@ impl MeshClusterDag
 
     mtd const root()->u32 => cast(u32, .groups.count - 1)
 
+    // Whether a pack describing `other` holds the pages of this hierarchy, each under the same resource.
+    mtd const isSame(other: *const MeshClusterDag)->bool
+    {
+        if .groups.count != other.groups.count or .clusters.count != other.clusters.count
+        {
+            return false
+        }
+
+        for ref cluster, number in .clusters
+        {
+            let same = ref other.clusters[number]
+            if cluster.source != same.source or
+               cluster.group != same.group or
+               cluster.indexCount != same.indexCount or
+               cluster.resource != same.resource or
+               cluster.bytes != same.bytes
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     mtd const parentsOf(group: u32)->[..] const u32
     {
         let entry = .groups[group]
@@ -1095,7 +1119,9 @@ private impl Renderer
         {
             // The coarse cut can draw before publication, while the pack still names its old
             // generation. Wait for the replacement index before requesting any more pages.
-            if mesh.packless or mesh.awaitingClusters or (mesh.stage != .Levels and mesh.stage != .Resident)
+            if mesh.packless or
+               mesh.awaitingClusters or
+               (mesh.stage != .Levels and mesh.stage != .Resident)
             {
                 return
             }
@@ -1110,8 +1136,9 @@ private impl Renderer
         case .Failed:
             if not streaming.keepEvictedLevels(load.mesh)
             {
-                mesh.clustersFailed = true
+                streaming.clusterReadFailed(mesh, load.cluster, cluster.request)
             }
+
             .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:
@@ -1210,6 +1237,11 @@ private impl Renderer
         .meshLevelBytes           += cluster.place.bytes
         streaming.bytes           += cluster.bytes
         cluster.resident          = true
+        if number == mesh.clusterFailed
+        {
+            mesh.clusterFailures = 0
+        }
+
         dag.residency             += 1
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1

@@ -755,6 +755,16 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
     Swag.require(moving.loads > 0 and moving.releases > 0 and moving.bytesRead < total and held > 0)
 }
 
+// The classic levels may still load when the clusters start again: only the fallback itself is waited for.
+func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
+{
+    Threading.waitUntil("the clusters fall back", func|renderer, world, camera = ref camera, target|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
+        return (unwrap renderer.meshStreaming).meshes[0].clustersFailed
+    })
+}
+
 // A dense static primitive chooses the cluster path when the camera sees only a part of it.
 // From afar, all the surface still uses the original, cheaper whole-mesh chain. Loading the
 // existing pack reproduces the same choice without decoding the source mesh again.
@@ -936,6 +946,57 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         renderer.setMeshMemoryBudget(budget)
         settleClusters(ref renderer, ref world, near, target)
 
+        // A read that fails for a moment sends the mesh to its classic levels, then it draws its clusters again. One that always
+        // fails leaves it there.
+        let regions = renderer.meshStreamingStats().residentRegions
+        let meshes  = unwrap renderer.meshStreaming
+        var missing: Streaming.MemorySource
+        let child   = dag.groups[dag.root()].firstChild
+
+        // Evicts the clusters, then makes the read that asks for cluster `number` again fail.
+        func failRead(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, missing: *Streaming.MemorySource, number: u32)
+        {
+            let budget = renderer.meshMemoryBudget
+            renderer.setMeshMemoryBudget(0)
+            expect renderer.render(world, camera, target, {0, 0, 0, 1})
+            renderer.setMeshMemoryBudget(budget)
+            let meshes  = unwrap renderer.meshStreaming
+            let cluster = ref meshes.meshes[0].clusters.clusters[number]
+            Swag.require(not cluster.resident)
+            for 100 where not cluster.request.isValid()
+            {
+                expect renderer.render(world, camera, target, {0, 0, 0, 1})
+            }
+
+            Swag.require(cluster.request.isValid() and not cluster.resident, "the evicted cluster is not read again")
+            meshes.loader.release(cluster.request)
+            cluster.request = meshes.loader.request({source: missing, resource: "none", size: 1})
+            meshes.loader.waitFor(cluster.request)
+        }
+
+        failRead(ref renderer, ref world, near, target, ref missing, child)
+        drawUntilFailed(ref renderer, ref world, near, target)
+        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(not cameraDrawsPage(ref renderer) and renderer.meshStreamingStats().drawnTriangles > 0)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => not (unwrap renderer.meshStreaming).meshes[0].clustersFailed)
+        settleClusters(ref renderer, ref world, near, target)
+        Swag.require(cameraDrawsPage(ref renderer) and renderer.meshStreamingStats().residentRegions == regions)
+        Swag.require(mesh.clusterFailures == 0)
+        for attempt in 4_u32
+        {
+            // The clusters start again without the one that failed.
+            mesh.clusterFailures = attempt
+            mesh.clusterFailed   = child
+            failRead(ref renderer, ref world, near, target, ref missing, child)
+            drawUntilFailed(ref renderer, ref world, near, target)
+            Swag.require((mesh.clusterRetry != 0) == (attempt < MeshStreaming.ClusterRetries))
+            mesh.clusterRetry   = 0
+            mesh.clustersFailed = false
+            settleClusters(ref renderer, ref world, near, target)
+        }
+
+        meshes.clusterRetries = false
+
         // Moving the camera to another part of the mesh draws the ancestors that stay resident
         // while the new clusters load, then releases the former clusters.
         var moved = near
@@ -1025,12 +1086,14 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         renderer.settings.shadows.enabled = false
         renderer.setMeshLevelFade(0)
         expect renderer.upload(ref scene)
-        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].clustersFailed)
-        let fallback = renderer.meshStreamingStats()
-        Swag.require(fallback.residentRegions == 0 and
-                     fallback.drawnRegions == 0 and
-                     fallback.drawnTriangles > 0 and
-                     fallback.failed == 0)
+        drawUntilFailed(ref renderer, ref world, near, target)
+
+        // The classic levels come from the same damaged page, so that the mesh is cooked again. Its new pack holds the same
+        // hierarchy: the clusters draw once more.
+        drawMeshesUntil(ref renderer, ref world, near, target, func(renderer: *Renderer)->bool => not (unwrap renderer.meshStreaming).meshes[0].clustersFailed)
+        settleClusters(ref renderer, ref world, near, target)
+        Swag.require(cameraDrawsPage(ref renderer), "the repaired pack left the clusters disabled")
+        Swag.require((unwrap renderer.cookCache).stats().published == 1 and renderer.meshStreamingStats().failed == 0)
     }
 }
 

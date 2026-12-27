@@ -1210,7 +1210,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   driven recook with bounded retries.
 - Done when: the mesh can regain its earlier detail after pressure
   subsides, or the necessary levels are explicitly kept and charged.
-- Related: std.prism.geometry.014, std.prism.streaming.022
+- Related: std.prism.streaming.022
 
 ### std.prism.streaming.033 — Honor a zero-priority pause for partially resident meshes
 
@@ -1452,20 +1452,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail, and service returns to idle once it settles.
 - Related: std.prism.streaming.003, std.prism.streaming.011
 
-### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
-
-- Tags: #bug #3d #streaming
-- Evidence: without a streaming scheduler, `streamingNeedsService`
-  reports whether any image or mesh is active. Residency keeps
-  these entries active after their work finishes, so a CPU
-  renderer's service-only loop can keep returning true forever.
-- Next: account for outstanding work and unapplied demand in
-  the synchronous planner path. Service a deferred image and a
-  mesh to completion on the CPU device without further draws.
-- Done when: service returns false after both settle, then
-  resumes for new requests, budget changes or pending deliveries.
-- Related: std.prism.streaming.003, std.prism.streaming.011
-
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
 - Tags: #bug #optim #gpu #3d #streaming
@@ -1497,21 +1483,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: failed first allocations leave room for other
   deliveries and recorded copies still count against the budget.
 - Related: std.prism.streaming.052, std.prism.streaming.058
-
-### std.prism.streaming.060 — Keep BC7 recipe keys separate across texture reactivation
-
-- Tags: #bug #gpu #image #3d #streaming
-- Evidence: a completed Vulkan BC7 cook keeps its CPU fallback
-  key after deactivation. When reactivated without a level
-  index, the image repeats the CPU lookup but can skip the
-  Vulkan lookup because that fallback key is still set.
-  The Vulkan encoder can then publish under the CPU recipe key.
-- Next: track the lookup variant and initialize its state on
-  each attempt. Cook an opaque BC7 image with no CPU pack,
-  deactivate it and reactivate it while the Vulkan pack remains.
-- Done when: reactivation finds the Vulkan pack without
-  recooking, and only the CPU encoder fills the CPU recipe entry.
-- Related: std.prism.streaming.044
 
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
@@ -1569,7 +1540,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Measure read and hash bytes on a cold BC7 image and a BC5 control.
 - Done when: the two lookups share source verification, the CPU
   pack remains preferred and normal maps skip the redundant lookup.
-- Related: std.prism.streaming.060, std.prism.streaming.061
+- Related: std.prism.streaming.061
 
 ### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
 
@@ -2158,23 +2129,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
 
-### std.prism.streaming.127 — Drain automatic decode batches iteratively when the pool runs inline
-
-- Tags: #bug #crash #robustness #concurrency #3d #streaming
-- Evidence: a decode completion reserves and submits the
-  next automatic decode before returning. With no scheduler
-  workers, `Work.submit` immediately runs it on the same
-  thread. Many loads released by one completed dependency
-  can therefore build a call stack proportional to the queue.
-- Next: use the zero-worker configuration with one decode
-  slot and let one held read release a large batch of small
-  dependent decodes. Drain inline completions iteratively
-  outside the loader lock and include cancellation during drain.
-- Done when: all ready decodes finish with bounded stack
-  depth, the loader still observes priorities and every
-  cancelled load releases its slot and data.
-- Related: std.assets.002
-
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
 - Tags: #optim #3d #streaming
@@ -2358,25 +2312,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the temporary refusal cannot strand a paused
   texture on a placeholder and hard memory limits still hold.
 - Related: std.prism.streaming.037
-
-### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
-
-- Tags: #bug #dataloss #robustness #concurrency #image #archive #3d #streaming
-- Evidence: the texture level failure path calls `Cache.remove`
-  by key, even though its read can refer to an older pack
-  generation. A different consumer can have published a
-  valid replacement under that key before the fault is
-  delivered. Removing the current file sends later cold
-  readers back through cooking and can delay changes that
-  wait for the texture planner.
-- Next: keep a drawable tail, hold a failed fine-mip delivery
-  from an old pack and publish a valid replacement before
-  releasing that failure. Repair with atomic publication or
-  generation-checked invalidation, preserving the old drawable
-  image until a valid replacement arrives.
-- Done when: the late failure leaves the repaired pack usable
-  by future activations and the current tail stays visible.
-- Related: std.prism.streaming.091
 
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 

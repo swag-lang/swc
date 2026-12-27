@@ -113,8 +113,14 @@ impl DeformedPush
         return [range.x, range.y * .range.y, range.z, Swag.min(range.w, .range.w)]
     }
 
-    // Returns the array of the previous frame. It ends before the ranges added since, whose instances have no older pose.
-    mtd const previousArray(range: S32x4)->u32 => range.x < .skin.y ? .buffers.z : .buffers.x
+    // Returns the array of the previous frame. It ends before the ranges added since, whose instances have no older pose. The range
+    // of a slot whose instance is new holds the pose of the one before: the last element of its previous transform is then zero.
+    mtd const previousArray(range: S32x4, instance: u32)->u32
+    {
+        let frame  = bufferAt!{FrameConstants}(.forward.frame)
+        let isKept = bufferAt!{Columns4x4}(frame.previousTransforms.x)[instance][3].w != 0
+        return isKept and range.x < .skin.y ? .buffers.z : .buffers.x
+    }
 
     // Moves a vertex by the morph targets, then by the joints.
     mtd const deform(vertex: *DeformedVertex, joints, weights: F32x4, buffer: u32, range: S32x4)
@@ -202,7 +208,7 @@ func placeDeformedSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: Sur
     var older = vertex
     if HasBefore
     {
-        push.deform(ref older, input.joints, input.weights, push.previousArray(range), range)
+        push.deform(ref older, input.joints, input.weights, push.previousArray(range, draw.instance), range)
     }
 
     push.deform(ref vertex, input.joints, input.weights, push.buffers.x, range)

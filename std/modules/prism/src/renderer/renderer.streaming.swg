@@ -565,10 +565,10 @@ internal impl Renderer
             }
         }
 
-        let scheduler = .streamScheduler
-        if not scheduler
+        // Without a scheduler, a step plans and publishes at once: what a step left unchanged stays so until something changes.
+        if not .streamScheduler and .hasStreamingDemand() and .streamingState() != .settledStreaming
         {
-            return .hasStreamingDemand()
+            return true
         }
 
         if let images = .imageStreaming
@@ -613,6 +613,44 @@ internal impl Renderer
         return false
     }
 
+    // Returns a number for what a plan reads and what it decides: the demand, the priorities, the budgets, and the levels held
+    // and wanted. It is never zero.
+    mtd streamingState()->u64
+    {
+        func add(state: u64, value: u64)->u64 => ((state ^ value) * #wrap 0x9E37_79B9_7F4A_7C15) ^ (state >> 29)
+        func bits(value: f32)->u64 => cast(u64, cast #bit(u32, value))
+        var state = add(.imageMemoryBudget, .meshMemoryBudget)
+        if let images = .imageStreaming
+        {
+            state = add(state, images.active.items.count)
+            for index in images.active.items
+            {
+                let image = ref images.images[index]
+                state = add(state, cast(u64, index) << 32 | cast(u64, image.stage) << 16 | image.handoffRefs)
+                state = add(state, cast(u64, image.resident) << 32 | image.target)
+                state = add(state, bits(image.priority) << 32 | bits(image.demand))
+                state = add(state, bits(image.coverage) << 32 | image.whole.index)
+            }
+        }
+
+        if let meshes = .meshStreaming
+        {
+            state = add(state, meshes.active.items.count)
+            for index in meshes.active.items
+            {
+                let mesh = ref meshes.meshes[index]
+                state = add(state, cast(u64, index) << 32 | cast(u64, mesh.stage) << 16 | mesh.handoffRefs)
+                state = add(state, cast(u64, mesh.resident) << 32 | mesh.target)
+                state = add(state, cast(u64, mesh.needed) << 32 | mesh.keep)
+                state = add(state, bits(mesh.priority) << 32 | bits(mesh.scale))
+                state = add(state, bits(mesh.shadow) << 32 | bits(mesh.coverage))
+                state = add(state, cast(u64, mesh.proxy) << 32 | mesh.request.index << 1 | cast(u64, mesh.whole))
+            }
+        }
+
+        return state | 1
+    }
+
     // Called outside the frame graph. This step may use the device but never joins a plan.
     // On a View the device executor also owns presentation, so serialize just this bounded
     // device step with it before building the next graph.
@@ -654,8 +692,17 @@ internal impl Renderer
             }
         }
 
+        if .streamScheduler
+        {
         try .publishStreaming(profiler, viewDemandOnly)
         return true
+        }
+
+        let before = .streamingState()
+        .settledStreaming = 0
+        try .publishStreaming(profiler, viewDemandOnly)
+        .settledStreaming = .streamingState() == before ? before : 0
+        return .streamingNeedsService()
     }
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail

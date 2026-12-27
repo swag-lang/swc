@@ -722,21 +722,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
 
-### std.prism.geometry.014 — Restore cluster draws after a transient page failure
-
-- Tags: #bug #robustness #rendering #3d #streaming
-- Evidence: a failed cluster read sets `clustersFailed` on the mesh,
-  switching CPU and GPU cuts to classic geometry. The flag survives a
-  successful pack reopen or recook. `installHeader` adopts the new
-  pack without resetting the failure or replacing an existing DAG.
-- Next: fail one read on a valid paged mesh and reopen the pack.
-  Reset the disabled state only once the replacement hierarchy is
-  validated and old residency references are retired. Compare a
-  persistent failure as a retry-throttling control.
-- Done when: classic fallback stays drawable during the failure and
-  the same mesh can return to cluster draws after recovery.
-- Related: std.prism.geometry.006
-
 ### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
 - Tags: #optim #gpu #3d
@@ -785,23 +770,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: picks use the selected frame's placements, or report
   unavailable when that snapshot can no longer be replayed.
 - Related: std.prism.geometry.006
-
-### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
-
-- Tags: #bug #gpu #rendering #3d
-- Evidence: `Deformation.captured` uses the previous palette when
-  the total array length matches. A reused slot can retain its
-  range and receive a new pose without changing that length.
-  The model transform checks the instance generation, but the
-  G-buffer still reads the previous occupant's joints or morph
-  weights for the new instance.
-- Next: reuse a deformed slot between frames with a stationary
-  replacement and a different pose in the same range. Compare
-  motion against a new-slot control and validate the instance
-  generation and layout of previous pose reads.
-- Done when: a replacement starts with its current deformation
-  as previous, and continuing instances retain valid pose motion.
-- Related: std.prism.geometry.001, std.prism.gi.028
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
@@ -876,7 +844,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   last drew or treat its deformation as having no history.
 - Done when: a view that rejoins the batch reports motion over
   one interval for its camera, transforms and poses.
-- Related: std.prism.geometry.024
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -1009,24 +976,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both load paths seed the same supported placements
   on GPU and produce matching pixels and cluster demand.
 - Related: std.prism.geometry.006, std.prism.streaming.078
-
-### std.prism.geometry.059 — Invalidate cluster-cut decisions from recycled slots
-
-- Tags: #bug #memory #rendering #3d
-- Evidence: CPU-queued cluster cuts cache the choice of a
-  clustered or classic draw by slot, primitive and view.
-  The key omits the slot generation and entries remain until
-  culling is released. Recycling slots across a fixed catalog
-  grows history with the combinations ever seen, and reusing a
-  pair can inherit a decision from the previous placement.
-- Next: recycle a fixed number of slots across paged meshes
-  and reinsert one mesh at a scale that changes its cut choice.
-  Bound the cache by living placements and reject readback for
-  retired generations.
-- Done when: steady scene size bounds the retained history,
-  replacement placements receive their own decisions and
-  persistent placements still reuse valid feedback.
-- Related: std.prism.geometry.037
 
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 

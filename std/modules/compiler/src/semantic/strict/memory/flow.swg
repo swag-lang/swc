@@ -1121,6 +1121,7 @@ impl MemoryChecker
             if Slice.contains(.endedBy(event), region) or event.innerCount != 0 and event.place.region != NoValue and .graph.find(event.place.region) == region
             {
                 found = cast(u32, i)
+                .canAssume = .canAssume or event.hasLost
             }
         }
 
@@ -1134,13 +1135,26 @@ impl MemoryChecker
         {
             .reportAt(.StrictErrEndedView, place, {"owner", String.from(.program!.typeName(.events[found].place.type))})
         }
-        else if name != 0
-        {
-            .reportAt(.StrictErrEndedView, place, {"sym", String.from(.program!.names.get(name))}, {"what", what})
-        }
         else
         {
-            .reportAt(.StrictErrEndedView, place, {"what", what})
+            let clause = found != NoValue ? .apartText(region, ref .events[found]) : String{}
+            let symbol = name != 0 ? String.from(.program!.names.get(name)) : String{}
+            if name != 0 and not clause.isEmpty()
+            {
+                .reportAt(.StrictErrEndedView, place, {"sym", symbol}, {"what", what}, {"tok", clause})
+            }
+            else if name != 0
+            {
+                .reportAt(.StrictErrEndedView, place, {"sym", symbol}, {"what", what})
+            }
+            else if not clause.isEmpty()
+            {
+                .reportAt(.StrictErrEndedView, place, {"what", what}, {"tok", clause})
+            }
+            else
+            {
+                .reportAt(.StrictErrEndedView, place, {"what", what})
+            }
         }
     }
 

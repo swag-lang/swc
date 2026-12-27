@@ -94,6 +94,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: only trusted code takes an address without a type for a function (`memory.function_cast.swg`), and uses a field of a union without a tag that
   does not take any bytes (`memory.plain_union.swg`). A union of this kind that shows something is refused when a function returns it as it came
   (`tests/strict/open/memory.union_copied.swg`).
+- Decided: `ends html.buffer` with `html.buffer apart from target` keeps the views of `target` after the end, and each call proves it
+  (`memory.apart_from.swg`, `memory.apart_call.swg`). The body of a private function says it without the clause (`memory.apart_private.swg`).
+- Decided: two parts of one object, and what each part owns, are apart for such a call (`memory.apart_parts.swg`). What a field without an owner shows is
+  not: it can be anywhere.
+- Open: an element of each of two lists is refused, since both lists can show the same one (`memory.two_lists.swg`).
 - Decided: with `ends any`, the body answers for the objects that it received, and the caller for the texts, the slices and what it gives up
   (`memory.any_beside.swg`). The caller also answers for a part of a larger struct that the module of the callee cannot name
   (`driver.strictlarger.swg` in the tests of the compiler). Only a call from a strict source is judged so.

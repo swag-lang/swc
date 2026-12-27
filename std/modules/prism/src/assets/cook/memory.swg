@@ -103,6 +103,27 @@ struct MemoryCharge
 
 impl MemoryCharge
 {
+    // Called by the sole owner when the workspace has been released and only
+    // finished buffers will keep this charge through publication.
+    mtd shrink(bytes: u64)
+    {
+        if not bytes or bytes >= .bytes
+        {
+            return
+        }
+
+        let released = .bytes - bytes
+        .bytes = bytes
+        .cache?.releaseCookMemory(released)
+        if .processLimit
+        {
+            Sync.scopedLock(ref processMemory.mutex)
+            processMemory.used -= released
+            discard processMemory.revision.add(1)
+            processMemory.changed.wakeAll()
+        }
+    }
+
     mtd opDrop()
     {
         if let cache = .cache

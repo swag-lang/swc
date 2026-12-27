@@ -53,10 +53,27 @@ struct BakedIrradiance
 {
     public
     {
-        map:      TextureRef     // Atlas texture, mesh UV set (0 through 3), and atlas scale, rotation and offset.
-        strength: f32 = 1        // Non-negative multiplier of the decoded irradiance.
+        map:       TextureRef                   // Atlas texture, mesh UV set (0 through 3), and atlas scale, rotation and offset.
+        strength:  f32 = 1                      // Non-negative multiplier of the decoded irradiance.
         direction: BakedIrradianceDirection     // Optional directional response of the same atlas region.
+        shadowMap: u32 = NoBakedShadowMap       // Index in [[Prism.Scene.bakedShadowMaps]] for the same mesh UV set.
     }
+}
+
+// A binding without a precomputed shadow map.
+const NoBakedShadowMap = Swag.U32.Max
+
+// Linear signed-distance shadow channels for up to four baked lights on a surface.
+//
+// The same mesh UV set as the lightmap is transformed into this atlas. Each channel places
+// the penumbra about 0.5, where the atlas crosses the shadow boundary. Prism multiplies
+// dynamic shadowing by the decoded visibility of the corresponding light.
+struct BakedShadowMap
+{
+    public texture:         u32     = NoTexture            // Index in [[Prism.Scene.textures]] of the shared linear RGBA atlas.
+    public transform:       TextureTransform               // From the receiver's lightmap UVs to the shadow atlas.
+    public lightKeys:       [4] u32     // A [[Prism.Light.bakedShadowKey]] for each RGBA channel, zero for unused.
+    public inversePenumbra: Vector4 = {20, 20, 20, 20}     // Inverse width of the visibility transition, by channel.
 }
 
 // A complete 3D scene: a node hierarchy, the meshes, lights and cameras it places, the
@@ -75,30 +92,32 @@ struct Scene
 {
     public
     {
-        nodes:             Array!{Node}                // Every node, referenced by index.
-        roots:             Array!{u32}                 // Nodes without a parent, drawn in this order.
-        meshes:            Array!{Mesh}                // Geometry placed by nodes.
-        materials:         Array!{Material}            // Surfaces used by primitives.
-        bakedIrradiance:   Array!{BakedIrradiance}     // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
-        reflectionCubes:   Array!{ReflectionCube}      // Authored specular cubemaps shared by the scene's reflection captures.
-        reflectionCaptures: Array!{ReflectionCapture}   // World-space placements of the authored cubemaps.
-        textures:          Array!{Texture}             // Images read through samplers, referenced by materials.
-        samplers:          Array!{Sampler}             // Filtering and wrapping modes of textures.
-        images:            Array!{Pixel.Image}         // Decoded texture images; one that could not be read is empty.
-        compressedImages:  Array!{CompressedImage}     // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
-        imageFiles:        Array!{ImageFile}           // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
-        lights:            Array!{Light}               // Lights placed by nodes.
-        metering:          AutoExposure                // When enabled, supplies EV limits, compensation, color gain and saturation to views using automatic exposure.
-        meteringVolumes:   Array!{MeteringVolume}      // Local overrides in increasing priority order, applied after scene metering.
-        fog:               VolumetricFogSettings       // Height fog used by a view without its own density. The view selects quality and enablement.
-        decals:            Array!{Decal}               // World-space projections in paint order, last on top.
-        waterSurfaces:     Array!{WaterSurface}        // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
-        cameras:           Array!{Camera}              // Cameras placed by nodes.
-        environment:       Pixel.Image                 // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
-        skins:             Array!{Skin}                // Joint hierarchies that deform skinned meshes.
-        animations:        Array!{Animation}           // Clips that animate nodes, morph weights, visibility, materials, lights and cameras.
-        variants:          Array!{String}              // Names of the material variants primitives can switch to.
-        ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
+        nodes:              Array!{Node}                  // Every node, referenced by index.
+        roots:              Array!{u32}                   // Nodes without a parent, drawn in this order.
+        meshes:             Array!{Mesh}                  // Geometry placed by nodes.
+        materials:          Array!{Material}              // Surfaces used by primitives.
+        bakedIrradiance:    Array!{BakedIrradiance}       // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
+        bakedShadowMaps:    Array!{BakedShadowMap}        // Optional shadow bindings referenced by [[Prism.BakedIrradiance.shadowMap]].
+        bakedLightVolume:   BakedLightVolume              // Optional indirect irradiance for receivers without an atlas lightmap.
+        reflectionCubes:    Array!{ReflectionCube}        // Authored specular cubemaps shared by the scene's reflection captures.
+        reflectionCaptures: Array!{ReflectionCapture}     // World-space placements of the authored cubemaps.
+        textures:           Array!{Texture}               // Images read through samplers, referenced by materials.
+        samplers:           Array!{Sampler}               // Filtering and wrapping modes of textures.
+        images:             Array!{Pixel.Image}           // Decoded texture images; one that could not be read is empty.
+        compressedImages:   Array!{CompressedImage}       // GPU blocks of `images`, indexed like them, when the importer kept them; empty otherwise.
+        imageFiles:         Array!{ImageFile}             // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
+        lights:             Array!{Light}                 // Lights placed by nodes.
+        metering:           AutoExposure                  // When enabled, supplies EV limits, compensation, color gain and saturation to views using automatic exposure.
+        meteringVolumes:    Array!{MeteringVolume}        // Local overrides in increasing priority order, applied after scene metering.
+        fog:                VolumetricFogSettings         // Height fog used by a view without its own density. The view selects quality and enablement.
+        decals:             Array!{Decal}                 // World-space projections in paint order, last on top.
+        waterSurfaces:      Array!{WaterSurface}          // Placed water drawn by a [[Prism.View]]. Leave `simulation` empty for scene-owned surfaces.
+        cameras:            Array!{Camera}                // Cameras placed by nodes.
+        environment:        Pixel.Image                   // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
+        skins:              Array!{Skin}                  // Joint hierarchies that deform skinned meshes.
+        animations:         Array!{Animation}             // Clips that animate nodes, morph weights, visibility, materials, lights and cameras.
+        variants:           Array!{String}                // Names of the material variants primitives can switch to.
+        ignoredExtensions:  Array!{String}                // Extensions the source file uses that the importer did not read.
 
         // Curves and surfaces the source file holds and the importer left out, since a scene draws
         // triangles, points and segments only: the free-form curves and surfaces of an OBJ file, and

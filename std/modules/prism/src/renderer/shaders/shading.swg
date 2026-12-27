@@ -43,7 +43,7 @@ private func lightVisibility!{Options: u64, IsDirectional: bool}(frame: *const F
 impl LitSurface
 {
     // Returns the light of a light of the scene that the surface sends to the viewer.
-    private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4)->F32x3
+    private mtd const directLight!{Options: u64, IsDirectional: bool}(response: *const LobeResponse, lights: SceneLights, light: *const LightRecord, receiver: *const ShadowSurface, frame: *const FrameConstants, draw: *const DrawConstants, at: F32x4, baked: *const BakedShadowVisibility)->F32x3
     {
         var incidence: Incidence
         if not .incidence(lights, light, IsDirectional, SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly), ref incidence)
@@ -74,7 +74,7 @@ impl LitSurface
             return splat3(0)
         }
 
-        return incoming * visibility
+        return incoming * visibility * baked.forLight(light.bakedShadowKey())
     }
 }
 
@@ -191,7 +191,13 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
         through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
     }
 
-    let irradiance = reader.bakedIrradiance(frame.previousTransforms.y, draw, core.normal)
+    var bakedShadow: BakedShadowVisibility
+    var irradiance = reader.bakedIrradiance(frame.previousTransforms.y, draw, core.normal, ref bakedShadow, options.has(SurfaceOptions.Lights))
+    if irradiance.w == 0 and frame.previousTransforms.w != 0
+    {
+        irradiance = bakedVolumeIrradiance(frame.previousTransforms.w, input.place, core.normal)
+    }
+
     var color = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended, irradiance, reader.material, frame.previousTransforms.z)
     if surface.iris.x > 0
     {
@@ -219,7 +225,7 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
                 let depth    = Swag.vecDot(withAlpha(input.place, 1), header.viewDepth)
                 let receiver = ShadowSurface{input.place, surface.face, dx, dy, depth}
                 let light    = lights.directionalLight(ref list, 0)
-                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at, ref bakedShadow)
             }
         }
         else
@@ -231,13 +237,13 @@ func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Option
             for i in list.directional
             {
                 let light = lights.directionalLight(ref list, i)
-                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at)
+                color += surface.directLight!{Options, true}(ref response, lights, ref light, ref receiver, frame, draw, at, ref bakedShadow)
             }
 
             for i in list.count
             {
                 let light = lights.localLight(ref list, i)
-                color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at)
+                color += surface.directLight!{Options, false}(ref response, lights, ref light, ref receiver, frame, draw, at, ref bakedShadow)
             }
         }
     }

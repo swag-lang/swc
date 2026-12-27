@@ -29,6 +29,7 @@ struct TraceSurface
     emission:     F32x3     // Radiance toward the ray, zero from the back of a surface with one side.
     transmission: F32x4     // Tint and factor of the diffuse transmission.
     irradiance:   F32x4     // Baked indirect diffuse irradiance, with validity in W.
+    bakedShadows: BakedShadowVisibility
 }
 
 // The fifth power of the Fresnel term of Schlick.
@@ -55,7 +56,7 @@ func refract(direction, normal: F32x3, ratio: f32)->F32x3
 
 impl TraceScene
 {
-    mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates, normal: F32x3)->F32x4
+    mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates, normal: F32x3, shadows: *BakedShadowVisibility)->F32x4
     {
         let index = bufferAt!{u32}(tables.y)[instance]
         if index == 0
@@ -63,18 +64,29 @@ impl TraceScene
             return splat4(0)
         }
 
-        let map = irradianceSample(tables.x, index)
+        let map   = irradianceSample(tables.x, index)
+        let place = .setPlace(at, map.set)
+        if map.shadowRecord != 0
+        {
+            let shadow = bakedShadowSample(tables.x, map.shadowRecord)
+            if shadow.texture != 0
+            {
+                let area  = place.area * edgeArea(shadow.u.xy, shadow.v.xy)
+                let texel = tracedIrradianceTexel(shadow.texture, shadow.sampler, shadow.position(place.uv), area)
+                deref shadows = bakedShadowVisibility(tables.x, map.shadowRecord, texel)
+            }
+        }
+
         if map.texture == 0
         {
             return splat4(0)
         }
 
-        let place = .setPlace(at, map.set)
-        let area = place.area * edgeArea(map.u.xy, map.v.xy)
-        let uv = map.position(place.uv)
-        let value = tracedIrradianceTexel(map.texture, map.sampler, uv, area)
+        let area         = place.area * edgeArea(map.u.xy, map.v.xy)
+        let uv           = map.position(place.uv)
+        let value        = tracedIrradianceTexel(map.texture, map.sampler, uv, area)
         let coefficients = irradianceCoefficients(tables.x, map.coefficientRecord)
-        var strength = map.strength
+        var strength     = map.strength
         if coefficients.x != 0
         {
             let sample = tracedIrradianceTexel(coefficients.x, coefficients.y, uv, area)
@@ -212,10 +224,18 @@ impl TraceScene
 
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
-        let irradiance = .frame().irradiance.xy
-        if irradiance.x != 0 and irradiance.y != 0 and not result.isUnlit
+        if not result.isUnlit
         {
-            result.irradiance = .bakedIrradiance(irradiance, hit.instance, ref at, result.normal)
+            let baked = .frame().irradiance
+            if baked.x != 0 and baked.y != 0
+            {
+                result.irradiance = .bakedIrradiance(baked.xy, hit.instance, ref at, result.normal, ref result.bakedShadows)
+            }
+
+            if result.irradiance.w == 0 and baked.w != 0
+            {
+                result.irradiance = bakedVolumeIrradiance(baked.w, result.position, result.normal)
+            }
         }
 
         if result.isFront or (flags & MaterialDoubleSided) != 0

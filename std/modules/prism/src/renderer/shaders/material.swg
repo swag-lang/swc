@@ -87,7 +87,7 @@ struct TerrainSurfacePoint
 
 impl MaterialReader
 {
-    mtd const bakedIrradiance(table: u32, draw: *const DrawConstants, normal: F32x3)->F32x4
+    mtd const bakedIrradiance(table: u32, draw: *const DrawConstants, normal: F32x3, shadows: *BakedShadowVisibility, wantShadows: bool)->F32x4
     {
         if table == 0
         {
@@ -100,15 +100,33 @@ impl MaterialReader
             return splat4(0)
         }
 
-        let map = irradianceSample(table, index)
+        let map      = irradianceSample(table, index)
+        let resolved = .options.pass() == .VisibilityResolve
+        let uv       = .texCoords[map.set]
+        if wantShadows and map.shadowRecord != 0
+        {
+            let shadow = bakedShadowSample(table, map.shadowRecord)
+            if shadow.texture != 0
+            {
+                var dx, dy: F32x2
+                if resolved
+                {
+                    dx = shadow.direction(.quad.texDx[map.set])
+                    dy = shadow.direction(.quad.texDy[map.set])
+                }
+
+                let texel = irradianceTexel(shadow.texture, shadow.sampler, shadow.position(uv), dx, dy, resolved)
+                deref shadows = bakedShadowVisibility(table, map.shadowRecord, texel)
+            }
+        }
+
         if map.texture == 0
         {
             return splat4(0)
         }
 
-        let uv = map.position(.texCoords[map.set])
+        let atlasUv      = map.position(uv)
         let coefficients = irradianceCoefficients(table, map.coefficientRecord)
-        let resolved = .options.pass() == .VisibilityResolve
         var dx, dy: F32x2
         if resolved
         {
@@ -116,11 +134,11 @@ impl MaterialReader
             dy = map.direction(.quad.texDy[map.set])
         }
 
-        let value = irradianceTexel(map.texture, map.sampler, uv, dx, dy, resolved)
+        let value    = irradianceTexel(map.texture, map.sampler, atlasUv, dx, dy, resolved)
         var strength = map.strength
         if coefficients.x != 0
         {
-            let sample = irradianceTexel(coefficients.x, coefficients.y, uv, dx, dy, resolved)
+            let sample = irradianceTexel(coefficients.x, coefficients.y, atlasUv, dx, dy, resolved)
             strength *= directionalIrradiance(table, map.coefficientRecord, sample, normal)
         }
 

@@ -252,7 +252,7 @@ private impl SceneReader
             }
         }
 
-        catch readMapBuiltLighting(ref .result.scene, .root, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice()) as error
+        catch readMapBuiltLighting(ref .result.scene, .root, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice(), ref .lighting.bakedLights) as error
         {
             try checkCancellation()
             .lastAssetError = String.from(Errors.message(error))

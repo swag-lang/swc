@@ -27,6 +27,7 @@ struct LightSource
     units:           LightUnits
     atmosphereSun:   bool
     atmosphereIndex: u32
+    bakedGuid:       Guid128
 }
 
 struct LightingReader
@@ -37,6 +38,7 @@ struct LightingReader
     extendedExposure: bool
     sky:              SkyGradient
     atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
+    bakedLights:      HashTable!{Guid128, u32}
 }
 
 func lightComponentKind(name: string)->LightComponentKind
@@ -201,6 +203,11 @@ impl LightingReader
         scene.nodes[component].children.add(index)
         scene.nodes.add(node)
         scene.lights.add(#move light)
+        if source.bakedGuid != Guid128{}
+        {
+            // A duplicated GUID cannot safely identify one baked light.
+            .bakedLights[source.bakedGuid] = .bakedLights.contains(source.bakedGuid) ? Prism.NoLight : node.light
+        }
 
         if source.light.kind == .Directional and
            source.atmosphereSun and
@@ -322,23 +329,51 @@ private func readLightProperties(package: *const Package, object: ObjectExport, 
     {
         switch package.name(property.nameIndex)
         {
-        case "Intensity": result.light.intensity = try lightFloat(property.data)
-        case "bAtmosphereSunLight", "bUsedAsAtmosphereSunLight": result.atmosphereSun = property.truth
+        case "Intensity":
+            result.light.intensity = try lightFloat(property.data)
 
-        case "AtmosphereSunLightIndex": var value = Archive{bytes: property.data}
+        case "LightGuid":
+            if property.data.count == 16
+            {
+                result.bakedGuid = Guid128.fromBytes(property.data)
+            }
+
+        case "bAtmosphereSunLight", "bUsedAsAtmosphereSunLight":
+            result.atmosphereSun = property.truth
+
+        case "AtmosphereSunLightIndex":
+            var value = Archive{bytes: property.data}
             result.atmosphereIndex = try value.number!{u32}()
 
-        case "AttenuationRadius":             result.light.range = Math.max(0, try lightFloat(property.data)) * 0.01
-        case "SourceRadius":                  result.light.radius = Math.max(0, try lightFloat(property.data)) * 0.01
-        case "SourceWidth":                   result.light.width = Math.max(0.01, try lightFloat(property.data)) * 0.01
-        case "SourceHeight":                  result.light.height = Math.max(0.01, try lightFloat(property.data)) * 0.01
-        case "LightSourceAngle":              result.light.angularDiameter = Angle.fromDegrees(try lightFloat(property.data))
-        case "InnerConeAngle":                result.light.innerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
-        case "OuterConeAngle":                result.light.outerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
-        case "IndirectLightingIntensity":     result.light.indirectScale = Math.max(0, try lightFloat(property.data))
-        case "VolumetricScatteringIntensity": result.light.scatteringScale = Math.max(0, try lightFloat(property.data))
+        case "AttenuationRadius":
+            result.light.range = Math.max(0, try lightFloat(property.data)) * 0.01
 
-        case "LightColor": var value = Archive{bytes: property.data}
+        case "SourceRadius":
+            result.light.radius = Math.max(0, try lightFloat(property.data)) * 0.01
+
+        case "SourceWidth":
+            result.light.width = Math.max(0.01, try lightFloat(property.data)) * 0.01
+
+        case "SourceHeight":
+            result.light.height = Math.max(0.01, try lightFloat(property.data)) * 0.01
+
+        case "LightSourceAngle":
+            result.light.angularDiameter = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "InnerConeAngle":
+            result.light.innerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "OuterConeAngle":
+            result.light.outerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "IndirectLightingIntensity":
+            result.light.indirectScale = Math.max(0, try lightFloat(property.data))
+
+        case "VolumetricScatteringIntensity":
+            result.light.scatteringScale = Math.max(0, try lightFloat(property.data))
+
+        case "LightColor":
+            var value = Archive{bytes: property.data}
             let blue  = try value.number!{u8}()
             let green = try value.number!{u8}()
             let red   = try value.number!{u8}()

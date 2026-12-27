@@ -49,6 +49,48 @@ func checkAtlas(image: *const Pixel.Image)
     var rig = expect GoldenRig.open(checked: true)
     defer rig.close()
     var scene = paintedPlacements()
+    scene.images[0] = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255])
+    let folder = CookDirectory.create("prism-baked-shadow-streaming")
+    let path   = folder.file("shadow.png")
+    let mask   = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 255, 255, 255])
+    let bytes  = expect mask.encode(".png")
+    expect File.writeAllBytes(path, bytes)
+    scene.images.resize(2)
+    scene.imageFiles.resize(2)
+    scene.imageFiles[1] = {path, size: bytes.count()}
+    scene.textures.add({image: 1})
+    scene.bakedShadowMaps.add([{texture: 1, lightKeys: [2, 1, 0, 0]}, {texture: 1, lightKeys: [1, 2, 0, 0]}])
+    scene.bakedIrradiance[0].shadowMap         = 0
+    scene.bakedIrradiance[1].shadowMap         = 1
+    rig.renderer.settings.environmentIntensity = 0
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    discard world.addLight({kind: .Directional, color: {1, 0, 0}, intensity: 4, bakedShadowKey: 1}, Matrix4x4.createIdentity())
+    discard world.addLight({kind: .Directional, color: {0, 1, 0}, intensity: 4, bakedShadowKey: 2}, Matrix4x4.createIdentity())
+    let target = expect rig.gpu.createTarget({width: Width, height: Height})
+    defer rig.gpu.destroyTarget(target)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+
+    for visibility in [false, true]
+    {
+        rig.renderer.settings.visibilityBuffer = visibility
+        let image = expect rig.frame(ref world, Camera, Width, Height)
+        checkAtlas(ref image)
+    }
+
+    rig.renderer.setImageStreamingActive(1, false)
+    let absent = expect rig.frame(ref world, Camera, Width, Height)
+    let left   = absent.pixelColor(18, 20)
+    let right  = absent.pixelColor(46, 20)
+    Swag.require(left.r > 70 and left.g > 70 and right.r > 70 and right.g > 70)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
     rig.renderer.settings.environmentIntensity = 0
     expect rig.renderer.upload(ref scene)
     var world: RenderWorld
@@ -181,6 +223,55 @@ func traceAtlas(push: AtlasTracePush)
     }
 
     Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], result)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    scene.nodes[1].bakedIrradiance = NoBakedIrradiance
+    with ref scene.bakedLightVolume
+    {
+        .bounds    = {min: {-3, -2, -1}, max: {3, 2, 1}}
+        .gridSize  = [1, 1, 1]
+        .brickSize = 1
+        .atlasSize = [2, 2, 2]
+        .indirection.add([0_u8, 0, 0, 1])
+        for 8
+        {
+            .ambient.add([0_u8, 0, 0, 0x78])     // One in the blue channel of packed R11G11B10.
+        }
+
+        for ref layer in .coefficients
+        {
+            layer.resize(32)
+            Slice.fill(layer.toSlice(), 128)
+        }
+    }
+
+    rig.renderer.settings.environmentIntensity      = 0
+    rig.renderer.settings.screenSpace.enabled       = true
+    rig.renderer.settings.tracedReflections.enabled = true
+    expect rig.renderer.upload(ref scene)
+    Swag.require(rig.renderer.bakedLightVolume.bytes == 228)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let image = expect rig.frame(ref world, Camera, Width, Height)
+    let left  = image.pixelColor(18, 20)
+    let right = image.pixelColor(46, 20)
+    Swag.require(left.r > 70 and left.b < 5 and right.b > 40 and right.r < 5)
+
+    var trial: StageTrial
+    trial.device = rig.device
+    trial.addImage(2, 1, .Rgba16Float)
+    trial.run!{AtlasTracePush}({compute: Swag.shaderOf(traceAtlas)}, {scene: rig.renderer.rayScene.tables()}, func(push: *AtlasTracePush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    })
+    let colors = cast([*] const Vector4, trial.results[0].storage())
+    Swag.require(colors[0].x > 0.3 and colors[0].z < 0.01 and colors[0].w == 1)
+    Swag.require(colors[1].z > 0.15 and colors[1].x < 0.01 and colors[1].w == 1)
 }
 
 #test

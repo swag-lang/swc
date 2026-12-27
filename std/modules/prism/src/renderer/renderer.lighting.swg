@@ -785,6 +785,7 @@ private impl Renderer
 
         frame.irradiance.x = .bakedIrradianceTable.buffer.descriptor.index
         frame.irradiance.z = .reflectionCaptureTable.buffer.descriptor.index
+        frame.irradiance.w = .bakedLightVolume.buffer.descriptor.index
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
         let top = try .prepareTracedStructures()
         try .rayScene.writeFrame(.device, top)

@@ -25,9 +25,38 @@ impl Scene
 
             let direction = ref binding.direction
             if direction.texture != NoTexture and
-               (.imageOf({texture: direction.texture}) >= .images.count or not direction.scale.isFinite() or not direction.offset.isFinite())
+               (.imageOf({texture: direction.texture}) >= .images.count or
+                not direction.scale.isFinite() or
+                not direction.offset.isFinite())
             {
                 fail InvalidFormatError{"Invalid baked irradiance direction texture or coefficients."}
+            }
+
+            if binding.shadowMap != NoBakedShadowMap and binding.shadowMap >= .bakedShadowMaps.count
+            {
+                fail InvalidFormatError{"Invalid baked shadow map binding."}
+            }
+        }
+
+        for ref shadow in .bakedShadowMaps
+        {
+            let rows = TextureMapping.of({texture: shadow.texture, transform: shadow.transform})
+            if .imageOf({texture: shadow.texture}) >= .images.count or
+               not rows.row0.isFinite() or
+               not rows.row1.isFinite() or
+               not shadow.inversePenumbra.isFinite()
+            {
+                fail InvalidFormatError{"Invalid baked shadow map texture, transform or penumbra."}
+            }
+
+            let width  = shadow.inversePenumbra
+            let widths = [width.x, width.y, width.z, width.w]
+            for key, channel in shadow.lightKeys where key != 0
+            {
+                if key > 0xFF_FFFF or widths[channel] <= 0
+                {
+                    fail InvalidFormatError{"Invalid baked shadow map channel."}
+                }
             }
         }
 
@@ -87,8 +116,10 @@ struct BakedIrradianceDemand
 {
     image:        u32 = NoImage
     coefficients: u32 = NoImage
-    set:   u32
-    scale: f32
+    shadows:      u32 = NoImage
+    set:          u32
+    scale:        f32
+    shadowScale:  f32
 }
 
 impl BakedIrradianceTable
@@ -104,39 +135,60 @@ impl BakedIrradianceTable
         .data.resize(count * Shading.BakedIrradianceStride)
         for ref binding, index in scene.bakedIrradiance
         {
-            let image = scene.imageOf(binding.map)
-            let record = .registerImage(renderer, image, true)
+            let image   = scene.imageOf(binding.map)
+            let record  = .registerImage(renderer, image, true)
             let sampler = samplerOf(renderer, scene, binding.map.texture)
-            let rows  = TextureMapping.of(binding.map)
-            let first = index * Shading.BakedIrradianceStride
-            .data[first] = rows.row0
+            let rows    = TextureMapping.of(binding.map)
+            let first   = index * Shading.BakedIrradianceStride
+            .data[first]     = rows.row0
+            .data[first].w   = 0
             .data[first + 1] = rows.row1
             .data[first + 2] = {cast #bit(f32, record), cast #bit(f32, sampler), cast #bit(f32, binding.map.texCoord), binding.strength}
 
-            let direction = ref binding.direction
+            let direction    = ref binding.direction
             let coefficients = scene.imageOf({texture: direction.texture})
             if coefficients != NoImage
             {
-                let location = .registerImage(renderer, coefficients, false)
+                let location         = .registerImage(renderer, coefficients, false)
                 let directionSampler = samplerOf(renderer, scene, direction.texture)
                 .data[first + 1].w = cast #bit(f32, cast(u32, .data.count))
                 .data.add([direction.scale, direction.offset, {cast #bit(f32, location), cast #bit(f32, directionSampler), 0, 0}])
             }
 
+            var shadows = NoImage
+            var shadowScale: f32
+            if binding.shadowMap != NoBakedShadowMap
+            {
+                let shadow = ref scene.bakedShadowMaps[binding.shadowMap]
+                shadows = scene.imageOf({texture: shadow.texture})
+                let source        = .registerImage(renderer, shadows, false)
+                let shadowSampler = samplerOf(renderer, scene, shadow.texture)
+                var rows          = TextureMapping.of({texture: shadow.texture, transform: shadow.transform})
+                rows.row0.w    = cast #bit(f32, source)
+                rows.row1.w    = cast #bit(f32, shadowSampler)
+                .data[first].w = cast #bit(f32, cast(u32, .data.count))
+                let keys = shadow.lightKeys
+                .data.add([rows.row0, rows.row1, {cast #bit(f32, keys[0]), cast #bit(f32, keys[1]),
+                                                  cast #bit(f32, keys[2]), cast #bit(f32, keys[3])}, shadow.inversePenumbra])
+                let axes = shadow.transform.axes()
+                shadowScale = Math.max(axes.u.length(), axes.v.length())
+            }
+
             if let streaming = renderer.imageStreaming
             {
-                let color = streaming.images[image].stage != .Idle ? image : NoImage
-                let data = coefficients != NoImage and streaming.images[coefficients].stage != .Idle ? coefficients : NoImage
-                if color != NoImage or data != NoImage
+                let color  = streaming.images[image].stage != .Idle ? image : NoImage
+                let data   = coefficients != NoImage and streaming.images[coefficients].stage != .Idle ? coefficients : NoImage
+                let shadow = shadows != NoImage and streaming.images[shadows].stage != .Idle ? shadows : NoImage
+                if color != NoImage or data != NoImage or shadow != NoImage
                 {
                     if .demand.isEmpty()
                     {
                         .demand.resize(count)
                     }
 
-                    let axes = binding.map.transform.axes()
+                    let axes  = binding.map.transform.axes()
                     let scale = Math.max(axes.u.length(), axes.v.length())
-                    .demand[index] = {image: color, coefficients: data, set: binding.map.texCoord, scale: scale}
+                    .demand[index] = {image: color, coefficients: data, shadows: shadow, set: binding.map.texCoord, scale: scale, shadowScale}
                 }
             }
         }

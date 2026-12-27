@@ -20,7 +20,7 @@ const EmitterDeforming = 0x80000000_u32
 struct TraceLamp
 {
     position:  F32x4     // Its range in W, zero for none.
-    direction: F32x4     // Bits of its kind in W.
+    direction: F32x4     // Kind in the low byte of W, then its baked shadow key.
     radiance:  F32x4     // Area of its emitter in W, zero for a point.
     cone:      F32x4     // Scale and offset of a spot, what a bounce adds, and one for an emitter with two sides.
 }
@@ -31,9 +31,10 @@ const LampSpot        = 2_u32
 // What a light sends to a point.
 struct LightSample
 {
-    direction: F32x3     // Unit direction to the light.
-    distance:  f32       // Without end for a directional light.
-    radiance:  F32x3
+    direction:      F32x3     // Unit direction to the light.
+    distance:       f32       // Without end for a directional light.
+    radiance:       F32x3
+    bakedShadowKey: u32
 }
 
 private const Endless = 1e30_f32
@@ -324,16 +325,18 @@ impl TraceScene
     // Returns what a punctual light sends to a point, after KHR_lights_punctual, or what a bounce of its light takes from it.
     mtd const lamp!{IsBounce: bool}(index: u32, position: F32x3)->LightSample
     {
-        let lamp = ref bufferAt!{TraceLamp}(.lights.z)[index]
-        let p0   = lamp.position
-        let p1   = lamp.direction
-        let p2   = lamp.radiance
-        let p3   = lamp.cone
-        let kind = cast #bit (u32, p1.w)
-        let sent = IsBounce ? p2.xyz * (1 + p3.z) : p2.xyz
+        let lamp  = ref bufferAt!{TraceLamp}(.lights.z)[index]
+        let p0    = lamp.position
+        let p1    = lamp.direction
+        let p2    = lamp.radiance
+        let p3    = lamp.cone
+        let flags = cast #bit (u32, p1.w)
+        let kind  = flags & 0xFF
+        let key   = flags >> 8
+        let sent  = IsBounce ? p2.xyz * (1 + p3.z) : p2.xyz
         if kind == LampDirectional
         {
-            return {-p1.xyz, Endless, sent}
+            return {-p1.xyz, Endless, sent, key}
         }
 
         let toLight     = p0.xyz - position
@@ -360,7 +363,7 @@ impl TraceScene
             attenuation *= cone * cone
         }
 
-        return {direction, distance, sent * attenuation}
+        return {direction, distance, sent * attenuation, key}
     }
 }
 

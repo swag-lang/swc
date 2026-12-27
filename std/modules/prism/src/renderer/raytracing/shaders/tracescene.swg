@@ -25,7 +25,7 @@ struct TraceFrame
     top:                    u64            // Address of the acceleration structure of the scene, zero for none.
     jitterStep:             F32x2          // Change of the sub-pixel offset of the image since the previous frame, in pixels.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
-    irradiance:             U32x4          // Baked irradiance table, per-instance bindings plus one, and local reflection captures.
+    irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
 }
 
 // Flags of `TraceFrame.counts`.

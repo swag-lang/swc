@@ -62,6 +62,7 @@ struct Light
         angularDiameter: Angle                     // Apparent diameter of a directional light's disk: 0.53 degrees for the sun.
         scatteringScale: f32       = 1             // Multiplier for light scattered by volumetric fog.
         indirectScale:   f32       = 1             // Multiplier for diffuse light bounced by the probes and final gather.
+        bakedShadowKey:  u32                       // Unique baked light key from 1 to 0xFFFFFF, or zero. Matches [[Prism.BakedShadowMap.lightKeys]].
     }
 }
 

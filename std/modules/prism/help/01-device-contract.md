@@ -129,7 +129,7 @@ commands.dispatchInvocations(shader, width, height)
 - A function given as another stage than its own fails the creation of the pipeline.
 - What runs at compile time has no SPIR-V to give: create the pipeline when the program runs.
 
-`tools/std/prism/shader-function.swgs` is a complete script, which runs on [[Prism.CpuDevice]].
+[[Prism.Canvas]] shows such shaders in a window: `examples/scripts/shaders.swgs` draws six scenes with them.
 
 ### Texts
 

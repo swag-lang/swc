@@ -44,7 +44,7 @@ case "$action" in
     test)
         suite=${1:-compiler}
         if [ "$#" -gt 0 ]; then shift; fi
-        exec python3 tools/linux-tests.py "$suite" --compiler "$swc/$configuration/swc" "$@"
+        exec python3 tools/host/linux-tests.py "$suite" --compiler "$swc/$configuration/swc" "$@"
         ;;
     exec) exec "$@" ;;
 esac
@@ -63,7 +63,7 @@ def main():
         parser.error('exec needs a command')
     if args.action in ('shell', 'sync') and args.arguments:
         parser.error(f'{args.action} does not accept extra arguments')
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     command = ['wsl.exe', '--distribution', os.environ.get('SWC_WSL_DISTRO', 'Ubuntu-24.04'),
                '--exec', 'bash', '-c', SESSION, 'swag-linux',
                os.environ.get('SWC_WSL_SOURCE', ''), str(root),

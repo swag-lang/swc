@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'repo'))
 import clauses
 
 
@@ -46,7 +46,7 @@ class ClauseTests(unittest.TestCase):
         with redirect_stdout(text):
             self.assertTrue(clauses.compare('m', findings, accepted))
         self.assertIn('clauses m: 1 accepted, 3 missing, 1 to remove', text.getvalue())
-        self.assertIn("tools/clauses.txt:2: 'M.old'", text.getvalue())
+        self.assertIn("tools/repo/clauses.txt:2: 'M.old'", text.getvalue())
 
 
 if __name__ == '__main__':

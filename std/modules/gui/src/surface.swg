@@ -38,6 +38,7 @@ struct SurfaceState
 struct Surface
 {
     using native: NativeSurface     // Platform-specific window state.
+    vulkanOutput: Gpu.VulkanWindow
 
     public
     {
@@ -475,6 +476,7 @@ impl Surface
             surface.directPresentation = flags.has(.DirectPresentation) and
                                          not flags.has(.Sheet) and
                                          not flags.has(.ToolWindow) and
+                                         not surface.app.vulkanRequested and
                                          surface.app.renderer is Pixel.RenderOgl
         }
 
@@ -503,14 +505,20 @@ impl Surface
         // window in physical pixels; everything after this point that touches the screen is
         // physical.
         let app = surface.app
-        if app.renderer.needsNativeWindow()
+        if app.usesNativeWindows()
         {
             try createNative(app, surface, x, y, outerW, outerH, flags)
         }
 
-        let physWidth  = cast(s32, Math.round(outerW * surface.dpiScale))
-        let physHeight = cast(s32, Math.round(outerH * surface.dpiScale))
-        surface.rc      = try app.renderer.createContext(surface.nativeRenderHandle(), physWidth, physHeight, mainSurface ? ref mainSurface.rc : null)
+        if app.vulkanRequested
+        {
+            try surface.openVulkanOutput()
+        }
+
+        let physWidth    = cast(s32, Math.round(outerW * surface.dpiScale))
+        let physHeight   = cast(s32, Math.round(outerH * surface.dpiScale))
+        let renderHandle = app.vulkanRequested ? null : surface.nativeRenderHandle()
+        surface.rc      = try app.renderer.createContext(renderHandle, physWidth, physHeight, mainSurface ? ref mainSurface.rc : null)
         surface.painter = Painter.create(app.renderer)
 
         surface.minSize = {128, 128}
@@ -522,9 +530,13 @@ impl Surface
 
     internal mtd destroyRendering()
     {
-        .releasePictures()
-        .app.renderer.deleteContext(ref .rc)
-        .giveBackContext()
+        .vulkanOutput.close()
+        if .app.renderer != null
+        {
+            .releasePictures()
+            .app.renderer.deleteContext(ref .rc)
+            .giveBackContext()
+        }
     }
 
     // Releases the pictures of a surface that nobody sees any more. Its windows can wait for their release much longer.
@@ -970,7 +982,7 @@ impl Surface
             traceWatch.restart()
         }
 
-        let native = .app.renderer.needsNativeWindow()
+        let native = .app.usesNativeWindows()
 
         // Offscreen consumers read the painted target directly.
         if native
@@ -994,7 +1006,23 @@ impl Surface
                 .colorDisabled = Argb.White
             }
 
-            if not (catch .presentNativeTarget(target) orelse false)
+            if .app.vulkanRequested
+            {
+                var presented = false
+                catch { presented = try .presentVulkanTarget(target) } as error
+                {
+                    .renderFailure = Errors.message(error)
+                }
+
+                if not presented
+                {
+                    .finishFrameWithoutPresent()
+                    return false
+                }
+
+                .renderFailure.clear()
+            }
+            else if not (catch .presentNativeTarget(target) orelse false)
             {
                 if .renderFailure.isEmpty()
                 {

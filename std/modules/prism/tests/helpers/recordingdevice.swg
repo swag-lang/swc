@@ -568,7 +568,7 @@ impl RecordingDevice
                 .use(command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
 
-            case .SetRegion:
+            case .SetRegion, .SetScissor:
                 Swag.require(pass.isValid(), "a region is set outside a pass")
 
             case .GenerateMipmaps:
@@ -1277,7 +1277,7 @@ impl Prism.IDevice for RecordingDevice
             fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
         }
 
-        let (width, height) = .viewSize(view)
+        let (width, height)     = .viewSize(view)
         var result: #returntype = {width: width, height: height, format: format}
         result.bytes.resize(cast(u64, width) * height * format.bytesPerTexel())
         return result

@@ -750,7 +750,7 @@ impl Surface
         // window appears already showing correct content.
         .paint()
 
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             let curFocus = .wnd.view.focusedWindow()
             if not curFocus or not .wnd.isAncestorOf(curFocus)

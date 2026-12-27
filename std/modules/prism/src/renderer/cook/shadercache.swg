@@ -69,7 +69,7 @@ struct ShaderCache
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
     compileObserver: maybe func||()
-    profileCapture:  maybe *ProfileSnapshot
+    profileCapture:  maybe Gpu.IDeviceProfile
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
 
@@ -346,7 +346,7 @@ internal impl ShaderCache
         reportViewCook(.viewActivity, .Shaders, .Started)
         defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
-        let shader = .profileCapture?.beginWork("Compile shader to SPIR-V", pipeline: true) orelse ProfileWork{}
+        let shader = .profileCapture?.begin("Compile shader to SPIR-V", pipeline: true) orelse Gpu.DeviceProfileWork{}
         defer shader.finish(asset: source.fileName)
         return try (unwrap .compiler).compile(source.text)
     }

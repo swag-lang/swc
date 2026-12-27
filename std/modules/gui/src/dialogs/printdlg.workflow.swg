@@ -103,7 +103,7 @@ internal func runWork!{T}(from: *Surface, title: string, work: func||()->T fail)
             {
                 app.exitModal(WorkFinished)
             }
-            else if not app.renderer.needsNativeWindow()
+            else if not app.usesNativeWindows()
             {
                 Threading.Thread.sleep(1_ms)
             }

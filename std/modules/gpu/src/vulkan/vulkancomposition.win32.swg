@@ -145,15 +145,21 @@ impl VulkanDevice
 
 public impl VulkanDevice
 {
-    // Opens the shared device for a Win32 composition window with precompiled shaders.
-    func openForWindow(window: HWND, options: VulkanDeviceOptions = {})->*VulkanDevice fail
+    // Opens the shared device for a Win32 composition window.
+    func openForWindow(window: HWND, options: VulkanDeviceOptions = {}, services: maybe WindowDeviceServicesFactory = null)->*VulkanDevice fail
     {
         if not window
         {
             fail Errors.BadParameterError{"Vulkan presentation needs a live Win32 window"}
         }
 
-        let result = try openWithPresentation(options, null, presentation: cast(maybe *const void, window))
+        let stores = services ? try services(options) : WindowDeviceServices{}
+        let result = try openWithPresentation(options,
+                                              stores.shaders,
+                                              stores.directory,
+                                              stores.profile,
+                                              pipelineStore: stores.pipelines,
+                                              presentation: cast(maybe *const void, window))
         defer #fail VulkanDevice.close(result)
         try result.openWindowsComposition()
         return result

@@ -87,6 +87,12 @@ struct Application
     }
 
     rendererOgl:            Pixel.RenderOgl     // Default OpenGL renderer, owned by the window thread.
+    rendererGpu:            maybe *Pixel.RenderGpu
+    vulkanRequested:        bool
+    vulkanOptions:          Gpu.VulkanDeviceOptions
+    vulkanServices:         maybe Gpu.WindowDeviceServicesFactory
+    vulkan:                 maybe *Gpu.VulkanDevice
+    vulkanPresentPipelines: [2] Gpu.PipelineHandle
     renderingSuspended:     bool     // The next paint needs a usable rendering context.
     deterministicStreaming: bool     // Headless hosts limit streaming turns by work alone.
 
@@ -353,7 +359,7 @@ private impl Application
         // drive the pointer through synthesized events, so the polled state must not reach the
         // window tree — a real cursor parked over a popup's rectangle was enough to light one of
         // its rows in a golden image.
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             return
         }
@@ -1048,7 +1054,7 @@ private impl Application
 
             // Nobody sees a hidden window, and showing it paints it: it keeps its pending
             // repaint and only settles its layout.
-            if .renderer.needsNativeWindow() and surface.isOffDesktop()
+            if .usesNativeWindows() and surface.isOffDesktop()
             {
                 surface.wnd.flushLayout()
                 continue
@@ -1198,7 +1204,7 @@ private impl Application
         .collectRetiredPdfWorkers(false)
 
         .sigFrame.call(me)
-        if .renderer.needsNativeWindow() and not .mustQuit
+        if .usesNativeWindows() and not .mustQuit
         {
             .waitForNativeFrame(startedAt)
         }
@@ -1363,7 +1369,7 @@ private impl Application
 
         if mustRestore and restoreSurface and .isOpen(restoreSurface)
         {
-            if .renderer.needsNativeWindow() and restoreSurface != .nativeFocusSurface
+            if .usesNativeWindows() and restoreSurface != .nativeFocusSurface
             {
                 restoreSurface.requestNativeFocus()
             }
@@ -1462,7 +1468,7 @@ internal impl Application
     // Finds the visible surface at a screen position.
     mtd surfaceAt(x, y: f32)->maybe *Surface
     {
-        if .renderer.needsNativeWindow()
+        if .usesNativeWindows()
         {
             return .surfaceAtNative(x, y)
         }
@@ -1494,6 +1500,7 @@ impl Application
     // Releases resources owned by this value.
     mtd opDrop()
     {
+        defer .closeVulkan()
         .releaseNativeApplication()
         .animator.cancelAll()
         .setGlobalHotKeysEnabled(false)
@@ -1633,7 +1640,7 @@ impl Application
             return
         }
 
-        if .renderer.needsNativeWindow() and not .acceptsNativeKeyboard(surface)
+        if .usesNativeWindows() and not .acceptsNativeKeyboard(surface)
         {
             return
         }
@@ -1683,7 +1690,7 @@ impl Application
     mtd setRenderer(renderer: Pixel.IRenderer)
         where .renderer keeps renderer
     {
-        Swag.assert(not .mainSurface, "renderer must be selected before creating a surface")
+        Swag.assert(not .mainSurface and not .vulkanRequested, "renderer must be selected before creating a surface")
         .renderer = renderer
         .renderingSuspended = false
     }
@@ -1777,7 +1784,7 @@ impl Application
         {
             .refreshSystemMotionPreference()
             .refreshSystemAppearance()
-            if .renderer == null
+            if .renderer == null and not .vulkanRequested
             {
                 // Keep WGL drawing and native geometry on the same thread. Resizing a drawable
                 // while a worker uses it makes the driver retire its buffers concurrently with
@@ -2728,7 +2735,7 @@ impl Application
         .cursorHidden = hidden
 
         // Revealing the pointer must preserve the cursor of the captured or hovered control.
-        if .renderer != null and .renderer.needsNativeWindow()
+        if .renderer != null and .usesNativeWindows()
         {
             Cursor.activate(.pointerCursor(.mouseCaptureWnd orelse .mouseEnterWnd))
         }

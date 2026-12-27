@@ -475,7 +475,7 @@ impl Panel
             .autoPlayPending      = false
             .playing              = true
             .resumeAudioAfterSeek = .voice != null
-            if .voice and not .sceneSilent and not .sceneManaged and .app().renderer.needsNativeWindow()
+            if .voice and not .sceneSilent and not .sceneManaged and .app().usesNativeWindows()
             {
                 .startupPaintTick   = 0
                 .startupSteadySince = 0

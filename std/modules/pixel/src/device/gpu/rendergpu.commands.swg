@@ -31,6 +31,7 @@ struct GpuPaintRecording
     maskParent:      GpuTexture
     maskBlend:       Gpu.BlendMode
     maskWriting:     bool
+    overlap:         bool
     source:          DeviceShaders.BrushSource
     gradientBuffer:  u32
     atlasBuffer:     u32
@@ -43,7 +44,7 @@ struct GpuPaintRecording
     scale:           f32
     clip:            Math.Rectangle
     clipOn:          bool
-    blend:           Gpu.BlendMode
+    blend:           BlendingMode
     mask:            Gpu.ColorWriteMask
     passOpen:        bool
     simple:          bool
@@ -143,10 +144,16 @@ impl GpuPaintRecording
         return {cast(u32, rect.x), cast(u32, rect.y), cast(u32, rect.width), cast(u32, rect.height)}
     }
 
-    mtd const geometry()->DeviceShaders.GeometryTransform
+    mtd const pathTransform()->Transform2
     {
         var transform = .world
         transform.multiply(.model)
+        return transform
+    }
+
+    mtd const geometry()->DeviceShaders.GeometryTransform
+    {
+        let transform  = .pathTransform()
         let horizontal = 2 * .scale / cast(f32, .surface.width)
         let vertical   = 2 * .scale / cast(f32, .surface.height)
         return {
@@ -268,7 +275,8 @@ impl GpuPaintRecording
             fail RenderResourceError{"painter triangle range is invalid"}
         }
 
-        let blend = .maskWriting ? .maskBlend : .blend
+        let fixed = .maskWriting ? {mode: .maskBlend, programmable: false} : fixedGpuBlend(.blend)
+        let blend = fixed.mode
         var draw  = GpuPaintDraw{
             filter: .filter, glyph: .glyph, clip: clip, first: batch.start, count: batch.count,
             full: .simple or batch.fullCoverageRect or batch.fullCoverageTexture,
@@ -291,7 +299,7 @@ impl GpuPaintRecording
             let sampler = try renderer.samplerFor(.brush)
             draw.brush.texture = image.descriptor.index
             draw.brush.sampler = sampler.index
-            draw.brush.mapping = draw.filter.kind == .None ? .mapping(image.bottomUp and .source != .AtlasRect) : .filterMapping(image.bottomUp)
+            draw.brush.mapping = draw.filter.kind == .None ? .mapping(image.bottomUp and .source != .AtlasRect) : .filterMapping(image.bottomUp and draw.filter.kind != .Resolve)
             draw.texel         = [1_f32 / image.width, 1_f32 / image.height]
             draw.bottomUp      = image.bottomUp
             if let video = renderer.yuvTextures.tryFind(cast(u64, .brush.texture.handle))
@@ -316,9 +324,27 @@ impl GpuPaintRecording
             draw.brush.mapping    = {[1, 1], [-.brush.boundRect.x, -.brush.boundRect.y]}
         }
 
-        if mask != .None
+        if .overlap and not .maskWriting
         {
-            try .emitDraw(renderer, ref draw, blend, mask)
+            draw.brush.output = .Straight
+            draw.clip         = .batchScissor(clip, batch)
+            if draw.clip.width and draw.clip.height
+            {
+                try .clearCoverage(renderer, draw.clip)
+                try .emitDraw(renderer, ref draw, .Maximum, .Alpha)
+                try .emitDraw(renderer, ref draw, .ConsumeAlpha, .All)
+            }
+        }
+        else if mask != .None
+        {
+            if not fixed.programmable
+            {
+                try .emitDraw(renderer, ref draw, blend, mask)
+            }
+            else
+            {
+                try .drawComposite(renderer, painter, batch, ref draw, mask)
+            }
         }
 
         if replay
@@ -393,16 +419,16 @@ private func gpuColorMask(mask: ColorMask)->Gpu.ColorWriteMask
     return flags
 }
 
-private func gpuBlend(mode: BlendingMode)->Gpu.BlendMode fail
+private func fixedGpuBlend(mode: BlendingMode)->{mode: Gpu.BlendMode, programmable: bool}
 {
     switch mode
     {
-    case .Copy:          return .Opaque
-    case .Alpha:         return .StraightAlpha
-    case .Premultiplied: return .Alpha
-    case .Add:           return .Additive
-    case .Max:           return .Maximum
-    default:             fail RenderResourceError{"painter blend mode is unavailable in this renderer draft"}
+    case .Copy:          return {.Opaque, false}
+    case .Alpha:         return {.StraightAlpha, false}
+    case .Premultiplied: return {.Alpha, false}
+    case .Add:           return {.Additive, false}
+    case .Max:           return {.Maximum, false}
+    default:             return {.StraightAlpha, true}
     }
 }
 
@@ -431,15 +457,23 @@ internal impl RenderGpu
         {
             .releasePainterTemps(painter)
             .retireMasks()
+            .retireBlendScratch()
         }
 
-        let device = unwrap .device
-        let slot   = try .frames.begin(device)
-        var record = GpuPaintRecording{
-            surface: try .resolveTexture(.targetTexture()),
-            world: .world, scale: painter.contentScale(),
-            blend: .StraightAlpha, mask: .Red | .Green | .Blue}
+        let device   = unwrap .device
+        let slot     = try .frames.begin(device)
+        let target   = .targetTexture()
+        let targetId = cast(u64, target.handle)
+        var record   = GpuPaintRecording{
+            surface: try .resolveTexture(target),
+            world: .world, scale: painter.contentScale(), clip: .scissor, clipOn: .scissorOn,
+            blend: .Alpha, mask: .Red | .Green | .Blue}
         record.model.setIdentity()
+        if let clip = .targetClips.tryFind(targetId)
+        {
+            record.restoreClip(clip.value)
+        }
+
         try .preparePaintData(painter, ref record, slot)
 
         for cmd in painter.commandBuffer
@@ -480,10 +514,25 @@ internal impl RenderGpu
                 try record.endMask()
 
             case .ResetClippingRegion:
-                record.clipMask = {}
+                record.resetMask()
+
+            case .StartNoOverlap:
+                record.overlap = true
+
+            case .StopNoOverlap:
+                record.overlap = false
 
             case .SetBlendingMode:
-                record.blend = try gpuBlend(cmd.blendingMode.mode)
+                record.blend = cmd.blendingMode.mode
+
+            case .SetShader:
+                if cmd.shader.shader
+                {
+                    fail RenderResourceError{"an OpenGL shader cannot draw through RenderGpu"}
+                }
+
+                record.simple = false
+                record.filter = {}
 
             case .SetDefaultShader:
                 let shader = cmd.defaultShader
@@ -579,9 +628,9 @@ internal impl RenderGpu
             }
         }
 
-        if record.parents.count or record.maskWriting
+        if record.parents.count
         {
-            fail RenderResourceError{"painter targets or clipping regions were left open"}
+            fail RenderResourceError{"painter targets were left bound"}
         }
 
         record.finishPass()
@@ -592,5 +641,7 @@ internal impl RenderGpu
             .frames.track(ticket)
             record.completeAtlasWrites()
         }
+
+        .saveTargetClip(targetId, record.savedClip())
     }
 }

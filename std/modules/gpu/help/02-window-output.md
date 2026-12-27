@@ -14,3 +14,9 @@ On Linux, the output requires an XCB drawable and uses a Vulkan swapchain. On Wi
 texture is a shared D3D11 composition buffer on the same adapter. DirectComposition presents it
 with the native frame, shadow and optional premultiplied transparency. This path requires
 Windows 11 build 22000, a WDDM 2.0 driver, and Vulkan support for importing the texture and fence.
+
+## Startup errors
+
+[[Gpu.VulkanStartupError]] identifies an unavailable loader or driver, a missing device, a Vulkan
+version older than 1.3, or a required feature the adapter lacks. Window applications can report
+this error at their startup entry point. An application can still open [[Gpu.CpuDevice]] explicitly.

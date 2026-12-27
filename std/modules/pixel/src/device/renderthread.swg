@@ -248,7 +248,8 @@ private impl RenderThread
         expect signalStatus.raise()
     }
 
-    mtd executeFallible(callback: func||() fail) fail
+    // Runs setup or dispatch synchronously on the backend's owner thread.
+    internal mtd executeFallible(callback: func||() fail) fail
     {
         var message: String
         var failed = false

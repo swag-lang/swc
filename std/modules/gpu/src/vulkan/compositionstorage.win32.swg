@@ -55,13 +55,13 @@ impl CompositionStorageDevice
         let createFactory = result.dcompLibrary.load!{CreatePresentationFactoryFn}("CreatePresentationFactory")
         if not createFactory
         {
-            fail Swag.SystemError{"Vulkan composition needs the Windows 11 composition swapchain API"}
+            fail missingVulkanRequirement("the Windows 11 composition swapchain API")
         }
 
         let createDxgi = result.dxgiLibrary.load!{CreateDXGIFactory2Fn}("CreateDXGIFactory2")
         if not createDxgi
         {
-            fail Swag.SystemError{"Vulkan composition needs DXGI adapter lookup"}
+            fail missingVulkanRequirement("DXGI adapter lookup through CreateDXGIFactory2")
         }
 
         let dxgiId = IID_IDXGIFactory4
@@ -103,7 +103,7 @@ impl CompositionStorageDevice
         result.factory = presentation
         if not presentation.lpVtbl.IsPresentationSupported(presentation)
         {
-            fail Swag.SystemError{"the selected adapter does not support Windows composition swapchains"}
+            fail missingVulkanRequirement("an adapter that supports Windows composition swapchains")
         }
 
         result.context = try queryComposition!{ID3D11DeviceContext4}(compositionUnknown(unwrap context),
@@ -202,7 +202,7 @@ impl CompositionStorageWindow
         let createHandle = owner.dcompLibrary.load!{DCompositionCreateSurfaceHandleFn}("DCompositionCreateSurfaceHandle")
         if not createHandle
         {
-            fail Swag.SystemError{"the DirectComposition library has no surface handle API"}
+            fail missingVulkanRequirement("the DirectComposition surface handle API")
         }
 
         try checkComposition(createHandle(COMPOSITIONOBJECT_ALL_ACCESS, null, ref result.surfaceHandle),

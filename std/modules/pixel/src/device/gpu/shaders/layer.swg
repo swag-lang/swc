@@ -12,8 +12,9 @@ struct BlurPush
 
 struct ResolvePush
 {
-    brush:  BrushPush
-    factor: s32
+    brush:    BrushPush
+    factor:   s32
+    bottomUp: u32
 }
 
 enum BackdropMode: u32
@@ -112,7 +113,13 @@ func resolveFragment(input: RgbaVaryings, push: ResolvePush)->F32x4
             }
 
             let offset: S32x2 = [x, y]
-            sum += Swag.Gpu.fetch(texture, Swag.min(base + offset, size - 1))
+            var at = Swag.min(base + offset, size - 1)
+            if push.bottomUp != 0
+            {
+                at.y = size.y - 1 - at.y
+            }
+
+            sum += Swag.Gpu.fetch(texture, at)
         }
     }
 

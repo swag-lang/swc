@@ -1085,3 +1085,36 @@ impl Streaming.ISource for ManualWaitSource
     loader.release(short)
     loader.release(third)
 }
+
+// A decoder can give back its source range before it returns. A second ticket
+// keeps the same range alive until its own release.
+#test
+{
+    for shared in [false, true]
+    {
+        var source: Streaming.MemorySource
+        source.add("mesh", "geometry")
+        var loader = Streaming.Loader.create({manual: true})
+        let read = loader.request({source: ref source, resource: "mesh", size: 8})
+        loader.waitFor(read)
+        let other = shared ? loader.retainReady(read) : Streaming.Request{}
+        let decode = loader.request({after: [read], decode: func|ref loader, shared|(context: *Streaming.DecodeContext) fail
+        {
+            Swag.require(cast(string, context.dependency(0)) == "geometry")
+            let before = loader.stats().stagingCapacity
+            context.releaseSourceRanges()
+            Swag.check(context.dependencyCount() == 0)
+            Swag.check(loader.stats().stagingCapacity == (shared ? before : 0))
+            context.output.add("decoded")
+        }})
+        loader.release(read)
+        loader.waitFor(decode)
+        Swag.check(cast(string, loader.data(decode)) == "decoded")
+        if shared
+        {
+            Swag.check(cast(string, loader.data(other)) == "geometry")
+            loader.release(other)
+        }
+        loader.release(decode)
+    }
+}

@@ -1,7 +1,7 @@
 using Core, Ogl
 
 // Draw a scaled font run so nearest/linear filter differences remain visible in the pixels.
-private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: FontRenderMode, target: *RenderTarget, splitRuns = false)->{image: Image, sampler: GLuint}
+internal func drawFontSamplerScene(renderer: IRenderer, font: *Font, target: *RenderTarget, splitRuns = false)
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -25,6 +25,11 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
     painter.unbindRenderTarget()
     painter.end()
     expect renderer.draw(ref painter)
+}
+
+private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: FontRenderMode, target: *RenderTarget, splitRuns = false)->{image: Image, sampler: GLuint}
+{
+    drawFontSamplerScene(renderer, font, target, splitRuns)
 
     glActiveTexture(GL_TEXTURE1)
     var sampler: GLint
@@ -111,7 +116,7 @@ private func renderFontSamplerScene(renderer: IRenderer, font: *Font, mode: Font
 
 // Draw the same device-space pen once through a local offset, once through the surface
 // translation. The latter must not sample past the glyph cell at a half-pixel origin.
-private func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget, font: *Font, transform: Math.Transform2, left: f32)->Image
+internal func renderScaledBitmapGlyph(renderer: IRenderer, target: *RenderTarget, font: *Font, transform: Math.Transform2, left: f32)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()

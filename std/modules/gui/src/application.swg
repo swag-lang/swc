@@ -1725,8 +1725,9 @@ impl Application
     // window, `hook` intercepts the events of the surface view, and `init` runs once the surface
     // exists, before it is shown. A smoke run stops on its own after the frame budget its
     // launcher set, so an example written with this needs nothing special to be exercised by the
-    // test suite; `testFrames` is ignored.
-    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50)
+    // test suite; `testFrames` is ignored. Set `vulkan` to select the application's Vulkan device.
+    // In that mode a startup error is reported to the user and exits the program.
+    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50, vulkan = false)
     {
         discard testFrames
         var app: Application
@@ -1742,7 +1743,7 @@ impl Application
             flags &= ~.Border
         }
 
-        let surface = expect app.createSurface(x, y, width, height, flags, view, hook)
+        let surface = app.createStartupSurface(x, y, width, height, title, flags, view, hook, vulkan)
         surface.setTitle(title)
         if init
         {

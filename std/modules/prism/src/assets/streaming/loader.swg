@@ -227,6 +227,7 @@ struct DecodeContext
     }
 
     dependencies: Array!{[..] const u8}
+    loader:       maybe *Loader
     internal sourceChanged: bool     // A replacement can serve its own reader only.
     entry:        maybe *LoadEntry
     profile:      StreamingPhases
@@ -241,6 +242,17 @@ impl DecodeContext
 
     // Returns the number of requests the request depends on.
     mtd const dependencyCount()->u64 => .dependencies.count
+
+    // A decode that owns its parsed data can release the borrowed source ranges
+    // before continuing with a memory-intensive stage.
+    internal mtd releaseSourceRanges()
+    {
+        .dependencies.clear()
+        if let loader = .loader
+        {
+            loader.releaseDecodeRanges(unwrap .entry)
+        }
+    }
 
     // Returns whether every holder released the request: its result will be discarded.
     mtd const isCancelled()->bool => (unwrap .entry).cancelled.isRaised()
@@ -1910,6 +1922,7 @@ private impl Loader
         var inflated: StagingBlock
         var context:  DecodeContext
         context.entry           = entry
+        context.loader          = me
         context.cookMemory      = entry.cookMemory
         context.parameters      = entry.parameters.toSlice()
         context.profile.enabled = span.capture != null
@@ -2067,6 +2080,15 @@ private impl Loader
         }
 
         .releaseDependencies(entry)
+    }
+
+    internal mtd releaseDecodeRanges(entry: *LoadEntry)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        let alreadyFree = .staging.freeBytes
+        .releaseDependencies(entry)
+        .staging.trim(alreadyFree)
     }
 
     // Detaches the entry before dropping the tickets that kept its dependencies alive.

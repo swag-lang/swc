@@ -332,6 +332,13 @@ impl VulkanDevice
             blendAttachment.srcAlphaBlendFactor = source
             blendAttachment.dstAlphaBlendFactor = destination
             blendAttachment.alphaBlendOp        = blendAttachment.colorBlendOp
+            if pipeline.blend == .ConsumeAlpha
+            {
+                blendAttachment.srcColorBlendFactor = .VK_BLEND_FACTOR_DST_ALPHA
+                blendAttachment.dstColorBlendFactor = .VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA
+                blendAttachment.srcAlphaBlendFactor = .VK_BLEND_FACTOR_ZERO
+                blendAttachment.dstAlphaBlendFactor = .VK_BLEND_FACTOR_ZERO
+            }
         }
 
         // A depth pass has no color image: its variant has no color format and draws none. Every

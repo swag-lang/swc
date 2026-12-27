@@ -24,19 +24,23 @@ impl VulkanDevice
         return result
     }
 
-    mtd supportsWindowsComposition(physical: VkPhysicalDevice, extensions: Array!{VkExtensionProperties})->bool
+    mtd windowsCompositionRequirement(physical: VkPhysicalDevice, extensions: Array!{VkExtensionProperties})->string
     {
-        if not hasExtension(extensions, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME) or
-           not hasExtension(extensions, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME)
+        if not hasExtension(extensions, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME)
         {
-            return false
+            return VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME
+        }
+
+        if not hasExtension(extensions, VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME)
+        {
+            return VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME
         }
 
         // D3D11 creates textures on the adapter's primary node.
         let id = .compositionAdapterId(physical)
         if not id.deviceLUIDValid or id.deviceNodeMask != 1
         {
-            return false
+            return "a primary Vulkan device node with a DXGI adapter LUID for DirectComposition"
         }
 
         let image   = compositionImageInfo(1, 1)
@@ -49,15 +53,20 @@ impl VulkanDevice
            not (external.externalMemoryProperties.externalMemoryFeatures & .VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) or
            not (external.externalMemoryProperties.compatibleHandleTypes & CompositionMemoryType)
         {
-            return false
+            return "importable BGRA8 D3D11 textures for DirectComposition"
         }
 
         let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
         let fence    = VkPhysicalDeviceExternalSemaphoreInfo{pNext: ref timeline, handleType: CompositionFenceType}
         var fenceProperties: VkExternalSemaphoreProperties
         .vki.vkGetPhysicalDeviceExternalSemaphoreProperties(physical, ref fence, ref fenceProperties)
-        return (fenceProperties.externalSemaphoreFeatures & .VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) != 0 and
-               (fenceProperties.compatibleHandleTypes & CompositionFenceType) != 0
+        if not (fenceProperties.externalSemaphoreFeatures & .VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT) or
+           not (fenceProperties.compatibleHandleTypes & CompositionFenceType)
+        {
+            return "an importable D3D11 timeline fence for DirectComposition"
+        }
+
+        return ""
     }
 
     // One imported fence is signaled with the actual graphics ticket of each presented frame.

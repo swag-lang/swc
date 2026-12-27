@@ -479,6 +479,8 @@ struct ViewerWorkspace
     using wnd: Wnd
 
     late primary:        *ViewerWindow
+    late inspector:      *Wnd
+    layingScene:         bool
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
     dropZones:           maybe *PaneDropZones
@@ -551,6 +553,9 @@ impl ViewerWorkspace
 
         result.primary             = ViewerWindow.create(result, #move index, result)
         result.primary.focusPolicy = .Click
+        result.inspector = Wnd.create!{Wnd}(result, "scope.workspace.inspector")
+        result.inspector.backgroundStyle = .Transparent
+        result.inspector.hide()
         result.tabs                = SceneTabs.create(result)
         result.dropHighlight       = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
         for slot in result.columnDividers.count
@@ -573,6 +578,12 @@ impl ViewerWorkspace
             switch evt
             {
             case KeyEvent as key:
+                let reader = workspace.activeDocument()
+                if reader.sharedFind() and key.target and reader.searchBar.isOwnerOf(key.target) and reader.routeSearchNavigationKey(key)
+                {
+                    return true
+                }
+
                 return key.target != null and workspace.routeSceneKey(key, key.target)
 
             case DragDropEvent as drag where drag.data.hasFiles() or drag.data.hasContents():
@@ -1238,6 +1249,7 @@ impl ViewerWorkspace
         }
 
         let previous = .activeDocument()
+        let followFind = previous.sharedFind()
         if previous != scene.views[index].document
         {
             previous.explorer?.address.hide()
@@ -1251,6 +1263,12 @@ impl ViewerWorkspace
         .focusOnGrid = false
         scene.active = index
         .showScene()
+        let next = .activeDocument()
+        if followFind and next.searchBox.isEnabled() and not next.isExploring() and not next.traceSearchNavigation()
+        {
+            next.showSearch()
+            next.setFocus()
+        }
     }
 
     // A selected hole borrows a window for its ordinary open commands. It becomes a scene
@@ -1683,11 +1701,17 @@ impl ViewerWorkspace
 
     mtd layoutScene()
     {
-        if .mediaTransport == null
+        if .mediaTransport == null or .layingScene
         {
             return
         }
 
+        .layingScene = true
+        defer .layingScene = false
+        let reader = .activeDocument()
+        reader.placeInformation()
+        reader.layoutSearchBar()
+        .placeInspector(reader)
         let area  = .sceneArea()
         let scene = .scene()
         if not .isTiled()
@@ -1784,6 +1808,52 @@ impl ViewerWorkspace
         }
 
         .comparisonSheet?.refresh()
+        if .inspector.isLocallyVisible()
+        {
+            .inspector.bringToFront()
+        }
+
+        if reader.sharedFind()
+        {
+            reader.searchBar.bringToFront()
+        }
+    }
+
+    // A narrow grid keeps its columns and lets the inspector slide over the right edge.
+    mtd inspectorLane()->f32
+    {
+        let scene = .scene()
+        if not scene or .inspector == null or not .inspector.isLocallyVisible()
+        {
+            return 0
+        }
+
+        // Preserve the compact file header in every column and a readable inspector.
+        let width = .clientRect().width
+        let room  = width - scene.dimensions().x * 260
+        let ideal = Math.clamp(Math.floor(width / 3), 240, .themeMetrics().infoSheet_Width)
+        return room >= 240 ? Math.min(room, ideal) : 0
+    }
+
+    mtd findRow()->f32
+    {
+        let reader = .activeDocument()
+        return reader.sharedFind() ? reader.searchBar.position.height + ViewerWindow.SearchGroupSpacing : 0
+    }
+
+    private mtd placeInspector(reader: *ViewerWindow)
+    {
+        let shown = reader.sharedInformation()
+        .inspector.show(shown)
+        if shown
+        {
+            let area = .clientRect()
+            let top  = .stripInset() + .findRow()
+            let lane = .inspectorLane()
+            let width = lane > 0 ? lane : Math.min(360, Math.floor(area.width * 0.5))
+            .inspector.setPosition({area.right() - width, top, width, Math.max(0, area.bottom() - top)})
+            reader.infoSheet.itf.onLayout()
+        }
     }
 
     private mtd reduceEmptyCells()
@@ -1867,18 +1937,18 @@ impl ViewerWorkspace
     // of their own: the scene keeps the whole window under the strip whatever their number.
     mtd showsSceneTabs()->bool => not .scenes.isEmpty() and .stripInset() > 0
 
-    // Returns the room of the scene: the window, less the lane of an open comparison.
+    // The grid and its dividers share the same space beside the inspector or comparison.
     mtd sceneArea()->Math.Rectangle
     {
         var area = .clientRect()
-        area.width -= .comparisonLane()
+        area.width -= .comparisonLane() + .inspectorLane()
         return area
     }
 
     mtd gridBody()->Math.Rectangle
     {
         var body  = .sceneArea()
-        let strip = .stripInset()
+        let strip = .stripInset() + .findRow()
         body.y      += strip
         body.height = Math.max(body.height - strip, 0)
         return body

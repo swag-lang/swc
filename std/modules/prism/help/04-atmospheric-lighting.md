@@ -39,6 +39,25 @@ around each UV island for the levels used at a distance. An [[Prism.ImageFile]] 
 atlas through the renderer's image streaming budget. A placement uses the scene's dynamic
 indirect diffuse lighting until its atlas has a resident level.
 
+A [[Prism.BakedIrradianceDirection]] can point at a second texture with linear directional
+coefficients in the same UV layout. Decode the texel with the declared scale and offset.
+Its RGB and alpha supply the world-space normal coefficients and the constant term of the
+irradiance multiplier. When that texture streams, Prism uses the diffuse atlas on its own
+until the coefficient map becomes resident.
+
+## Place reflection captures
+
+Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] and reference it
+from a [[Prism.ReflectionCapture]] in [[Prism.Scene.reflectionCaptures]]. Every capture has a
+world-space box, an optical center, and an orientation. The renderer projects the reflection
+against the box, reads a mip by surface roughness, and blends the two strongest captures near
+an overlap. Screen and scene reflections keep the coverage of their hits.
+
+The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The renderer
+uploads the cube once for all its captures, uses the baked roughness levels directly, and
+releases the GPU copy with the scene. The capture sampler reads no cubemap outside an active
+volume. A cube in a format the device cannot sample leaves the normal environment fallback.
+
 ## Supply a material reflection map
 
 Assign a texture to [[Prism.TextureSlot.Reflection]]. The material reads it by the reflected world

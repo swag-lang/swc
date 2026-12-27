@@ -214,3 +214,154 @@ func traceAtlas(push: AtlasTracePush)
         Swag.require(bright > 0.3 and dark < 0.01 and color.w == 1, Format.toString("Ray % returned %", pixel, color))
     }
 }
+
+func solidCapture(r, g, b: u8)->ReflectionCube
+{
+    var result = ReflectionCube{size: 1, format: .Rgba8}
+    for 6
+    {
+        result.pixels.add([r, g, b, 255])
+    }
+
+    return result
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    scene.bakedIrradiance.clear()
+    scene.nodes[0].bakedIrradiance = NoBakedIrradiance
+    scene.nodes[1].bakedIrradiance = NoBakedIrradiance
+    scene.materials[0].metallic = 1
+    scene.materials[0].roughness = 0
+    scene.reflectionCubes.add(solidCapture(255, 0, 0))
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+
+    // More than four placements make the lookup descend the hierarchy. Every placement still
+    // shares one of only two cubemaps.
+    for i in 12_u32
+    {
+        let x = cast(f32, i) * 1.6 - 0.8
+        scene.reflectionCaptures.add({cube: i & 1, origin: {x, 0, 0}, fadeDistance: 0.3,
+                                      influence: {min: {x - 0.95, -2, -2}, max: {x + 0.95, 2, 2}}})
+    }
+
+    rig.renderer.settings.environmentIntensity = 0
+    expect rig.renderer.upload(ref scene)
+    Swag.require(rig.renderer.reflectionCaptureTable.bytes == 48)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let image = expect rig.frame(ref world, Camera, Width, Height)
+    checkAtlas(ref image)
+}
+
+struct CaptureLookupPush
+{
+    table: u32
+    image: u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+func lookupCapture(push: CaptureLookupPush)
+{
+    using Shading
+    let index = Swag.Gpu.globalInvocationId().x
+    let points: [4] f32 = [-0.75, 0, 0.75, 2]
+    let at: F32x3 = [points[index], 0, 0]
+    let value = localReflection(push.table, at, [0, 0, 1], 0)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    var cube = ReflectionCube{size: 4, format: .Rgba8}
+    for face in 6
+    {
+        let color: [4] u8 = face == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
+        for 16
+        {
+            cube.pixels.add(color)
+        }
+    }
+    scene.reflectionCubes.add(#move cube)
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+    scene.reflectionCaptures.add({cube: 0, origin: {-1.9, 0, 0}, fadeDistance: 0.4,
+                                  influence: {min: {-1, -1, -0.5}, max: {0.2, 1, 0.5}}})
+    scene.reflectionCaptures.add({cube: 1, origin: {0.85, 0, 0}, fadeDistance: 0.4,
+                                  influence: {min: {-0.2, -1, -1}, max: {1.8, 1, 1}}})
+    expect rig.renderer.upload(ref scene)
+
+    var trial: StageTrial
+    trial.device = rig.device
+    trial.addImage(4, 1, .Rgba16Float)
+    let table = rig.renderer.reflectionCaptureTable.buffer.descriptor.index
+    trial.run!{CaptureLookupPush}({compute: Swag.shaderOf(lookupCapture)}, {table: table}, func(push: *CaptureLookupPush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    })
+    let colors = cast([*] const Vector4, trial.results[0].storage())
+    Swag.require(colors[0].x > 0.9 and colors[0].z < 0.1, Format.toString("the box projected the forward ray onto % instead of the red face", colors[0]))
+    Swag.require(colors[1].x > 0.35 and colors[1].y > 0.45 and colors[1].w == 1, Format.toString("the overlapping captures blended to %", colors[1]))
+    Swag.require(colors[2] == Vector4{0, 1, 0, 1} and colors[3] == Vector4{})
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 255, 255]))
+    scene.textures.add({image: 1, sampler: 0})
+    for ref binding in scene.bakedIrradiance
+    {
+        binding.direction = {texture: 1, scale: {0, 0, 2, 0}, offset: {0, 0, -1, 0}}
+    }
+
+    scene.nodes[1].rotation = Quaternion.fromAxisAngle({0, 1, 0}, Angle.fromDegrees(65).radians)
+    rig.renderer.settings.environmentIntensity = 0
+    rig.renderer.settings.screenSpace.enabled = true
+    rig.renderer.settings.tracedReflections.enabled = true
+    expect rig.renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let image = expect rig.frame(ref world, Camera, Width, Height)
+    let red   = image.pixelColor(18, 20).r
+    let green = image.pixelColor(46, 20).g
+    Swag.require(green > 35 and cast(u32, green) + 22 < red)
+
+    var trial: StageTrial
+    trial.device = rig.device
+    trial.addImage(2, 1, .Rgba16Float)
+    trial.run!{AtlasTracePush}({compute: Swag.shaderOf(traceAtlas)}, {scene: rig.renderer.rayScene.tables()}, func(push: *AtlasTracePush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    }, [1, 1, 1])
+    let colors = cast([*] const Vector4, trial.results[0].storage())
+    Swag.require(colors[0].x > 0.35 and colors[1].y > 0.13 and colors[1].y < 0.21, Format.toString("the traced response of the two normals was % and %", colors[0], colors[1]))
+
+    // The diffuse atlas is already resident when the independent coefficient map streams in.
+    let folder = CookDirectory.create("prism-directional-lightmap-streaming")
+    let path   = folder.file("direction.png")
+    let bytes  = expect scene.images[1].encode(".png")
+    expect File.writeAllBytes(path, bytes)
+    scene.images[1] = {}
+    scene.imageFiles.resize(2)
+    scene.imageFiles[1] = {path: path, size: bytes.count()}
+    rig.renderer.settings.screenSpace.enabled = false
+    rig.renderer.settings.tracedReflections.enabled = false
+    expect rig.renderer.upload(ref scene)
+    let target = expect rig.gpu.createTarget({width: Width, height: Height})
+    defer rig.gpu.destroyTarget(target)
+    drawViewUntil(rig.renderer, ref world, Camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1)
+    let streamed = expect rig.frame(ref world, Camera, Width, Height)
+    Swag.require(Math.abs(cast(s32, streamed.pixelColor(46, 20).g) - green) <= 1)
+    rig.renderer.setImageStreamingActive(1, false)
+    let undirected = expect rig.frame(ref world, Camera, Width, Height)
+    Swag.require(undirected.pixelColor(46, 20).g > cast(u32, green) + 22)
+    Swag.require(rig.renderer.imageStreamingStats().resident == 0)
+}

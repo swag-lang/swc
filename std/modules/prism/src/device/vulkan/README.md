@@ -48,12 +48,12 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
 ## Shaders
 
 - Prism shaders are written in Swag. The text of a stage names its function and the bits of its generic
-  arguments, then has its files (`device/swagshader.swg`). The renderer passes the device an
+  arguments, then has its files (`src/swagshader.swg`). The renderer passes the device an
   implementation of `IStageCompiler` that compiles those texts with `swc`. Canvas supplies
   precompiled stages directly. [The design](../../../../../../docs/design/shaders/README.md)
   describes the shader functions of the language.
 - The tables are reached with the functions of `Swag.Gpu`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
-  `writableAt!{T}` and `imageAt!{format}` of `device/shaders/common.swg`. A ray query takes the address of
+  `writableAt!{T}` and `imageAt!{format}` of `src/shaders/common.swg`. A ray query takes the address of
   its top level. A stage that declares a resource other than the tables fails pipeline creation: shaders
   read push constants and the tables only.
 - A pipeline whose `ShaderSources.mesh` is set has an optional task stage, a mesh stage and the

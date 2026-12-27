@@ -97,7 +97,7 @@ impl CpuDevice
         var clock: Time.Stopwatch
         clock.start()
         defer .counters.loadMicros += clock.elapsedMicroseconds()
-        var cooked = .shaderCache.cook(request.source)
+        var cooked = .shaderCache?.cookStage(request.source) orelse missingShaderStore()
         if cooked.origin == .Missing
         {
             fail shaderStageError(name, request.source.stage, cooked.error)

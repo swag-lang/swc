@@ -475,8 +475,7 @@ internal impl HtmlView
             .horizontalPagination = true
             .paginationStatus     = .Ready
             .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
-            .scroll.horizontalScrollStep = viewport.x
-            .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+            .sizePageStrip()
             .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
             discard .showPage(.pageIndex)
             return .Ready
@@ -495,6 +494,15 @@ internal impl HtmlView
 
         .canvas.invalidate()
         return .Ready
+    }
+
+    // Hiding the flow scrollbar can widen the viewport. Using its old width
+    // shortens the strip by one scrollbar per page and clips the final pages.
+    mtd sizePageStrip()
+    {
+        let viewport = .viewportSize()
+        .scroll.horizontalScrollStep = viewport.x
+        .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
     }
 
     // Reports the page count when horizontal pagination is active.
@@ -951,9 +959,9 @@ internal impl HtmlView
                     .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
                 }
 
-                .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+                .sizePageStrip()
                 .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
-                .scroll.setScrollPos(cast(f32, .pageIndex) * viewport.x, 0)
+                discard .showPage(.pageIndex)
                 .canvas.invalidate()
                 return
             }

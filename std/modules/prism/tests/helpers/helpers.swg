@@ -206,7 +206,7 @@ func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shad
         opened.cacheDirectory = directory
     }
 
-    return expect Prism.VulkanDevice.openObserved(opened, rendererStageCompiler(), null, loader: Vulkan.Loader.sharing())
+    return expect openVulkanDevice(opened, null, loader: Vulkan.Loader.sharing())
 }
 
 var g_TestShaderDirectory: String

@@ -645,6 +645,7 @@ struct ModelView
 
     commandProvider: Prism.ViewCommands
     summary:         Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
+    waterStarted:    u64                    // Milliseconds at the start of the displayed scene's water animation.
     commandPlayers:  Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
     view:            maybe *Prism.View
     settings:        ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
@@ -930,6 +931,7 @@ impl ModelView
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
+        .waterStarted   = Time.monotonicMilliseconds()
         .selectedCamera = 0
         if not .summary.cameras.items.isEmpty()
         {
@@ -1054,7 +1056,8 @@ impl ModelView
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
-        let serial = .view.request(camera, width, height, background)
+        let waterTime = .summary.counts.waterSurfaces ? cast(f64, Time.monotonicMilliseconds() - .waterStarted) * 0.001 : 0.0
+        let serial = .view.request(camera, width, height, background, false, waterTime)
         .frameCameras[serial % .frameCameras.count] = .cameraRevision
         .requestedFrame  = serial
         .requestedCamera = .cameraRevision

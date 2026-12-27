@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// An axis-aligned box in scene units, empty until a point is added.
+// An axis-aligned box, empty until a point is added.
 struct Bounds
 {
     public

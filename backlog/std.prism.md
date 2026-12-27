@@ -393,6 +393,14 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
   the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
   pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
+  at 103 queued and two active native material pipelines over repeated polls. The camera had a
+  frame, textures and meshes reported no pending cooks, and parts of the scene remained in
+  fallback shading.
+- Next: replay the demo with a cold native cache and record queue age, shader key, pass and
+  native compile time. Check whether the opening view can prioritize the pipelines it draws
+  while every pending material keeps its fallback. Verify queue completion and a navigable
+  viewport on lavapipe and a hardware Vulkan device.
 - Next: keep the exact material cook pending for a cold geometry layout and measure the first
   neutral pipeline separately. Prepare the required raster state off the frame path and verify
   the fallback still draws. Separate the initial base-geometry priming time from later frame
@@ -493,8 +501,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
   It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
   the shadow cascades, which all assume one on the axis.
-- Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
-  `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
+- Next: give Prism reflection probes placed by nodes as a new `NodeItem` kind. Allow an importer
+  to supply a probe's authored capture and its influence volume (std.prism.gi.007).
+- Next: measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
   products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
@@ -805,6 +814,18 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
   The cube background control kept the output pass near 0.11 ms when switching from a clear
   color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
+- Evidence: Treatment Station's sky material also stores a sun color and brightness.
+  `Environment.daylightImage` gives the importer a dome aimed at the authored sun, and the
+  directional light keeps its own illuminance. The panorama has no visible solar disc to
+  carry the authored appearance.
+- Next: let the background show a disc with scene-authored direction, color and angular size.
+  Test that changing its visible brightness preserves the imported light's direct illuminance.
+- Evidence: Treatment Station supplies separate fog inscattering and directional inscattering
+  colors. Prism can carry its reference height and density falloff while the fog color comes
+  from the renderer's sky and lights.
+- Next: add scene-level inputs for authored inscattering color and a directional lobe driven
+  by the imported sun. Check color versus depth for opaque, translucent and sky pixels at
+  fixed height and density.
 - Next: add atmospheric transmittance, multiple scattering and aerial perspective after Hillaire
   (2020). Fog the reflections of transmissive glass, and blended surfaces past `maxDistance`,
   which read only the volume. Return the light the medium scatters to the surfaces it dims. Measure
@@ -818,6 +839,12 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Tags: #feature #gpu #rendering #3d
 - Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
   engines raymarch clouds that shade the sun and the sky.
+- Evidence: the serialized sky material in the Treatment Station demo supplies cloud tint,
+  opacity and scroll speed. The importer can reconstruct the horizon and zenith colors, while
+  the viewport's owned panorama has no animated texture layer.
+- Next: allow scene-authored sky layers with a texture, tint, opacity and time-varying UVs.
+  Test their ordering against the dome and solar disc while retaining the imported directional
+  light and the separately configured sky contribution to scene lighting.
 - Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
   and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
   sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
@@ -1341,7 +1368,7 @@ Moved entries have file-scoped identifiers. Use this index to find references th
 | <a name="stdprism040--shade-skin-hair-and-dense-translucent-materials"></a>`std.prism.040` | [std.prism.materials.004](std.prism.materials.md#stdprismmaterials004--shade-skin-hair-and-dense-translucent-materials) Shade skin, hair and dense translucent materials |
 | <a name="stdprism041--render-camera-effects-like-a-physical-camera"></a>`std.prism.041` | [std.prism.postprocess.003](std.prism.postprocess.md#stdprismpostprocess003--render-camera-effects-like-a-physical-camera) Render camera effects like a physical camera |
 | <a name="stdprism042--present-to-hdr-displays-through-a-wide-gamut-color-pipeline"></a>`std.prism.042` | [std.prism.postprocess.004](std.prism.postprocess.md#stdprismpostprocess004--present-to-hdr-displays-through-a-wide-gamut-color-pipeline) Present to HDR displays through a wide-gamut color pipeline |
-| <a name="stdprism043--project-decals-onto-surfaces"></a>`std.prism.043` | [std.prism.materials.005](std.prism.materials.md#stdprismmaterials005--project-decals-onto-surfaces) Project decals onto surfaces |
+| <a name="stdprism043--project-decals-onto-surfaces"></a>`std.prism.043` | [std.prism.materials.005](std.prism.materials.md#stdprismmaterials005--validate-projected-decals-from-authored-scenes) Validate projected decals from authored scenes |
 | <a name="stdprism045--cut-the-cost-of-shading-each-pixel"></a>`std.prism.045` | [std.prism.shaders.001](std.prism.shaders.md#stdprismshaders001--cut-the-cost-of-shading-each-pixel) Cut the cost of shading each pixel |
 | <a name="stdprism046--sample-textures-through-virtual-texturing"></a>`std.prism.046` | [std.prism.streaming.002](std.prism.streaming.md#stdprismstreaming002--sample-textures-through-virtual-texturing) Sample textures through virtual texturing |
 | <a name="stdprism047--render-particles-and-volumetric-effects-lit-like-the-scene"></a>`std.prism.047` | [std.prism.materials.006](std.prism.materials.md#stdprismmaterials006--render-particles-and-volumetric-effects-lit-like-the-scene) Render particles and volumetric effects lit like the scene |

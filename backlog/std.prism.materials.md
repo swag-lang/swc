@@ -987,17 +987,17 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   image thresholds, remain stable in motion and meet the frame budget on a physical GPU.
 - Related: std.prism.materials.002, std.prism.gi.002
 
-### std.prism.materials.005 — Project decals onto surfaces
+### std.prism.materials.005 — Validate projected decals from authored scenes
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: there is no way to add stains, signs or damage to surfaces without editing meshes,
-  which scene authors and games rely on.
-- Next: clustered decals: oriented boxes binned in the light clusters, sampled in the material
-  functions before lighting with their base color, normal, roughness and emission, blended by
-  their own masks and angle fade.
-- Done when: decals placed on Sponza's walls and floor shade like the surfaces under them, follow
-  their normals, and cost per pixel only where they lie.
-- Related: std.prism.shadows.001
+- Evidence: Prism renders oriented `Scene.decals` projections with color, normal, roughness and
+  metallic blending. The glTF importer populates the same scene records through `PRISM_decals`.
+- Next: exercise overlapping projections with different materials and angle fades. Use the
+  existing renderer to validate new imported scenes and record any authored blend modes that
+  need additional material inputs.
+- Done when: a projected marking on a wall or floor has the authored size and orientation,
+  preserves the expected surface response, and costs per pixel only where it lies.
+- Related: app.scope.model.016, std.prism.shadows.001.
 
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
@@ -1102,12 +1102,24 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   paint, height blends and world-aligned projections to the same PBR inputs. The importer can
   translate individual texture operations and uses a representative layer where those signals
   cannot be expressed as a texture binding.
+- Evidence: with the procedural grid function, parent and material instances present,
+  [Action Roguelike TestLevel](https://github.com/TomLooman/ActionRoguelike/blob/42a9f05f678373fddc86346b1470e3147d14ace9/Content/ActionRoguelike/Maps/TestLevel.umap)
+  produces two approximated materials. Trace the graph inputs that were replaced before extending
+  the procedural subset and keep any unresolved material reference explicit.
 - Next: let a material carry a shader fragment that overrides the inputs of the material
   functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
   permutation through the cook cache (std.prism.021), reloaded when its source changes, and
   evaluated in the forward, shadow, prepass and traced material passes alike.
+- Next: define an importable subset for texture and constant inputs, vertex color masks,
+  world-aligned projections, height blends and time-driven UVs. Start with a two-layer wall
+  from Treatment Station and test its behavior at a trim edge and across placements. Use the
+  same inputs for forward, deferred, shadow and traced shading.
+- Next: preserve independent roughness and metallic reads when their UV sets or texture
+  transforms differ. The Unreal importer packs both into one texture reference and flags
+  combinations with different coordinates. Verify on a mesh with two distinct UV sets.
 - Done when: a test material defined by a fragment renders identically in the raster and traced
-  passes, and editing its source updates the running view without a hitch.
+  passes, and editing its source updates the running view without a hitch. The layered wall
+  retains its authored blend and world-space mapping instead of selecting a single layer.
 - Related: std.prism.materials.002, std.prism.021, std.prism.gi.001
 
 ### std.prism.materials.011 — Match the decorated porcelain under diffuse transmission
@@ -1299,3 +1311,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: a larger coastline stays within a measured per-frame budget and retains the
   mass balance, runup and downstream foam of the reference grid at its active boundaries.
 - Related: std.prism.materials.018, std.prism.materials.020
+
+### std.prism.materials.022 — Preserve authored optics and motion for imported water
+
+- Tags: #feature #api #gpu #rendering #3d #import
+- Evidence: `Scene.waterSurfaces` reaches `RenderView.waterBodies` through `Prism.View`.
+  Scope opens Treatment Station with two bounded surfaces placed from the serialized Blueprint
+  planes. Those surfaces use Prism's optics and waves; the Unreal material does not yet supply
+  the optical coefficients or the authored motion.
+- Next: check which water coefficients Unreal serializes for an editor material and define their
+  mapping to `WaterSurface`, beginning with tint, extinction, ripples and flow on the two pools.
+  Keep each surface's bounds and motion independent, and verify with the captured scene and with
+  a small controlled pair of water surfaces.
+- Done when: the two imported surfaces retain their own recognizable optical properties and
+  motion across view changes.
+- Related: app.scope.model.016, std.prism.materials.010, std.prism.materials.019, std.prism.gi.007.

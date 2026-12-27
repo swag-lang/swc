@@ -258,7 +258,12 @@ impl ViewerWindow
     private mtd createSheet()
     {
         .information = ViewerInformation.create(me, me)
-        .infoSheet   = InfoSheet.create(me, "scope.information", closeButton: false)
+        .infoSheet   = InfoSheet.create(me, "scope.information")
+        .infoSheet.sigCloseRequested += func|window = me|(_)
+        {
+            window.keepInformation(false)
+            window.sheetToggled(false)
+        }
         .infoSheet.setFillHeight(true)
     }
 
@@ -515,8 +520,9 @@ impl ViewerWindow
         let compact    = .compactVideoCell()
         let tiledVideo = .currentView is Viewers.Film.Panel and (.workspace?.isTiled() orelse false)
         let strip      = .fullScreen or .isEdgeToEdge() ? 0.0 : .stripInset()
+        let searchGap  = .shortSearch() ? SearchGroupSpacing : metrics.floating_Inset
         let search     = .searchBar != null and .searchBar.isLocallyVisible() ?
-                         Math.max(.searchBar.position.height, themeActionButtonSize(metrics)) + metrics.floating_Inset : 0
+                         Math.max(.searchBar.position.height, themeActionButtonSize(metrics)) + searchGap : 0
         .documentHost.padding = Math.Vector4{0, strip + search, 0, 0}
         if let markdown = readingMarkdownView(.currentView)
         {
@@ -557,7 +563,9 @@ impl ViewerWindow
                              (.workspace?.isMediaScene() orelse false) and
                              not .fullScreen
             let clearance = comparison ? metrics.floating_Inset : metrics.miniBar_Distance
-            .documentPanel.margin.w = commands and comparison ?
+            // Hold the same space through pointer motion. A reader must be able to
+            // scroll its last line, cell or glyph clear of the command buttons.
+            .documentPanel.margin.w = commands and (comparison or .reservesViewerBar() and not .shortSearch()) ?
                                       commands.position.height + .viewerBar.padding.y + .viewerBar.padding.w +
                                       2 * clearance : 0
         }

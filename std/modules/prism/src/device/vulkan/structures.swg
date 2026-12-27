@@ -13,7 +13,7 @@ struct VulkanBuildInput
 struct VulkanProxyRecording
 {
     work:        Swag.Work
-    profile:     ProfileWork
+    profile:     DeviceProfileWork
     sample:      ProxyBuildSample
     pool:        VkCommandPool
     commands:    VkCommandBuffer
@@ -67,7 +67,7 @@ impl VulkanDevice
 {
     // The device thread snapshots the live handles. Only the worker touches this command pool
     // until recording ends, including the build barrier that can invoke the driver compiler.
-    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe *ProfileSnapshot, warmOnly = false)->*VulkanProxyRecording fail
+    mtd recordProxyBuilds(handles: [..] const AccelerationStructureHandle, sample: ProxyBuildSample, profile: maybe IDeviceProfile, warmOnly = false)->*VulkanProxyRecording fail
     {
         let recording = Memory.new!{VulkanProxyRecording}()
         defer #fail .releaseProxyRecording(recording)
@@ -75,7 +75,7 @@ impl VulkanDevice
         recording.warmOnly = warmOnly
         if not warmOnly
         {
-            recording.profile = profile?.beginWork("Complete proxy acceleration batch") orelse ProfileWork{}
+            recording.profile = profile?.begin("Complete proxy acceleration batch", false) orelse DeviceProfileWork{}
         }
 
         recording.inputs.reserve(handles.count)
@@ -118,7 +118,7 @@ impl VulkanDevice
         {
             let name = not recording.warmOnly ? "Record and submit proxy acceleration" :
                               (recording.sample.fastBuilds ? "Prewarm fast-build proxy acceleration" : "Prewarm fast-trace proxy acceleration")
-            let worker = profile?.beginWork(name) orelse ProfileWork{}
+            let worker = profile?.begin(name, false) orelse DeviceProfileWork{}
             defer worker.finish()
             catch device.buildProxies(recording, profile) as error
             {
@@ -129,7 +129,7 @@ impl VulkanDevice
         return recording
     }
 
-    mtd buildProxies(recording: *VulkanProxyRecording, profile: maybe *ProfileSnapshot) fail
+    mtd buildProxies(recording: *VulkanProxyRecording, profile: maybe IDeviceProfile) fail
     {
         // The calibration batch can hit cold driver compilation. Time its native calls separately.
         let warmOnly = recording.warmOnly
@@ -180,7 +180,7 @@ impl VulkanDevice
         scope
         {
             let name  = warmOnly ? "Encode proxy warmup build" : "Encode proxy acceleration builds"
-            let stage = stages?.beginWork(name) orelse ProfileWork{}
+            let stage = stages?.begin(name, false) orelse DeviceProfileWork{}
             defer stage.finish()
             .vkd.vkCmdBuildAccelerationStructuresKHR!(commands, cast(u32, recording.builds.count), recording.builds.buffer, ranges.buffer)
         }
@@ -193,7 +193,7 @@ impl VulkanDevice
         scope
         {
             let name  = warmOnly ? "Encode proxy warmup barrier" : "Encode proxy acceleration barrier"
-            let stage = stages?.beginWork(name) orelse ProfileWork{}
+            let stage = stages?.begin(name, false) orelse DeviceProfileWork{}
             defer stage.finish()
             .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
         }
@@ -206,7 +206,7 @@ impl VulkanDevice
         scope
         {
             let name  = warmOnly ? "End proxy warmup command buffer" : "End proxy command buffer"
-            let stage = stages?.beginWork(name) orelse ProfileWork{}
+            let stage = stages?.begin(name, false) orelse DeviceProfileWork{}
             defer stage.finish()
             try check(.vkd.vkEndCommandBuffer(commands), "vkEndCommandBuffer")
         }
@@ -220,10 +220,10 @@ impl VulkanDevice
         try check(.vkd.vkCreateFence(.device, ref fence, null, ref recording.fence), "vkCreateFence")
         scope
         {
-            let stage = stages?.beginWork("Submit proxy command buffer") orelse ProfileWork{}
+            let stage = stages?.begin("Submit proxy command buffer", false) orelse DeviceProfileWork{}
             defer stage.finish()
             try .submitPrivateGraphics(commands, recording.fence)
-            recording.submittedNs = snapshotNow()
+            recording.submittedNs = deviceProfileNow()
             recording.submitted   = true
         }
     }
@@ -236,8 +236,6 @@ impl VulkanDevice
     }
 
     mtd proxyRecordingComplete(recording: *VulkanProxyRecording)->bool fail
-        where ends any ProfileSnapshot.pipelineSpans
-        where ends any ProfileSnapshot.streaming
     {
         if recording.work.isPending()
         {
@@ -281,7 +279,7 @@ impl VulkanDevice
 
         // A queue without timestamps still gives an upper bound after submission, without
         // charging the driver compilation and recording that may precede the submission.
-        recording.sample.elapsedNs = cast(f64, Math.max(snapshotNow() - recording.submittedNs, 1))
+        recording.sample.elapsedNs = cast(f64, Math.max(deviceProfileNow() - recording.submittedNs, 1))
     }
 
     mtd releaseProxyRecording(recording: *VulkanProxyRecording, completed = false)
@@ -346,7 +344,7 @@ impl VulkanDevice
 
     // Prime the streamed bottom-level builder after the presenter has drawn a frame. The
     // recording goes on the same executor as real proxies and retires without GPU submission.
-    mtd prepareStreamedProxyWarmup(preferFastBuild: bool, profile: maybe *ProfileSnapshot) fail
+    mtd prepareStreamedProxyWarmup(preferFastBuild: bool, profile: maybe IDeviceProfile) fail
         where ends .retiredProxyRecordings
     {
         if not .warmAcceleration or

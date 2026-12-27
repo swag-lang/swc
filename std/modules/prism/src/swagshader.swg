@@ -2,24 +2,6 @@
 
 using Core, Core.Math
 
-/*
-A stage of a pipeline is one text in Swag. It starts with a line that names the function
-and the bits of its generic arguments, then has the texts of its files, each after a line with its name:
-
-```text
-//@swag shadeMaterial 281474976710656 1
-//@file common.swg
-...
-//@file material.swg
-...
-```
-
-So the variant of a shader is a text like any other: it can wait for a pipeline lane, and its content is its key in the
-tiers of cooked shaders.
-*/
-const SwagEntryMark = "//@swag "
-const SwagFileMark  = "//@file "
-
 // The file that every shader starts with.
 const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
 
@@ -29,20 +11,20 @@ const CoverScreenSwag   = #run kept(swagStage("coverScreen", [SwagCommon, SwagFu
 const CoverFarPlaneSwag = #run kept(swagStage("coverFarPlane", [SwagCommon, SwagFullScreen]))
 
 // The files that several passes share.
-const SwagBrdf                = #run swagFile("brdf.swg", #include("../lighting/shaders/brdf.swg"))
-const SwagIbl                 = #run swagFile("ibl.swg", #include("../lighting/shaders/ibl.swg"))
+const SwagBrdf                = #run swagFile("brdf.swg", #include("lighting/shaders/brdf.swg"))
+const SwagIbl                 = #run swagFile("ibl.swg", #include("lighting/shaders/ibl.swg"))
 const SwagLightShadows        = #run lightShadowFiles()
 const SwagFrame               = #run frameFiles()
-const SwagDepthCopy           = #run swagFile("depthcopy.swg", #include("../renderer/screenspace/shaders/depthcopy.swg"))
-const SwagFogTail             = #run swagFile("fogtail.swg", #include("../renderer/postprocess/shaders/fogtail.swg"))
-const SwagAlphaLayers         = #run swagFile("alphalayers.swg", #include("../renderer/shaders/alphalayers.swg"))
-const SwagTransparentEmission = #run swagFile("transparentemission.swg", #include("../renderer/transparency/shaders/transparentemission.swg"))
-const SwagVisibilityDraws     = #run swagFile("visibilitydraws.swg", #include("../renderer/visibility/shaders/visibilitydraws.swg"))
+const SwagDepthCopy           = #run swagFile("depthcopy.swg", #include("renderer/screenspace/shaders/depthcopy.swg"))
+const SwagFogTail             = #run swagFile("fogtail.swg", #include("renderer/postprocess/shaders/fogtail.swg"))
+const SwagAlphaLayers         = #run swagFile("alphalayers.swg", #include("renderer/shaders/alphalayers.swg"))
+const SwagTransparentEmission = #run swagFile("transparentemission.swg", #include("renderer/transparency/shaders/transparentemission.swg"))
+const SwagVisibilityDraws     = #run swagFile("visibilitydraws.swg", #include("renderer/visibility/shaders/visibilitydraws.swg"))
 
 private func frameFiles()->string
 {
     var result = String.from(swagFile("windfield.swg", WindSample.shaderSource()))
-    result += swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
+    result += swagFile("frame.swg", #include("renderer/shaders/frame.swg"))
     return kept(result)
 }
 
@@ -50,9 +32,9 @@ private func frameFiles()->string
 private func lightShadowFiles()->string
 {
     var result: String
-    result += swagFile("lights.swg", #include("../lighting/shaders/lights.swg"))
-    result += swagFile("lightshadows.swg", #include("../lighting/shaders/lightshadows.swg"))
-    result += swagFile("shadowpages.swg", #include("../lighting/shaders/shadowpages.swg"))
+    result += swagFile("lights.swg", #include("lighting/shaders/lights.swg"))
+    result += swagFile("lightshadows.swg", #include("lighting/shaders/lightshadows.swg"))
+    result += swagFile("shadowpages.swg", #include("lighting/shaders/shadowpages.swg"))
     return kept(result)
 }
 
@@ -171,6 +153,3 @@ func planesOf(frustum: Geometry.Frustum3)->[24] f32
 
 // Returns the words of a record that the shaders read at any word of a buffer.
 func wordsOf!{T}(record: *const T)->[..] const u32 => Swag.makeSlice(cast([*] const u32, record), #sizeof(T) / #sizeof(u32))
-
-// Returns whether a text names the function of a stage first.
-func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

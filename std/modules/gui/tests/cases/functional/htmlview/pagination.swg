@@ -70,6 +70,25 @@ func paginationText()->String
     Swag.require(destinationPage != Swag.U64.Max and view.currentPage() == destinationPage)
 }
 
+// A shallow reader has enough pages for a stale scrollbar width to lose a whole page.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(620, 340)
+    let view = HtmlView.createText(ref host.root, paginationText())
+    view.resize(540, 108)
+    view.applyLayout()
+    Swag.require(view.setHorizontalPagination(true) == .Ready)
+    for width in [540, 420, 600]
+    {
+        view.resize(cast(f32, width), 108)
+        view.applyLayout()
+        let last = view.pageCount() - 1
+        Swag.require(last > 2 and view.showPage(last) and view.currentPage() == last)
+        Swag.require(view.scroll.horizontalScrollStep == view.viewportSize().x)
+    }
+}
+
 // A hit on page two resolves to the same inline link and text location as flow mode.
 #test
 {

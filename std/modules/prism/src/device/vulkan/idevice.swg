@@ -449,7 +449,7 @@ impl IDevice for VulkanDevice
                     vertex   = #move baseVertex
                     fragment = #move baseFragment
                     fallback = true
-                    cooking  = .shaderCache.canCompile()
+                    cooking  = .shaderCache?.canCookStage() orelse false
                     .counters.fallbackPipelines += 1
                 }
             }
@@ -854,7 +854,7 @@ impl IDevice for VulkanDevice
 
     mtd impl readTargetTexels(target: TargetHandle)->TexelReadback fail
     {
-        let owned = try .target(target)
+        let owned  = try .target(target)
         let width  = owned.desc.width
         let height = owned.desc.height
         let format = owned.desc.format

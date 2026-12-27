@@ -168,8 +168,10 @@ struct VulkanDevice
     structures: Array!{VulkanStructure}
     heaps:      Array!{VulkanHeap}
 
-    shaderCache:       ShaderCache
+    shaderCache:       maybe IShaderStore
     pipelineCache:     VkPipelineCache
+    pipelineStore:     maybe IPipelineStore
+    pipelineCacheKey:  PipelineCacheKey
     pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
@@ -179,7 +181,7 @@ struct VulkanDevice
     pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
     pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
-    pipelineProfile:   maybe *ProfileSnapshot
+    pipelineProfile:   maybe IDeviceProfile
     pipelineObserver:  maybe IPipelineObserver
     cookJobs:          Array!{*VulkanCookJob}
     waitingCooks:      Array!{*VulkanCookJob}     // Cooks no lane took yet, oldest first.
@@ -237,9 +239,8 @@ impl VulkanDevice
 {
     // Opens a device as [[Prism.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
-    internal func openObserved(options: VulkanDeviceOptions, compiler: maybe IStageCompiler, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
-        where result keeps compiler
-        where ends profile.startupWork
+    // The device takes ownership of the supplied stores.
+    internal func openObserved(options: VulkanDeviceOptions, shaderCache: maybe IShaderStore, directory: string = "", profile: maybe IDeviceProfile = null, loader: maybe *const Loader = null, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field but a unit of work, which holds its identity.
@@ -248,15 +249,22 @@ impl VulkanDevice
         Swag.init(ref result.pipelineSave, 1)
         defer #fail VulkanDevice.close(result)
         result.options          = options
+        result.shaderCache      = shaderCache
+        result.pipelineStore    = pipelineStore
         result.pipelineProfile  = profile
         result.parallelCommands = ParallelEncodeCommands
-        result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
-        var stageStart = profile ? snapshotNow() : 0
+        result.cacheDirectory   = directory
+        if directory.count
+        {
+            catch Directory.create(directory, true)
+        }
+
+        var stageStart = profile ? deviceProfileNow() : 0
         let endStage   = func|profile, ref stageStart|(name: string)
         {
             if let capture = profile
             {
-                stageStart = capture.recordStartupWork(name, stageStart)
+                stageStart = capture.startup(name, stageStart)
             }
         }
 
@@ -267,36 +275,36 @@ impl VulkanDevice
 
         scope
         {
-            // The adapter and driver identify the cache as soon as the physical device is selected.
-            let name = result.pipelineCacheName()
-            let cachePath = Path.combine(result.shaderDirectory(), name)
-            let previous = Path.combine(result.cacheDirectory, name)
-            var pipelineData: Array!{u8}
-            var cacheMemory: Shared!{Cook.MemoryCharge}
+            // Launch the cache read as soon as the adapter is known, beside device creation.
+            var pipelineData: PipelineCacheData
             var cacheRead:    Swag.Work
-            cacheRead.submit(func|path = cachePath.toString(), legacy = previous.toString(), profile, ref pipelineData, ref cacheMemory|()
+            if let store = result.pipelineStore
             {
-                let start = profile ? snapshotNow() : 0
-                pipelineData = catch readPipelineCache(File.exists(path) ? path : legacy, ref cacheMemory) orelse Array!{u8}{}
-                discard (profile?.recordStartupWork("Read Vulkan pipeline cache file", start) orelse 0)
-            })
+                let cacheStore: IPipelineStore = store
+                cacheRead.submit(func|cacheStore, key = result.pipelineCacheKey, profile, ref pipelineData|()
+                {
+                    let start = profile ? deviceProfileNow() : 0
+                    pipelineData = catch cacheStore.load(key) orelse PipelineCacheData{}
+                    discard (profile?.startup("Read Vulkan pipeline cache file", start) orelse 0)
+                })
+            }
 
             try result.createDevice()
             endStage("Create graphics device and queues")
-            result.openShaderCache(compiler)
-            endStage("Open cooked shader cache")
-            let awaitingCache = not cacheRead.isDone()
+            result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
+            result.imageExecutor.start("Prism Upload")
+            result.openShaderReload()
+            let awaitingCache = cacheRead.isPending()
             cacheRead.wait()
             if awaitingCache
             {
                 endStage("Wait for Vulkan pipeline cache file")
             }
 
-            try result.createPipelineCache(pipelineData.toSlice())
+            try result.createPipelineCache(pipelineData.bytes.toSlice())
             endStage("Create Vulkan pipeline cache")
         }
 
-        result.shaderCache.setCompileObserver(onCompile)
         try result.createTables()
         endStage("Create Vulkan descriptor tables")
         try result.createDefaults()
@@ -320,21 +328,20 @@ impl VulkanDevice
         result.usedBytes          = .memory.usedBytes
         result.peakAllocatedBytes = .memory.peakAllocatedBytes
         result.budgetDenials      = .memory.budgetDenials
-        let shaders = .shaderCache.stats()
+        let shaders = (.shaderCache?.counts() orelse {0, 0})
         result.shaderCompiles   = shaders.compiled
         result.shadersFound     = shaders.found
         result.pendingPipelines = cast(u32, .cookJobs.count)
         return result
     }
 
-    // Returns the cache of the cooked shaders of the device.
-    mtd shaders()->*ShaderCache => ref .shaderCache
-
     mtd opDrop()
     {
         .releaseAccelerationWarmup()
         .stopCooking()
         .closeShaderReload()
+        defer .shaderCache?.release()
+        defer .pipelineStore?.release()
         if .device != cast(VkDevice, 0)
         {
             .proxyExecutor.close()
@@ -365,13 +372,6 @@ impl VulkanDevice
             closeInstance(ref .vki, .instance)
         }
     }
-}
-
-// Returns the number of shader compilations performed by the active device.
-internal func shaderCompileCount(device: IDevice)->u64
-{
-    let vulkan = assume cast(*VulkanDevice, device)
-    return vulkan.shaders().stats().compiled
 }
 
 #[Swag.CallingConvention(.C)]
@@ -414,13 +414,12 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
 internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
-    mtd createInstance(profile: maybe *ProfileSnapshot, loader: maybe *const Loader) fail
+    mtd createInstance(profile: maybe IDeviceProfile, loader: maybe *const Loader) fail
         where .loader keeps loader
-        where ends profile.startupWork
     {
-        var stageStart = profile ? snapshotNow() : 0
+        var stageStart = profile ? deviceProfileNow() : 0
         .loader    = loader orelse try Loader.process()
-        stageStart = profile?.recordStartupWork("Load Vulkan runtime", stageStart) orelse 0
+        stageStart = profile?.startup("Load Vulkan runtime", stageStart) orelse 0
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {
             fail Swag.SystemError{"the Vulkan loader is older than 1.3"}
@@ -485,16 +484,16 @@ internal impl VulkanDevice
             info.ppEnabledLayerNames = layerNames.buffer
         }
 
-        stageStart = profile?.recordStartupWork("Query Vulkan instance capabilities", stageStart) orelse 0
+        stageStart = profile?.startup("Query Vulkan instance capabilities", stageStart) orelse 0
         try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
-        stageStart = profile?.recordStartupWork("Call vkCreateInstance", stageStart) orelse 0
+        stageStart = profile?.startup("Call vkCreateInstance", stageStart) orelse 0
         .vki       = try .loader.loadInstance(.instance)
         if .options.validation
         {
             try check(.vki.vkCreateDebugUtilsMessengerEXT!(.instance, ref messengerInfo, null, ref .messenger), "vkCreateDebugUtilsMessengerEXT")
         }
 
-        discard (profile?.recordStartupWork("Resolve Vulkan instance functions", stageStart) orelse 0)
+        discard (profile?.startup("Resolve Vulkan instance functions", stageStart) orelse 0)
     }
 
     // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
@@ -512,8 +511,9 @@ internal impl VulkanDevice
             let discrete = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
             if best == cast(VkPhysicalDevice, 0) or (discrete and not bestDiscrete)
             {
-                best         = physical
-                bestDiscrete = discrete
+                best              = physical
+                bestDiscrete      = discrete
+                .pipelineCacheKey = {vendor: properties.vendorID, device: properties.deviceID, driver: properties.driverVersion}
             }
         }
 
@@ -929,89 +929,31 @@ internal impl VulkanDevice
         return host and device ? HostDomain : .VK_TIME_DOMAIN_DEVICE_KHR
     }
 
-    // Opens the tiers of the cooked shaders and starts their workers.
-    mtd openShaderCache(compiler: maybe IStageCompiler)
-        where .shaderCache keeps compiler
-    {
-        catch Directory.create(.cacheDirectory, true)
-        var baked = String.from(.options.bakedShaders)
-        if baked.isEmpty()
-        {
-            baked = Env.variable("SWAG_PRISM_SHADERS")
-        }
-
-        if baked.isEmpty()
-        {
-            let executable = Env.executablePath()
-            if let directory = Path.directoryName(executable)
-            {
-                baked = Path.combine(directory, "prism-shaders")
-            }
-        }
-
-        let local = .shaderDirectory()
-        var tiers: Array!{Cook.Tier}
-        tiers.add(Cook.Tier{path: local})
-        if Directory.exists(baked)
-        {
-            tiers.add(Cook.Tier{path: baked, access: .Read})
-        }
-
-        if .options.sharedShaders.count
-        {
-            tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
-        }
-
-        .shaderCache.profileCapture = .pipelineProfile
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders}, compiler)
-        .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
-        .imageExecutor.start("Prism Upload")
-        .openShaderReload()
-    }
-
     mtd createPipelineCache(data: [..] const u8) fail
     {
         let info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
         try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
     }
 
-    mtd shaderDirectory()->String => Path.combine(.cacheDirectory, "shaders")
-
-    // Names the driver's opaque pipeline data within the shader cook tier.
-    mtd pipelineCacheName()->String
-    {
-        var properties: VkPhysicalDeviceProperties
-        .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
-        return Format.toString("vulkan-%-%-%.cache", properties.vendorID, properties.deviceID, properties.driverVersion)
-    }
-
     // Saves the pipeline cache, ignoring failures: the cache only saves time.
     mtd savePipelineCache()
     {
-        var size: u64
-        if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, null) != .VK_SUCCESS or not size
+        if let store = .pipelineStore
         {
-            return
-        }
+            var size: u64
+            if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, null) != .VK_SUCCESS or not size
+            {
+                return
+            }
 
-        let charge = Cook.reserveProcessCookMemory(size, .shaderCache.store.cookMemoryLimit())
-        if not charge.hasValue()
-        {
-            return
-        }
+            let fill = func|device = me|(bytes: [..] u8)->u64 fail
+            {
+                var written = bytes.count
+                try check(device.vkd.vkGetPipelineCacheData(device.device, device.pipelineCache, ref written, bytes.buffer), "vkGetPipelineCacheData")
+                return written
+            }
 
-        var data: Array!{u8}
-        data.resize(size)
-        if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, data.buffer) != .VK_SUCCESS
-        {
-            return
-        }
-
-        data.resize(size)
-        let name = .pipelineCacheName()
-        if .shaderCache.store.putLocal(name, data.toSlice()) == .Committed
-        {
-            catch File.delete(Path.combine(.cacheDirectory, name))
+            catch store.save(.pipelineCacheKey, size, fill)
         }
     }
 
@@ -1170,24 +1112,4 @@ func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
     }
 
     return false
-}
-
-private func readPipelineCache(path: string, memory: *Shared!{Cook.MemoryCharge})->Array!{u8} fail
-{
-    var file = try File.open(path, .Open, .Read, .Read | .Delete)
-    let size = try file.size()
-    let charge = Cook.reserveProcessCookMemory(size, Cook.DefaultMemoryBudget)
-    if not charge.hasValue()
-    {
-        return {}
-    }
-
-    var data: Array!{u8}
-    data.resizeUninitialized(size)
-    if not try file.readExact(data.toSlice())
-    {
-        return {}
-    }
-    deref memory = charge
-    return #move data
 }

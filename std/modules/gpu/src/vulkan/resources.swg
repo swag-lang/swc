@@ -262,7 +262,7 @@ struct VulkanPipeline
     depthTest:        bool
     depthWrite:       bool
     depthCompare:     CompareOp
-    colorWrite:       bool
+    colorWriteMask:   ColorWriteMask
     alphaToCoverage:  bool
     blend:            BlendMode
     depthBias:        f32
@@ -326,6 +326,7 @@ func vulkanFormat(format: TextureFormat)->VkFormat
     case .Depth32Float: return .VK_FORMAT_D32_SFLOAT
     case .R8:           return .VK_FORMAT_R8_UNORM
     case .R16Float:     return .VK_FORMAT_R16_SFLOAT
+    case .R16Unorm:     return .VK_FORMAT_R16_UNORM
     case .R32Float:     return .VK_FORMAT_R32_SFLOAT
     case .Rg32Float:    return .VK_FORMAT_R32G32_SFLOAT
     case .R32Uint:      return .VK_FORMAT_R32_UINT

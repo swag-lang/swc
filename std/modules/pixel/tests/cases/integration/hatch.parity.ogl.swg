@@ -47,3 +47,25 @@ func renderHatches(renderer: IRenderer)->Image
 // A hatch reads the same way up on both renderers.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test { assertSceneParity(ref renderHatches, "hatch.parity", HatchSceneWidth, HatchSceneHeight) }
+
+// Vulkan uses the same top-down hatch tiles in the precompiled Swag brush stages.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var cpu: RenderCpu
+    let expected = renderHatches(ref cpu)
+
+    let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
+    defer Gpu.VulkanDevice.close(device)
+    var renderer       = expect RenderGpu.create(device)
+    let gpu: IRenderer = ref renderer
+    var context        = expect gpu.createContext(null, HatchSceneWidth, HatchSceneHeight)
+    defer gpu.deleteContext(ref context)
+    gpu.setCurrentContext(context)
+    gpu.init()
+
+    let actual = renderHatches(gpu)
+    gpu.end()
+    Testing.assertRenderersAgree(ref expected, ref actual, "hatch.parity.gpu")
+    Swag.require(device.stats().validationMessages == 0)
+}

@@ -61,7 +61,9 @@ struct CpuPass
     height:     u32
     samples:    u32
     colorCount: u32
-    region:     PassRegion     // Rectangle the viewport and the scissor cover.
+    region:     PassRegion     // Viewport in attachment coordinates.
+    scissor:    PassRegion     // Rectangle its draws may write.
+    area:       PassRegion     // Render area selected at the start of the pass.
     colors:     [MaxColorImages] CpuAttachment
     depth:      CpuAttachment
     hasDepth:   bool
@@ -595,11 +597,16 @@ impl CpuEncoder
                 fail Errors.BadParameterError{"a region is set outside a pass"}
             }
 
-            let left   = Math.min(command.region.x, .pass.width)
-            let top    = Math.min(command.region.y, .pass.height)
-            let right  = Math.min(left + command.region.width, .pass.width)
-            let bottom = Math.min(top + command.region.height, .pass.height)
-            .pass.region = {left, top, right - left, bottom - top}
+            .pass.region  = command.region.clippedTo({0, 0, .pass.width, .pass.height})
+            .pass.scissor = .pass.region
+
+        case .SetScissor:
+            if not .pass.active
+            {
+                fail Errors.BadParameterError{"a scissor is set outside a pass"}
+            }
+
+            .pass.scissor = command.region.clippedTo(.pass.area)
 
         case .WriteTimestamp:
             try .requireOutsidePass("a timestamp is written inside a pass")
@@ -700,6 +707,8 @@ impl CpuEncoder
             .samples    = desc.samples
             .colorCount = desc.colorCount
             .region     = region
+            .scissor    = region
+            .area       = region
             .hasDepth   = true
             .depth      = {ref target.depth, 0, 0}
         }
@@ -765,7 +774,7 @@ impl CpuEncoder
             height = viewHeight
             let image = CpuDevice.imageOf(texture.desc.dimension, view)
             .pass.colors[slot] = {ref texture.texture, view.level, image}
-            if not resumed
+            if not resumed and not command.keep
             {
                 try device.clearImage(ref texture.texture, view.level, image, width, height, colorOf(command.clearColor), {})
             }
@@ -792,6 +801,8 @@ impl CpuEncoder
             .samples    = 1
             .colorCount = cast(u32, views.count)
             .region     = {0, 0, width, height}
+            .scissor    = .region
+            .area       = .region
         }
 
         device.counters.passes += 1
@@ -822,6 +833,8 @@ impl CpuEncoder
             .height   = height
             .samples  = 1
             .region   = {left, top, right - left, bottom - top}
+            .scissor  = .region
+            .area     = .region
             .hasDepth = true
             .depth    = {ref texture.texture, view.level, image}
         }
@@ -877,6 +890,8 @@ impl CpuEncoder
             .samples    = 1
             .colorCount = 1
             .region     = {0, 0, target.desc.width, target.desc.height}
+            .scissor    = .region
+            .area       = .region
             .colors[0]  = {ref target.colors[0], 0, 0}
         }
 
@@ -907,14 +922,20 @@ impl CpuEncoder
         let source = try .device.buffer(command.buffer)
         let view   = TextureView{command.texture, command.level, command.face, command.layer}
         let (texture, width, height) = try .device.textureView(view)
-        let bytes  = texture.desc.format.byteCount(width, height)
-        if command.offset + bytes > source.desc.size
+        let copy   = try textureCopyArea(texture.desc.format, width, height, command.region, command.offset, source.desc.size)
+        let from   = Swag.makeSlice(cast([*] const u8, source.data.storage() + command.offset), copy.bytes)
+        let image  = CpuDevice.imageOf(texture.desc.dimension, view)
+        if command.region.width
         {
-            fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
+            let layer = texture.desc.dimension == .Texture3D ? 0 : image
+            let slice = texture.desc.dimension == .Texture3D ? image : 0
+            try texture.texture.uploadRegion(view.level, layer, copy.area.x, copy.area.y, slice, copy.area.width, copy.area.height, 1, from)
+        }
+        else
+        {
+            try .device.writeImage(ref texture.texture, view.level, image, from)
         }
 
-        let from = Swag.makeSlice(cast([*] const u8, source.data.storage() + command.offset), bytes)
-        try .device.writeImage(ref texture.texture, view.level, CpuDevice.imageOf(texture.desc.dimension, view), from)
         .device.counters.copies += 1
     }
 
@@ -947,7 +968,7 @@ impl CpuEncoder
             .clipDepth          = .NegativeOneToOne
             .viewport           = {cast(f32, me.pass.region.x), cast(f32, me.pass.region.y), cast(f32, me.pass.region.width), cast(f32, me.pass.region.height), 0, 1}
             .scissorEnable      = true
-            .scissor            = {cast(s32, me.pass.region.x), cast(s32, me.pass.region.y), me.pass.region.width, me.pass.region.height}
+            .scissor            = {cast(s32, me.pass.scissor.x), cast(s32, me.pass.scissor.y), me.pass.scissor.width, me.pass.scissor.height}
             .samples            = me.pass.samples
             .alphaToCoverage    = pipeline.alphaToCoverage and me.pass.samples > 1
             .depthTest          = depth
@@ -973,18 +994,23 @@ impl CpuEncoder
         case .Always:    result.depthCompare = .Always
         }
 
-        // Every color image blends and writes alike. Premultiplied alpha adds the source and keeps
-        // what the source does not cover.
+        // Every color image blends and writes alike. Only straight alpha weights source RGB.
         var blend: SoftGpu.Raster.BlendState
-        blend.writeMask = pipeline.colorWrite ? SoftGpu.Raster.MaskAll : 0
+        blend.writeMask = cast(u32, pipeline.colorWriteMask)
         if pipeline.blend != .Opaque
         {
-            let destination = pipeline.blend == .Alpha ? SoftGpu.Raster.BlendFactor.OneMinusSrcAlpha : SoftGpu.Raster.BlendFactor.One
+            let destination = pipeline.blend == .Additive or pipeline.blend == .Maximum ? SoftGpu.Raster.BlendFactor.One : SoftGpu.Raster.BlendFactor.OneMinusSrcAlpha
+            let source      = pipeline.blend == .DestinationOut ? SoftGpu.Raster.BlendFactor.Zero : SoftGpu.Raster.BlendFactor.One
             blend.enable   = true
-            blend.srcColor = .One
+            blend.srcColor = pipeline.blend == .StraightAlpha ? .SrcAlpha : source
             blend.dstColor = destination
-            blend.srcAlpha = .One
+            blend.srcAlpha = source
             blend.dstAlpha = destination
+            if pipeline.blend == .Maximum
+            {
+                blend.colorOp = .Max
+                blend.alphaOp = .Max
+            }
         }
 
         for color in MaxColorImages
@@ -1325,22 +1351,27 @@ impl CpuEncoder
             }
 
             let buffer = try .device.buffer({slot.buffer})
-            var count  = 4_u64
-            switch attribute.format
-            {
-            case .Float2: count = 2
-            case .Float3: count = 3
-            case .Float4: count = 4
-            }
-
-            let at = slot.offset + cast(u64, vertex) * slot.stride + attribute.offset
-            if at + count * 4 > buffer.desc.size
+            let size   = attribute.format.byteCount()
+            let at     = slot.offset + cast(u64, vertex) * slot.stride + attribute.offset
+            if at > buffer.desc.size or size > buffer.desc.size - at
             {
                 fail Errors.BadParameterError{"a vertex attribute reads past its vertex buffer"}
             }
 
+            let source = buffer.data.storage() + at
             var values: [4] f32 = [0, 0, 0, 1]
-            Memory.copy(values.buffer, buffer.data.storage() + at, count * 4)
+            if attribute.format == .Unorm8x4
+            {
+                for component in 4
+                {
+                    values[component] = cast(f32, source[component]) / 255
+                }
+            }
+            else
+            {
+                Memory.copy(values.buffer, source, size)
+            }
+
             for component in 4
             {
                 inputs.attributes[attribute.location * 4 + component] = cast #bit (u32, values[component])

@@ -6,15 +6,15 @@ using Swag, Core
 // Odd on both axes: a pixel centre then never maps exactly onto a texel boundary, whatever the
 // size the picture is drawn at. OpenGL leaves that tie to the implementation, so a scene that
 // contains one compares two arbitrary choices instead of two samplers.
-const ScaledPictureWidth  = 47
-const ScaledPictureHeight = 31
-const ScaledTargetWidth   = 160
-const ScaledTargetHeight  = 112
+const ScaledPictureWidth          = 47
+const ScaledPictureHeight         = 31
+internal const ScaledTargetWidth  = 160
+internal const ScaledTargetHeight = 112
 
 // The scales a viewer really draws a picture at: far and slightly below its own size, slightly
 // and far above it, never a whole ratio. A whole ratio hides a sampler that rounds its
 // footprint, because every destination pixel then lands on the same place of a texel.
-const PictureScales: [5] f32 = [0.37, 0.75, 1.3, 2.7, 3.2]
+internal const PictureScales: [5] f32 = [0.37, 0.75, 1.3, 2.7, 3.2]
 
 // Returns the level of a picture made to expose a sampler: a one-pixel checker, a ramp, hard
 // blocks and thin rules, so a wrong filter footprint or a shifted texel centre changes whole
@@ -86,7 +86,7 @@ func renderScaledPicture(renderer: IRenderer, scale: f32, mode: InterpolationMod
 }
 
 // The same picture handed over as 4:2:0 planes, which is what every video frame is.
-func renderScaledFrame(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
+internal func renderScaledFrame(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
 {
     const Width        = cast(u64, ScaledPictureWidth)
     const Height       = cast(u64, ScaledPictureHeight)

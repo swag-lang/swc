@@ -75,7 +75,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 
 - Tags: #refactor #gpu #rendering
 - Evidence: Pixel has 15 shader files in GLSL, 966 lines, that the driver compiles when a program starts.
-- Next: write them in Swag, compiled with the module, and compare each one with `RenderCpu` on the parity scenes.
+- In progress: `RenderGpu` builds its stages from Swag with Pixel. The offscreen parity cases cover fills, clipping, layers, glyphs,
+  video and HDR. The window still uses the established renderer by default while parity coverage is expanded.
 - Done when: every shader of the 2D renderer is in Swag, and an opened window compiles no text.
 - Related: design.gpu.003
 
@@ -84,8 +85,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Tags: #feature #gpu #rendering
 - Evidence: `RenderOgl` is 5,800 lines without its bindings, behind `Pixel.IRenderer`, which `RenderCpu` also implements. The painter does not
   know which one draws.
-- Next: write `RenderGpu` for `IRenderer`: first rectangles and text, then clipping, layers, blur and backdrop, video planes and HDR, compressed
-  textures and readback. Keep `RenderOgl` beside it until design.gpu.008.
+- In progress: `RenderGpu` implements `IRenderer` for offscreen drawing. The current Vulkan cases cover fills, clipping, text, layers,
+  backdrop, planar video, HDR, compressed textures and readback. The remaining portable OpenGL integration cases must be exercised
+  before switching the GUI default.
 - Done when: `RenderGpu` passes every test tagged `integration.renderer.opengl`, renamed for it, within the tolerances of today.
 - Related: design.gpu.004, design.gpu.005, std.pixel.034, std.pixel.038
 

@@ -31,6 +31,7 @@ impl CpuDevice
         case .Depth32Float: return .Depth32Float
         case .R8:           return .R8
         case .R16Float:     return .R16Float
+        case .R16Unorm:     return .R16Unorm
         case .R32Float:     return .R32Float
         case .Rg32Float:    return .Rg32Float
         case .R32Uint:      return .R32Uint

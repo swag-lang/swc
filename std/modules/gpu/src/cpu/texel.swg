@@ -231,6 +231,9 @@ func encode(format: TextureFormat, value: [4] f32)->[16] u8
     case .R8:
         result[0] = cast(u8, unorm(value[0], 255))
 
+    case .R16Unorm:
+        deref cast(*u16, result.buffer) = cast(u16, unorm(value[0], 65535))
+
     case .Rgba16Float, .Rg16Float, .R16Float:
         let halves = cast([*] u16, result.buffer)
         let count  = format == .Rgba16Float ? 4 : (format == .Rg16Float ? 2 : 1)

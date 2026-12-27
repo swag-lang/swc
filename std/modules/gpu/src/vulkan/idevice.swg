@@ -280,7 +280,7 @@ impl IDevice for VulkanDevice
         .samplers[sampler.id - 1] = cast(VkSampler, 0)
     }
 
-    mtd impl createTarget(desc: TargetDesc)->TargetHandle fail => try .createTargetImpl(desc, false)
+    mtd impl createTarget(desc: TargetDesc)->TargetHandle fail => try .createTargetImpl(desc)
 
     mtd impl destroyTarget(target: TargetHandle)
     {
@@ -397,14 +397,14 @@ impl IDevice for VulkanDevice
     {
         let owner   = try .heap(heap, .Images)
         let texture = try .textureInfo(desc)
-        var image   = try .createImage(texture.info, texture.viewType, texture.aspect, false, {owner, offset})
+        var image   = try .createImage(texture.info, texture.viewType, texture.aspect, {owner, offset})
         return .addTexture(image, desc)
     }
 
     mtd impl placeTarget(desc: TargetDesc, heap: HeapHandle, offset: u64)->TargetHandle fail
     {
         let owner = try .heap(heap, .Images)
-        return try .createTargetImpl(desc, false, owner, offset)
+        return try .createTargetImpl(desc, owner, offset)
     }
 
     mtd impl createPipeline(given: PipelineDesc)->PipelineHandle fail
@@ -1558,7 +1558,7 @@ internal impl VulkanDevice
         return result
     }
 
-    mtd createTargetImpl(desc: TargetDesc, sharedColor: bool, heap: maybe *const VulkanHeap = null, offset: u64 = 0)->TargetHandle fail
+    mtd createTargetImpl(desc: TargetDesc, heap: maybe *const VulkanHeap = null, offset: u64 = 0)->TargetHandle fail
     {
         var target: VulkanTarget
         target.desc = try .chosenTarget(desc)
@@ -1591,7 +1591,7 @@ internal impl VulkanDevice
         for index in desc.colorCount
         {
             let color = images[next]
-            target.colors[index] = try .createImage(color.info, color.viewType, color.aspect, sharedColor, {heap, heap ? offset + offsets[next] : 0})
+            target.colors[index] = try .createImage(color.info, color.viewType, color.aspect, {heap, heap ? offset + offsets[next] : 0})
             next += 1
             if not heap
             {
@@ -1601,7 +1601,7 @@ internal impl VulkanDevice
             if samples > 1
             {
                 let multisampled = images[next]
-                target.msaa[index] = try .createImage(multisampled.info, multisampled.viewType, multisampled.aspect, false, {heap, heap ? offset + offsets[next] : 0})
+                target.msaa[index] = try .createImage(multisampled.info, multisampled.viewType, multisampled.aspect, {heap, heap ? offset + offsets[next] : 0})
                 next += 1
                 if not heap
                 {
@@ -1611,7 +1611,7 @@ internal impl VulkanDevice
         }
 
         let depth = images[next]
-        target.depth = try .createImage(depth.info, depth.viewType, depth.aspect, false, {heap, heap ? offset + offsets[next] : 0})
+        target.depth = try .createImage(depth.info, depth.viewType, depth.aspect, {heap, heap ? offset + offsets[next] : 0})
         if not heap
         {
             try .settleImage(ref target.depth, .DepthWrite)
@@ -1680,7 +1680,7 @@ internal impl VulkanDevice
 
 internal impl VulkanDevice
 {
-    mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, timeline: bool = false)->SubmitTicket fail
+    mtd submitForPresentation(desc: SubmitDesc, acquire, present: VkSemaphore, presentTimeline: bool = false)->SubmitTicket fail
     {
         if let reload = .reload
         {
@@ -1803,7 +1803,7 @@ internal impl VulkanDevice
             .counters.parallelLists += desc.lists.count
         }
 
-        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, timeline: timeline)
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits, lanes.toSlice(), acquire, present, desc.lists, presentTimeline: presentTimeline)
         .collect(false)
         return {desc.queue, value}
     }

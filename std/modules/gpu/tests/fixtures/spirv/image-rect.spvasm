@@ -1,0 +1,88 @@
+; SPIR-V 1.0
+; Generator word: 0x0008000b
+; ID bound: 64
+
+               OpCapability Shader
+               OpCapability SampledRect
+               OpCapability ImageQuery
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %17 %50
+               OpExecutionMode %4 OriginLowerLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %9 "sampled"
+               OpName %13 "image"
+               OpName %17 "where"
+               OpName %50 "fetched"
+               OpDecorate %9 Location 0
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %17 Location 0
+               OpDecorate %50 Location 1
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypeImage %6 Rect 0 0 0 1 Unknown
+         %11 = OpTypeSampledImage %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %15 = OpTypeVector %6 2
+         %16 = OpTypePointer Input %15
+         %17 = OpVariable %16 Input
+         %20 = OpTypeInt 32 0
+         %21 = OpConstant %20 0
+         %25 = OpConstant %6 0.5
+         %26 = OpConstant %6 0
+         %27 = OpConstantComposite %15 %25 %26
+         %33 = OpConstant %6 2
+         %35 = OpTypeVector %6 3
+         %43 = OpTypeInt 32 1
+         %44 = OpTypeVector %43 2
+         %45 = OpConstant %43 1
+         %46 = OpConstantComposite %44 %45 %45
+         %50 = OpVariable %8 Output
+         %52 = OpConstant %43 2
+         %53 = OpConstantComposite %44 %52 %45
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %14 = OpLoad %11 %13
+         %18 = OpLoad %15 %17
+         %19 = OpImageSampleImplicitLod %7 %14 %18
+         %22 = OpCompositeExtract %6 %19 0
+         %23 = OpLoad %11 %13
+         %24 = OpLoad %15 %17
+         %28 = OpFAdd %15 %24 %27
+         %29 = OpImageSampleImplicitLod %7 %23 %28
+         %30 = OpCompositeExtract %6 %29 0
+         %31 = OpLoad %11 %13
+         %32 = OpLoad %15 %17
+         %34 = OpVectorTimesScalar %15 %32 %33
+         %36 = OpCompositeExtract %6 %34 0
+         %37 = OpCompositeExtract %6 %34 1
+         %38 = OpCompositeConstruct %35 %36 %37 %33
+         %39 = OpImageSampleProjImplicitLod %7 %31 %38
+         %40 = OpCompositeExtract %6 %39 0
+         %41 = OpLoad %11 %13
+         %42 = OpLoad %15 %17
+         %47 = OpImageSampleImplicitLod %7 %41 %42 ConstOffset %46
+         %48 = OpCompositeExtract %6 %47 0
+         %49 = OpCompositeConstruct %7 %22 %30 %40 %48
+               OpStore %9 %49
+         %51 = OpLoad %11 %13
+         %54 = OpImage %10 %51
+         %55 = OpImageFetch %7 %54 %53
+         %56 = OpCompositeExtract %6 %55 0
+         %57 = OpLoad %11 %13
+         %58 = OpImage %10 %57
+         %59 = OpImageQuerySize %44 %58
+         %60 = OpConvertSToF %15 %59
+         %61 = OpCompositeExtract %6 %60 0
+         %62 = OpCompositeExtract %6 %60 1
+         %63 = OpCompositeConstruct %7 %56 %61 %62 %26
+               OpStore %50 %63
+               OpReturn
+               OpFunctionEnd

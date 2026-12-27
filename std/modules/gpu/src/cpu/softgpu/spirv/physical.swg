@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-// Pointers to buffers by device address (`PhysicalStorageBuffer64`, the buffer references of GLSL).
+// Pointers to buffers by device address (`PhysicalStorageBuffer64`).
 //
 // Such a pointer is a 64-bit integer in the registers and in memory, so that a shader loads it, stores it and
 // converts it as one. An access chain adds to it. An instruction that reads or writes through it first turns the

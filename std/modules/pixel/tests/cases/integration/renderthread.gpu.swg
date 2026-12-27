@@ -32,7 +32,7 @@ using Swag, Core, Core.Math
     Swag.require(ownerThread != callerThread)
 
     let renderer: IRenderer = ref worker
-    var context = expect renderer.createContext(null, 64, 64)
+    var context = expect renderer.createContext(64, 64)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()

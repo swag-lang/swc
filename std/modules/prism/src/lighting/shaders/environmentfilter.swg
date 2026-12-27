@@ -24,7 +24,7 @@ private func sampleSource(push: *const FilterPush, direction: F32x3, level: f32)
 }
 
 // Returns the direction through point `uv` of cube face `face`, with `uv` from -1 to 1 along the coordinates of the face: the face
-// selection of the OpenGL, Vulkan and Direct3D specifications, inverted.
+// selection used by the graphics APIs, inverted.
 private func cubeDirection(face: s32, uv: F32x2)->F32x3
 {
     switch face

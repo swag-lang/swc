@@ -1,0 +1,75 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 49
+
+               OpCapability Shader
+               OpCapability ImageQuery
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %13 %17 %20 %38
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %9 "sampled"
+               OpName %13 "tex"
+               OpName %17 "uvl"
+               OpName %20 "fetched"
+               OpName %38 "sizes"
+               OpDecorate %9 Location 0
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %17 Location 0
+               OpDecorate %20 Location 1
+               OpDecorate %38 Location 2
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypeImage %6 2D 0 1 0 1 Unknown
+         %11 = OpTypeSampledImage %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %15 = OpTypeVector %6 3
+         %16 = OpTypePointer Input %15
+         %17 = OpVariable %16 Input
+         %20 = OpVariable %8 Output
+         %22 = OpTypeInt 32 1
+         %23 = OpConstant %22 1
+         %24 = OpConstant %22 2
+         %25 = OpTypeInt 32 0
+         %26 = OpConstant %25 2
+         %27 = OpTypePointer Input %6
+         %31 = OpTypeVector %22 3
+         %33 = OpConstant %22 0
+         %36 = OpTypeVector %22 4
+         %37 = OpTypePointer Output %36
+         %38 = OpVariable %37 Output
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %14 = OpLoad %11 %13
+         %18 = OpLoad %15 %17
+         %19 = OpImageSampleImplicitLod %7 %14 %18
+               OpStore %9 %19
+         %21 = OpLoad %11 %13
+         %28 = OpAccessChain %27 %17 %26
+         %29 = OpLoad %6 %28
+         %30 = OpConvertFToS %22 %29
+         %32 = OpCompositeConstruct %31 %23 %24 %30
+         %34 = OpImage %10 %21
+         %35 = OpImageFetch %7 %34 %32 Lod %33
+               OpStore %20 %35
+         %39 = OpLoad %11 %13
+         %40 = OpImage %10 %39
+         %41 = OpImageQuerySizeLod %31 %40 %33
+         %42 = OpLoad %11 %13
+         %43 = OpImage %10 %42
+         %44 = OpImageQueryLevels %22 %43
+         %45 = OpCompositeExtract %22 %41 0
+         %46 = OpCompositeExtract %22 %41 1
+         %47 = OpCompositeExtract %22 %41 2
+         %48 = OpCompositeConstruct %36 %45 %46 %47 %44
+               OpStore %38 %48
+               OpReturn
+               OpFunctionEnd

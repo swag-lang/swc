@@ -10,7 +10,7 @@ using Swag, Core, Core.Math
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 32, 24)
+    var context        = expect gpu.createContext(32, 24)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()
@@ -59,7 +59,7 @@ using Swag, Core, Core.Math
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 16, 16)
+    var context        = expect gpu.createContext(16, 16)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

@@ -67,7 +67,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
     defer Gpu.VulkanDevice.close(device)
     var backend        = expect RenderGpu.create(device)
     let gpu: IRenderer = ref backend
-    var context        = expect gpu.createContext(null, BlendStateWidth, BlendStateHeight)
+    var context        = expect gpu.createContext(BlendStateWidth, BlendStateHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

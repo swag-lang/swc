@@ -11,7 +11,7 @@ that solves the problem.
 | Draw shapes, paths, textures, or text | [[Pixel.Painter]] |
 | Build reusable vector geometry | [[Pixel.LinePath]] and [[Pixel.LinePathList]] |
 | Write backend-independent rendering code | [[Pixel.IRenderer]] |
-| Render recorded commands with OpenGL | [[Pixel.RenderOgl]] |
+| Render recorded commands on a GPU | [[Pixel.RenderGpu]] |
 | Render deterministic pixels without a GPU | [[Pixel.RenderCpu]] |
 | Draw into an image without managing a frame | [[Pixel.ImageCanvas]] |
 | Load and lay out fonts | [[Pixel.TypeFace]], [[Pixel.FontCache]], [[Pixel.Font]], and [[Pixel.RichString]] |
@@ -36,7 +36,7 @@ For vector drawing, create a concrete renderer, borrow it as an
 [[Pixel.IRenderer]], and pass that interface to [[Pixel.Painter.create]]. The
 renderer owns textures and targets; the painter only records the commands that
 refer to them. See [Rendering recorded commands](#guide_Rendering_recorded_commands)
-for complete CPU and OpenGL lifecycles.
+for the CPU and Vulkan frame lifecycles.
 
 ## Coordinate and color conventions
 

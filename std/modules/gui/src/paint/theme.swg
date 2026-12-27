@@ -288,14 +288,8 @@ private func defaultThemeImages()->*ThemeImages
 // Returns the shared widgets atlas rasterized at `scale` device pixels per authored texel.
 //
 // The stock atlas decodes a lossless embedded PNG at common scales. Other scales and custom art
-// are rasterized on the processor, whatever renderer the application draws with. The
-// banded software rasterizer fills the supersampled buffer, while
-// the OpenGL path reads every tile back across the bus and took seconds on a busy adapter. It
-// also ran before the first window was shown, on that window's own context, and an OpenGL
-// window whose context did that heavy offscreen work while hidden could come up with none of
-// its frames ever reaching the compositor: an empty window, on a display chained through a
-// DisplayLink adapter. Each parsed document caches rasterizations by scale. Embedded art shares
-// that cache across themes; disk overrides keep a cache owned by their theme.
+// are rasterized on the processor. Each parsed document caches rasterizations by scale.
+// Embedded art shares that cache across themes; disk overrides keep a cache owned by their theme.
 internal func themeWidgetsImage(cache: *ThemeImages, scale: f32)->*Image
 {
     Sync.scopedLock(ref cache.lock)
@@ -606,22 +600,6 @@ impl Theme
 
         .res.imgWidgets = uploaded
         .res.atlasScale = wanted
-    }
-
-    // Uploads again the theme textures a reset of the graphics device took with it.
-    //
-    // The atlas comes back at the density it had, from the vector document it caches; the icon
-    // frames come back from their own atlas. Textures that are still valid are left alone.
-    internal mtd restoreLostTextures(renderer: IRenderer)
-    {
-        if .res.atlasScale > 0 and not .res.imgWidgets.isValid()
-        {
-            let scale = .res.atlasScale
-            .res.atlasScale = 0
-            .ensureAtlasScale(renderer, scale)
-        }
-
-        .res.icons.restoreLostTextures()
     }
 
     // Sets up document fonts and light paper defaults for a renderer with no window.

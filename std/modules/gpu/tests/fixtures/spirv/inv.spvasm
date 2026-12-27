@@ -1,0 +1,605 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 409
+
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %60 %65 %217
+               OpExecutionMode %4 LocalSize 8 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %13 "put(u1;f1;"
+               OpName %11 "o"
+               OpName %12 "v"
+               OpName %20 "put(u1;vf2;"
+               OpName %18 "o"
+               OpName %19 "v"
+               OpName %27 "put(u1;vf3;"
+               OpName %25 "o"
+               OpName %26 "v"
+               OpName %34 "put(u1;vf4;"
+               OpName %32 "o"
+               OpName %33 "v"
+               OpName %41 "put(u1;mf22;"
+               OpName %39 "o"
+               OpName %40 "m"
+               OpName %48 "put(u1;mf33;"
+               OpName %46 "o"
+               OpName %47 "m"
+               OpName %55 "put(u1;mf44;"
+               OpName %53 "o"
+               OpName %54 "m"
+               OpName %58 "Out"
+               OpMemberName %58 0 "r"
+               OpName %60 "outb"
+               OpName %65 "gl_GlobalInvocationID"
+               OpName %81 "param"
+               OpName %83 "param"
+               OpName %88 "param"
+               OpName %90 "param"
+               OpName %96 "param"
+               OpName %98 "param"
+               OpName %103 "param"
+               OpName %105 "param"
+               OpName %110 "param"
+               OpName %112 "param"
+               OpName %118 "param"
+               OpName %120 "param"
+               OpName %125 "param"
+               OpName %127 "param"
+               OpName %132 "param"
+               OpName %134 "param"
+               OpName %139 "param"
+               OpName %141 "param"
+               OpName %147 "param"
+               OpName %149 "param"
+               OpName %154 "param"
+               OpName %156 "param"
+               OpName %161 "param"
+               OpName %163 "param"
+               OpName %168 "param"
+               OpName %170 "param"
+               OpName %176 "param"
+               OpName %178 "param"
+               OpName %183 "param"
+               OpName %185 "param"
+               OpName %190 "param"
+               OpName %192 "param"
+               OpName %197 "param"
+               OpName %199 "param"
+               OpName %205 "param"
+               OpName %207 "param"
+               OpName %212 "o"
+               OpName %213 "m"
+               OpName %215 "In"
+               OpMemberName %215 0 "d"
+               OpName %217 "inb"
+               OpName %352 "param"
+               OpName %354 "param"
+               OpName %359 "param"
+               OpName %361 "param"
+               OpName %364 "m3"
+               OpName %375 "param"
+               OpName %377 "param"
+               OpName %382 "param"
+               OpName %384 "param"
+               OpName %387 "m2"
+               OpName %396 "param"
+               OpName %398 "param"
+               OpName %403 "param"
+               OpName %405 "param"
+               OpDecorate %57 ArrayStride 4
+               OpDecorate %58 Block
+               OpMemberDecorate %58 0 Offset 0
+               OpDecorate %60 Binding 1
+               OpDecorate %60 DescriptorSet 0
+               OpDecorate %65 BuiltIn GlobalInvocationId
+               OpDecorate %214 ArrayStride 4
+               OpDecorate %215 Block
+               OpMemberDecorate %215 0 NonWritable
+               OpMemberDecorate %215 0 Offset 0
+               OpDecorate %217 NonWritable
+               OpDecorate %217 Binding 0
+               OpDecorate %217 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypePointer Function %6
+          %8 = OpTypeFloat 32
+          %9 = OpTypePointer Function %8
+         %10 = OpTypeFunction %2 %7 %9
+         %15 = OpTypeVector %8 2
+         %16 = OpTypePointer Function %15
+         %17 = OpTypeFunction %2 %7 %16
+         %22 = OpTypeVector %8 3
+         %23 = OpTypePointer Function %22
+         %24 = OpTypeFunction %2 %7 %23
+         %29 = OpTypeVector %8 4
+         %30 = OpTypePointer Function %29
+         %31 = OpTypeFunction %2 %7 %30
+         %36 = OpTypeMatrix %15 2
+         %37 = OpTypePointer Function %36
+         %38 = OpTypeFunction %2 %7 %37
+         %43 = OpTypeMatrix %22 3
+         %44 = OpTypePointer Function %43
+         %45 = OpTypeFunction %2 %7 %44
+         %50 = OpTypeMatrix %29 4
+         %51 = OpTypePointer Function %50
+         %52 = OpTypeFunction %2 %7 %51
+         %57 = OpTypeRuntimeArray %6
+         %58 = OpTypeStruct %57
+         %59 = OpTypePointer StorageBuffer %58
+         %60 = OpVariable %59 StorageBuffer
+         %61 = OpTypeInt 32 1
+         %62 = OpConstant %61 0
+         %63 = OpTypeVector %6 3
+         %64 = OpTypePointer Input %63
+         %65 = OpVariable %64 Input
+         %66 = OpConstant %6 0
+         %67 = OpTypePointer Input %6
+         %70 = OpConstant %6 32
+         %76 = OpTypePointer StorageBuffer %6
+         %79 = OpConstant %61 1
+         %91 = OpConstant %6 1
+        %113 = OpConstant %6 2
+        %142 = OpConstant %6 3
+        %175 = OpConstant %61 2
+        %204 = OpConstant %61 3
+        %214 = OpTypeRuntimeArray %6
+        %215 = OpTypeStruct %214
+        %216 = OpTypePointer StorageBuffer %215
+        %217 = OpVariable %216 StorageBuffer
+        %220 = OpConstant %6 16
+        %250 = OpConstant %6 4
+        %258 = OpConstant %6 5
+        %266 = OpConstant %6 6
+        %274 = OpConstant %6 7
+        %282 = OpConstant %6 8
+        %290 = OpConstant %6 9
+        %298 = OpConstant %6 10
+        %306 = OpConstant %6 11
+        %314 = OpConstant %6 12
+        %322 = OpConstant %6 13
+        %330 = OpConstant %6 14
+        %338 = OpConstant %6 15
+        %343 = OpConstant %8 1
+        %344 = OpConstant %8 0
+        %408 = OpConstantComposite %63 %282 %91 %91
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+        %212 = OpVariable %7 Function
+        %213 = OpVariable %51 Function
+        %352 = OpVariable %7 Function
+        %354 = OpVariable %9 Function
+        %359 = OpVariable %7 Function
+        %361 = OpVariable %51 Function
+        %364 = OpVariable %44 Function
+        %375 = OpVariable %7 Function
+        %377 = OpVariable %9 Function
+        %382 = OpVariable %7 Function
+        %384 = OpVariable %44 Function
+        %387 = OpVariable %37 Function
+        %396 = OpVariable %7 Function
+        %398 = OpVariable %9 Function
+        %403 = OpVariable %7 Function
+        %405 = OpVariable %37 Function
+               OpStore %212 %66
+        %218 = OpAccessChain %67 %65 %66
+        %219 = OpLoad %6 %218
+        %221 = OpIMul %6 %219 %220
+        %222 = OpIAdd %6 %221 %66
+        %223 = OpAccessChain %76 %217 %62 %222
+        %224 = OpLoad %6 %223
+        %225 = OpBitcast %8 %224
+        %226 = OpAccessChain %67 %65 %66
+        %227 = OpLoad %6 %226
+        %228 = OpIMul %6 %227 %220
+        %229 = OpIAdd %6 %228 %91
+        %230 = OpAccessChain %76 %217 %62 %229
+        %231 = OpLoad %6 %230
+        %232 = OpBitcast %8 %231
+        %233 = OpAccessChain %67 %65 %66
+        %234 = OpLoad %6 %233
+        %235 = OpIMul %6 %234 %220
+        %236 = OpIAdd %6 %235 %113
+        %237 = OpAccessChain %76 %217 %62 %236
+        %238 = OpLoad %6 %237
+        %239 = OpBitcast %8 %238
+        %240 = OpAccessChain %67 %65 %66
+        %241 = OpLoad %6 %240
+        %242 = OpIMul %6 %241 %220
+        %243 = OpIAdd %6 %242 %142
+        %244 = OpAccessChain %76 %217 %62 %243
+        %245 = OpLoad %6 %244
+        %246 = OpBitcast %8 %245
+        %247 = OpAccessChain %67 %65 %66
+        %248 = OpLoad %6 %247
+        %249 = OpIMul %6 %248 %220
+        %251 = OpIAdd %6 %249 %250
+        %252 = OpAccessChain %76 %217 %62 %251
+        %253 = OpLoad %6 %252
+        %254 = OpBitcast %8 %253
+        %255 = OpAccessChain %67 %65 %66
+        %256 = OpLoad %6 %255
+        %257 = OpIMul %6 %256 %220
+        %259 = OpIAdd %6 %257 %258
+        %260 = OpAccessChain %76 %217 %62 %259
+        %261 = OpLoad %6 %260
+        %262 = OpBitcast %8 %261
+        %263 = OpAccessChain %67 %65 %66
+        %264 = OpLoad %6 %263
+        %265 = OpIMul %6 %264 %220
+        %267 = OpIAdd %6 %265 %266
+        %268 = OpAccessChain %76 %217 %62 %267
+        %269 = OpLoad %6 %268
+        %270 = OpBitcast %8 %269
+        %271 = OpAccessChain %67 %65 %66
+        %272 = OpLoad %6 %271
+        %273 = OpIMul %6 %272 %220
+        %275 = OpIAdd %6 %273 %274
+        %276 = OpAccessChain %76 %217 %62 %275
+        %277 = OpLoad %6 %276
+        %278 = OpBitcast %8 %277
+        %279 = OpAccessChain %67 %65 %66
+        %280 = OpLoad %6 %279
+        %281 = OpIMul %6 %280 %220
+        %283 = OpIAdd %6 %281 %282
+        %284 = OpAccessChain %76 %217 %62 %283
+        %285 = OpLoad %6 %284
+        %286 = OpBitcast %8 %285
+        %287 = OpAccessChain %67 %65 %66
+        %288 = OpLoad %6 %287
+        %289 = OpIMul %6 %288 %220
+        %291 = OpIAdd %6 %289 %290
+        %292 = OpAccessChain %76 %217 %62 %291
+        %293 = OpLoad %6 %292
+        %294 = OpBitcast %8 %293
+        %295 = OpAccessChain %67 %65 %66
+        %296 = OpLoad %6 %295
+        %297 = OpIMul %6 %296 %220
+        %299 = OpIAdd %6 %297 %298
+        %300 = OpAccessChain %76 %217 %62 %299
+        %301 = OpLoad %6 %300
+        %302 = OpBitcast %8 %301
+        %303 = OpAccessChain %67 %65 %66
+        %304 = OpLoad %6 %303
+        %305 = OpIMul %6 %304 %220
+        %307 = OpIAdd %6 %305 %306
+        %308 = OpAccessChain %76 %217 %62 %307
+        %309 = OpLoad %6 %308
+        %310 = OpBitcast %8 %309
+        %311 = OpAccessChain %67 %65 %66
+        %312 = OpLoad %6 %311
+        %313 = OpIMul %6 %312 %220
+        %315 = OpIAdd %6 %313 %314
+        %316 = OpAccessChain %76 %217 %62 %315
+        %317 = OpLoad %6 %316
+        %318 = OpBitcast %8 %317
+        %319 = OpAccessChain %67 %65 %66
+        %320 = OpLoad %6 %319
+        %321 = OpIMul %6 %320 %220
+        %323 = OpIAdd %6 %321 %322
+        %324 = OpAccessChain %76 %217 %62 %323
+        %325 = OpLoad %6 %324
+        %326 = OpBitcast %8 %325
+        %327 = OpAccessChain %67 %65 %66
+        %328 = OpLoad %6 %327
+        %329 = OpIMul %6 %328 %220
+        %331 = OpIAdd %6 %329 %330
+        %332 = OpAccessChain %76 %217 %62 %331
+        %333 = OpLoad %6 %332
+        %334 = OpBitcast %8 %333
+        %335 = OpAccessChain %67 %65 %66
+        %336 = OpLoad %6 %335
+        %337 = OpIMul %6 %336 %220
+        %339 = OpIAdd %6 %337 %338
+        %340 = OpAccessChain %76 %217 %62 %339
+        %341 = OpLoad %6 %340
+        %342 = OpBitcast %8 %341
+        %345 = OpCompositeConstruct %29 %225 %232 %239 %246
+        %346 = OpCompositeConstruct %29 %254 %262 %270 %278
+        %347 = OpCompositeConstruct %29 %286 %294 %302 %310
+        %348 = OpCompositeConstruct %29 %318 %326 %334 %342
+        %349 = OpCompositeConstruct %50 %345 %346 %347 %348
+               OpStore %213 %349
+        %350 = OpLoad %50 %213
+        %351 = OpExtInst %8 %1 Determinant %350
+        %353 = OpLoad %6 %212
+               OpStore %352 %353
+               OpStore %354 %351
+        %355 = OpFunctionCall %2 %13 %352 %354
+        %356 = OpLoad %6 %352
+               OpStore %212 %356
+        %357 = OpLoad %50 %213
+        %358 = OpExtInst %50 %1 MatrixInverse %357
+        %360 = OpLoad %6 %212
+               OpStore %359 %360
+               OpStore %361 %358
+        %362 = OpFunctionCall %2 %55 %359 %361
+        %363 = OpLoad %6 %359
+               OpStore %212 %363
+        %365 = OpLoad %50 %213
+        %366 = OpCompositeExtract %29 %365 0
+        %367 = OpVectorShuffle %22 %366 %366 0 1 2
+        %368 = OpCompositeExtract %29 %365 1
+        %369 = OpVectorShuffle %22 %368 %368 0 1 2
+        %370 = OpCompositeExtract %29 %365 2
+        %371 = OpVectorShuffle %22 %370 %370 0 1 2
+        %372 = OpCompositeConstruct %43 %367 %369 %371
+               OpStore %364 %372
+        %373 = OpLoad %43 %364
+        %374 = OpExtInst %8 %1 Determinant %373
+        %376 = OpLoad %6 %212
+               OpStore %375 %376
+               OpStore %377 %374
+        %378 = OpFunctionCall %2 %13 %375 %377
+        %379 = OpLoad %6 %375
+               OpStore %212 %379
+        %380 = OpLoad %43 %364
+        %381 = OpExtInst %43 %1 MatrixInverse %380
+        %383 = OpLoad %6 %212
+               OpStore %382 %383
+               OpStore %384 %381
+        %385 = OpFunctionCall %2 %48 %382 %384
+        %386 = OpLoad %6 %382
+               OpStore %212 %386
+        %388 = OpLoad %50 %213
+        %389 = OpCompositeExtract %29 %388 0
+        %390 = OpVectorShuffle %15 %389 %389 0 1
+        %391 = OpCompositeExtract %29 %388 1
+        %392 = OpVectorShuffle %15 %391 %391 0 1
+        %393 = OpCompositeConstruct %36 %390 %392
+               OpStore %387 %393
+        %394 = OpLoad %36 %387
+        %395 = OpExtInst %8 %1 Determinant %394
+        %397 = OpLoad %6 %212
+               OpStore %396 %397
+               OpStore %398 %395
+        %399 = OpFunctionCall %2 %13 %396 %398
+        %400 = OpLoad %6 %396
+               OpStore %212 %400
+        %401 = OpLoad %36 %387
+        %402 = OpExtInst %36 %1 MatrixInverse %401
+        %404 = OpLoad %6 %212
+               OpStore %403 %404
+               OpStore %405 %402
+        %406 = OpFunctionCall %2 %41 %403 %405
+        %407 = OpLoad %6 %403
+               OpStore %212 %407
+               OpReturn
+               OpFunctionEnd
+         %13 = OpFunction %2 None %10
+         %11 = OpFunctionParameter %7
+         %12 = OpFunctionParameter %9
+         %14 = OpLabel
+         %68 = OpAccessChain %67 %65 %66
+         %69 = OpLoad %6 %68
+         %71 = OpIMul %6 %69 %70
+         %72 = OpLoad %6 %11
+         %73 = OpIAdd %6 %71 %72
+         %74 = OpLoad %8 %12
+         %75 = OpBitcast %6 %74
+         %77 = OpAccessChain %76 %60 %62 %73
+               OpStore %77 %75
+         %78 = OpLoad %6 %11
+         %80 = OpIAdd %6 %78 %79
+               OpStore %11 %80
+               OpReturn
+               OpFunctionEnd
+         %20 = OpFunction %2 None %17
+         %18 = OpFunctionParameter %7
+         %19 = OpFunctionParameter %16
+         %21 = OpLabel
+         %81 = OpVariable %7 Function
+         %83 = OpVariable %9 Function
+         %88 = OpVariable %7 Function
+         %90 = OpVariable %9 Function
+         %82 = OpLoad %6 %18
+               OpStore %81 %82
+         %84 = OpAccessChain %9 %19 %66
+         %85 = OpLoad %8 %84
+               OpStore %83 %85
+         %86 = OpFunctionCall %2 %13 %81 %83
+         %87 = OpLoad %6 %81
+               OpStore %18 %87
+         %89 = OpLoad %6 %18
+               OpStore %88 %89
+         %92 = OpAccessChain %9 %19 %91
+         %93 = OpLoad %8 %92
+               OpStore %90 %93
+         %94 = OpFunctionCall %2 %13 %88 %90
+         %95 = OpLoad %6 %88
+               OpStore %18 %95
+               OpReturn
+               OpFunctionEnd
+         %27 = OpFunction %2 None %24
+         %25 = OpFunctionParameter %7
+         %26 = OpFunctionParameter %23
+         %28 = OpLabel
+         %96 = OpVariable %7 Function
+         %98 = OpVariable %9 Function
+        %103 = OpVariable %7 Function
+        %105 = OpVariable %9 Function
+        %110 = OpVariable %7 Function
+        %112 = OpVariable %9 Function
+         %97 = OpLoad %6 %25
+               OpStore %96 %97
+         %99 = OpAccessChain %9 %26 %66
+        %100 = OpLoad %8 %99
+               OpStore %98 %100
+        %101 = OpFunctionCall %2 %13 %96 %98
+        %102 = OpLoad %6 %96
+               OpStore %25 %102
+        %104 = OpLoad %6 %25
+               OpStore %103 %104
+        %106 = OpAccessChain %9 %26 %91
+        %107 = OpLoad %8 %106
+               OpStore %105 %107
+        %108 = OpFunctionCall %2 %13 %103 %105
+        %109 = OpLoad %6 %103
+               OpStore %25 %109
+        %111 = OpLoad %6 %25
+               OpStore %110 %111
+        %114 = OpAccessChain %9 %26 %113
+        %115 = OpLoad %8 %114
+               OpStore %112 %115
+        %116 = OpFunctionCall %2 %13 %110 %112
+        %117 = OpLoad %6 %110
+               OpStore %25 %117
+               OpReturn
+               OpFunctionEnd
+         %34 = OpFunction %2 None %31
+         %32 = OpFunctionParameter %7
+         %33 = OpFunctionParameter %30
+         %35 = OpLabel
+        %118 = OpVariable %7 Function
+        %120 = OpVariable %9 Function
+        %125 = OpVariable %7 Function
+        %127 = OpVariable %9 Function
+        %132 = OpVariable %7 Function
+        %134 = OpVariable %9 Function
+        %139 = OpVariable %7 Function
+        %141 = OpVariable %9 Function
+        %119 = OpLoad %6 %32
+               OpStore %118 %119
+        %121 = OpAccessChain %9 %33 %66
+        %122 = OpLoad %8 %121
+               OpStore %120 %122
+        %123 = OpFunctionCall %2 %13 %118 %120
+        %124 = OpLoad %6 %118
+               OpStore %32 %124
+        %126 = OpLoad %6 %32
+               OpStore %125 %126
+        %128 = OpAccessChain %9 %33 %91
+        %129 = OpLoad %8 %128
+               OpStore %127 %129
+        %130 = OpFunctionCall %2 %13 %125 %127
+        %131 = OpLoad %6 %125
+               OpStore %32 %131
+        %133 = OpLoad %6 %32
+               OpStore %132 %133
+        %135 = OpAccessChain %9 %33 %113
+        %136 = OpLoad %8 %135
+               OpStore %134 %136
+        %137 = OpFunctionCall %2 %13 %132 %134
+        %138 = OpLoad %6 %132
+               OpStore %32 %138
+        %140 = OpLoad %6 %32
+               OpStore %139 %140
+        %143 = OpAccessChain %9 %33 %142
+        %144 = OpLoad %8 %143
+               OpStore %141 %144
+        %145 = OpFunctionCall %2 %13 %139 %141
+        %146 = OpLoad %6 %139
+               OpStore %32 %146
+               OpReturn
+               OpFunctionEnd
+         %41 = OpFunction %2 None %38
+         %39 = OpFunctionParameter %7
+         %40 = OpFunctionParameter %37
+         %42 = OpLabel
+        %147 = OpVariable %7 Function
+        %149 = OpVariable %16 Function
+        %154 = OpVariable %7 Function
+        %156 = OpVariable %16 Function
+        %148 = OpLoad %6 %39
+               OpStore %147 %148
+        %150 = OpAccessChain %16 %40 %62
+        %151 = OpLoad %15 %150
+               OpStore %149 %151
+        %152 = OpFunctionCall %2 %20 %147 %149
+        %153 = OpLoad %6 %147
+               OpStore %39 %153
+        %155 = OpLoad %6 %39
+               OpStore %154 %155
+        %157 = OpAccessChain %16 %40 %79
+        %158 = OpLoad %15 %157
+               OpStore %156 %158
+        %159 = OpFunctionCall %2 %20 %154 %156
+        %160 = OpLoad %6 %154
+               OpStore %39 %160
+               OpReturn
+               OpFunctionEnd
+         %48 = OpFunction %2 None %45
+         %46 = OpFunctionParameter %7
+         %47 = OpFunctionParameter %44
+         %49 = OpLabel
+        %161 = OpVariable %7 Function
+        %163 = OpVariable %23 Function
+        %168 = OpVariable %7 Function
+        %170 = OpVariable %23 Function
+        %176 = OpVariable %7 Function
+        %178 = OpVariable %23 Function
+        %162 = OpLoad %6 %46
+               OpStore %161 %162
+        %164 = OpAccessChain %23 %47 %62
+        %165 = OpLoad %22 %164
+               OpStore %163 %165
+        %166 = OpFunctionCall %2 %27 %161 %163
+        %167 = OpLoad %6 %161
+               OpStore %46 %167
+        %169 = OpLoad %6 %46
+               OpStore %168 %169
+        %171 = OpAccessChain %23 %47 %79
+        %172 = OpLoad %22 %171
+               OpStore %170 %172
+        %173 = OpFunctionCall %2 %27 %168 %170
+        %174 = OpLoad %6 %168
+               OpStore %46 %174
+        %177 = OpLoad %6 %46
+               OpStore %176 %177
+        %179 = OpAccessChain %23 %47 %175
+        %180 = OpLoad %22 %179
+               OpStore %178 %180
+        %181 = OpFunctionCall %2 %27 %176 %178
+        %182 = OpLoad %6 %176
+               OpStore %46 %182
+               OpReturn
+               OpFunctionEnd
+         %55 = OpFunction %2 None %52
+         %53 = OpFunctionParameter %7
+         %54 = OpFunctionParameter %51
+         %56 = OpLabel
+        %183 = OpVariable %7 Function
+        %185 = OpVariable %30 Function
+        %190 = OpVariable %7 Function
+        %192 = OpVariable %30 Function
+        %197 = OpVariable %7 Function
+        %199 = OpVariable %30 Function
+        %205 = OpVariable %7 Function
+        %207 = OpVariable %30 Function
+        %184 = OpLoad %6 %53
+               OpStore %183 %184
+        %186 = OpAccessChain %30 %54 %62
+        %187 = OpLoad %29 %186
+               OpStore %185 %187
+        %188 = OpFunctionCall %2 %34 %183 %185
+        %189 = OpLoad %6 %183
+               OpStore %53 %189
+        %191 = OpLoad %6 %53
+               OpStore %190 %191
+        %193 = OpAccessChain %30 %54 %79
+        %194 = OpLoad %29 %193
+               OpStore %192 %194
+        %195 = OpFunctionCall %2 %34 %190 %192
+        %196 = OpLoad %6 %190
+               OpStore %53 %196
+        %198 = OpLoad %6 %53
+               OpStore %197 %198
+        %200 = OpAccessChain %30 %54 %175
+        %201 = OpLoad %29 %200
+               OpStore %199 %201
+        %202 = OpFunctionCall %2 %34 %197 %199
+        %203 = OpLoad %6 %197
+               OpStore %53 %203
+        %206 = OpLoad %6 %53
+               OpStore %205 %206
+        %208 = OpAccessChain %30 %54 %204
+        %209 = OpLoad %29 %208
+               OpStore %207 %209
+        %210 = OpFunctionCall %2 %34 %205 %207
+        %211 = OpLoad %6 %205
+               OpStore %53 %211
+               OpReturn
+               OpFunctionEnd

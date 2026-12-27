@@ -3,13 +3,12 @@
 
 using Core, Pixel
 
-// Exercises a real ARGB XCB drawable and EGL swap, including independent native queries.
+// Exercises a real ARGB XCB drawable and Vulkan presentation, including independent native queries.
 #[Swag.TestTag("integration.desktop")]
 #test
 {
     Swag.require(Env.variable("SWAG_TEST_ISOLATED_X11") == "1", "native GUI integration requires an isolated X11 server")
     var app: Application
-    app.useOpenGl()
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(70, 60, 360, 240, surfaceId: "linux-native-gui")
     surface.minSize = {300, 200}

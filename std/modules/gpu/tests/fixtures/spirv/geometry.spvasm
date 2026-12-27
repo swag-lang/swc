@@ -1,0 +1,99 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 46
+
+               OpCapability Geometry
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Geometry %4 "main" %26 %31 %39 %41
+               OpExecutionMode %4 Triangles
+               OpExecutionMode %4 Invocations 1
+               OpExecutionMode %4 OutputTriangleStrip
+               OpExecutionMode %4 OutputVertices 3
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %8 "i"
+               OpName %24 "gl_PerVertex"
+               OpMemberName %24 0 "gl_Position"
+               OpMemberName %24 1 "gl_PointSize"
+               OpMemberName %24 2 "gl_ClipDistance"
+               OpMemberName %24 3 "gl_CullDistance"
+               OpName %26 ""
+               OpName %27 "gl_PerVertex"
+               OpMemberName %27 0 "gl_Position"
+               OpMemberName %27 1 "gl_PointSize"
+               OpMemberName %27 2 "gl_ClipDistance"
+               OpMemberName %27 3 "gl_CullDistance"
+               OpName %31 "gl_in"
+               OpName %39 "gl_PrimitiveID"
+               OpName %41 "gl_PrimitiveIDIn"
+               OpDecorate %24 Block
+               OpMemberDecorate %24 0 BuiltIn Position
+               OpMemberDecorate %24 1 BuiltIn PointSize
+               OpMemberDecorate %24 2 BuiltIn ClipDistance
+               OpMemberDecorate %24 3 BuiltIn CullDistance
+               OpDecorate %27 Block
+               OpMemberDecorate %27 0 BuiltIn Position
+               OpMemberDecorate %27 1 BuiltIn PointSize
+               OpMemberDecorate %27 2 BuiltIn ClipDistance
+               OpMemberDecorate %27 3 BuiltIn CullDistance
+               OpDecorate %39 BuiltIn PrimitiveId
+               OpDecorate %41 BuiltIn PrimitiveId
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 1
+          %7 = OpTypePointer Function %6
+          %9 = OpConstant %6 0
+         %16 = OpConstant %6 3
+         %17 = OpTypeBool
+         %19 = OpTypeFloat 32
+         %20 = OpTypeVector %19 4
+         %21 = OpTypeInt 32 0
+         %22 = OpConstant %21 1
+         %23 = OpTypeArray %19 %22
+         %24 = OpTypeStruct %20 %19 %23 %23
+         %25 = OpTypePointer Output %24
+         %26 = OpVariable %25 Output
+         %27 = OpTypeStruct %20 %19 %23 %23
+         %28 = OpConstant %21 3
+         %29 = OpTypeArray %27 %28
+         %30 = OpTypePointer Input %29
+         %31 = OpVariable %30 Input
+         %33 = OpTypePointer Input %20
+         %36 = OpTypePointer Output %20
+         %38 = OpTypePointer Output %6
+         %39 = OpVariable %38 Output
+         %40 = OpTypePointer Input %6
+         %41 = OpVariable %40 Input
+         %44 = OpConstant %6 1
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %8 = OpVariable %7 Function
+               OpStore %8 %9
+               OpBranch %10
+         %10 = OpLabel
+               OpLoopMerge %12 %13 None
+               OpBranch %14
+         %14 = OpLabel
+         %15 = OpLoad %6 %8
+         %18 = OpSLessThan %17 %15 %16
+               OpBranchConditional %18 %11 %12
+         %11 = OpLabel
+         %32 = OpLoad %6 %8
+         %34 = OpAccessChain %33 %31 %32 %9
+         %35 = OpLoad %20 %34
+         %37 = OpAccessChain %36 %26 %9
+               OpStore %37 %35
+         %42 = OpLoad %6 %41
+               OpStore %39 %42
+               OpEmitVertex
+               OpBranch %13
+         %13 = OpLabel
+         %43 = OpLoad %6 %8
+         %45 = OpIAdd %6 %43 %44
+               OpStore %8 %45
+               OpBranch %10
+         %12 = OpLabel
+               OpEndPrimitive
+               OpReturn
+               OpFunctionEnd

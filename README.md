@@ -96,7 +96,7 @@ The compiler, the standard library and every shipped application are written in 
   and hexadecimal, in one offline executable.
 - **Swag Capture**: screen, window and area capture with an annotation editor.
 - **Swag Vault**: encrypted containers mounted as drives, with hidden volumes.
-- **Examples**: games, simulations and visualizations in single scripts, GUI, vector and OpenGL
+- **Examples**: games, simulations and visualizations in single scripts, GUI, vector and GPU
   modules, and Advent of Code solutions for 2015 to 2024.
 
 ## Get started
@@ -106,8 +106,9 @@ Download the `swag` archive of your system, Windows or Linux on x86-64, from the
 the standard modules and the examples. Extract it and add its folder to your `PATH`. The same page has
 Swag Scope, Swag Capture and Swag Vault.
 
-On Linux, a program with a window needs X11 or XWayland and the packages
-`libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`, `libfaudio0` for sound, and `libcurl4` for HTTP
+Desktop programs require a Vulkan 1.3 driver. On Windows they use DirectComposition presentation
+from Windows 11 build 22000. On Linux they need X11 or XWayland and the packages
+`libvulkan1 libxcursor1 libxtst6 libxkbcommon-x11-0`, `libfaudio0` for sound, and `libcurl4` for HTTP
 (names of Debian and Ubuntu).
 
 Open a new terminal, then:

@@ -159,7 +159,6 @@ struct VulkanDevice
     sampleCalibratedTimestamps: maybe PFN_vkGetCalibratedTimestampsKHR
     deviceAddress:              bool
     storageImages:              bool     // Storage images in the tables: `storageTextures`.
-    externalImages:             bool     // Platform memory and semaphore exports are available.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
     softwareAdapter:            bool     // This adapter compiles and executes shaders on the host CPU.
@@ -1075,14 +1074,12 @@ internal impl VulkanDevice
             enabled.add(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME.buffer)
         }
 
-        #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
+        #static if #os == Swag.TargetOs.Windows
         {
-            .externalImages = hasExtension(extensions, ExternalMemoryExtension) and
-                              hasExtension(extensions, ExternalSemaphoreExtension)
-            if .externalImages
+            if .windowPresentation
             {
-                enabled.add(ExternalMemoryExtension.buffer)
-                enabled.add(ExternalSemaphoreExtension.buffer)
+                enabled.add(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME.buffer)
+                enabled.add(VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME.buffer)
             }
         }
 

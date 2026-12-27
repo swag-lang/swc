@@ -36,20 +36,18 @@ private impl RenderGpu
 
 public impl IRenderer for RenderGpu
 {
-    mtd const impl needsNativeWindow()->bool => false
-
-    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
+    mtd impl createContext(width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
     {
-        if renderHandle or (shared and not .drawableFor(deref shared))
+        if shared and not .drawableFor(deref shared)
         {
-            fail RenderResourceError{"offscreen renderer needs an offscreen drawable from this device"}
+            fail RenderResourceError{"a shared drawing context must belong to this renderer"}
         }
 
         let target   = try .createTarget(width, height)
         let drawable = Memory.new!{GpuDrawable}()
         drawable.target = target
         .contexts.add(drawable)
-        return RenderContext{null, drawable, width, height}
+        return RenderContext{drawable, width, height}
     }
 
     mtd impl deleteContext(context: *RenderContext)
@@ -180,23 +178,6 @@ public impl IRenderer for RenderGpu
     }
 
     mtd impl addImage(image: Image)->Texture => catch .addPackedTexture(image) orelse {}
-
-    mtd impl importExternalImage(image: ExternalImage)->Texture fail
-    {
-        var owned = image
-        owned.close()
-        fail RenderResourceError{"textures on this device are imported by their GPU handle"}
-    }
-
-    mtd impl acquireExternalImage(_: Texture, _: bool = false) fail
-    {
-        fail RenderResourceError{"external image synchronization is unavailable"}
-    }
-
-    mtd impl releaseExternalImage(_: Texture) fail
-    {
-        fail RenderResourceError{"external image synchronization is unavailable"}
-    }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => catch .addYuvTexture(view) orelse {}
     mtd impl addImage(view: *const HdrPlanarView)->Texture => catch .addHdrTexture(view) orelse {}

@@ -45,7 +45,7 @@ impl IWnd for SettledPaintWnd
     {
         var host: Testing.HeadlessHost
         host.setup(48, 32)
-        Swag.require(host.app.renderer is RenderCpu and not host.app.renderer.needsNativeWindow())
+        Swag.require(host.app.renderer is RenderCpu and not host.app.usesNativeWindows())
         host.setReducedMotion(false)
         let view = Wnd.create!{SettledPaintWnd}(ref host.root, {0, 0, 48, 32})
 
@@ -66,7 +66,7 @@ impl IWnd for SettledPaintWnd
 }
 
 // An application can select the CPU backend before its first surface; creation then follows the
-// normal GUI lifecycle without allocating a native window or replacing that backend with OpenGL.
+// normal offscreen GUI lifecycle while keeping that renderer.
 #test
 {
     var cpu: RenderCpu
@@ -74,8 +74,8 @@ impl IWnd for SettledPaintWnd
     app.setRenderer(ref cpu)
 
     let surface = expect app.createSurface(0, 0, 160, 96)
-    Swag.require(not app.renderer.needsNativeWindow())
-    Swag.require(surface.nativeRenderHandle() == null)
+    Swag.require(not app.usesNativeWindows())
+    Swag.require(not surface.app.usesNativeWindows())
 
     surface.show()
     let image = app.renderer.readRenderTarget(ref surface.rt, 0, 0, surface.rc.width, surface.rc.height)

@@ -1864,7 +1864,7 @@ internal func renderPageRaster(page: *Page, options: RenderOptions, bounds: Rast
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
     cpu.setRenderTargetAlphaCompositing(isolatedLayer)
-    var context = #move try renderer.createContext(null, width, height)
+    var context = #move try renderer.createContext(width, height)
     defer renderer.deleteContext(ref context)
 
     // A separate target replays the coverage of a transparent page into its alpha channel.

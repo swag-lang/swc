@@ -44,12 +44,12 @@
 <p>Not everything needs an installer. The repository's <a href="https://github.com/swag-lang/swc/tree/master/examples">`examples`</a> tree runs straight from the compiler:</p>
 <ul>
 <li><b>Scripts</b> are single files you start with <span class="code-inline">swc file.swgs</span>: 2048, chess, Pac-Man, Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.</li>
-<li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>) and the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>), with its OpenGL backend. <span class="code-inline">web1</span> shows web pages, without their scripts or forms, by joining the HTML view to the HTTP client.</li>
+<li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>) and the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>) with Vulkan presentation. <span class="code-inline">web1</span> shows web pages, without their scripts or forms, by joining the HTML view to the HTTP client.</li>
 <li><b>Advent of Code</b> solutions for every year from 2015 to 2024 exercise the language on algorithmic work.</li>
 </ul>
 <p>For example, from the repository root:</p>
 <div class="code-block"><span class="SCde">swc examples/scripts/snake.swgs</span></div>
-<p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line.</p>
+<p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line. Another script shows <a href="https://github.com/swag-lang/swc/blob/master/examples/scripts/shaders.swgs">six scenes drawn by GPU shaders</a>, written in Swag in the same file.</p>
 <h2 id="Build_the_applications">Build the applications</h2>
 <p>The <a href="https://github.com/swag-lang/swc/releases/latest">latest release</a> has each application for Windows and Linux. Their sources are in the <span class="code-inline">apps</span> workspace and build with the repository's tools. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
 <div class="code-block"><span class="SCde">python tools/tool.py apps build swagscope -bc release
@@ -57,7 +57,7 @@ python tools/tool.py apps run swagscope</span></div>
 <p>On Linux, use <span class="code-inline">python3 tools/tool.py apps build swagscope -bc release</span> and <span class="code-inline">python3 tools/tool.py apps run swagscope</span>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1203</div>
 </footer>
 </section>
 </main>

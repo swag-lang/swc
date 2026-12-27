@@ -2,7 +2,7 @@
 
 using Swag, Core
 
-// The constants of `spec-constant.comp` are the values that GLSL gives their expressions, an array has the length one
+// The constants of `spec-constant.spv` evaluate the expressions, an array has the length one
 // of them computes, and the workgroup has the size that another one names.
 #test
 {

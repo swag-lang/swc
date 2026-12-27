@@ -264,11 +264,6 @@ impl Surface
         return .drawable
     }
 
-    internal mtd const nativeRenderHandle()->maybe *const void
-    {
-        return .windowId != 0 ? ref .drawable : null
-    }
-
     internal mtd requestNativeFocus()
     {
         if .windowId == 0 or .isHidden or .isDisabled
@@ -301,16 +296,11 @@ impl Surface
         LinuxDesktop.syncInputFocus(context, .app)
     }
 
-    // The window manager applies opacity after EGL swaps.
+    // The window manager applies surface opacity.
     internal mtd frameOpacity()->f32 => 1
 
     // Reports whether the desktop shows nothing of this surface.
     internal mtd isOffDesktop()->bool => .isHidden
-
-    internal mtd presentNativeTarget(target: *const Pixel.RenderTarget)->bool fail
-    {
-        return try .app.rendererOgl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
-    }
 
     internal mtd applyNativeTitle()
     {
@@ -742,12 +732,8 @@ impl Surface
         .invalidate()
         .wnd.applyLayout(.size())
 
-        // Render the first complete frame into the back buffer *before* the window
-        // becomes visible. Otherwise the compositor displays the still-empty (black)
-        // GL surface, and the user sees a black flash until the first runFrame()
-        // paint completes (which is slow on the first frame because of the lazy
-        // font/glyph generation it triggers). Painting while still hidden means the
-        // window appears already showing correct content.
+        // Render the first complete frame before mapping the window. This prepares its
+        // content, including lazily generated glyphs, before the desktop shows it.
         .paint()
 
         if not .app.usesNativeWindows()

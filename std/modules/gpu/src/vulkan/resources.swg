@@ -498,7 +498,7 @@ impl VulkanDevice
     //
     // With a heap in `placement`, the image binds to the heap's memory from its offset instead of
     // memory of its own.
-    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, sharedColor: bool = false, placement: VulkanPlacement = {}, concurrentRead: bool = false)->VulkanImage fail
+    mtd createImage(info: VkImageCreateInfo, viewType: VkImageViewType, aspect: VkImageAspectFlags, placement: VulkanPlacement = {}, concurrentRead: bool = false)->VulkanImage fail
     {
         var result: VulkanImage
         defer #fail .destroyImage(ref result)
@@ -511,13 +511,6 @@ impl VulkanDevice
             createInfo.pQueueFamilyIndices   = ref families[0]
         }
 
-        var external = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
-        if sharedColor
-        {
-            try .checkExternalImage(info)
-            createInfo.pNext = ref external
-        }
-
         try check(.vkd.vkCreateImage(.device, ref createInfo, null, ref result.image), "vkCreateImage")
         var requirements: VkMemoryRequirements
         .vkd.vkGetImageMemoryRequirements(.device, result.image, ref requirements)
@@ -527,9 +520,7 @@ impl VulkanDevice
         }
         else
         {
-            result.allocation = sharedColor ?
-                                try .allocateExternalImage(result.image, requirements) :
-                                try .memory.allocate(requirements, .Device, false)
+            result.allocation = try .memory.allocate(requirements, .Device, false)
         }
 
         try check(.vkd.vkBindImageMemory(.device, result.image, result.allocation.memory, result.allocation.offset), "vkBindImageMemory")
@@ -922,7 +913,8 @@ impl VulkanDevice
     }
 
     // Submits command buffers to a queue after its waits, and signals its next timeline value.
-    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], waitBinary: VkSemaphore = cast(VkSemaphore, 0), signalBinary: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", timeline: bool = false)->u64 fail
+    // A window frame can wait for its swapchain image and signal its presentation semaphore.
+    mtd submitCommands(queueIndex: u32, commands: [..] const VkCommandBuffer, waits: [..] const SubmitTicket, lanes: [..] const u32 = [], acquire: VkSemaphore = cast(VkSemaphore, 0), present: VkSemaphore = cast(VkSemaphore, 0), lists: [..] const (*const CommandList) = [], operation: string = "transfer", presentTimeline: bool = false)->u64 fail
     {
         let queue = ref .queues[queueIndex]
         var buffers: Array!{VkCommandBufferSubmitInfo}
@@ -973,9 +965,9 @@ impl VulkanDevice
             waitInfos.add(VkSemaphoreSubmitInfo{semaphore: .queues[waited].timeline, value: value, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
 
-        if waitBinary != cast(VkSemaphore, 0)
+        if acquire != cast(VkSemaphore, 0)
         {
-            waitInfos.add(VkSemaphoreSubmitInfo{semaphore: waitBinary, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
+            waitInfos.add(VkSemaphoreSubmitInfo{semaphore: acquire, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT})
         }
 
         let submitted = queue.submitted + 1
@@ -995,15 +987,15 @@ impl VulkanDevice
             }
 
             let signals: [2] VkSemaphoreSubmitInfo = [
-                {semaphore: queue.timeline, value: submitted,                stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
-                {semaphore: signalBinary,   value: timeline ? submitted : 0, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
+                {semaphore: queue.timeline, value: submitted,                       stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
+                {semaphore: present,        value: presentTimeline ? submitted : 0, stageMask: .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}]
             with var info: VkSubmitInfo2
             {
                 .waitSemaphoreInfoCount   = cast(u32, waitInfos.count)
                 .pWaitSemaphoreInfos      = waitInfos.buffer
                 .commandBufferInfoCount   = cast(u32, buffers.count)
                 .pCommandBufferInfos      = buffers.buffer
-                .signalSemaphoreInfoCount = signalBinary == cast(VkSemaphore, 0) ? 1 : 2
+                .signalSemaphoreInfoCount = present == cast(VkSemaphore, 0) ? 1 : 2
                 .pSignalSemaphoreInfos    = ref signals[0]
             }
 

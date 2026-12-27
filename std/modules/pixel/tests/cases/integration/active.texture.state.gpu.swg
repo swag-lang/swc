@@ -73,7 +73,7 @@ func drawActiveTextureStatePass(renderer: IRenderer, target: *RenderTarget, red,
     defer Gpu.VulkanDevice.close(device)
     var backend        = expect RenderGpu.create(device)
     let gpu: IRenderer = ref backend
-    var context        = expect gpu.createContext(null, ActiveTextureStateWidth, ActiveTextureStateHeight)
+    var context        = expect gpu.createContext(ActiveTextureStateWidth, ActiveTextureStateHeight)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

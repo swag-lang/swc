@@ -125,7 +125,7 @@ impl HeadlessHost
         .app.fixedDriveRoots.add(#os == Swag.TargetOs.Windows ? "C:/" : "/")
         .app.fixedWorkArea = Math.Rectangle{0, 0, 1920, 1080}
 
-        .surface.rc = expect .app.renderer.createContext(null, cast(s32, (width * dpiScale)), cast(s32, (height * dpiScale)))
+        .surface.rc = expect .app.renderer.createContext(cast(s32, (width * dpiScale)), cast(s32, (height * dpiScale)))
         .surface.bindPainterToRenderer(.app.renderer)
         .app.renderer.setCurrentContext(.surface.rc)
         .app.renderer.init()

@@ -689,8 +689,6 @@ struct ModelView
     flyVelocity:                Math.Vector3
     navigationClock:            Time.Stopwatch
     texture:                    Texture
-    sharedTextures:             [Prism.View.SharedFrameSlots] Texture
-    sharedSlot:                 u32     // Texture held by OpenGL until its replacement arrives.
     borrowedView:               bool
     borrowedFrame:              Prism.BorrowedViewFrame
     borrowedTexture:            Texture
@@ -761,7 +759,7 @@ impl ModelView
         }
         else
         {
-            view = try Prism.View.start(sharedFrames: app.renderer.needsNativeWindow())
+            view = try Prism.View.start()
         }
 
         defer #fail Prism.View.close(view)
@@ -911,7 +909,6 @@ impl ModelView
         {
             let rendererView: *Prism.View = view
             .app().unregisterFrameEvent(me)
-            .clearSharedTextures()
             .clearBorrowedTexture()
             .view = null
             if .borrowedView
@@ -1165,7 +1162,7 @@ impl ModelView
         .requestFrame(.inFlight)
     }
 
-    // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
+    // Takes the latest borrowed frame, or uploads a readback for offscreen use.
     mtd collectFrame()->bool
     {
         if .borrowedView
@@ -1181,25 +1178,8 @@ impl ModelView
             return collected
         }
 
-        let shared = .view!.takeSharedFrame()
-        if shared.slot
-        {
-            catch
-            {
-                try .showSharedFrame(shared)
-                .cpuFrames      = false
-                .collectedFrame = shared.serial
-                return true
-            }
-            {
-                .view.useCpuFrames()
-                .clearSharedTextures()
-                .inFlight = false
-            }
-        }
-
         var serial: u64
-        let frame = .view.takeFrame(ref serial)
+        let frame = .view!.takeFrame(ref serial)
         if frame.width == 0
         {
             return false
@@ -1259,44 +1239,6 @@ impl ModelView
         let lastUse = Gpu.SubmitTicket{queue: .Graphics, value: backend.graphicsSubmitted()}
         Swag.require(.view!.releaseBorrowedFrame(.borrowedFrame.lease, lastUse))
         .borrowedFrame = {}
-    }
-
-    mtd showSharedFrame(frame: Prism.SharedViewFrame) fail
-    {
-        let renderer = .app().renderer
-        let upcoming = ref .sharedTextures[frame.slot - 1]
-        if frame.image.memoryHandle
-        {
-            renderer.removeTexture(upcoming)
-            deref upcoming = try renderer.importExternalImage(frame.image)
-        }
-
-        try renderer.acquireExternalImage(deref upcoming, hold: true)
-        defer #fail catch renderer.releaseExternalImage(deref upcoming)
-        if .sharedSlot
-        {
-            try renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
-            .view!.releaseSharedFrame(.sharedSlot)
-        }
-
-        .sharedSlot  = frame.slot
-        .frameWidth  = cast(u32, upcoming.width)
-        .frameHeight = cast(u32, upcoming.height)
-    }
-
-    mtd clearSharedTextures()
-    {
-        let renderer = .app().renderer
-        if .sharedSlot
-        {
-            catch renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
-            .sharedSlot = 0
-        }
-
-        for ref texture in .sharedTextures
-        {
-            renderer.removeTexture(texture)
-        }
     }
 
     // Returns the grid the render thread draws, its cells following the size of the scene.
@@ -2355,7 +2297,6 @@ impl IWnd for ModelView
             .app().renderer.removeTexture(ref .texture)
         }
 
-        .clearSharedTextures()
         .clearBorrowedTexture()
         if let view = .view
         {
@@ -2443,7 +2384,7 @@ impl IWnd for ModelView
             .requestFrame()
         }
 
-        let texture = .borrowedView ? .borrowedTexture : .sharedSlot ? .sharedTextures[.sharedSlot - 1] : .texture
+        let texture = .borrowedView ? .borrowedTexture : .texture
         if texture.isValid()
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.

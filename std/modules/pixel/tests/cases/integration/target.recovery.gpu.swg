@@ -12,7 +12,7 @@ using Swag, Core
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 16, 16)
+    var context        = expect gpu.createContext(16, 16)
     defer gpu.deleteContext(ref context)
     gpu.begin(context)
     defer gpu.end()

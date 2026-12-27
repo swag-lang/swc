@@ -1,0 +1,104 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 59
+
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Int16
+               OpCapability Int8
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %10
+               OpExecutionMode %4 LocalSize 1 1 1
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"
+               OpName %4 "main"
+               OpName %8 "Out"
+               OpMemberName %8 0 "o"
+               OpName %10 ""
+               OpName %13 "S"
+               OpName %16 "FromShort"
+               OpName %21 "Product"
+               OpName %26 "B"
+               OpName %28 "Sum"
+               OpName %36 "Less"
+               OpName %40 "I"
+               OpName %41 "Narrowed"
+               OpName %46 "L"
+               OpName %48 "Half"
+               OpName %54 "High"
+               OpDecorate %7 ArrayStride 4
+               OpDecorate %8 Block
+               OpMemberDecorate %8 0 Offset 0
+               OpDecorate %10 Binding 0
+               OpDecorate %10 DescriptorSet 0
+               OpDecorate %13 SpecId 0
+               OpDecorate %26 SpecId 1
+               OpDecorate %40 SpecId 3
+               OpDecorate %46 SpecId 2
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 1
+          %7 = OpTypeRuntimeArray %6
+          %8 = OpTypeStruct %7
+          %9 = OpTypePointer StorageBuffer %8
+         %10 = OpVariable %9 StorageBuffer
+         %11 = OpConstant %6 0
+         %12 = OpTypeInt 16 1
+         %13 = OpSpecConstant %12 -300
+         %14 = OpSpecConstantOp %6 SConvert %13
+         %15 = OpConstant %6 3
+         %16 = OpSpecConstantOp %6 IMul %14 %15
+         %17 = OpTypePointer StorageBuffer %6
+         %19 = OpConstant %6 1
+         %20 = OpConstant %12 200
+         %21 = OpSpecConstantOp %12 IMul %13 %20
+         %22 = OpSpecConstantOp %6 SConvert %21
+         %24 = OpConstant %6 2
+         %25 = OpTypeInt 8 0
+         %26 = OpSpecConstant %25 250
+         %27 = OpConstant %25 10
+         %28 = OpSpecConstantOp %25 IAdd %26 %27
+         %29 = OpTypeInt 32 0
+         %30 = OpSpecConstantOp %29 UConvert %28
+         %31 = OpConstant %29 0
+         %32 = OpSpecConstantOp %6 IAdd %30 %31
+         %34 = OpConstant %12 0
+         %35 = OpTypeBool
+         %36 = OpSpecConstantOp %35 SLessThan %13 %34
+         %37 = OpSpecConstantOp %6 Select %36 %19 %11
+         %39 = OpConstant %6 4
+         %40 = OpSpecConstant %6 40000
+         %41 = OpSpecConstantOp %12 SConvert %40
+         %42 = OpSpecConstantOp %6 SConvert %41
+         %44 = OpConstant %6 5
+         %45 = OpTypeInt 64 1
+         %46 = OpSpecConstant %45 5000000000
+         %47 = OpConstant %45 2
+         %48 = OpSpecConstantOp %45 SDiv %46 %47
+         %49 = OpSpecConstantOp %6 SConvert %48
+         %51 = OpConstant %6 6
+         %52 = OpConstant %6 32
+         %53 = OpSpecConstantOp %45 ShiftRightArithmetic %46 %52
+         %54 = OpSpecConstantOp %6 SConvert %53
+         %56 = OpTypeVector %29 3
+         %57 = OpConstant %29 1
+         %58 = OpConstantComposite %56 %57 %57 %57
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %18 = OpAccessChain %17 %10 %11 %11
+               OpStore %18 %16
+         %23 = OpAccessChain %17 %10 %11 %19
+               OpStore %23 %22
+         %33 = OpAccessChain %17 %10 %11 %24
+               OpStore %33 %32
+         %38 = OpAccessChain %17 %10 %11 %15
+               OpStore %38 %37
+         %43 = OpAccessChain %17 %10 %11 %39
+               OpStore %43 %42
+         %50 = OpAccessChain %17 %10 %11 %44
+               OpStore %50 %49
+         %55 = OpAccessChain %17 %10 %11 %51
+               OpStore %55 %54
+               OpReturn
+               OpFunctionEnd

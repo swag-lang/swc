@@ -5,16 +5,8 @@ using Core, Core.Math, Gpu
 
 struct WindowContextOptions
 {
-    software:   bool
-    validation: bool
-    live:       bool
-}
-
-private struct SharedSlot
-{
-    shared:   VulkanSharedTarget
-    texture:  Pixel.Texture
-    returned: bool     // Whether OpenGL had the image, so that Vulkan takes it back.
+    software: bool
+    live:     bool
 }
 
 // Connects the canvas target to the window's painter, using the application device when available.
@@ -28,15 +20,9 @@ struct WindowContext
     applicationDevice:  maybe *VulkanDevice
     sampled:            Pixel.Texture
     targetInShaderRead: bool
-    vulkan:             maybe *VulkanDevice
     cpu:                maybe *CpuDevice
-    slots:              [3] SharedSlot
-    slot:               u32
-    shown:              u32
-    isCopied:           bool
     target:             TargetHandle
-    current:            TargetHandle
-    copy:               Pixel.Texture
+    softwareTexture:    Pixel.Texture
     renderer:           maybe Pixel.IRenderer
     width:              u32
     height:             u32
@@ -52,26 +38,20 @@ impl WindowContext
     {
         Swag.assert(.device == null, "the canvas is already open")
         defer #fail .close()
-        if applicationDevice and not options.software
-        {
-            .applicationDevice = applicationDevice
-            .device = applicationDevice
-        }
-        else if not options.software
-        {
-            catch
-            {
-                let opened = try VulkanDevice.open({validation: options.validation, shaderFallbacks: false}, openCanvasPipelineStore())
-                .vulkan = opened
-                .device = opened
-            }
-        }
-
-        if .device == null
+        if options.software
         {
             let opened = try CpuDevice.open()
             .cpu    = opened
             .device = opened
+        }
+        else if applicationDevice
+        {
+            .applicationDevice = applicationDevice
+            .device = applicationDevice
+        }
+        else
+        {
+            fail Errors.BadParameterError{"a GPU Canvas needs the application's Vulkan device"}
         }
 
         .live = options.live ? LiveShaders.openForScript() : null
@@ -82,7 +62,7 @@ impl WindowContext
             observe = func|watcher|(shader: *const Swag.ShaderCode) { watcher.use(shader) }
         }
 
-        try .drawing.open(.device, observe)
+        try .drawing.open(unwrap .device, observe)
     }
 
     // Releases Canvas resources and any device it opened. The painter's renderer must still live.
@@ -95,17 +75,7 @@ impl WindowContext
 
         if let renderer = .renderer
         {
-            if .shown
-            {
-                catch renderer.releaseExternalImage(.slots[.shown - 1].texture)
-            }
-
-            for ref slot in .slots
-            {
-                renderer.removeTexture(ref slot.texture)
-            }
-
-            renderer.removeTexture(ref .copy)
+            renderer.removeTexture(ref .softwareTexture)
             renderer.removeTexture(ref .sampled)
         }
 
@@ -113,16 +83,6 @@ impl WindowContext
         if let device = .device
         {
             device.destroyTarget(.target)
-        }
-
-        if let vulkan = .vulkan
-        {
-            for ref slot in .slots
-            {
-                vulkan.destroySharedTarget(ref slot.shared)
-            }
-
-            VulkanDevice.close(vulkan)
         }
 
         if let cpu = .cpu
@@ -145,29 +105,16 @@ impl WindowContext
         .renderer = renderer
         .width    = Math.max(width, 1)
         .height   = Math.max(height, 1)
-        .slot     = 0
         if .applicationDevice
         {
             try .beginSampled()
-            try .drawing.begin(.current, frame, fromShaderRead: .targetInShaderRead, toShaderRead: true)
-            return
+            try .drawing.begin(.target, frame, fromShaderRead: .targetInShaderRead, toShaderRead: true)
         }
-
-        if .vulkan and not .isCopied and renderer.needsNativeWindow()
+        else
         {
-            catch .beginShared()
-            {
-                .isCopied = true
-                .slot     = 0
-            }
+            try .beginSoftware()
+            try .drawing.begin(.target, frame)
         }
-
-        if not .slot
-        {
-            try .beginCopied()
-        }
-
-        try .drawing.begin(.current, frame)
     }
 
     mtd present()->Pixel.Texture fail
@@ -181,18 +128,14 @@ impl WindowContext
             return .sampled
         }
 
-        if .slot
-        {
-            return try .presentShared()
-        }
-
-        var texels = try device.readTargetTexels(.target)
+        let software: IDevice = unwrap .cpu
+        var texels = try software.readTargetTexels(.target)
         var image  = Pixel.Image.describe(cast(s32, texels.width), cast(s32, texels.height), .RGBA8)
         image.pixels = #move texels.bytes
         let renderer = unwrap .renderer
-        renderer.removeTexture(ref .copy)
-        .copy = renderer.addImage(image)
-        return .copy
+        renderer.removeTexture(ref .softwareTexture)
+        .softwareTexture = renderer.addImage(image)
+        return .softwareTexture
     }
 }
 
@@ -270,70 +213,6 @@ private impl WindowContext
         }
     }
 
-    // Takes the next shared image, that neither the window nor the painter still reads.
-    mtd beginShared() fail
-    {
-        let vulkan = unwrap .vulkan
-        let device = unwrap .device
-        let next   = .shown % .slots.count
-        let slot   = ref .slots[next]
-        var desc: TargetDesc
-        if slot.shared.target.isValid()
-        {
-            try device.wait(slot.shared.ticket)
-            desc = try device.targetDesc(slot.shared.target)
-        }
-
-        if desc.width != .width or desc.height != .height
-        {
-            .renderer!.removeTexture(ref slot.texture)
-            vulkan.destroySharedTarget(ref slot.shared)
-            slot.returned = false
-            slot.shared   = try vulkan.createSharedTarget(.width, .height)
-
-            // The window takes the image before anything is drawn in it: a window that another graphics device
-            // draws refuses it, and the canvas then copies. The import takes the handles, even when it fails.
-            let image = try vulkan.exportSharedTarget(ref slot.shared)
-            #static if #os == Swag.TargetOs.Windows
-            {
-                const HandleType = Pixel.ExternalImageHandleType.Win32Opaque
-            }
-            else
-            {
-                const HandleType = Pixel.ExternalImageHandleType.OpaqueFileDescriptor
-            }
-
-            slot.texture = try .renderer.importExternalImage({handleType: HandleType,
-                                                              memoryHandle: image.memory, readyHandle: image.ready, reusableHandle: image.reusable,
-                                                              memorySize: image.memorySize, deviceUuid: image.deviceUuid, driverUuid: image.driverUuid,
-                                                              width: cast(s32, image.width), height: cast(s32, image.height)})
-        }
-        else if slot.returned
-        {
-            try vulkan.transferSharedTarget(ref slot.shared, toOpenGl: false)
-        }
-
-        .slot    = cast(u32, next + 1)
-        .current = slot.shared.target
-    }
-
-    // Gives the drawn image to the window, which returns the one it showed.
-    mtd presentShared()->Pixel.Texture fail
-    {
-        let renderer = unwrap .renderer
-        let slot     = ref .slots[.slot - 1]
-        try .vulkan!.transferSharedTarget(ref slot.shared, toOpenGl: true)
-        try renderer.acquireExternalImage(slot.texture, hold: true)
-        slot.returned = true
-        if .shown
-        {
-            try renderer.releaseExternalImage(.slots[.shown - 1].texture)
-        }
-
-        .shown = .slot
-        return slot.texture
-    }
-
     mtd beginSampled() fail
     {
         let device = unwrap .device
@@ -353,11 +232,9 @@ private impl WindowContext
             .sampled = sampled
             .targetInShaderRead = false
         }
-
-        .current = .target
     }
 
-    mtd beginCopied() fail
+    mtd beginSoftware() fail
     {
         let device = unwrap .device
         let desc   = .target.isValid() ? try device.targetDesc(.target) : TargetDesc{}
@@ -367,7 +244,5 @@ private impl WindowContext
             .target = {}
             .target = try device.createTarget({width: .width, height: .height})
         }
-
-        .current = .target
     }
 }

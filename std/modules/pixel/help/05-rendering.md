@@ -4,7 +4,7 @@ Pixel separates four roles:
 
 | Role | API |
 |---|---|
-| Own backend state and resources | [[Pixel.RenderCpu]], [[Pixel.RenderOgl]], or another implementation |
+| Own backend state and resources | [[Pixel.RenderCpu]] or [[Pixel.RenderGpu]] |
 | Expose backend-independent operations | [[Pixel.IRenderer]] |
 | Describe one drawable and its dimensions | [[Pixel.RenderContext]] |
 | Record one deferred command stream | [[Pixel.Painter]] |
@@ -33,7 +33,7 @@ copy of the current surface.
 var cpu: RenderCpu
 let renderer: IRenderer = ref cpu
 var painter = Painter.create(renderer)
-var context = try renderer.createContext(null, 320, 180)
+var context = try renderer.createContext(320, 180)
 defer renderer.deleteContext(ref context)
 
 renderer.init()
@@ -53,34 +53,37 @@ The concrete [[Pixel.RenderCpu.begin]] overload taking width and height is a
 convenience for CPU-only code. The interface/context form above is preferable
 when the caller can work with any renderer.
 
-## OpenGL frame lifecycle
+## Vulkan frame lifecycle
 
-[[Pixel.RenderOgl]] uses the same interface. Pass the platform window handle to
-[[Pixel.IRenderer.createContext]], make the first context current, then initialize
-renderer-owned OpenGL resources. A context created with `shared` uses the same
-renderer resources as that earlier context.
+[[Pixel.RenderGpu]] borrows a GPU device and uses precompiled Swag shaders.
+On the device's owning thread, open an offscreen context, record the painter
+commands, and submit them through the renderer.
 
 ```swag
-var ogl: RenderOgl
-let renderer: IRenderer = ref ogl
-var painter = Painter.create(renderer)
-var context = try renderer.createContext(cast(maybe *const void, window.nativeHandle), width, height)
+let device = try Gpu.VulkanDevice.open()
+defer Gpu.VulkanDevice.close(device)
+var gpu = try RenderGpu.create(device)
+let renderer: IRenderer = ref gpu
+var context = try renderer.createContext(320, 180)
 defer renderer.deleteContext(ref context)
-
-renderer.setCurrentContext(context)
-renderer.init()
+var painter = Painter.create(renderer)
 
 renderer.begin(context)
+defer renderer.end()
+
 painter.begin()
-// Record shapes, textures, and text here.
+painter.clear(Color.fromRgb(20, 22, 30))
+painter.fillCircle(160, 90, 48, Color.fromRgb(72, 149, 239))
 painter.end()
 try painter.render()
-renderer.end()
 ```
 
-Update [[Pixel.RenderContext.width]] and [[Pixel.RenderContext.height]] after a
-drawable resize. Keep OpenGL calls on the thread required by the platform
-integration.
+For native presentation, use a window device and [[Gpu.VulkanWindow]] on the
+same thread. Draw to a [[Pixel.RenderTarget]], then sample its color from the
+descriptor returned by [[Pixel.RenderGpu.textureDescriptor]] into the acquired
+window image. GUI applications can use the presentation managed by
+[[Gui.Application]]. The Pixel examples show the window path using
+[[Core.Env.Window]] directly.
 
 [[Pixel.IRenderer.draw]] and [[Pixel.Painter.render]] report backend failures through `fail`.
 A failed submission can leave partially drawn targets: preserve the last presented image,
@@ -104,7 +107,7 @@ layer.draw({dstRect: Math.Rectangle{0, 0, 320, 180}})
 
 Textures created by [[Pixel.IRenderer.addImage]] and targets created by
 [[Pixel.IRenderer.createRenderTarget]] belong to that renderer. Release them
-through the same interface. CPU and OpenGL handles are not interchangeable.
+through the renderer that created them.
 
 ## Backdrop materials
 
@@ -149,9 +152,10 @@ outliers, so neither tolerance can hide a broad rendering regression.
 
 [[Pixel.RenderCpu]] interprets built-in shapes, brushes, textures, clipping,
 blending, bitmap and MSDF text effects, render targets, blur, and supersampling.
-Custom GLSL shaders remain OpenGL-only. Keep a small OpenGL integration suite for
-shader compiler, driver, context, and presentation coverage, and compare its
-portable scenes with CPU output.
+The Vulkan integration suite compares those painter operations with CPU output
+and checks Vulkan validation. Use [[Pixel.Painter.setResolveShader]],
+[[Pixel.Painter.setBlurShader]], and [[Pixel.Painter.setDefaultShader]] when
+recording the built-in effects directly.
 
 > WARNING: End a painter before calling [[Pixel.Painter.render]]. Do not mutate
 > its command or vertex buffers while a renderer is consuming them.

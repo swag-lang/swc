@@ -24,9 +24,9 @@ var app: Application
 ```
 
 The first surface initializes the selected [[Pixel.IRenderer]] and default theme.
-OpenGL is selected by default. To use the CPU renderer or a third-party backend,
-select it before creating the first surface; the concrete renderer must outlive
-the application:
+Native surfaces open one Vulkan device per application. The application reports a startup error
+if Vulkan is unavailable. To draw offscreen with the CPU renderer, select it before creating the
+first surface. The concrete renderer must outlive the application.
 
 ```swag
 var cpu: Pixel.RenderCpu

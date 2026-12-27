@@ -3,7 +3,7 @@
 using Core
 
 // Identifiers that backend implementations may name: graphics APIs and their platform glue.
-const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]
+const GraphicsApiNames: [2] string = ["Vulkan", "D3D12"]
 
 // Returns whether the bytes of `source` from `start` to `end` spell `name`.
 func spells(source: string, start, end: u64, name: string)->bool
@@ -69,11 +69,11 @@ func graphicsApiNamed(source: string)->string
 // contains one.
 #test
 {
-    Swag.require(graphicsApiNamed("using Core, Ogl\nfunc f() {}") == "Ogl")
+    Swag.require(graphicsApiNamed("using Core, D3D12\nfunc f() {}") == "D3D12")
     Swag.require(graphicsApiNamed("let x = Gpu.Vulkan.createInstance()") == "Vulkan")
     Swag.require(graphicsApiNamed("let device: VulkanDevice") == "")
     Swag.require(graphicsApiNamed("// Vulkan holds it in a descriptor set.\nlet x = 1") == "")
-    Swag.require(graphicsApiNamed("let x = 1 // Ogl\nusing Vulkan") == "Vulkan")
+    Swag.require(graphicsApiNamed("let x = 1 // D3D12\nusing Vulkan") == "Vulkan")
     Swag.require(graphicsApiNamed("") == "")
 }
 

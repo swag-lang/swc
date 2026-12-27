@@ -48,7 +48,7 @@ func drawStrokePair(renderer: IRenderer, target: *RenderTarget, split: bool, wri
     defer Gpu.VulkanDevice.close(device)
     var renderer = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var ctx = expect gpu.createContext(null, GpuStrokeWidth, GpuStrokeHeight)
+    var ctx = expect gpu.createContext(GpuStrokeWidth, GpuStrokeHeight)
     defer gpu.deleteContext(ref ctx)
     gpu.begin(ctx)
     defer gpu.end()

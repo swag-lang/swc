@@ -393,12 +393,9 @@ products.
 ### platform.portability.050 — Finish Linux surface, presentation and device-loss validation
 
 - Tags: #feature #validate #robustness #gpu #ui #linux
-- Evidence: the Linux XCB/X11 and EGL adapters provide windows, presentation, input, clipboard
-  and drag/drop mechanisms. Headless Core consumers retain optional desktop/GL dependencies.
-  Complete application workflows, physical GPUs, connection-loss and module-unload stress remain
-  unverified. Native Wayland, IME composition and accessibility are separate capabilities.
-  EGL contexts lack lose-on-reset robustness, so `RenderOgl.recoverLostDevice` cannot recover a
-  Linux GPU reset; windows can remain on a context that draws nothing.
+- Evidence: XCB/X11 and the Vulkan output provide window presentation, input, clipboard and drag/drop.
+  The three application suites run under Xvfb with lavapipe. Physical GPUs, connection loss,
+  module unload and device-loss recovery remain to be verified.
 - Constraints: keep window operations on the creating thread and invalidate owners before native
   state is released. A renderer's shared context must outlive individual window surfaces; resize
   can require surface recreation while preserving that context. Retain optional RandR/XFixes
@@ -410,12 +407,8 @@ products.
   stay platform-neutral. `surface.win32.swg`, `application.win32.swg`, `clipboard.win32.swg`,
   `dragdrop.win32.swg`, `cursor.win32.swg` and `nativetext.win32.swg` identify native mechanisms,
   not a porting plan.
-- Next: validate complete application workflows and physical desktop/GPU behavior, finish dynamic
-  connection-loss/module-unload stress. Create the shared EGL context with
-  `EGL_EXT_create_context_robustness` and implement its `replaceLostContext`, then validate context
-  replacement with simulated device loss. Native Wayland, IME composition and
-  accessibility remain distinct capabilities. The X11 GUI uses explicit
-  compositor-backed presentation; retain pixel-level tests when changing visual/alpha selection.
+- Next: validate the physical desktop and GPU, then exercise connection loss, module unload and
+  Vulkan device loss. Keep pixel-level checks when changing visual or alpha selection.
 - Done when: a non-trivial GUI sample opens, lays out, paints, resizes, and closes on the
   X11 with an active compositor. Native tests exercise context-loss recovery, connection loss
   and unload; Windows and headless contract tests remain green.
@@ -479,7 +472,7 @@ products.
 - Evidence: `tools/host/package-linux.py` stages Capture or Scope ELF files, sibling libraries,
   desktop launchers and shipped icons under an install prefix. Required desktop dependencies
   and behavior on a clean target still need validation.
-- Next: audit required EGL/OpenGL, X11 and font dependencies, then exercise installed archives on
+- Next: audit required Vulkan, X11 and font dependencies, then exercise installed archives on
   a clean target with open, render and close smoke coverage.
 - Related: platform.portability.050, platform.portability.058
 - Done when: A packaged GUI application on the chosen second platform launches on a clean target with its renderer, fonts, and native dependencies present, and a packaging smoke exercises open, render, and close.
@@ -551,12 +544,12 @@ products.
 ### platform.portability.066 — Renderer backend choice has no target matrix
 
 - Tags: #design #validate #gpu #rendering #linux
-- Evidence: CPU and OpenGL are available. Linux EGL/XCB software tests establish one configuration
-  and leave production fallback and physical hardware coverage open.
+- Evidence: desktop applications default to Vulkan 1.3. XCB and lavapipe cover software
+  presentation on Linux. Windows uses DirectComposition and requires compatible D3D11 interop.
 - Next: measure which renderer presents on each intended OS/GPU target. Choose the next backend
   using that matrix and the port plan in platform.portability.050.
-- Done when: the matrix names a default and fallback for each target, and the next required
-  backend presents through the portable surface contract.
+- Done when: the matrix identifies support on the target adapters, and each required backend
+  presents through the portable surface contract.
 
 ### platform.portability.068 — Capture clipboard files are specified as OLE data
 
@@ -984,7 +977,7 @@ products.
   The X11 drag/drop peer tests already cover incoming text and files and deferred outgoing data.
   Wayland clients require compositor-driven surface configuration, per-output scale and
   seat-scoped input. [SDL Wayland backend notes](https://github.com/libsdl-org/SDL/blob/main/docs/README-wayland.md)
-- Next: build a Wayland surface and EGL presentation adapter with an explicit feature matrix.
+- Next: build a Wayland surface and Vulkan presentation adapter with an explicit feature matrix.
   Then bind clipboard and drag/drop to the existing data contract and route compositor input
   through the common window events.
 - Done when: a native Wayland session opens, resizes and closes a standard application, renders

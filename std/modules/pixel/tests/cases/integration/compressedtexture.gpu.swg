@@ -10,7 +10,7 @@ using Core
     defer Gpu.VulkanDevice.close(device)
     var renderer       = expect RenderGpu.create(device)
     let gpu: IRenderer = ref renderer
-    var context        = expect gpu.createContext(null, 4, 4)
+    var context        = expect gpu.createContext(4, 4)
     defer gpu.deleteContext(ref context)
     gpu.setCurrentContext(context)
     gpu.init()

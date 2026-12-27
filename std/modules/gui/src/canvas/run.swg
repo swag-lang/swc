@@ -11,7 +11,6 @@ struct WindowOptions
         width:  s32  = 1280     // Width of the window at its opening.
         height: s32  = 720      // Height of the window at its opening.
         view:   ViewOptions     // Options of the view that fills it.
-        vulkan: bool = true     // Whether Vulkan presents the window and draws its canvas on the application device.
     }
 }
 
@@ -24,7 +23,7 @@ struct WindowOptions
 // ```swag
 // #import("gui", location: "swag@std")
 // #import("gpu", location: "swag@std")
-// using Gpu.Canvas
+// using Core.Math.Simd, Gpu.Canvas
 //
 // #[Swag.Shader(.Fragment)]
 // func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
@@ -68,15 +67,11 @@ func run(title: string, draw: DrawImage, options: WindowOptions = {})
 
 private func createCanvasWindow(app: *Application, title: string, options: WindowOptions)->*Surface
 {
-    if options.vulkan
+    let services: Gpu.WindowDeviceServicesFactory = func||(_: Gpu.VulkanDeviceOptions)->Gpu.WindowDeviceServices fail
     {
-        let services: Gpu.WindowDeviceServicesFactory = func||(_: Gpu.VulkanDeviceOptions)->Gpu.WindowDeviceServices fail
-        {
-            return {pipelines: openCanvasPipelineStore()}
-        }
-
-        expect app.useVulkan(services: services)
+        return {pipelines: openCanvasPipelineStore()}
     }
 
-    return app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
+    expect app.useVulkan(services: services)
+    return app.createStartupSurface(100, 100, options.width, options.height, title)
 }

@@ -71,23 +71,17 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
-present its targets through shared GPU memory. The CPU image path serves other drivers and
-headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Swag Scope opens a glTF scene rendered by Prism on the GUI application device. The native
+window samples the scene texture directly. Headless callers can request CPU readback. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
 
 ## Renderer and device
 
-### std.prism.004 — Validate GPU presentation on Linux
+### std.prism.004 — Validate GPU presentation on Linux (done)
 
 - Tags: #test #validate #gpu #linux #3d
-- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
-  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
-  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
-  In the tested WSL setup, Mesa's D3D12 backend exposes the Intel GPU and the OpenGL extensions,
-  while the Vulkan loader provides llvmpipe without `VK_KHR_external_semaphore_fd`.
-- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
-  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
-- Done when: Scope presents on Linux with no readback on a compatible driver.
+- Outcome: Scope displays a glTF test cube under Xvfb and lavapipe. The picture comes from a
+  borrowed target on the application device. Pixel checks distinguish the cube from its backdrop.
+  Frame replacement retires the previous lease and the run reports no validation errors.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -137,13 +131,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the Prism golden pass is green on both hosts without a tolerance.
 - Related: std.softgpu.001, std.prism.010, std.prism.082
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
+### std.prism.010 — Share scene textures with GUI (done)
 
 - Tags: #feature #optim #gpu #3d
-- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
-  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
-  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
-  incompatible drivers. The native integration test checks repeat draws and resize.
+- Outcome: `Prism.View` can borrow the GUI's device. The painter samples its completed color
+  targets directly and hands each lease back with the last graphics ticket that used it.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -151,8 +143,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Tags: #feature #gpu #windows #3d
 - Evidence: Direct3D 12 is the native explicit API on Windows and the reference for some
   drivers and tools.
-- Next: implement `Prism.IDevice` in `src/device/d3d12/` and share its output with the OpenGL GUI
-  through `WGL_NV_DX_interop2`, or by moving the GUI to the same device.
+- Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
+  Direct3D device.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
 - Related: std.prism.010
@@ -814,12 +806,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#solar-sky-fog-and-local-exposure)
   The cube background control kept the output pass near 0.11 ms when switching from a clear
   color to the procedural sky. [Sky measurement](../bench/render-benchmark/reports/intel-arc-shader-experiments.md#procedural-sky-in-the-background)
-- Evidence: Treatment Station's sky material also stores a sun color and brightness.
-  `Environment.daylightImage` gives the importer a dome aimed at the authored sun, and the
-  directional light keeps its own illuminance. The panorama has no visible solar disc to
-  carry the authored appearance.
-- Next: let the background show a disc with scene-authored direction, color and angular size.
-  Test that changing its visible brightness preserves the imported light's direct illuminance.
 - Evidence: Treatment Station supplies separate fog inscattering and directional inscattering
   colors. Prism can carry its reference height and density falloff while the fog color comes
   from the renderer's sky and lights.
@@ -833,25 +819,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.shadows.001, std.prism.gi.001, std.prism.gi.002
-
-### std.prism.039 — Draw volumetric clouds
-
-- Tags: #feature #gpu #rendering #3d
-- Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
-  engines raymarch clouds that shade the sun and the sky.
-- Evidence: the serialized sky material in the Treatment Station demo supplies cloud tint,
-  opacity and scroll speed. The importer can reconstruct the horizon and zenith colors, while
-  the viewport's owned panorama has no animated texture layer.
-- Next: allow scene-authored sky layers with a texture, tint, opacity and time-varying UVs.
-  Test their ordering against the dome and solar disc while retaining the imported directional
-  light and the separately configured sky contribution to scene lighting.
-- Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
-  and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
-  sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
-  and the fog through a shadow texture.
-- Done when: a sunlit scene shows clouds that move, light and shadow the ground consistently, at
-  a cost a mid-range GPU affords.
-- Related: std.prism.032
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 

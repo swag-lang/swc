@@ -5,7 +5,7 @@ using Core
 
 func rgbaScene(renderer: IRenderer)->Image
 {
-    var context = expect renderer.createContext(null, 11, 7)
+    var context = expect renderer.createContext(11, 7)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()
@@ -76,7 +76,7 @@ func rgbaScene(renderer: IRenderer)->Image
     defer Gpu.VulkanDevice.close(device)
     var gpu     = expect RenderGpu.create(device)
     let renderer: IRenderer = ref gpu
-    var context = expect renderer.createContext(null, 4, 4)
+    var context = expect renderer.createContext(4, 4)
     defer renderer.deleteContext(ref context)
     renderer.setCurrentContext(context)
     renderer.init()

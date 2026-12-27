@@ -97,7 +97,7 @@ of the compiler executable. Tag large scale-boundary tests with `stress` for foc
 The `functional` pass includes them.
 Select `goldens`, smoke and integrations for the validation needs described in
 `validate-swag-changes`.
-Headless tests and goldens use the CPU renderer. Native application tests and OpenGL integrations
+Headless tests and goldens use the CPU renderer. Native application tests and Vulkan integrations
 use the graphics path they exercise.
 Visual tests cover Encre and Papier across each application and shared control family. Use one
 palette per screenshot scenario and rotate palettes across sibling cases. Do not duplicate the

@@ -1,0 +1,87 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 51
+
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %11 %20 %33
+               OpExecutionMode %4 LocalSize 64 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %8 "index"
+               OpName %11 "gl_GlobalInvocationID"
+               OpName %18 "Fill"
+               OpMemberName %18 0 "count"
+               OpMemberName %18 1 "scale"
+               OpMemberName %18 2 "bias"
+               OpName %20 "fill"
+               OpName %31 "Values"
+               OpMemberName %31 0 "values"
+               OpName %33 ""
+               OpDecorate %11 BuiltIn GlobalInvocationId
+               OpDecorate %18 Block
+               OpMemberDecorate %18 0 Offset 0
+               OpMemberDecorate %18 1 Offset 4
+               OpMemberDecorate %18 2 Offset 8
+               OpDecorate %30 ArrayStride 4
+               OpDecorate %31 Block
+               OpMemberDecorate %31 0 Offset 0
+               OpDecorate %33 Binding 0
+               OpDecorate %33 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypePointer Function %6
+          %9 = OpTypeVector %6 3
+         %10 = OpTypePointer Input %9
+         %11 = OpVariable %10 Input
+         %12 = OpConstant %6 0
+         %13 = OpTypePointer Input %6
+         %17 = OpTypeFloat 32
+         %18 = OpTypeStruct %6 %17 %17
+         %19 = OpTypePointer PushConstant %18
+         %20 = OpVariable %19 PushConstant
+         %21 = OpTypeInt 32 1
+         %22 = OpConstant %21 0
+         %23 = OpTypePointer PushConstant %6
+         %26 = OpTypeBool
+         %30 = OpTypeRuntimeArray %17
+         %31 = OpTypeStruct %30
+         %32 = OpTypePointer StorageBuffer %31
+         %33 = OpVariable %32 StorageBuffer
+         %37 = OpConstant %21 1
+         %38 = OpTypePointer PushConstant %17
+         %42 = OpConstant %21 2
+         %46 = OpTypePointer StorageBuffer %17
+         %48 = OpConstant %6 64
+         %49 = OpConstant %6 1
+         %50 = OpConstantComposite %9 %48 %49 %49
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %8 = OpVariable %7 Function
+         %14 = OpAccessChain %13 %11 %12
+         %15 = OpLoad %6 %14
+               OpStore %8 %15
+         %16 = OpLoad %6 %8
+         %24 = OpAccessChain %23 %20 %22
+         %25 = OpLoad %6 %24
+         %27 = OpULessThan %26 %16 %25
+               OpSelectionMerge %29 None
+               OpBranchConditional %27 %28 %29
+         %28 = OpLabel
+         %34 = OpLoad %6 %8
+         %35 = OpLoad %6 %8
+         %36 = OpConvertUToF %17 %35
+         %39 = OpAccessChain %38 %20 %37
+         %40 = OpLoad %17 %39
+         %41 = OpFMul %17 %36 %40
+         %43 = OpAccessChain %38 %20 %42
+         %44 = OpLoad %17 %43
+         %45 = OpFAdd %17 %41 %44
+         %47 = OpAccessChain %46 %33 %22 %34
+               OpStore %47 %45
+               OpBranch %29
+         %29 = OpLabel
+               OpReturn
+               OpFunctionEnd

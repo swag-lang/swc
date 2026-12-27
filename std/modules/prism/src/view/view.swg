@@ -107,10 +107,7 @@ struct View
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
     requested:        bool
     serial:           u64
-    sharedFrames:     bool
     fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
-    sharedFrame:      SharedViewFrame
-    sharedBusy:       [View.SharedFrameSlots] bool
     frame:            Pixel.Image
     picking:          PickingBuffer
     presentedFrame:   u64
@@ -141,8 +138,6 @@ struct View
 
 impl View
 {
-    // Shared textures needed by a presenter that holds an image while two frames are in flight.
-    const SharedFrameSlots = 3_u32
 
     // Returns and clears the kinds of work that started since the last call.
     //
@@ -160,9 +155,9 @@ impl View
     //
     // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
     // releases the view if its thread cannot start or its renderer cannot open.
-    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    func open(shaderFallbacks: bool = true)->*View fail
     {
-        let result = try start(sharedFrames, shaderFallbacks)
+        let result = try start(shaderFallbacks)
         defer #fail close(result)
         result.ready.wait()
         let failure = result.frameFailure()
@@ -176,21 +171,18 @@ impl View
 
     // Starts opening a view in the background and returns without waiting for its renderer.
     //
-    // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
-    // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
-    // `shaderFallbacks`, interactive frames draw resident meshes with a shared neutral
-    // material until their specialized pipelines are available. Interactive
+    // With `shaderFallbacks`, interactive frames use a shared neutral material on resident meshes
+    // until their specialized pipelines are available. Interactive
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     //
     // The returned view accepts scenes and frame requests immediately. Poll
     // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
-    func start(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    func start(shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
-        result.sharedFrames = sharedFrames
         result.fallbacks    = shaderFallbacks
         result.wake.init()
         result.ready.init()
@@ -227,7 +219,6 @@ impl View
 
     mtd opDrop()
     {
-        .sharedFrame.image.close()
         if .scene
         {
             Memory.delete(.scene)
@@ -603,48 +594,6 @@ impl View
         return #move .picking
     }
 
-    // Takes the next completed shared frame without waiting for the GPU.
-    //
-    // Import its handles if present, then acquire the slot texture with
-    // [[Pixel.IRenderer.acquireExternalImage]]. A slot is not reused until returned with
-    // [[Prism.View.releaseSharedFrame]]. If import fails, switch to [[Prism.View.useCpuFrames]]
-    // or close the view. Close handles you have taken if you do not pass them to the importer.
-    mtd takeSharedFrame()->SharedViewFrame
-    {
-        Sync.scopedLock(ref .mutex)
-        let result = .sharedFrame
-        .sharedFrame = {}
-        if result.slot
-        {
-            .wake.signal()
-        }
-
-        return result
-    }
-
-    // Makes a slot available once the consumer has queued its release signal.
-    //
-    // The consumer must stop drawing the image until the slot is published again.
-    mtd releaseSharedFrame(slot: u32)
-    {
-        if slot and slot <= .sharedBusy.count
-        {
-            Sync.scopedLock(ref .mutex)
-            .sharedBusy[slot - 1] = false
-            .wake.signal()
-        }
-    }
-
-    // Selects CPU frames for future requests after the presenter cannot import a shared frame.
-    mtd useCpuFrames()
-    {
-        Sync.scopedLock(ref .mutex)
-        .sharedFrames = false
-        .sharedFrame.image.close()
-        .sharedFrame = {}
-        .wake.signal()
-    }
-
     // Returns a copy of the measures of the last frame whose GPU results came back.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
@@ -789,9 +738,9 @@ impl View
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if .sharedFrames or .borrowed
+            if .borrowed
             {
-                fail Errors.BadParameterError{"a view using shared frames requires asynchronous requests"}
+                fail Errors.BadParameterError{"a borrowed view requires asynchronous requests"}
             }
         }
 
@@ -971,7 +920,6 @@ internal impl View
             output.presenting.wait()
             output.published.notifier.close()
             output.published.readback.release(device)
-            output.published.closeSharedTargets(view, vulkan)
         }
 
         // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
@@ -1021,13 +969,6 @@ internal impl View
                 observed = signaled
             }
 
-            // Taking an offered image also wakes the view, even when the next
-            // transfer has already signaled.
-            if not renderer.hasFrameInFlight()
-            {
-                output.published.publishSharedReady(view, vulkan)
-            }
-
             if not woke
             {
                 catch
@@ -1059,7 +1000,6 @@ internal impl View
             var relight            = false
             var variant:        u32
             var profiling          = true
-            var sharedSlot:     u32
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
             var mirrored           = false
@@ -1104,18 +1044,7 @@ internal impl View
                     view.sceneUploaded = true
                 }
 
-                if requested and view.sharedFrames
-                {
-                    for busy, index in view.sharedBusy where not busy
-                    {
-                        view.sharedBusy[index] = true
-                        sharedSlot = cast(u32, index + 1)
-                        break
-                    }
-
-                    requested = sharedSlot != 0
-                }
-                else if requested
+                if requested
                 {
                     requested = output.published.hasReadbackRoom()
                 }
@@ -1173,7 +1102,6 @@ internal impl View
                relight or
                changeColorLut or
                newOverlays or
-               sharedSlot or
                measuring
             {
                 renderer.finishFrames()
@@ -1246,7 +1174,6 @@ internal impl View
             if newScene
             {
                 output.published.forgetReadbacks()
-                output.published.forgetSharedFrames()
                 for ref rendered in output.published.recent
                 {
                     rendered.request.serial = 0
@@ -1309,72 +1236,8 @@ internal impl View
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target)
-            var sharedFrame: SharedViewFrame
             var overlapped = false
-            if failure.isEmpty() and sharedSlot
-            {
-                let slot = ref output.published.targets[sharedSlot - 1]
-                var export: Pixel.ExternalImage
-                let desc = slot.target.isValid() ? expect device.targetDesc(slot.target) : TargetDesc{}
-                if desc.width != request.width or desc.height != request.height
-                {
-                    vulkan.destroySharedTarget(slot)
-                    catch
-                    {
-                        deref slot = try vulkan.createSharedTarget(request.width, request.height)
-                        export     = try exportPainterImage(vulkan, slot)
-                    }
-                    {
-                        vulkan.destroySharedTarget(slot)
-                        view.releaseSharedFrame(sharedSlot)
-                        view.useCpuFrames()
-                        sharedSlot = 0
-                    }
-                }
-                else
-                {
-                    catch vulkan.transferSharedTarget(slot, false) as error
-                    {
-                        vulkan.destroySharedTarget(slot)
-                        failure = Format.toString("cannot reclaim the scene image: %", Errors.message(error))
-                    }
-                }
-
-                if sharedSlot and failure.isEmpty()
-                {
-                    catch
-                    {
-                        try output.published.notifier.start(ref view.wake, vulkan)
-                        try renderViewRequest(ref renderer,
-                                              ref worlds,
-                                              mirrored,
-                                              view,
-                                              slot.target,
-                                              request,
-                                              scene.waterSurfaces.toSlice(),
-                                              drawn.toSlice(),
-                                              ref frame.picking,
-                                              null,
-                                              ref work,
-                                              vulkan,
-                                              ref output)
-                        try vulkan.transferSharedTarget(slot, true)
-                        sharedFrame = {sharedSlot, export, request.serial}
-                    } as error
-                    {
-                        export.close()
-                        vulkan.destroySharedTarget(slot)
-                        failure = Format.toString("cannot render the scene: %", Errors.message(error))
-                    }
-                }
-
-                if sharedSlot and not sharedFrame.slot
-                {
-                    view.releaseSharedFrame(sharedSlot)
-                }
-            }
-
-            if failure.isEmpty() and not sharedSlot
+            if failure.isEmpty()
             {
                 catch
                 {
@@ -1440,14 +1303,7 @@ internal impl View
 
             // The world job of the frame has run: it applied what the hand-off carried.
             frame.worldHandoffs = worlds.received
-            frame.sharedFrame   = sharedFrame
             servicing           = renderer.streamScheduler != null
-            if sharedSlot and servicing and not renderer.streamingNeedsService()
-            {
-                servicing = false
-                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
-            }
-
             if not overlapped
             {
                 // The frames before complete first, in order.

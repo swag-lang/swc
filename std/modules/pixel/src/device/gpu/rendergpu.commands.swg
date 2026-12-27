@@ -539,15 +539,6 @@ internal impl RenderGpu
             case .SetBlendingMode:
                 record.blend = cmd.blendingMode.mode
 
-            case .SetShader:
-                if cmd.shader.shader
-                {
-                    fail RenderResourceError{"an OpenGL shader cannot draw through RenderGpu"}
-                }
-
-                record.simple = false
-                record.filter = {}
-
             case .SetDefaultShader:
                 let shader = cmd.defaultShader
                 record.simple = shader.id == .Simple

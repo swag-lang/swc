@@ -90,4 +90,4 @@ what it only reads. These types cost nothing: each one is the number that the de
 A mistake in a shader is an error of the build. When a step fails while the program runs, the view stops, shows the reason
 in place of the image and writes it to the console.
 
-A computer without a suitable Vulkan device draws with [[Gpu.CpuDevice]], which gives the same images slowly.
+A native Canvas uses the application Vulkan device. Set `ViewOptions.software` to run its shaders on [[Gpu.CpuDevice]] explicitly.

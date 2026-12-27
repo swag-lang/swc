@@ -1,0 +1,51 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 31
+
+               OpCapability Shader
+               OpCapability DerivativeControl
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %11 %21
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %9 "colorA"
+               OpName %11 "v"
+               OpName %21 "colorB"
+               OpDecorate %9 Location 0
+               OpDecorate %11 Location 0
+               OpDecorate %21 Location 1
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypePointer Input %6
+         %11 = OpVariable %10 Input
+         %21 = OpVariable %8 Output
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %12 = OpLoad %6 %11
+         %13 = OpDPdx %6 %12
+         %14 = OpLoad %6 %11
+         %15 = OpDPdy %6 %14
+         %16 = OpLoad %6 %11
+         %17 = OpFwidth %6 %16
+         %18 = OpLoad %6 %11
+         %19 = OpDPdxCoarse %6 %18
+         %20 = OpCompositeConstruct %7 %13 %15 %17 %19
+               OpStore %9 %20
+         %22 = OpLoad %6 %11
+         %23 = OpDPdyCoarse %6 %22
+         %24 = OpLoad %6 %11
+         %25 = OpDPdxFine %6 %24
+         %26 = OpLoad %6 %11
+         %27 = OpDPdyFine %6 %26
+         %28 = OpLoad %6 %11
+         %29 = OpFwidthCoarse %6 %28
+         %30 = OpCompositeConstruct %7 %23 %25 %27 %29
+               OpStore %21 %30
+               OpReturn
+               OpFunctionEnd

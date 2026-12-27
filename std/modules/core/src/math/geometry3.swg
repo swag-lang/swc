@@ -382,7 +382,7 @@ struct Frustum3
 
 impl Frustum3
 {
-    // Extracts an OpenGL depth-range frustum from a world-to-clip row-vector matrix.
+    // Extracts a frustum with a clip-space depth range of [-1, 1] from a world-to-clip row-vector matrix.
     func fromMatrix(worldToClip: Matrix4x4)->Frustum3
     {
         return Frustum3{

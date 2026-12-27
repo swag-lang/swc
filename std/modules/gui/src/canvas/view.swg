@@ -321,7 +321,8 @@ private impl View
         let app = .app()
         if not .images
         {
-            try .context.open({software: .options.software, live: true}, app.vulkanDevice())
+            let software = .options.software or app.renderer is Pixel.RenderCpu
+            try .context.open({software: software, live: true}, app.vulkanDevice())
             .clock.start()
         }
 

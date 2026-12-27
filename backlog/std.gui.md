@@ -298,20 +298,18 @@ Operating-system integrations, including native accessibility and input methods,
 
 - Tags: #optim #validate #investigate #ui
 - Evidence: slow scrolling was reported on a long Markdown file in Swag Scope while
-  the CPU was busy. The current native path records to an OpenGL target and presents on the
-  window thread. Earlier swap and layered bitmap probes did not measure wheel-to-display latency.
+  the CPU was busy. The native path records to a Vulkan target and presents on the window thread. Earlier swap and layered bitmap probes did not measure wheel-to-display latency.
 - Next: timestamp wheel input, dispatch, frame recording and visible presentation under
   repeatable contention and compare with Typora on the same document, display and refresh rate.
 - Done when: the current backend has an input-to-display budget for ordinary and tail latency
   under matched contention, and any remaining delay is attributed to its stage.
 - Related: std.gui.049, std.gui.056, std.gui.057, platform.portability.066
 
-### std.gui.056 — Measure physical WGL resize latency and choose a budget
+### std.gui.056 — Measure physical Vulkan window resize latency and choose a budget
 
 - Tags: #optim #validate #gpu #ui #windows
-- Evidence: the current presenter uses a fixed offscreen WGL drawable and a layered window
-  bitmap. Software-renderer tests cover intermediate sizes; input-to-present latency on physical
-  adapters still needs measurement. Earlier worker-owned contexts stalled during physical drags.
+- Evidence: the Windows presenter shares Vulkan color buffers and fence timelines with DirectComposition.
+  Input-to-present latency on physical adapters and multi-monitor drags still need measurement.
 - Next: measure border dragging and discrete maximize/full-screen transitions across physical
   monitors with current window-thread ownership. Compare candidate backends only at equivalent
   presentation work and verify alpha and buffer lifetime before changing thread ownership.
@@ -324,15 +322,14 @@ Operating-system integrations, including native accessibility and input methods,
 - Tags: #test #validate #robustness #gpu #rendering #windows
 - Evidence: desktop captures at 12–30 fps can miss a single-refresh artifact. The physical Windows
   device-reset integration asserts recovery, while golden failures can still report a reset as
-  a pixel mismatch. A zero-alpha frame without
-  a reset belongs to std.pixel.035. Intel Arc resets also affected the DisplayLink driver.
+  a pixel mismatch. Intel Arc resets also affected the DisplayLink driver.
 - Next: have `HeadlessHost` identify renderer resets after each render. Capture discrete placement
   and physical border dragging at verified display cadence across DPI and adapter boundaries,
   targeting the known Scope window and starting with normal/full-screen/normal. Separate stale
   swaps from clipped desktop frames.
 - Done when: captures show complete old and new frames only, reset failures are identified,
   and physical drags meet the sustained presentation budget from std.gui.056.
-- Related: std.gui.054, std.gui.056, std.pixel.035
+- Related: std.gui.054, std.gui.056
 
 ### std.gui.059 — Pack the widgets vector atlas more tightly
 

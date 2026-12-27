@@ -1,0 +1,96 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 53
+
+               OpCapability Shader
+               OpCapability ImageQuery
+               OpCapability ShaderNonUniform
+               OpCapability RuntimeDescriptorArray
+               OpCapability SampledImageArrayNonUniformIndexing
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %13 %16 %24 %30 %37
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_nonuniform_qualifier"
+               OpSourceExtension "GL_EXT_samplerless_texture_functions"
+               OpName %4 "main"
+               OpName %9 "color"
+               OpName %13 "tex"
+               OpName %16 "index"
+               OpName %24 "samp"
+               OpName %30 "uv"
+               OpName %37 "sizes"
+               OpDecorate %9 Location 0
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %16 Flat
+               OpDecorate %16 Location 0
+               OpDecorate %18 NonUniform
+               OpDecorate %20 NonUniform
+               OpDecorate %21 NonUniform
+               OpDecorate %24 Binding 1
+               OpDecorate %24 DescriptorSet 0
+               OpDecorate %30 Location 1
+               OpDecorate %37 Location 1
+               OpDecorate %39 NonUniform
+               OpDecorate %40 NonUniform
+               OpDecorate %41 NonUniform
+               OpDecorate %46 NonUniform
+               OpDecorate %47 NonUniform
+               OpDecorate %48 NonUniform
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypeImage %6 2D 0 0 0 1 Unknown
+         %11 = OpTypeRuntimeArray %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %14 = OpTypeInt 32 0
+         %15 = OpTypePointer Input %14
+         %16 = OpVariable %15 Input
+         %19 = OpTypePointer UniformConstant %10
+         %22 = OpTypeSampler
+         %23 = OpTypePointer UniformConstant %22
+         %24 = OpVariable %23 UniformConstant
+         %26 = OpTypeSampledImage %10
+         %28 = OpTypeVector %6 2
+         %29 = OpTypePointer Input %28
+         %30 = OpVariable %29 Input
+         %32 = OpConstant %6 0
+         %34 = OpTypeInt 32 1
+         %35 = OpTypeVector %34 4
+         %36 = OpTypePointer Output %35
+         %37 = OpVariable %36 Output
+         %42 = OpConstant %34 0
+         %43 = OpTypeVector %34 2
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %17 = OpLoad %14 %16
+         %18 = OpCopyObject %14 %17
+         %20 = OpAccessChain %19 %13 %18
+         %21 = OpLoad %10 %20
+         %25 = OpLoad %22 %24
+         %27 = OpSampledImage %26 %21 %25
+         %31 = OpLoad %28 %30
+         %33 = OpImageSampleExplicitLod %7 %27 %31 Lod %32
+               OpStore %9 %33
+         %38 = OpLoad %14 %16
+         %39 = OpCopyObject %14 %38
+         %40 = OpAccessChain %19 %13 %39
+         %41 = OpLoad %10 %40
+         %44 = OpImageQuerySizeLod %43 %41 %42
+         %45 = OpLoad %14 %16
+         %46 = OpCopyObject %14 %45
+         %47 = OpAccessChain %19 %13 %46
+         %48 = OpLoad %10 %47
+         %49 = OpImageQueryLevels %34 %48
+         %50 = OpCompositeExtract %34 %44 0
+         %51 = OpCompositeExtract %34 %44 1
+         %52 = OpCompositeConstruct %35 %50 %51 %49 %42
+               OpStore %37 %52
+               OpReturn
+               OpFunctionEnd

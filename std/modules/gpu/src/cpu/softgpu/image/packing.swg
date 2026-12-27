@@ -51,13 +51,13 @@ internal func halvesToFloats(source: [*] const u8)->Math.Vector4
         halfToFloat(readU16(source + 6))}
 }
 
-// Packs two floats as half floats: `value.x` in the low 16 bits (GLSL `packHalf2x16`).
+// Packs two floats as half floats: `value.x` in the low 16 bits (GLSL.std.450 `PackHalf2x16`).
 func packHalf2x16(value: Math.Vector2)->u32 => floatToHalf(value.x) | (floatToHalf(value.y) << 16)
 
-// Unpacks two half floats, the low 16 bits first (GLSL `unpackHalf2x16`).
+// Unpacks two half floats, the low 16 bits first (GLSL.std.450 `UnpackHalf2x16`).
 func unpackHalf2x16(packed: u32)->Math.Vector2 => {halfToFloat(packed & 0xFFFF), halfToFloat(packed >> 16)}
 
-// Packs four floats as unsigned normalized bytes: `value.x` in the lowest byte (GLSL `packUnorm4x8`).
+// Packs four floats as unsigned normalized bytes: `value.x` in the lowest byte (GLSL.std.450 `PackUnorm4x8`).
 //
 // Each component is clamped to zero to one and rounded to nearest even after scaling by 255; NaN
 // reads as zero.
@@ -69,7 +69,7 @@ func packUnorm4x8(value: Math.Vector4)->u32
            (toUnorm(value.w, 255) << 24)
 }
 
-// Unpacks four unsigned normalized bytes, the lowest first, as `byte / 255` (GLSL `unpackUnorm4x8`).
+// Unpacks four unsigned normalized bytes, the lowest first, as `byte / 255` (GLSL.std.450 `UnpackUnorm4x8`).
 func unpackUnorm4x8(packed: u32)->Math.Vector4
 {
     return {
@@ -79,7 +79,7 @@ func unpackUnorm4x8(packed: u32)->Math.Vector4
         cast(f32, packed >> 24) / 255}
 }
 
-// Packs four floats as signed normalized bytes: `value.x` in the lowest byte (GLSL `packSnorm4x8`).
+// Packs four floats as signed normalized bytes: `value.x` in the lowest byte (GLSL.std.450 `PackSnorm4x8`).
 //
 // Each component is clamped to minus one to one and rounded to nearest even after scaling by 127.
 func packSnorm4x8(value: Math.Vector4)->u32
@@ -91,7 +91,7 @@ func packSnorm4x8(value: Math.Vector4)->u32
     return x | (y << 8) | (z << 16) | (w << 24)
 }
 
-// Unpacks four signed normalized bytes, the lowest first, as `max(byte / 127, -1)` (GLSL `unpackSnorm4x8`).
+// Unpacks four signed normalized bytes, the lowest first, as `max(byte / 127, -1)` (GLSL.std.450 `UnpackSnorm4x8`).
 func unpackSnorm4x8(packed: u32)->Math.Vector4
 {
     return {
@@ -101,16 +101,16 @@ func unpackSnorm4x8(packed: u32)->Math.Vector4
         Math.max(cast(f32, cast #wrap (s8, packed >> 24)) / 127, -1)}
 }
 
-// Packs two floats as unsigned normalized 16-bit integers: `value.x` in the low half (GLSL `packUnorm2x16`).
+// Packs two floats as unsigned normalized 16-bit integers: `value.x` in the low half (GLSL.std.450 `PackUnorm2x16`).
 func packUnorm2x16(value: Math.Vector2)->u32 => toUnorm(value.x, 65535) | (toUnorm(value.y, 65535) << 16)
 
-// Unpacks two unsigned normalized 16-bit integers, the low half first, as `value / 65535` (GLSL `unpackUnorm2x16`).
+// Unpacks two unsigned normalized 16-bit integers, the low half first, as `value / 65535` (GLSL.std.450 `UnpackUnorm2x16`).
 func unpackUnorm2x16(packed: u32)->Math.Vector2
 {
     return {cast(f32, packed & 0xFFFF) / 65535, cast(f32, packed >> 16) / 65535}
 }
 
-// Packs two floats as signed normalized 16-bit integers: `value.x` in the low half (GLSL `packSnorm2x16`).
+// Packs two floats as signed normalized 16-bit integers: `value.x` in the low half (GLSL.std.450 `PackSnorm2x16`).
 func packSnorm2x16(value: Math.Vector2)->u32
 {
     let x = cast(u32, cast #wrap (u16, toSnorm(value.x, 32767)))
@@ -118,7 +118,7 @@ func packSnorm2x16(value: Math.Vector2)->u32
     return x | (y << 16)
 }
 
-// Unpacks two signed normalized 16-bit integers, the low half first, as `max(value / 32767, -1)` (GLSL `unpackSnorm2x16`).
+// Unpacks two signed normalized 16-bit integers, the low half first, as `max(value / 32767, -1)` (GLSL.std.450 `UnpackSnorm2x16`).
 func unpackSnorm2x16(packed: u32)->Math.Vector2
 {
     return {

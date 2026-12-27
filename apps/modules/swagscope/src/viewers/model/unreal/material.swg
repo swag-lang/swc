@@ -1,0 +1,389 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math, Core.Errors
+
+private const MaximumSceneTextureBytes = 512 * 1024 * 1024_u64
+
+struct MaterialLibrary
+{
+    materials:    HashTable!{String, u32}
+    textures:     HashTable!{String, u32}
+    incomplete:   HashSet!{String}
+    missing:      HashSet!{String}
+    textureBytes: u64
+    sideLimit:    s32 = 4096
+}
+
+private enum ImageUsage
+{
+    Color
+    Data
+    Normal
+}
+
+func projectAsset(root, asset: string)->String fail
+{
+    if not Utf8.startsWith(asset, "/Game/")
+    {
+        fail UnsupportedFormatError{"The Unreal asset is outside the project's /Game mount."}
+    }
+
+    let relative = asset[6 to]
+    for part in Tokenize.split(relative, "/", removeEmpty: false) where part == ".." or part == "." or not part.count
+    {
+        fail InvalidFormatError{"Invalid Unreal asset path."}
+    }
+
+    if Utf8.contains(relative, '\\'_u8) or Utf8.contains(relative, ':'_u8)
+    {
+        fail InvalidFormatError{"Invalid Unreal asset path."}
+    }
+
+    return Path.combine(root, Format.toString("%.uasset", relative))
+}
+
+impl MaterialLibrary
+{
+    mtd material(scene: *Prism.Scene, root: string, package: *const Package, reference: s32)->u32
+    {
+        if reference == 0
+        {
+            return Prism.NoMaterial
+        }
+
+        let path = reference < 0 ? package.importPath(reference) : Format.toString("%#%", package.path, reference)
+        if path.isEmpty()
+        {
+            return Prism.NoMaterial
+        }
+
+        if let found = .materials.tryFind(path)
+        {
+            return found.value
+        }
+
+        var index = Prism.NoMaterial
+        catch
+        {
+            if reference > 0
+            {
+                if cast(u64, reference) > package.exports.count
+                {
+                    fail InvalidFormatError{"Invalid Unreal material reference."}
+                }
+
+                index = try .readMaterial(scene, root, package, package.exports[cast(u64, reference - 1)], path)
+            }
+            else
+            {
+                let source = try Package.load(try projectAsset(root, path))
+                for object in source.exports where isSurfaceClass(source.className(object))
+                {
+                    index = try .readMaterial(scene, root, ref source, object, path)
+                    break
+                }
+            }
+        }
+
+        if index == Prism.NoMaterial
+        {
+            .missing.add(path)
+        }
+
+        .materials[path] = index
+        return index
+    }
+
+    private mtd readMaterial(scene: *Prism.Scene, root: string, package: *const Package, object: ObjectExport, path: string)->u32 fail
+    {
+        let input    = try readSurface(root, package, object)
+        var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
+                                      alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
+        var approximate = input.approximate
+        let albedo      = ref input.values[cast(u32, SurfaceInput.BaseColor)]
+        let normal      = ref input.values[cast(u32, SurfaceInput.Normal)]
+        let emission    = ref input.values[cast(u32, SurfaceInput.Emissive)]
+        let opacity     = ref input.values[cast(u32, SurfaceInput.Opacity)]
+        let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
+        let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
+        let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
+        if albedo.present
+        {
+            material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
+            material.setTexture(.BaseColor, .texture(scene, root, albedo, .Color))
+        }
+
+        if normal.present and not normal.texture.isEmpty()
+        {
+            material.normalScale = Math.max(0, normal.factor.x)
+            material.setTexture(.Normal, .texture(scene, root, normal, .Normal))
+        }
+
+        if emission.present
+        {
+            material.emissive = {emission.factor.x, emission.factor.y, emission.factor.z}
+            material.setTexture(.Emissive, .texture(scene, root, emission, .Color))
+        }
+
+        if material.alphaMode != .Opaque and coverage.present
+        {
+            material.baseColor.w = Math.saturate(channelFactor(coverage))
+            material.setTexture(.Opacity, try .redChannel(scene, root, coverage))
+        }
+
+        if ao.present
+        {
+            material.occlusionStrength = Math.saturate(channelFactor(ao))
+            material.setTexture(.Occlusion, try .redChannel(scene, root, ao))
+        }
+
+        let roughness = ref input.values[cast(u32, SurfaceInput.Roughness)]
+        let metallic  = ref input.values[cast(u32, SurfaceInput.Metallic)]
+        if roughness.present
+        {
+            material.roughness = Math.saturate(channelFactor(roughness))
+        }
+
+        if metallic.present
+        {
+            material.metallic = Math.saturate(channelFactor(metallic))
+        }
+
+        if not roughness.texture.isEmpty() or not metallic.texture.isEmpty()
+        {
+            let maps = try .roughMetal(scene, root, roughness, metallic)
+            if maps.image.isPresent()
+            {
+                material.setTexture(.MetallicRoughness, maps.image)
+                approximate = approximate or maps.differentCoordinates
+            }
+        }
+
+        if approximate
+        {
+            .incomplete.add(path)
+        }
+
+        let index = cast(u32, scene.materials.count)
+        scene.materials.add(#move material)
+        return index
+    }
+
+    private mtd texture(scene: *Prism.Scene, root: string, value: *const SurfaceValue, usage: ImageUsage)->Prism.TextureRef
+    {
+        if value.texture.isEmpty()
+        {
+            return {}
+        }
+
+        let key = Format.toString("%#%", value.texture, cast(u32, usage))
+        if let cached = .textures.tryFind(key)
+        {
+            return {texture: cached.value, texCoord: value.coordinate, transform: value.transform}
+        }
+
+        var index = Prism.NoTexture
+        catch
+        {
+            let path    = try projectAsset(root, value.texture)
+            let package = try Package.load(path)
+            for object in package.exports where package.className(object) == "Texture2D"
+            {
+                var texture = try readTexture(ref package, object)
+                limitTextureSize(ref texture.image, .sideLimit)
+                prepareTexture(ref texture, usage)
+                index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
+                break
+            }
+        }
+
+        if index == Prism.NoTexture
+        {
+            .missing.add(value.texture)
+        }
+
+        .textures[key] = index
+        return {texture: index, texCoord: value.coordinate, transform: value.transform}
+    }
+
+    private mtd redChannel(scene: *Prism.Scene, root: string, input: *const SurfaceValue)->Prism.TextureRef fail
+    {
+        let original = .texture(scene, root, input, .Data)
+        if not original.isPresent() or input.channel == 0
+        {
+            return original
+        }
+
+        let key = Format.toString("%#red%", input.texture, input.channel)
+        if let known = .textures.tryFind(key)
+        {
+            return {texture: known.value, texCoord: input.coordinate, transform: input.transform}
+        }
+
+        let source = ref scene.images[scene.imageOf(original)]
+        var result = Pixel.Image.create(source.width, source.height, .RGBA8)
+        for index in cast(u64, source.width) * cast(u64, source.height)
+        {
+            let sample = source.pixels[index * 4 + input.channel]
+            let pixel  = index * 4
+            result.pixels[pixel]     = sample
+            result.pixels[pixel + 1] = sample
+            result.pixels[pixel + 2] = sample
+            result.pixels[pixel + 3] = 255
+        }
+
+        let index = try .recordTexture(scene, #move result, key)
+        .textures[key] = index
+        return {texture: index, texCoord: input.coordinate, transform: input.transform}
+    }
+
+    private mtd roughMetal(scene: *Prism.Scene, root: string, roughness, metallic: *const SurfaceValue)->{image: Prism.TextureRef, differentCoordinates: bool} fail
+    {
+        let rough = .texture(scene, root, roughness, .Data)
+        let metal = .texture(scene, root, metallic, .Data)
+        if not rough.isPresent() and not metal.isPresent()
+        {
+            return {image: {}, differentCoordinates: false}
+        }
+
+        let key    = Format.toString("%#rough%:%#metal%", roughness.texture, roughness.channel, metallic.texture, metallic.channel)
+        let layout = rough.isPresent() ? rough : metal
+        let differentCoordinates = rough.isPresent() and metal.isPresent() and not sameTextureCoordinates(ref rough, ref metal)
+        if not differentCoordinates and
+           rough.isPresent() and
+           rough.texture == metal.texture and
+           roughness.channel == 1 and
+           metallic.channel == 2
+        {
+            return {rough, false}
+        }
+
+        if let found = .textures.tryFind(key)
+        {
+            return {{texture: found.value, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
+        }
+
+        let roughImage = rough.isPresent() ? ref scene.images[scene.imageOf(rough)] : null
+        let metalImage = metal.isPresent() ? ref scene.images[scene.imageOf(metal)] : null
+        let width      = Math.max(roughImage ? roughImage.width : 1, metalImage ? metalImage.width : 1)
+        let height     = Math.max(roughImage ? roughImage.height : 1, metalImage ? metalImage.height : 1)
+        var combined   = Pixel.Image.create(width, height, .RGBA8)
+        for y in cast(u64, height)
+        {
+            for x in cast(u64, width)
+            {
+                let at = (y * cast(u64, width) + x) * 4
+                combined.pixels[at + 1] = roughImage ? sampleChannel(roughImage, x, y, width, height, roughness.channel) : 255
+                combined.pixels[at + 2] = metalImage ? sampleChannel(metalImage, x, y, width, height, metallic.channel) : 255
+                combined.pixels[at + 3] = 255
+            }
+        }
+
+        let index = try .recordTexture(scene, #move combined, key)
+        .textures[key] = index
+        return {{texture: index, texCoord: layout.texCoord, transform: layout.transform}, differentCoordinates}
+    }
+
+    private mtd recordTexture(scene: *Prism.Scene, image: #move Pixel.Image, name: string)->u32 fail
+    {
+        while image.pixels.count > MaximumSceneTextureBytes - .textureBytes
+        {
+            if .sideLimit == 1
+            {
+                fail OverflowError{"Unreal textures exceed the preview memory budget."}
+            }
+
+            .sideLimit    /= 2
+            .textureBytes = 0
+            for ref stored in scene.images
+            {
+                limitTextureSize(stored, .sideLimit)
+                .textureBytes += stored.pixels.count
+            }
+
+            limitTextureSize(ref image, .sideLimit)
+        }
+
+        .textureBytes += image.pixels.count
+        let texture = cast(u32, scene.textures.count)
+        scene.textures.add({name: String.from(name), image: cast(u32, scene.images.count)})
+        scene.images.add(#move image)
+        return texture
+    }
+}
+
+private func limitTextureSize(image: *Pixel.Image, side: s32)
+{
+    let largest = Math.max(image.width, image.height)
+    if largest > side
+    {
+        if image.width == largest
+        {
+            deref image = image.resized(side, 0, .Area)
+        }
+        else
+        {
+            deref image = image.resized(0, side, .Area)
+        }
+    }
+}
+
+private func prepareTexture(texture: *SourceTexture, usage: ImageUsage)
+{
+    if texture.image.pixelFormat != .RGBA8
+    {
+        texture.image = texture.image.convertedSamplesTo(.RGBA8)
+    }
+
+    if usage == .Color
+    {
+        for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
+        {
+            let pixel = index * 4
+            if not texture.srgb
+            {
+                for channel in 3
+                {
+                    texture.image.pixels[pixel + channel] = Pixel.linearToSrgbByte(texture.image.pixels[pixel + channel] / 255.0)
+                }
+            }
+
+            // Unreal connects coverage separately from its RGB inputs.
+            texture.image.pixels[pixel + 3] = 255
+        }
+    }
+
+    if usage == .Normal and not texture.flipGreen
+    {
+        for index in cast(u64, texture.image.width) * cast(u64, texture.image.height)
+        {
+            let green = index * 4 + 1
+            texture.image.pixels[green] = 255 - texture.image.pixels[green]
+        }
+    }
+}
+
+private func channelFactor(value: *const SurfaceValue)->f32
+{
+    let channels = [value.factor.x, value.factor.y, value.factor.z, value.factor.w]
+    return channels[value.channel]
+}
+
+private func sameTextureCoordinates(a, b: *const Prism.TextureRef)->bool
+{
+    return a.texCoord == b.texCoord and
+           a.transform.offset.x == b.transform.offset.x and
+           a.transform.offset.y == b.transform.offset.y and
+           a.transform.scale.x == b.transform.scale.x and
+           a.transform.scale.y == b.transform.scale.y and
+           a.transform.rotation.radians == b.transform.rotation.radians and
+           a.transform.skew == b.transform.skew
+}
+
+private func sampleChannel(image: *const Pixel.Image, x, y: u64, width, height: s32, channel: u32)->u8
+{
+    let sx = x * cast(u64, image.width) / cast(u64, width)
+    let sy = y * cast(u64, image.height) / cast(u64, height)
+    return image.pixels[(sy * cast(u64, image.width) + sx) * 4 + channel]
+}

@@ -5,6 +5,9 @@ ui_Identity % triangles, % maillages, % nœuds
 ui_PointCount % points
 ui_LineCount % lignes
 ui_SkippedPrimitives % courbes et surfaces non affichées
+ui_MissingUnrealMeshes % références de maillage Unreal introuvables
+ui_MissingUnrealMaterials % références de matériau ou de texture Unreal non résolues
+ui_ApproximateUnrealMaterials % matériaux Unreal approximés
 ui_Grid           Grille
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille

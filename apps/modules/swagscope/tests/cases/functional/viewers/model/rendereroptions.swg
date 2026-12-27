@@ -34,6 +34,8 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     plugin.options(grid, plugin.displayName())
 
     let options = ref Viewers.Model.g_RendererDefaults
+    Swag.require(options.hud.visible and options.hud.warnings and options.hud.modes)
+    Swag.require(not options.hud.memory and not options.hud.resolution and not options.hud.frameRate and not options.hud.log)
     Swag.require(options.quality == .High)
     Swag.require(options.toneMapper == Prism.HighQualitySettings.toneMapper)
     Swag.require(options.autoExposure.localStrength == Prism.HighQualitySettings.autoExposure.localStrength)

@@ -240,14 +240,27 @@ using Core, Gui, Pixel
     openViews(ref host, workspace)
     let bar = workspace.activeDocument().paneBar
     let path = bar.address.breadcrumb
-    path.clear()
-    path.addItem("sample.cpp", hasArrow: false)
-    bar.address.refreshPath()
+    // Cross both thresholds in both directions. The file glyph moves to the name only
+    // when the viewer selector disappears. The root always opens the same navigation menu.
+    for width in [900, 440, 439, 340, 339, 260, 340, 440, 900]
+    {
+        host.surfaceWnd.resize(cast(f32, width), 640)
+        host.surfaceWnd.applyLayout()
+        host.finishAnimations()
+        checkPaneBar(bar)
+        Swag.require(bar.form.folded == (bar.clientRect().width < PaneSelector.FoldWidth))
+        Swag.require(path.items.back().icon.isValid() != bar.choices.isLocallyVisible())
+    }
+
     for width in [260, 320, 400, 480, 640, 800, 999, 1000, 1280, 1920, 320]
     {
         host.surfaceWnd.resize(cast(f32, width), 640)
         host.surfaceWnd.applyLayout()
         host.finishAnimations()
+        // Resizing across the viewer threshold rebuilds the real path. Exercise a root leaf.
+        path.clear()
+        path.addItem("sample.cpp", hasArrow: false)
+        bar.address.refreshPath()
         path.layout()
         Swag.require(path.overflowAlways and path.overflowIcon == .PathRoot)
         Swag.require(path.items[0].bodyRect.x >= path.themeMetrics().control_DialogHeight)
@@ -356,7 +369,7 @@ using Core, Gui, Pixel
                 let chip = window.paneBar.choices
                 if chip.isLocallyVisible()
                 {
-                    Swag.require(chip.text() == (window.paneBar.clientRect().width >= 1000 ? plugin.displayName() : ""))
+                    Swag.require(chip.text().count == 0)
                     Swag.require(chip.toolTip == Format.toString("% · %", appStrings().lens_ViewAs, plugin.displayName()))
                     Swag.require(window.paneBar.address.position.width >= Explorer.CrumbMinimum)
                 }

@@ -51,6 +51,12 @@ struct View
     pointer:  Math.Point     // Last place of the pointer in the view.
     isDown:   bool
     wheel:    f32
+
+    offersFullScreen: bool               // Whether the window keys reach the view, so that the hints tell them.
+    isFullScreen:     bool               // Whether the window fills its monitor.
+    restoreBounds:    Math.Rectangle     // Bounds, flags and state of the window before it filled its monitor.
+    restoreFlags:     SurfaceFlags
+    wasMaximized:     bool
 }
 
 impl IWnd for View
@@ -153,7 +159,91 @@ impl View
             .hints.add(HintLineItem{hint.key, hint.text})
         }
 
+        if .offersFullScreen
+        {
+            .hints.add(HintLineItem{"F11", "full screen"})
+        }
+
         .hintsAt = -1
+        .invalidate()
+    }
+
+    // Tells with the hints that F11 fills the monitor. The window then gives its key events to
+    // [[Prism.Canvas.View.onWindowKey]].
+    mtd offerFullScreen()
+        where ends .hints
+    {
+        if .offersFullScreen
+        {
+            return
+        }
+
+        .offersFullScreen = true
+        .hints.add(HintLineItem{"F11", "full screen"})
+        .hintsAt = -1
+        .invalidate()
+    }
+
+    // Handles a key of the window: F11 enters and leaves full screen, and Escape leaves it. Returns whether the event
+    // was one of these keys.
+    mtd onWindowKey(evt: IEvent)->bool
+    {
+        let key = catch cast(maybe *KeyEvent, evt) orelse null
+        if not key or key.kind != .Pressed
+        {
+            return false
+        }
+
+        if key.key == .F11
+        {
+            .setFullScreen(not .isFullScreen)
+            return true
+        }
+
+        if key.key == .Escape and .isFullScreen
+        {
+            .setFullScreen(false)
+            return true
+        }
+
+        return false
+    }
+
+    // Fills the monitor of the window without a frame, or returns to the window as it was.
+    mtd setFullScreen(enabled: bool)
+    {
+        let surface = .surface
+        if not surface or .isFullScreen == enabled
+        {
+            return
+        }
+
+        const Chrome = SurfaceFlags.LargeCaption | .SmallCaption | .MinimizeButton | .MaximizeButton | .CloseButton | .Border | .Resizable
+        const Covering = SurfaceFlags.NoShadow | .TopMost
+
+        .isFullScreen = enabled
+        if enabled
+        {
+            .restoreBounds = surface.isMaximized ? surface.restoredPosition : surface.position
+            .restoreFlags  = surface.flags
+            .wasMaximized  = surface.isMaximized
+            surface.updateFlags(add: Covering, remove: Chrome)
+            surface.showNormalAt(Env.monitorForRectangle(.restoreBounds).physicalBounds)
+        }
+        else
+        {
+            const Changed = Chrome | Covering
+            surface.updateFlags(add: .restoreFlags & Changed, remove: Changed & ~.restoreFlags)
+            if .wasMaximized
+            {
+                surface.showMaximized(.restoreBounds)
+            }
+            else
+            {
+                surface.showNormalAt(.restoreBounds)
+            }
+        }
+
         .invalidate()
     }
 }

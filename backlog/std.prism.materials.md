@@ -1098,7 +1098,10 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Tags: #feature #gpu #rendering #api #3d
 - Evidence: every material is a glTF material evaluated by Prism's built-in material functions,
   so an application cannot add a procedural surface, an animated effect or a custom lighting
-  response without changing the module.
+  response without changing the module. Treatment Station’s Unreal materials connect vertex
+  paint, height blends and world-aligned projections to the same PBR inputs. The importer can
+  translate individual texture operations and uses a representative layer where those signals
+  cannot be expressed as a texture binding.
 - Next: let a material carry a shader fragment that overrides the inputs of the material
   functions (base color, normal, roughness, emission, opacity, deformation), compiled as a
   permutation through the cook cache (std.prism.021), reloaded when its source changes, and

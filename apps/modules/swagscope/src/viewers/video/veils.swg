@@ -295,10 +295,18 @@ impl BottomVeil
         {
             .volumeControl.hide()
             .tracksButton.hide()
-            .timeButton.hide()
             .playButton.setPosition({left, room.y, glyph, glyph})
             .optionsButton.setPosition({edge - glyph, room.y, glyph, glyph})
-            let start = .playButton.position.right() + gap
+            var start = .playButton.position.right() + gap
+            let clock = .optionsButton.position.x - start - time - 2 * gap >= 80
+            .timeButton.show(clock)
+            if clock
+            {
+                .timeButton.setPosition({start, room.vertCenter() - .timeButton.position.height * 0.5,
+                                         time, .timeButton.position.height})
+                start += time + gap
+            }
+
             .timeline.setPosition({start, room.vertCenter() - TimelineHeight * 0.5,
                                    Math.max(1, .optionsButton.position.x - gap - start), TimelineHeight})
             return

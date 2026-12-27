@@ -3209,7 +3209,8 @@ impl MemoryChecker
 
             if event.callee == NoValue or
                event.param == NoValue and
-               event.given == NoValue or
+               event.given == NoValue and
+               not event.isGlobal or
                .isTrusted[event.at] or
                .isEnd[event.at]
             {
@@ -3283,7 +3284,11 @@ impl MemoryChecker
         }
 
         .startEnded(event)
-        var at = returnsInMemory(program, info.returnType) ? 1_u64 : 0
+        let isSaid = isAny and (.isInferred() and not .isHiddenAny(event) or .isSaidAny(event))
+
+        // Without a clause, the function has another error, unless its callers have nothing to know. They have no view of hidden storage.
+        let isTold = isSaid or isAny and not .isHandedOver(event.effect) and not .isOwn(event) and not .isToldByOwner()
+        var at     = returnsInMemory(program, info.returnType) ? 1_u64 : 0
         for i in info.paramCount
         {
             let type   = program.types.plainOf(program.params[info.firstParam + i].type)
@@ -3292,7 +3297,8 @@ impl MemoryChecker
             if at < args.count and .isAddress(args[at])
             {
                 let shown = .graph.find(.regionOf[args[at]])
-                if isAny and isPair and .endedSeen.contains(shown) and .canBeIn(shown, held, 0) and not (.isCallerView(shown) and (.isInferred() and not .isHiddenAny(event) or .isSaidAny(event))) or
+                if isAny and isPair and .endedSeen.contains(shown) and .canBeIn(shown, held, 0) and not (isSaid and .isCallerView(shown)) or
+                   isAny and .showsEndedAny(shown, .shiftOf[args[at]], .sizeShown(type), isTold) or
                    isFar and .showsHidden(event, held, module, shown, TypeTable.isAggregate(kind) ? type : .types.goalOf(type, .types.targetOf(type)))
                 {
                     .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(event))})
@@ -3305,6 +3311,138 @@ impl MemoryChecker
 
         return false
     }
+
+    // Returns whether an object that a call receives has a view of what the call ends in every object of a type. The callee answers for the object
+    // itself with all that it owns, and not for what only its caller put there. The callers of the function answer for the views that came with its
+    // parameters.
+    private mtd showsEndedAny(start: u32, first, size: u64, isSaid: bool)->bool
+    {
+        // The regions that the object owns come first.
+        let seen  = ref .reached
+        let count = .graph.regions.count
+        seen.clear()
+        .shownEnded.clear()
+        .reachedSeen.start(2 * count)
+        discard .reachedSeen.add(start)
+        discard .reachedSeen.add(cast(u32, count) + start)
+        seen.add(start)
+        for isOwned in [true, false]
+        {
+            var at = 0_u64
+            while at < seen.count
+            {
+                let type = .graph.regions[seen[at]].type
+                var word = .graph.regions[seen[at]].firstWord
+                at += 1
+                while word != NoValue
+                {
+                    let way  = .graph.words[word]
+                    let next = .graph.find(way.target)
+                    word          = way.next
+                    .graph.steps += 1
+                    if way.use == .None or
+                       way.use == .Up or
+                       isOwned and way.use != .Owned or
+                       at == 1 and not meets(way.offset, way.size, first, size)
+                    {
+                        continue
+                    }
+
+                    if isOwned
+                    {
+                        discard .reachedSeen.add(cast(u32, count) + next)
+                    }
+                    else if way.use != .Owned and
+                            .endedSeen.contains(next) and
+                            not .reachedSeen.contains(cast(u32, count) + next) and
+                            not .isTypeWord(type, way.offset)
+                    {
+                        .shownEnded.add(next)
+                    }
+
+                    if .reachedSeen.add(next)
+                    {
+                        seen.add(next)
+                    }
+                }
+            }
+        }
+
+        for region in .shownEnded where not .cameFromCaller(region, isSaid, 0)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether a region is only what the parameters show, when the callers answer for it: the function put none of its own objects, nor a part
+    // of a parameter, where the call finds it. What only a variable of the function leads to is nothing that the function put there.
+    private mtd cameFromCaller(region: u32, isTold: bool, depth: u32)->bool
+    {
+        const MaxDepth = 8_u32
+        let item = ref .graph.regions[region]
+        if item.firstAlias != NoValue or item.isMade or depth == MaxDepth
+        {
+            return false
+        }
+
+        if item.flags != .Zero and item.flags != .Param
+        {
+            return item.flags == .Local and (depth != 0 or not item.isMixed)
+        }
+
+        var parts, views: u32
+        var at = item.firstLink
+        while at != NoValue
+        {
+            let link   = .graph.links[at]
+            let holder = .graph.find(link.region)
+            at            = link.next
+            .graph.steps += 1
+
+            // A variable that the call does not reach can show it too.
+            if link.kind == .Shown and .graph.regions[holder].flags == .Local and not .reachedSeen.contains(holder)
+            {
+                continue
+            }
+
+            if link.kind == .Inside
+            {
+                parts += 1
+            }
+            else if link.kind == .Shown
+            {
+                views += 1
+            }
+            else
+            {
+                return false
+            }
+
+            if item.flags == .Zero and not .cameFromCaller(holder, isTold, depth + 1)
+            {
+                return false
+            }
+        }
+
+        return item.flags == .Param ? isTold and (parts + views == 0 or .isCallerView(region)) : parts == 0 and views != 0 or parts == 1 and views == 0
+    }
+
+    // Returns how much of an object an argument of a type leads to.
+    private mtd const sizeShown(type: TypeId)->u64
+    {
+        let types  = ref .program!.types
+        let kind   = types.storageKind(type)
+        let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
+        let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
+        return isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+    }
+
+    private mtd const isInside(type: TypeId, offset: u64)->bool => type != Native.Invalid and offset != AnyOffset and offset + 8 <= .types.sizeOf(type)
+
+    // Returns whether a place of a type has no address. The one that has a way tells the type of the object: a cast reads it.
+    private mtd isTypeWord(type: TypeId, offset: u64)->bool => .isInside(type, offset) and .types.wordAt(type, offset).use == .None
 
     // Returns whether a view that a call receives leads to such a part. What the function does not know of it is asked to its type.
     private mtd showsHidden(event: *const MemoryEvent, held: TypeId, module, start: u32, type: TypeId)->bool
@@ -3333,7 +3471,7 @@ impl MemoryChecker
                 let next = .graph.find(way.target)
                 word          = way.next
                 .graph.steps += 1
-                let isIn = item.type != Native.Invalid and way.offset != AnyOffset and way.offset + 8 <= .types.sizeOf(item.type)
+                let isIn = .isInside(item.type, way.offset)
                 let fact = isIn ? .types.wordAt(item.type, way.offset) : AddressWord{}
                 let goal = fact.target != Native.Invalid ? .types.goalOf(fact.type, fact.target) : .graph.regions[next].type
 

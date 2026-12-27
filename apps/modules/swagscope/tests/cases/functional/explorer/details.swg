@@ -18,6 +18,8 @@ using Core, Gui, Pixel
     completeExplorer(ref host, explorer)
     window.applyLayout()
 
+    Swag.require(explorer.footLabel.text() == explorer.footCount and not explorer.footCount.isEmpty())
+    Swag.require(explorer.footLabel.toolTip == explorer.status.text())
     let header  = explorer.archiveHeader
     let archive = Viewers.Archive.texts()
     Swag.require(explorer.mode == .Details and header.isVisible())

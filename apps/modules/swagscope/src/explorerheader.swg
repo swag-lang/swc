@@ -703,7 +703,10 @@ impl Explorer
             }
         }
 
-        .footLabel.setText(line)
+        // The archive listing shares the compact count of a file pane. Its full
+        // packed and extracted sizes remain available in the listing status.
+        let archive = .listing.isArchive and not .footCount.isEmpty()
+        .footLabel.setText(archive ? .footCount.toString() : line.toString())
         .footLabel.toolTip = line
         .refreshFreeSpace()
         let several = .window.workspace != null and .listingMatchesRequest and .selectedEntries().count > 1

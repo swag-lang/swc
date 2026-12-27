@@ -542,3 +542,15 @@ refuses 4,518 of the right programs for 7,632 accepted, in 1 min 20 s.
 
 The facts about two parts of the same parameter, which the measure before counts, are a debt: in `swagvault` they cost 4.1% of the whole command, 24,589 to
 25,601, and 12% of `checkStrict`, 9,243 to 10,357.
+
+**A call does not receive an object that shows what it ends, nor a view of a variable of the module.** Same commands, same switches, on the same
+sources as the measure before, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,045 / 7,050 | 1,883 / 1,885 |
+| the compiler | 30,142 / 30,233 | 17,827 / 17,908 |
+| `swagvault` | 25,287 / 25,390 | 10,290 / 10,375 |
+
+With every source strict, these rules add 7 errors in `core`, 16 in the compiler, 101 in `swagvault` and 430 in `gui`, and take 0, 2, 0 and 4 away. Time
+of three runs each, in ms: `gui` 14,275, 14,880 and 13,904 before, 14,332, 14,166 and 13,657 after.

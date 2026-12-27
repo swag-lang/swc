@@ -228,6 +228,22 @@ private impl SceneReader
                     }
                 }
             }
+            else if kind == "CameraComponent"
+            {
+                catch
+                {
+                    var camera = try readMapCamera(package, object)
+                    let node   = try .addComponent(package, ref nodeIndices, index, 0)
+                    if .result.scene.nodes.count < MaximumSceneNodes
+                    {
+                        attachMapCamera(ref .result.scene, cast(u32, node), #move camera)
+                    }
+                }
+                {
+                    // A camera with unsupported optics must not discard the placed geometry.
+                    try checkCancellation()
+                }
+            }
             else if kind == "SkyLightComponent" or
                     kind == "ExponentialHeightFogComponent" or
                     kind == "PostProcessVolume" or

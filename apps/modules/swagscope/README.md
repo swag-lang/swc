@@ -140,8 +140,11 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
 - Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
-Use the model viewer's free camera to look around and move through the scene. The native reader
-handles versioned UE4.25 through UE4.27 editor packages and tested UE5 editor package layouts.
+The model viewer opens maps in the free camera. Select a perspective or orthographic camera in the
+camera controls to use its authored placement and field of view or orthographic size.
+
+The native reader handles versioned UE4.25 through UE4.27 editor packages and tested UE5 editor
+package layouts.
 The reader handles unused edge slots in legacy mesh descriptions. Scope assigns materials by mesh
 slot, applies placed component overrides and follows inherited material parameters and static switches.
 It reads local texture source pixels and evaluates supported graph

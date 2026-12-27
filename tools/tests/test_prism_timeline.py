@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-PRISM_TOOLS = Path(__file__).resolve().parents[1] / "std" / "prism"
+PRISM_TOOLS = Path(__file__).resolve().parents[1] / "std" / "prism" / "profile"
 sys.path.insert(0, str(PRISM_TOOLS))
 spec = importlib.util.spec_from_file_location("prism_profile", PRISM_TOOLS / "profile.py")
 prism_profile = importlib.util.module_from_spec(spec)

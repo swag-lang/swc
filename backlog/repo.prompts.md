@@ -1093,7 +1093,7 @@ Execution order
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
    available throughout each validation phase. Run the long commands through
-   tools\with-interactive-desktop.ps1 in PowerShell and group consecutive commands in one
+   tools\host\with-interactive-desktop.ps1 in PowerShell and group consecutive commands in one
    guarded block where practical. Use the same guard when running the local WSL smoke and
    integration passes through WSLg. The guard suppresses the screen saver and requests an
    awake display and system for the duration of the block, then restores the previous state.
@@ -1237,7 +1237,7 @@ Host integrations
 
    For example, to resume the Windows program integrations from PowerShell:
 
-     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
+     .\tools\host\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
 
    On Linux, run these in order.
 

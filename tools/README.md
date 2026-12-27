@@ -18,25 +18,28 @@ Compiler options can be forwarded after the command and module.
 
 ## Directory layout
 
-The root contains the command runner and its host helpers. Other tools are grouped by purpose:
+The root holds `tool.py` alone, the one entry point. Everything else is in a folder, by purpose:
 
 | Directory | Purpose |
 | --- | --- |
+| `host/` | Set up a computer, open the Linux session, run the Linux campaigns and package for Linux. |
+| `repo/` | Serve the repository: `batches`, `clauses` and `sessions` of `tool.py`. |
+| `compiler/` | Build `swc` from its predecessor, and check workspace dependency tracking and build determinism. |
+| `tests/` | Test the repository tools. |
+| `help/` | Generate website assets and audit published API pages. |
+| `design/` | Refresh charter images from approved application goldens. |
+| `apps/` | Prepare application assets and run application-specific checks. |
 | `apps/swagscope/unicode/` | Generate the Font viewer's Unicode block and script tables from fontTools' copy of the UCD. |
 | `std/core/casefold/` | Generate Core's Unicode case-fold table from its pinned UCD input. |
 | `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
-| `std/prism/` | Bake Prism shaders, run a compute shader written as a function of a script, fit lighting tables, and prepare model fixtures. |
+| `std/prism/` | Bake Prism shaders, fit lighting tables, and record and read a profile of a frame (`profile/`). |
 | `std/math/` | Generate the tables and the test vectors of the runtime math functions, and compare them with MPFR and the C library. |
 | `std/ogl/` | Generate the OpenGL extension entry points of Pixel from their signature list. |
 | `std/vulkan/` | Generate the Vulkan bindings of Prism from the pinned Khronos registry. |
-| `apps/` | Prepare application assets and run application-specific checks. |
-| `help/` | Generate website assets and audit published API pages. |
-| `design/` | Refresh charter images from approved application goldens. |
-| `compiler/` | Build `swc` from its predecessor, and check workspace dependency tracking and build determinism. |
-| `tests/` | Test the repository tools. |
 
-Benchmarks and their measurement reports live in [bench/](../bench/README.md), outside this directory.
+Benchmarks, their fixtures and their measurement reports live in [bench/](../bench/README.md), and the scripts that show
+what Swag does in [examples/scripts](../examples/scripts), outside this directory.
 
 Generated outputs stay with the module or application that consumes them. Run source generators
 from the repository root unless their usage says otherwise.
@@ -234,8 +237,8 @@ python3 tools/tool.py clauses
 python3 tools/tool.py clauses core
 ```
 
-Without a name it takes the modules listed at the top of `tools/clauses.py`, whose clauses are complete. It runs
-`swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/clauses.txt`, each one with its
+Without a name it takes the modules listed at the top of `tools/repo/clauses.py`, whose clauses are complete. It runs
+`swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/repo/clauses.txt`, each one with its
 reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
 uses it with, and for those of `tests/cases/functional/clauses.swg` in the module, when this file exists: call there each new generic function. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
@@ -439,7 +442,7 @@ To turn an open model by 20 degrees in Scope, call `run_command` with these argu
   Use `prism.view.profile.toggle` to start or stop a capture of the selected view's CPU tasks and GPU passes.
   Read its progress and Perfetto timeline path with `prism.view.profile`.
   Start with `["--duration-ms=3000"]`, then poll with no arguments until the report is ready.
-  The setup, manual controls, and report files are in the [Prism profiling guide](std/prism/profile.md).
+  The setup, manual controls, and report files are in the [Prism profiling guide](std/prism/profile/README.md).
   Scope also provides commands for model playback and diagnostic display.
 - **Swag Vault** uses its running desktop instance. `list_mounts` omits container and
   destination paths in Privacy Mode. `request_mount` and `request_unmount` accept a container
@@ -643,14 +646,14 @@ sources or rebuild a smaller test binary.
 ### Application journeys and desktop input
 
 For a local Prompt 1 validation phase, wrap the PowerShell command block with
-`with-interactive-desktop.ps1` to keep the Windows desktop available. It requires an unlocked
+`host/with-interactive-desktop.ps1` to keep the Windows desktop available. It requires an unlocked
 session, suspends the screen saver for the block, and requests that Windows keep the display and
 system awake. The guard restores the session settings when the block finishes and returns the
 last native command's exit code. For a block with multiple commands, stop on the first failure
 if later commands depend on its result. This also applies to the WSLg phases run from Windows.
 
 ```powershell
-.\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
+.\tools\host\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
 ```
 
 `python tools/tool.py apps smoke` is the bounded startup check of the shipped executable. User journeys belong

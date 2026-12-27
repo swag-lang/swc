@@ -21,6 +21,7 @@ func viewerPlugin()->Viewer.Plugin
         .endViewOptions = ref endViewOptions
         .thumbnail      = ref loadThumbnail
         .smokeFixture   = "glb/scene.glb"
+        .addSelectors(Unreal.EditorPackages.extensions)
         for format in Prism.Scene.importableFormats()
         {
             result.addSelectors(format.extensions)
@@ -572,6 +573,9 @@ private struct LoadedModel
     triangleCount: u64
     sunlight:      f32
     importedAt:    u64
+    missingUnrealMeshes: u32
+    missingUnrealMaterials: u32
+    approximateUnrealMaterials: u32
 }
 
 private impl LoadedModel
@@ -704,6 +708,9 @@ struct ModelView
     pointCount:      u64
     lineCount:       u64
     skippedCount:    u64     // Curves and surfaces left out of the scene.
+    missingUnrealMeshes: u32
+    missingUnrealMaterials: u32
+    approximateUnrealMaterials: u32
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -908,6 +915,9 @@ impl ModelView
         .pointCount     = model.summary.counts.points
         .lineCount      = model.summary.counts.lines
         .skippedCount   = model.summary.counts.skippedPrimitives
+        .missingUnrealMeshes = model.missingUnrealMeshes
+        .missingUnrealMaterials = model.missingUnrealMaterials
+        .approximateUnrealMaterials = model.approximateUnrealMaterials
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
@@ -956,9 +966,12 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        let parts: [3] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [6] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
-                                                     {.skippedCount, texts().ui_SkippedPrimitives}]
+                                                     {.skippedCount, texts().ui_SkippedPrimitives},
+                                                     {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
+                                                     {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
+                                                     {.approximateUnrealMaterials, texts().ui_ApproximateUnrealMaterials}]
         for part in parts where part.count
         {
             result += ", "
@@ -2721,7 +2734,19 @@ private func loadModel(fileName: string)->LoadedModel fail
     let large   = (try File.info(fileName)).size > InlineSceneBytes
     let options = Prism.ImportOptions{deferMeshBuffers: large, deferImageFiles: large, deferExternalAboveBytes: InlineSceneBytes}
     var result: LoadedModel
-    result.scene         = try Prism.Scene.load(fileName, options)
+    if Unreal.EditorPackages.matches(fileName)
+    {
+        var unreal = try Unreal.load(fileName)
+        result.scene = #move unreal.scene
+        result.missingUnrealMeshes = unreal.missing
+        result.missingUnrealMaterials = unreal.missingMaterials
+        result.approximateUnrealMaterials = unreal.approximateMaterials
+    }
+    else
+    {
+        result.scene = try Prism.Scene.load(fileName, options)
+    }
+
     result.importedAt    = Time.monotonicTicks()
     result.summary       = Prism.SceneSummary.of(ref result.scene)
     result.triangleCount = result.scene.triangleCount()

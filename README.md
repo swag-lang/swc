@@ -126,6 +126,7 @@ swc run --workspace hello --workspace-module hello
 
 Run `swc help` for every command. In the extracted folder, try a complete game with
 `swc examples/scripts/flappy.swgs`, or [read its source](examples/scripts/flappy.swgs).
+`swc examples/scripts/shaders.swgs` draws six scenes with GPU shaders written in the same file, in Swag.
 
 ### Build the compiler from source
 

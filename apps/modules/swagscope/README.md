@@ -115,6 +115,7 @@ panorama. It also lights the models opened later, until **Use Built-in HDR Sky**
 default. Switching **Sky** off removes both the background and its light.
 The bundled [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) panorama is
 by Sergej Majboroda and Jarod Guest, distributed by Poly Haven under CC0.
+
 OpenDocument drawings and presentations can show their first page with authored shapes and text.
 MP3 and FLAC use local cover art when available and otherwise try a waveform. Textual previews
 use a bounded source sample. Other formats show a card with file facts. Thumbnail work does not
@@ -122,6 +123,36 @@ play media or persist reader preferences.
 Obsolete requests are cancelled, and at most 128 thumbnails are retained in the renderer. A
 decoder failure leaves the file's type icon available for opening it normally. Visible previews
 are restored automatically after a graphics device reset.
+
+### Unreal Engine previews
+
+Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep the pack's
+`Content` directory and its original subdirectories together.
+
+- Open a `.umap` to see the static meshes placed in the map. Scope also reads static mesh
+  components in the matching `__ExternalActors__` directory when present.
+- Open a static-mesh `.uasset` to inspect that mesh on its own.
+- Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
+  arranged side by side. For a project with several maps, open the desired `.umap` file.
+
+Use the model viewer's free camera to look around and move through the scene. The native reader
+handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Prism
+renders the geometry under its own lighting. Scope assigns materials by mesh slot, applies placed
+component overrides and follows material instances to their parents. The preview reads local
+texture source pixels, including PNG, JPEG and supported raw formats, and translates base color,
+normals, metallic, roughness, occlusion, emission and opacity to Prism. Swag Scope reduces
+texture resolution when needed to keep the preview within its memory budget. The information
+bar reports unresolved references and materials whose shader graphs required approximation.
+
+The reader resolves `/Game/` assets under `Content`. Engine material functions, custom shaders,
+layered and world-dependent material effects, generated actors, terrain, foliage instances and
+cooked archives are outside the current preview coverage.
+
+Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
+payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed
+with a compatible decoder can put `oo2core_9_win64.dll` or `liboo2corelinux64.so.9` beside Scope.
+`SWAGSCOPE_OODLE_LIBRARY` can provide the path to an existing compatible library. Scope reports
+when a package needs the decoder and the library is absent.
 
 ## Search indexed files
 

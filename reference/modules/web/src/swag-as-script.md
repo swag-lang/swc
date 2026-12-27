@@ -122,4 +122,6 @@ The repository includes games, visualizations, utilities, and demonstrations
 under
 [`examples/scripts`](https://github.com/swag-lang/swc/tree/master/examples/scripts).
 The [Flappy Bird walkthrough](flappy.html) explains imports, compile-time module
-configuration, GUI events, graphics, audio, and asset loading in one file.
+configuration, GUI events, graphics, audio, and asset loading in one file. Another script shows
+[six scenes drawn by GPU shaders](https://github.com/swag-lang/swc/blob/master/examples/scripts/shaders.swgs),
+written in Swag next to the code that uses them.

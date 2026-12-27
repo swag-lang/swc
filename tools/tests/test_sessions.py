@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-SPEC = importlib.util.spec_from_file_location('sessions', Path(__file__).resolve().parents[1] / 'sessions.py')
+SPEC = importlib.util.spec_from_file_location('sessions', Path(__file__).resolve().parents[1] / 'repo/sessions.py')
 sessions = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(sessions)
 

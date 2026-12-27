@@ -99,6 +99,7 @@ struct CookOptions
         directory:     string = ""                         // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
         shared:        string = ""                         // Shared tier, searched after the local one; empty for none.
         sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
+        sharedCompression: Cook.SharedCompression = .None // Format of packs published to the shared tier.
         copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
         cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
         localBudget:   u64    = 0                         // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.

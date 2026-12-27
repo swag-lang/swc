@@ -11,6 +11,14 @@ func bakerKey(seed: u64)->Cook.Key
     return builder.finish()
 }
 
+func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
+{
+    var writer = Streaming.Pack.Writer.create(Baker.producer(), key.value64())
+    let parts: [1] [..] const u8 = [payload]
+    writer.addRaw(1, "data", parts, [], prefixParts: 1)
+    return writer.finish()
+}
+
 // A pack larger than the transfer window survives repeated handoffs in both directions.
 // Another machine with an empty local tier finds it on the share, then finds it locally.
 #test
@@ -59,6 +67,130 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.require(shared.tier == 1 and shared.path == Path.combine(directory.file("nas"), name))
     Swag.require(not reader.lookupUsesLocalFile(ref shared))
     Swag.require(not File.exists(Path.combine(directory.file("c"), name)))
+}
+
+// Changing the writer codec replaces the same result. Readers use the on-disk codec,
+// and the installed file stays a standard pack, including across block boundaries.
+#test
+{
+    let directory = CookDirectory.create("shared-compression")
+    let nas = directory.file("nas")
+    let key = bakerKey(13)
+    let name = Cook.Cache.fileName(Baker, key)
+    let path = Path.combine(nas, name)
+    var payload: Array!{u8}
+    payload.resize(Cook.SharedBlockBytes)
+    payload.add(testNoiseBytes(20_000, 13).toSlice())
+    let pack = uncompressedCookPack(key, payload.toSlice())
+    Swag.require(pack.count > Cook.SharedBlockBytes)
+
+    for codec, index in [Cook.SharedCompression.Lz4, .None, .Zstd]
+    {
+        var writer: Cook.Cache
+        writer.open({tiers: [{path: nas, access: .Write, shared: true, compression: codec}]})
+        writer.publish(Baker, key, pack.toSlice())
+        writer.tiers[0].work.wait()
+        Swag.require(writer.stats().sharedPublished == 1)
+        let stored = expect File.info(path)
+        Swag.check(codec == .None ? stored.size == pack.count : stored.size < pack.count / 2)
+        Swag.check(countCookFiles(nas, Cook.Cache.PackExtension) == 1 and countCookFiles(nas, ".tmp") == 0)
+
+        let local = directory.file(Format.toString("reader-%", index))
+        let tiers: [2] Cook.Tier = [{path: local}, {path: nas, access: .Read, shared: true}]
+        var reader: Cook.Cache
+        reader.open({tiers: tiers, sharedTimeout: PatientTimeout})
+        let hit = reader.lookup(Baker, key)
+        Swag.require(hit.tier == 1 and reader.lookupUsesLocalFile(ref hit))
+        let bytes = expect File.readAllBytes(hit.path)
+        Swag.check(bytes.toSlice() == pack.toSlice())
+        Swag.check(reader.stats().cookMemoryReserved == 0)
+
+        var inPlace: Cook.Cache
+        inPlace.open({tiers: tiers[1 to], sharedTimeout: PatientTimeout, copyShared: false})
+        Swag.check(inPlace.lookup(Baker, key).isHit() == (codec == .None))
+    }
+
+    let limited = directory.file("limited")
+    let tiers: [2] Cook.Tier = [{path: limited}, {path: nas, access: .Read, shared: true}]
+    var reader: Cook.Cache
+    reader.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: pack.count - 1})
+    let oversized = reader.lookup(Baker, key)
+    Swag.check(not oversized.isHit())
+    Swag.check(reader.stats().localCacheFull == 1 and not File.exists(Path.combine(limited, name)))
+
+    var full: Cook.Cache
+    full.open({tiers: tiers, sharedTimeout: PatientTimeout, localFreeSpaceReserve: Swag.U64.Max})
+    let uninstalled = full.lookup(Baker, key)
+    Swag.check(not uninstalled.isHit())
+    Swag.check(full.stats().localCacheFull == 1 and not File.exists(Path.combine(limited, name)))
+}
+
+// Evicted optional mips still stream in place with compression enabled on the share.
+#test
+{
+    let directory = CookDirectory.create("shared-compression-mip0")
+    let nas = directory.file("nas")
+    let cooker = TextureCook.mip0Cooker()
+    let key = bakerKey(15)
+    let pack = cookPack(cooker, key, "optional mip")
+    var writer, reader: Cook.Cache
+    writer.open({tiers: [{path: nas, access: .Write, shared: true, compression: .Zstd}]})
+    reader.open({tiers: [{path: nas, access: .Read, shared: true}], sharedTimeout: PatientTimeout, copyShared: false})
+    writer.publish(cooker, key, pack.toSlice())
+    writer.tiers[0].work.wait()
+
+    let hit = reader.lookup(cooker, key)
+    Swag.require(hit.tier == 0 and not reader.lookupUsesLocalFile(ref hit))
+    let bytes = expect File.readAllBytes(hit.path)
+    Swag.check(bytes.toSlice() == pack.toSlice())
+}
+
+// Damaged compressed files are misses even when a block was received before the error.
+#test
+{
+    let directory = CookDirectory.create("shared-compression-damaged")
+    let nas = directory.file("nas")
+    let local = directory.file("local")
+    let key = bakerKey(14)
+    let name = Cook.Cache.fileName(Baker, key)
+    let path = Path.combine(nas, name)
+    var payload: Array!{u8}
+    payload.resize(Cook.SharedBlockBytes + 1024)
+    let pack = uncompressedCookPack(key, payload.toSlice())
+    var writer, reader: Cook.Cache
+    writer.open({tiers: [{path: nas, access: .Write, shared: true, compression: .Lz4}]})
+    reader.open({tiers: [{path: local}, {path: nas, access: .Read, shared: true}], sharedTimeout: PatientTimeout})
+    writer.publish(Baker, key, pack.toSlice())
+    writer.tiers[0].work.wait()
+    let original = expect File.readAllBytes(path)
+
+    for variant in 5
+    {
+        var damaged = original
+        switch variant
+        {
+        case 0: Math.writeLittleEndian(damaged.toSlice(), 8, 255_u32)
+        case 1: Math.writeLittleEndian(damaged.toSlice(), 12, Swag.U64.Max)
+        case 2: damaged.resize(damaged.count - 1)
+        case 3: damaged.add(0xB7_u8)
+        case 4: damaged.resize(8)
+        }
+        discard expect File.writeAllBytes(path, damaged.toSlice())
+        Swag.check(not reader.lookup(Baker, key).isHit())
+        Swag.check(not File.exists(Path.combine(local, name)))
+        Swag.check(reader.stats().cookMemoryReserved == 0)
+    }
+
+    discard expect File.writeAllBytes(path, original.toSlice())
+    var limited: Cook.Cache
+    limited.open({tiers: [{path: local}, {path: nas, access: .Read, shared: true}],
+                  sharedTimeout: PatientTimeout, cookMemoryBudget: pack.count - 1})
+    Swag.check(not limited.lookup(Baker, key).isHit())
+    Swag.check(not File.exists(Path.combine(local, name)))
+    let hit = reader.lookup(Baker, key)
+    Swag.require(hit.tier == 1 and reader.lookupUsesLocalFile(ref hit))
+    let restored = expect File.readAllBytes(hit.path)
+    Swag.check(restored.toSlice() == pack.toSlice())
 }
 
 // A damaged or cut pack in the shared tier is a miss and is not copied; a read-only shared tier

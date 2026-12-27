@@ -220,7 +220,7 @@ struct SurfaceVertex!{Key: u64, Options: u64}
 struct DrawConstants
 {
     model:       Columns4x4
-    normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, then the side of the tangent frame.
+    normals:     [3] F32x4     // Columns. In W: whether the model has an inverse, the side of the tangent frame, and the bits of the baked irradiance index plus one.
     deformation: U32x4         // First joint element, joint count, first weight element, weight count.
     wind:        F32x4         // Base height, inverse height, bend of the branches, flutter of the leaves.
 }
@@ -229,6 +229,9 @@ private func isZero(v: F32x3)->bool => Swag.vecAll(v == 0)
 
 impl DrawConstants
 {
+    // Returns the atlas binding plus one, or zero without one.
+    mtd const irradiance()->u32 => cast #bit(u32, .normals[2].w)
+
     // Returns the normal of a vertex in the world.
     mtd const normal(local: F32x3)->F32x3
     {

@@ -286,7 +286,10 @@ const OneFace:  [3] u16     = [0, 1, 2]
                  base.transform.scale == Vector2{2, 1} and
                  base.transform.offset == Vector2{0, -0.25})
     Swag.require(mapped.images[mapped.imageOf(base)].pixelColor(0, 0) == Pixel.Color.fromArgb(255, 10, 20, 30))
-    Swag.require(mapped.ignoredExtensions.count == 1 and mapped.ignoredExtensions[0] == "3DS reflection map")
+    let mirror = mapped.materials[0].texture(.Reflection)
+    Swag.require(mirror.isPresent() and mapped.imageOf(mirror) == mapped.imageOf(base))
+    Swag.require(mirror.transform == base.transform and mapped.materials[0].reflectionSphereMap)
+    Swag.require(mapped.materials[0].reflectionStrength == 1 and mapped.ignoredExtensions.isEmpty())
 }
 
 // Returns a map chunk that shows `percent` of the image `name`, repeated `scale` times.

@@ -29,6 +29,7 @@ struct SurfaceValue
     singleChannel: bool
     present:       bool
     approximate:   bool
+    vertexColor:   bool
     operations:    Array!{SurfaceOperation}
     flatten:       f32
     blend:         Array!{SurfaceValue}
@@ -541,7 +542,14 @@ private func readMaterialInput(package: *const Package, bytes: [..] const u8, pa
     if index != 0
     {
         var steps = 0_u32
-        return try readSignal(package, bytes, parameters, 0, ref steps)
+        var signal = try readSignal(package, bytes, parameters, 0, ref steps)
+        if signal.vertexColor and slot != .BaseColor and slot != .Opacity and slot != .OpacityMask
+        {
+            signal.vertexColor = false
+            signal.approximate = true
+        }
+
+        return #move signal
     }
 
     if bytes.count >= 44
@@ -593,7 +601,8 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
     let kind = package.className(item)
     if kind == "MaterialExpressionVertexColor"
     {
-        return {}
+        let output = bytes.count >= 8 ? Math.readLittleEndian!{u32}(bytes, 4) : 0_u32
+        return {present: true, vertexColor: true, singleChannel: output >= 1 and output <= 4, channel: output >= 1 and output <= 4 ? output - 1 : 0}
     }
 
     var reader = try package.objectData(item)
@@ -938,6 +947,31 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
             return representativeSignal(left, right)
         }
 
+        if left.vertexColor or right.vertexColor
+        {
+            if not multiply or (left.vertexColor and right.vertexColor)
+            {
+                return representativeSignal(left, right)
+            }
+
+            if left.vertexColor
+            {
+                swap(ref left, ref right)
+            }
+
+            if not right.texture.isEmpty() or left.singleChannel or not left.operations.isEmpty()
+            {
+                return representativeSignal(left, right)
+            }
+
+            left.vertexColor   = true
+            left.singleChannel = right.singleChannel
+            left.channel       = right.channel
+            left.factor       *= right.factor
+            left.approximate   = left.approximate or right.approximate
+            return #move left
+        }
+
         if multiply and (left.texture.isEmpty() or right.texture.isEmpty())
         {
             if left.texture.isEmpty()
@@ -953,7 +987,7 @@ private func readSignal(package: *const Package, bytes: [..] const u8, parameter
         if lerp
         {
             let weight = try readOperand(package, alpha, constantAlpha, parameters, depth + 1, steps)
-            if not weight.present or not weight.texture.isEmpty()
+            if not weight.present or not weight.texture.isEmpty() or weight.vertexColor
             {
                 return representativeSignal(left, right)
             }
@@ -1169,6 +1203,7 @@ private func representativeSignal(a, b: SurfaceValue)->SurfaceValue
 {
     var result = a.present and (not a.texture.isEmpty() or not b.present or b.texture.isEmpty()) ? a : b
     result.approximate = true
+    result.vertexColor = false
     return #move result
 }
 
@@ -1194,6 +1229,12 @@ private func applySurfaceOperation(value: *SurfaceValue, kind: SurfaceOperator, 
     if not value.present
     {
         return
+    }
+
+    if value.vertexColor and kind != .Multiply
+    {
+        value.vertexColor = false
+        value.approximate = true
     }
 
     if value.texture.isEmpty()

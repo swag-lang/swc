@@ -289,6 +289,7 @@ struct RenderWorld
     cellFades:         Array!{f32}           // Signed screen coverage for a streamed cell transition.
     generations:       Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:         Array!{u32}
+    irradianceSlots:   HashTable!{u32, u32}     // World slot to baked irradiance index plus one, for authored bindings only.
     liveCount:         u64
     depthRevision:     u64     // Changes when placements or wind can change the depth of the scene.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
@@ -551,6 +552,11 @@ impl RenderWorld
         .cellFades[slot]   = 0
         .moving[slot]      = false
         .meshes[slot]      = NoMesh
+        if not .irradianceSlots.isEmpty()
+        {
+            .irradianceSlots.remove(slot)
+        }
+
         .instancesRevision += 1
         .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
@@ -658,6 +664,7 @@ impl RenderWorld
         .normalMatrices.clear()
         .boxes.clear()
         .meshes.clear()
+        .irradianceSlots = {}
         .mirrored.clear()
         .singular.clear()
         .moving.clear()
@@ -955,6 +962,9 @@ internal impl RenderWorld
 {
     // Returns the number of instance slots, live or free.
     mtd const slotCount()->u64 => .meshes.count
+
+    // Returns the atlas binding plus one, or zero for dynamic diffuse lighting alone.
+    mtd const bakedIrradianceOf(slot: u32)->u32 => .irradianceSlots.tryFind(slot)?.value orelse 0
 
     // Returns the item of kind `kind` that node `node` of the extracted scene places: its
     // instance of placement `placement`, or its light. An item naming nothing when the node
@@ -1282,6 +1292,7 @@ private impl RenderWorld
         }
 
         let first = .nodePlacements[index]
+        let baked = node.bakedIrradiance < scene.bakedIrradiance.count ? node.bakedIrradiance + 1 : 0
         for placement in count
         {
             let entry    = first + placement
@@ -1301,6 +1312,16 @@ private impl RenderWorld
             else
             {
                 .placements[entry] = .appendInstance(node.mesh, offset.multiplied(world), cast(u32, jointCount), cast(u32, weightCount))
+            }
+
+            let slot = .placements[entry].slot
+            if baked
+            {
+                .irradianceSlots[slot] = baked
+            }
+            else if not .irradianceSlots.isEmpty()
+            {
+                .irradianceSlots.remove(slot)
             }
         }
 

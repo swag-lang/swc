@@ -144,6 +144,7 @@ struct Renderer
     topPending:                          bool                 // The top level of the traced scene was still preparing in the last traced frame.
     defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
     decalGrid:                           ElementArray         // World-space projection lists in material paint order.
+    bakedIrradianceTable: BakedIrradianceTable
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.

@@ -51,6 +51,11 @@ impl Renderer
         try scene.validateTerrainMaterials()
         try scene.validateBakedIrradiance()
         try scene.validateReflectionCaptures()
+        if not scene.bakedLightVolume.indirection.isEmpty() and not scene.bakedLightVolume.isValid()
+        {
+            fail Core.Errors.InvalidFormatError{"Invalid baked light volume."}
+        }
+
         .releaseScene()
         defer #fail .releaseScene()
         .brdfRetryAt   = 0
@@ -134,6 +139,8 @@ impl Renderer
         // Images the importer left in their files stream in over the following frames.
         try .startStreaming(scene, uses.toSlice())
         .bakedIrradianceTable.describe(me, scene)
+        try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
+        .uploadedTextureBytes += .bakedLightVolume.bytes
         try .reflectionCaptureTable.upload(me, scene)
         .uploadedTextureBytes += .reflectionCaptureTable.bytes
 
@@ -653,6 +660,7 @@ internal impl Renderer
 
         .decalGrid.release(.device)
         .bakedIrradianceTable.release(.device)
+        .bakedLightVolume.release(.device)
         .reflectionCaptureTable.release(.device)
         .wetnessFields.release(.device)
         .wetnessLayout.clear()

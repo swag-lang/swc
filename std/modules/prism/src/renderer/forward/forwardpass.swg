@@ -537,6 +537,7 @@ impl ForwardPass
         result.environment = renderer.baker.record(environment)
         result.previousTransforms.y = renderer.bakedIrradianceTable.buffer.descriptor.index
         result.previousTransforms.z = renderer.reflectionCaptureTable.buffer.descriptor.index
+        result.previousTransforms.w = renderer.bakedLightVolume.buffer.descriptor.index
         return result
     }
 }

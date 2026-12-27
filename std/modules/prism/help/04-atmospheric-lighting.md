@@ -56,6 +56,12 @@ Each linear signed-distance channel attenuates only the light with the matching
 [[Prism.Light.bakedShadowKey]]. Dynamic shadows still apply. If the atlas has no resident
 level, the light uses its dynamic visibility alone.
 
+Set [[Prism.Scene.bakedLightVolume]] for a level with an authored irradiance field. Prism
+reads the three-band harmonics of the brick holding a receiver and evaluates diffuse lighting
+for its world-space normal. A resident surface lightmap takes precedence. Outside the volume,
+the ordinary dynamic indirect lighting applies. The volume uses bounded resident 3D textures
+and shares them among all receivers.
+
 ## Place reflection captures
 
 Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] and reference it

@@ -98,6 +98,7 @@ struct Scene
         materials:          Array!{Material}              // Surfaces used by primitives.
         bakedIrradiance:    Array!{BakedIrradiance}       // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
         bakedShadowMaps:    Array!{BakedShadowMap}        // Optional shadow bindings referenced by [[Prism.BakedIrradiance.shadowMap]].
+        bakedLightVolume:   BakedLightVolume              // Optional indirect irradiance for receivers without an atlas lightmap.
         reflectionCubes:    Array!{ReflectionCube}        // Authored specular cubemaps shared by the scene's reflection captures.
         reflectionCaptures: Array!{ReflectionCapture}     // World-space placements of the authored cubemaps.
         textures:           Array!{Texture}               // Images read through samplers, referenced by materials.

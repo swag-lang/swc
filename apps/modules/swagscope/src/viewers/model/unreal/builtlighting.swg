@@ -50,6 +50,7 @@ private struct BuiltLighting
     shadows:        HashTable!{Guid128, MeshShadowmap}
     lightChannels:  HashTable!{Guid128, u32}
     shadowTextures: HashTable!{s32, u32}
+    volume:         Prism.BakedLightVolume
 }
 
 func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package, nodes: [..] const s32, uvSets: [..] const s32, lights: *const HashTable!{Guid128, u32}) fail
@@ -99,6 +100,11 @@ func readMapBuiltLighting(scene: *Prism.Scene, root: string, map: *const Package
         var lighting: BuiltLighting
         try lighting.readRegistry(ref reader)
         try lighting.attachToScene(scene, map, nodes, uvSets, ref package, lights)
+        if scene.bakedLightVolume.indirection.isEmpty()
+        {
+            scene.bakedLightVolume = #move lighting.volume
+        }
+
         return
     }
 }
@@ -166,7 +172,7 @@ private impl BuiltLighting
             try skipArray(reader, 16)
         }
 
-        // Skip light volumes without allocating copies.
+        // Skip the legacy sparse light samples without allocating copies.
         let lightVolumeCount = try reader.count(MaximumBuildEntries)
         for lightVolumeCount
         {
@@ -187,16 +193,13 @@ private impl BuiltLighting
             try reader.skip(16)
             if try reader.number!{u32}()
             {
-                try reader.skip(37)     // Bounds and indirection dimensions.
-                try skipVolumeLayer(reader)
-                try reader.skip(16)     // Brick size and dimensions.
-                for 11
+                let budget = .volume.indirection.isEmpty() ? MaximumBakedBytes - .bytes : 0
+                var volume = try readBuiltLightVolume(reader, budget)
+                if not volume.indirection.isEmpty()
                 {
-                    try skipVolumeLayer(reader)
+                    .bytes  += volume.byteCount()
+                    .volume = #move volume
                 }
-
-                try skipArray(reader, 12)
-                try skipArray(reader, 4)
             }
         }
 
@@ -653,12 +656,6 @@ private func readVector4(reader: *Archive)->Vector4 fail
 private func skipArray(reader: *Archive, stride: u64) fail
 {
     try reader.skip(cast(u64, try reader.count(cast(u32, MaximumPackageBytes / stride))) * stride)
-}
-
-private func skipVolumeLayer(reader: *Archive) fail
-{
-    try skipArray(reader, 1)
-    discard try reader.text()
 }
 
 private func cubeByteCount(side: u32)->u64

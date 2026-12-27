@@ -224,10 +224,18 @@ impl TraceScene
 
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
-        let irradiance = .frame().irradiance.xy
-        if irradiance.x != 0 and irradiance.y != 0 and not result.isUnlit
+        if not result.isUnlit
         {
-            result.irradiance = .bakedIrradiance(irradiance, hit.instance, ref at, result.normal, ref result.bakedShadows)
+            let baked = .frame().irradiance
+            if baked.x != 0 and baked.y != 0
+            {
+                result.irradiance = .bakedIrradiance(baked.xy, hit.instance, ref at, result.normal, ref result.bakedShadows)
+            }
+
+            if result.irradiance.w == 0 and baked.w != 0
+            {
+                result.irradiance = bakedVolumeIrradiance(baked.w, result.position, result.normal)
+            }
         }
 
         if result.isFront or (flags & MaterialDoubleSided) != 0

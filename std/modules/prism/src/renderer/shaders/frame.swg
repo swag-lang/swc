@@ -27,7 +27,7 @@ struct FrameConstants
     previousViewProjection:   Columns4x4     // World to clip of the previous frame, without jitter.
     environment:              EnvironmentConstants
     transmissionSource:       U32x4     // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
-    previousTransforms:       U32x4     // Previous model transforms, baked irradiance and local reflection captures, zero for an absent table.
+    previousTransforms:       U32x4     // Previous models, irradiance atlas bindings, local reflection captures and the baked light volume.
     fogProfile:               F32x4
     fogExtra:                 F32x4
     fogRadiance:              F32x4

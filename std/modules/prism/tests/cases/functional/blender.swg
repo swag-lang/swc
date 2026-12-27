@@ -145,6 +145,14 @@ using Core, Core.Math
         let mesh = ref model.meshes[node.mesh]
         Swag.require(mesh.primitives.count == 2)
         Swag.require(mesh.primitives[0].triangleCount() == 2 and mesh.primitives[1].triangleCount() == 2)
+        let painted = ref mesh.primitives[0]
+        Swag.require(painted.tangents.count == painted.positions.count)
+        for tangent in painted.tangents
+        {
+            Swag.require(tangent.isEqualEpsilon({1, 0, 0, 1}, 1e-5))
+        }
+
+        Swag.require(mesh.primitives[1].tangents.isEmpty())
         let paint = ref model.materials[mesh.primitives[0].material]
         Swag.require(paint.name == "Packed paint")
         Swag.require(paint.metallic == 0.625 and paint.roughness == 0.375)

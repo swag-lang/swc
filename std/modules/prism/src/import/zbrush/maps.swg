@@ -9,47 +9,38 @@ private const DefaultParallaxDepthUv = 0.01_f32
 func loadMaterial(document: *const Document, scene: *Scene, directory: maybe string, inputBytes: u64, options: ImportOptions)->Material
 {
     var material = Material{name: document.material, metallic: 0}
-    if not directory or not document.uvs.count
-    {
-        if document.displacement.count
-        {
-            scene.noteIgnored("GoZ displacement map")
-        }
-
-        return material
-    }
-
     var loader  = Ply.TextureLoader{options: options, loadedBytes: inputBytes}
-    let diffuse = loadMap(ref loader, scene, directory, document.diffuse)
+    let hasUvs  = document.uvs.count != 0
+    let diffuse = loadMap(ref loader, scene, directory, mapName(document.diffuse), "diffuse", hasUvs)
     if diffuse != NoTexture
     {
         material.setTexture(.BaseColor, {texture: diffuse})
     }
 
-    let normal = loadMap(ref loader, scene, directory, document.normal)
+    let normal = loadMap(ref loader, scene, directory, mapName(document.normal), "normal", hasUvs)
     if normal != NoTexture
     {
         material.setTexture(.Normal, {texture: normal})
     }
 
-    if document.displacement.count
+    let displacement = mapName(document.displacement)
+    if not displacement.isEmpty()
     {
-        addRelief(ref loader, scene, ref material, directory, document.displacement)
+        addRelief(ref loader, scene, ref material, directory, displacement, hasUvs)
     }
 
     return material
 }
 
-private func addRelief(loader: *Ply.TextureLoader, scene: *Scene, material: *Material, directory: string, path: [..] const u8)
+private func addRelief(loader: *Ply.TextureLoader, scene: *Scene, material: *Material, directory: maybe string, name: string, hasUvs: bool)
 {
     // Packing changes the image bytes, so the input file cannot be deferred or uploaded as blocks.
     loader.options.deferImageFiles    = false
     loader.options.textureCompression = .None
 
-    let texture = loadMap(loader, scene, directory, path)
+    let texture = loadMap(loader, scene, directory, name, "displacement", hasUvs)
     if texture == NoTexture
     {
-        scene.noteIgnored("GoZ displacement map")
         return
     }
 
@@ -60,7 +51,7 @@ private func addRelief(loader: *Ply.TextureLoader, scene: *Scene, material: *Mat
         // This texture and image were appended together for the relief map.
         scene.textures.removeBack()
         scene.images.removeBack()
-        scene.noteIgnored("GoZ displacement map")
+        noteMap(scene, "displacement", name, "could not be converted to scalar relief")
         return
     }
 
@@ -113,18 +104,38 @@ private func packHeight(image: *const Pixel.Image, options: ImportOptions)->Pixe
     return result
 }
 
-// GoZ can give the exporter machine's absolute path. Only the name of a co-located image is
-// used in that case. Relative paths still pass the texture loader's containment check.
-private func loadMap(loader: *Ply.TextureLoader, scene: *Scene, directory: string, bytes: [..] const u8)->u32
+private func mapName(bytes: [..] const u8)->String
 {
     let text = textBytes(bytes)
-    if not text.count
+    return Utf8.isValid(text) ? String.from(cast(string, text)) : Text.decode(text, .Windows1252)
+}
+
+private func noteMap(scene: *Scene, slot, name, reason: string)
+{
+    scene.noteIgnored(Format.toString("GoZ % map '%' %", slot, name, reason))
+}
+
+private func loadMap(loader: *Ply.TextureLoader, scene: *Scene, directory: maybe string, name, slot: string, hasUvs: bool)->u32
+{
+    if not name.count
     {
         return NoTexture
     }
 
-    let name = Utf8.isValid(text) ? String.from(cast(string, text)) : Text.decode(text, .Windows1252)
-    var path = name.toString()
+    if not hasUvs
+    {
+        noteMap(scene, slot, name, "needs UV coordinates")
+        return NoTexture
+    }
+
+    if not directory
+    {
+        noteMap(scene, slot, name, "needs a model directory")
+        return NoTexture
+    }
+
+    // An absolute path names a co-located image. The loader checks containment for relative paths.
+    var path = name
     if path[0] == '/' or path[0] == '\\' or (path.count >= 2 and path[1] == ':')
     {
         for index in reversed(path.count) where path[index] == '/' or path[index] == '\\' or path[index] == ':'
@@ -134,5 +145,11 @@ private func loadMap(loader: *Ply.TextureLoader, scene: *Scene, directory: strin
         }
     }
 
-    return loader.load(scene, directory, path)
+    let texture = loader.load(scene, directory, path)
+    if texture == NoTexture
+    {
+        noteMap(scene, slot, name, "could not be loaded")
+    }
+
+    return texture
 }

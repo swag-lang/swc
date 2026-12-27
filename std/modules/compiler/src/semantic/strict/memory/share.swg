@@ -162,6 +162,7 @@ impl MemoryChecker
             let store  = .sharedField(ref event, object, 0, .types.sizeOf(type), 0)
             if store != NoValue
             {
+                .canAssume = .canAssume or .hasLost
                 .report(.StrictErrSharedArgument, .stores[store].at, {"field", String.from(.eventName(ref event))})
             }
         }

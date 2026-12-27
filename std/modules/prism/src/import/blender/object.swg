@@ -1,13 +1,17 @@
 #global namespace Blender
 
-using Core, Core.Math, Core.Errors
+using Core, Core.Math
+
+const ObjectParent   = 0_u64
+const SkeletonParent = 4_u64
+const BoneParent     = 7_u64
 
 impl Document
 {
-    mtd const objectTransform(object: Record, parented: bool)->Matrix4x4 fail
+    mtd const objectTransform(object: Record, adjustment: Matrix4x4)->Matrix4x4 fail
     {
         let values = try .objectValues(object)
-        let matrix = values.matrix().multiplied(try .objectAdjustment(object, parented))
+        let matrix = values.matrix().multiplied(adjustment)
         for row in 4
         {
             for column in 4 where not Math.isFinite(matrix.m[row, column])
@@ -19,18 +23,10 @@ impl Document
         return matrix
     }
 
-    mtd const objectAdjustment(object: Record, parented: bool)->Matrix4x4 fail
+    mtd const objectParentType(object: Record)->u64 fail => (try .numberIf(object, "partype")) & 15
+
+    mtd const objectParentInverse(object: Record)->Matrix4x4 fail
     {
-        if not parented
-        {
-            return Matrix4x4.createIdentity()
-        }
-
-        if (try .numberIf(object, "partype") & 15) != 0
-        {
-            fail UnsupportedFormatError{"Blender object uses a bone or vertex parent"}
-        }
-
         let start = try .fieldOffset(object, try .field(object, "parentinv"), 64)
         var inverse: Matrix4x4
         for index in 16

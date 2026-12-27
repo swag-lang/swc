@@ -50,13 +50,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #ui #3d
 - Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
   triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
-  answer automation, but the viewer shows no node tree, selection or material facts.
+  answer automation. The viewer lacks a node tree, selection and material facts.
+  The scene summary drops the importer notices that describe material and geometry fallbacks.
 - Next: add a node tree with selection synchronized to the view, and facts for the file and the
   selection: node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
-  formats, bounds and units, and the glTF extensions used or ignored.
+  formats, bounds, units, and the notices issued by the selected importer. Keep notices
+  available through the scene inspection command and the viewer.
 - Done when: selecting a node in the tree or the view highlights it in both, its facts can be
-  copied, and the counts match the importer on every fixture.
-- Related: app.scope.model.001, app.scope.viewers.006
+  copied, the counts match the importer on every fixture, and partial imports expose the
+  notice for the omitted feature while keeping the model usable.
+- Related: app.scope.model.001, app.scope.viewers.006, std.prism.import.001
 
 ### app.scope.model.004 — Show inspection display modes
 

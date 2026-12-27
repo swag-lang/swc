@@ -28,7 +28,7 @@ It does not aim at other targets than Vulkan in the first version.
 | GLSL sources of Prism | 136 files, 27,333 lines | Written again in Swag, then removed |
 | GLSL compiler of Prism | 27,161 lines, of which about 9,300 optimized and wrote SPIR-V | Removed |
 | Reflection, layout, remap and cook around it | about 1,060 lines, with a public API | The reflection and the layout stay, the rest is removed |
-| GLSL 3.30 sources of Pixel | 15 files, 966 lines | Not part of this design for now |
+| GLSL 3.30 sources of Pixel | 15 files, 966 lines | Replaced by [One GPU layer](../../../backlog/design.gpu.md) |
 
 The GLSL had about 440 conditions of the preprocessor, and 60 structures of push constants that were often written twice, in Swag and
 in GLSL, where nothing checked that the two agreed. A material permutation is a 64-bit `ShaderKey` found when a model is
@@ -750,8 +750,8 @@ Each phase leaves `master` working.
 | 2. Port (done) | Prism | The compiler in Prism, then the shaders in Swag beside the GLSL: compute first, then graphics, then materials with every `ShaderKey` | Every pipeline draws the same picture in both languages, and passes the rule |
 | 3. Switch (done, but for the kept statistics) | Prism | Swag becomes the only language. The GLSL, its compiler, its tests and the preludes go | Prism has no other shader language |
 
-Pixel comes later, if at all: it gives GLSL 3.30 to OpenGL, which takes no SPIR-V at this version. Nothing here
-depends on it.
+Pixel follows with its own plan, [One GPU layer](../../../backlog/design.gpu.md): it leaves OpenGL, and its shaders become Swag
+functions. Nothing here depends on it.
 
 A codec that reads the shaders of other languages, as Prism reads images and scenes, was a part of this design. It is
 left out: the shaders of Prism are written again by hand, and nothing else needs it now.

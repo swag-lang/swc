@@ -138,3 +138,22 @@ private const Source =
     let actual = work.run("run -f k.swg")
     Swag.require(Utf8.contains(actual, "true true"), actual.toString())
 }
+
+// The host judges what a file says outside of its functions, once: its shaders do not judge it for their own machine.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m.swg",
+             """
+            struct Push { target: u32 }
+            #assert(#arch == Swag.TargetArch.X86_64)
+            #print("said once\\n")
+
+            #[Swag.Shader(.Compute)]
+            func one(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = 1; }
+
+            #main { Swag.print(Swag.shaderOf(one).words[0] == 0x0723_0203) }
+            """)
+    let actual = work.run("run -f m.swg")
+    Swag.require(Utf8.contains(actual, "true") and Utf8.indexOf(actual, "said once") == Utf8.lastIndexOf(actual, "said once"), actual.toString())
+}

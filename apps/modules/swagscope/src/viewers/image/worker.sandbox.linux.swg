@@ -1,4 +1,4 @@
-#global if #os == Swag.TargetOs.Linux and #arch != Swag.TargetArch.SpirV
+#global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace Viewers.Picture.Worker
 

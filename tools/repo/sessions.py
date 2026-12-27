@@ -193,7 +193,7 @@ def main(arguments=None):
     args = parser.parse_args(arguments)
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
-    channel = Channel(Path(__file__).resolve().parent.parent, args.remote)
+    channel = Channel(Path(__file__).resolve().parents[2], args.remote)
 
     if args.action == 'join':
         channel.join(args.name, args.doing, args.files)

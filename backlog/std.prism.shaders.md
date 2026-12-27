@@ -319,3 +319,13 @@ Correctness and performance work on the shaders, including material sampling, vi
   the traced reflections on.
 - Done when: the measures of a device are here, with any pass that got no faster explained.
 - Related: std.prism.shaders.001
+
+### std.prism.shaders.088 — Explain the rare black pixels of the ocean example
+
+- Tags: #bug #investigate #3d
+- Evidence: the ocean of `examples/scripts/shaders.swgs`, on lavapipe at 1280 by 720, shows 3 to 9 black pixels in an image, where the color is
+  not a number. The mathematical functions of the shader, run alone on millions of values, gave none, and the place, the ray and the
+  eye are finite there. No other device has drawn the scene.
+- Analysis: neither the driver nor the compiler is proven to be the cause.
+- Next: write the intermediate values of one such pixel in a buffer, then compare with `Prism.CpuDevice` on the same inputs.
+- Done when: the operation that makes the value is known, and fixed where it is wrong.

@@ -219,7 +219,7 @@ geometry casts shadows with the source wind response. This option uses KTX2 atla
 requires a device with target texel readback.
 
 ```sh
-swc run -f tools/std/prism/impostor-bake.swgs -bc release \
+swc run -f bench/render-benchmark/impostors/impostor-bake.swgs -bc release \
   --run-arg source: --run-arg /tmp/forest.glb --run-arg mesh: --run-arg 3 \
   --run-arg output: --run-arg /tmp/rock.swagpack
 

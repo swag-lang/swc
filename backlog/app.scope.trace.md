@@ -4,7 +4,7 @@ This domain owns general-purpose, offline performance trace inspection. Scope re
 Trace Event JSON from any producer and imports native Perfetto traces through Trace Processor.
 Timeline navigation, search, measurement, and analysis work from recorded trace data. Capture
 metadata can add more precise readings when a producer supplies it. The
-[Prism capture guide](../tools/std/prism/profile.md) documents one producer. Shared viewer
+[Prism capture guide](../tools/std/prism/profile/README.md) documents one producer. Shared viewer
 lifecycle, resource policy, and standalone delivery are covered by
 [app.scope.viewers.md](app.scope.viewers.md).
 

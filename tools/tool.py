@@ -32,12 +32,12 @@ COMPILER_SUITES = (*SOURCE_SUITES, 'workspace')
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
-    'batches': 'test-batches.py',
-    'sessions': 'sessions.py',
-    'clauses': 'clauses.py',
-    'wsl': 'linux.py',
-    'linux-tests': 'linux-tests.py',
-    'package-linux': 'package-linux.py',
+    'batches': 'repo/test-batches.py',
+    'sessions': 'repo/sessions.py',
+    'clauses': 'repo/clauses.py',
+    'wsl': 'host/linux.py',
+    'linux-tests': 'host/linux-tests.py',
+    'package-linux': 'host/package-linux.py',
     'swc': 'compiler/bootstrap.py',
 }
 TEST_TAG = re.compile(r'^\s*#\[\s*Swag\.TestTag\(\s*"([^"]+)"\s*\)\s*\]', re.MULTILINE)
@@ -512,7 +512,8 @@ def main(arguments=None):
         return subprocess.call([sys.executable, str(root / 'tools' / HOST_TOOLS[tool]), *arguments])
     if tool == 'setup':
         if not windows:
-            return subprocess.call(['bash', str(root / 'tools/setup.sh'), *arguments])
+            return subprocess.call(['bash', str(root / 'tools/host/setup.sh'), *arguments])
+        sys.path.insert(0, str(root / 'tools/host'))
         from windows_tools import setup
         return setup(root, arguments)
     if tool not in ('tests', 'unittests', 'goldens', *WORKSPACES, *COMPILER_TOOLS):

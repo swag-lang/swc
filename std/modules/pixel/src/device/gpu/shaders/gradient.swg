@@ -13,6 +13,7 @@ enum BrushSource: u32
     Sweep
     GrayTexture
     GrayAtlasRect
+    Hatch
 }
 
 enum SpreadMode: u32

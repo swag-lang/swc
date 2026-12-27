@@ -1210,9 +1210,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.193 — Finish FBX import
 
 - Tags: #feature #conformance #rendering #3d
-- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
-  layers over the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a
-  volume, no reflection image of its own and one texture per slot.
+- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights and the texture layers over
+  the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a volume
+  and one texture per slot.
 - Evidence: the face of an area light, or the diameter of its sphere, is one unit of the file times
   the scale of its model, by choice, since no FBX file states a size. Its luminance is its intensity
   over its area, so it lights a far surface like a point light (`fbx.lights.swg`).

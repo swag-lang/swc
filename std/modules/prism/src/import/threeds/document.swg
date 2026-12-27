@@ -34,6 +34,7 @@ struct MaterialEntry
     specularMap:  MapEntry
     shininessMap: MapEntry
     glowMap:      MapEntry
+    reflection:   MapEntry
 }
 
 // The faces of a mesh drawn with one material.
@@ -225,7 +226,8 @@ impl Document
             case 0xA33D: result.glowMap = try readMap(data)
             case 0xA33A: result.secondMap = try readMap(data)
             case 0xA33C: result.shininessMap = try readMap(data)
-            case 0xA220: try .ignoreMap(data, "3DS reflection map")
+            case 0xA220: result.reflection = try readMap(data)
+            case 0xA310: .ignore("3DS automatic reflection map")
 
             // The masks of the maps, from the texture to the reflection.
             case 0xA33E, 0xA340, 0xA342, 0xA344, 0xA346, 0xA348, 0xA34A, 0xA34C: try .ignoreMap(data, "3DS map mask")

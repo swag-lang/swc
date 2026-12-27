@@ -39,10 +39,11 @@ enum TextureSlot: u32
     DiffuseTransmission          // Diffuse transmission factor in A.
     DiffuseTransmissionColor     // sRGB diffuse transmission color in RGB.
     Opacity                      // Opacity in R, multiplied with base color alpha in raster passes.
+    Reflection                   // sRGB radiance in RGB, read by world-space reflection direction with the panorama convention of Prism environments.
 }
 
 // Number of values of [[Prism.TextureSlot]], the length of [[Prism.Material.textures]].
-const TextureSlotCount = 20_u32
+const TextureSlotCount = 21_u32
 
 // Shading features beyond the metallic-roughness core that change a [[Prism.Material]]'s look.
 //
@@ -290,6 +291,16 @@ struct FiberParameters
     }
 }
 
+// The vertex color channels that multiply a material's base color and opacity.
+#[Swag.EnumFlags]
+enum VertexColorChannels: u32
+{
+    None = 0     // The surface ignores the vertex colors.
+    Rgb  = 1     // Linear RGB multiplies the base color.
+    Alpha = 2    // Alpha multiplies the opacity.
+    All = 3      // Both multiplications apply.
+}
+
 // Describes how a surface reflects and transmits light, after the glTF metallic-roughness model
 // and its ratified material extensions.
 //
@@ -336,6 +347,9 @@ struct Material
         subsurface:          SubsurfaceParameters              // Diffuse scattering within a solid surface.
         fiber:               FiberParameters                   // Hair and fur reflectance along the mesh tangents.
         iris:                IrisParameters                    // Direct light that reaches a matte iris through its corneal cap.
+        vertexColorChannels: VertexColorChannels = .All    // Channels that tint the surface; terrain keeps using all four as layer weights.
+        reflectionStrength:  f32 = 1                           // Share of the environment reflection supplied by the Reflection texture, from 0 to 1.
+        reflectionSphereMap: bool                              // Reads the Reflection texture as a mirror-ball projection instead of a latitude-longitude panorama.
         terrain:             TerrainMaterial                   // Layer palette read from the vertex's RGBA weights.
         wetnessResponse:     f32                               // Strength of the local wetness layer on an opaque lit surface, from 0 to 1. Zero opts out.
     }
@@ -440,7 +454,7 @@ impl Material
             result |= .Fiber
         }
 
-        for reference in .textures where reference.isPresent() and not reference.transform.isIdentity()
+        for reference, slot in .textures where slot != cast(u32, TextureSlot.Reflection) and reference.isPresent() and not reference.transform.isIdentity()
         {
             result |= .TextureTransform
             break

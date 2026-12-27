@@ -53,6 +53,7 @@ struct GpuPaintRecording
     filter:          GpuLayerFilter
     paintAlpha:      bool
     alphaStart:      u64
+    hatchTile:       [2] u32
     alphaDraws:      Array!{GpuPaintDraw}
     nextEffect:      u32
     uploadedAtlases: Array!{*GlyphAtlas}
@@ -63,10 +64,10 @@ struct GpuPaintRecording
 
 impl GpuPaintRecording
 {
-    mtd bindBrush(brush: BrushBinding) fail
+    mtd bindBrush(brush: BrushBinding)
     {
         .brush  = brush
-        .source = try brushSource(brush)
+        .source = brushSource(brush)
         switch .source
         {
         case .Linear, .Radial, .Sweep:
@@ -76,6 +77,9 @@ impl GpuPaintRecording
         case .AtlasRect:
             .brushIndex = .nextAtlas
             .nextAtlas  += 1
+
+        case .Hatch:
+            .hatchTile = Hatch.packedTile(brush.hatch)
 
         default:
             break
@@ -305,6 +309,12 @@ impl GpuPaintRecording
                 draw.brush.source = .source == .AtlasRect ? .GrayAtlasRect : .GrayTexture
             }
         }
+        else if .source == .Hatch
+        {
+            draw.brush.dataBuffer = .hatchTile[0]
+            draw.brush.dataIndex  = .hatchTile[1]
+            draw.brush.mapping    = {[1, 1], [-.brush.boundRect.x, -.brush.boundRect.y]}
+        }
 
         if mask != .None
         {
@@ -449,10 +459,10 @@ internal impl RenderGpu
                 try record.drawBatch(me, painter, cmd.drawTriangles)
 
             case .BindTexture0:
-                try record.bindBrush(cmd.texture0)
+                record.bindBrush(cmd.texture0)
 
             case .ResetTexture0:
-                try record.bindBrush({})
+                record.bindBrush({})
 
             case .SetClippingRect:
                 record.setClip(cmd.clippingRect.rect)

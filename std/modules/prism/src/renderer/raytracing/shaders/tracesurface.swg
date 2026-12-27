@@ -28,6 +28,7 @@ struct TraceSurface
     specular:     f32       // Specular factor.
     emission:     F32x3     // Radiance toward the ray, zero from the back of a surface with one side.
     transmission: F32x4     // Tint and factor of the diffuse transmission.
+    irradiance:   F32x4     // Baked indirect diffuse irradiance, with validity in W.
 }
 
 // The fifth power of the Fresnel term of Schlick.
@@ -54,6 +55,33 @@ func refract(direction, normal: F32x3, ratio: f32)->F32x3
 
 impl TraceScene
 {
+    mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates)->F32x4
+    {
+        let index = bufferAt!{u32}(tables.y)[instance]
+        if index == 0
+        {
+            return splat4(0)
+        }
+
+        let map = irradianceSample(tables.x, index)
+        if map.texture == 0
+        {
+            return splat4(0)
+        }
+
+        let place = .setPlace(at, map.set)
+        var level = 0_f32
+        if place.area > 0
+        {
+            let size = cast(F32x2, Swag.Gpu.extent(textureAt(map.texture)))
+            let area = place.area * edgeArea(map.u.xy, map.v.xy)
+            level = 0.5 * Swag.log2(Swag.max(1, area * size.x * size.y))
+        }
+
+        return withAlpha(sampleTexture(map.texture, map.sampler, map.position(place.uv), level).xyz * map.strength, 1)
+    }
+
+
     // Returns the surface at a hit of a ray, whose maps are averaged over the patch that `footprint` covers across the ray.
     //
     // `isPlace` asks for the place of the hit alone. The normal of its triangle is then the authored one, on either side.
@@ -111,6 +139,12 @@ impl TraceScene
             at.uvArea    = at.footprint * edgeArea(uvB - uvA, uvC - uvA)
         }
 
+        let irradiance = .frame().irradiance.xy
+        if irradiance.x != 0 and irradiance.y != 0
+        {
+            result.irradiance = .bakedIrradiance(irradiance, hit.instance, ref at)
+        }
+
         let material = .material(primitive.z)
         let emission = material.emission
         let flags    = cast #bit (u32, emission.w)
@@ -118,7 +152,7 @@ impl TraceScene
         let textures = material.textures
         let samplers = material.samplers
         let paint    = .vertexColor(triangle.xyz, primitive.w, w)
-        var base     = material.base * paint
+        var base     = material.base * ((flags & MaterialIgnoresVertexRgb) == 0 ? withAlpha(paint.xyz, 1) : splat4(1))
         if textures.x != 0
         {
             base *= .sampleHitMap(textures.x, samplers.x, ref at, primitive.z, flags, MapBaseColor)

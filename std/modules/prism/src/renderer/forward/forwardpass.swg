@@ -36,7 +36,10 @@ impl Shading.MaterialConstants
         var result: #returntype
         with material
         {
-            result.baseColor  = vectorOf(.baseColor)
+            result.vertexColorChannels = cast(u32, .vertexColorChannels)
+            let reflection = Math.isFinite(.reflectionStrength) ? Math.saturate(.reflectionStrength) : 0
+            result.reflectionStrength = .reflectionSphereMap ? -reflection : reflection
+            result.baseColor = vectorOf(.baseColor)
             result.emissive   = [.emissive.x * .emissiveStrength, .emissive.y * .emissiveStrength, .emissive.z * .emissiveStrength, 0]
             result.surface    = [.metallic, .roughness, .normalScale, .occlusionStrength]
             result.dielectric = [.ior, .specular.factor, .alphaCutoff, .transmission]
@@ -111,7 +114,9 @@ impl Shading.DrawConstants
         let range       = world.deformationOf(slot)
         let deformation = cast(Shading.U32x4, [range.joints, world.jointCounts[slot], range.weights, world.weightCounts[slot]])
         let wind        = vectorOf(world.windOf(world.meshes[slot]))
+        let irradiance  = world.bakedIrradianceOf(cast(u32, slot))
         if uploaded and
+           .irradiance() == irradiance and
            Memory.bytesEqual(ref .wind, ref wind) and
            Memory.bytesEqual(ref .model, ref model) and
            Memory.bytesEqual(ref .deformation, ref deformation)
@@ -126,6 +131,7 @@ impl Shading.DrawConstants
         .normals      = [normals[0], normals[1], normals[2]]
         .normals[0].w = world.singular[slot] ? 0 : 1
         .normals[1].w = world.mirrored[slot] ? -1 : 1
+        .normals[2].w = cast #bit(f32, irradiance)
         return true
     }
 }
@@ -529,6 +535,7 @@ impl ForwardPass
         let environment = unwrap renderer.frameEnvironment
         var result      = frame
         result.environment = renderer.baker.record(environment)
+        result.previousTransforms.y = renderer.bakedIrradianceTable.buffer.descriptor.index
         return result
     }
 }

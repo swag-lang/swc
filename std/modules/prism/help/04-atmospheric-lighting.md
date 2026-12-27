@@ -1,4 +1,6 @@
-# Atmospheric lighting
+# Light the scene
+
+## Atmospheric lighting
 
 `RenderSettings.solarSky` supplies atmospheric dome illumination and one direct solar source. It
 is enabled by default with the terrestrial profile at local noon. The procedural sun lights scene
@@ -16,3 +18,31 @@ renderer.settings.solarSky.hour = 17.5
 atmospheric turbidity. The sun color tints its direct illumination. Directional scene lights are
 additional direct sources; their `Light.color` sets each source's linear RGB color. Prism keeps
 the four brightest directional sources for raster lighting, shadows, and global illumination.
+
+## Attach an irradiance atlas
+
+Add one [[Prism.BakedIrradiance]] for each mapping from mesh UVs to the atlas. Assign its index to
+[[Prism.Node.bakedIrradiance]]. Two nodes may place the same mesh and read different regions of the
+same atlas texture. Supply the chosen UV set on every primitive of the mesh. Use a separate node
+when a placement needs its own region.
+
+```swag
+let binding = cast(u32, scene.bakedIrradiance.count)
+scene.bakedIrradiance.add({map: {texture: atlas, texCoord: 1,
+                                transform: {scale: {0.5, 0.5}, offset: {0.5, 0}}}})
+scene.nodes[placement].bakedIrradiance = binding
+```
+
+Store indirect irradiance in the atlas. A resident atlas supplies the diffuse indirect term, and
+punctual lights still illuminate and cast shadows on its receivers. Leave padding in the atlas
+around each UV island for the levels used at a distance. An [[Prism.ImageFile]] can supply the
+atlas through the renderer's image streaming budget. A placement uses the scene's dynamic
+indirect diffuse lighting until its atlas has a resident level.
+
+## Supply a material reflection map
+
+Assign a texture to [[Prism.TextureSlot.Reflection]]. The material reads it by the reflected world
+space direction, with the same panorama axes as the environment. [[Prism.Material.reflectionSphereMap]]
+selects the mirror-ball projection. [[Prism.Material.reflectionStrength]] controls how much of the
+material's reflected environment comes from the map. The material still shades direct light and
+uses its roughness when reading the reflection image.

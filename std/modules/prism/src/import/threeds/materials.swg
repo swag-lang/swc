@@ -84,6 +84,13 @@ impl MaterialLibrary
             result.setTexture(.Emissive, base)
         }
 
+        if entry.reflection.isUsed()
+        {
+            result.setTexture(.Reflection, .load(ref entry.reflection, .Emissive))
+            result.reflectionStrength  = entry.reflection.amount
+            result.reflectionSphereMap = true
+        }
+
         let bump = .load(ref entry.bumpMap, .Bump)
         if bump.isPresent()
         {

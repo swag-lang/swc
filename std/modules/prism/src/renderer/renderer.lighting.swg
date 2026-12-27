@@ -783,6 +783,7 @@ private impl Renderer
             frame.counts[3] |= Shading.FramePanorama
         }
 
+        frame.irradiance.x = .bakedIrradianceTable.buffer.descriptor.index
         try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
         let top = try .prepareTracedStructures()
         try .rayScene.writeFrame(.device, top)

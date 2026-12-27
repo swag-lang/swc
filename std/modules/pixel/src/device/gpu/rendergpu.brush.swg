@@ -37,7 +37,7 @@ func dropTable(device: Gpu.IDevice, table: GpuPaintTable)
     }
 }
 
-func brushSource(brush: BrushBinding)->DeviceShaders.BrushSource fail
+func brushSource(brush: BrushBinding)->DeviceShaders.BrushSource
 {
     switch #complete brush.type
     {
@@ -46,7 +46,7 @@ func brushSource(brush: BrushBinding)->DeviceShaders.BrushSource fail
     case .LinearGradient: return .Linear
     case .RadialGradient: return .Radial
     case .SweepGradient:  return .Sweep
-    case .Hatch:          fail RenderResourceError{"hatch paint is unavailable in this renderer draft"}
+    case .Hatch:          return .Hatch
     }
 }
 
@@ -105,7 +105,7 @@ internal impl RenderGpu
         var gradientCount, atlasCount: u64
         for cmd in painter.commandBuffer where cmd.op is .BindTexture0
         {
-            switch try brushSource(cmd.texture0)
+            switch brushSource(cmd.texture0)
             {
             case .Linear, .Radial, .Sweep: gradientCount += 1
             case .AtlasRect: atlasCount += 1
@@ -128,7 +128,7 @@ internal impl RenderGpu
         for cmd in painter.commandBuffer where cmd.op is .BindTexture0
         {
             let brush  = cmd.texture0
-            let source = try brushSource(brush)
+            let source = brushSource(brush)
             switch source
             {
             case .Linear, .Radial, .Sweep:

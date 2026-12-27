@@ -760,7 +760,8 @@ impl LitSurface
     // creases. With it, the hits bring their light for the share of the hemisphere that they cover, and the surroundings light the rest,
     // times the smaller of the visibility and of this rest: both measure what the near geometry hides. The rays of the final gather cover
     // the whole hemisphere, so its share tells how much of its history is there, and the surroundings keep their own occlusion.
-    mtd const surroundings(given: ScreenLight, through: ThroughLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
+    mtd const surroundings(given: ScreenLight, through: ThroughLight, field: ProbeField, hasProbes, isBlended: bool,
+                           baked: F32x4, material: *const MaterialConstants)->F32x3
     {
         let sky    = .sky
         let core   = ref .core
@@ -776,9 +777,9 @@ impl LitSurface
         if hasProbes and field.volume != 0
         {
             let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
-            let hasDiffuse = screen.needsDiffuse or .key.has(SurfaceKey.Sheen)
+            let hasDiffuse = (baked.w == 0 and screen.needsDiffuse) or .key.has(SurfaceKey.Sheen)
             probes = field.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
-            if screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
+            if baked.w == 0 and screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the
                 // point: it limits what the volume has in excess, but not the narrow reflections.
@@ -836,6 +837,11 @@ impl LitSurface
             diffuse *= bounceVisibility(.ambientVisibility, core.baseColor * (1 - core.metallic))
         }
 
+        if baked.w > 0
+        {
+            diffuse = baked.xyz * (albedo / Pi)
+        }
+
         if .key.has(SurfaceKey.DiffuseTransmission)
         {
             diffuse = mix(diffuse, through.scattered, .layers.scatter)
@@ -851,7 +857,18 @@ impl LitSurface
         if screen.reflection.w < 1
         {
             let lobe = MirrorLobe{mirrored, core.roughness, .specularOcclusion * screen.reflected, Swag.min(screen.reflected, .nearVisibility), screen.emissionShare}
-            specular += (mirroredLight(sky, lobe, ref probes, not isBlended) + screen.emission) * (1 - screen.reflection.w)
+            let maps = material.maps[ReflectionMapIndex]
+            var mapped: F32x4
+            if maps.x != 0 and material.reflectionStrength != 0
+            {
+                mapped = mappedReflection(mirrored, core.roughness, material.reflectionStrength, maps,
+                                          material.mappings[ReflectionMapIndex * 2].xyz, material.mappings[ReflectionMapIndex * 2 + 1].xyz)
+            }
+
+            let reflected = mapped.xyz * (.specularOcclusion * screen.reflected)
+            let ambient   = mapped.w == 1 ? reflected :
+                            mix(mirroredLight(sky, lobe, ref probes, not isBlended), reflected, mapped.w)
+            specular += (ambient + screen.emission) * (1 - screen.reflection.w)
         }
 
         if .key.hasMap(.Normal)

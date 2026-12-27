@@ -3347,7 +3347,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.156 — Preserve directionality in imported baked irradiance
 
 - Tags: #feature #rendering #3d #import
-- Evidence: Treatment Station binds six directional atlases to 1,068 placements, including
+- Evidence: Treatment Station binds ten directional atlases to 1,068 placements, including
   12 recovered single-chart placements and 889 recovered multi-chart placements. Overview
   increases from 31 to 69 placements with lightmaps. The UE4.26 replay matches the reference
   on 107,052 triangle corners after render-vertex UV conversion. The importer also checks

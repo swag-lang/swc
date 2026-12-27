@@ -46,7 +46,7 @@ using Core
     Swag.require(buffer.count == 4)
     expect canvas.draw({fragment: Swag.shaderOf(showTint)}, TintsPush{frame: canvas.frame, tints: buffer.constElements})
     discard expect canvas.present()
-    Swag.require((expect canvas.gpu().readTarget(canvas.target)).pixelColor(1, 1).argb == Pixel.Argb.Blue)
+    Swag.require((expect Prism.readTarget(canvas.gpu(), canvas.target)).pixelColor(1, 1).argb == Pixel.Argb.Blue)
 }
 
 // The coordinates of a canvas put zero at the center and keep circles round.

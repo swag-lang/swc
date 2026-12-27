@@ -9,7 +9,7 @@ private const CanvasStartupPeer    = "--gui-vulkan-startup-canvas"
 private const MissingDriverMessage = "No usable Vulkan driver could create a Vulkan 1.3 instance"
 
 #[Swag.Shader(.Fragment)]
-func startupCanvasShader(_: Gpu.Canvas.Frame, #[Swag.StageInput] _: Gpu.Canvas.Point)->Gpu.Canvas.F32x4 => [1, 0, 0, 1]
+func startupCanvasShader(_: Gpu.Canvas.Frame, #[Swag.StageInput] _: Gpu.Canvas.Point)->Math.Simd.F32x4 => [1, 0, 0, 1]
 
 #premain
 {

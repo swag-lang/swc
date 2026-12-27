@@ -2,14 +2,15 @@
 //! Role: This file reconstructs the macroblock rows of a large lossy image beside the token parser.
 //
 #global namespace Webp
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
 // Smaller pictures finish before a second worker repays its start.
 private const PipelinePixels = 128 * 1024
 
-// Parsed rows that can wait for their reconstruction.
-private const PipelineRows = 4
+// Rows that are parsed while the ones before them are reconstructed.
+private const BatchRows = 8
 
 // Reconstructed rows kept for prediction and for the delayed loop filter.
 private const WindowRows = 8
@@ -31,8 +32,11 @@ private struct Vp8ParsedBlock
 // Reconstructs, filters, and writes the rows of a picture in order.
 struct Vp8RowWriter
 {
-    decoder:  *Vp8Decoder
-    result:   *Image
+    #[Swag.View]
+    decoder: *Vp8Decoder
+    #[Swag.View]
+    result: *Image
+    #[Swag.View]
     alpha:    [..] const u8
     factor:   s32     // Reduction of the picture for a preview.
     row:      s32
@@ -62,15 +66,19 @@ impl Vp8RowWriter
         }
 
         // Keep the previous two rows contiguous for the next horizontal boundary filter.
-        let decoder   = .decoder
-        let yRowBytes = cast(u64, decoder.yStride) * 16
-        let cRowBytes = cast(u64, decoder.cStride) * 8
-        Memory.copy(decoder.y.storage(), decoder.y.storage() + yRowBytes * (WindowRows - 2), yRowBytes * 2)
-        Memory.copy(decoder.cb.storage(), decoder.cb.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-        Memory.copy(decoder.cr.storage(), decoder.cr.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-        let params = decoder.perMbFilterParams.storage()
-        Memory.copy(params + decoder.mbWidth, params + (WindowRows - 1) * decoder.mbWidth, cast(u64, decoder.mbWidth) * #sizeof(Vp8FilterParam))
+        let decoder = .decoder
+        keepLastRows(decoder.y.toSlice(), cast(u64, decoder.yStride) * 16)
+        keepLastRows(decoder.cb.toSlice(), cast(u64, decoder.cStride) * 8)
+        keepLastRows(decoder.cr.toSlice(), cast(u64, decoder.cStride) * 8)
+        let params  = decoder.perMbFilterParams.toSlice()
+        let mbWidth = cast(u64, decoder.mbWidth)
+        Slice.copy(params[mbWidth until 2 * mbWidth], params[(WindowRows - 1) * mbWidth until WindowRows * mbWidth])
         .storageY = 2
+    }
+
+    private func keepLastRows(plane: [..] u8, size: u64)
+    {
+        Slice.copy(plane[0 until size * 2], plane[size * (WindowRows - 2) until size * WindowRows])
     }
 
     // Filters the row above the current one, which still supplied unfiltered prediction samples.
@@ -103,138 +111,102 @@ impl Vp8RowWriter
     }
 }
 
-// Rows pass from the parser to the reconstruction through a ring.
-//
-// The parser never waits for a worker that did not start. It reconstructs a row itself instead,
-// so that decoders which occupy every worker still advance.
-#[Swag.NoCopy]
-private struct Vp8Pipeline
+// Rows that are parsed, and that wait for their reconstruction.
+private struct Vp8ParsedRows
 {
-    writer:    Vp8RowWriter
-    blocks:    Array!{Vp8ParsedBlock}
-    mutex:     Mutex
-    changed:   Condition
-    parsed:    s32      // Completed rows of the parser.
-    rendered:  s32      // Completed rows of the reconstruction.
-    rendering: bool     // Whether a thread owns the writer.
+    blocks: Array!{Vp8ParsedBlock}
+    count:  s32     // Number of rows
 }
 
-private impl Vp8Pipeline
+private impl Vp8ParsedRows
 {
-    mtd rowBlocks(row: s32)->[*] Vp8ParsedBlock
+    // Returns the blocks of the row `index`.
+    mtd rowBlocks(index, mbWidth: s32)->[..] Vp8ParsedBlock
+        where result from .blocks
     {
-        return .blocks.storage() + cast(u64, row % PipelineRows) * cast(u64, .writer.decoder.mbWidth)
+        let first = cast(u64, index) * cast(u64, mbWidth)
+        return .blocks.toSlice()[first until first + cast(u64, mbWidth)]
     }
 
-    mtd parseRow(decoder: *Vp8Decoder, row: s32)
+    // Parses the rows of the picture from `first`, as many as there is place for.
+    mtd parse(decoder: *Vp8Decoder, first: s32)
     {
-        let blocks = .rowBlocks(row)
-        decoder.leftMb = {}
-        for column in decoder.mbWidth
+        .count = Math.min(BatchRows, decoder.mbHeight - first)
+        for index in .count
         {
-            let block = blocks + column
-            block.noResidual = vp8ParseMacroblock(decoder, column, row)
-            block.nzDcMask   = decoder.nzDcMask
-            block.nzAcMask   = decoder.nzAcMask
-            block.predY4     = decoder.predY4
-            block.usePredY16 = decoder.usePredY16
-            block.predY16    = decoder.predY16
-            block.predC8     = decoder.predC8
-            block.segment    = cast(u8, decoder.segment)
-            if decoder.nzDcMask | decoder.nzAcMask
+            let blocks = .rowBlocks(index, decoder.mbWidth)
+            decoder.leftMb = {}
+            for column in decoder.mbWidth
             {
-                Memory.copy(ref block.coeff[0], ref decoder.coeff[0], #sizeof(block.coeff))
-            }
-        }
-    }
-
-    // Reconstructs the oldest parsed row. The caller owns the writer.
-    mtd renderRow()
-    {
-        let blocks  = .rowBlocks(.writer.row)
-        let decoder = .writer.decoder
-        .writer.beginRow()
-        for column in decoder.mbWidth
-        {
-            let block = blocks + column
-            decoder.nzDcMask   = block.nzDcMask
-            decoder.nzAcMask   = block.nzAcMask
-            decoder.predY4     = block.predY4
-            decoder.usePredY16 = block.usePredY16
-            decoder.predY16    = block.predY16
-            decoder.predC8     = block.predC8
-            decoder.segment    = block.segment
-            if block.nzDcMask | block.nzAcMask
-            {
-                Memory.copy(ref decoder.coeff[0], ref block.coeff[0], #sizeof(block.coeff))
-            }
-
-            vp8RenderMacroblock(decoder, column, .writer.row, .writer.storageY)
-            vp8RecordFilter(decoder, column, .writer.storageY, block.noResidual)
-        }
-
-        .writer.endRow()
-    }
-
-    // Reconstructs one row with the mutex released.
-    mtd advance()
-    {
-        .rendering = true
-        .mutex.unlock()
-        .renderRow()
-        .mutex.lock()
-        .rendering = false
-        .rendered  += 1
-        .changed.wakeAll()
-    }
-
-    // Reconstructs the rows that remain, each one as soon as it is parsed.
-    mtd renderRows()
-    {
-        .mutex.lock()
-        defer .mutex.unlock()
-        while .rendered < .writer.decoder.mbHeight
-        {
-            if .rendering or .rendered == .parsed
-            {
-                .changed.wait(ref .mutex)
-                continue
-            }
-
-            .advance()
-        }
-    }
-
-    mtd parseRows(decoder: *Vp8Decoder)
-    {
-        for row in decoder.mbHeight
-        {
-            .mutex.lock()
-            while .parsed - .rendered == PipelineRows
-            {
-                if .rendering
+                let block = ref blocks[column]
+                block.noResidual = vp8ParseMacroblock(decoder, column, first + index)
+                block.nzDcMask   = decoder.nzDcMask
+                block.nzAcMask   = decoder.nzAcMask
+                block.predY4     = decoder.predY4
+                block.usePredY16 = decoder.usePredY16
+                block.predY16    = decoder.predY16
+                block.predC8     = decoder.predC8
+                block.segment    = cast(u8, decoder.segment)
+                if decoder.nzDcMask | decoder.nzAcMask
                 {
-                    .changed.wait(ref .mutex)
-                }
-                else
-                {
-                    .advance()
+                    Slice.copy(block.coeff[0 to], decoder.coeff[until 384])
                 }
             }
-
-            .mutex.unlock()
-            .parseRow(decoder, row)
-            .mutex.lock()
-            .parsed += 1
-            .changed.wakeAll()
-            .mutex.unlock()
         }
     }
+
+    // Reconstructs the rows.
+    mtd render(writer: *Vp8RowWriter)
+    {
+        let decoder = writer.decoder
+        for index in .count
+        {
+            let blocks = .rowBlocks(index, decoder.mbWidth)
+            writer.beginRow()
+            for column in decoder.mbWidth
+            {
+                let block = ref blocks[column]
+                decoder.nzDcMask   = block.nzDcMask
+                decoder.nzAcMask   = block.nzAcMask
+                decoder.predY4     = block.predY4
+                decoder.usePredY16 = block.usePredY16
+                decoder.predY16    = block.predY16
+                decoder.predC8     = block.predC8
+                decoder.segment    = block.segment
+                if block.nzDcMask | block.nzAcMask
+                {
+                    Slice.copy(decoder.coeff[until 384], block.coeff[0 to])
+                }
+
+                vp8RenderMacroblock(decoder, column, writer.row, writer.storageY)
+                vp8RecordFilter(decoder, column, writer.storageY, block.noResidual)
+            }
+
+            writer.endRow()
+        }
+    }
+}
+
+// Returns the decoder that reconstructs the picture of `decoder`.
+//
+// The two stages share nothing but the parsed rows, so each one has its own decoder.
+private func painterOf(decoder: *const Vp8Decoder, windowRows: s32)->Vp8Decoder
+    where result from nothing
+{
+    var result: #returntype
+    result.header       = decoder.header
+    result.mbWidth      = decoder.mbWidth
+    result.mbHeight     = decoder.mbHeight
+    result.filterHeader = decoder.filterHeader
+    result.filterParams = decoder.filterParams
+    result.planes.allocate(result.mbWidth, windowRows)
+    return result
 }
 
 // Decodes every row of the picture. Returns before the checks of the partition ends.
 func vp8DecodeRows(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, factor: s32) fail
     where ends decoder.planes
+    where lends decoder
     where waits
 {
     let windowRows = Math.min(decoder.mbHeight, WindowRows)
@@ -256,24 +228,31 @@ func vp8DecodeRows(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, f
 
     decoder.upMb.resize(decoder.mbWidth)
 
-    // The two stages share nothing but the ring, so each one has its own decoder.
-    var painter: Vp8Decoder
-    painter.header       = decoder.header
-    painter.mbWidth      = decoder.mbWidth
-    painter.mbHeight     = decoder.mbHeight
-    painter.filterHeader = decoder.filterHeader
-    painter.filterParams = decoder.filterParams
-    painter.planes.allocate(painter.mbWidth, windowRows)
+    var painter = painterOf(decoder, windowRows)
 
-    var pipeline = Vp8Pipeline{writer: Vp8RowWriter{decoder: ref painter, result: result, alpha: alpha, factor: factor}}
-    pipeline.blocks.resize(cast(u64, decoder.mbWidth) * PipelineRows)
-    let shared = ref pipeline
-    var group: Swag.TaskGroup
-    group.spawn(func|shared|() { shared.renderRows() })
-    pipeline.parseRows(decoder)
-    pipeline.renderRows()
-    group.wait()
+    // The next rows are parsed while the current ones are reconstructed.
+    var writer = Vp8RowWriter{decoder: ref painter, result: result, alpha: alpha, factor: factor}
+    var rows, nextRows: Vp8ParsedRows
+    rows.blocks.resize(cast(u64, decoder.mbWidth) * BatchRows)
+    nextRows.blocks.resize(cast(u64, decoder.mbWidth) * BatchRows)
+    rows.parse(decoder, 0)
+    var first = rows.count
+    while rows.count != 0
+    {
+        var group: Swag.TaskGroup
+        if first < decoder.mbHeight
+        {
+            let next = ref nextRows
+            group.spawn(func|decoder, next, first|() { next.parse(decoder, first); })
+        }
+
+        rows.render(ref writer)
+        group.wait()
+        first += nextRows.count
+        swap(ref rows, ref nextRows)
+        nextRows.count = 0
+    }
 
     try vp8CheckPartitions(decoder)
-    pipeline.writer.finish()
+    writer.finish()
 }

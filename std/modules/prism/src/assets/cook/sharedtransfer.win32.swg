@@ -9,6 +9,8 @@ struct SharedTransfer
 {
     block:  maybe *SharedTransferBlock
     handle: HANDLE
+    signalEvent: HANDLE
+    waitEvent: HANDLE
 }
 
 impl SharedTransfer
@@ -26,7 +28,27 @@ impl SharedTransfer
             result.handle = try OpenFileMappingW(FILE_MAP_WRITE, FALSE, name.buffer)
         }
         result.block = assume cast(*SharedTransferBlock, try MapViewOfFile(result.handle, FILE_MAP_WRITE, 0, 0, #sizeof(SharedTransferBlock)))
+        let parent = Utf16.toZeroTerminated(Format.toString("Local\\%-parent", id))
+        let worker = Utf16.toZeroTerminated(Format.toString("Local\\%-worker", id))
+        result.signalEvent = try CreateEventW(null, FALSE, FALSE, create ? worker.buffer : parent.buffer)
+        result.waitEvent = try CreateEventW(null, FALSE, FALSE, create ? parent.buffer : worker.buffer)
         return #move result
+    }
+
+    mtd signal(value: u32)
+    {
+        let block = unwrap .block
+        block.ready.storeRelease(value)
+        catch SetEvent(.signalEvent)
+    }
+
+    mtd waitForChange(observed: u32, milliseconds: u32)
+    {
+        let block = unwrap .block
+        if block.ready.loadAcquire() == observed
+        {
+            discard catch WaitForSingleObject(.waitEvent, milliseconds)
+        }
     }
 
     mtd opDrop()
@@ -38,6 +60,14 @@ impl SharedTransfer
         if .handle
         {
             discard CloseHandle(.handle)
+        }
+        if .signalEvent
+        {
+            discard CloseHandle(.signalEvent)
+        }
+        if .waitEvent
+        {
+            discard CloseHandle(.waitEvent)
         }
     }
 }

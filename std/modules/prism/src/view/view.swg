@@ -673,7 +673,7 @@ impl View
                 meshes: .activity.cooks[cast(u32, ViewCook.Meshes)],
                 textures: .activity.cooks[cast(u32, ViewCook.Textures)],
                 pipelines: pipelines, pipelineName: pipelineName, accelerationRestored: .activity.accelerationRestored,
-                bc1: .activity.bc1, bc5: .activity.bc5}
+                bc1: .activity.bc1, bc5: .activity.bc5, cache: .activity.cache}
     }
 
     // Returns what the device of the view did of the shader files it watches ([[Prism.VulkanDeviceOptions.shaderSources]]).

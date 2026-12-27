@@ -93,3 +93,58 @@ func copierKey(cache: *Cook.Cache, path: string)->Cook.Key
     var next: Cook.SourceStamps
     Swag.require(next.stampOf(source).size == 14)
 }
+
+// Two writers may have opened the index before either one had any entries.
+#test
+{
+    let directory = CookDirectory.create("cooksharedindex")
+    let first = directory.file("first")
+    let second = directory.file("second")
+    writeCookText(first, "one")
+    writeCookText(second, "two")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+
+    var a, b: Cook.Cache
+    a.open({tiers: tiers, racyWindow: 0})
+    b.open({tiers: tiers, racyWindow: 0})
+    let firstKey = copierKey(ref a, first)
+    let secondKey = copierKey(ref b, second)
+    expect a.flush()
+    expect b.flush()
+
+    var reader: Cook.Cache
+    reader.open({tiers: tiers, racyWindow: 0})
+    Swag.require(copierKey(ref reader, first) == firstKey)
+    Swag.require(copierKey(ref reader, second) == secondKey)
+    let stats = reader.stats().sources
+    Swag.require(stats.hits == 2 and stats.hashed == 0)
+}
+
+// Saving a growing index keeps recent ranges and stays within the metadata budget.
+#test
+{
+    let directory = CookDirectory.create("cookboundedindex")
+    let path = directory.file("sourceindex")
+    let source = directory.file("source")
+    writeCookText(source, "recent content")
+    var index: Cook.SourceIndex
+    let budget = 3 * (source.count + 96)
+    index.maxEntryBytes = budget
+    index.open(path, 0)
+    discard expect index.digestOf({path: source})
+    var last: Cook.Input
+    for offset in 12
+    {
+        last = {path: source, offset, size: 1}
+        discard expect index.digestOf(last)
+    }
+
+    expect index.save()
+    let info = expect File.info(path)
+    Swag.require(info.size <= budget + 16 and index.count() > 0 and index.count() < 12)
+    var reopened: Cook.SourceIndex
+    reopened.open(path, 0)
+    discard expect reopened.digestOf(last)
+    Swag.require(reopened.stats().hits == 1 and reopened.stats().hashed == 0)
+}

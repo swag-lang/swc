@@ -168,13 +168,14 @@ impl MeshHeaderQueue
             let queue  = me
             let loader = ref streaming.loader
             let source: Streaming.ISource = streaming.source
-            .work.submit(func|queue, loader, source, scheduler|()
+            let cache = unwrap streaming.cache
+            .work.submit(func|queue, loader, source, scheduler, cache|()
             {
                 let span = scheduler.beginWork("Prepare streamed mesh headers")
                 defer span.finish()
                 for ref header in queue.batch
                 {
-                    header.prepare(loader, source)
+                    header.prepare(loader, cache.packFiles(header.path, source))
                     loader.release(header.request)
                 }
             },

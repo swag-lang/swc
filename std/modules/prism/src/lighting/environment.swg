@@ -383,22 +383,31 @@ internal impl EnvironmentBaker
 
         let texels = cast(u64, image.width) * cast(u64, image.height)
         let bytes  = environmentWorkingBytes(texels, cubeSize, options, cache)
+        var key: Cook.Key
+        if cache
+        {
+            key = .environmentKey(image, options)
+            let radiance = cast(u64, cubeSize)
+            let specular = cast(u64, Math.min(options.specularSize, cubeSize))
+            let sheen = cast(u64, Math.min(options.sheenSize, cubeSize))
+            let pixels = radiance * radiance + specular * specular + sheen * sheen
+            let payload = Cook.addWorkingBytes(LayoutBytes + IrradianceBytes, pixels, 8 * options.format.bytesPerTexel())
+            let restore = .reserveBake(Cook.addWorkingBytes(64 * 1024, payload, 3))
+            if restore.hasValue()
+            {
+                var cached = Environment{device: .device}
+                if catch .readEnvironment(key, options, cubeSize, ref cached, payload) orelse false
+                {
+                    return cached
+                }
+            }
+        }
+
         let memory = .reserveBake(bytes)
         if not memory.hasValue()
         {
             .refuseBake(bytes)
             fail Cook.MemoryBudgetError{"the environment could not reserve CPU cook memory"}
-        }
-
-        var key: Cook.Key
-        if cache
-        {
-            key = .environmentKey(image, options)
-            var cached = Environment{device: .device}
-            if catch .readEnvironment(key, options, cubeSize, ref cached) orelse false
-            {
-                return cached
-            }
         }
 
         reportViewActivity(.activity, .Environment)
@@ -763,19 +772,27 @@ internal impl EnvironmentBaker
     {
         let desc    = TextureDesc{width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}
         let pixels  = cast(u64, size) * size
-        let memory  = .reserveBake(Cook.addWorkingBytes(64 * 1024, pixels, 48))
+        let payload = pixels * desc.format.bytesPerTexel()
+        scope
+        {
+            let restore = .reserveBake(Cook.addWorkingBytes(4 * 1024, payload, 3))
+            if restore.hasValue()
+            {
+                let cached = .cache.read(.BrdfTable, key, payload)
+                if cached.count == payload
+                {
+                    .brdfTable = try .device.createTexture(desc, cached.toSlice())
+                    return
+                }
+            }
+        }
+
+        let memory = .reserveBake(Cook.addWorkingBytes(64 * 1024, pixels, 48))
         if not memory.hasValue()
         {
             .cache.cook?.noteLimitedCook()
             fail Cook.MemoryBudgetError{"the BRDF table could not reserve CPU cook memory"}
         }
-        let cached = .cache.read(.BrdfTable, key)
-        if cached.count == pixels * desc.format.bytesPerTexel()
-        {
-            .brdfTable = try .device.createTexture(desc, cached.toSlice())
-            return
-        }
-
         .brdfTable = try .device.createTexture(desc, [])
         let pipeline = try .createPass(BrdfSwag, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
@@ -808,9 +825,9 @@ internal impl EnvironmentBaker
 
     // Fills `result` with the environment of `key` read from the cache, and returns whether the
     // cache held one with the cubes `options` give for `cubeSize`.
-    mtd readEnvironment(key: Cook.Key, options: EnvironmentOptions, cubeSize: u32, result: *Environment)->bool fail
+    mtd readEnvironment(key: Cook.Key, options: EnvironmentOptions, cubeSize: u32, result: *Environment, limit: u64)->bool fail
     {
-        let payload = .cache.read(.Environment, key)
+        let payload = .cache.read(.Environment, key, limit)
         if payload.isEmpty()
         {
             return false

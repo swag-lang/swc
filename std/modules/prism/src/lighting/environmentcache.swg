@@ -117,7 +117,7 @@ impl EnvironmentCache
     // holds one without the resource.
     //
     // Waits for a write of that result still in flight.
-    mtd read(kind: BakeKind, key: Cook.Key)->Array!{u8}
+    mtd read(kind: BakeKind, key: Cook.Key, limit = Swag.U64.Max)->Array!{u8}
     {
         let cook = .cook
         if not cook
@@ -131,13 +131,13 @@ impl EnvironmentCache
         }
 
         let cooker = cookerFor(kind)
-        let found  = cook.lookup(cooker, key)
+        let found  = cook.lookup(cooker, key, null, allowEncodedShared: true)
         if not found.isHit()
         {
             return {}
         }
 
-        var result = readCookedResource(found.path, cooker, key, sectionOf(kind), resourceOf(kind))
+        var result = readCookedResource(found.path, cooker, key, sectionOf(kind), resourceOf(kind), cook, limit)
         if result.count
         {
             .stats.reads += 1

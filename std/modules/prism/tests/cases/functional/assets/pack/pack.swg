@@ -622,3 +622,19 @@ func parses(bytes: [..] const u8)->bool
     writer.add(TextureKind, "first", [])
     Swag.require(writer.finish().toSlice() == sorted.toSlice())
 }
+
+// Local packs check raw chunks in the ordinary host destination as well.
+#test
+{
+    var writer = Streaming.Pack.Writer.create(2, 4)
+    let parts: [1] [..] const u8 = ["a raw cluster payload"]
+    writer.addRaw(BufferKind, "data", parts, [], prefixParts: 1)
+    var bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    bytes[index.chunk(0).fileOffset] += 1
+    var memory: Streaming.MemorySource
+    memory.add("local.pack", bytes.toSlice())
+    var source: Streaming.Pack.Source
+    source.open(index, "local.pack", ref memory, localCook: true)
+    requireError(try source.readResource("data"), Errors.InvalidFormatError)
+}

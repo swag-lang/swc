@@ -65,6 +65,22 @@ impl SharedTransfer
         return #move result
     }
 
+    mtd signal(value: u32)
+    {
+        let block = unwrap .block
+        block.ready.storeRelease(value)
+        // The views have different addresses in each process, so use a
+        // process-shared futex on the first word of the mapped block.
+        discard Linux.syscall(Linux.SYS_futex, cast(*u32, ref block.ready), 1_s32, 1_u32)
+    }
+
+    mtd waitForChange(observed: u32, milliseconds: u32)
+    {
+        let block = unwrap .block
+        let timeout = Linux.timespec{tv_sec: 0, tv_nsec: cast(s64, milliseconds) * 1_000_000}
+        discard Linux.syscall(Linux.SYS_futex, cast(*u32, ref block.ready), 0_s32, observed, ref timeout)
+    }
+
     mtd opDrop()
     {
         if .block

@@ -1,0 +1,313 @@
+#global internal
+
+using Core, Core.Math, Swag
+
+private const PreviewGrid = 32_u32
+private const PreviewCells = PreviewGrid * PreviewGrid * PreviewGrid
+private const PreviewFaces = 128 * 1024_u64
+
+// A bounded, unpublished first mesh for plain static glTF triangles. The full
+// mesh's source-to-cell map is two bytes per vertex. Accessor windows are small
+// and reused, and an occupied cell keeps only one source vertex.
+func meshPreviewBytes(file: *const PrimitiveFile)->u64
+{
+    let source = ref file.recipe.primitive
+    if file.hlod or file.bounds.isEmpty() or file.recipe.dracoDecoder or
+       source.mode != Gltf.TrianglesMode or source.targets.count or source.attributes.joints0 != Gltf.Missing
+    {
+        return 0
+    }
+
+    for range in file.ranges where range.isEncoded()
+    {
+        return 0
+    }
+    return Cook.addWorkingBytes(16 * 1024 * 1024, file.vertexCount, #sizeof(u16))
+}
+
+#[Swag.NoCopy]
+private struct PreviewAccessor
+{
+    file: File.FileStream
+    data: Gltf.AccessorData = {bytes: [], stride: 0, count: 0, components: 0, componentType: 0, normalized: false}
+    start: u64
+    elements: u64
+    elementBytes: u64
+    bytes: Array!{u8}
+    first: u64 = Swag.U64.Max
+    end:   u64
+}
+
+private impl PreviewAccessor
+{
+    mtd open(file: *const PrimitiveFile, accessor: u32) fail
+    {
+        if accessor >= file.recipe.accessors.count
+        {
+            fail Errors.UnsupportedFormatError{}
+        }
+
+        let entry = ref file.recipe.accessors[accessor]
+        if entry.sparse.count or entry.bufferView >= file.recipe.views.count
+        {
+            fail Errors.UnsupportedFormatError{}
+        }
+        let view = ref file.recipe.views[entry.bufferView]
+        let range = ref file.ranges[file.recipe.viewRanges[entry.bufferView]]
+        let offset = file.recipe.viewOffsets[entry.bufferView]
+        let components = Gltf.componentCount(entry.kind)
+        let width = cast(u64, Gltf.componentSize(entry.componentType)) * components
+        let stride = view.byteStride ? view.byteStride : width
+        if not width or width > stride or offset > range.size or view.byteLength > range.size - offset or
+           entry.byteOffset > view.byteLength or range.offset > Swag.U64.Max - range.size
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        let bytes = view.byteLength - entry.byteOffset
+        if entry.count and (bytes < width or entry.count - 1 > (bytes - width) / stride)
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        .file = try File.openRead(range.path)
+        .start = range.offset + offset + entry.byteOffset
+        .elements = Math.max(1_u64, 64 * 1024 / stride)
+        .elementBytes = width
+        .data = {bytes: [], stride: stride, count: entry.count, components, componentType: entry.componentType, normalized: entry.normalized}
+    }
+
+    mtd element(index: u64)->Gltf.AccessorData fail
+    {
+        if index >= .data.count
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        if index < .first or index >= .end
+        {
+            let count = Math.min(.data.count - index, .elements)
+            .first = index
+            .end = index + count
+            .bytes.resizeUninitialized((count - 1) * .data.stride + .elementBytes)
+            if not try .file.readExactAt(.start + index * .data.stride, .bytes.toSlice())
+            {
+                fail Errors.InvalidFormatError{}
+            }
+        }
+
+        let offset = (index - .first) * .data.stride
+        var result = .data
+        result.count = 1
+        result.bytes = .bytes.toSlice()[offset until offset + .elementBytes]
+        return result
+    }
+
+    mtd index(at: u64)->u32 fail
+    {
+        let value = try .element(at)
+        switch value.componentType
+        {
+        case Gltf.ComponentUnsignedByte: return value.bytes[0]
+        case Gltf.ComponentUnsignedShort: return Math.readLittleEndian!{u16}(value.bytes, 0)
+        case Gltf.ComponentUnsignedInt: return Math.readLittleEndian!{u32}(value.bytes, 0)
+        }
+        fail Errors.InvalidFormatError{}
+    }
+}
+
+private func previewCell(position: Vector3, bounds: Bounds)->u32
+{
+    func coordinate(value, low, high: f32)->u32
+    {
+        let width = cast(f64, high) - low
+        if width <= 0
+        {
+            return 0
+        }
+        let unit = (cast(f64, value) - low) / width
+        return cast(u32, Math.clamp(unit * PreviewGrid, 0.0, cast(f64, PreviewGrid - 1)))
+    }
+
+    let x = coordinate(position.x, bounds.min.x, bounds.max.x)
+    let y = coordinate(position.y, bounds.min.y, bounds.max.y)
+    let z = coordinate(position.z, bounds.min.z, bounds.max.z)
+    return (z * PreviewGrid + y) * PreviewGrid + x
+}
+
+func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile) fail
+{
+    let primitive = try buildMeshPreview(context, file)
+    let streams = GeometryStreams.build(ref primitive)
+    var bytes: Array!{u8}
+    encodeGeometry(ref bytes, geometryHead(ref primitive, streams), streams.view(primitive.indices.toSlice()))
+    var delivery: CookedMesh
+    delivery.infos.add({bytes.count, cast(u32, primitive.indices.count), 0})
+    delivery.levels.add(#move bytes)
+    appendCookedMesh(ref context.output, delivery, false)
+}
+
+private func buildMeshPreview(context: *const Streaming.DecodeContext, file: *const PrimitiveFile)->Primitive fail
+{
+    let source = ref file.recipe.primitive
+    let attributes = ref source.attributes
+    var positions: PreviewAccessor
+    try positions.open(file, attributes.position)
+    if positions.data.components != 3 or positions.data.count != file.vertexCount or
+       not file.bounds.min.isFinite() or not file.bounds.max.isFinite()
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    var result: #returntype
+    var cells: Array!{u32}
+    cells.resize(PreviewCells)
+    var vertexOf: Array!{u16}
+    vertexOf.resizeUninitialized(file.vertexCount)
+    var representatives: Array!{u64}
+    for vertex in file.vertexCount
+    {
+        if not (vertex % 4096) and context.isCancelled()
+        {
+            fail Swag.SystemError{"the coarse geometry read was cancelled"}
+        }
+
+        let item = try positions.element(vertex)
+        let position = item.vector3(0)
+        if not position.isFinite()
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        let cell = previewCell(position, file.bounds)
+        if not cells[cell]
+        {
+            result.positions.add(position)
+            representatives.add(vertex)
+            cells[cell] = cast(u32, result.positions.count)
+        }
+        vertexOf[vertex] = cast(u16, cells[cell] - 1)
+    }
+
+    let indexed = source.indices != Gltf.Missing
+    var indices: PreviewAccessor
+    if indexed
+    {
+        try indices.open(file, source.indices)
+        if indices.data.components != 1 or indices.data.count != file.indexCount
+        {
+            fail Errors.InvalidFormatError{}
+        }
+    }
+
+    var emitted: HashTable!{u64, bool}
+    for triangle in file.indexCount / 3
+    {
+        if not (triangle % 4096) and context.isCancelled()
+        {
+            fail Swag.SystemError{"the coarse geometry read was cancelled"}
+        }
+
+        var corners: [3] u32
+        for corner in 3
+        {
+            let at = 3 * triangle + corner
+            let vertex = indexed ? try indices.index(at) : cast(u32, at)
+            if vertex >= file.vertexCount
+            {
+                fail Errors.InvalidFormatError{}
+            }
+            corners[corner] = vertexOf[vertex]
+        }
+
+        let a = corners[0]
+        let b = corners[1]
+        let c = corners[2]
+        if a == b or a == c or b == c
+        {
+            continue
+        }
+
+        let low = Math.min(a, Math.min(b, c))
+        let high = Math.max(a, Math.max(b, c))
+        let mid = a + b + c - low - high
+        let key = (cast(u64, low) << 32) | (cast(u64, mid) << 16) | high
+        if not emitted.tryFind(key)
+        {
+            emitted.add(key, true)
+            result.indices.add(corners)
+            if result.triangleCount() == PreviewFaces
+            {
+                break
+            }
+        }
+    }
+
+    if result.indices.isEmpty()
+    {
+        fail Errors.InvalidFormatError{"the coarse mesh has no triangles"}
+    }
+
+    try copyPreviewAttributes(file, representatives.toSlice(), ref result)
+    return result
+}
+
+private func copyPreviewAttributes(file: *const PrimitiveFile, vertices: [..] const u64, primitive: *Primitive) fail
+{
+    let attributes = ref file.recipe.primitive.attributes
+    if attributes.normal != Gltf.Missing
+    {
+        var normals: PreviewAccessor
+        try normals.open(file, attributes.normal)
+        if normals.data.components != 3
+        {
+            fail Errors.InvalidFormatError{}
+        }
+        for vertex in vertices
+        {
+            let item = try normals.element(vertex)
+            primitive.normals.add(item.vector3(0).normalizedOrZero())
+        }
+    }
+
+    for set in 4
+    {
+        let accessor = attributes.texCoord(cast(u32, set))
+        if accessor == Gltf.Missing
+        {
+            continue
+        }
+        var uv: PreviewAccessor
+        try uv.open(file, accessor)
+        if uv.data.components != 2
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        if primitive.texCoordSets.count <= set
+        {
+            primitive.texCoordSets.resize(set + 1)
+        }
+        for vertex in vertices
+        {
+            let item = try uv.element(vertex)
+            primitive.texCoordSets[set].add(item.vector2(0))
+        }
+    }
+
+    if attributes.color0 != Gltf.Missing
+    {
+        var colors: PreviewAccessor
+        try colors.open(file, attributes.color0)
+        if colors.data.components != 3 and colors.data.components != 4
+        {
+            fail Errors.InvalidFormatError{}
+        }
+        for vertex in vertices
+        {
+            let item = try colors.element(vertex)
+            let value = item.vector3(0)
+            primitive.colors.add({value.x, value.y, value.z, item.components == 4 ? item.float(0, 3) : 1})
+        }
+    }
+}

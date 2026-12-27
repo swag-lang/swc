@@ -51,6 +51,12 @@ impl Publication
     }
 }
 
+struct SharedPackPayload
+{
+    bytes:  Array!{u8}
+    memory: Shared!{MemoryCharge}
+}
+
 struct PackWrite
 {
     name:        String
@@ -133,7 +139,7 @@ impl PackWrites
 
             let publication = Publication.create()
             publication.complete(cache.putLocal(name.toString(), bytes.toSlice()))
-            cache.putShared(name.toString(), bytes.toSlice(), false)
+            cache.putShared(name.toString(), bytes.toSlice())
             return publication
         }
 
@@ -233,10 +239,19 @@ impl PackWrites
             }
 
             // A paged mesh can reopen its local pack even if a shared tier is busy.
-            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))
-            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)
+            let committed = cache.putLocal(job.name.toString(), job.bytes.toSlice())
+            job.publication.complete(committed)
             let size = job.bytes.capacity
-            job.bytes.free()
+            if job.cookMemory.hasValue()
+            {
+                let upload = Shared!{SharedPackPayload}.create({bytes: #move job.bytes, memory: job.cookMemory})
+                cache.putShared(job.name.toString(), upload, true)
+            }
+            else
+            {
+                cache.putShared(job.name.toString(), job.bytes.toSlice(), true)
+                job.bytes.free()
+            }
             job.cookMemory = {}
             .mutex.lock()
             .release(size)

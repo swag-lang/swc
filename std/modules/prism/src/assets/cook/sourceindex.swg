@@ -60,6 +60,8 @@ struct SourceIndex
 {
     mutex:     Mutex
     entries:   HashTable!{String, SourceRecord}
+    entryBytes: u64
+    internal maxEntryBytes: u64 = 16 * 1024 * 1024
     path:      String
     racyTicks: u64
     dirty:     bool
@@ -71,6 +73,13 @@ struct SourceRecord
 {
     stamp:  SourceStamp
     digest: Hash.Md5.Digest
+    used:   u64  // In-memory recency. The on-disk order preserves it without changing version.
+}
+
+private struct SourceIndexOrder
+{
+    name: String
+    used: u64
 }
 
 // Stamps the sources of a burst of lookups made in one call, asking the file system once for the
@@ -125,6 +134,7 @@ impl SourceIndex
             catch .load()
             {
                 .entries.clear()
+                .entryBytes = 0
             }
         }
     }
@@ -156,6 +166,7 @@ impl SourceIndex
             if Memory.compare(ref entry.value.stamp, ref stamp, #sizeof(SourceStamp)) == 0
             {
                 .counters.hits += 1
+                entry.value.used = cast(u64, Time.Timestamp.utcNow().ticks)
                 result.found   = true
                 result.digest  = entry.value.digest
             }
@@ -174,11 +185,20 @@ impl SourceIndex
         let name = nameOf(input)
         if stamp.modified == 0 or stamp.modified + .racyTicks > hashedAt
         {
-            .entries.remove(name)
+            if .entries.tryFind(name)
+            {
+                .entries.remove(name)
+                .entryBytes -= entrySize(name)
+                .dirty = true
+            }
             return
         }
 
-        .entries.add(name, SourceRecord{stamp, digest})
+        .keep(name, {stamp, digest, hashedAt})
+        if .entryBytes > .maxEntryBytes
+        {
+            .trim(.maxEntryBytes - .maxEntryBytes / 4)
+        }
         .dirty = true
     }
 
@@ -198,8 +218,12 @@ impl SourceIndex
             }
         }
 
-        let hashedAt = cast(u64, Time.Timestamp.utcNow().ticks)
-        let digest   = try .hash(input, stamp.size)
+        return try .digestFile(input, stamp, cast(u64, Time.Timestamp.utcNow().ticks))
+    }
+
+    internal mtd digestFile(input: Input, stamp: SourceStamp, hashedAt: u64)->Hash.Md5.Digest fail
+    {
+        let digest = try .hash(input, stamp.size)
 
         // The file may have changed while it was read: record only under the stamp it still has.
         let after = try stampOf(input.path)
@@ -250,15 +274,45 @@ impl SourceIndex
             return
         }
 
+        let directory = Path.directoryName(.path) orelse ""
+        if directory.count
+        {
+            try Directory.create(directory, true)
+        }
+        let lockPath = String.join(.path.toString(), ".lock")
+        var writer: File.FileStream
+        let started = monotonicMilliseconds()
+        while not writer.isOpen()
+        {
+            writer = try tryLockLocalWriter(lockPath)
+            if not writer.isOpen()
+            {
+                if Swag.jit() or monotonicMilliseconds() - started >= 2000
+                {
+                    fail Swag.SystemError{"the source index writer is busy"}
+                }
+                Threading.Thread.sleep(2_ms)
+            }
+        }
+
+        // Every process started from its own snapshot. Read the last published
+        // entries with the lock held before replacing that snapshot.
+        catch .load(merge: true)
+
+        .trim(.maxEntryBytes)
+        let names = .newestFirst()
         var bytes: Array!{u8}
+        bytes.reserve(.entryBytes + #sizeof(u64) + 2 * #sizeof(u32))
         appendValue(ref bytes, Magic)
         appendValue(ref bytes, Version)
-        appendValue(ref bytes, cast(u32, .entries.count))
-        for name, record in .entries
+        appendValue(ref bytes, cast(u32, names.count))
+        for entry in names
         {
-            appendValue(ref bytes, cast(u32, name.count))
-            bytes.add(name.toSlice())
-            appendValue!{SourceRecord}(ref bytes, record)
+            let record = unwrap .entries.tryFind(entry.name)
+            appendValue(ref bytes, cast(u32, entry.name.count))
+            bytes.add(entry.name.toSlice())
+            appendValue(ref bytes, record.value.stamp)
+            appendValue(ref bytes, record.value.digest)
         }
 
         try writeReplacing(.path, bytes.toSlice(), minimumFreeSpace: minimumFreeSpace)
@@ -284,6 +338,51 @@ impl SourceIndex
 
 private impl SourceIndex
 {
+    func entrySize(name: String)->u64
+        => #sizeof(u32) + name.count + #sizeof(SourceStamp) + #sizeof(Hash.Md5.Digest)
+
+    mtd keep(name: String, record: SourceRecord)
+    {
+        if not .entries.tryFind(name)
+        {
+            .entryBytes += entrySize(name)
+        }
+        .entries.add(name, record)
+    }
+
+    mtd newestFirst()->Array!{SourceIndexOrder}
+    {
+        var names: #returntype
+        names.reserve(.entries.count)
+        for name, record in .entries
+        {
+            names.add({name, record.used})
+        }
+
+        names.sort(func||(a, b: SourceIndexOrder)->s32 => b.used <=> a.used)
+        return names
+    }
+
+    mtd trim(budget: u64)
+    {
+        if .entryBytes <= budget
+        {
+            return
+        }
+
+        let names = .newestFirst()
+        for index in reversed(names.count)
+        {
+            let name = names[index].name
+            .entries.remove(name)
+            .entryBytes -= entrySize(name)
+            if .entryBytes <= budget
+            {
+                return
+            }
+        }
+    }
+
     // Returns the name of the entry of `input`.
     func nameOf(input: Input)->String => Format.toString("%|%|%", input.path, input.offset, input.size)
 
@@ -326,9 +425,22 @@ private impl SourceIndex
     }
 
     // Reads the entries of the saved index; fails when it is not one of this version.
-    mtd load() fail
+    mtd load(merge = false) fail
     {
-        let bytes  = try File.readAllBytes(.path)
+        var file = try File.open(.path, .Open, .Read, .Read | .Delete)
+        let size = try file.size()
+        if size > .maxEntryBytes + #sizeof(u64) + 2 * #sizeof(u32)
+        {
+            fail Errors.InvalidFormatError{"the source index exceeds its size limit"}
+        }
+
+        var bytes: Array!{u8}
+        bytes.resizeUninitialized(size)
+        if not try file.readExact(bytes.toSlice())
+        {
+            fail Errors.InvalidFormatError{"the source index is truncated"}
+        }
+
         var reader = ByteReader{bytes: bytes.toSlice()}
         if try reader.value!{u64}() != Magic or try reader.value!{u32}() != Version
         {
@@ -336,12 +448,22 @@ private impl SourceIndex
         }
 
         let count = try reader.value!{u32}()
-        for count
+        for rank in count
         {
             let size   = try reader.value!{u32}()
             let name   = try reader.take(size)
-            let record = try reader.value!{SourceRecord}()
-            .entries.add(String.from(cast(string, name)), record)
+            let stamp  = try reader.value!{SourceStamp}()
+            let digest = try reader.value!{Hash.Md5.Digest}()
+            let key = String.from(cast(string, name))
+            if merge
+            {
+                if let current = .entries.tryFind(key) where current.value.stamp.modified >= stamp.modified
+                {
+                    continue
+                }
+            }
+
+            .keep(key, {stamp, digest, cast(u64, count - rank)})
         }
     }
 }

@@ -174,7 +174,7 @@ impl ViewCommands
     const CookStats = Commands.Spec{
         name: "prism.view.cookStats",
         title: "Cook Statistics",
-        description: "Read shader, pipeline, environment, mesh and texture preparation counts, including BC1 and BC5 cooks."}
+        description: "Read scene preparation counts and cook-cache activity, including local compaction and restoration."}
 
     // Reads an owned [[Prism.FrameTimings]] snapshot for the last measured frame.
     const Timings = Commands.Spec{

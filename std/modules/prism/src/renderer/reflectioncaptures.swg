@@ -15,6 +15,21 @@ impl ReflectionCube
     mtd const description()->TextureDesc => {width: .size, height: .size, levels: .levels, format: .format, dimension: .Cube, mipmaps: .levels > 1}
 }
 
+impl ReflectionCapture
+{
+    mtd const influenceBounds()->Bounds
+    {
+        if .sphere.radius == 0
+        {
+            return .influence
+        }
+
+        let radius = .sphere.radius
+        let extent = Vector3{radius, radius, radius}
+        return {min: .sphere.center - extent, max: .sphere.center + extent}
+    }
+}
+
 impl Scene
 {
     mtd const validateReflectionCaptures() fail
@@ -32,7 +47,7 @@ impl Scene
                 fail InvalidFormatError{"Invalid reflection cubemap dimensions."}
             }
 
-            var size = cube.size
+            var size  = cube.size
             var bytes = 0_u64
             for level in cube.levels
             {
@@ -53,13 +68,21 @@ impl Scene
 
         for ref capture in .reflectionCaptures
         {
-            let box = capture.influence
-            let size = box.size()
-            let q = capture.rotation
-            if capture.cube >= .reflectionCubes.count or not size.isFinite() or size.x <= 0 or size.y <= 0 or size.z <= 0 or
-               not capture.origin.isFinite() or not Vector4{q.x, q.y, q.z, q.w}.isFinite() or
-               not Math.isFinite(capture.fadeDistance) or capture.fadeDistance < 0 or
-               not Math.isFinite(capture.intensity) or capture.intensity < 0
+            let size = capture.influenceBounds().size()
+            let q    = capture.rotation
+            if capture.cube >= .reflectionCubes.count or
+               not size.isFinite() or
+               size.x <= 0 or
+               size.y <= 0 or
+               size.z <= 0 or
+               not Math.isFinite(capture.sphere.radius) or
+               capture.sphere.radius < 0 or
+               not capture.origin.isFinite() or
+               not Vector4{q.x, q.y, q.z, q.w}.isFinite() or
+               not Math.isFinite(capture.fadeDistance) or
+               capture.fadeDistance < 0 or
+               not Math.isFinite(capture.intensity) or
+               capture.intensity < 0
             {
                 fail InvalidFormatError{"Invalid local reflection capture placement."}
             }
@@ -76,7 +99,7 @@ impl ReflectionCaptureTable
             return
         }
 
-        var bounds: Array!{Bounds}
+        var bounds:     Array!{Bounds}
         var placements: Array!{u32}
         let features = renderer.device.features()
         .cubes.resize(scene.reflectionCubes.count)
@@ -94,7 +117,7 @@ impl ReflectionCaptureTable
                 try .uploadCube(renderer, source, cube)
             }
 
-            bounds.add(capture.influence)
+            bounds.add(capture.influenceBounds())
             placements.add(cast(u32, index))
         }
 
@@ -114,13 +137,17 @@ impl ReflectionCaptureTable
         {
             let capture = ref scene.reflectionCaptures[placements[index]]
             let cube    = ref .cubes[capture.cube]
-            let lo      = capture.influence.min
+            let radius  = capture.sphere.radius
+            let lo      = radius > 0 ? capture.sphere.center : capture.influence.min
             let hi      = capture.influence.max
             let origin  = capture.origin
             let inverse = capture.rotation.normalized().conjugate()
-            data.add([{lo.x, lo.y, lo.z, capture.fadeDistance}, {hi.x, hi.y, hi.z, capture.intensity},
+
+            // A sphere uses the box's lower corner row for its center. The hierarchy
+            // still uses its enclosing box, and both shapes take the same five rows.
+            data.add([{lo.x, lo.y, lo.z, capture.fadeDistance}, {hi.x, hi.y, hi.z, radius},
                       {origin.x, origin.y, origin.z, cast #bit(f32, cube.entry.index)},
-                      {inverse.x, inverse.y, inverse.z, inverse.w}, {cast(f32, cube.levels - 1), 0, 0, 0}])
+                      {inverse.x, inverse.y, inverse.z, inverse.w}, {cast(f32, cube.levels - 1), capture.intensity, 0, 0}])
         }
 
         try .buffer.write(renderer.device, data.toSlice())
@@ -128,7 +155,7 @@ impl ReflectionCaptureTable
 
     private func writeNode(data: *Array!{Vector4}, nodes: [..] const BvhNode, index: u32)
     {
-        let node = ref nodes[index]
+        let node  = ref nodes[index]
         let first = data.count
         data.add([{node.lo.x, node.lo.y, node.lo.z, 0}, {node.hi.x, node.hi.y, node.hi.z, 0},
                   {cast #bit(f32, node.first), cast #bit(f32, node.count), 0, 0}])
@@ -143,11 +170,11 @@ impl ReflectionCaptureTable
 
     private mtd uploadCube(renderer: *Renderer, source: *const ReflectionCube, result: *CubeMap) fail
     {
-        let desc = source.description()
+        let desc   = source.description()
         let texels = source.pixels.toSlice()
         result.texture = try renderer.createMaterialTexture(desc, desc.format.bytesPerBlock() != 0 or desc.levels == 1 ? texels : [])
-        result.size = desc.width
-        result.levels = desc.levels
+        result.size    = desc.width
+        result.levels  = desc.levels
         if desc.format.bytesPerBlock() == 0 and desc.levels > 1
         {
             var offset = 0_u64
@@ -164,7 +191,7 @@ impl ReflectionCaptureTable
         }
 
         result.entry = try renderer.device.createTextureDescriptor(result.texture)
-        .bytes += texels.count
+        .bytes       += texels.count
     }
 
     mtd release(device: IDevice)

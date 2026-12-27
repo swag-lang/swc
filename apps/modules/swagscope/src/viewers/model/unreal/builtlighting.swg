@@ -383,7 +383,6 @@ private impl BuiltLighting
             {
                 // Reflection capture positions are relative to the attachment hierarchy.
                 var center = component.translation
-                var origin = center + offset
                 var parent = component.parent
                 for 128 where parent > 0
                 {
@@ -401,10 +400,11 @@ private impl BuiltLighting
 
                     let matrix = Matrix4x4.createTRS(attached.translation, unrealRotation(attached.rotation), attached.scale)
                     center = matrix.transformPoint(center)
-                    origin = matrix.transformPoint(origin)
                     parent = attached.parent
                 }
 
+                // The authored radius and optical offset are in world units.
+                let origin = center + offset
                 let extent = Vector3{radius, radius, radius}
                 let bounds = Gpu.Bounds{min: center - extent, max: center + extent}
                 if parent > 0 or
@@ -425,8 +425,9 @@ private impl BuiltLighting
                     .bytes += capture.pixels.count
                 }
 
-                scene.reflectionCaptures.add({cube: capture.cube, origin, influence: bounds,
-                                              intensity: capture.brightness, fadeDistance: radius * 0.2})
+                // Unreal fades sphere captures over the outer 40 percent of their radius.
+                scene.reflectionCaptures.add({cube: capture.cube, origin, sphere: {center, radius},
+                                              intensity: capture.brightness, fadeDistance: radius * 0.4})
             }
         }
     }

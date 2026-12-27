@@ -1218,10 +1218,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
   (std.prism.gi.005), off-screen objects reflect only the environment, and interiors show the sky
   in their mirrors and floors.
-- Evidence: the UMAP reader brings both Treatment Station HDR cubemaps and their authored mip
-  levels into Prism. It uses a box with the capture radius as its half extent for each sphere.
-- Next: compare both capture regions while the camera turns and check the box approximation
-  against spherical coverage and projection.
 - Next: capture local reflection probes placed by nodes (std.prism.025) as prefiltered cube
   maps, relit over frames from the G-buffer of their faces, with parallax correction against
   their boxes; blend them by influence volume under the screen reflections and use them as the

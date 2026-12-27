@@ -9,9 +9,10 @@ const Height = 40_u32
 func paintedPlacements()->Scene
 {
     var result: #returntype
+
     // If the binding reads UV0 instead of UV1, both placements read the blue texel.
     let atlas: [32] u8 = [0, 0, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
-                         0, 0, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]
+                          0, 0, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]
     result.images.add(Pixel.Image.create(8, 1, .RGBA8, atlas))
     result.samplers.add({magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None, wrapS: .ClampToEdge, wrapT: .ClampToEdge})
     result.textures.add({image: 0, sampler: 0})
@@ -28,7 +29,7 @@ func paintedPlacements()->Scene
 
     result.bakedIrradiance.add({map: {texture: 0, texCoord: 1, transform: {scale: {0.5, 1}}}, strength: 1.8})
     result.bakedIrradiance.add({map: {texture: 0, texCoord: 1, transform: {scale: {0.5, 1}, offset: {0.5, 0}}}, strength: 1.8})
-    result.nodes[0].translation = {-0.8, 0, 0}
+    result.nodes[0].translation     = {-0.8, 0, 0}
     result.nodes[0].bakedIrradiance = 0
     result.nodes.add({mesh: 0, translation: {0.8, 0, 0}, bakedIrradiance: 1})
     result.roots.add(1)
@@ -94,9 +95,9 @@ func checkAtlas(image: *const Pixel.Image)
     var rig = expect GoldenRig.open(checked: true)
     defer rig.close()
     let folder = CookDirectory.create("prism-lightmap-streaming")
-    var scene = paintedPlacements()
-    let path  = folder.file("atlas.png")
-    let bytes = expect scene.images[0].encode(".png")
+    var scene  = paintedPlacements()
+    let path   = folder.file("atlas.png")
+    let bytes  = expect scene.images[0].encode(".png")
     expect File.writeAllBytes(path, bytes)
     scene.images[0] = {}
     scene.imageFiles.add({path: path, size: bytes.count()})
@@ -127,7 +128,7 @@ func checkAtlas(image: *const Pixel.Image)
     scene.nodes[1].bakedIrradiance = NoBakedIrradiance
     scene.images[0] = Pixel.Image.create(1, 1, .RGBA8, [0_u8, 255, 0, 255])
     let material = ref scene.materials[0]
-    material.metallic = 1
+    material.metallic  = 1
     material.roughness = 0
     material.setTexture(.Reflection, {texture: 0})
     rig.renderer.settings.environmentIntensity = 0
@@ -167,12 +168,12 @@ struct AtlasTracePush
 func traceAtlas(push: AtlasTracePush)
 {
     using Shading
-    let index = Swag.Gpu.globalInvocationId().x
-    let origin: F32x3 = [cast(f32, index) * 1.6 - 0.8, 0.12, 1]
+    let index            = Swag.Gpu.globalInvocationId().x
+    let origin:    F32x3 = [cast(f32, index) * 1.6 - 0.8, 0.12, 1]
     let direction: F32x3 = [0, 0, -1]
-    var tracer = Tracer!{TraceMode.None}{scene: push.scene}
-    let hit = tracer.closest(origin, direction, 2)
-    var result: F32x4
+    var tracer           = Tracer!{TraceMode.None}{scene: push.scene}
+    let hit              = tracer.closest(origin, direction, 2)
+    var result:    F32x4
     if hit.isFound()
     {
         let surface = push.scene.surface!{SurfaceParts.None}(hit, direction, 0.01)
@@ -187,8 +188,8 @@ func traceAtlas(push: AtlasTracePush)
     var rig = expect GoldenRig.open(checked: true)
     defer rig.close()
     var scene = paintedPlacements()
-    rig.renderer.settings.environmentIntensity = 0
-    rig.renderer.settings.screenSpace.enabled = true
+    rig.renderer.settings.environmentIntensity      = 0
+    rig.renderer.settings.screenSpace.enabled       = true
     rig.renderer.settings.tracedReflections.enabled = true
     expect rig.renderer.upload(ref scene)
     var world: RenderWorld
@@ -208,7 +209,7 @@ func traceAtlas(push: AtlasTracePush)
     let colors = cast([*] const Vector4, trial.results[0].storage())
     for pixel in 2
     {
-        let color = colors[pixel]
+        let color  = colors[pixel]
         let bright = pixel == 0 ? color.x : color.y
         let dark   = pixel == 0 ? color.y : color.x
         Swag.require(bright > 0.3 and dark < 0.01 and color.w == 1, Format.toString("Ray % returned %", pixel, color))
@@ -226,6 +227,21 @@ func solidCapture(r, g, b: u8)->ReflectionCube
     return result
 }
 
+func twoColorCapture(size: u32)->ReflectionCube
+{
+    var result = ReflectionCube{size, format: .Rgba8}
+    for face in 6
+    {
+        let color: [4] u8 = face == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
+        for size * size
+        {
+            result.pixels.add(color)
+        }
+    }
+
+    return result
+}
+
 #test
 {
     var rig = expect GoldenRig.open(checked: true)
@@ -234,8 +250,8 @@ func solidCapture(r, g, b: u8)->ReflectionCube
     scene.bakedIrradiance.clear()
     scene.nodes[0].bakedIrradiance = NoBakedIrradiance
     scene.nodes[1].bakedIrradiance = NoBakedIrradiance
-    scene.materials[0].metallic = 1
-    scene.materials[0].roughness = 0
+    scene.materials[0].metallic    = 1
+    scene.materials[0].roughness   = 0
     scene.reflectionCubes.add(solidCapture(255, 0, 0))
     scene.reflectionCubes.add(solidCapture(0, 255, 0))
 
@@ -267,10 +283,10 @@ struct CaptureLookupPush
 func lookupCapture(push: CaptureLookupPush)
 {
     using Shading
-    let index = Swag.Gpu.globalInvocationId().x
+    let index           = Swag.Gpu.globalInvocationId().x
     let points: [4] f32 = [-0.75, 0, 0.75, 2]
-    let at: F32x3 = [points[index], 0, 0]
-    let value = localReflection(push.table, at, [0, 0, 1], 0)
+    let at:     F32x3   = [points[index], 0, 0]
+    let value           = localReflection(push.table, at, [0, 0, 1], 0)
     Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
 }
 
@@ -279,16 +295,7 @@ func lookupCapture(push: CaptureLookupPush)
     var rig = expect GoldenRig.open(checked: true)
     defer rig.close()
     var scene = paintedPlacements()
-    var cube = ReflectionCube{size: 4, format: .Rgba8}
-    for face in 6
-    {
-        let color: [4] u8 = face == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
-        for 16
-        {
-            cube.pixels.add(color)
-        }
-    }
-    scene.reflectionCubes.add(#move cube)
+    scene.reflectionCubes.add(twoColorCapture(4))
     scene.reflectionCubes.add(solidCapture(0, 255, 0))
     scene.reflectionCaptures.add({cube: 0, origin: {-1.9, 0, 0}, fadeDistance: 0.4,
                                   influence: {min: {-1, -1, -0.5}, max: {0.2, 1, 0.5}}})
@@ -310,6 +317,51 @@ func lookupCapture(push: CaptureLookupPush)
     Swag.require(colors[2] == Vector4{0, 1, 0, 1} and colors[3] == Vector4{})
 }
 
+#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+func lookupSphereCapture(push: CaptureLookupPush)
+{
+    using Shading
+    let index       = Swag.Gpu.globalInvocationId().x
+    let xs: [4] f32 = [2, 2.75, 2.8, 1.25]
+    let ys: [4] f32 = [0, 0, 0.8, 0]
+    let value       = localReflection(push.table, [xs[index], ys[index], 0], [0, 0, 1], 0)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    scene.reflectionCubes.add(twoColorCapture(16))
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+    scene.reflectionCaptures.add({cube: 0, origin: {2.15, 0, 0.25}, fadeDistance: 0.5,
+                                  sphere: {center: {2, 0, 0}, radius: 1}})
+    scene.reflectionCaptures.add({cube: 1, fadeDistance: 0,
+                                  influence: {min: {1, -1, -1}, max: {1.5, 1, 1}}})
+    expect rig.renderer.upload(ref scene)
+
+    var trial: StageTrial
+    trial.device = rig.device
+    trial.addImage(4, 1, .Rgba16Float)
+    let table = rig.renderer.reflectionCaptureTable.buffer.descriptor.index
+    trial.run!{CaptureLookupPush}({compute: Swag.shaderOf(lookupSphereCapture)}, {table: table}, func(push: *CaptureLookupPush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    })
+    let colors = cast([*] const Vector4, trial.results[0].storage())
+    Swag.require(colors[0] == Vector4{0, 0, 1, 1})
+
+    // At this point the sphere exits through the red face. An enclosing box would read blue.
+    Swag.require(colors[1].x > 0.99 and colors[1].z < 0.01 and colors[1].w == 0.5,
+                 Format.toString("the sphere projected the forward ray onto %", colors[1]))
+    Swag.require(colors[2] == Vector4{}, "an enclosing-box corner must fall outside the sphere")
+    Swag.require(Math.abs(colors[3].y - 2.0 / 3) < 0.002 and
+                 Math.abs(colors[3].z - 1.0 / 3) < 0.002 and
+                 colors[3].w == 1,
+                 Format.toString("the sphere and the box blended to %", colors[3]))
+}
+
 #test
 {
     var rig = expect GoldenRig.open(checked: true)
@@ -323,8 +375,8 @@ func lookupCapture(push: CaptureLookupPush)
     }
 
     scene.nodes[1].rotation = Quaternion.fromAxisAngle({0, 1, 0}, Angle.fromDegrees(65).radians)
-    rig.renderer.settings.environmentIntensity = 0
-    rig.renderer.settings.screenSpace.enabled = true
+    rig.renderer.settings.environmentIntensity      = 0
+    rig.renderer.settings.screenSpace.enabled       = true
     rig.renderer.settings.tracedReflections.enabled = true
     expect rig.renderer.upload(ref scene)
     var world: RenderWorld
@@ -352,7 +404,7 @@ func lookupCapture(push: CaptureLookupPush)
     scene.images[1] = {}
     scene.imageFiles.resize(2)
     scene.imageFiles[1] = {path: path, size: bytes.count()}
-    rig.renderer.settings.screenSpace.enabled = false
+    rig.renderer.settings.screenSpace.enabled       = false
     rig.renderer.settings.tracedReflections.enabled = false
     expect rig.renderer.upload(ref scene)
     let target = expect rig.gpu.createTarget({width: Width, height: Height})

@@ -48,10 +48,11 @@ until the coefficient map becomes resident.
 ## Place reflection captures
 
 Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] and reference it
-from a [[Prism.ReflectionCapture]] in [[Prism.Scene.reflectionCaptures]]. Every capture has a
-world-space box, an optical center, and an orientation. The renderer projects the reflection
-against the box, reads a mip by surface roughness, and blends the two strongest captures near
-an overlap. Screen and scene reflections keep the coverage of their hits.
+from a [[Prism.ReflectionCapture]] in [[Prism.Scene.reflectionCaptures]]. Set its world-space
+box, or set a sphere with a positive radius and its own center. Both use a separate optical center
+and orientation. The renderer projects the reflection against the volume's boundary, reads a
+mip by surface roughness, and blends the two strongest captures near an overlap. Screen and
+scene reflections keep the coverage of their hits.
 
 The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The renderer
 uploads the cube once for all its captures, uses the baked roughness levels directly, and

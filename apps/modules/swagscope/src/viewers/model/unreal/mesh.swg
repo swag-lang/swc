@@ -17,6 +17,7 @@ private struct MeshDescription
     groups:    Array!{u32}
     slotNames: Array!{String}
     active:    Array!{u8}
+    polygons:  Array!{u32}
 }
 
 struct StaticMaterialSlot
@@ -45,22 +46,23 @@ func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
     let source = package.exports[objectIndex]
     if package.version == 0
     {
-        var description = try readLegacyMesh(package, source)
-        var uv = -1_s32
+        var settings = LightmapLayoutSettings{coordinate: -1}
         if package.renderingVersion == RenderingVersion426
         {
             catch
             {
-                let settings = try readLightmapLayoutSettings(package, source)
-                uv = description.prepareLightmapUv(settings)
+                settings = try readLightmapLayoutSettings(package, source)
             }
             {
-                // Optional lighting settings do not affect the mesh itself.
+                // Keep the geometry usable when optional lighting metadata is malformed.
             }
         }
 
-        var imported = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
-        imported.lightmapUv = uv
+        let generated   = settings.generate and settings.coordinate >= 0 and settings.coordinate <= 3
+        var description = try readLegacyMesh(package, source, generated)
+        let lightmapUv  = description.prepareLightmapUv(settings)
+        var imported    = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        imported.lightmapUv = lightmapUv
         return #move imported
     }
 
@@ -139,9 +141,10 @@ private impl MeshDescription
         }
 
         let source = cast(u32, settings.source) < channels ? cast(u32, settings.source) : 0
+        let layout = singleChartTriangleOrder(.triangles.toSlice(), .polygons.toSlice())
         var packed = repackSingleLightmapChart({
             positions: .positions.toSlice(), vertices: .vertices.toSlice(),
-            triangles: .triangles.toSlice(), coordinates: .uv[source].toSlice()},
+            triangles: layout.toSlice(), coordinates: .uv[source].toSlice()},
                                                settings)
         if packed.isEmpty()
         {
@@ -238,14 +241,14 @@ private impl MeshDescription
                     {
                         for size
                         {
-                            .positions.add(try readMeshVector(ref source, 0.01))
+                            .positions.add(try readMeshVector(ref source))
                         }
                     }
                     else if element == "VertexInstances" and name == "Normal" and kind == 1 and extent == 1
                     {
                         for size
                         {
-                            .normals.add(try readMeshVector(ref source, 1))
+                            .normals.add(try readMeshVector(ref source))
                         }
                     }
                     else if element == "VertexInstances" and name == "Color" and kind == 0 and extent == 1
@@ -386,10 +389,10 @@ private impl MeshDescription
                 if not part.vertices.contains(index)
                 {
                     part.vertices[index] = cast(u32, part.primitive.positions.count)
-                    part.primitive.positions.add(.positions[.vertices[index]])
+                    part.primitive.positions.add(prismMeshVector(.positions[.vertices[index]], 0.01))
                     if not .normals.isEmpty()
                     {
-                        part.primitive.normals.add(.normals[index])
+                        part.primitive.normals.add(prismMeshVector(.normals[index], 1))
                     }
 
                     if not .colors.isEmpty()
@@ -479,7 +482,7 @@ private func readStaticMaterialSlots(package: *const Package, object: ObjectExpo
     return #move result
 }
 
-private func readMeshVector(reader: *Archive, scale: f32)->Vector3 fail
+private func readMeshVector(reader: *Archive)->Vector3 fail
 {
     let x = try reader.float32()
     let y = try reader.float32()
@@ -489,11 +492,16 @@ private func readMeshVector(reader: *Archive, scale: f32)->Vector3 fail
         fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
     }
 
-    // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
-    return {x * scale, z * scale, y * scale}
+    return {x, y, z}
 }
 
-private func readLegacyMesh(package: *const Package, object: ObjectExport)->MeshDescription fail
+private func prismMeshVector(value: Vector3, scale: f32)->Vector3
+{
+    // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
+    return {value.x * scale, value.z * scale, value.y * scale}
+}
+
+private func readLegacyMesh(package: *const Package, object: ObjectExport, lightmapLayout: bool)->MeshDescription fail
 {
     var reader = try package.objectData(object)
     try package.skipObjectProperties(ref reader)
@@ -514,10 +522,10 @@ private func readLegacyMesh(package: *const Package, object: ObjectExport)->Mesh
     }
 
     let bytes = try readLegacyPayload(package, ref reader)
-    return try readLegacyDescription(bytes.toSlice())
+    return try readLegacyDescription(bytes.toSlice(), lightmapLayout)
 }
 
-private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
+private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->MeshDescription fail
 {
     var reader = Archive{bytes: bytes}
     var result: MeshDescription
@@ -564,6 +572,10 @@ private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
         }
 
         result.groups.add(groups[polygon])
+        if lightmapLayout
+        {
+            result.polygons.add(polygon)
+        }
     }
 
     return #move result

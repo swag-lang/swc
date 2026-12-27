@@ -3347,10 +3347,14 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.156 — Preserve directionality in imported baked irradiance
 
 - Tags: #feature #rendering #3d #import
-- Evidence: Treatment Station binds directional atlases to 179 placements, including 12 with
-  regenerated single-chart UVs. The other 1,031 placements still need their bake coordinates.
-  Most need multi-chart layouts, and three reference meshes outside the supplied editor sources.
-- Next: verify multi-chart layouts against the saved bake and read matching generated UV sets
-  from available derived mesh data. Verify the directional response against the world-space normal.
+- Evidence: Treatment Station binds six directional atlases to 179 placements, including 12
+  with regenerated single-chart UVs. Overview goes from 27 to 31 placements with lightmaps.
+  The regenerated UVs on four wall meshes and one water mesh match the UE4.26 reference
+  calculation vertex by vertex. Another 1,031 Treatment Station placements still need their
+  bake coordinates. Most need multi-chart layouts, and three reference meshes outside the
+  supplied editor sources.
+- Next: replay the versioned placement of multiple charts and verify it against the saved
+  bake. Read matching generated UV sets from available derived mesh data. Verify the
+  directional response against the world-space normal.
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.

@@ -1,0 +1,66 @@
+#global private
+
+using Core
+
+private struct LivePush
+{
+    value: f32
+    cells: u32
+}
+
+private struct LiveCell { value: f32; }
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 4)]
+private func fillLive!{Scale: u32}(push: LivePush)
+{
+    Swag.Gpu.buffer!{LiveCell}(0, 2, push.cells)[Swag.Gpu.globalInvocationId().x].value = push.value * Scale
+}
+
+private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, structures: [..] const u64)->String
+{
+    var numbers: String
+    for structure, i in structures
+    {
+        numbers.append(i ? "," : "")
+        numbers.append(Format.toString("%", structure))
+    }
+
+    return Format.toString("[swag.shader] stage=% workgroup=2,3,4 constants=% specialization=0 structures=% name=%", stage, constants, numbers, shader.name)
+}
+
+// The canvas reads the line that the compiler writes about a shader, and accepts the shader while the program gives it the same values.
+#test
+{
+    let shader = Swag.shaderOf(fillLive!{3})
+    Swag.require(shader.arguments.count == 1 and shader.arguments[0] == 3)
+    Swag.require(shader.structures.count == 2)
+
+    var next: Canvas.LiveDescription
+    let same = lineOf(shader, 0, shader.constantSize, shader.structures)
+    Swag.require(Canvas.readDescription(same, shader.name, ref next))
+    Swag.require(next.workgroup[0] == 2 and next.workgroup[1] == 3 and next.workgroup[2] == 4)
+    Swag.require(next.structures.count == 2 and next.structures[1] == shader.structures[1])
+    Swag.require(Canvas.fitsProgram(shader, ref next))
+    Swag.require(not Canvas.readDescription(same, "fillLive", ref next))
+    Swag.require(not Canvas.readDescription("sema ok: 3 files", shader.name, ref next))
+
+    // A buffer that the shader does not read any more, or a new one, changes nothing for the program.
+    Swag.require(Canvas.readDescription(lineOf(shader, 0, shader.constantSize, [shader.structures[0], 7_u64 << 32]), shader.name, ref next))
+    Swag.require(Canvas.fitsProgram(shader, ref next))
+
+    // Another layout, another size or another stage needs another program.
+    for line in [lineOf(shader, 0, shader.constantSize, [shader.structures[0], shader.structures[1] ^ 1]),
+                 lineOf(shader, 0, shader.constantSize + 4, shader.structures),
+                 lineOf(shader, 2, shader.constantSize, shader.structures)]
+    {
+        Swag.require(Canvas.readDescription(line.toString(), shader.name, ref next))
+        Swag.require(not Canvas.fitsProgram(shader, ref next))
+    }
+}
+
+// The view shows the errors of the script without its folder, and without the lines about the command.
+#test
+{
+    let output = "/home/me/work/a.swgs:3:1-2: error[x]: wrong\n    let a\nsema error: 3 files\ncommand error: sema a.swgs, 1 error\n"
+    Swag.require(Canvas.messagesOf(output, "/home/me/work/a.swgs") == "a.swgs:3:1-2: error[x]: wrong\n    let a")
+}

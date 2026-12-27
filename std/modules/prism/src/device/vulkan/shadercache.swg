@@ -79,9 +79,9 @@ let words = try cache.load({text: computeText, stage: .Compute})
 struct ShaderCache
 {
     store:           Cook.Cache
-    observerLock:    Swag.Mutex         // Guards the compile observer.
-    compiles:        bool               // Whether what no tier holds is cooked.
-    toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
+    observerLock:    Swag.Mutex               // Guards the compile observer.
+    compiler:        maybe IStageCompiler     // Compiles what no tier holds when present.
+    toolchains:      Array!{String}           // Identities keys may name: the compiler's first, then those the local tiers list.
     assetsLock:      Swag.Mutex
     assets:          Array!{*ShaderAsset}     // Registered by lookups in flight, a few at a time.
     shaderCooker:    ShaderAssetCooker
@@ -112,25 +112,23 @@ struct ShaderAssetCooker
 
 impl ShaderCache
 {
-    // Opens the tiers of `options` and reads the compiler identities from the local ones.
-    //
-    // With `compile` off, only the tiers answer.
-    mtd open(options: ShaderCacheOptions)
+    internal mtd open(options: ShaderCacheOptions, compiler: maybe IStageCompiler)
+        where .compiler keeps compiler
     {
         var cook = options.cook
         cook.devicePrerequisite = true
         .store.open(cook)
         .shaderCooker = {me}
-        .compiles     = options.compile
-        if .compiles
+        .compiler     = options.compile ? compiler : null
+        if let compiler = .compiler
         {
-            .toolchains.add(stageCompilerIdentity())
+            .toolchains.add(compiler.identity())
         }
 
         for tier in options.cook.tiers where not tier.shared
         {
             .readToolchains(tier.path)
-            if .compiles and tier.access != .Read
+            if .compiler and tier.access != .Read
             {
                 .recordToolchain(tier.path)
             }
@@ -138,7 +136,7 @@ impl ShaderCache
     }
 
     // Returns whether what no tier holds can be cooked.
-    mtd const canCompile()->bool => .compiles
+    mtd const canCompile()->bool => .compiler != null
 
     // Sets an optional observer called immediately before a cache miss reaches the compiler.
     //
@@ -188,7 +186,7 @@ impl ShaderCache
 
         if result.origin == .Missing and .toolchains.isEmpty()
         {
-            result.error = "compilation is off and no tier lists the compiler of its shaders"
+            result.error = "no shader compiler is available and no tier lists the compiler of its shaders"
         }
 
         .count(result.origin == .Missing ? ref .counters.missing : ref .counters.found)
@@ -206,9 +204,9 @@ impl ShaderCache
             return result
         }
 
-        if not .compiles
+        if not .compiler
         {
-            result.error = Format.toString("the shader '%' is cooked in no tier and compilation is off", source.fileName)
+            result.error = Format.toString("the shader '%' needs a compiler or a cooked stage", source.fileName)
             return result
         }
 
@@ -224,7 +222,7 @@ impl ShaderCache
         var result = .cook(source)
         if result.origin == .Missing
         {
-            if not .compiles
+            if not .compiler
             {
                 fail Errors.FileNotFoundError{Errors.mkString(result.error)}
             }
@@ -369,7 +367,7 @@ internal impl ShaderCache
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
         let shader = .profileCapture?.beginWork("Compile shader to SPIR-V", pipeline: true) orelse ProfileWork{}
         defer shader.finish(asset: source.fileName)
-        return try compileStage(source.text)
+        return try (unwrap .compiler).compile(source.text)
     }
 
     // Adds one to a counter.
@@ -463,7 +461,7 @@ impl Cook.IAssetProvider for ShaderCache
 impl Cook.ICooker for ShaderAssetCooker
 {
     mtd impl identity()->Cook.Cooker => ShaderCooker
-    mtd impl isAvailable()->bool     => .cache?.compiles orelse false
+    mtd impl isAvailable()->bool     => .cache?.canCompile() orelse false
 
     mtd impl cook(context: *Cook.CookContext) fail
     {

@@ -140,13 +140,13 @@ public struct GlyphCache
 {
     internal
     {
-        late typeFace: *const TypeFace          // Typeface borrowed for rasterization and metrics.
-        renderMode:    FontRenderMode     // Concrete atlas representation; never `Auto`.
-        refSize:       u32                // Reference em size in pixels.
-        spread:        u32                // Distance-field range in pixels, or zero for bitmap atlases.
-        forceBold:     bool               // Whether glyph rasterization synthesizes bold weight.
-        forceItalic:   bool               // Whether glyph rasterization synthesizes italic slant.
-        hasKerning:    bool               // Whether the typeface advertises kerning information.
+        late typeFace: *const TypeFace     // Typeface borrowed for rasterization and metrics.
+        renderMode:    FontRenderMode      // Concrete atlas representation; never `Auto`.
+        refSize:       u32                 // Reference em size in pixels.
+        spread:        u32                 // Distance-field range in pixels, or zero for bitmap atlases.
+        forceBold:     bool                // Whether glyph rasterization synthesizes bold weight.
+        forceItalic:   bool                // Whether glyph rasterization synthesizes italic slant.
+        hasKerning:    bool                // Whether the typeface advertises kerning information.
 
         ascent:        f32     // Distance from the baseline to the highest recommended extent.
         descent:       f32     // Signed distance from the baseline to the lowest recommended extent.
@@ -576,19 +576,18 @@ public impl Font
     //
     // A CFF or Type 1 program keys its outlines by name, which is how a document format
     // addresses them; a TrueType face names none and always answers zero.
-    mtd glyphIndexByName(name: string)->u32 => .cache.typeFace.face.glyphIndexByName(name)
+    mtd glyphIndexByName(name: string)->u32 => .cache.typeFace.glyphIndexByName(name)
 
     // Returns the glyph index the typeface's own built-in encoding places at one code.
     //
     // This is the encoding the font program declares, not a Unicode map. Zero is returned
     // for a typeface that declares none, and for an unused code.
-    mtd glyphIndexByCode(code: u32)->u32 => .cache.typeFace.face.glyphIndexByCode(code)
+    mtd glyphIndexByCode(code: u32)->u32 => .cache.typeFace.glyphIndexByCode(code)
 
     // Returns the glyph index a character identifier selects in a CID-keyed typeface.
     //
     // Zero is returned for any typeface that is not CID-keyed.
-    mtd glyphIndexByCid(cid: u32)->u32
-        where ends any Face.size => .cache.typeFace.face.glyphIndexByCid(cid)
+    mtd glyphIndexByCid(cid: u32)->u32 => .cache.typeFace.glyphIndexByCid(cid)
 
     // Returns the horizontal kerning between two glyph indices, in pixels at the drawing size.
     //

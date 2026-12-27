@@ -21,11 +21,11 @@ public struct TypeFace
         #[Swag.Owns]
         late face: *Face
 
-        hasFace:      bool           // Whether `face` is there.
-        hasWork:      bool           // Whether `work` is there.
-        forceBoldDiv: u32 = 11       // Em-size divisor used for synthetic bold strength.
-        forceItalic:  bool           // Whether every rasterized glyph is synthetically slanted.
-        forceBold:    bool           // Whether every rasterized glyph is synthetically emboldened.
+        hasFace:      bool         // Whether `face` is there.
+        hasWork:      bool         // Whether `work` is there.
+        forceBoldDiv: u32 = 11     // Em-size divisor used for synthetic bold strength.
+        forceItalic:  bool         // Whether every rasterized glyph is synthetically slanted.
+        forceBold:    bool         // Whether every rasterized glyph is synthetically emboldened.
     }
 
     // The same font, for what loads a glyph.
@@ -48,9 +48,9 @@ private struct FaceWork
 internal struct GlyphInk
 {
     bitmap:  Bitmap
-    left:    s32         // Horizontal offset from the pen to the bitmap, in pixels.
-    top:     s32         // Vertical offset from the baseline to the bitmap, in pixels.
-    advance: Vector      // Movement of the pen, in 26.6 pixels.
+    left:    s32        // Horizontal offset from the pen to the bitmap, in pixels.
+    top:     s32        // Vertical offset from the baseline to the bitmap, in pixels.
+    advance: Vector     // Movement of the pen, in 26.6 pixels.
 }
 
 struct TypeFaceCacheKey
@@ -285,13 +285,13 @@ public impl TypeFace
     func loadAt(fullName: string, faceIndex: u32)->*const TypeFace fail
         where result from g_TypeFaces
         where waits =>
-        try loadWithKey(TypeFaceCacheKey{String.from(fullName), faceIndex})
+            try loadWithKey(TypeFaceCacheKey{String.from(fullName), faceIndex})
 
     // Style variants own independent glyph workspaces and never mutate an ordinary cached face.
     internal func loadStyledAt(fullName: string, faceIndex: u32, style: FontFamilyStyle)->*const TypeFace fail
         where result from g_TypeFaces
         where waits =>
-        try loadWithKey(TypeFaceCacheKey{String.from(fullName), faceIndex, cast(u8, style) + 1})
+            try loadWithKey(TypeFaceCacheKey{String.from(fullName), faceIndex, cast(u8, style) + 1})
 
     private func loadWithKey(key: TypeFaceCacheKey)->*const TypeFace fail
         where result from g_TypeFaces
@@ -345,7 +345,8 @@ public impl TypeFace
     internal mtd const takeField(glyphIndex, size, spread: u32, forceBold, forceItalic: bool)->GlyphInk fail
         where waits
     {
-        let face = try .face.duplicate(Swag.getContext().allocator)
+        let allocator = Swag.getContext().allocator
+        let face      = try .face.duplicate(allocator)
         defer face.destroy()
         try loadGlyphOutline(face, glyphIndex, size, .boldStrength(size, forceBold), .forceItalic or forceItalic)
         try face.renderGlyphMsdf(spread)
@@ -365,6 +366,15 @@ public impl TypeFace
 
     // Returns the horizontal kerning of two glyphs at `size` pixels, in 26.6 pixels.
     internal mtd const kerningAt(leftIndex, rightIndex, size: u32)->s32 fail => try .work.kerningAt(leftIndex, rightIndex, size)
+
+    // Returns the glyph that a PostScript name selects, or zero. The first search fills a table of the face.
+    internal mtd const glyphIndexByName(name: string)->u32 => .work.glyphIndexByName(name)
+
+    // Returns the glyph that the encoding of the font program places at a code, or zero.
+    internal mtd const glyphIndexByCode(code: u32)->u32 => .work.glyphIndexByCode(code)
+
+    // Returns the glyph of a character identifier in a CID-keyed font, or zero.
+    internal mtd const glyphIndexByCid(cid: u32)->u32 => .work.glyphIndexByCid(cid)
 
     // Returns the synthetic weight of a glyph at `size`, in pixels.
     internal mtd const boldStrength(size: u32, forceBold: bool)->u32
@@ -418,7 +428,7 @@ public impl TypeFace
     // without ink is empty.
     mtd const renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->Image fail
         where waits =>
-        try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
+            try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
 
     // Renders one glyph index as a multi-channel signed distance field, like [[Pixel.TypeFace.renderGlyphMsdf]].
     mtd const renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->Image fail
@@ -575,6 +585,27 @@ impl FaceWork
         Sync.scopedLock(ref .mutex)
         try .face.setPixelSize(0, size)
         return .face.size.metrics
+    }
+
+    mtd glyphIndexByName(name: string)->u32
+        where locks TypeFace
+    {
+        Sync.scopedLock(ref .mutex)
+        return .face.glyphIndexByName(name)
+    }
+
+    mtd glyphIndexByCode(code: u32)->u32
+        where locks TypeFace
+    {
+        Sync.scopedLock(ref .mutex)
+        return .face.glyphIndexByCode(code)
+    }
+
+    mtd glyphIndexByCid(cid: u32)->u32
+        where locks TypeFace
+    {
+        Sync.scopedLock(ref .mutex)
+        return .face.glyphIndexByCid(cid)
     }
 
     // Returns the horizontal kerning of two glyphs at `size` pixels, in 26.6 pixels.

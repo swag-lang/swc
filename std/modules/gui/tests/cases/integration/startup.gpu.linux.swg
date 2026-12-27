@@ -16,7 +16,6 @@ func startupCanvasShader(_: Gpu.Canvas.Frame, #[Swag.StageInput] _: Gpu.Canvas.P
     if Env.hasArgument(TypedStartupPeer)
     {
         var app: Application
-        expect app.useVulkan()
         catch { discard try app.createSurface(40, 40, 160, 128, .NoShadow) } as error
         {
             if error is Gpu.VulkanStartupError as startup
@@ -33,13 +32,13 @@ func startupCanvasShader(_: Gpu.Canvas.Frame, #[Swag.StageInput] _: Gpu.Canvas.P
 
     if Env.hasArgument(WindowStartupPeer)
     {
-        Application.runSurface(40, 40, 160, 128, "Window startup probe", vulkan: true)
+        Application.runSurface(40, 40, 160, 128, "Window startup probe")
         Env.exit(91)
     }
 
     if Env.hasArgument(CanvasStartupPeer)
     {
-        Canvas.run("Canvas startup probe", Swag.shaderOf(startupCanvasShader), {width: 160, height: 128, vulkan: true})
+        Canvas.run("Canvas startup probe", Swag.shaderOf(startupCanvasShader), {width: 160, height: 128})
         Env.exit(92)
     }
 }

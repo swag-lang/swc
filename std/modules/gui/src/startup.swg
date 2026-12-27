@@ -57,17 +57,17 @@ func reportStartupError(title: string, error: maybe any, nativeDialog = true)
 
 internal impl Application
 {
-    mtd createStartupSurface(x, y, width, height: s32, title: maybe string, flags = SurfaceFlags.StandardWindow, view: maybe *Wnd = null, hook: maybe HookEvent = null, vulkan = false)->*Surface
+    mtd createStartupSurface(x, y, width, height: s32, title: maybe string, flags = SurfaceFlags.StandardWindow, view: maybe *Wnd = null, hook: maybe HookEvent = null, vulkan = true)->*Surface
     {
         if not vulkan
         {
+            .useOpenGl()
             return expect .createSurface(x, y, width, height, flags, view, hook)
         }
 
         var surface: maybe *Surface
         catch
         {
-            try .useVulkan()
             surface = try .createSurface(x, y, width, height, flags, view, hook)
         }
             as error

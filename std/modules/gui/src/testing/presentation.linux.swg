@@ -18,15 +18,16 @@ private func nativePresentationSizeMatches(context: *LinuxDesktop.Context, windo
     return geometry.width == width and geometry.height == height
 }
 
-// Compares an X11 surface's presented pixels with its completed OpenGL render target.
+// Compares an X11 surface's presented pixels with its completed render target.
 //
 // Call on the window thread between frames. Returns false until the X11 drawable has the render
 // target's size and shows the latest frame. Reads pixels directly from the native window.
 func verifyNativePresentation(surface: *Surface)->bool fail
 {
-    if not (surface.app.renderer is RenderOgl)
+    let renderer = surface.app.renderer
+    if not (renderer is RenderGpu or renderer is RenderOgl)
     {
-        fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs an OpenGL surface")}
+        fail Errors.InvalidFormatError{Errors.mkString("presentation verification needs a native GPU surface")}
     }
 
     if not surface.renderFailure.isEmpty()

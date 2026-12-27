@@ -30,7 +30,7 @@ private func presentFragment(push: PresentConstants)->F32x4
 
 public impl Application
 {
-    // Selects Vulkan window presentation before creating the first surface.
+    // Configures Vulkan window presentation before creating the first surface.
     //
     // The first window opens the device on the application thread. The application owns the
     // device and shares it with subsequent surfaces. Creating a surface fails if Vulkan cannot
@@ -56,7 +56,7 @@ public impl Application
     mtd vulkanDevice()->maybe *Gpu.VulkanDevice => .vulkan
 
     // Reports whether this application creates and manages desktop windows.
-    mtd const usesNativeWindows()->bool => .vulkanRequested or (.renderer != null and .renderer.needsNativeWindow())
+    mtd const usesNativeWindows()->bool => .vulkanRequested or .renderer == null or .renderer.needsNativeWindow()
 }
 
 impl Application

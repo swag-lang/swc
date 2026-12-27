@@ -16,7 +16,6 @@ private const ViewerCommandHelp = """
     swagscope --location-viewer=KEY FOLDER [FOLDER ...]
 
     --help    Show this help.
-    --vulkan  Use the Vulkan renderer and shared 3D device.
 
     """
 
@@ -81,6 +80,12 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectangle, automation = false, activate = true)->*ViewerWorkspace fail
 {
+    if g_App.renderer == null
+    {
+        let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
+        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
+    }
+
     discard Swag.setCurrentThreadName("Scope UI")
     g_App.setAppIcon(expect Image.decode(".png", AppIcon))
     if not automation
@@ -152,12 +157,6 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     var opened: maybe *ViewerWorkspace
     catch
     {
-        if Env.hasArgument("--vulkan")
-        {
-            let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
-            try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
-        }
-
         opened = try createScopeWorkspace(#move index, {})
     }
         as error

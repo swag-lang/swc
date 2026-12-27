@@ -58,6 +58,7 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
 #test
 {
     var app: Application
+    app.useOpenGl()
     let surface = expect app.createSurface(140, 140, 360, 240, .StandardWindow | .DirectPresentation | .TopMost)
     let peer    = expect app.createSurface(240, 220, 160, 100, .DirectPresentation | .TopMost)
     app.setAppearance(.Dark)
@@ -95,6 +96,7 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
 #test
 {
     var app: Application
+    app.useOpenGl()
     let flags   = SurfaceFlags.StandardWindow | .NoShadow | .TopMost
     let surface = expect app.createSurface(140, 140, 360, 240, flags)
     let view    = Wnd.create!{CompositionView}(surface.wnd)
@@ -126,6 +128,7 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
 #test
 {
     var app: Application
+    app.useOpenGl()
     let base   = expect app.createSurface(140, 140, 320, 220, .NoShadow | .TopMost)
     let behind = Wnd.create!{CompositionView}(base.wnd)
     behind.upper = Argb.Blue

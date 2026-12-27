@@ -86,7 +86,7 @@ struct Application
         }
     }
 
-    rendererOgl:            Pixel.RenderOgl     // Default OpenGL renderer, owned by the window thread.
+    rendererOgl:            Pixel.RenderOgl     // Explicit OpenGL renderer, owned by the window thread.
     rendererGpu:            maybe *Pixel.RenderGpu
     vulkanRequested:        bool
     vulkanOptions:          Gpu.VulkanDeviceOptions
@@ -1686,13 +1686,19 @@ impl Application
     // Selects the renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
-    // application. When omitted, the first surface selects [[Pixel.RenderOgl]].
+    // application. When omitted, the first surface opens the application Vulkan renderer.
     mtd setRenderer(renderer: Pixel.IRenderer)
         where .renderer keeps renderer
     {
         Swag.assert(not .mainSurface and not .vulkanRequested, "renderer must be selected before creating a surface")
         .renderer = renderer
         .renderingSuspended = false
+    }
+
+    // Selects the application's OpenGL renderer before the first surface is created.
+    mtd useOpenGl()
+    {
+        .setRenderer(ref .rendererOgl)
     }
 
     internal mtd clearWndInputState(wnd: *Wnd)
@@ -1725,9 +1731,9 @@ impl Application
     // window, `hook` intercepts the events of the surface view, and `init` runs once the surface
     // exists, before it is shown. A smoke run stops on its own after the frame budget its
     // launcher set, so an example written with this needs nothing special to be exercised by the
-    // test suite; `testFrames` is ignored. Set `vulkan` to select the application's Vulkan device.
-    // In that mode a startup error is reported to the user and exits the program.
-    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50, vulkan = false)
+    // test suite; `testFrames` is ignored. Set `vulkan` to false to select OpenGL explicitly.
+    // A Vulkan startup error is reported to the user and exits the program.
+    func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50, vulkan = true)
     {
         discard testFrames
         var app: Application
@@ -1787,12 +1793,7 @@ impl Application
             .refreshSystemAppearance()
             if .renderer == null and not .vulkanRequested
             {
-                // Keep WGL drawing and native geometry on the same thread. Resizing a drawable
-                // while a worker uses it makes the driver retire its buffers concurrently with
-                // USER32's window transaction. Synchronously waiting for that worker stalls even
-                // wglMakeCurrent and glFlush for seconds; moving only the swap off-thread is not
-                // an independent presentation path.
-                .setRenderer(ref .rendererOgl)
+                try .useVulkan()
             }
 
             if .theme == null

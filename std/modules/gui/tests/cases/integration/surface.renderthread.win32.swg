@@ -157,10 +157,11 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
 #test
 {
     var app: Application
+    app.useOpenGl()
     let surface  = expect app.createSurface(40, 40, 320, 180, surfaceId: "gui-render-owner-test")
     let context  = Pixel.Ogl.wglGetCurrentContext()
     let drawable = Pixel.Ogl.wglGetCurrentDC()
-    Swag.require(context != null, "the window owner must own the default OpenGL context")
+    Swag.require(context != null, "the window owner must own the selected OpenGL context")
     let windowDC = GetDC(surface.win32Handle())
     defer ReleaseDC(surface.win32Handle(), windowDC)
     Swag.require(drawable and windowDC and drawable != windowDC)
@@ -184,6 +185,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
 #test
 {
     var app: Application
+    app.useOpenGl()
     let surface = expect app.createSurface(40, 40, 640, 400, surfaceId: "gui-discrete-placement-test")
     surface.show()
     let window      = surface.win32Handle()
@@ -228,6 +230,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
 #test
 {
     var app: Application
+    app.useOpenGl()
     let surface = expect app.createSurface(40, 40, 320, 180, surfaceId: "gui-live-sizing-test")
     let window  = surface.win32Handle()
     surface.show()
@@ -347,6 +350,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
 #test
 {
     var app: Application
+    app.useOpenGl()
     let flags   = SurfaceFlags.StandardWindow | .DirectPresentation
     let surface = expect app.createSurface(40, 40, 320, 180, flags, surfaceId: "gui-direct-present-test")
     surface.show()

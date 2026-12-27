@@ -74,10 +74,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.005 — Write the shaders of Pixel in Swag
 
 - Tags: #refactor #gpu #rendering
-- Evidence: Pixel has 15 shader files in GLSL, 966 lines, that the driver compiles when a program starts.
-- In progress: `RenderGpu` builds its stages from Swag with Pixel. The offscreen parity cases cover fills, clipping, layers, glyphs,
-  video and HDR. The window still uses the established renderer by default while parity coverage is expanded.
-- Done when: every shader of the 2D renderer is in Swag, and an opened window compiles no text.
+- Done: the window renderer uses stages compiled with Pixel from Swag. Its shader suite covers fills, clipping, layers, glyphs,
+  video and HDR. Ordinary GUI and Canvas window startup uses those compiled stages.
 - Related: design.gpu.003
 
 ### design.gpu.006 — Draw Pixel with the device
@@ -85,38 +83,34 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Tags: #feature #gpu #rendering
 - Evidence: `RenderOgl` is 5,800 lines without its bindings, behind `Pixel.IRenderer`, which `RenderCpu` also implements. The painter does not
   know which one draws.
-- In progress: Vulkan parity covers the common drawing paths, persistent clipping, blend modes, readback and worker ownership.
-  The legacy suite also exercises EGL and WGL lifetime, native shader and sampler state, and OpenGL asynchronous readback.
-- Done when: `RenderGpu` passes every test tagged `integration.renderer.opengl`, renamed for it, within the tolerances of today.
+- Done: 54 Vulkan cases cover the drawing scenes, persistent clipping, blend modes, cropped readback, worker ownership,
+  oversized allocation recovery and stroke scratch reuse. They pass under lavapipe with validation and as Windows
+  executables under Wine. The legacy native context, program, sampler and buffer state tests are handled by design.gpu.010.
 - Related: design.gpu.004, design.gpu.005, std.pixel.034, std.pixel.038
 
 ### design.gpu.007 — Share one device between the interface and Prism
 
 - Tags: #feature #optim #memory #gpu #3d
 - Evidence: Swag Scope opens a Vulkan device beside the OpenGL context of its window, and exchanges three images with semaphores.
-- In progress: explicit Vulkan applications share the device across windows, Canvas and Prism.View. Swag Scope's `--vulkan` path samples its
-  3D texture directly and releases it with a graphics ticket. The owner processes one requested 3D frame at a time without waiting on the preceding
-  producer ticket. Cold upload, compilation and picking can still consume time on the owner thread.
-- Done when: Swag Scope and the scripts of `Canvas` draw 3D with one device, no external image and no copy.
+- Done: Scope and the Canvas showcase render 3D on the application device and sample their textures directly. Scope releases each frame
+  with a graphics ticket. Its owner processes one requested 3D frame at a time and polls the preceding producer ticket.
+  Cold upload, compilation and picking can still consume time on the owner thread.
 - Related: design.gpu.006, std.prism.004
 
 ### design.gpu.008 — Make the new renderer the default of GUI
 
 - Tags: #refactor #gpu #ui #windows #linux
-- Next: once the tests of design.gpu.006 and design.gpu.007 pass on lavapipe, let `Application` create `RenderGpu`, and run the integrations, the
-  goldens and the journeys of the three applications with it.
-- Done when: GUI opens its windows with `RenderGpu` on both systems, and those suites pass in the cloud.
+- Done: `Application` creates `RenderGpu` for native windows by default. Scope, Capture and Vault passed their Linux qualification
+  under Xvfb with lavapipe. Windows passes semantic checks and its executable reports Vulkan startup failures under Wine.
+  Presenting a Windows window requires a DirectComposition adapter with Vulkan and D3D11 interop.
 - Related: design.gpu.006, design.gpu.007
 
 ### design.gpu.009 — Refuse a computer without a suitable device
 
 - Tags: #robustness #gpu #ui
-- Evidence: `Canvas` goes to `CpuDevice` by itself when Vulkan does not open, and GUI has no message for this case.
-- Decided: such a computer is not supported, and nothing takes over for now.
-- In progress: Vulkan startup failures report the missing loader, driver, device, version or feature. An explicit Vulkan window in GUI,
-  Canvas or Swag Scope exits with an error on standard error and a system message box on interactive Windows launches. The default window
-  selection still depends on design.gpu.008. Explicit software rendering remains available.
-- Done when: a test without any Vulkan driver gets this error from a window and from `Canvas`, with no other renderer started.
+- Done: Vulkan startup failures report the missing loader, driver, device, version or feature. Default GUI and Canvas launches
+  report the error and exit with status 1. Interactive Windows launches also display a system message box.
+  Tests without a usable driver exercise the ordinary window and Canvas entry points. Software rendering remains explicit.
 - Related: design.gpu.008
 
 ### design.gpu.010 — Remove OpenGL

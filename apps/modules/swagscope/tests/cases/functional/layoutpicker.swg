@@ -259,9 +259,14 @@ using Core, Gui, Pixel
         {
             if let menu = host.capturedPopupMenu() where not inspected
             {
-                Swag.require(menu.items.count == 2)
-                Swag.require(menu.items[0]!.id == ViewerCommands.Locate)
-                Swag.require(menu.items[1]!.id == ViewerCommands.CopyPath)
+                Swag.require(menu.items.count == 5)
+                Swag.require(menu.items[0]!.id == ViewerCommands.ChooseFolder)
+                Swag.require(menu.items[1]!.id == ViewerCommands.Places)
+                Swag.require(menu.items[2]!.separator)
+                Swag.require(menu.items[3]!.id == ViewerCommands.Locate)
+                Swag.require(menu.items[3]!.icon.index == cast(s32, ThemeIcons.GoTo))
+                Swag.require(menu.items[4]!.id == ViewerCommands.CopyPath)
+                Swag.require(menu.items[4]!.icon.index == cast(s32, ThemeIcons.Copy))
                 inspected = true
                 Swag.require(host.dismissPopupMenu())
             }

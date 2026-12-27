@@ -1315,12 +1315,11 @@ window samples the scene texture directly. Headless callers can request CPU read
   1200 s limit: on `4153f1c4a2` in `shaderstages.traceprobes.swg:55`, `shaderstages.transparency.swg:25` and
   `cpu.shaderchecks.swg:44`, then on `ec241f091b` in `shaderstages.visibility.swg:169`. Each test passes alone.
 - Evidence: the stopped process had used 0.6 s of CPU. Its main thread waited on a condition variable, under the test, and its 19
-  workers slept in one other wait: a wait that nothing ends, not a long computation. No symbols: see std.compiler.130.
+  workers slept in one other wait: a wait that nothing ends, not a long computation. The build had no symbols.
 - Evidence: not reproduced since. The one batch of the last case ran 900 times alone without it, and eight whole passes on
   `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
-- Next: when it happens again, keep the process, and read its stacks from a build with debug information.
+- Next: when it happens again, keep the process, and read its stacks from a build with `--debug`.
 - Done when: the wait that nothing ends is named and corrected, with a test that shows it.
-- Related: std.compiler.130
 
 ## Previous entry identifiers
 

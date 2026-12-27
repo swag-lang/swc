@@ -2,6 +2,12 @@
 
 using Core
 
+// Reports a shader that could not be compiled. The error message contains the compiler diagnostics.
+public struct ShaderCompilationError
+{
+    public using base: Swag.BaseError     // Error state with the compiler diagnostics.
+}
+
 // Compiles shader text for the device. Callers keep the implementation alive until the device closes.
 interface IStageCompiler
 {

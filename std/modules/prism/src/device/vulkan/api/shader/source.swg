@@ -3,14 +3,8 @@
 
 using Core
 
-// Reports a shader that did not compile; the message holds the compiler's diagnostics.
-struct CompileError
-{
-    public
-    {
-        using base: Swag.BaseError     // Error state; the message holds the diagnostics.
-    }
-}
+// Reports the diagnostics for a shader that could not be compiled.
+alias CompileError = ShaderCompilationError
 
 // The input of one shader compilation: the text of a stage in Swag.
 //

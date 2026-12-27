@@ -3,8 +3,7 @@
 
 using Swag, Core
 
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+internal func assertScaledVulkanParity(scene: func||(IRenderer, f32, InterpolationMode)->Image, name: string)
 {
     let device = expect Gpu.VulkanDevice.open({validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
@@ -23,12 +22,29 @@ using Swag, Core
     {
         for scale in PictureScales
         {
-            let expected = renderScaledFrame(reference, scale, mode)
-            let actual   = renderScaledFrame(gpu, scale, mode)
-            let label    = Format.toString("scaling.parity.frame.vulkan.%.%", mode == .Linear ? "linear" : "pixel", cast(s32, scale * 100))
+            let expected = scene(reference, scale, mode)
+            let actual   = scene(gpu, scale, mode)
+            let label    = Format.toString("scaling.parity.%.vulkan.%.%", name, mode == .Linear ? "linear" : "pixel", cast(s32, scale * 100))
             Testing.assertRenderersAgree(ref expected, ref actual, label.toString())
         }
     }
 
     Swag.require(device.stats().validationMessages == 0)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test { assertScaledVulkanParity(ref renderScaledFrame, "frame") }
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test { assertScaledVulkanParity(ref renderScaledPicture, "picture") }
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for scale in [0.47_f32, 0.31, 0.19]
+    {
+        let scene: RenderParityScene = func|scale|(renderer: IRenderer)->Image => renderReducedPhoto(renderer, scale)
+        let label = Format.toString("scaling.parity.photo.vulkan.%", cast(s32, scale * 100))
+        assertVulkanSceneParity(scene, label.toString(), ScaledTargetWidth, ScaledTargetHeight)
+    }
 }

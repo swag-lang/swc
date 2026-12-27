@@ -1011,6 +1011,13 @@ impl CpuEncoder
                 blend.colorOp = .Max
                 blend.alphaOp = .Max
             }
+            else if pipeline.blend == .ConsumeAlpha
+            {
+                blend.srcColor = .DstAlpha
+                blend.dstColor = .OneMinusDstAlpha
+                blend.srcAlpha = .Zero
+                blend.dstAlpha = .Zero
+            }
         }
 
         for color in MaxColorImages

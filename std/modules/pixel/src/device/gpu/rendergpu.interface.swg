@@ -158,10 +158,10 @@ public impl IRenderer for RenderGpu
 
         if x == 0 and y == 0 and width == image.width and height == image.height
         {
-            return image
+            return image.convertedTo(.BGRA8)
         }
 
-        return image.cropped(x, y, width, height)
+        return image.cropped(x, y, width, height).convertedTo(.BGRA8)
     }
 
     mtd impl unbindRenderTargetToImage(x, y, width, height: s32)->Image

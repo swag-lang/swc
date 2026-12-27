@@ -64,7 +64,7 @@ impl GpuPaintRecording
 
         case .Resolve:
             .selectPipeline(try renderer.pipelineFor({.Resolve, blend, mask, .surface.format}))
-            .list.setPushConstants(DeviceShaders.ResolvePush{draw.brush, filter.factor})
+            .list.setPushConstants(DeviceShaders.ResolvePush{draw.brush, filter.factor, draw.bottomUp ? 1 : 0})
 
         case .Backdrop:
             let params = filter.backdrop
@@ -112,11 +112,7 @@ impl GpuPaintRecording
     {
         // Clear only alpha, retaining the already composited RGB. Replay each draw's
         // transformed geometry and clip with a maximum equation for the coverage plane.
-        .enterPass()
-        .setScissor({0, 0, cast(u32, .surface.width), cast(u32, .surface.height)})
-        .selectPipeline(try renderer.pipelineFor({.Clear, .Opaque, .Alpha, .surface.format}))
-        .list.setPushConstants(DeviceShaders.ClearPush{})
-        .list.draw(3)
+        try .clearCoverage(renderer, {0, 0, cast(u32, .surface.width), cast(u32, .surface.height)})
         for ref draw in .alphaDraws.toSlice()[.alphaStart until .alphaDraws.count]
         {
             try .emitDraw(renderer, draw, .Maximum, .Alpha)

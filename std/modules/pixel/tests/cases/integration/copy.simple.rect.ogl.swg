@@ -3,11 +3,11 @@
 
 using Swag, Core, Pixel.Ogl
 
-const CopyRectCount  = 8192
-const CopyRectWidth  = 256
-const CopyRectHeight = 256
+const CopyRectCount = 8192
+internal const CopyRectWidth  = 256
+internal const CopyRectHeight = 256
 
-private func paintCopyRectScene(painter: *Painter)
+internal func paintCopyRectScene(painter: *Painter)
 {
     painter.begin()
     painter.setColorMaskFull()

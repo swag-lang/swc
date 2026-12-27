@@ -517,6 +517,36 @@ impl ProfileSnapshot
     }
 }
 
+impl IDeviceProfile for ProfileSnapshot
+{
+    mtd impl startup(name: string, start: u64)->u64 => .recordStartupWork(name, start)
+
+    mtd impl begin(name: string, pipeline: bool)->DeviceProfileWork
+    {
+        let session = .collecting.load()
+        return session ? {profile: me, session, start: snapshotNow(), name, pipeline} : {}
+    }
+
+    mtd impl finish(work: DeviceProfileWork, asset: string, proxyBatch: ProxyBuildSample)
+    {
+        let span = ProfileWork{capture: me, session: work.session, start: work.start, name: work.name, pipeline: work.pipeline}
+        span.finish(asset, proxyBatch: proxyBatch)
+    }
+}
+
+// Lends the snapshot to device workers without exposing the rest of the renderer's profile.
+internal func deviceProfile(profile: maybe *ProfileSnapshot)->maybe IDeviceProfile
+    where result keeps profile
+{
+    if let snapshot = profile
+    {
+        let observer: IDeviceProfile = snapshot
+        return observer
+    }
+
+    return null
+}
+
 private func releaseSnapshot()
 {
     Sync.scopedLock(ref g_SnapshotMutex)

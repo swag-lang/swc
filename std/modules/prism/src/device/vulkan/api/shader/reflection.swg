@@ -90,37 +90,10 @@ struct Reflection
 }
 
 // The SPIR-V magic number, the first word of every module.
-const SpirvMagic = 0x07230203_u32
+const SpirvMagic = ShaderSpirvMagic
 
 // Returns the SPIR-V words held by `bytes`, in the host byte order.
-//
-// Fails when the size is not a multiple of four bytes or the magic number is missing. A module
-// stored in the opposite byte order is swapped.
-func wordsFromBytes(bytes: [..] const u8)->Array!{u32} fail
-{
-    if bytes.count < 20 or bytes.count % 4 != 0
-    {
-        fail Errors.InvalidFormatError{"a SPIR-V module holds a whole number of words and a header"}
-    }
-
-    var result: #returntype
-    result.resize(bytes.count / 4)
-    Swag.memcpy(result.storage(), bytes.buffer, bytes.count)
-    if result[0] == Swag.byteSwap(SpirvMagic)
-    {
-        for ref word in result
-        {
-            deref word = Swag.byteSwap(deref word)
-        }
-    }
-
-    if result[0] != SpirvMagic
-    {
-        fail Errors.InvalidFormatError{"the data is not a SPIR-V module"}
-    }
-
-    return result
-}
+func wordsFromBytes(bytes: [..] const u8)->Array!{u32} fail => try decodeShaderWords(bytes)
 
 // SPIR-V opcodes, storage classes, decorations and dimensions read by the reflection.
 internal namespace Spv

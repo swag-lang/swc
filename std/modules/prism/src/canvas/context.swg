@@ -141,7 +141,11 @@ impl Context
         {
             catch
             {
-                let opened = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false}, null, null)
+                let directory = defaultCacheDirectory()
+                let opened    = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false},
+                                                              null,
+                                                              directory,
+                                                              pipelineStore: openPipelineStore(directory))
                 .vulkan = opened
                 .device = opened
             }

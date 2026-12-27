@@ -671,7 +671,7 @@ impl VulkanDevice
             return
         }
 
-        if not .shaderCache.canCompile()
+        if not (.shaderCache?.canCookStage() orelse false)
         {
             Console.printf("prism shader reload: '%' is not watched: the device does not compile shaders\n", folder)
             return
@@ -803,21 +803,15 @@ impl VulkanDevice
         .submitMaterialCook(job)
     }
 
-    // Returns a text with the facts of the device: see [[RayVertexStorage.stageOf]], which only knows the embedded text of its file.
+    // Specializes an edited compute stage for the device's capabilities.
     private mtd stageOfDevice(stage: Vulkan.Shader.Stage, text: string)->String
     {
-        if stage != .Compute
+        if stage == .Compute and .shaderCache
         {
-            return text
+            return .shaderCache.specializeCompute(text, .caps.maxStorageBufferBytes, true)
         }
 
-        var result = RayVertexStorage.stageOf(text, .caps.maxStorageBufferBytes)
-        if RayVertexStorage.hasPages(.caps.maxStorageBufferBytes)
-        {
-            result.replace("const HasVertexPages = false", "const HasVertexPages = true")
-        }
-
-        return result
+        return text
     }
 
     // Returns the SPIR-V of a stage: found in a tier, else compiled, on a pipeline lane.
@@ -825,8 +819,9 @@ impl VulkanDevice
     // What it compiles is published to no tier: a set that is shipped or shared never holds a shader being written.
     private mtd reloadWords(source: Vulkan.Shader.Source)->Array!{u32} fail
     {
-        var cooked = .shaderCache.find(source)
-        return cooked.origin == .Missing ? try .shaderCache.compile(source) : #move cooked.words
+        let cache  = unwrap .shaderCache
+        var cooked = cache.findStage(source)
+        return cooked.origin == .Missing ? try cache.compileStage(source) : #move cooked.words
     }
 
     // Builds the pipeline of a job from the texts of the folder, on a pipeline lane.

@@ -865,8 +865,8 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
-        vulkan.shaderCache.viewActivity = activity
-        vulkan.pipelineObserver         = viewPipelineObserver(activity)
+        vulkan.shaders().viewActivity = activity
+        vulkan.pipelineObserver       = viewPipelineObserver(activity)
         if vulkan.reload
         {
             Sync.scopedLock(ref view.reloadMutex)

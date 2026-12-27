@@ -49,13 +49,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.002 — Leave the cook cache, streaming and Pixel out of the device
 
 - Tags: #refactor #design #gpu #api
-- Evidence: `src/device` names `Pixel.Image` and `Pixel.ExternalImage` 18 times, mostly to read a target back. It takes `Prism.Cook` for the
-  shaders, the pipelines and the acceleration structures, and `Prism.Streaming` for transfers. It names nothing of GUI.
-- Next: return raw texels with their format, and put the cook cache behind an interface of the device that Prism implements. Agree on the
-  cache with the session that owns the cook before changing it.
-- Progress: GPU transfer batches release their retained data through callbacks. The device returns native texels and
-  exported image handles. Prism converts them for Pixel and receives pipeline activity through an observer.
-- Done when: `src/device` imports only `core` and the bindings of the system, and names no type of the rest of Prism.
+- Done: the device owns native texel readbacks and exports native handles. Prism adapts them to Pixel. Transfer
+  retirement, shader and pipeline stores, and profile reporting use interfaces or callbacks supplied by Prism.
+  The device code depends on Core and the system bindings.
 - Related: design.gpu.001
 
 ### design.gpu.003 — Move the device into `std/gpu`

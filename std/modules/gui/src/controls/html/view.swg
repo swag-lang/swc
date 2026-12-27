@@ -443,7 +443,7 @@ internal impl HtmlView
 
     mtd documentPoint(point: Math.Point)->Math.Point
     {
-        return .hasFixedViewport ? .fixedViewportTransform().inverse().transformPoint(point) : point
+        return .hasFixedViewport ? cast(Math.Point, .fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, point))) : point
     }
 
     // Enables one-page horizontal navigation for ordinary text flow.
@@ -927,7 +927,7 @@ internal impl HtmlView
                 {
                     .fixedResizePending = false
                     let center   = Math.Point{display.x * 0.5, display.y * 0.5}
-                    let mapped   = .fixedViewportTransform().transformPoint(.fixedResizeAnchor)
+                    let mapped   = .fixedViewportTransform().transformPoint(cast(Math.Vector2, .fixedResizeAnchor))
                     let position = .scroll.scrollPosition()
                     .scroll.setScrollPos(position.x + mapped.x - center.x,
                                          position.y + mapped.y - center.y)
@@ -2437,7 +2437,7 @@ internal impl HtmlView
 
         let display = .viewportSize()
         let center  = Math.Point{display.x * 0.5, display.y * 0.5}
-        let anchor  = .fixedViewportTransform().inverse().transformPoint(center)
+        let anchor  = .fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, center))
         .fixedViewportZoom = next
         .placeDocument()
         let nextDisplay = .viewportSize()
@@ -2943,7 +2943,7 @@ internal impl IWnd for HtmlView
         if .hasFixedViewport and .fixedViewportZoom > 100 and .scroll != null
         {
             let display = .viewportSize()
-            .fixedResizeAnchor  = .fixedViewportTransform().inverse().transformPoint(Math.Point{display.x * 0.5, display.y * 0.5})
+            .fixedResizeAnchor  = cast(Math.Point, .fixedViewportTransform().inverse().transformPoint({display.x * 0.5, display.y * 0.5}))
             .fixedResizePending = true
         }
     }

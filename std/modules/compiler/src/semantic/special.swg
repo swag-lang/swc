@@ -777,10 +777,13 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
     var site = openSpecial(target, node, isPlain ? Operand.nothing() : operatorNumber(body.program, operator, true))
     site.arguments.add(CallArgument{node: valueNode, value: value, isEvaluated: value.kind != .Nothing})
     let choice = chooseSpecial(body, ref site, name)
+
+    // Another struct that only a cast turns into this one is reported as such, rather than as a wrong argument.
+    let role: CastRole = body.kindOf(value.type) == .Struct ? .Explicit : .Other
     if choice.function == NoValue and
        not choice.isWrong and
        isPlain and
-       planCast(body.program, value, target.type, {}).step != .Fail
+       planCast(body.program, value, target.type, {role: role}).step != .Fail
     {
         return false
     }

@@ -1,6 +1,8 @@
 #global public
 #global namespace Canvas
 
+using Core.Math.Simd
+
 // The images and buffers of a canvas in the push constants of a shader. Each type says what the shader does with them, so the
 // compiler refuses to read as a picture what is a buffer, or to write what is only read. Each one takes the four bytes of a number.
 

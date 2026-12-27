@@ -39,6 +39,7 @@ struct CallSite
     lender:      SymbolId                 // The alias that gives the first generic arguments, or zero
     rejected:    Array!{Rejection}        // Generic functions that refused the call
     given:       Operand                  // Generic argument that an operator gives
+    fillsLanes:  bool                     // A number can fill the lanes of a vector: no function takes the arguments as they are
     isCommuted:  bool                     // The receiver is written after the other operand
     target:      Operand                  // The function value that is called, or nothing for a declared function
 }

@@ -603,7 +603,8 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
         first = tree.child(first, Slot.BinaryExpr.Left)
     }
 
-    var left = evaluateValue(body, first, TypeTable.isNumeric(kind) and reachesChoice(body, first) ? expected : hint)
+    let asked = TypeTable.isNumeric(kind) and reachesChoice(body, first) ? expected : hint
+    var left  = evaluateValue(body, first, isArrayLiteral(body, first) ? vectorBeside(body, links.isEmpty() ? node : links.back(), expected) : asked)
     for i in reversed(links.count)
     {
         let link = links[i]
@@ -642,10 +643,23 @@ private func joinOperands(body: *Body, node: NodeId, operand: Operand, expected:
         return applyToLiteral(body, left, operatorNumber(body.program, body.operatorOf(node)), node, rightNode)
     }
 
+    // The elements of a literal beside a vector are its lanes.
+    let isLanes = left.isValue() and isVector(body.program, left.type) and isArrayLiteral(body, rightNode)
+
     let isReached = TypeTable.isNumeric(kind) and reachesChoice(body, rightNode)
-    let other     = isEnum or isLoose or isBare ? left.type : isReached ? expected : hint
+    let other     = isEnum or isLoose or isBare or isLanes ? left.type : isReached ? expected : hint
     let right     = evaluateValue(body, rightNode, other)
     return applyBinary(body, body.operatorOf(node), tree.node(node).modifiers, left, right, node, leftNode, rightNode)
+}
+
+private func isArrayLiteral(body: *const Body, node: NodeId)->bool => body.tree().kindOf(insideParens(body.tree(), node)) == .ArrayLiteral
+
+// Returns the vector that an array literal on the left of the operator of `node` is: the type of the other operand, or the
+// expected one. It is zero when neither is a vector.
+private func vectorBeside(body: *Body, node: NodeId, expected: TypeId)->TypeId
+{
+    let other = evaluateItemQuietly(body, body.tree().child(node, Slot.BinaryExpr.Right))
+    return other.isValue() and isVector(body.program, other.type) ? other.type : isVector(body.program, expected) ? expected : 0
 }
 
 // Returns whether the expected type of an expression decides that of literals between which a condition chooses.

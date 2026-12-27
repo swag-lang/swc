@@ -182,7 +182,6 @@ enum DiagnosticId: u16
     SemaErrSimdLaneCount
     SemaErrSimdLaneRepeated
     SemaErrSimdOperator
-    SemaErrSimdScalarCast
     SemaErrForeignSimdType
     SemaErrBitCastInvalidType
     SemaErrInvalidEnumType
@@ -855,7 +854,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSimdLaneCount,                        "sema_err_simd_lane_count",                          .Error,   "'{requested-type}' needs {value} lane values, found {count}"},
     {.SemaErrSimdLaneRepeated,                     "sema_err_simd_lane_repeated",                       .Error,   "cannot assign to '{value}', because it names a lane more than once; [help] name each lane once on the left of an assignment"},
     {.SemaErrSimdOperator,                         "sema_err_simd_operator",                            .Error,   "'{type}' does not support operator '{tok}' on its lanes"},
-    {.SemaErrSimdScalarCast,                       "sema_err_simd_scalar_cast",                         .Error,   "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar"},
     {.SemaErrForeignSimdType,                      "sema_err_foreign_simd_type",                        .Error,   "a foreign function with a C calling convention does not accept the simd type '{type}'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"},
     {.SemaErrBitCastInvalidType,                   "sema_err_bit_cast_invalid_type",                    .Error,   "cannot bit-cast from '{type}' to '{requested-type}'; bit casts accept numeric scalar pairs or a SIMD vector paired with an equally sized vector or typed array"},
     {.SemaErrInvalidEnumType,                      "sema_err_invalid_enum_type",                        .Error,   "type '{type}' cannot be used as an enum underlying type; [help] choose a supported scalar underlying type"},

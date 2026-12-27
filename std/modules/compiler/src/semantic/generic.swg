@@ -2111,15 +2111,29 @@ private func bind(program: *Program, deduction: *Deduction, place: u32, value: O
             return true
         }
 
+        // A literal beside a vector fills its lanes.
+        if isLoose and isVector(program, known.type)
+        {
+            return true
+        }
+
+        if binding.loose[place] and isVector(program, value.type)
+        {
+            binding.values[place]  = value
+            binding.loose[place]   = false
+            binding.sources[place] = deduction.source
+            return true
+        }
+
         let isNumeric = isNumericPair(program, known.type, value.type)
-        if isNumeric and accepts(program, Operand.value(value.type, 0), known.type, {role: .Argument})
+        if isNumeric and accepts(program, Operand.value(value.type, 0), known.type, {role: .Argument, isTrial: true})
         {
             return true
         }
 
         if isNumeric and
            isLoose and
-           accepts(program, Operand.value(known.type, 0), value.type, {role: .Argument})
+           accepts(program, Operand.value(known.type, 0), value.type, {role: .Argument, isTrial: true})
         {
             binding.values[place]  = value
             binding.sources[place] = deduction.source

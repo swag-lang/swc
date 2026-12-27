@@ -761,7 +761,7 @@ impl LitSurface
     // times the smaller of the visibility and of this rest: both measure what the near geometry hides. The rays of the final gather cover
     // the whole hemisphere, so its share tells how much of its history is there, and the surroundings keep their own occlusion.
     mtd const surroundings(given: ScreenLight, through: ThroughLight, field: ProbeField, hasProbes, isBlended: bool,
-                           baked: F32x4, material: *const MaterialConstants)->F32x3
+                           baked: F32x4, material: *const MaterialConstants, captures: u32)->F32x3
     {
         let sky    = .sky
         let core   = ref .core
@@ -865,9 +865,15 @@ impl LitSurface
                                           material.mappings[ReflectionMapIndex * 2].xyz, material.mappings[ReflectionMapIndex * 2 + 1].xyz)
             }
 
-            let reflected = mapped.xyz * (.specularOcclusion * screen.reflected)
-            let ambient   = mapped.w == 1 ? reflected :
-                            mix(mirroredLight(sky, lobe, ref probes, not isBlended), reflected, mapped.w)
+            let openness = .specularOcclusion * screen.reflected
+            var ambient = mapped.xyz * openness
+            if mapped.w < 1
+            {
+                let local = localReflection(captures, .place, mirrored, core.roughness)
+                let fallback = local.w == 1 ? local.xyz * openness :
+                               mix(mirroredLight(sky, lobe, ref probes, not isBlended), local.xyz * openness, local.w)
+                ambient = mix(fallback, ambient, mapped.w)
+            }
             specular += (ambient + screen.emission) * (1 - screen.reflection.w)
         }
 

@@ -148,6 +148,7 @@ struct Renderer
     defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
     decalGrid:                           ElementArray         // World-space projection lists in material paint order.
     bakedIrradianceTable: BakedIrradianceTable
+    reflectionCaptureTable: ReflectionCaptureTable
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.

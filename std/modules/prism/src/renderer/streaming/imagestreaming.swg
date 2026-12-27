@@ -1743,7 +1743,7 @@ internal impl Renderer
             if not .bakedIrradianceTable.atlas.isEmpty()
             {
                 let entry = replacements[0].entry
-                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index)
+                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index, true)
             }
         }
 
@@ -1752,6 +1752,12 @@ internal impl Renderer
             .releaseImageTexture(.dataTextures[index], .dataEntries[index])
             .dataTextures[index] = replacements[1].texture
             .dataEntries[index]  = replacements[1].entry
+            if not .bakedIrradianceTable.atlas.isEmpty()
+            {
+                let entry = replacements[1].entry
+                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index, false)
+            }
+
             let image = ref streaming.images[index]
             .releaseNormalZ(image.normalZ)
             image.normalZ = replacements[1].normalZ

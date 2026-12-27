@@ -28,6 +28,22 @@ struct MeteringVolume
     }
 }
 
+// A directional coefficient texture read at the same atlas coordinates as a lightmap.
+//
+// Multiply the linear RGBA texel by `scale`, then add `offset`. RGB then gives the coefficients
+// of the world-space shading normal and alpha gives the constant term. Their sum, floored at
+// zero, multiplies the atlas irradiance. The constant term can preserve a neutral response when
+// the normal turns away from the principal direction.
+struct BakedIrradianceDirection
+{
+    public
+    {
+        texture: u32 = NoTexture         // Coefficient texture in [[Prism.Scene.textures]], or `NoTexture` for uniform irradiance.
+        scale:   Vector4 = {2, 2, 2, 1}     // Componentwise scale of the linear samples.
+        offset:  Vector4 = {-1, -1, -1, 0}  // Componentwise offset after scaling.
+    }
+}
+
 // A lightmap supplies cosine-weighted indirect irradiance to a mesh placement.
 //
 // RGB is stored as sRGB and decoded before multiplication by `strength`. For a Lambertian
@@ -39,6 +55,7 @@ struct BakedIrradiance
     {
         map:      TextureRef     // Atlas texture, mesh UV set (0 through 3), and atlas scale, rotation and offset.
         strength: f32 = 1        // Non-negative multiplier of the decoded irradiance.
+        direction: BakedIrradianceDirection     // Optional directional response of the same atlas region.
     }
 }
 
@@ -63,6 +80,8 @@ struct Scene
         meshes:            Array!{Mesh}                // Geometry placed by nodes.
         materials:         Array!{Material}            // Surfaces used by primitives.
         bakedIrradiance:   Array!{BakedIrradiance}     // Atlas bindings referenced by [[Prism.Node.bakedIrradiance]].
+        reflectionCubes:   Array!{ReflectionCube}      // Authored specular cubemaps shared by the scene's reflection captures.
+        reflectionCaptures: Array!{ReflectionCapture}   // World-space placements of the authored cubemaps.
         textures:          Array!{Texture}             // Images read through samplers, referenced by materials.
         samplers:          Array!{Sampler}             // Filtering and wrapping modes of textures.
         images:            Array!{Pixel.Image}         // Decoded texture images; one that could not be read is empty.

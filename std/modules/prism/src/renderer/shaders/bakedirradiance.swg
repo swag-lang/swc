@@ -9,6 +9,7 @@ struct IrradianceSample
     texture, sampler: u32
     set:              u32
     strength:         f32
+    coefficientRecord: u32
 }
 
 func irradianceSample(table, index: u32)->IrradianceSample
@@ -17,13 +18,35 @@ func irradianceSample(table, index: u32)->IrradianceSample
     let first = (index - 1) * BakedIrradianceStride
     let binding = rows[first + 2]
     let entries = cast #bit(U32x3, binding.xyz)
-    return {rows[first].xyz, rows[first + 1].xyz, cast #bit(u32, rows[entries.x].x), entries.y, entries.z, binding.w}
+    let second = rows[first + 1]
+    return {rows[first].xyz, second.xyz, cast #bit(u32, rows[entries.x].x), entries.y, entries.z, binding.w, cast #bit(u32, second.w)}
 }
 
 impl IrradianceSample
 {
     mtd const position(at: F32x2)->F32x2 => [Swag.vecDot(.u.xy, at) + .u.z, Swag.vecDot(.v.xy, at) + .v.z]
     mtd const direction(by: F32x2)->F32x2 => [Swag.vecDot(.u.xy, by), Swag.vecDot(.v.xy, by)]
+}
+
+// Names the optional linear coefficient texture and its sampler. A missing level still uses the
+// undirected response of the irradiance atlas.
+func irradianceCoefficients(table, record: u32)->U32x2
+{
+    if record == 0
+    {
+        return [0, 0]
+    }
+
+    let rows = bufferAt!{F32x4}(table)
+    let source = cast #bit(U32x2, rows[record + 2].xy)
+    return [cast #bit(u32, rows[source.x].x), source.y]
+}
+
+func directionalIrradiance(table, record: u32, sample: F32x4, normal: F32x3)->f32
+{
+    let rows = bufferAt!{F32x4}(table)
+    let coefficients = sample * rows[record] + rows[record + 1]
+    return Swag.max(Swag.vecDot(coefficients.xyz, normal) + coefficients.w, 0)
 }
 
 // The direction of a panorama agrees with the environment baker. A mirror ball puts +Z at

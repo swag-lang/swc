@@ -87,7 +87,7 @@ struct TerrainSurfacePoint
 
 impl MaterialReader
 {
-    mtd const bakedIrradiance(table: u32, draw: *const DrawConstants)->F32x4
+    mtd const bakedIrradiance(table: u32, draw: *const DrawConstants, normal: F32x3)->F32x4
     {
         if table == 0
         {
@@ -106,17 +106,31 @@ impl MaterialReader
             return splat4(0)
         }
 
-        let uv = .texCoords[map.set]
-        if .options.pass() == .VisibilityResolve
+        let uv = map.position(.texCoords[map.set])
+        let coefficients = irradianceCoefficients(table, map.coefficientRecord)
+        let resolved = .options.pass() == .VisibilityResolve
+        var dx, dy: F32x2
+        if resolved
         {
-            let dx = map.direction(.quad.texDx[map.set])
-            let dy = map.direction(.quad.texDy[map.set])
-            let value = Swag.Gpu.sampleGradient(textureAt(map.texture), samplerAt(map.sampler), map.position(uv), dx, dy)
-            return withAlpha(value.xyz * map.strength, 1)
+            dx = map.direction(.quad.texDx[map.set])
+            dy = map.direction(.quad.texDy[map.set])
         }
 
-        let value = Swag.Gpu.sample(textureAt(map.texture), samplerAt(map.sampler), map.position(uv))
-        return withAlpha(value.xyz * map.strength, 1)
+        let value = irradianceTexel(map.texture, map.sampler, uv, dx, dy, resolved)
+        var strength = map.strength
+        if coefficients.x != 0
+        {
+            let sample = irradianceTexel(coefficients.x, coefficients.y, uv, dx, dy, resolved)
+            strength *= directionalIrradiance(table, map.coefficientRecord, sample, normal)
+        }
+
+        return withAlpha(value.xyz * strength, 1)
+    }
+
+    private func irradianceTexel(texture, sampler: u32, uv, dx, dy: F32x2, resolved: bool)->F32x4
+    {
+        return resolved ? Swag.Gpu.sampleGradient(textureAt(texture), samplerAt(sampler), uv, dx, dy) :
+                          Swag.Gpu.sample(textureAt(texture), samplerAt(sampler), uv)
     }
 
     mtd const hasTerrain()->bool => .material.terrainLayers.x != 0

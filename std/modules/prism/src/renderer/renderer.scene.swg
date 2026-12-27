@@ -50,6 +50,7 @@ impl Renderer
     {
         try scene.validateTerrainMaterials()
         try scene.validateBakedIrradiance()
+        try scene.validateReflectionCaptures()
         .releaseScene()
         defer #fail .releaseScene()
         .brdfRetryAt   = 0
@@ -133,6 +134,8 @@ impl Renderer
         // Images the importer left in their files stream in over the following frames.
         try .startStreaming(scene, uses.toSlice())
         .bakedIrradianceTable.describe(me, scene)
+        try .reflectionCaptureTable.upload(me, scene)
+        .uploadedTextureBytes += .reflectionCaptureTable.bytes
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -650,6 +653,7 @@ internal impl Renderer
 
         .decalGrid.release(.device)
         .bakedIrradianceTable.release(.device)
+        .reflectionCaptureTable.release(.device)
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()
@@ -1016,6 +1020,14 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
         {
             result[image].color  = true
             result[image].nonRed = true
+        }
+
+        let direction = scene.imageOf({texture: binding.direction.texture})
+        if direction < scene.images.count
+        {
+            result[direction].data      = true
+            result[direction].nonRed    = true
+            result[direction].nonNormal = true
         }
     }
 

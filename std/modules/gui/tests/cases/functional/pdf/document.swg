@@ -285,7 +285,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     let bytes   = expect document.encode()
     let decoded = expect Document.decode(bytes.toSlice())
     Swag.require(decoded.pages[0].width == 240.125)
-    let path = (unwrap decoded.pages[0].items[0].pathValue()).toSlice()[0]
+    let path = (unwrap decoded.pages[0].items[0].pathValue()).at(0)
     Swag.require(Math.isEqualEpsilon(path.startPoint.x, 0.0312, 0.000001))
     Swag.require(path.startPoint.y == 5.25)
     Swag.require(Math.isEqualEpsilon(path.elements[0].position.x, -0.0938, 0.000001))

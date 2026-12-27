@@ -488,4 +488,8 @@ Mistakes such as an index out of range are not detected on a device.
 
 'swc sema --shaders-dir' and 'swc build --shaders-dir' write the module of each shader in a
 directory, for the tools of Vulkan, and '--shader-stats' shows what each one costs.
+
+'swc sema --shader <name>' compiles one shader alone, without checking the rest of the program, and writes a
+line that describes it. [[Prism.Canvas]] draws with it while a script runs: save the file, and the image
+takes the new shader.
 */

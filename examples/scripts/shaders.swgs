@@ -7,6 +7,8 @@ chooses the scene, and `swc examples/scripts/shaders.swgs fluid` starts with one
 A shader is written in Swag, next to the code that uses it. It shares its structures, its constants and its
 functions with the rest of the script, and the compiler checks everything together. `Swag.shaderOf` gives the
 compiled shader, and [[Prism.Canvas]] opens the window and draws with it.
+
+Change a shader and save this file while it runs: the image takes it at once, and goes on from where it is.
 */
 
 #import("gui", location: "swag@std")

@@ -20,6 +20,7 @@ struct SpirvShader
     public position:           u32                 // Place of the failure in the source
     public constantSize:       u32                 // Size of its push constants, in bytes
     public specializationSize: u32                 // Size of its specialization, in bytes
+    public structures:         Array!{u64}         // Structures that the program fills, as `Swag.ShaderCode` has them
     public statistics:         SpirvStatistics     // What it costs
 }
 
@@ -33,6 +34,66 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
     var result = writer.run(module, index)
     result.constantSize       = sizeOfMemory(module, index, .Constants)
     result.specializationSize = sizeOfMemory(module, index, .Specialization)
+    addStructures(ref result, module, index)
+    return result
+}
+
+// Describes the structures that the program fills for an entry point: its constants, its specialization, and the elements
+// of the buffers that its code reaches.
+private func addStructures(result: *SpirvShader, module: *const IrModule, index: u32)
+{
+    let shader = ref module.device.shaders[index]
+    for memory in [IrShaderMemory.Constants, .Specialization]
+    {
+        addStructure(result, module, shader.layoutOf(memory))
+    }
+
+    for ref inst in module.functions[shader.function].code where inst.op == .ResourceAddress
+    {
+        let resource = ref module.device.resources[inst.detail]
+        if resource.kind == .Buffer or resource.kind == .ReadBuffer or resource.kind == .CoherentBuffer
+        {
+            addStructure(result, module, resource.layout)
+        }
+    }
+}
+
+private func addStructure(result: *SpirvShader, module: *const IrModule, layout: u32)
+{
+    if layout == NoValue or module.device.layouts[layout].kind != .Structure
+    {
+        return
+    }
+
+    let name  = Hash.xxHash64(cast([..] const u8, module.device.layouts[layout].name.toString()))
+    let added = name & 0xFFFFFFFF_00000000 | hashOfLayout(module, layout) >> 32
+    if Slice.findLinear(result.structures.toSlice(), added) == Swag.U64.Max
+    {
+        result.structures.add(added)
+    }
+}
+
+// Returns a hash of the places, the types and the names in a layout, which does not depend on the rest of the module.
+private func hashOfLayout(module: *const IrModule, layout: u32)->u64
+{
+    let shape  = ref module.device.layouts[layout]
+    var result = mixHash(cast(u64, shape.kind), cast(u64, shape.type))
+    result = mixHash(result, cast(u64, shape.size) << 32 | shape.stride)
+    result = mixHash(result, shape.count)
+    if shape.kind == .Structure
+    {
+        for i in shape.count
+        {
+            let member = ref module.device.members[shape.first + i]
+            result = mixHash(result, Hash.xxHash64(cast([..] const u8, member.name.toString()), member.offset))
+            result = mixHash(result, hashOfLayout(module, member.layout))
+        }
+    }
+    else if shape.kind == .Array
+    {
+        result = mixHash(result, hashOfLayout(module, shape.element))
+    }
+
     return result
 }
 

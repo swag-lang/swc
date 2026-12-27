@@ -305,6 +305,7 @@ struct MemoryChecker
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function
     ownersFound:  MarkTable             // By type of an object: whether a call can reach one
+    keepsLocks:   bool                  // Who receives the view whose storage is noted ends nothing of what a lock guards
     shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
     shownAround:  MarkTable             // By type of the view and owner: the walk that noted the objects around the regions, by its place in the next list
     aroundSeen:   Array!{u64}           // Regions that each walk met, one bit for each

@@ -3,18 +3,20 @@
 using Core, Core.Math, Core.Errors
 
 const Missing = Swag.U32.Max
-private const MaxHierarchyDepth = 256_u32
+const MaxHierarchyDepth = 256_u32
 
 struct DagNode
 {
-    name:      string = ""
-    path:      String
-    placement: Placement
-    parent:    u32    = Missing
-    shape:     u32    = Missing
-    view:      u32    = Missing
-    depth:     u32
-    visible:   bool   = true
+    name:            string = ""
+    path:            String
+    placement:       Placement
+    parent:          u32    = Missing
+    shape:           u32    = Missing
+    view:            u32    = Missing
+    prototype:       u32    = Missing
+    depth:           u32
+    visible:         bool   = true
+    inheritMaterial: bool
 }
 
 struct Document
@@ -27,6 +29,7 @@ struct Document
     generators:     GeneratorStore
     animationStore: AnimationStore
     skinStore:      SkinStore
+    dag:            DagInstances
     meters:         f32 = 0.01
     degrees:        f32 = 1
 
@@ -41,6 +44,11 @@ struct Document
         selectedSkin:      u32 = Missing
         zUp:               bool
     }
+}
+
+private struct MeshVariant
+{
+    shape, binding, mesh: u32
 }
 
 impl Document
@@ -63,6 +71,7 @@ impl Document
             case "setAttr":     try .readAttribute()
             case "select":      try .readSelection()
             case "connectAttr": try .readConnection()
+            case "parent":      try .readParents()
             case "currentUnit": try .readUnits()
             case "upAxis":      try .readUpAxis()
             default:            try .reader.skipArguments()
@@ -208,6 +217,12 @@ impl Document
     }
 
     mtd const findNode(name: string)->u32
+        => .sourceNode(.findPlacement(name))
+
+    mtd const sourceNode(node: u32)->u32
+        => node != Missing and .nodes[node].prototype != Missing ? .nodes[node].prototype : node
+
+    mtd const findPlacement(name: string)->u32
     {
         if name.count == 0
         {
@@ -216,7 +231,8 @@ impl Document
 
         if name[0] == '|'
         {
-            return .paths.getOrDefault(name, Missing)
+            let existing = .paths.getOrDefault(name, Missing)
+            return existing != Missing or .dag.links.isEmpty() ? existing : .resolveAdditionalPath(name[1 until])
         }
 
         let split      = Utf8.lastIndexOf(name, '|')
@@ -236,10 +252,7 @@ impl Document
         var found = Missing
         for index in nodes
         {
-            let path = .nodes[index].path.toString()
-            if path.count > name.count and
-               path[path.count - name.count - 1] == '|' and
-               path[path.count - name.count until ] == name
+            if hasPathSuffix(.nodes[index].path, name)
             {
                 if found != Missing
                 {
@@ -248,9 +261,87 @@ impl Document
 
                 found = index
             }
+
+            if let aliases = .dag.aliases.tryFind(index)
+            {
+                for pathIndex in aliases.value where hasPathSuffix(.nodes[pathIndex].path, name)
+                {
+                    if found != Missing
+                    {
+                        return Missing
+                    }
+
+                    found = pathIndex
+                }
+            }
         }
 
         return found
+    }
+
+    private mtd const resolveAdditionalPath(path: string)->u32
+    {
+        var parent = Missing
+        var offset = 0_u64
+        for MaxHierarchyDepth + 1
+        {
+            let remainder = path[offset until]
+            let split     = Utf8.indexOf(remainder, '|')
+            let name      = remainder[until Math.min(split, remainder.count)]
+            let matches   = .names.tryFind(name)
+            if not matches
+            {
+                return Missing
+            }
+
+            var source = Missing
+            for candidate in matches.value where .nodes[candidate].parent == parent or .dag.hasLink(parent, candidate)
+            {
+                if source != Missing
+                {
+                    return Missing
+                }
+
+                source = candidate
+            }
+
+            if source == Missing or split == Swag.U64.Max
+            {
+                return source
+            }
+
+            offset += split + 1
+            parent = source
+        }
+
+        return Missing
+    }
+
+    mtd appendAlias(link: DagParentLink, parent: u32)->u32 fail
+    {
+        let index = cast(u32, .nodes.count)
+        var node  = .nodes[link.child]
+        node.prototype       = link.child
+        node.parent          = parent
+        node.inheritMaterial = link.inheritMaterial
+        node.depth           = parent == Missing ? 0 : .nodes[parent].depth + 1
+        if node.depth > MaxHierarchyDepth
+        {
+            fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+        }
+
+        node.path = parent == Missing ? String{} : .nodes[parent].path
+        node.path += "|"
+        node.path += node.name
+        if .paths.contains(node.path)
+        {
+            fail invalidError("Maya already has node '%'", node.path)
+        }
+
+        discard .paths.add(node.path, index)
+        .dag.aliases.findOrAdd(link.child).value.add(index)
+        .nodes.add(#move node)
+        return index
     }
 
     private mtd readSelection() fail
@@ -491,6 +582,7 @@ impl Document
         output.fill(Missing)
         var builder = MeshBuilder{options: options, meters: .meters}
         let up      = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2).toMatrix4x4()
+        var meshes: HashTable!{u64, Array!{MeshVariant}}
         for ref node, index in .nodes where included[index]
         {
             try checkImportCancellation("Maya")
@@ -528,15 +620,18 @@ impl Document
 
             if node.shape != Missing
             {
-                let binding = bindings.isEmpty() ? null : ref bindings[node.shape]
-                let skin    = .skinStore.binding(cast(u32, index))
-                var parts   = try builder.build(ref .shapes[node.shape], node.name, binding, skin)
-                if not parts.isEmpty()
+                let source = .sourceNode(cast(u32, index))
+                let skin   = .skinStore.binding(source)
+                if skin and node.prototype != Missing
                 {
-                    var mesh = Mesh{name: node.name, primitives: #move parts}
-                    result.mesh = cast(u32, scene.meshes.count)
-                    scene.meshes.add(#move mesh)
+                    scene.noteIgnored("Maya skin deformation on additional DAG paths")
                 }
+
+                let useSource = not bindings.isEmpty() and
+                                node.inheritMaterial and
+                                not bindings[index].hasAssignment()
+                let binding = cast(u32, useSource ? source : index)
+                result.mesh = try .meshVariant(ref scene, ref builder, ref meshes, bindings.toSlice(), node, binding, skin)
             }
             else if node.view != Missing
             {
@@ -566,12 +661,53 @@ impl Document
         }
 
         try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
+        .dag.publish(ref scene)
         .generators.publish(ref scene)
         try .skinStore.publish(ref scene, output.toSlice())
         try .animationStore.publish(me, ref scene, output.toSlice(), .zUp)
         return scene
     }
+
+    private mtd const meshVariant(scene: *Scene, builder: *MeshBuilder, meshes: *HashTable!{u64, Array!{MeshVariant}}, bindings: [..] const MeshMaterialBindings, node: *const DagNode, bindingIndex: u32, skin: maybe *const SkinBinding)->u32 fail
+    {
+        let binding  = bindings.count != 0 ? ref bindings[bindingIndex] : null
+        let fallback = binding ? binding.fallback : NoMaterial
+        var key      = Math.make64(node.shape, fallback)
+        if binding and not binding.faces.isEmpty()
+        {
+            let faces = binding.faces.toSlice()
+            let bytes = Swag.makeSlice(cast([*] const u8, faces.buffer), faces.count * #sizeof(u32))
+            key = Hash.xxHash64(bytes, key)
+        }
+
+        let variants = ref meshes.findOrAdd(key).value
+        for variant in variants where variant.shape == node.shape
+        {
+            if not binding or
+               (bindings[variant.binding].fallback == fallback and
+                bindings[variant.binding].faces.toSlice() == binding.faces.toSlice())
+            {
+                return variant.mesh
+            }
+        }
+
+        var parts = try builder.build(ref .shapes[node.shape], node.name, binding, skin)
+        var mesh  = NoMesh
+        if not parts.isEmpty()
+        {
+            mesh = cast(u32, scene.meshes.count)
+            scene.meshes.add({name: node.name, primitives: #move parts})
+        }
+
+        variants.add({node.shape, bindingIndex, mesh})
+        return mesh
+    }
 }
+
+private func hasPathSuffix(path, name: string)->bool
+    => path.count > name.count and
+       path[path.count - name.count - 1] == '|' and
+       path[path.count - name.count until ] == name
 
 // Maya adds these four navigation cameras to a new scene.
 private func startupCamera(path: string)->bool

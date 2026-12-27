@@ -234,7 +234,17 @@ impl Document
             let modifier = try .record(block, type)
             let base = type == "ModifierData" ? modifier : try .embedded(modifier, try .field(modifier, "modifier"))
             link = try .pointerIf(base, "next")
-            if type != "ArmatureModifierData" or not ((try .numberIf(base, "mode")) & 1)
+            if not ((try .numberIf(base, "mode")) & 1)
+            {
+                continue
+            }
+
+            if type == "NodesModifierData" or type == "ParticleSystemModifierData"
+            {
+                scene.noteIgnored("Blender evaluated geometry and instances")
+            }
+
+            if type != "ArmatureModifierData"
             {
                 continue
             }

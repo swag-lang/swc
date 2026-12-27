@@ -7,7 +7,6 @@ private const NoNode         = Swag.U32.Max
 
 private struct AnimatedObject
 {
-    address: u64
     record:  Record
     node:    u32
 }
@@ -65,16 +64,16 @@ impl AnimationStore
         }
     }
 
-    mtd addObject(address: u64, node: u32, object: Record, adjustment: Matrix4x4) fail
+    mtd addObject(node: u32, object: Record, adjustment: Matrix4x4) fail
     {
-        .objects.add({address, object, node})
+        .objects.add({object, node})
         if try .document.pointerIf(object, "adt")
         {
             .transforms.add(node, {basis: try .document.objectValues(object), adjustment: adjustment})
         }
     }
 
-    mtd addBone(armature: u64, node: u32, channel: Record, restLocal: Matrix4x4, connected: bool) fail
+    mtd addBone(armature, node: u32, channel: Record, restLocal: Matrix4x4, connected: bool) fail
     {
         let name = try .document.name(channel, try .document.field(channel, "name"))
         .bones.add(boneKey(armature, name.toString()), node)
@@ -219,8 +218,7 @@ impl AnimationStore
         }
     }
 
-    private mtd bindCurve(clip: u64, object: AnimatedObject, shapes: [..] const ShapeTarget,
-                          curve: *FCurve, scene: *Scene) fail
+    private mtd bindCurve(clip: u64, object: AnimatedObject, shapes: [..] const ShapeTarget, curve: *FCurve, scene: *Scene) fail
     {
         let path = curve.path.toString()
         var node = object.node
@@ -247,7 +245,7 @@ impl AnimationStore
             let indexed = indexedPath(path, "pose.bones[\"")
             if indexed.property.count
             {
-                if let bone = .bones.tryFind(boneKey(object.address, indexed.name.toString()))
+                if let bone = .bones.tryFind(boneKey(object.node, indexed.name.toString()))
                 {
                     node = bone.value
                     let basis = unwrap .transforms.tryFind(node)
@@ -382,4 +380,4 @@ impl AnimationStore
     }
 }
 
-private func boneKey(armature: u64, name: string)->String => Format.toString("%:%", armature, name)
+private func boneKey(armature: u32, name: string)->String => Format.toString("%:%", armature, name)

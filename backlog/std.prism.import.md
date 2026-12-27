@@ -77,18 +77,22 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Maya ASCII and Binary
 
-### std.prism.import.006 — Resolve Maya DAG paths and local scene references
+### std.prism.import.006 — Resolve Maya binary instances, skinning, and local scene references
 
 - Tags: #feature #conformance #3d
-- Evidence: the importer records a single parent per node, and an unresolved parent can fail a
-  scene that still contains usable geometry. Native-syntax probes for a shared shape and a
-  local reference each retain one of two expected placements with no omission notice.
-- Next: separate mesh identity from DAG placement and reuse Prism's existing shared mesh model.
-  Resolve local dependent scenes with a bounded resolver and retain reference edits for supported
-  transforms and material bindings.
-- Done when: paired native `.ma` and `.mb` files keep distinct transforms and bindings for one
-  instanced shape. Nested references preserve namespace and edit order. A missing or cyclic
-  reference reports its path and preserves independent geometry.
+- Evidence: binary node creation reads the first parent. A secondary ASCII DAG path of a
+  skinned shape displays the bind geometry and reports the missing deformation. A local
+  reference probe retains one of two expected placements with no omission notice.
+- Next: find a native binary file with saved extra parents and decode those links into the
+  shared DAG traversal. Give skinned paths bindings that place the deformed geometry in
+  each instance's space. Resolve local scenes with a bounded resolver and retain reference
+  edits for supported transforms and material bindings.
+- Done when: paired native files preserve distinct transforms and shading bindings for the
+  same shape, including material slots identified by instance number. At two poses a joint
+  deforms all skinned paths in the correct spaces. Nested references preserve namespace
+  and edit order. A missing or cyclic reference reports its path and preserves independent
+  geometry.
+- Related: std.prism.import.005, std.prism.import.007
 
 ### std.prism.import.007 — Preserve affine and joint placement in Maya rigs
 
@@ -180,17 +184,20 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
 
 ## Blender
 
-### std.prism.import.015 — Preserve Blender collection instance placements
+### std.prism.import.015 — Preserve Blender evaluated instance placements
 
-- Tags: #bug #conformance #3d
-- Evidence: collection traversal walks the master collection. It skips collection instances
-  and their offsets. Direct linked mesh data shares a Prism mesh between ordinary placements.
-  The Khronos collection-instance fixture shows 12 of 36 expected triangles.
-- Next: resolve bounded nested collection instances using the saved view layer for visible
-  placements. Preserve the transforms of their off-scene prototypes and collection offsets.
-- Done when: two nested instances of an off-scene prototype share its mesh in distinct
-  placements, and an excluded collection stays out of the visible scene. Match the Blender
-  dependency graph and account for evaluated instances that still need a bake.
+- Tags: #feature #conformance #3d
+- Evidence: vertex, face and particle duplication and Geometry Nodes can produce mesh
+  placements absent from stored collection membership. The importer reports these
+  evaluated instances as ignored.
+- Next: compare saved files and their Blender dependency graphs to identify authored
+  placements that can be reconstructed without simulation. Preserve geometry sharing
+  and cap the number of placements. Specify a bake workflow for procedural placements
+  that require Blender evaluation.
+- Done when: a vertex or face duplicator matches the Blender dependency graph for mesh
+  identity, placement count and world matrices. An animated example updates the
+  affected placements. A scene using the bake workflow opens with matching placements.
+- Related: std.prism.import.022, std.prism.import.023
 
 ### std.prism.import.016 — Preserve Blender split normals and named UV sets
 

@@ -1,0 +1,124 @@
+#global private
+
+using Core, Core.Math
+
+// Only the dense static opaque mesh enters the existing page-cook path. All
+// originals draw immediately, and a warm upload opens the same hierarchy.
+#test
+{
+    let dense = clusterPageShape(16)
+    Swag.require(dense.indices.count / 3 >= MeshPageCook.MinTriangles)
+
+    var scene: Scene
+    scene.materials.add(Material{alphaMode: .Blend})
+    var skin: Skin
+    skin.joints.add(5)
+    skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+    scene.skins.add(#move skin)
+
+    for index in 5
+    {
+        var primitive = dense
+        var mesh: Mesh
+        var node = Node{mesh: cast(u32, index), translation: {cast(f32, index) * 3, 0, 0}}
+        switch index
+        {
+        case 1:
+            primitive.material = 0
+
+        case 2:
+            var influences: SkinInfluences
+            influences.joints.resize(primitive.positions.count * 4)
+            influences.weights.resize(primitive.positions.count)
+            for ref weights in influences.weights
+            {
+                deref weights = {1, 0, 0, 0}
+            }
+
+            primitive.influences.add(#move influences)
+            node.skin = 0
+
+        case 3:
+            var target: MorphTarget
+            target.positions.resize(primitive.positions.count)
+            target.positions[0] = {0, 0.1, 0}
+            primitive.targets.add(#move target)
+            mesh.weights.add(0.5)
+
+        case 4:
+            primitive.indices.resize((MeshPageCook.MinTriangles - 1) * 3)
+
+        default:
+            break
+        }
+
+        mesh.primitives.add(#move primitive)
+        scene.meshes.add(#move mesh)
+        scene.nodes.add(#move node)
+        scene.roots.add(cast(u32, index))
+    }
+
+    scene.nodes.add(Node{translation: {6, 0, 0}})
+    scene.roots.add(5)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+
+    // First miss has no workspace. The second run produces the hierarchy.
+    // The third reads it with the original tiny budget, without making a clone.
+    // The last run repairs a truncated local pack from the same decoded source.
+    for pass in 4
+    {
+        let options = CookOptions{directory: directory, racyWindow: 0, environments: false,
+                                  cookMemoryBudget: pass % 2 ? Cook.DefaultMemoryBudget : 4 * 1024 * 1024}
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: options, brdfTableSize: 8, brdfTableSamples: 4})
+        renderer.settings.shadows.enabled = false
+        expect renderer.setEnvironment(Pixel.Image.create(8, 4, .RGBF32), {cubeSize: 16, specularSize: 16, sheenSize: 16})
+        renderer.setMeshLevelFade(0)
+        expect renderer.upload(ref scene)
+        for mesh, index in scene.meshes
+        {
+            Swag.require(mesh.primitives[0].deferred.isEmpty())
+            Swag.require(renderer.primitives[index].indexCount == mesh.primitives[0].indices.count)
+        }
+
+        Swag.require(renderer.meshStreamingStats().primitives == 1)
+        let streaming = unwrap renderer.meshStreaming
+        Swag.require(streaming.meshes[0].primitive == 0)
+        let cache = unwrap renderer.cookCache
+        if not pass
+        {
+            drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.cookStats().meshCookLimited == 1)
+            Swag.require(renderer.primitives[0].indexCount == dense.indices.count and cache.stats().published == 0)
+            Swag.require(renderer.meshStreamingStats().resident == 1 and renderer.meshStreamingStats().failed == 0)
+            continue
+        }
+
+        drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().regions > 0)
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.failed == 0 and stats.primitives == 1 and stats.drawnTriangles > 0)
+
+        let path = cache.localPath(MeshCook.cooker(), streaming.meshes[0].cook.key)
+        let pack = expect File.readAllBytes(path)
+        let index = expect Streaming.Pack.Index.parse(pack.toSlice())
+        Swag.require(index.find(MeshPageCook.Resource) != Streaming.Pack.NoResource)
+        if pass == 2
+        {
+            Swag.require(cache.stats().localHits > 0 and cache.stats().published == 0)
+            Swag.require(cache.stats().cookMemoryPeak == 0)
+            discard expect File.writeAllBytes(path, pack.toSlice()[until Streaming.Pack.Alignment])
+        }
+        else
+        {
+            Swag.require(cache.stats().published == 1)
+        }
+    }
+}

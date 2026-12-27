@@ -673,6 +673,30 @@ impl Cache
         return {}
     }
 
+    // Tests whether a local pack has a valid index before an eager importer
+    // decides whether to retain a source snapshot. It never consults the share.
+    internal mtd hasLocalCook(cooker: Cooker, key: Key)->bool
+    {
+        let name = fileName(cooker, key)
+        for tier in .tiers where not tier.shared and tier.access != .Write
+        {
+            var path = Path.combine(tier.path, name)
+            var info = catch File.info(path) orelse File.FileInfo{}
+            if not info.size and hasPackLeases(path)
+            {
+                path = Path.combine(tier.path, compactPackName(name))
+                info = catch File.info(path) orelse File.FileInfo{}
+            }
+
+            if info.size and not info.isDirectory() and .matchesLocalPack(path, cooker.producer(), key.value64(), info.size, null)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns the key of `recipe`, which must have no dependencies.
     //
     // Inputs the source index does not know are read and hashed before it returns.

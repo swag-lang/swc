@@ -57,7 +57,7 @@ public impl Decoder
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         deref me = {}
-        .reader = #move reader
+        .reader  = #move reader
     }
 
     // Decodes the next composited frame into `image`.
@@ -66,6 +66,7 @@ public impl Decoder
     // trailer has been reached.
     mtd nextFrame(img: *Image)->bool fail
         where ends img
+        where waits
     {
         Swag.assert(.reader.isOpen())
         if .nextIndex >= .reader.info.frames.count

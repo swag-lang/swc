@@ -392,6 +392,7 @@ private func readPathGradient(reader: *RecordReader)->PlusBrush
 
 func readPlusBrush(reader: *RecordReader)->PlusBrush
     where result from nothing
+    where waits
 {
     reader.skip(4)
     switch reader.readU32()
@@ -517,6 +518,7 @@ func readPlusCap(reader: *RecordReader)->PlusCap
 
 func readPlusPen(reader: *RecordReader)->PlusPen
     where result from nothing
+    where waits
 {
     var result: #returntype
     reader.skip(8)
@@ -636,6 +638,7 @@ func readPlusFormat(reader: *RecordReader)->PlusFormat
 // Reads the rest of an object as a picture.
 func readPlusImage(reader: *RecordReader)->PlusImage
     where result from nothing
+    where waits
 {
     var result: #returntype
     reader.skip(4)
@@ -832,6 +835,7 @@ private func widen(value, bits: u32)->u32
 }
 
 func readPlusObject(kind: PlusObjectKind, bytes: #move Array!{u8})->PlusObject
+    where waits
 {
     var result = PlusObject{kind: kind}
     var reader = RecordReader{bytes.toSlice()}

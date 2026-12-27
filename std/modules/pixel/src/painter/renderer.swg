@@ -291,6 +291,7 @@ interface IRenderer
 // pixels returns an invalid texture, as with [[Pixel.IRenderer.addImage]].
 func loadTexture(renderer: IRenderer, fileName: string)->Texture fail
     where ends renderer
+    where waits
 {
     let image = try Image.load(fileName)
     return renderer.addImage(image)

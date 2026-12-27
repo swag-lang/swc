@@ -78,6 +78,11 @@ func partitionMaterials(source: *const Primitive, slots: [..] const u32, slotCou
             target.targets.resize(source.targets.count)
         }
 
+        if target.influences.isEmpty() and source.influences.count
+        {
+            target.influences.resize(source.influences.count)
+        }
+
         for corner in 3
         {
             let original = source.indices[triangle * 3 + corner]
@@ -110,6 +115,14 @@ func partitionMaterials(source: *const Primitive, slots: [..] const u32, slotCou
             if source.colors.count
             {
                 target.colors.add(source.colors[original])
+            }
+
+            for ref set, index in target.influences
+            {
+                let influences = ref source.influences[index]
+                set.weights.add(influences.weights[original])
+                let start = cast(u64, original) * 4
+                set.joints.add(influences.joints.toSlice()[start until start + 4])
             }
 
             for ref morph, index in target.targets

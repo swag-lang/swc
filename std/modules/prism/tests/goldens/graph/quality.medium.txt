@@ -13,7 +13,7 @@ resources
   probe data buffer 2719744 bytes Storage | CopySource, imported
   probe rays buffer 1048576 bytes Storage, imported
   probe schedule buffer 25696 bytes Storage | Indirect | CopySource, imported
-  probe constants buffer 288 bytes Storage, imported
+  probe constants buffer 304 bytes Storage, imported
   instance culling input buffer 4096 bytes Storage, imported
   culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
   g-buffer target 96x96 Rgb10A2+Rgba16Float+Rgba8Srgb s1 sampled sampled-depth, transient

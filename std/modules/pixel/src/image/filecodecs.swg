@@ -1,6 +1,7 @@
 using Core, Core.Errors
 
 private func findFileCodec!{T}(fileName: string, codecs: [..] const T)->maybe *const T
+    where result from codecs
 {
     var storage: String
     let extension = normalizedImageExtension(fileName, ref storage)
@@ -120,6 +121,7 @@ public impl ImageFileDecoder
     // Returns a closed reader if the selected codec only reads still images. Otherwise the returned
     // reader owns its encoded bytes. File access, input limits, and malformed data report `fail`.
     func openAnimation(fileName: string, codecs: [..] const ImageFileDecoder, options: DecodeOptions = {})->ImageReader fail
+        where result from nothing
     {
         var file   = try openImageFile(fileName, options)
         let region = try file.mapAll()

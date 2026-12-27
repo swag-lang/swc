@@ -376,8 +376,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(scene.views[scene.viewInCell(0)].document == reader and scene.views[scene.viewInCell(1)].document == left)
     Swag.require(workspace.tabs.label(workspace.active) == folderName and host.surfaceWnd.name == folderName)
 
-    workspace.closeView(scene.viewInCell(0))
-    Swag.require(scene.views.count == 1 and workspace.activeDocument() == left)
+    host.clickWnd(reader.paneBar.close)
+    Swag.require(scene.cellCount() == 1 and scene.views.count == 1 and workspace.activeDocument() == left)
     let explorerSetup = left.sendComputeCommandStateEvent(action)
     Swag.require(not explorerSetup.hidden and not explorerSetup.disabled)
 }
@@ -865,7 +865,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     }
 
     Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.PreviousFile).disabled)
-    host.clickWnd(content.paneBar.close)
+    host.shortcut(.W, .Control)
     completeViewerClosing(ref host, content)
     Swag.require(scene.views[1].document == content and workspace.explorerPaneOpen(workspace.primary))
     Swag.require(content.currentFile.isEmpty() and content.home.isVisible() and content.home.isVacant())

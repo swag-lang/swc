@@ -91,6 +91,7 @@ using Core, Core.Math
         }
 
         Swag.require(renderer.meshStreamingStats().primitives == 1)
+        Swag.require(not renderer.cullPrimitives[0] and renderer.cullPrimitives[4])
         let streaming = unwrap renderer.meshStreaming
         Swag.require(streaming.meshes[0].primitive == 0)
         let cache = unwrap renderer.cookCache

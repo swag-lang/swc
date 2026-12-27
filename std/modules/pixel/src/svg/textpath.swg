@@ -65,8 +65,9 @@ func measureTextPath(paths: *LinePathList, points: *Array!{Vector2}, lengths: *A
     }
 
     var length = 0.0_f64
-    for path in paths.paths
+    for ref owner in paths.paths
     {
+        let path = owner.getMutable()
         path.flattenPoints(.Normal, Resolution / extent)
         let contour = path.polygon.points.toSlice()
         var count   = contour.count

@@ -515,8 +515,9 @@ private func sameStrokeStyle(first, second: *const PathStrokeStyle)->bool
 
 private func appendPathGeometry(result: *String, page: *const Page, outline: *const LinePathList, transform: Transform2, omitClosingLine = false)
 {
-    for path in outline.toSlice()
+    for index in outline.count()
     {
+        let path         = outline.at(index)
         var needsFlatten = false
         for element in path.elements where element.type == .Arc or element.type == .Curve
         {

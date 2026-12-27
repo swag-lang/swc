@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // @LICENCE: BSL-1.0
 // @ORIGIN: Clipper 6.4.2 by Angus Johnson, https://sourceforge.net/projects/polyclipping/
 // @MODIFIED: Ported and modified for Swag.
@@ -13,6 +15,13 @@ const DefaultArcTolerance = 0.25_f64     // Default tolerance for arc approximat
 struct DoublePoint
 {
     x, y: f64
+}
+
+// Source polygon of an offset, with the way its corners are joined.
+struct OffsetSource
+{
+    contour:  ClipperPath     // Points, without duplicates in a row.
+    jointype: JoinType        // Join of the corners.
 }
 
 // Polygon offset processor for creating parallel curves and outlines.
@@ -32,35 +41,24 @@ struct Offset
     miterLim:     f64                     // Computed miter limit threshold for join type switching
     stepsPerRad:  f64                     // Number of steps per radian for arc approximation
     lowest:       IntPoint = {-1, 0}      // Index of polygon and vertex with lowest Y coordinate (leftmost if tied)
-    polyNodes:    PolyNode                // Tree structure holding all input polygons with their join types
+    sources:      Array!{OffsetSource}     // Input polygons with their join types
 }
 
 impl Offset
 {
-    // Clean up resources when the offset processor is destroyed.
-    // Ensures all dynamically allocated polygon nodes are properly freed.
-    mtd opDrop()
-    {
-        .clear()
-    }
-
     // Clear all stored polygons and reset the processor state.
-    // Deallocates all polygon nodes and resets the lowest point tracking.
+    // Removes all source polygons and resets the lowest point tracking.
     mtd clear()
+        where ends .sources
     {
-        for node in .polyNodes.childs
-        {
-            Memory.delete(node)
-        }
-
-        .polyNodes.childs.clear()
+        .sources.clear()
         .lowest.x = -1
     }
 
     // Add a polygon path to be processed with the specified join type.
     // Removes duplicate points and tracks the bottommost point for orientation determination.
     mtd addPath(path: ClipperPath, joinType: JoinType)
-        where ends .polyNodes.childs
+        where ends .sources
     {
         // A closed contour needs three distinct corners to enclose anything, and the strip below
         // reads the first point unconditionally. The count is unsigned, so a shorter path has to
@@ -71,13 +69,13 @@ impl Offset
         }
 
         var highI   = path.count - 1
-        let pathBuf = path.storage()
+        let pathBuf = path.toSlice()
         while highI > 0 and pathBuf[0].x == pathBuf[highI].x and pathBuf[0].y == pathBuf[highI].y
         {
             highI -= 1
         }
 
-        let newNode = Memory.new!{PolyNode}()
+        var newNode: OffsetSource
         newNode.jointype = joinType
         newNode.contour.reserve(highI + 1)
         newNode.contour.add(pathBuf[0])
@@ -87,8 +85,8 @@ impl Offset
         for i in 1 to highI
         {
             let pt      = pathBuf[i]
-            let contour = newNode.contour.storage()
-            if contour[uniqueCount].x == pt.x and contour[uniqueCount].y == pt.y
+            let last    = newNode.contour[uniqueCount]
+            if last.x == pt.x and last.y == pt.y
             {
                 continue
             }
@@ -105,22 +103,22 @@ impl Offset
 
         if uniqueCount < 2
         {
-            Memory.delete(newNode)
             return
         }
 
-        .polyNodes.addChild(newNode)
+        let corner = newNode.contour[lowestIdx]
+        .sources.add(#move newNode)
 
         if .lowest.x < 0
         {
-            .lowest = IntPoint{.polyNodes.childs.count - 1, lowestIdx}
+            .lowest = IntPoint{.sources.count - 1, lowestIdx}
         }
         else
         {
-            let ip = .polyNodes.childs[cast(s32, .lowest.x)].contour[cast(s32, .lowest.y)]
-            if newNode.contour[lowestIdx].y > ip.y or (newNode.contour[lowestIdx].y == ip.y and newNode.contour[lowestIdx].x < ip.x)
+            let ip = .sources[cast(s32, .lowest.x)].contour[cast(s32, .lowest.y)]
+            if corner.y > ip.y or (corner.y == ip.y and corner.x < ip.x)
             {
-                .lowest = IntPoint{.polyNodes.childs.count - 1, lowestIdx}
+                .lowest = IntPoint{.sources.count - 1, lowestIdx}
             }
         }
     }
@@ -128,6 +126,10 @@ impl Offset
     // Execute the offset operation and return the resulting polygons.
     // Processes all added paths with the specified 'delta' offset distance.
     mtd execute(solution: *ClipperPaths, delta: f64, reverseNeg: bool = false)
+        where ends .destPoly
+        where ends .destPolys
+        where ends .normals
+        where ends .srcPoly
         where ends solution
     {
         solution.clear()
@@ -196,9 +198,9 @@ impl Offset
     // Reverses polygon vertex order if the bottommost polygon has incorrect orientation.
     mtd fixOrientations()
     {
-        if .lowest.x >= 0 and not orientation(.polyNodes.childs[.lowest.x].contour)
+        if .lowest.x >= 0 and not orientation(.sources[.lowest.x].contour)
         {
-            for node in .polyNodes.childs
+            for ref node in .sources
             {
                 Slice.reverse(node.contour.toSlice())
             }
@@ -233,6 +235,10 @@ impl Offset
     // Perform the actual offset operation on all added polygons.
     // Calculates offset parameters and processes each polygon with appropriate join handling.
     mtd doOffset(delta: f64)
+        where ends .destPoly
+        where ends .destPolys
+        where ends .normals
+        where ends .srcPoly
     {
         using Math
 
@@ -241,8 +247,8 @@ impl Offset
 
         if Math.isZeroEpsilon(delta)
         {
-            .destPolys.reserve(.polyNodes.childs.count)
-            for node in .polyNodes.childs
+            .destPolys.reserve(.sources.count)
+            for ref node in .sources
             {
                 .destPolys.add(node.contour)
             }
@@ -289,8 +295,8 @@ impl Offset
             .sinVal = -.sinVal
         }
 
-        .destPolys.reserve(.polyNodes.childs.count * 2)
-        for node in .polyNodes.childs
+        .destPolys.reserve(.sources.count * 2)
+        for ref node in .sources
         {
             .srcPoly = node.contour
 

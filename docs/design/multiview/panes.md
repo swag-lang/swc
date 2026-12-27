@@ -36,8 +36,9 @@ The top bar says where the reader is. The bottom line says what is being read.
   that line in view.
 - Every choice of View As says on a second line what reading the file that way gives.
 - The menu of a Folder or Tree pane starts with Back, Forward and Parent Folder, then Pin, Choose
-  Folder, the tree, Places and, for a tree, Files in Tree. The path shows its overflow glyph only
-  when levels are hidden, or where the pane menu does not fit.
+  Folder, the tree, Places and, for a tree, Files in Tree. The path always starts with the same quiet house icon.
+  Its menu lists hidden ancestors (including the slash root), then location actions.
+  For a file these include Locate and Copy Path.
 - The pane menu holds Information, Find, Contents when the file has some, View As when the chip
   does not show, Outline when the file has one, and Add Pane, whose two columns hold the three
   forms, each glyph in its hue: tree in Arc, folder in the folder tint, file in Soft ink.

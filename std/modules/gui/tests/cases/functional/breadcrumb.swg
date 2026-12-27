@@ -313,3 +313,26 @@ func breadcrumbPressed(_: *BreadcrumbCtrl, idx: u64)
     path.layout()
     Swag.require(path.firstVisible == 0 and path.overflowRect.width == 0)
 }
+
+// A slash root lives in the menu even when the whole path would fit.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 160)
+    let path = BreadcrumbCtrl.create(ref host.root, {20, 20, 760, 32})
+    path.fitToWidth = true
+    path.overflowCommand = "test.location"
+    path.overflowIcon = .PathRoot
+    path.addItem("/", menuOnly: true)
+    path.layout()
+    Swag.require(path.firstVisible == 1 and path.items[0].bodyRect.isEmpty())
+    let side = path.overflowRect.width
+    Swag.require(side > 0)
+    path.addItem("work", hasArrow: false)
+    path.layout()
+    Swag.require(path.firstVisible == 1 and path.items[1].bodyRect.x == side)
+    Swag.require(path.itf.measureContent({}).x == path.items[1].bodyRect.right())
+    path.overflowAlways = false
+    path.layout()
+    Swag.require(path.firstVisible == 0 and path.overflowRect.isEmpty())
+}

@@ -234,10 +234,6 @@ impl Explorer
             room  = right - .navigationWidth()
         }
 
-        // The overflow button of the path stands on a whole path only where the menu of the pane
-        // does not fit.
-        .address.breadcrumb.overflowAlways = not .moreButton.isLocallyVisible()
-
         var x = 0.0
         if .paneForm.isLocallyVisible()
         {
@@ -247,10 +243,13 @@ impl Explorer
 
         let leftEdge   = x
         var fieldWidth = 0.0
+        var fieldGap   = HeaderGap
         if open
         {
-            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.clamp(room - 40, Math.min(room, fieldMinimum), 300)
-            fieldWidth = Math.max(fieldWidth, 0)
+            // The root menu must remain reachable even alongside a narrow filter.
+            let free = right - leftEdge - metrics.control_DialogHeight
+            fieldGap = Math.clamp(free - 60, 0, HeaderGap)
+            fieldWidth = room - CrumbMinimum >= 120 ? Math.min(room - CrumbMinimum, 300) : Math.max(free - fieldGap, 0)
         }
 
         if exploring
@@ -283,7 +282,7 @@ impl Explorer
                     field.setPlaceholder(placeholder)
                 }
 
-                right -= 8
+                right -= fieldGap
             }
         }
 

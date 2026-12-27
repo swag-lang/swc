@@ -59,17 +59,19 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
 
         Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
 
-        // The menu of the pane stands in this header: the path keeps its overflow for hidden levels.
-        Swag.require(not breadcrumb.overflowAlways)
+        Swag.require(breadcrumb.overflowAlways and breadcrumb.overflowIcon == .PathRoot)
 
         breadcrumb.clear()
         breadcrumb.maxVisibleItems = 1
-        breadcrumb.addItem("Parent")
+        if hidden
+        {
+            breadcrumb.addItem("Parent")
+        }
         breadcrumb.addItem("Current", hasArrow: false)
         explorer.address.refreshPath()
 
         var checked: bool
-        host.app.sigFrame += func|host = ref host, window, ref checked|(_)
+        host.app.sigFrame += func|host = ref host, window, hidden, ref checked|(_)
         {
             if checked
             {
@@ -82,8 +84,11 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
                 return
             }
 
-            Swag.require(menu.items.count == 6)
-            Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
+            Swag.require(menu.items.count == (hidden ? 6 : 4))
+            if hidden
+            {
+                Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
+            }
 
             let chooseFolder = unwrap menu.items[menu.items.count - 4]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
@@ -115,7 +120,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
 }
 
 // The menu of a folder pane holds what its header no longer shows: the history, the pin and the
-// places. The path then has no overflow of its own.
+// places. The root menu remains available alongside it.
 #test
 {
     var host: Testing.HeadlessHost
@@ -126,7 +131,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
     waitMenuExplorer(ref host, window)
-    Swag.require(explorer.moreButton.isLocallyVisible() and not explorer.address.breadcrumb.overflowAlways)
+    Swag.require(explorer.moreButton.isLocallyVisible() and explorer.address.breadcrumb.overflowAlways)
 
     var checked: bool
     host.app.sigFrame += func|host = ref host, ref checked|(_)

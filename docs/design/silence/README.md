@@ -812,8 +812,8 @@ the screen to its work.
   the form selector; the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
   as a search glyph; the pane menu and close. Back, Forward, Parent Folder and pinning are in the
-  pane menu, and keep their keys. The overflow glyph shows only when levels are hidden, or where the
-  pane menu does not fit. Counts and sizes start the foot line, and its right end holds the sort and
+  pane menu, and keep their keys. The house glyph always opens the root menu, with hidden levels
+  before the location commands. Counts and sizes start the foot line, and its right end holds the sort and
   the **View** button with its fixed sliders glyph. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.

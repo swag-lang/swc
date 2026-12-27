@@ -320,7 +320,7 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
         Swag.require(film.surfaceRect().contains(pane.viewerBar.surfaceRect().center()))
         Swag.require(film.playButton.position.right() <= film.optionsButton.position.x)
         host.fireTimer(pane.viewerBarTimer)
-        Swag.require(not pane.viewerBar.isVisible() and not pane.paneBar.isVisible())
+        Swag.require(not pane.viewerBar.isVisible() and pane.paneBar.close.isVisible())
         host.advanceAnimations(0.03)
         let fading = pane.viewerBar.presentationOpacity
         Swag.require(fading > 0 and fading < opacity)

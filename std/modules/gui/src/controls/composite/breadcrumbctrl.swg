@@ -33,6 +33,7 @@ struct BreadcrumbCtrl
         quiet:           bool                   // Whether the path reads as a page names its place: faint words parted by slashes, a slash still opening its menu.
         maxVisibleItems: u32                    // Maximum trailing levels with [[Gui.BreadcrumbCtrl.fitToWidth]]; zero leaves the count unlimited.
         fitToWidth:      bool                   // Keeps complete trailing levels in view and gathers hidden ancestors in an overflow menu.
+        ancestorReserve: f32                    // Extra trailing space required to show ancestors. The last level may use it when alone.
         overflowIcon:    ThemeIcons = .More     // Glyph for the menu that gathers hidden levels.
 
         // With fit-to-width layout, keeps the menu button visible and adds this command after
@@ -203,14 +204,14 @@ impl BreadcrumbCtrl
         .firstVisible = 0
         let persistent = .overflowCommand != null and .overflowAlways
         let limited    = .maxVisibleItems != 0 and .items.count > .maxVisibleItems
-        if not .fitToWidth or (not persistent and (x <= client.right() and not limited))
+        if not .fitToWidth or (not persistent and (x + .ancestorReserve <= client.right() and not limited))
         {
             return
         }
 
         // Keep whole ancestors, never the trailing letters of one. The leaf always stays.
         let overflowWidth = Math.min(.themeMetrics().control_DialogHeight, client.width)
-        let available     = Math.max(client.width - overflowWidth, 0)
+        let available     = Math.max(client.width - overflowWidth - .ancestorReserve, 0)
         .firstVisible = .items.count
         var used: f32
         while .firstVisible > 0 and (.maxVisibleItems == 0 or .items.count - .firstVisible < .maxVisibleItems)

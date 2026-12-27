@@ -262,7 +262,8 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
             let marked   = index == active
             Swag.require(selector.isVisible())
             let bar = document.paneBar.surfaceRect()
-            Swag.require((image.pixelColor(cast(s32, bar.horzCenter()), cast(s32, bar.y)) == colors.arc) == marked)
+            Swag.require(image.pixelColor(cast(s32, bar.horzCenter()), cast(s32, bar.y)) != colors.arc)
+            Swag.require((image.pixelColor(cast(s32, bar.x + 5), cast(s32, bar.vertCenter())) == colors.arc) == marked)
             Swag.require(not isSelectorOutlined(ref image, selector))
         }
     }
@@ -272,7 +273,10 @@ using Core, Gui, Audio, Pixel, Swagscope.Viewers
     let image = host.renderSettled(ref host.surfaceWnd)
     for view in scene.views
     {
-        Swag.require(not isSelectorOutlined(ref image, (unwrap view.document).paneBar.form))
+        let pane = (unwrap view.document).paneBar
+        let bar = pane.surfaceRect()
+        Swag.require(image.pixelColor(cast(s32, bar.x + 5), cast(s32, bar.vertCenter())) != colors.arc)
+        Swag.require(not isSelectorOutlined(ref image, pane.form))
     }
 }
 
@@ -452,13 +456,16 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let middle    = unwrap scene.views[1].document
     Swag.require(middle.paneBar.isVisible())
 
-    // A pane that is neither focused nor under the pointer keeps its actions away.
+    // Hover must leave the header and its hit targets in place.
     let closeMiddle = middle.paneBar.close
-    Swag.require(not closeMiddle.isLocallyVisible() and not middle.paneBar.more.isLocallyVisible())
+    Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
+    let beforeHover = middle.paneBar.address.surfaceRect()
+    let closeRect = closeMiddle.surfaceRect()
     var over = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref over)
     host.moveMouse(over)
     Swag.require(closeMiddle.isLocallyVisible() and middle.paneBar.more.isLocallyVisible())
+    Swag.require(closeMiddle.surfaceRect() == closeRect and middle.paneBar.address.surfaceRect() == beforeHover)
     let closePoint = closeMiddle.surfaceRect().center()
     let target     = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
     Swag.require(target == closeMiddle, Format.toString("hit '%' at %", target?.id orelse "", closePoint))
@@ -979,6 +986,12 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     completeQueuedViewerFile(ref host, unwrap scene.views[1].document)
     Swag.require(workspace.scene() == scene and scene.views.count == 2)
     Swag.require(workspace.primary.isExploring() and scene.views[1].path == other)
+    let dropped = unwrap scene.views[1].document
+    workspace.selectView(0)
+    host.finishAnimations()
+    Swag.require(dropped.paneBar.close.isVisible())
+    host.clickWnd(dropped.paneBar.close)
+    Swag.require(scene.cellCount() == 1 and scene.views.count == 1 and workspace.activeDocument() == workspace.primary)
 }
 
 // Closing an empty pane keeps the live viewer, its file and the tab.
@@ -993,7 +1006,13 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     for layout in [SceneLayout.SideBySide, .Stacked, .Columns3, .Grid2, .Grid3]
     {
         workspace.setLayout(layout)
+        let cross = unwrap workspace.emptyCrosses[1]
+        Swag.require(cross.isVisible())
+        host.clickWnd(cross)
+        Swag.require(workspace.scene()!.cellCount() == 1 and workspace.activeDocument() == document)
+        workspace.setLayout(layout)
         workspace.focusVacancy(1)
+        Swag.require(not cross.isVisible())
         discard host.renderSettled(ref host.surfaceWnd)
         let home = (unwrap workspace.vacancy).home
         Swag.require(home.closePane.isVisible())

@@ -1067,11 +1067,6 @@ impl ViewerWorkspace
         {
             previous.concealViewerBar()
         }
-
-        for changed in [previous, document] where changed
-        {
-            changed.refreshPaneChrome()
-        }
     }
 
     mtd isHoveredDocument(document: maybe *ViewerWindow)->bool => .hoveredDocument == document

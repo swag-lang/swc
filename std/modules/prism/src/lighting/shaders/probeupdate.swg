@@ -319,9 +319,8 @@ func updateProbeIrradiance(push: ProbePush)
     // The light that does not come from the probes, the emission and direct light at a hit and the environment on a miss, is
     // whole from the first update. Average that term with a plain mean, apart from the bounces: their bootstrap weighting would
     // count its noise several times over, and propagating later bounces cannot amplify a rare emissive hit.
-    let storage      = volume.storage
-    let row          = probe / (storage.x * storage.y)
-    let historyPixel = cast(S32x2, cast(U32x2, [origin.x, storage.z * volume.counts.w * (Texels + 2) + row * Texels]) + texel)
+    let row          = volume.tileOf(probe).y
+    let historyPixel = cast(S32x2, cast(U32x2, [origin.x, volume.tiles.y * (Texels + 2) + row * Texels]) + texel)
     let localOrigin  = origin + cast(U32x2, [0, field.localOffset()])
     let skyOrigin    = origin + cast(U32x2, [0, field.skyOffset()])
     var history, priorLocal: F32x3

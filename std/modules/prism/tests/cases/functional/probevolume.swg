@@ -509,6 +509,50 @@ func smallVolume()->ProbeVolume
     }
 }
 
+// A grid whose planes make atlases wider or taller than the device takes gets rows as wide as it takes, and still one tile by
+// probe. A grid that fits keeps one row of tiles by plane, and one too large for any layout says so.
+#test
+{
+    for limit in [4096_u32, 8192, 16384]
+    {
+        for counts in [cast([3] u32, [32, 30, 2]), cast([3] u32, [8, 8, 60]), cast([3] u32, [16, 8, 16]), cast([3] u32, [2, 2, 64])]
+        {
+            var settings = GlobalIlluminationSettings{probeCounts: counts, cascades: 4, retainScrolledProbes: false}
+            var volume: ProbeVolume
+            volume.setLayout(settings)
+            let plain = volume.atlasTiles()
+            Swag.require(plain.columns == counts[0] * counts[1] and plain.rows == counts[2] * 4)
+            Swag.require(volume.fitAtlases(limit), "a grid that fits has no layout")
+
+            let irradiance = volume.atlasSize(ProbeVolume.IrradianceTexels)
+            let visibility = volume.atlasSize(ProbeVolume.VisibilityTexels)
+            Swag.require(irradiance.width <= limit and
+                         irradiance.height <= limit and
+                         visibility.width <= limit and
+                         visibility.height <= limit)
+            if plain.columns * 18 <= limit and plain.rows * 38 <= limit
+            {
+                Swag.require(volume.atlasTiles().columns == plain.columns)
+            }
+
+            let constants = probeConstants(ref volume)
+            let columns   = volume.atlasTiles().columns
+            for index in volume.storageCount()
+            {
+                let tile = constants.tileOf(index)
+                Swag.require(tile.x == index % columns and tile.y == index / columns, "a tile is not where its slot puts it")
+            }
+
+            let last = constants.tileOrigin(volume.storageCount() - 1, ProbeVolume.VisibilityTexels)
+            Swag.require(last.x + ProbeVolume.VisibilityTexels < visibility.width and last.y + ProbeVolume.VisibilityTexels < visibility.height)
+        }
+    }
+
+    var volume: ProbeVolume
+    volume.setLayout({probeCounts: [64, 64, 64], cascades: 4, retainScrolledProbes: false})
+    Swag.require(not volume.fitAtlases(4096))
+}
+
 // The cascades center on the eye, and moving by one probe of a cascade replaces only the plane of
 // probes that leaves it: every other probe keeps its slot, and so its maps.
 #test
@@ -550,7 +594,9 @@ func smallVolume()->ProbeVolume
         Swag.require(Swag.vecAll(back.gridOf(index) == start.gridOf(index)))
     }
 
-    Swag.require(back.isInCascade(0, [-2, 0, -6]) and not back.isInCascade(0, [-3, 0, -6]) and not back.isInCascade(0, [2, 0, -6]))
+    Swag.require(back.isInCascade(0, [-2, 0, -6]) and
+                 not back.isInCascade(0, [-3, 0, -6]) and
+                 not back.isInCascade(0, [2, 0, -6]))
 }
 
 // Every probe active and blended at its place, none changed: each takes its turn, once per round

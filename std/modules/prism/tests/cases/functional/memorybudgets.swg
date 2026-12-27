@@ -319,6 +319,24 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     report = renderer.memoryReport()
     Swag.require(report.meshBudget == derived.mesh and report.imageBudget == derived.image)
 
+    // One set above its usual part leaves the other the rest of the share, and never less than its minimum.
+    for manual in [768 * MiB, 4 * GiB]
+    {
+        let left = 1624 * MiB - Math.min(1624 * MiB, manual)
+        renderer.setMeshMemoryBudget(manual)
+        renderer.followDeviceMemory()
+        report = renderer.memoryReport()
+        Swag.require(report.meshBudget == manual and report.imageBudget == Math.max(left - left % StreamingBudgets.Granule, StreamingBudgets.MinImage))
+        renderer.useDeviceMemoryBudgets()
+
+        renderer.setImageMemoryBudget(manual + 512 * MiB)
+        renderer.followDeviceMemory()
+        report = renderer.memoryReport()
+        let rest = 1624 * MiB - Math.min(1624 * MiB, manual + 512 * MiB)
+        Swag.require(report.imageBudget == manual + 512 * MiB and report.meshBudget == Math.max(rest - rest % StreamingBudgets.Granule, StreamingBudgets.MinMesh))
+        renderer.useDeviceMemoryBudgets()
+    }
+
     // A budget set alone holds; the other one keeps following the device.
     renderer.setMeshMemoryBudget(100 * MiB)
     device.memory = localMemory(8 * GiB, 8 * GiB, 0)

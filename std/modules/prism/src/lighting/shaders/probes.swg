@@ -50,9 +50,10 @@ struct ProbeConstants
     cascades:   [4] ProbeCascade
     schedule:   U32x4     // Schedule buffer (descriptor), last occluder edit, direct mesh lighting, sheet cache.
     storage:    U32x4     // Atlas slots along X, Y, Z, then slots per cascade.
+    tiles:      U32x4     // Tiles across and down each atlas, then the bits of one over the tiles across.
 }
 
-#assert(#sizeof(ProbeConstants) == 18 * 16)
+#assert(#sizeof(ProbeConstants) == 19 * 16)
 
 const ProbeIrradianceTexels = 8_u32
 const ProbeVisibilityTexels = 16_u32
@@ -111,7 +112,8 @@ func probeWrap(value, count: S32x3)->S32x3
 // A probe is named by the index of its slot: the slots of a cascade follow each other, X fastest, then Y, then Z. The probe at the
 // world grid coordinate `g` is in the slot `g` modulo the counts, so a cascade that moves by one probe replaces one plane of them.
 // A volume can have more slots than active probes, which then keep their light when they leave the grid. Each atlas has one tile by
-// slot, and one row of tiles by plane of constant Z.
+// slot, in the order of the slots: one row of tiles by plane of constant Z, or rows as wide as the device takes when that layout is
+// too large for it.
 impl ProbeConstants
 {
     // Returns the world grid coordinate of probe `index`.
@@ -155,13 +157,18 @@ impl ProbeConstants
     // growing the atlas.
     mtd const gridKey(cascade: u32, grid: S32x3)->U32x3 => cast #bit (U32x3, grid) ^ .cascades[cascade].scaleKey
 
-    // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
-    mtd const tileOrigin(index, texels: u32)->U32x2
+    // Returns the column and the row of the tile of probe `index`.
+    //
+    // The reciprocal is exact at the middle of an index for the million probes that a volume holds at most, and spares each lookup
+    // an integer division.
+    mtd const tileOf(index: u32)->U32x2
     {
-        let storage = .storage
-        let columns = storage.x * storage.y
-        return cast(U32x2, [index % columns, index / columns]) * (texels + 2) + 1
+        let row = cast(u32, (cast(f32, index) + 0.5) * cast #bit (f32, .tiles.z))
+        return [index - row * .tiles.x, row]
     }
+
+    // Returns the first interior texel of the tile of probe `index` in an atlas of maps `texels` across.
+    mtd const tileOrigin(index, texels: u32)->U32x2 => .tileOf(index) * (texels + 2) + 1
 
     // Returns the direction of a ray of a probe in this frame, from the one that it has in the pattern of all the probes.
     //
@@ -524,9 +531,9 @@ impl ProbeField
 
     // Returns how far the maps of the local light lie below those of the irradiance. Local light and sky follow irradiance and
     // unbordered direct history.
-    mtd const localOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 2 + 2)
+    mtd const localOffset()->u32 => .constants().tiles.y * (ProbeIrradianceTexels * 2 + 2)
 
-    mtd const skyOffset()->u32 => .storage().z * .counts().w * (ProbeIrradianceTexels * 3 + 4)
+    mtd const skyOffset()->u32 => .constants().tiles.y * (ProbeIrradianceTexels * 3 + 4)
 
     // Returns the atlas coordinates of `direction` in the map of probe `index`, `texels` across, in an atlas whose size is one
     // over `scale`.
@@ -602,8 +609,8 @@ impl ProbeField
             // addresses from the same tile coordinates.
             let next        = firstTile + offset
             let slot        = Swag.vecSelect(next == storage, next ^ next, next)
-            let tile: U32x2 = [cast(u32, slot.x + storage.x * slot.y), cast(u32, slot.z + cast(s32, level) * storage.z)]
-            let index       = tile.y * columns + tile.x
+            let index     = cast(u32, slot.z + cast(s32, level) * storage.z) * columns + cast(u32, slot.x + storage.x * slot.y)
+            let tile      = .constants().tileOf(index)
             let update      = .texel(index * ProbeDataTexels + 1)
             let placement   = .texel(index * ProbeDataTexels)
             let state       = Swag.vecAll(update.xyz == .gridKey(level, grid)) ? placement.w : ProbeFresh

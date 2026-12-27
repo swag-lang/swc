@@ -16,6 +16,7 @@ using Core, Core.Math
 struct TextureCook
 {
     enabled:     bool              // Whether the image is cooked into a pack.
+    cacheable:   bool              // Whether a load may look for its pack; `enabled` follows what the current load found.
     key:         Cook.Key          // Key of the pack, once the lookup computed it.
     cpuKey:      Cook.Key          // CPU pack key when the lookup also tried the Vulkan encoder.
     format:      TextureFormat     // Fallback when no candidate fits.
@@ -61,7 +62,7 @@ impl TextureCook
 
     func create(enabled: bool, format: TextureFormat, linearLight: bool)->TextureCook
     {
-        return {enabled: enabled, format: format, linearLight: linearLight}
+        return {enabled: enabled, cacheable: enabled, format: format, linearLight: linearLight}
     }
 
     // Returns the cooker of the texture packs.
@@ -984,8 +985,8 @@ internal impl ImageStreaming
     }
 
     // Handles the failed read of levels of an image: a cooked pack that cannot be read, a damaged
-    // one among them, is cooked again from the image file; a KTX2 image stops with the levels it
-    // holds.
+    // one among them, is cooked again from the image file; a KTX2 image keeps the levels it holds,
+    // and reads the others again a few times when the read itself failed.
     mtd levelsFailed(image: *StreamedImage, first: u32)
     {
         if first == 0 and image.mip0Pack
@@ -1004,10 +1005,26 @@ internal impl ImageStreaming
             return
         }
 
+        let kind = .loader.requestFailure(image.requests[first]).kind
         .stop(image)
         if not image.pack
         {
+            if kind != .Read or image.readFailures >= ReadRetries
+            {
             image.stage = .Failed
+                return
+            }
+
+            // The file may answer again: wait longer after each failure, then read the levels once more.
+            image.readRetry    = .frame + (ReadRetryFrames << image.readFailures)
+            image.readFailures += 1
+            image.failedLevel  = first
+            image.requests.resize(image.levels.levelCount)
+            if not image.backing
+            {
+                .source.reopen(image.path.toString())
+            }
+
             return
         }
 

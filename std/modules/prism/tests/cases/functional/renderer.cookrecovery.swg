@@ -412,3 +412,67 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
         streaming.stop(streamed)
     }
 }
+
+// Without cooking on demand, a texture and a mesh that found no pack read their sources. Released and activated again, they find
+// the packs that another renderer published in between.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 27, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var map   = Pixel.Image.create(16, 16, .RGBA8)
+    map.fill(Pixel.Color.fromRgb(40, 90, 200))
+    let bytes = expect map.encode("source.png")
+    let image = Path.combine(directory, "source.png")
+    discard expect File.writeAllBytes(image.toString(), bytes)
+    addImageFile(ref scene, image)
+    scene.samplers.add({mipmapFilter: .Linear})
+    scene.textures.add({image: 0, sampler: 0})
+    if scene.materials.isEmpty()
+    {
+        scene.materials.add({})
+        scene.meshes[0].primitives[0].material = 0
+    }
+
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let loaded = func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1
+    var reader = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, onDemand: false}})
+    reader.settings.shadows.enabled = false
+    expect reader.upload(ref scene)
+    drawMeshesUntil(ref reader, ref world, camera, target, loaded)
+    let mesh    = ref (unwrap reader.meshStreaming).meshes[0]
+    let texture = ref (unwrap reader.imageStreaming).images[0]
+    Swag.require(mesh.whole and not mesh.pack and not texture.pack)
+    reader.setMeshStreamingActive(0, false)
+    reader.setImageStreamingActive(0, false)
+
+    scope
+    {
+        var writer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        writer.settings.shadows.enabled = false
+        expect writer.upload(ref scene)
+        drawMeshesUntil(ref writer, ref world, camera, target, loaded)
+        let cache = unwrap writer.cookCache
+        cache.waitPublications()
+        Swag.require(cache.stats().published >= 2)
+    }
+
+    let published = (unwrap reader.cookCache).stats().published
+    reader.setMeshStreamingActive(0, true)
+    reader.setImageStreamingActive(0, true)
+    drawMeshesUntil(ref reader, ref world, camera, target, loaded)
+    Swag.require(mesh.pack != null and not mesh.whole, "the mesh ignores the pack published since its first load")
+    Swag.require(not texture.cookPath.isEmpty(), "the texture ignores the pack published since its first load")
+    Swag.require((unwrap reader.cookCache).stats().published == published, "the reader cooked")
+}

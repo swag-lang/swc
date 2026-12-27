@@ -234,7 +234,20 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(mesh.levels.back().error == 0 and mesh.resident == mesh.levels.count - 1)
     Swag.require(renderer.meshStreamingStats().drawnTriangles == mesh.levels.back().indexCount / 3)
 
+    // Paused, it asks for none of the finer levels it lacks, even when it let its pack go, as after its own cook.
+    let coarse = mesh.resident
+    (unwrap renderer.meshStreaming).retireLevelPack(mesh)
+    mesh.stage = .Resident
+    renderer.setMeshPriority(0, 0)
     renderer.setMeshLevelError(0)
+    for 8
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    drawMeshesUntil(ref renderer, ref world, camera, target, resident)
+    Swag.require(mesh.target < coarse and mesh.resident == coarse and mesh.stage == .Resident, "a paused mesh read a finer level")
+    renderer.setMeshPriority(0, 1)
     drawMeshesUntil(ref renderer, ref world, camera, target, resident)
     Swag.require(mesh.resident == 0)
     Swag.require(renderer.meshStreamingStats().drawnTriangles == 2 * Cells * Cells)

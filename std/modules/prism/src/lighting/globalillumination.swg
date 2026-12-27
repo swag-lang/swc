@@ -327,23 +327,21 @@ impl GlobalIllumination
         .volume.setLayout(layout, automatic)
         .volume.dispatchLimits = dispatchLimits
 
+        if device is VulkanDevice as vulkan
+        {
+            let limit = vulkan.maxTextureDimension()
+            let fits  = .volume.fitAtlases(limit)
         if .volume.storageCount() > .volume.probeCount()
         {
-            switch device
-            {
-            case VulkanDevice as vulkan:
-                let limit      = vulkan.maxTextureDimension()
                 let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
                 let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
                 let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
                                  cast(u64, visibility.width) * visibility.height * 4 +
                                  cast(u64, .volume.storageCount()) * ProbeBytes
-                if irradiance.height > limit or
-                   visibility.width > limit or
-                   visibility.height > limit or
-                   bytes > vulkan.availableMemory()
+                if not fits or bytes > vulkan.availableMemory()
                 {
                     .volume.storageCounts = .volume.counts
+                    discard .volume.fitAtlases(limit)
                 }
             }
         }

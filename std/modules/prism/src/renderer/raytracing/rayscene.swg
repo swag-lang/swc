@@ -1630,6 +1630,7 @@ private impl RayScene
             {
                 .irradianceArray.release(device)
             }
+
             .unwrittenInstances = false
         }
 
@@ -1849,10 +1850,16 @@ private impl RayScene
         .garbage   = 0
     }
 
+    // Reports whether the surfaces of `material` belong in the light list. One without any opacity shows no light: it would take
+    // shares of the samples from the lights that do.
     func lightsScene(material: Material)->bool
-        => not material.unlit and
+    {
+        let isClear = material.baseColor.w <= 0 and (material.alphaMode == .Blend or (material.alphaMode == .Mask and material.alphaCutoff > 0))
+        return not material.unlit and
            not material.visibleEmissionOnly and
+               not isClear and
            not (material.emissive * material.emissiveStrength).isZero()
+    }
 
     mtd addTracedMaterial(renderer: *const Renderer, index: u32, material: Material)
     {
@@ -2100,10 +2107,22 @@ private impl RayScene
         // The average of the map at the corners and the center, decoded from sRGB.
         let map = ref scene.images[image]
 
-        func fetch(map: *const Pixel.Image, uv: Vector2)->Vector3
+        // The coordinate that the sampler reads, from zero to one.
+        func wrapped(coordinate: f32, wrap: TextureWrap)->f32
         {
-            let u     = uv.x - Math.floor(uv.x)
-            let v     = uv.y - Math.floor(uv.y)
+            let tile = coordinate - Math.floor(coordinate)
+            switch wrap
+            {
+            case .ClampToEdge:    return Math.clamp(coordinate, 0, 1)
+            case .MirroredRepeat: return Math.floor(coordinate * 0.5) * 2 == Math.floor(coordinate) ? tile : 1 - tile
+            default: return tile
+            }
+        }
+
+        func fetch(map: *const Pixel.Image, sampler: Sampler, uv: Vector2)->Vector3
+        {
+            let u     = wrapped(uv.x, sampler.wrapS)
+            let v     = wrapped(uv.y, sampler.wrapT)
             let x     = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
             let y     = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
             let color = map.pixelColor(x, y)
@@ -2111,12 +2130,13 @@ private impl RayScene
         }
 
         let mapping = TextureMapping.of(reference)
+        let sampler = scene.samplerOf(reference)
         for t in result.count
         {
             let a       = mapping.apply(texCoords[primitive.indices[t * 3]])
             let b       = mapping.apply(texCoords[primitive.indices[t * 3 + 1]])
             let c       = mapping.apply(texCoords[primitive.indices[t * 3 + 2]])
-            let sum     = fetch(map, a) + fetch(map, b) + fetch(map, c) + fetch(map, (a + b + c) * (1 / 3.0))
+            let sum     = fetch(map, sampler, a) + fetch(map, sampler, b) + fetch(map, sampler, c) + fetch(map, sampler, (a + b + c) * (1 / 3.0))
             let average = sum * 0.25
 
             // A small floor keeps a triangle whose samples miss a bright detail reachable.

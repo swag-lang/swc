@@ -208,7 +208,7 @@ acting on an entry that proposes a boundary change.
   and open the same tier from a second cold local cache.
 - Done when: the second cache gets a verified shared hit and
   read-only tiers preserve their current behavior.
-- Related: std.assets.001, std.prism.streaming.044
+- Related: std.assets.001
 
 ### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
 

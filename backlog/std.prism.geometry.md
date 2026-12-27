@@ -707,21 +707,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the closer camera draws the paged frame and its synchronous upload pixel for pixel,
   or the remaining difference is explained.
 
-### std.prism.geometry.010 — Build cluster normal cones from decoded positions
-
-- Tags: #bug #gpu #rendering #3d
-- Evidence: `MeshPageCook` encodes positions to the cluster grid but builds
-  its normal cone from the original vertices. In grid units, (0, 0),
-  (10, 1.49) and (20, 2.51) have negative signed area. Their decoded
-  positions (0, 0), (10, 1) and (20, 3) have positive area. A cone that
-  covers only the source normals can cull a decoded front-facing triangle.
-- Next: compare cone-enabled and cone-disabled rendering on a page with
-  shallow triangles. Derive cone bounds from the same decoded positions
-  the mesh task draws and ensure the pack cache picks up the new metadata.
-- Done when: cone rejection preserves coverage of decoded pages and
-  still rejects ordinary clusters whose decoded faces all point away.
-- Related: std.prism.geometry.005, std.prism.geometry.009
-
 ### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
 - Tags: #optim #gpu #3d
@@ -782,7 +767,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: culling and draw output match for perspective,
   orthographic, reflected and sheared instances, with a measured
   reduction in the cone test work.
-- Related: std.prism.geometry.006, std.prism.geometry.010
+- Related: std.prism.geometry.006
 
 ### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
 
@@ -814,7 +799,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   positions through a non-paged fallback.
 - Done when: the finest cut preserves that triangle at close
   range and shared cluster boundaries still decode consistently.
-- Related: std.prism.geometry.010
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 

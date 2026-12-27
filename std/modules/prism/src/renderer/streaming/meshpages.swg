@@ -640,7 +640,6 @@ private impl Renderer
         if streamed.clusters.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false
@@ -931,7 +930,10 @@ private impl Renderer
             let cluster = ref mesh.clusters.clusters[load.cluster]
             load.load       = false
             cluster.planned = false
-            if mesh.stage == .Dormant or not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
+            if mesh.stage == .Dormant or
+               not mesh.pack or
+               mesh.clustersFailed or
+               (mesh.priority <= 0 and not cluster.resident)
             {
                 .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
                 continue
@@ -1006,13 +1008,22 @@ private impl Renderer
                 continue
             }
 
+            // Retiring a cluster that holds nothing costs nothing. Kept, it would be read once the budget has room.
+            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
+            if not live
+            {
+                cluster.planned = false
+                continue
+            }
+
             let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
 
             // A cached shadow page issues no new cut. Keep its outstanding reads through
             // gaps in feedback so the next arrival can invalidate and refine the page.
             // Retained work ranks after fresh demand and still obeys the memory budget.
-            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
-            if deferred or (live and streaming.plans - cluster.needed < streaming.retention)
+            // A paused mesh reads nothing again: its resident pages stay while the budget holds them.
+            let paused = cluster.resident and streaming.meshes[load.mesh].priority <= 0
+            if deferred or paused or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.clusterDemand.add(load)
                 cluster.wanted = true

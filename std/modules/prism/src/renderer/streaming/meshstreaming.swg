@@ -630,8 +630,7 @@ internal impl MeshStreaming
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
-            let terrain  = streamed.file?.terrain orelse false
-            streamed.cook.enabled = .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
+            streamed.cook.enabled = .canCook(streamed)
             .byPrimitive[streamed.primitive] = cast(u32, index)
             if not active and not streamed.eagerIndices
             {
@@ -642,6 +641,13 @@ internal impl MeshStreaming
             .active.add(cast(u32, index))
             .begin(cast(u32, index), ref stamps)
         }
+    }
+
+    // Reports whether a load of a primitive may look for its pack in the cache.
+    mtd const canCook(streamed: *const StreamedMesh)->bool
+    {
+        let terrain = streamed.file?.terrain orelse false
+        return .cache != null and not terrain and (not streamed.backing or streamed.cook.paged)
     }
 
     // Requests what a primitive reads first. `stamps` are those of a burst of such calls.
@@ -747,6 +753,13 @@ internal impl MeshStreaming
         streamed.reopen   = false
         streamed.packless = true
         streamed.stage    = .Resident
+        if not .onDemand
+        {
+            // Only a cook gives the levels back: what is resident stays until the next load.
+            streamed.awaitingClusters = false
+            streamed.limitedCook      = true
+        }
+
         if streamed.awaitingClusters
         {
             streamed.awaitingClusters = false
@@ -1362,6 +1375,22 @@ internal impl MeshStreaming
         }
 
         let streamed = ref .meshes[index]
+        if not .onDemand and (streamed.whole or streamed.resident < streamed.levels.count)
+        {
+            // The source has no simplified levels to draw in their place, and nothing may cook them.
+            .keepCookedLevels(index)
+            reportViewCook(.activity, .Meshes, .Unavailable)
+            reportViewMeshLoadFailure(.activity, streamed.profileName, "A level of the cooked mesh cannot be read. Keeping its resident levels until the next load.")
+            return
+        }
+
+        if not .onDemand
+        {
+            .retireLevelPack(streamed)
+            .recook(index)
+            return
+        }
+
         .stop(index)
         if not streamed.cuts or streamed.clustersFailed
         {
@@ -1644,6 +1673,11 @@ internal impl MeshStreaming
             if streamed.target >= streamed.resident
             {
                 streamed.sourceGoal = NoLevel
+            }
+            else if streamed.priority <= 0
+            {
+                // Paused: its finer levels wait for a positive priority.
+                return
             }
             else if streamed.packless
             {
@@ -2187,6 +2221,9 @@ impl Renderer
                 streamed.reopen      = false
                 streamed.packless    = false
                 streamed.sourceGoal  = NoLevel
+
+                // A pack may be published before the next activation.
+                streamed.cook.enabled = streaming.canCook(streamed)
                 streamed.scale       = 0
                 streamed.shadow      = 0
                 streamed.casters     = {}

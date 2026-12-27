@@ -155,9 +155,13 @@ internal struct StreamedImage
     headSize:     u64                              // Bytes of the file the level decodes read, to read them again.
     whole:        Streaming.Request                // The whole file, for images that do not stream by level.
     retriedRead:  bool                             // The current whole load already retried a source failure.
+    readFailures: u32                              // Failed reads of levels since `failedLevel` last arrived.
+    failedLevel:  u32                              // First level of the last range whose read failed.
+    readRetry:    u64                              // Frame before which no level is read after a failure.
     levels:       LevelIndex                       // Level index, once the header is read.
     tailFirst:    u32                              // Largest level of the tail, read as one request.
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
+    recovering:   bool                             // Whether it is paused but reads its tail again, which a refused allocation took.
     requests:     Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
     mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
@@ -260,6 +264,10 @@ internal impl ImageStreaming
 
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
+
+    // Times the levels of a file are read again after a failed read, and frames before the first of them, doubled each time.
+    const ReadRetries     = 3_u32
+    const ReadRetryFrames = 32_u64
 
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
         where result from nothing
@@ -685,6 +693,11 @@ internal impl ImageStreaming
     // flight must reach the screen before its detail competes for admission.
     mtd const missingLevel(image: *const StreamedImage)->u32
     {
+        if .frame < image.readRetry
+        {
+            return NoLevel
+        }
+
         if image.resident == image.levels.levelCount
         {
             if not image.requests[image.tailFirst].isValid()
@@ -844,6 +857,19 @@ internal impl ImageStreaming
 
         let image = ref .images[index]
         image.priority = priority
+        if image.recovering
+        {
+            // Still paused: only its tail comes back. Resumed, it starts again from a pause.
+            if priority <= 0
+            {
+                return
+            }
+
+            .stop(image)
+            image.recovering = false
+            image.stage      = .Paused
+        }
+
         switch image.stage
         {
         case .Header, .Levels, .Whole:
@@ -1191,6 +1217,10 @@ impl Renderer
         }
 
         streaming.stop(image)
+        image.recovering   = false
+        image.readFailures = 0
+        image.readRetry    = 0
+        image.cook.enabled = image.cook.cacheable     // A pack may be published before the next activation.
         streaming.active.remove(index)
         streaming.loader.release(image.head)
         image.head = {}
@@ -1473,6 +1503,11 @@ internal impl Renderer
             image.requests[level] = {}
         }
 
+        if first <= image.failedLevel
+        {
+            image.readFailures = 0
+        }
+
         image.resident    = first
         image.raisedFrame = streaming.frame
         streaming.account(image)
@@ -1484,6 +1519,13 @@ internal impl Renderer
             image.head  = {}
             image.stage = .Complete
         }
+        else if image.recovering
+        {
+            streaming.stop(image)
+            image.stage = .Paused
+        }
+
+        image.recovering = false
     }
 
     // Replaces the textures of an image by ones that hold the levels `parts` deliver, largest

@@ -89,6 +89,7 @@ struct RecordingDevice
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
     targetsCreated:     u32                             // Number of targets created.
     bufferQuota:        u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
+    textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:             u32                             // Acceleration structure builds and updates recorded.
@@ -1212,6 +1213,12 @@ impl Prism.IDevice for RecordingDevice
            not .featureSet.samplesFormat(desc.format)
         {
             fail Swag.SystemError{"the recording device lacks a feature of the texture"}
+        }
+
+        if .textureDenials
+        {
+            .textureDenials -= 1
+            fail Prism.GpuMemoryBudgetError{"the recording device is out of texture memory"}
         }
 
         let images = cast(u64, desc.imageCount()) * (desc.dimension == .Texture3D ? desc.depth : 1)

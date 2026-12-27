@@ -1907,7 +1907,6 @@ impl Renderer
            streamed.levels.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[primitive].material].transparent
         {
             return false
@@ -2018,7 +2017,6 @@ impl Renderer
         if streamed.clusters.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false
@@ -2101,7 +2099,6 @@ impl Renderer
            (gpu.indexCount and gpu.levelCount != streamed.levels.count) or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false

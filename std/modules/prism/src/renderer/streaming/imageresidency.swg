@@ -370,7 +370,9 @@ internal impl ImageStreaming
                 {
                     break
                 }
-                if image.stage == .Paused and not resident
+
+                // A paused image reads no detail, even while it reads its tail again.
+                if image.priority <= 0 and not resident
                 {
                     break
                 }
@@ -1172,11 +1174,12 @@ internal impl Renderer
                     if error is GpuMemoryBudgetError
                     {
                         // Keeping the tail would need a second allocation beside the old image.
-                        // Retire the old image and let the next plan reload the needed levels.
+                        // Retire the old image and let the next plan reload the needed levels: the tail alone when it is paused.
                         streaming.stop(image)
                         streaming.evicted += image.levels.levelCount - image.resident
                         .releaseImageLevels(index, image)
-                        image.stage = image.priority > 0 ? .Levels : .Paused
+                        image.recovering = image.priority <= 0
+                        image.stage      = .Levels
                         image.requests.resize(image.levels.levelCount)
                         continue
                     }

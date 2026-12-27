@@ -997,6 +997,34 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
 
         meshes.clusterRetries = false
 
+        // A paused mesh keeps the pages it draws, wherever the camera goes, and reads no other.
+        settleClusters(ref renderer, ref world, near, target)
+        let running = renderer.meshStreamingStats()
+        renderer.setMeshPriority(0, 0)
+        for camera in [near, far, near]
+        {
+            for 6
+            {
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            }
+        }
+
+        let paused = renderer.meshStreamingStats()
+        Swag.require(cameraDrawsPage(ref renderer) and paused.drawnTriangles == running.drawnTriangles, "a paused mesh lost the clusters it drew")
+        Swag.require(paused.residentRegions == running.residentRegions and paused.loader.bytesRead == running.loader.bytesRead)
+        var elsewhere = near
+        elsewhere.target.x = 0.8
+        for 6
+        {
+            expect renderer.render(ref world, elsewhere, target, {0, 0, 0, 1})
+        }
+
+        Swag.require(cameraDrawsPage(ref renderer) and renderer.meshStreamingStats().loadedRegions == running.loadedRegions, "a paused mesh read clusters")
+        renderer.setMeshPriority(0, 1)
+        settleClusters(ref renderer, ref world, elsewhere, target)
+        Swag.require(renderer.meshStreamingStats().loadedRegions > running.loadedRegions, "a resumed mesh reads no cluster")
+        settleClusters(ref renderer, ref world, near, target)
+
         // Moving the camera to another part of the mesh draws the ancestors that stay resident
         // while the new clusters load, then releases the former clusters.
         var moved = near
@@ -1281,4 +1309,56 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     planner.select(16)
     Swag.require(planner.kept == 1 and planner.order[0] == 1)
     Swag.require(planner.drop == 2 and planner.order[planner.drop] == 2)
+}
+
+// The cone of a cluster encloses the triangles its page decodes to: snapped to the grid, a thin triangle can face the other way.
+#test
+{
+    var vertices: [3] Vertex
+    vertices[1].position = {10, 1.49, 0}
+    vertices[2].position = {20, 2.51, 0}
+    let view    = GeometryView{vertices: vertices}
+    let source  = MeshPageCook.normalCone(view, [0, 1, 2], {exactPositions: true})
+    let decoded = MeshPageCook.normalCone(view, [0, 1, 2], {positionExponent: 0})
+    Swag.require(source.z == -1 and decoded.z == 1, "the cone does not follow the decoded triangle")
+}
+
+private impl Renderer
+{
+    mtd keepPreviousClustersForTest(streaming: *MeshStreaming)
+    {
+        .keepPreviousClusters(streaming)
+    }
+}
+
+// Retiring a long cut is spread over several plans, but a cluster that holds nothing leaves the demand at once: kept, it would be
+// read for a view that no longer needs it.
+#test
+{
+    var device: RecordingDevice
+    var renderer  = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer MeshStreaming.close(streaming)
+    var planner: MeshPlanner
+    streaming.planner = ref planner
+    defer streaming.planner = null
+    streaming.plans     = 10
+    streaming.retention = 100
+    streaming.meshes.resize(1)
+    let dag = ref streaming.meshes[0].clusters
+    dag.clusters.resize(100)
+    for ref cluster, number in dag.clusters
+    {
+        cluster.slot     = NoLevel
+        cluster.planned  = true
+        cluster.resident = number == 70
+        streaming.previousDemand.add({mesh: 0, cluster: cast(u32, number)})
+    }
+
+    renderer.keepPreviousClustersForTest(streaming)
+    Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == 70)
+    for cluster, number in dag.clusters
+    {
+        Swag.require(cluster.wanted == (number == 70) and cluster.planned == (number == 70))
+    }
 }

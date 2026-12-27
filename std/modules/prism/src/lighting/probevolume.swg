@@ -127,6 +127,7 @@ internal struct ProbeVolume
 {
     counts:               [3] u32     // Active probes of each cascade along X, Y and Z.
     storageCounts:        [3] u32     // Atlas slots, including room for probes that leave the active grid.
+    atlasColumns:         u32         // Tiles across each atlas; zero for one row of tiles by plane of constant Z.
     cascadeCount:         u32
     raysPerProbe:         u32
     rayBudget:            u32     // Rays a frame traces at most.
@@ -195,6 +196,7 @@ internal impl ProbeVolume
         let wanted = sanitized(settings)
         .counts        = wanted.probeCounts
         .storageCounts = .counts
+        .atlasColumns  = 0
 
         // Bound the extra atlas allocation to the stock grid size. Keep a window of
         // horizontal travel on either side of the active cells and two vertical layers.
@@ -496,7 +498,29 @@ internal impl ProbeVolume
     // Returns the tiles across and down each atlas.
     mtd const atlasTiles()->{ columns: u32, rows: u32 }
     {
-        return {.storageCounts[0] * .storageCounts[1], .storageCounts[2] * .cascadeCount}
+        let columns = .atlasColumns ? .atlasColumns : Math.max(.storageCounts[0] * .storageCounts[1], 1)
+        return {columns, (.storageCount() + columns - 1) / columns}
+    }
+
+    // Lays out the tiles so that no atlas exceeds `limit` texels a side, and returns whether one layout fits.
+    mtd fitAtlases(limit: u32)->bool
+    {
+        .atlasColumns = 0
+        for 2
+        {
+            let irradiance = .atlasSize(IrradianceTexels)
+            let visibility = .atlasSize(VisibilityTexels)
+            if Math.max(irradiance.width, irradiance.height) <= limit and Math.max(visibility.width, visibility.height) <= limit
+            {
+                return true
+            }
+
+            // The distance maps have the widest tiles, and the rows of the irradiance hold the most texels: fill the width.
+            .atlasColumns = Math.max(limit / (VisibilityTexels + 2), 1)
+        }
+
+        .atlasColumns = 0
+        return false
     }
 
     // Returns the atlas allocation. Below the bordered irradiance maps, one unfiltered
@@ -546,6 +570,8 @@ internal impl ProbeVolume
         result.counts = [.counts[0], .counts[1], .counts[2], .cascadeCount]
         let slots = .storageCounts[0] * .storageCounts[1] * .storageCounts[2]
         result.storage    = [.storageCounts[0], .storageCounts[1], .storageCounts[2], slots]
+        let tiles = .atlasTiles()
+        result.tiles      = [tiles.columns, tiles.rows, cast #bit (u32, 1.0_f32 / tiles.columns), 0]
         result.rays       = [.raysPerProbe, FixedRays, .rayBudget, frame]
         result.atlasScale = [1.0 / irradiance.width, 1.0 / irradiance.height, 1.0 / visibility.width, 1.0 / visibility.height]
         result.params     = [Math.clamp(settings.hysteresis, 0, 0.9999), settings.bias, settings.intensity, 0]

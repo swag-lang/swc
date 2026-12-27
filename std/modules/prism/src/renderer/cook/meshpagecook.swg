@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 7_u32           // Packed pages can store exact positions when the shared grid would change topology.
+    const LayoutVersion    = 8_u32           // Normal cones enclose the triangles that the pages decode to.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64
@@ -329,7 +329,7 @@ namespace MeshPageCook
             let part    = ref output.parts[index]
             let indices = cluster.indices.toSlice()
             let bounds  = encodeCluster(part, deref header, deref source, indices, deref lattice)
-            let cone    = normalCone(deref source, indices)
+            let cone    = normalCone(deref source, indices, deref lattice)
             output.clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
 
@@ -1064,16 +1064,17 @@ namespace MeshPageCook
     // the unit axis, the mean of the unit normals rounded to single precision, then the sine of
     // the largest angle between it and the normal of a triangle, rounded up. The normals are those
     // of the triangles' planes, of counterclockwise winding, in double precision; a triangle
-    // without area has none. The axis is zero when no triangle has area, or when the normals
+    // without area has none. The triangles are those a page decodes to on `grid`, which can turn a
+    // thin one the other way. The axis is zero when no triangle has area, or when the normals
     // spread so far that the cone would hardly ever cull.
-    func normalCone(source: GeometryView, indices: [..] const u32)->Vector4
+    func normalCone(source: GeometryView, indices: [..] const u32, grid: ClusterGrid)->Vector4
     {
         // Returns the unit normal of the triangle from `indices[first]`, zero without area.
-        func normalOf(source: GeometryView, indices: [..] const u32, first: u64)->{x: f64, y: f64, z: f64}
+        func normalOf(source: GeometryView, indices: [..] const u32, grid: ClusterGrid, first: u64)->{x: f64, y: f64, z: f64}
         {
-            let a      = source.vertices[indices[first]].position
-            let b      = source.vertices[indices[first + 1]].position
-            let c      = source.vertices[indices[first + 2]].position
+            let a      = grid.position(source.vertices[indices[first]].position)
+            let b      = grid.position(source.vertices[indices[first + 1]].position)
+            let c      = grid.position(source.vertices[indices[first + 2]].position)
             let ux     = cast(f64, b.x) - a.x
             let uy     = cast(f64, b.y) - a.y
             let uz     = cast(f64, b.z) - a.z
@@ -1090,7 +1091,7 @@ namespace MeshPageCook
         var sumX, sumY, sumZ = 0_f64
         for triangle in indices.count / 3
         {
-            let normal = normalOf(source, indices, triangle * 3)
+            let normal = normalOf(source, indices, grid, triangle * 3)
             sumX += normal.x
             sumY += normal.y
             sumZ += normal.z
@@ -1108,7 +1109,7 @@ namespace MeshPageCook
         var lowest = 1_f64
         for triangle in indices.count / 3
         {
-            let normal = normalOf(source, indices, triangle * 3)
+            let normal = normalOf(source, indices, grid, triangle * 3)
             if normal.x != 0 or normal.y != 0 or normal.z != 0
             {
                 lowest = Math.min(lowest, (normal.x * axis.x + normal.y * axis.y + normal.z * axis.z) / length)

@@ -43,11 +43,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 ### design.gpu.001 — Take the embedded compiler out of the device
 
 - Tags: #refactor #optim #gpu #build
-- Evidence: a script of `Prism.Canvas` contains the whole compiler through `stagecompiler.swg`, although its shaders are already compiled and it
-  never compiles a text.
-- Next: make the device take the compiler of texts from its caller, as an interface that the renderer of Prism gives when it opens a device. A
-  device without one refuses a text with a clear message.
-- Done when: a script of `Prism.Canvas` contains no function of `std/compiler`, and the materials of Prism cook as before.
+- Done: the device takes a shader compiler from Prism's renderer. A device without one can use precompiled stages or
+  cooked shaders and reports a missing compiler on a cache miss. The Canvas example has no symbols from `std/compiler`.
 
 ### design.gpu.002 — Leave the cook cache, streaming and Pixel out of the device
 
@@ -56,6 +53,7 @@ Each step leaves `master` working and is useful alone. The entries follow the or
   shaders, the pipelines and the acceleration structures, and `Prism.Streaming` for transfers. It names nothing of GUI.
 - Next: return raw texels with their format, and put the cook cache behind an interface of the device that Prism implements. Agree on the
   cache with the session that owns the cook before changing it.
+- Progress: GPU transfer batches release their retained data through callbacks. Prism keeps the streaming requests.
 - Done when: `src/device` imports only `core` and the bindings of the system, and names no type of the rest of Prism.
 - Related: design.gpu.001
 

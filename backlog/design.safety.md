@@ -645,6 +645,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a container whose elements show nothing keeps a copy, which is not what it was copied from (`threads.kept_copies.swg`, for
   `rewriteReferenceStore` of `core`). The same case showed another wrong program that was accepted: a view that a function reads again from a container.
 - Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
+- Evidence: a tile of a splitter that is in an array was not looked at, so a turn could give the same tile as the others (`threads.parts_in_array.swg`).
+  Splitters in an array are refused now, also when each index is right: each one needs a name of its own.
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the

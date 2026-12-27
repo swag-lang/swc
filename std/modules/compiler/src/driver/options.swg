@@ -125,6 +125,7 @@ struct Options
         isDryRun:        bool                            // Show what the command would do and change nothing; only `format` reads the sources then
         showsOptions:    bool                            // Show the value of the options, and do nothing else
         shaderDirectory: String                          // Where to write the module of each shader of the program, or nothing
+        shaders:         Array!{ShaderPlace}             // Shaders to compile without the rest of the program, or nothing for the program
         showsShaders:    bool                            // Write what each shader of the program costs
         showsChecks:     bool                            // Write how many tests of each kind the file of `build` makes while it runs
         showsLayout:     bool                            // Show the layout options of the first source or directory as a `.swc-format` file, for `format`, and do nothing else
@@ -204,6 +205,7 @@ private enum OptionKind: u8
     ShowChecks
     ShadersDir
     ShowShaders
+    Shader
     DumpConfig
     VerboseVerify
     VerifyFilter
@@ -287,6 +289,7 @@ private const Specs: [?] OptionSpec = [
     {"--show-checks",           "",     .ShowChecks,      "",                                                                 "build",                                     "Show how many tests of each kind the written code makes while it runs, such as those of the indices, and how many of them are in a loop"},
     {"--shaders-dir",           "",     .ShadersDir,      "",                                                                 "sema, build",                               "Write the SPIR-V module of each function with Swag.Shader in this directory, as '<function>.spv'"},
     {"--shader-stats",          "",     .ShowShaders,     "",                                                                 "sema, build",                               "Show how many instructions the module of each function with Swag.Shader has, and what makes a device slower: buffers read as words, vectors taken apart, scopes left early"},
+    {"--shader",                "",     .Shader,          "",                                                                 "sema",                                      "Compile this shader alone, without the rest of the program, and write a line that describes it; add ':' and the bits of its generic arguments, as 'trace:4,1', and repeat the option for others"},
     {"--dump-config",           "",     .DumpConfig,      "",                                                                 "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
     {"--verbose-verify",        "-vv",  .VerboseVerify,   "",                                                                 "test",                                      "Write the messages that the sources expect too, which are no failure"},
     {"--verbose-verify-filter", "-vvf", .VerifyFilter,    "",                                                                 "test",                                      "Only write those whose name or text holds this one"},
@@ -884,6 +887,24 @@ private impl ArgumentReader
 
         case .ShadersDir:
             options.shaderDirectory = value
+
+        case .Shader:
+            let colon = Utf8.indexOf(value, ":")
+            var place = ShaderPlace{name: value[until Math.min(colon, value.count)]}
+            if colon < value.count
+            {
+                for word in Tokenize.split(value[colon + 1 until value.count], ','_u8)
+                {
+                    let number = catch StrConv.parseU64(word)
+                    {
+                        return .refuse("cmd_err_invalid_int", "argument '--shader' needs an integer for each generic argument, found '%'", word)
+                    }
+
+                    place.arguments.add(number.value)
+                }
+            }
+
+            options.shaders.add(place)
 
         case .WorkDir:
             options.workDirectory = value

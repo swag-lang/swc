@@ -11,7 +11,7 @@ func tracedStage(trace: string)->String => swagStage("trace", [swagFile("a.swg",
 #test
 {
     const Stage = #run kept(tracedStage("func trace() {}\n// A comment.\n"))
-    let split = splitStage(Stage)
+    let split = splitStage!{ShaderStageFile}(Stage)
     Swag.require(split.entry == "//@swag trace 3\n")
     Swag.require(split.files.count == 2)
     Swag.require(split.files[0].name == "a.swg" and split.files[0].text == String.join(CommonText, "\n"))

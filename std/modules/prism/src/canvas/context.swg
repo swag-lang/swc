@@ -54,6 +54,7 @@ struct ContextOptions
     {
         software:   bool     // Whether to use the processor even when a graphics device is there.
         validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed.
+        live:       bool     // Whether a script that is saved while the compiler runs it gives its new shaders to the canvas.
     }
 }
 
@@ -89,12 +90,19 @@ private struct SharedSlot
 // The graphics device draws, and its image goes to the window without passing by the processor. When the two cannot
 // share an image, the canvas copies it. Without Vulkan 1.3, the processor runs the same shaders, slowly.
 //
+// With [[Prism.Canvas.ContextOptions.live]], a script changes its shaders while it runs: each time its file is saved, the canvas
+// takes their new code between two images, and everything else goes on.
+//
 // A context is used from the thread that paints. Use [[Prism.Canvas.View]] or [[Prism.Canvas.run]] for a canvas that
 // follows a window.
 #[Swag.Opaque, Swag.NoCopy]
 struct Context
 {
-    public readonly frame: Frame     // Values of the current image, for the push constants of the shaders.
+    public readonly
+    {
+        frame:       Frame      // Values of the current image, for the push constants of the shaders.
+        liveMessage: String     // What the last save of the script needs from its author, such as the errors of its shaders, or empty.
+    }
 
     device:    maybe IDevice
     vulkan:    maybe *VulkanDevice
@@ -114,8 +122,10 @@ struct Context
     renderer:  maybe Pixel.IRenderer
     width:     u32
     height:    u32
-    isDrawn:   bool     // Whether the window has a first draw in the current image.
-    isOpen:    bool     // Whether a pass on the window is open.
+    isDrawn:   bool                    // Whether the window has a first draw in the current image.
+    isOpen:    bool                    // Whether a pass on the window is open.
+    live:      maybe *LiveShaders      // Watches the script, or null.
+    edited:    Array!{*LiveShader}     // Shaders that a save replaced.
 }
 
 impl Context
@@ -131,7 +141,7 @@ impl Context
         {
             catch
             {
-                let opened = try VulkanDevice.open({validation: options.validation, shaderFallbacks: false})
+                let opened = try VulkanDevice.openObserved({validation: options.validation, shaderFallbacks: false}, null, null)
                 .vulkan = opened
                 .device = opened
             }
@@ -139,7 +149,7 @@ impl Context
 
         if .device == null
         {
-            let opened = try CpuDevice.open({compileShaders: false})
+            let opened = try CpuDevice.open({}, null)
             .cpu    = opened
             .device = opened
         }
@@ -155,11 +165,17 @@ impl Context
         .frame.smooth  = (try device.createSamplerDescriptor(.samplers[0])).index
         .frame.tiled   = (try device.createSamplerDescriptor(.samplers[1])).index
         .frame.nearest = (try device.createSamplerDescriptor(.samplers[2])).index
+        .live          = options.live ? LiveShaders.openForScript() : null
     }
 
     // Releases the device with every image and buffer. The renderer of the painter must still live.
     mtd close()
     {
+        if let live = .live
+        {
+            LiveShaders.close(live)
+        }
+
         if let renderer = .renderer
         {
             if .shown
@@ -188,6 +204,11 @@ impl Context
         if let cpu = .cpu
         {
             CpuDevice.close(cpu)
+        }
+
+        for shader in .edited
+        {
+            Memory.delete(shader)
         }
 
         deref me = {}
@@ -289,6 +310,7 @@ impl Context
     mtd begin(renderer: Pixel.IRenderer, width, height: u32, frame: Frame) fail
         where me keeps renderer
     {
+        .takeLive()
         .renderer = renderer
         .width    = Math.max(width, 1)
         .height   = Math.max(height, 1)
@@ -329,7 +351,7 @@ impl Context
         .order(.ShaderRead, .AnyRead, .ShaderWrite)
         .commands.setPipeline(pipeline)
         .commands.setPushConstants(push)
-        .commands.dispatchInvocations(shader, width, height, depth)
+        .commands.dispatchInvocations(.codeOf(shader), width, height, depth)
         .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
     }
 
@@ -449,23 +471,115 @@ private impl Context
             }
         }
 
-        let device = unwrap .device
-        var pipeline: PipelineHandle
-        if let compute = stages.compute
+        let pipeline = try .createPipeline(stages)
+        .pipelines.add({stages, pipeline})
+        if let live = .live
         {
-            pipeline = try device.createComputePipeline({shaders: {compute: compute}})
-        }
-        else
-        {
-            pipeline = try device.createPipeline({shaders: {vertex: unwrap stages.vertex, fragment: unwrap stages.fragment},
-                                                  cullMode: .None,
-                                                  depthTest: false,
-                                                  blend: stages.blend,
-                                                  attachments: {color: stages.format, samples: 1, depth: not stages.isImage}})
+            for shader in [stages.vertex, stages.fragment, stages.compute] where shader != null
+            {
+                live.use(shader)
+            }
         }
 
-        .pipelines.add({stages, pipeline})
         return pipeline
+    }
+
+    // Creates a pipeline with the code that its shaders have now.
+    mtd createPipeline(stages: Stages)->PipelineHandle fail
+    {
+        let device = unwrap .device
+        if let compute = stages.compute
+        {
+            return try device.createComputePipeline({shaders: {compute: .codeOf(compute)}})
+        }
+
+        return try device.createPipeline({shaders: {vertex: .codeOf(unwrap stages.vertex), fragment: .codeOf(unwrap stages.fragment)},
+                                          cullMode: .None,
+                                          depthTest: false,
+                                          blend: stages.blend,
+                                          attachments: {color: stages.format, samples: 1, depth: not stages.isImage}})
+    }
+
+    // Returns the code that a shader of the program has now: its own, or the one that the script got since.
+    mtd const codeOf(shader: *const Swag.ShaderCode)->*const Swag.ShaderCode
+    {
+        for edited in .edited where edited.host == shader
+        {
+            return ref edited.code
+        }
+
+        return shader
+    }
+
+    // Draws with the shaders of the last save of the script. A pipeline that the device refuses stays as it was.
+    mtd takeLive()
+    {
+        var made: Array!{*LiveShader}
+        if not .live or not .live.take(ref made, ref .liveMessage)
+        {
+            return
+        }
+
+        var changed: Array!{*const Swag.ShaderCode}
+        for shader in made
+        {
+            let host = unwrap shader.host
+            if Slice.equals(.codeOf(host).words, shader.code.words)
+            {
+                Memory.delete(shader)
+                continue
+            }
+
+            changed.add(host)
+            var isKnown = false
+            for edited, i in .edited where edited.host == host
+            {
+                Memory.delete(edited)
+                .edited[i] = shader
+                isKnown    = true
+                break
+            }
+
+            if not isKnown
+            {
+                .edited.add(shader)
+            }
+        }
+
+        for ref cached in .pipelines
+        {
+            var isChanged = false
+            for shader in changed
+            {
+                isChanged = isChanged or
+                            cached.stages.vertex == shader or
+                            cached.stages.fragment == shader or
+                            cached.stages.compute == shader
+            }
+
+            if not isChanged
+            {
+                continue
+            }
+
+            let next = catch .createPipeline(cached.stages) as error
+            {
+                .liveMessage = Format.toString("%", Errors.message(error))
+                continue
+            }
+
+            .device!.destroyPipeline(cached.pipeline)
+            cached.pipeline = next
+        }
+
+        if not .liveMessage.isEmpty()
+        {
+            Console.println(.liveMessage)
+        }
+        else if not changed.isEmpty()
+        {
+            Console.println(Format.toString("canvas: % new shader%", changed.count, changed.count == 1 ? "" : "s"))
+        }
     }
 
     // Takes the next shared image, that neither the window nor the painter still reads.

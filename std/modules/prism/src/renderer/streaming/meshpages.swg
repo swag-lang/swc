@@ -1181,7 +1181,7 @@ private impl Renderer
                 return
             }
 
-            try device.keepStreamRead(ref streaming.loader, cluster.request)
+            try keepStreamRead(device, ref streaming.loader, cluster.request)
             cluster.place = try .clusterPages.place(.device, data)
             cluster.uploadSequence = device.streamDraft!.sequence
             return

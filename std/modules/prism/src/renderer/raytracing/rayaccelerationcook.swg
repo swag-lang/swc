@@ -164,7 +164,7 @@ impl RayTracingScene
     }
 
     // Publishes only after a frame submitted the BLAS and TLAS that it actually used.
-    mtd publishAccelerationCook(device: *VulkanDevice, scene: *const RayScene) fail
+    mtd publishAccelerationCook(device: *VulkanDevice, scene: *const RayScene, cache: *Cook.Cache) fail
     {
         .cook.save = false
         if .placements.isEmpty() or .placements.count > FastBuildTriangleLimit
@@ -187,6 +187,7 @@ impl RayTracingScene
         let parts: [1] [..] const u8 = [packet.toSlice()]
         pack.add(cast(u32, CookedSection.Acceleration), RayAccelerationCook.Resource, parts)
         let content = pack.finish()
-        try Cook.writeReplacing(.cook.path.toString(), content.toSlice())
+        let name = Cook.Cache.fileName(RayAccelerationCook.Cooker, .cook.key)
+        discard cache.putLocal(name, content.toSlice())
     }
 }

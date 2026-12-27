@@ -234,18 +234,10 @@ struct VulkanDevice
 
 impl VulkanDevice
 {
-    // Creates a Vulkan device.
-    //
-    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
-    // with `validation`, no validation layer. With `compileShaders` off, the device runs from the
-    // shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are
-    // in no tier fails, unless it names fallback shaders a tier holds.
-    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
-
     // Opens a device as [[Prism.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
-    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
-        where result from nothing
+    internal func openObserved(options: VulkanDeviceOptions, compiler: maybe IStageCompiler, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
+        where result keeps compiler
         where ends profile.startupWork
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
@@ -275,23 +267,22 @@ impl VulkanDevice
         scope
         {
             // The adapter and driver identify the cache as soon as the physical device is selected.
-            let cachePath = result.pipelineCachePath()
+            let name = result.pipelineCacheName()
+            let cachePath = Path.combine(result.shaderDirectory(), name)
+            let previous = Path.combine(result.cacheDirectory, name)
             var pipelineData: Array!{u8}
+            var cacheMemory: Shared!{Cook.MemoryCharge}
             var cacheRead:    Swag.Work
-            cacheRead.submit(func|path = cachePath.toString(), profile, ref pipelineData|()
+            cacheRead.submit(func|path = cachePath.toString(), legacy = previous.toString(), profile, ref pipelineData, ref cacheMemory|()
             {
                 let start = profile ? snapshotNow() : 0
-                if File.exists(path)
-                {
-                    pipelineData = catch File.readAllBytes(path) orelse Array!{u8}{}
-                }
-
+                pipelineData = catch readPipelineCache(File.exists(path) ? path : legacy, ref cacheMemory) orelse Array!{u8}{}
                 discard (profile?.recordStartupWork("Read Vulkan pipeline cache file", start) orelse 0)
             })
 
             try result.createDevice()
             endStage("Create graphics device and queues")
-            result.openShaderCache()
+            result.openShaderCache(compiler)
             endStage("Open cooked shader cache")
             let awaitingCache = not cacheRead.isDone()
             cacheRead.wait()
@@ -938,7 +929,8 @@ internal impl VulkanDevice
     }
 
     // Opens the tiers of the cooked shaders and starts their workers.
-    mtd openShaderCache()
+    mtd openShaderCache(compiler: maybe IStageCompiler)
+        where .shaderCache keeps compiler
     {
         catch Directory.create(.cacheDirectory, true)
         var baked = String.from(.options.bakedShaders)
@@ -956,7 +948,7 @@ internal impl VulkanDevice
             }
         }
 
-        let local = Path.combine(.cacheDirectory, "shaders")
+        let local = .shaderDirectory()
         var tiers: Array!{Cook.Tier}
         tiers.add(Cook.Tier{path: local})
         if Directory.exists(baked)
@@ -970,7 +962,7 @@ internal impl VulkanDevice
         }
 
         .shaderCache.profileCapture = .pipelineProfile
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders}, compiler)
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
         .imageExecutor.start("Prism Upload")
         .openShaderReload()
@@ -982,13 +974,14 @@ internal impl VulkanDevice
         try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
     }
 
-    // Returns the file of the pipeline cache, named after the device.
-    mtd pipelineCachePath()->String
+    mtd shaderDirectory()->String => Path.combine(.cacheDirectory, "shaders")
+
+    // Names the driver's opaque pipeline data within the shader cook tier.
+    mtd pipelineCacheName()->String
     {
         var properties: VkPhysicalDeviceProperties
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
-        let fileName = Format.toString("vulkan-%-%-%.cache", properties.vendorID, properties.deviceID, properties.driverVersion)
-        return Path.combine(.cacheDirectory, fileName)
+        return Format.toString("vulkan-%-%-%.cache", properties.vendorID, properties.deviceID, properties.driverVersion)
     }
 
     // Saves the pipeline cache, ignoring failures: the cache only saves time.
@@ -996,6 +989,12 @@ internal impl VulkanDevice
     {
         var size: u64
         if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, null) != .VK_SUCCESS or not size
+        {
+            return
+        }
+
+        let charge = Cook.reserveProcessCookMemory(size, .shaderCache.store.cookMemoryLimit())
+        if not charge.hasValue()
         {
             return
         }
@@ -1008,7 +1007,11 @@ internal impl VulkanDevice
         }
 
         data.resize(size)
-        catch Cook.writeReplacing(.pipelineCachePath(), data.toSlice())
+        let name = .pipelineCacheName()
+        if .shaderCache.store.putLocal(name, data.toSlice()) == .Committed
+        {
+            catch File.delete(Path.combine(.cacheDirectory, name))
+        }
     }
 
     // Fills the features the device reports.
@@ -1166,4 +1169,24 @@ func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
     }
 
     return false
+}
+
+private func readPipelineCache(path: string, memory: *Shared!{Cook.MemoryCharge})->Array!{u8} fail
+{
+    var file = try File.open(path, .Open, .Read, .Read | .Delete)
+    let size = try file.size()
+    let charge = Cook.reserveProcessCookMemory(size, Cook.DefaultMemoryBudget)
+    if not charge.hasValue()
+    {
+        return {}
+    }
+
+    var data: Array!{u8}
+    data.resizeUninitialized(size)
+    if not try file.readExact(data.toSlice())
+    {
+        return {}
+    }
+    deref memory = charge
+    return #move data
 }

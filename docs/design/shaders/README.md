@@ -629,6 +629,11 @@ barriers of a workgroup have to advance together, so this is a project of its ow
 - `swc build` and `swc sema` compile the shaders of a program with it. Errors are those of any Swag source.
 - `--shaders-dir DIR`, for `swc sema` and `swc build`, writes one `.spv` for each entry point, for `spirv-val`,
   RenderDoc and the shader statistics of Mesa.
+- `--shader NAME`, for `swc sema`, compiles one entry point alone: nothing else of the program is checked, so the
+  twenty shaders of an example take a fraction of a second. Its generic arguments follow, as `trace:4,1`. The line
+  `[swag.shader]` tells its stage, its workgroup, the sizes of its constants and the structures that the program fills for
+  it. `Prism.Canvas` uses it to change the shaders of a script that runs: it follows the file of the script, though not
+  the files that it takes with `#load`.
 - `--shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
   were taken apart and the variables added for the control flow. A line of the source goes with each, so that the
   cause is found.

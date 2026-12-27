@@ -31,7 +31,7 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
     where ends profile.startupWork
 {
     let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
-    let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks}, onCompile, profile)
+    let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks}, rendererStageCompiler(), onCompile, profile)
     return device
 }
 
@@ -48,5 +48,40 @@ func closeDevice(device: IDevice)
         {
             Swag.panic(Errors.mkString(Format.toString("the graphics validation layer reported % messages", messages)), #curlocation)
         }
+    }
+}
+
+impl VulkanDevice
+{
+    // Creates a Vulkan device.
+    //
+    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
+    // with `validation`, no validation layer. With `compileShaders` off, the device runs from the
+    // shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are
+    // in no tier fails, unless it names fallback shaders a tier holds.
+    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, rendererStageCompiler(), null)
+}
+
+impl CpuDevice
+{
+    // Creates a CPU device.
+    //
+    // Fails when a creation of its null resources does. With `compileShaders` off, the device runs
+    // from the shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier
+    // fails.
+    func open(options: CpuDeviceOptions = {})->*CpuDevice fail => try open(options, rendererStageCompiler())
+
+    // Creates a CPU device that checks its shaders, as the tests of the repository open it.
+    func openTest()->*CpuDevice fail => try CpuDevice.open({checkShaders: true})
+}
+
+impl ShaderCache
+{
+    // Opens the tiers of `options` and reads the compiler identities from the local ones.
+    //
+    // With `compile` off, only the tiers answer.
+    mtd open(options: ShaderCacheOptions)
+    {
+        .open(options, rendererStageCompiler())
     }
 }

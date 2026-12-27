@@ -81,7 +81,6 @@ struct Read
     profileType:         ProfileAssetType = .Unspecified
     borrowedDestination: bool     // The loader reads into memory supplied by its caller.
     checkInPlace:        bool     // Contiguous raw chunks are already in the destination and only need hash checks.
-    skipChunkHashes:     bool     // The pack source trusts the payload of a regenerable local cook.
     transientFile:       bool     // Keep a file handle only for this read, so eviction can recover its disk space.
 }
 
@@ -156,19 +155,16 @@ impl Read
             }
 
             let bytes = stored[chunk.storedOffset until chunk.storedOffset + chunk.storedSize]
-            if not .skipChunkHashes
+            let started = hashTicks ? Time.monotonicTicks() : 0
+            let hash    = Hash.xxHash64(bytes)
+            if hashTicks
             {
-                let started = hashTicks ? Time.monotonicTicks() : 0
-                let hash    = Hash.xxHash64(bytes)
-                if hashTicks
-                {
-                    deref hashTicks += Time.monotonicTicks() - started
-                }
+                deref hashTicks += Time.monotonicTicks() - started
+            }
 
-                if hash != chunk.hash
-                {
-                    fail Errors.InvalidFormatError{"a stored chunk is damaged"}
-                }
+            if hash != chunk.hash
+            {
+                fail Errors.InvalidFormatError{"a stored chunk is damaged"}
             }
 
             var target = .destination[written until written + chunk.used]
@@ -214,7 +210,6 @@ impl Read
         .stored.free()
         .chunks.free()
         .checkInPlace    = false
-        .skipChunkHashes = false
     }
 }
 

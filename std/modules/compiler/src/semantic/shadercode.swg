@@ -22,6 +22,8 @@ private struct CodeRecord
     workgroup:          [3] u32
     constantSize:       u32
     specializationSize: u32
+    arguments:          [..] const u64
+    structures:         [..] const u64
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -164,15 +166,7 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         return
     }
 
-    markConstants(ref lowered.module, options.workers)
-    optimizeModule(ref lowered.module, .Full, options.workers)
-    var codes: Array!{SpirvShader}
-    codes.resize(uses.count)
-    Driver.forEachIndex(uses.count, options.workers, func|ref lowered, ref codes|(i: u64)
-    {
-        codes[i] = compileShader(ref lowered.module, cast(u32, i))
-    })
-
+    var codes = compileLowered(ref lowered.module, options.workers)
     for ref code, i in codes
     {
         let use = uses[i]
@@ -182,11 +176,26 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         }
         else if use.place != NoData
         {
-            writeCode(program, use.place, code, lowered.module.device.shaders[i])
+            writeCode(program, use, code, lowered.module.device.shaders[i])
         }
 
         program.shaderCode.add(#move code)
     }
+}
+
+// Optimizes a module made for a device, and compiles each of its shaders.
+func compileLowered(module: *IrModule, workers: u32)->Array!{SpirvShader}
+{
+    markConstants(module, workers)
+    optimizeModule(module, .Full, workers)
+    var codes: #returntype
+    codes.resize(module.device.shaders.count)
+    Driver.forEachIndex(codes.count, workers, func|module, ref codes|(i: u64)
+    {
+        codes[i] = compileShader(module, cast(u32, i))
+    })
+
+    return codes
 }
 
 // Returns the shaders to compile: those that the program names since the last time, and those of its own module.
@@ -232,8 +241,9 @@ private func reportShader(program: *Program, code: *const SpirvShader)
 }
 
 // Fills the record of a shader in the module data.
-private func writeCode(program: *Program, place: u64, code: *const SpirvShader, shader: IrShader)
+private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShader, shader: IrShader)
 {
+    let place = use.place
     let words = program.addData(code.words.count * 4, 4)
     for word, i in code.words
     {
@@ -252,4 +262,30 @@ private func writeCode(program: *Program, place: u64, code: *const SpirvShader, 
 
     program.writeData(place + #offsetof(CodeRecord.constantSize), 4, code.constantSize)
     program.writeData(place + #offsetof(CodeRecord.specializationSize), 4, code.specializationSize)
+    var arguments: Array!{u64}
+    for argument in argumentsOf(program, use.function)
+    {
+        arguments.add(argument.bits)
+    }
+
+    writeNumbers(program, place + #offsetof(CodeRecord.arguments), arguments.toSlice())
+    writeNumbers(program, place + #offsetof(CodeRecord.structures), code.structures.toSlice())
+}
+
+// Writes some numbers in the module data, and a slice of them at `place`.
+private func writeNumbers(program: *Program, place: u64, numbers: [..] const u64)
+{
+    if not numbers.count
+    {
+        return
+    }
+
+    let first = program.addData(numbers.count * 8, 8)
+    for number, i in numbers
+    {
+        program.writeData(first + i * 8, 8, number)
+    }
+
+    program.relocate(place, first)
+    program.writeData(place + 8, 8, numbers.count)
 }

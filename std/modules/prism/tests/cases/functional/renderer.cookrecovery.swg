@@ -230,3 +230,56 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     Swag.require(texture.stage == .Levels and texture.pack == tail and texture.resident == texture.tailFirst)
     Swag.require(not texture.mip0Pack and texture.mip0Retried and not texture.hasMip0Work())
 }
+
+// The cold fallback appears under a budget below both full cooks, then a
+// new load can build and publish the full mesh under the same source key.
+#test
+{
+    var files = documentFiles()
+    let path = writeWavesDocument(ref files, 192, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref scene.meshes[0].primitives[0].deferred
+    let preview = meshPreviewBytes(primitive)
+    let budget = preview + 1024 * 1024
+    Swag.require(preview != 0 and MeshCook.workingBytes(primitive, false) > budget and MeshCook.workingBytes(primitive, true) > budget)
+
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var key: Cook.Key
+    for limit in [budget, Cook.DefaultMemoryBudget]
+    {
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: directory}], cookMemoryBudget: limit, racyWindow: 0})
+        let streaming = MeshStreaming.create(ref cache, true)
+        defer MeshStreaming.close(streaming)
+        streaming.loader = Streaming.Loader.create({manual: true})
+        let file = Memory.new!{PrimitiveFile}()
+        deref file = deref primitive
+        streaming.meshes.add({file: file, profileName: "Dense wave"})
+        streaming.start(1)
+        let mesh = ref streaming.meshes[0]
+        streaming.loader.waitFor(mesh.head)
+        streaming.readLookup(0)
+        streaming.loader.waitFor(mesh.request)
+        Swag.require(streaming.loader.state(mesh.request) == .Ready)
+
+        if limit == budget
+        {
+            let levels = expect cookedLevelsOf(streaming.loader.data(mesh.request))
+            Swag.require(levels.parts.count == 1 and not levels.pagedPack)
+            let geometry = expect geometryOf(levels.parts[0])
+            Swag.require(geometry.view.indices.count != 0 and geometry.view.indices.count < primitive.indexCount)
+            Swag.check(mesh.limitedCook and cache.stats().meshCookLimited == 1)
+            key = mesh.cook.key
+            cache.waitPublications()
+            Swag.check(cache.stats().published == 0 and not cache.lookup(MeshCook.cooker(), key).isHit())
+        }
+        else
+        {
+            let levels = expect cookedLevelsOf(streaming.loader.data(mesh.request))
+            Swag.check(not mesh.limitedCook and levels.levels.count > 1 and mesh.cook.key == key)
+            cache.waitPublications()
+            Swag.check(cache.stats().published == 1)
+        }
+    }
+}

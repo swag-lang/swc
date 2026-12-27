@@ -8,7 +8,6 @@ private const SharedWorkerArgument = "--prism-shared-cook-worker"
 private const SharedCancel = "cancel"
 private const SharedRemote = "remote"
 private const SharedComplete = "complete"
-private const SharedBlockBytes = 4 * 1024 * 1024
 
 // One process writes the block while it is empty, the other reads it while it is ready.
 // The acquire and release on each handoff also protect the size and contents.
@@ -17,13 +16,14 @@ struct SharedTransferBlock
     ready: Swag.AtomicValue!{u32}
     count: u64
     total: u64       // Size of a download, published with its first block.
+    compressed: bool // Whether the download was expanded from the shared representation.
     bytes: [SharedBlockBytes] u8
 }
 
 #init
 {
     let args = Env.arguments()
-    if args.count == 15
+    if args.count == 16
     {
         if args[1] == SharedOwnerArgument
         {
@@ -81,9 +81,10 @@ internal impl CacheTier
         let key = Format.toString("%", job.key)
         let length = Format.toString("%", sends ? job.bytes.count : 0)
         let target = job.kind == .Clean ? .path.toString() : job.path.toString()
-        let args: [14] string = [SharedOwnerArgument, control, .path, target, .sharedJournal,
+        let codec = Format.toString("%", cast(u32, job.compression))
+        let args: [15] string = [SharedOwnerArgument, control, .path, target, .sharedJournal,
                                  kind, producer, key, job.whole ? "1" : "0", .wasRemote ? "1" : "0",
-                                 .access != .Read ? "1" : "0", length, Env.sandboxRoot(), Env.corpusRoot()]
+                                 .access != .Read ? "1" : "0", length, Env.sandboxRoot(), Env.corpusRoot(), codec]
         var owner = try startSharedProcess(args)
         defer if owner.isRunning()
         {
@@ -115,6 +116,10 @@ internal impl CacheTier
                 {
                     if not block.count or block.count > SharedBlockBytes or
                        job.bytes.count > block.total or block.count > block.total - job.bytes.count
+                    {
+                        return
+                    }
+                    if block.compressed and not job.bytes.count and not job.reserveSharedDownload(block.total)
                     {
                         return
                     }
@@ -262,8 +267,27 @@ private func executeSharedJob(args: [..] const string)->s32 fail
         {
             return 1
         }
+        let codec = try sharedCompression(try StrConv.toU32(args[15]))
         let transfer = try SharedTransfer.open(transferId, create: false)
-        try publishSharedStage(path, unwrap transfer.block, size, control, directory, journal, remote)
+        let block = unwrap transfer.block
+        let write = func|block, size, control, codec|(file: *File.FileStream) fail
+        {
+            try writeSharedPackHeader(file, codec, size)
+            var remaining = size
+            while remaining
+            {
+                try waitSharedBlock(block, 1, control)
+                let count = block.count
+                if count != Math.min(SharedBlockBytes, remaining)
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+                try writeSharedPackBlock(file, codec, block.bytes[until count])
+                block.ready.storeRelease(0)
+                remaining -= count
+            }
+        }
+        try publishSharedStage(path, directory, journal, remote, write)
         return 0
     case "find":
         var job = TierJob{kind: .Find, path: path, producer: try StrConv.toU64(args[7]),
@@ -305,32 +329,23 @@ private func waitSharedBlock(block: *SharedTransferBlock, ready: u32, control: s
 
 private func downloadSharedPack(path: string, block: *SharedTransferBlock, control: string) fail
 {
-    var file = try File.open(path, .Open, .Read, .Read | .Delete)
-    let size = try file.size()
-    if not size
-    {
-        fail Errors.InvalidFormatError{}
-    }
-    block.total = size
-    var remaining = size
-    while remaining
+    var reader = try SharedPackReader.open(path)
+    block.total = reader.size
+    block.compressed = reader.codec != .None
+    while reader.remaining
     {
         try waitSharedBlock(block, 0, control)
-        let count = Math.min(SharedBlockBytes, remaining)
-        if not try file.readExact(block.bytes[until count])
-        {
-            fail Errors.InvalidFormatError{}
-        }
+        let count = Math.min(SharedBlockBytes, reader.remaining)
+        try reader.readBlock(block.bytes[until count])
         block.count = count
         block.ready.storeRelease(1)
-        remaining -= count
     }
 
     // Completion implies that the receiver has consumed the last block.
     try waitSharedBlock(block, 0, control)
 }
 
-private func publishSharedStage(path: string, block: *SharedTransferBlock, size: u64, control, directory, journal: string, remote: bool) fail
+func publishSharedStage(path, directory, journal: string, remote: bool, write: func||(*File.FileStream) fail) fail
 {
     try Directory.create(journal, true)
     if remote
@@ -346,22 +361,12 @@ private func publishSharedStage(path: string, block: *SharedTransferBlock, size:
         fail Swag.SystemError{"the shared cook staging record is busy"}
     }
 
+    var size: u64
     scope
     {
         var file = try File.open(staged.path, .Create, .Write, .Zero)
-        var remaining = size
-        while remaining
-        {
-            try waitSharedBlock(block, 1, control)
-            let count = block.count
-            if not count or count > SharedBlockBytes or count > remaining
-            {
-                fail Errors.InvalidFormatError{}
-            }
-            try file.writeAll(block.bytes[until count])
-            block.ready.storeRelease(0)
-            remaining -= count
-        }
+        try write(ref file)
+        size = try file.position()
         try file.flush()
     }
 

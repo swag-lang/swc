@@ -1,0 +1,238 @@
+#global private
+
+using Core, Core.Math
+
+struct BinaryMayaFixture
+{
+    bytes: Array!{u8}
+    wide:  bool
+}
+
+impl BinaryMayaFixture
+{
+    mtd word!{T}(value: T)
+    {
+        let start = .bytes.count
+        .bytes.resize(start + #sizeof(T))
+        Math.writeBigEndian!{T}(.bytes.toSlice(), start, value)
+    }
+
+    mtd chunk(tag: string, payload: [..] const u8, form: string = "")
+    {
+        let length = payload.count + form.count
+        .bytes.add(tag)
+        if .wide
+        {
+            .word(0x4F7F_0000_u32)
+            .word(length)
+        }
+        else
+        {
+            .word(cast(u32, length))
+        }
+
+        .bytes.add(form)
+        .bytes.add(payload)
+        let alignment = .wide and form.count == 0 ? 8_u64 : 4_u64
+        .bytes.resize(.bytes.count + (alignment - length % alignment) % alignment)
+    }
+
+    mtd container(kind: string, children: [..] const u8)
+    {
+        .chunk(.wide ? "FOR8" : "FOR4", children, form: kind)
+    }
+
+    mtd vector(name: string, x, y, z: f64)
+    {
+        var attribute: BinaryMayaFixture
+        attribute.bytes.add(name)
+        attribute.bytes.add([0_u8, 0x20])
+        for value in [x, y, z]
+        {
+            attribute.word(cast #bit(u64, value))
+        }
+
+        .chunk("DBL3", attribute.bytes.toSlice())
+    }
+
+    func quad(wide: bool, lastEdge = 0xE000_0003_u32, styled = false)->BinaryMayaFixture
+    {
+        var transform = BinaryMayaFixture{wide: wide}
+        transform.chunk("CREA", "\x0CRoot\0")
+        transform.vector("t", 100, 25, 0)
+        transform.vector("r", 0, 0, Math.ConstF64.Pi / 2)
+
+        var mesh = BinaryMayaFixture{wide: wide}
+        var creation: Array!{u8}
+        creation.add(0x84)
+        creation.add("Quad\0Root\0")
+        creation.add(0x80)
+        creation.resize(creation.count + 15)
+        mesh.chunk("CREA", creation.toSlice())
+        mesh.chunk("FLGS", "v\0 ")
+        var value: BinaryMayaFixture
+        value.bytes.add("o\0 ")
+        value.word(12_u32)
+        for coordinate in [0_f32, 0, 0, 100, 0, 0, 100, 100, 0, 0, 100, 0]
+        {
+            value.word(cast #bit(u32, coordinate))
+        }
+
+        let edges: [8] u32 = [0x8000_0000, 1, 0x8000_0001, 2,
+                              0x8000_0002, 3, 0x8000_0000, 3]
+        value.word(cast(u32, edges.count) + (styled ? 2 : 0))
+        for endpoint in edges
+        {
+            value.word(endpoint)
+        }
+
+        if styled
+        {
+            value.word(2_u32)
+            value.word(0_u32)
+            const TriangleEdges = [0_u32, 1, 0x6000_0004, 0x8000_0004, 2, 0xE000_0003]
+            value.word(cast(u32, TriangleEdges.count))
+            for edge in TriangleEdges
+            {
+                value.word(edge)
+            }
+        }
+        else
+        {
+            let edgeLoop = [0_u32, 1, 2, lastEdge]
+            value.word(cast(u32, edgeLoop.count))
+            for edge in edgeLoop
+            {
+                value.word(edge)
+            }
+        }
+
+        if wide
+        {
+            // Modern files can put a normal array before the UV sets.
+            value.word(3_u32)
+            for 3
+            {
+                value.word(cast #bit(u32, 1e20_f32))
+            }
+        }
+
+        value.word(0_u32)
+        value.word(1_u32)
+        value.word(0_u32)
+        value.bytes.add("map1\0")
+        value.word(8_u32)
+        for coordinate in [0_f32, 0, 1, 0, 1, 1, 0, 1]
+        {
+            value.word(cast #bit(u32, coordinate))
+        }
+
+        if styled
+        {
+            value.word(6_u32)
+            for index in [0_u32, 1, 2, 0, 2, 3]
+            {
+                value.word(index)
+            }
+
+            var components: BinaryMayaFixture
+            components.bytes.add("iog.og[7].gcl\0 ")
+            components.word(1_u32)
+            components.bytes.add("CMDF")
+            components.word(1_u32)
+            components.word(0_u32)
+            components.word(0_u32)
+            mesh.chunk("CMP#", components.bytes.toSlice())
+        }
+        else
+        {
+            value.word(4_u32)
+            for index in 4
+            {
+                value.word(cast(u32, index))
+            }
+        }
+
+        mesh.chunk("MESH", value.bytes.toSlice())
+
+        var file = BinaryMayaFixture{wide: wide}
+        file.container("XFRM", transform.bytes.toSlice())
+        file.container("DMSH", mesh.bytes.toSlice())
+        if styled
+        {
+            var camera = BinaryMayaFixture{wide: wide}
+            camera.chunk("CREA", "\x04Lens\0Root\0")
+            file.container("DCAM", camera.bytes.toSlice())
+
+            var shader = BinaryMayaFixture{wide: wide}
+            shader.chunk("CREA", "\x08Paint\0")
+            shader.vector("c", 1, 0.25, 0)
+            file.container("RLAM", shader.bytes.toSlice())
+
+            var group = BinaryMayaFixture{wide: wide}
+            group.chunk("CREA", "\x08PaintGroup\0")
+            file.container("SHAD", group.bytes.toSlice())
+
+            var connections = BinaryMayaFixture{wide: wide}
+            var assignment  = BinaryMayaFixture{wide: wide}
+            assignment.chunk("CWFL", "\0Paint.oc\0PaintGroup.ss\0")
+            connections.container("CONN", assignment.bytes.toSlice())
+            assignment.bytes.clear()
+            assignment.chunk("CWFL", "\0Quad.iog.og[7]\0PaintGroup.dsm[0]\0")
+            connections.container("CONN", assignment.bytes.toSlice())
+            file.chunk(wide ? "LIS8" : "LIS4", connections.bytes.toSlice(), form: "CONS")
+        }
+
+        var result = BinaryMayaFixture{wide: wide}
+        result.container("Maya", file.bytes.toSlice())
+        return result
+    }
+}
+
+#test
+{
+    Swag.require(Scene.canLoad("shape.MB"))
+    for wide in [false, true]
+    {
+        let fixture = BinaryMayaFixture.quad(wide)
+        let scene   = expect Scene.decode(fixture.bytes.toSlice(), "")
+        requireCounts(scene, 2, 1, 0, 0, 2)
+        Swag.require(scene.nodes[0].name == "Root" and scene.nodes[1].name == "Quad")
+        Swag.require(scene.nodes[0].children.toSlice() == [1_u32])
+        let world = scene.worldTransforms()
+        Swag.require(world[1].transformPoint({1, 0, 0}).isEqualEpsilon({1, 1.25, 0}, 1e-5))
+
+        let part = ref scene.meshes[0].primitives[0]
+        Swag.require(part.positions[2] == Vector3{1, 1, 0})
+        Swag.require(part.texCoords()[0] == Vector2{0, 1} and part.texCoords()[2] == Vector2{1, 0})
+        Swag.require(part.normals[2] == Vector3.UnitZ)
+    }
+}
+
+#test
+{
+    let valid = BinaryMayaFixture.quad(true)
+    let bytes = valid.bytes.toSlice()
+    requireError(try Scene.decode(bytes[until bytes.count - 1], "quad.mb"), Errors.InvalidFormatError)
+    requireError(try Scene.decode(bytes, "quad.mb", options: {maxNodes: 1}), Errors.OverflowError)
+    requireError(try Scene.decode(bytes, "quad.mb", options: {maxVertices: 3}), Errors.OverflowError)
+    requireError(try Scene.decode(bytes, "quad.mb", options: {maxIndices: 5}), Errors.OverflowError)
+
+    let badEdge = BinaryMayaFixture.quad(false, 0xE000_0010)
+    requireError(try Scene.decode(badEdge.bytes.toSlice(), ""), Errors.InvalidFormatError)
+    let missingEnd = BinaryMayaFixture.quad(false, 0x8000_0003)
+    requireError(try Scene.decode(missingEnd.bytes.toSlice(), ""), Errors.InvalidFormatError)
+}
+
+#test
+{
+    let fixture = BinaryMayaFixture.quad(true, styled: true)
+    let scene   = expect Scene.decode(fixture.bytes.toSlice(), "quad.mb")
+    requireCounts(scene, 3, 1, 1, 0, 2)
+    Swag.require(scene.cameras.count == 1 and scene.cameras[0].name == "Lens")
+    let parts = ref scene.meshes[0].primitives
+    Swag.require(parts.count == 2 and parts[1].material == NoMaterial)
+    let material = ref scene.materials[parts[0].material]
+    Swag.require(material.name == "Paint" and material.roughness == 1)
+    Swag.require(material.baseColor == Vector4{0.8, 0.2, 0, 1})
+}

@@ -419,7 +419,7 @@ impl Renderer
 
         if options.enabled and options.shared.count
         {
-            tiers.add({path: options.shared, access: options.sharedAccess, shared: true})
+            tiers.add({path: options.shared, access: options.sharedAccess, shared: true, compression: options.sharedCompression})
         }
 
         if tiers.isEmpty()

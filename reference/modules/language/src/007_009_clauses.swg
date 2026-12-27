@@ -32,6 +32,8 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 | `ends tls` | The call can run other code of this thread, which changes its `tls` variables |
 | `drops T` | The call can end a value of type `T` |
 
+A call cannot give a text, a slice or a value moved with `#move` that is in what `ends any` names: the function takes these as apart.
+
 A clause `keeps` names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or
 in what it owns, the clause means what the object shows: a pair of views has no text of its own, so `line keeps pair` is about the texts that
 the pair shows. In a generic function, `keeps value` with a `value` of type `*T` means both, since the signature cannot name the fields of `T`.

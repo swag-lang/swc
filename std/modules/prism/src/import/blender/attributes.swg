@@ -1,6 +1,6 @@
 #global namespace Blender
 
-using Core
+using Core, Core.Math
 
 struct AttributeData
 {
@@ -19,20 +19,65 @@ enum AttributeKind
     Position
     CornerVertex
     Uv
+    SharpFace
+    MaterialIndex
+}
+
+private enum AttributeDomain
+{
+    Point  = 0
+    Face   = 2
+    Corner = 3
+}
+
+struct ColorAttribute
+{
+    data:     AttributeData
+    isCorner: bool
+    isByte:   bool
+}
+
+impl ColorAttribute
+{
+    mtd const read(reader: *const ByteReader, vertex, corner: u64)->Vector4 fail
+    {
+        let offset = .data.at(.isCorner ? corner : vertex)
+        if .isByte
+        {
+            let bytes = reader.bytes
+            return Pixel.Color{r: bytes[offset], g: bytes[offset + 1],
+                               b: bytes[offset + 2], a: bytes[offset + 3]}.toLinear()
+        }
+
+        let color = Vector4{reader.floatAt(offset), reader.floatAt(offset + 4),
+                            reader.floatAt(offset + 8), reader.floatAt(offset + 12)}
+        if not color.isFinite()
+        {
+            fail invalidError("Blender color attribute value is not finite")
+        }
+
+        return color
+    }
 }
 
 private struct AttributeSpec
 {
     name:    string
     size:    u64
-    domain:  u64
+    domain:  AttributeDomain
     type:    u64
     oldType: u64
 }
 
-private const AttributeSpecs = [AttributeSpec{"position", 12, 0, 7, 48},
-                                AttributeSpec{".corner_vert", 4, 3, 3, 11},
-                                AttributeSpec{"", 8, 3, 6, 49}]
+private const AttributeSpecs = [AttributeSpec{"position", 12, .Point, 7, 48},
+                                AttributeSpec{".corner_vert", 4, .Corner, 3, 11},
+                                AttributeSpec{"", 8, .Corner, 6, 49},
+                                AttributeSpec{"sharp_face", 1, .Face, 0, 50},
+                                AttributeSpec{"material_index", 4, .Face, 3, 11}]
+private const ColorSpecs = [AttributeSpec{"", 16, .Point, 10, 47},
+                            AttributeSpec{"", 16, .Corner, 10, 47},
+                            AttributeSpec{"", 4, .Point, 9, 17},
+                            AttributeSpec{"", 4, .Corner, 9, 17}]
 
 impl Document
 {
@@ -40,41 +85,95 @@ impl Document
     mtd const attribute(mesh: Record, kind: AttributeKind, count: u64)->AttributeData fail
     {
         let spec = AttributeSpecs[cast(u64, kind)]
+        if kind == .Uv
+        {
+            let name = try .attributeName(mesh, "default_uv_map_attribute")
+            if name.count
+            {
+                var preferred: AttributeSpec = spec
+                preferred.name = name.toString()
+                let data = try .attributeData(mesh, preferred, count)
+                if data.offset
+                {
+                    return data
+                }
+            }
+        }
+
+        return try .attributeData(mesh, spec, count)
+    }
+
+    mtd const colorAttribute(mesh: Record, vertices, corners: u64)->ColorAttribute fail
+    {
+        // Prefer Blender's render color over the color selected for editing.
+        for nameField in ["default_color_attribute", "active_color_attribute"]
+        {
+            let name = try .attributeName(mesh, nameField)
+            if name.count
+            {
+                let preferred = try .colorNamed(mesh, name.toString(), vertices, corners)
+                if preferred.data.offset
+                {
+                    return preferred
+                }
+            }
+        }
+
+        return try .colorNamed(mesh, "", vertices, corners)
+    }
+
+    private mtd const colorNamed(mesh: Record, name: string, vertices, corners: u64)->ColorAttribute fail
+    {
+        for original in ColorSpecs
+        {
+            var spec: AttributeSpec = original
+            spec.name = name
+            let isCorner = spec.domain == .Corner
+            let data     = try .attributeData(mesh, spec, isCorner ? corners : vertices)
+            if data.offset
+            {
+                return {data: data, isCorner: isCorner, isByte: spec.size == 4}
+            }
+        }
+
+        return {}
+    }
+
+    private mtd const attributeName(mesh: Record, name: string)->String fail
+    {
+        if let field = .schema.find(mesh.structure, name)
+        {
+            let address = try .pointer(mesh, deref field)
+            if address
+            {
+                let block = try .requireBlock(address, mesh.owner)
+                return .reader.name(block.offset, block.size)
+            }
+        }
+
+        return {}
+    }
+
+    private mtd const attributeData(mesh: Record, spec: AttributeSpec, count: u64)->AttributeData fail
+    {
         if let field = .schema.find(mesh.structure, "attribute_storage")
         {
             let storage = try .embedded(mesh, deref field)
-            if kind == .Uv
-            {
-                if let nameField = .schema.find(mesh.structure, "default_uv_map_attribute")
-                {
-                    let address = try .pointer(mesh, deref nameField)
-                    if address
-                    {
-                        let block = try .requireBlock(address, mesh.owner)
-                        let name  = .reader.name(block.offset, block.size)
-                        if name.count
-                        {
-                            var preferred = spec
-                            preferred.name = name.toString()
-                            let data = try .genericAttribute(storage, preferred, count)
-                            if data.offset
-                            {
-                                return data
-                            }
-                        }
-                    }
-                }
-            }
-
-            let data = try .genericAttribute(storage, spec, count)
+            let data    = try .genericAttribute(storage, spec, count)
             if data.offset
             {
                 return data
             }
         }
 
-        let domain = spec.domain == 0 ? try .fieldAny(mesh, "vert_data", "vdata")
-                     : try .fieldAny(mesh, "corner_data", "ldata")
+        var domain: Field
+        switch spec.domain
+        {
+        case .Point:  domain = try .fieldAny(mesh, "vert_data", "vdata")
+        case .Face:   domain = try .fieldAny(mesh, "face_data", "pdata")
+        case .Corner: domain = try .fieldAny(mesh, "corner_data", "ldata")
+        }
+
         return try .customAttribute(try .embedded(mesh, domain), spec, count)
     }
 
@@ -93,7 +192,7 @@ impl Document
             let item   = try .record(block, "Attribute", index)
             let domain = .reader.number(try .fieldOffset(item, try .field(item, "domain"), 1), 1)
             let type   = .reader.number(try .fieldOffset(item, try .field(item, "data_type"), 2), 2)
-            if domain != spec.domain or type != spec.type
+            if domain != cast(u64, spec.domain) or type != spec.type
             {
                 continue
             }

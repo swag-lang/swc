@@ -323,6 +323,28 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     assertPixel(filteredOut, 2, 0, Color.fromArgb(37_u8, 7_u8, 17_u8, 27_u8))
 }
 
+// The last sample covers 1/6 of 56 and 5/6 of 5. Rounding the products
+// separately yields 13.5. Contracting the last multiply-add gives just under it.
+#test
+{
+    for format in [PixelFormat.RGB8, .BGR8, .RGBA8, .BGRA8]
+    {
+        let alpha = format.hasAlpha() ? AlphaMode.Premultiplied : AlphaMode.Straight
+        var line  = Image.create(6, 1, format, alphaMode: alpha)
+        let size  = line.bytesPerPixel
+        for ref sample, index in line.pixels
+        {
+            deref sample = index < 5 * size ? 56 : 5
+        }
+
+        let filtered = line.resized(5, 1, .Area)
+        for channel in size
+        {
+            Swag.require(filtered.pixels[4 * size + channel] == 14)
+        }
+    }
+}
+
 #test
 {
     const edgePixels = [17_u8, 91, 203, 0, 255, 0, 0, 255]

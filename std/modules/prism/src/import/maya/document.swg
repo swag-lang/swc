@@ -5,31 +5,37 @@ using Core, Core.Math, Core.Errors
 const Missing = Swag.U32.Max
 private const MaxHierarchyDepth = 256_u32
 
-private struct DagNode
+struct DagNode
 {
     name:      string = ""
     path:      String
     placement: Placement
     parent:    u32    = Missing
     shape:     u32    = Missing
+    view:      u32    = Missing
     depth:     u32
     visible:   bool   = true
 }
 
 struct Document
 {
-    reader: Reader
+    reader:        Reader
+    nodes:         Array!{DagNode}
+    shapes:        Array!{Shape}
+    views:         Array!{ViewNode}
+    materialGraph: MaterialGraph
+    generators:    GeneratorStore
+    meters:        f32 = 0.01
+    degrees:       f32 = 1
 
     private
     {
-        nodes:    Array!{DagNode}
-        shapes:   Array!{Shape}
-        paths:    HashTable!{String, u32}
-        names:    HashTable!{string, Array!{u32}}
-        selected: u32 = Missing
-        meters:   f32 = 0.01
-        degrees:  f32 = 1
-        zUp:      bool
+        paths:             HashTable!{String, u32}
+        names:             HashTable!{string, Array!{u32}}
+        selected:          u32 = Missing
+        selectedShader:    u32 = Missing
+        selectedGenerator: u32 = Missing
+        zUp:               bool
     }
 }
 
@@ -52,6 +58,7 @@ impl Document
             case "createNode":  try .readNode()
             case "setAttr":     try .readAttribute()
             case "select":      try .readSelection()
+            case "connectAttr": try .readConnection()
             case "currentUnit": try .readUnits()
             case "upAxis":      try .readUpAxis()
             default:            try .reader.skipArguments()
@@ -63,10 +70,22 @@ impl Document
 
     private mtd readNode() fail
     {
-        let kind     = try .reader.take()
-        let previous = .selected
-        .selected = Missing
-        if kind != "transform" and kind != "mesh"
+        let kind              = try .reader.take()
+        let view              = viewKind(kind)
+        let shader            = shaderKind(kind)
+        let generator         = generatorKind(kind)
+        let previous          = .selected
+        let previousShader    = .selectedShader
+        let previousGenerator = .selectedGenerator
+        .selected          = Missing
+        .selectedShader    = Missing
+        .selectedGenerator = Missing
+        if kind != "transform" and
+           kind != "joint" and
+           kind != "mesh" and
+           view == .None and
+           shader == .None and
+           generator == .None
         {
             try .reader.skipArguments()
             return
@@ -86,14 +105,49 @@ impl Document
             }
         }
 
+        if shader != .None
+        {
+            let index = try .materialGraph.addNode(shader, name)
+            .selectedShader    = skipSelect ? previousShader : index
+            .selected          = skipSelect ? previous : Missing
+            .selectedGenerator = skipSelect ? previousGenerator : Missing
+            return
+        }
+
+        if generator != .None
+        {
+            let index = try .generators.addNode(generator, name)
+            .selectedGenerator = skipSelect ? previousGenerator : index
+            .selected          = skipSelect ? previous : Missing
+            .selectedShader    = skipSelect ? previousShader : Missing
+            return
+        }
+
+        let index = view == .None ? try .addNode(name, parentName, isMesh: kind == "mesh")
+                    : try .addViewNode(view, name, parentName)
+        .selected          = skipSelect ? previous : index
+        .selectedShader    = skipSelect ? previousShader : Missing
+        .selectedGenerator = skipSelect ? previousGenerator : Missing
+    }
+
+    mtd addViewNode(kind: ViewKind, name, parentName: string)->u32 fail
+    {
+        let index = try .addNode(name, parentName, false)
+        .nodes[index].view = cast(u32, .views.count)
+        .views.add({kind: kind})
+        return index
+    }
+
+    mtd addNode(name, parentName: string, isMesh: bool)->u32 fail
+    {
         if name.count == 0
         {
-            fail InvalidFormatError{"Maya ASCII transform or mesh is missing a node name"}
+            fail InvalidFormatError{"Maya transform or mesh is missing a node name"}
         }
 
         if .nodes.count >= Swag.U32.Max
         {
-            fail limitError("Maya ASCII document exceeds the limit of % source nodes", Swag.U32.Max)
+            fail limitError("Maya document exceeds the limit of % source nodes", Swag.U32.Max)
         }
 
         let index = cast(u32, .nodes.count)
@@ -103,13 +157,13 @@ impl Document
             node.parent = .findNode(parentName)
             if node.parent == Missing
             {
-                fail UnsupportedFormatError{Errors.mkString(Format.toString("Maya ASCII cannot resolve parent '%' of node '%'", parentName, name))}
+                fail UnsupportedFormatError{Errors.mkString(Format.toString("Maya cannot resolve parent '%' of node '%'", parentName, name))}
             }
 
             node.depth = .nodes[node.parent].depth + 1
             if node.depth > MaxHierarchyDepth
             {
-                fail limitError("Maya ASCII hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
+                fail limitError("Maya hierarchy exceeds the depth limit of %", MaxHierarchyDepth)
             }
 
             node.path = .nodes[node.parent].path
@@ -119,10 +173,10 @@ impl Document
         node.path += name
         if .paths.contains(node.path)
         {
-            fail invalidError("Maya ASCII already has node '%'", node.path)
+            fail invalidError("Maya already has node '%'", node.path)
         }
 
-        if kind == "mesh"
+        if isMesh
         {
             node.shape = cast(u32, .shapes.count)
             .shapes.add({})
@@ -131,10 +185,10 @@ impl Document
         discard .paths.add(node.path, index)
         .names.findOrAdd(name).value.add(index)
         .nodes.add(#move node)
-        .selected = skipSelect ? previous : index
+        return index
     }
 
-    private mtd const findNode(name: string)->u32
+    mtd const findNode(name: string)->u32
     {
         if name.count == 0
         {
@@ -182,16 +236,47 @@ impl Document
 
     private mtd readSelection() fail
     {
-        .selected = Missing
+        .selected          = Missing
+        .selectedShader    = Missing
+        .selectedGenerator = Missing
         while .reader.token.isArgument()
         {
             let isFlag = .reader.token.isFlag()
             let name   = try .reader.take()
             if not isFlag
             {
-                .selected = .findNode(name)
+                .selected          = .findNode(name)
+                .selectedShader    = .materialGraph.find(name)
+                .selectedGenerator = .generators.find(name)
             }
         }
+    }
+
+    private mtd readConnection() fail
+    {
+        var source, destination: string = ""
+        while .reader.token.isArgument()
+        {
+            let flag = .reader.token.isFlag()
+            let text = try .reader.take()
+            if flag
+            {
+                if text == "-l" or text == "-lock" or text == "-rd" or text == "-referenceDest"
+                {
+                    discard try .reader.take()
+                }
+            }
+            else if source.count == 0
+            {
+                source = text
+            }
+            else if destination.count == 0
+            {
+                destination = text
+            }
+        }
+
+        .materialGraph.connect(source, destination)
     }
 
     private mtd readAttribute() fail
@@ -226,12 +311,29 @@ impl Document
             return
         }
 
-        var index = .selected
-        let dot   = Utf8.indexOf(name, '.')
+        var index     = .selected
+        var shader    = .selectedShader
+        var generator = .selectedGenerator
+        let dot       = Utf8.indexOf(name, '.')
         if dot != Swag.U64.Max and dot > 0
         {
-            index = .findNode(name[until dot])
-            name  = name[dot until]
+            let owner = name[until dot]
+            index     = .findNode(owner)
+            shader    = .materialGraph.find(owner)
+            generator = .generators.find(owner)
+            name      = name[dot until]
+        }
+
+        if shader != Missing
+        {
+            try .materialGraph.shaders[shader].read(name, ref .reader)
+            return
+        }
+
+        if generator != Missing
+        {
+            try .generators.items[generator].read(name, ref .reader)
+            return
         }
 
         if index == Missing
@@ -248,6 +350,10 @@ impl Document
         else if node.shape != Missing
         {
             try .shapes[node.shape].read(name, ref .reader)
+        }
+        else if node.view != Missing
+        {
+            try .views[node.view].read(name, ref .reader)
         }
         else
         {
@@ -310,7 +416,7 @@ impl Document
         }
     }
 
-    mtd const build(options: ImportOptions)->Scene fail
+    mtd const build(options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Scene fail
     {
         var included: Array!{bool}
         included.resize(.nodes.count)
@@ -322,6 +428,11 @@ impl Document
                 let shape = ref .shapes[node.shape]
                 included[index] = not shape.intermediate and shape.faceCount > 0
             }
+            else if node.view != Missing
+            {
+                let view = ref .views[node.view]
+                included[index] = view.kind != .Camera or not startupCamera(node.path.toString())
+            }
 
             if included[index] and node.parent != Missing
             {
@@ -329,18 +440,20 @@ impl Document
             }
         }
 
-        var scene:  Scene
-        var output: Array!{u32}
+        var scene:     Scene
+        let bindings = try .materialGraph.publish(me, ref scene, options, baseDirectory, inputBytes)
+        var output:    Array!{u32}
+        var areaNodes: Array!{u32}
         output.resize(.nodes.count)
         output.fill(Missing)
         var builder = MeshBuilder{options: options, meters: .meters}
         let up      = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2).toMatrix4x4()
         for ref node, index in .nodes where included[index]
         {
-            try checkImportCancellation("Maya ASCII")
+            try checkImportCancellation("Maya")
             if scene.nodes.count >= Math.min(options.maxNodes, Swag.U32.Max)
             {
-                fail limitError("Maya ASCII scene exceeds the limit of % nodes", options.maxNodes)
+                fail limitError("Maya scene exceeds the limit of % nodes", options.maxNodes)
             }
 
             let outputIndex = cast(u32, scene.nodes.count)
@@ -372,24 +485,50 @@ impl Document
 
             if node.shape != Missing
             {
-                var primitive = try builder.build(ref .shapes[node.shape], node.name)
-                if not primitive.indices.isEmpty()
+                let binding = bindings.isEmpty() ? null : ref bindings[node.shape]
+                var parts   = try builder.build(ref .shapes[node.shape], node.name, binding)
+                if not parts.isEmpty()
                 {
-                    var mesh = Mesh{name: node.name}
-                    mesh.primitives.add(#move primitive)
+                    var mesh = Mesh{name: node.name, primitives: #move parts}
                     result.mesh = cast(u32, scene.meshes.count)
                     scene.meshes.add(#move mesh)
+                }
+            }
+            else if node.view != Missing
+            {
+                let view = ref .views[node.view]
+                if view.kind == .Camera
+                {
+                    result.camera = cast(u32, scene.cameras.count)
+                    scene.cameras.add(try view.buildCamera(node.name, .meters))
+                }
+                else
+                {
+                    result.light = cast(u32, scene.lights.count)
+                    scene.lights.add(view.buildLight(node.name, .degrees))
+                    if view.kind == .Area
+                    {
+                        areaNodes.add(outputIndex)
+                    }
                 }
             }
 
             scene.nodes.add(#move result)
         }
 
-        if scene.meshes.isEmpty()
+        if scene.meshes.isEmpty() and scene.cameras.isEmpty() and scene.lights.isEmpty()
         {
-            fail UnsupportedFormatError{"Maya ASCII scene has no baked polygon mesh with an area"}
+            fail UnsupportedFormatError{"Maya scene has no supported polygon mesh, camera or light"}
         }
 
+        try sizeAreaLights(ref scene, areaNodes.toSlice(), .meters)
         return scene
     }
 }
+
+// Maya adds these four navigation cameras to a new scene.
+private func startupCamera(path: string)->bool
+    => path == "|persp|perspShape" or
+       path == "|top|topShape" or
+       path == "|front|frontShape" or
+       path == "|side|sideShape"

@@ -1,0 +1,199 @@
+#global namespace Maya
+
+using Core, Core.Math, Core.Errors
+
+struct Plug
+{
+    node:      string = ""
+    attribute: string = ""
+}
+
+impl Plug
+{
+    func parse(text: string)->Plug
+    {
+        let dot = Utf8.indexOf(text, '.')
+        if dot == Swag.U64.Max
+        {
+            return {}
+        }
+
+        return {text[until dot], text[dot + 1 until]}
+    }
+}
+
+struct Connection
+{
+    source, destination: Plug
+}
+
+struct MeshMaterialBindings
+{
+    fallback: u32 = NoMaterial
+    faces:    Array!{u32}
+}
+
+impl MeshMaterialBindings
+{
+    mtd const material(face: u32)->u32
+    {
+        if face >= .faces.count or .faces[face] == NoMaterial
+        {
+            return .fallback
+        }
+
+        return .faces[face]
+    }
+}
+
+// Maya stores material values on shader nodes and assignments on shading-engine connections.
+struct MaterialGraph
+{
+    shaders:     Array!{Shader}
+    names:       HashTable!{string, u32}
+    connections: Array!{Connection}
+}
+
+impl MaterialGraph
+{
+    mtd addNode(kind: ShaderKind, name: string)->u32 fail
+    {
+        if name.count == 0
+        {
+            fail InvalidFormatError{"Maya shading node is missing its name"}
+        }
+
+        if .shaders.count >= Swag.U32.Max
+        {
+            fail limitError("Maya exceeds the limit of % shading nodes", Swag.U32.Max)
+        }
+
+        let id = cast(u32, .shaders.count)
+        discard .names.add(name, id)
+        .shaders.add(Shader.create(kind, name))
+        return id
+    }
+
+    mtd const find(name: string)->u32
+    {
+        let shortName = name.count != 0 and name[0] == ':' ? name[1 until] : name
+        return .names.getOrDefault(shortName, Missing)
+    }
+
+    mtd connect(source, destination: string)
+    {
+        let input  = Plug.parse(source)
+        let output = Plug.parse(destination)
+        if input.node.count != 0 and output.node.count != 0
+        {
+            .connections.add({input, output})
+        }
+    }
+
+    mtd const publish(document: *const Document, scene: *Scene, options: ImportOptions, baseDirectory: maybe string, inputBytes: u64)->Array!{MeshMaterialBindings} fail
+    {
+        var resolver = MaterialResolver{graph: me, images: {options: options, loadedBytes: inputBytes}}
+        if baseDirectory
+        {
+            resolver.files.baseDirectory = baseDirectory
+        }
+
+        try resolver.publish(scene)
+
+        var result: #returntype
+        if resolver.indices.isEmpty()
+        {
+            return result
+        }
+
+        result.resize(document.shapes.count)
+        for ref connection in .connections where isMeshConnection(connection.source.attribute)
+        {
+            let group = .find(connection.destination.node)
+            if group == Missing or .shaders[group].kind != .Group
+            {
+                continue
+            }
+
+            let assignment = resolver.input(group, ["ss", "surfaceShader"])
+            let shader     = .find(assignment.node)
+            if shader == Missing or resolver.indices[shader] == NoMaterial
+            {
+                continue
+            }
+
+            let node = document.findNode(connection.source.node)
+            if node == Missing
+            {
+                continue
+            }
+
+            let shape = document.nodes[node].shape
+            if shape == Missing
+            {
+                continue
+            }
+
+            let material       = resolver.indices[shader]
+            let componentGroup = objectGroup(connection.source.attribute)
+            if componentGroup != Missing
+            {
+                try assignFaces(ref document.shapes[shape], ref result[shape], componentGroup, material)
+            }
+            else
+            {
+                result[shape].fallback = material
+            }
+        }
+
+        return result
+    }
+}
+
+private func isMeshConnection(plug: string)->bool
+    => plug == "iog" or
+       plug == "iog[0]" or
+       plug == "instObjGroups" or
+       plug == "instObjGroups[0]" or
+       objectGroup(plug) != Missing
+
+private func assignFaces(shape: *const Shape, binding: *MeshMaterialBindings, group, material: u32) fail
+{
+    if shape.faceCount == 0 or shape.intermediate
+    {
+        return
+    }
+
+    let components = shape.groups.tryFind(group)
+    if not components
+    {
+        return
+    }
+
+    if binding.faces.isEmpty()
+    {
+        if shape.faces.count != shape.faceCount
+        {
+            fail InvalidFormatError{"Maya mesh is missing polygon faces used by its material assignments"}
+        }
+
+        binding.faces.resize(shape.faceCount)
+        binding.faces.fill(NoMaterial)
+    }
+
+    for range in components.value
+    {
+        let end = range.last == Missing ? shape.faceCount : range.last + 1
+        if end > shape.faceCount
+        {
+            fail invalidError("Maya face material assignment ends at face %, but the mesh has % faces",
+                              range.last,
+                              shape.faceCount)
+        }
+
+        for index in range.first until end
+        {
+            binding.faces[index] = material
+        }
+    }
+}

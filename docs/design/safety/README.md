@@ -327,6 +327,16 @@ These rules make a call safe without its body:
   and that nobody else reaches: no parameter and no variable of the program leads to them, and no call put in this variable
   an object that comes from elsewhere. `pin` keeps one object alive for a block, and its
   release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
+- What a call ends with `ends any` is judged where it is known. The body sees as ended the objects that it received, when one of the ended type can have
+  them: `emptied(node, shelf)` with `ends any Shelf.all` reads no `node` after the clear. It takes as apart the texts, the slices and what came with
+  `#move`, and the caller answers for these: `rename(node, node.name.toString())` with `ends any Node.name` is refused at the call.
+- A module that declares a list cannot know the structs that those that import it put there. When a larger struct of another module has such an object
+  as a part, the body takes this part as apart, and each call from another module that gives one is refused, also when the call goes through an interface or
+  when the part is behind a view that the argument has.
+- Only a whole object is released, or given to an owner: `Memory.delete(ref whole.part)` is refused, also when the part comes first, and so is an interface
+  that only the part has. `Own!{T}` keeps the type of the whole object, so that it can take a larger one.
+- A typed object that a call makes from the bytes of a buffer, as in `at() -> *Item where result from .bytes`, ends with these bytes. When its type does
+  not lead to them, the call that says it must be a function with trusted code.
 
 **Hidden storage.** No clause is owed for storage that no signature shows, such as a list that an object keeps for itself. The
 compiler checks it, for the whole module that declares the struct, in its strict sources:

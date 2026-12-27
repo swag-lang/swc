@@ -59,7 +59,9 @@ func latestGitHubRelease(releases: GitHubReleases)->Release fail
         fail NetworkError{"the release request was refused", code: cast(s32, answer.response.status)}
     }
 
-    return try parseGitHubRelease(cast(string, answer.response.body.toSlice()), releases.tagPrefix)
+    // The prefix can be a text of a document that this one replaces.
+    let prefix = String.from(releases.tagPrefix)
+    return try parseGitHubRelease(cast(string, answer.response.body.toSlice()), prefix.toString())
 }
 
 // Reads the release that the GitHub REST API describes in `json`.
@@ -68,20 +70,18 @@ func latestGitHubRelease(releases: GitHubReleases)->Release fail
 func parseGitHubRelease(json: string, tagPrefix: string = "")->Release fail
     where ends any Array!{Serialization.UnknownField}
 {
-    // The prefix can be a text of a document that this one replaces.
-    let prefix = String.from(tagPrefix)
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let found  = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))
     defer Memory.delete(found)
 
     let tag = found.tag_name.toString()
-    if not Utf8.startsWith(tag, prefix) or tag.count == prefix.count
+    if not Utf8.startsWith(tag, tagPrefix) or tag.count == tagPrefix.count
     {
         fail InvalidFormatError{"the release tag does not start with the expected prefix"}
     }
 
     var result: #returntype
-    result.version = tag[prefix.count to]
+    result.version = tag[tagPrefix.count to]
     result.pageUrl = found.html_url
     result.notes   = found.body
     for ref asset in found.assets

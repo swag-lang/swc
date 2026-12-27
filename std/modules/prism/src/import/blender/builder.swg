@@ -4,17 +4,23 @@ using Core, Core.Math, Core.Errors
 
 private const MaxObjectDepth = 1024_u64
 
+private const MeshObject   = 1_u64
+private const LightObject  = 10_u64
+private const CameraObject = 11_u64
+
 struct Builder
 {
     document:              *const Document
+    materialStore:         MaterialStore
+    views:                 ViewObjects
     options:               ImportOptions
     scene:                 Scene
     private axisTransform: Matrix4x4
     private objects:       HashTable!{u64, u32}
     private activeObjects: Array!{u64}
     private selected:      HashTable!{u64, bool}
-    private meshes:        HashTable!{u64, u32}
-    private usedVertices, usedIndices: u64
+    private meshes:        HashTable!{String, u32}
+    private usedVertices, usedIndices, usedMorphOffsets: u64
 }
 
 impl Builder
@@ -41,6 +47,7 @@ impl Builder
                 }
             }
 
+            try .views.sceneAspect(record)
             let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
             if collection
             {
@@ -55,6 +62,7 @@ impl Builder
             }
         }
 
+        .views.unit = unit
         let up = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
         .axisTransform = Matrix4x4.createTRS({}, up, {unit, unit, unit})
         for address, index in .activeObjects
@@ -66,9 +74,9 @@ impl Builder
             }
         }
 
-        if .scene.meshes.isEmpty()
+        if .scene.meshes.isEmpty() and .scene.cameras.isEmpty() and .scene.lights.isEmpty()
         {
-            fail UnsupportedFormatError{"Blender scene contains no supported mesh surfaces"}
+            fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, or lights"}
         }
     }
 
@@ -167,8 +175,8 @@ impl Builder
         }
 
         let object = try .document.record(block, "Object")
-        let type   = try .document.fieldOffset(object, try .document.field(object, "type"), 2)
-        if .document.reader.number(type, 2) == 1
+        let kind   = try .document.numberIf(object, "type")
+        if kind == MeshObject or kind == CameraObject or kind == LightObject
         {
             .selected.add(address, true)
             .activeObjects.add(address)
@@ -224,10 +232,24 @@ impl Builder
 
         if .selected.contains(address)
         {
-            let meshAddress = try .document.pointer(object, try .document.field(object, "data"))
-            if meshAddress
+            let data = try .document.pointer(object, try .document.field(object, "data"))
+            if data
             {
-                node.mesh = try .addMesh(meshAddress)
+                switch try .document.numberIf(object, "type")
+                {
+                case MeshObject:
+                    node.mesh = try .addMesh(data, object)
+                    if node.mesh != NoMesh
+                    {
+                        node.weights = .scene.meshes[node.mesh].weights
+                    }
+
+                case CameraObject:
+                    node.camera = try .views.camera(data, ref .scene)
+
+                case LightObject:
+                    node.light = try .views.light(data, ref .scene)
+                }
             }
         }
 
@@ -246,13 +268,8 @@ impl Builder
         return index
     }
 
-    private mtd addMesh(address: u64)->u32 fail
+    private mtd addMesh(address: u64, object: Record)->u32 fail
     {
-        if let mesh = .meshes.tryFind(address)
-        {
-            return mesh.value
-        }
-
         let block = try .document.requireBlock(address)
         if block.code == #run blockCode("ID")
         {
@@ -260,24 +277,70 @@ impl Builder
             return NoMesh
         }
 
-        let record      = try .document.record(block, "Mesh")
-        let source      = try MeshSource.read(.document, record)
-        let maxVertices = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
-        let primitive   = try source.build(.document, maxVertices - .usedVertices, .options.maxIndices - .usedIndices)
+        let record = try .document.record(block, "Mesh")
+        let slots  = try meshMaterials(.document, record, object)
+        var key    = Format.toString("%", address)
+        for binding in slots
+        {
+            key += Format.toString(":%", binding)
+        }
+
+        if let mesh = .meshes.tryFind(key)
+        {
+            return mesh.value
+        }
+
+        var source = try MeshSource.read(.document, record)
+        let shapes = try ShapeKeys.read(.document, record, source.vertexCount, ref .scene)
+        if shapes.basis.offset
+        {
+            source.positions = shapes.basis
+        }
+
+        let maxVertices  = Math.min(.options.maxVertices, cast(u64, Swag.U32.Max))
+        let remaining    = maxVertices - .usedVertices
+        var assigned, shapeVertices: Array!{u32}
+        let shapeSources = shapes.targetCount ? ref shapeVertices : null
+        var primitive    = try source.build(.document, remaining, .options.maxIndices - .usedIndices, slots.count, ref assigned, shapeSources)
         if primitive.indices.isEmpty()
         {
-            .meshes.add(address, NoMesh)
+            .meshes.add(key, NoMesh)
             return NoMesh
         }
 
-        .usedVertices += primitive.positions.count
-        .usedIndices  += primitive.indices.count
+        .usedIndices += primitive.indices.count
         var mesh: Mesh
         mesh.name = try .document.idName(record)
-        mesh.primitives.add(#move primitive)
+        let morphBudget = MaxMorphOffsets - .usedMorphOffsets
+        try shapes.apply(.document, ref primitive, shapeVertices.toSlice(), ref mesh.weights, morphBudget)
+        if slots.count <= 1
+        {
+            if not slots.isEmpty()
+            {
+                primitive.material = try .materialStore.material(slots[0], ref .scene)
+            }
+
+            .usedVertices     += primitive.positions.count
+            .usedMorphOffsets += primitive.positions.count * primitive.targets.count
+            mesh.primitives.add(#move primitive)
+        }
+        else
+        {
+            let partitionBudget = shapes.targetCount ? Math.min(remaining, morphBudget / shapes.targetCount) : remaining
+            var parts = try partitionMaterials(ref primitive, assigned.toSlice(), slots.count, partitionBudget)
+            for slot in parts.count where not parts[slot].indices.isEmpty()
+            {
+                var part = #move parts[slot]
+                part.material     = try .materialStore.material(slots[slot], ref .scene)
+                .usedVertices     += part.positions.count
+                .usedMorphOffsets += part.positions.count * part.targets.count
+                mesh.primitives.add(#move part)
+            }
+        }
+
         let index = cast(u32, .scene.meshes.count)
         .scene.meshes.add(#move mesh)
-        .meshes.add(address, index)
+        .meshes.add(key, index)
         return index
     }
 }

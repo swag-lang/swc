@@ -516,6 +516,7 @@ impl MemoryChecker
         .index      = function.index
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
+        .types.view(moduleOf(function.program, function.info.unit))
         .firstFinding = findings.count
         .firstSilent  = .silentFindings.count
         .graph.clear()

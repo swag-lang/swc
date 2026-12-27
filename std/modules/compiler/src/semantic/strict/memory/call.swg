@@ -1616,6 +1616,24 @@ impl MemoryChecker
         .shownTypes.clear()
     }
 
+    // Returns whether a result can be an object that trusted code made of the numbers of a place.
+    //
+    // A place that finds its objects by a number has them elsewhere, and one that is a part of the result does not have it. A result that shows
+    // the place is a new object, unless the function called is trusted.
+    private mtd isMadeOf(type, source: TypeId)->bool
+    {
+        if source == Native.Invalid or
+           not .types.ownsNumbers(source) or
+           .types.hasInline(type, source) or
+           .types.reaches(source, type)
+        {
+            return false
+        }
+
+        let callee = .callees[.current]
+        return not .types.leadsTo(type, source) or callee != NoValue and isTrustedWhole(ref .program!.functions[callee])
+    }
+
     // Does the same as [[show]] for one address of a value: those of a same type show the same places.
     private mtd showParts(region: u32, type, goal: TypeId, sources: [..] const MemoryPlace, isResult: bool)->bool
     {
@@ -1647,9 +1665,15 @@ impl MemoryChecker
         let parts = ref .shownTypes[known].parts
         if parts.isEmpty()
         {
-            // Only trusted code makes such a view, of what the places have: a node in the bytes of a block, for example.
-            for source in sources where isResult and source.region != NoValue
+            // What the places cannot have themselves comes from elsewhere, or trusted code made it of their numbers: a node in a block of bytes.
+            for source in sources where isResult
             {
+                if source.region == NoValue or not .isMadeOf(type, source.type)
+                {
+                    .graph.link(region, {kind: .Shown, region: source.region, first: source.first, size: source.size})
+                    continue
+                }
+
                 .graph.putInside(region, {kind: .Inside, region: source.region, first: source.first, size: source.size})
                 .graph.regions[.graph.find(region)].isLoose  = true
                 .graph.regions[.graph.find(region)].isCarved = true

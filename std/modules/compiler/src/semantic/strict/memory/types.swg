@@ -287,7 +287,7 @@ const AnyOffset = Swag.U64.Max
 // code makes a text from its address.
 const TextBytes = Swag.U32.Max - 1
 
-private struct TypeStep
+internal struct TypeStep
 {
     type:      TypeId
     isContent: bool     // It is behind an address
@@ -320,6 +320,11 @@ struct SharedPlace
 }
 
 // Holds what values have inside. All of what a type has is found once, whatever is asked of it first.
+// Added to the module of an interface: the modules that have its methods are not known.
+const OpenModule = 0x40000000_u32
+
+private const UnseenPart = 0xFFFFFFFF_u64
+
 private struct TypeFinds
 {
     known: MarkTable     // By type: 1 once what it has is in `items`, and 2 when it can have anything
@@ -350,7 +355,10 @@ struct MemoryTypes
         seen1:     TypeFinds     // As `content` and `ended`, with only what the module `seenBy` can name
         seen2:     TypeFinds
         seenBy:    u32 = NoModule
-        isSeen:    bool          // The search leaves out what this module cannot name
+        viewer:    u32 = NoModule     // Module whose code is judged, unless it can name each larger struct
+        viewedBy:  u32 = NoModule     // The same, whatever it can name
+        isSeen:    bool          // The search leaves out what `seenBy` cannot name, in place of what `viewer` cannot
+        hasUnseen: bool          // It left out something
         viewing:   HashTable!{u32, bool}
         unions:    HashTable!{u32, bool}     // Whether a value of a type has a tagged union
         longs:     Array!{u8}     // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
@@ -388,6 +396,8 @@ impl MemoryTypes
             .seen1.clear()
             .seen2.clear()
             .seenBy = NoModule
+            .viewer   = NoModule
+            .viewedBy = NoModule
             .viewing.clear()
             .unions.clear()
             .longs.clear()
@@ -408,6 +418,32 @@ impl MemoryTypes
 
         .program = program
         .facts   = facts
+    }
+
+    // Tells whose code is judged. What a module cannot name is judged where it is known: at the calls of the function.
+    mtd view(module: u32)
+    {
+        if module == .viewedBy
+        {
+            return
+        }
+
+        .viewedBy = module
+        var viewer = NoModule
+        for ref heir in .facts!.heirs where viewer == NoModule and .isHiddenFrom(module, heir.item)
+        {
+            viewer = module
+        }
+
+        if viewer != .viewer
+        {
+            .owned.clear()
+            .content.clear()
+            .reached.clear()
+            .met.clear()
+            .ended.clear()
+            .viewer = viewer
+        }
     }
 
     // Returns what the mark of a field, or its type, says.
@@ -455,6 +491,13 @@ impl MemoryTypes
     // Returns the same for what a value owns behind an address, the value itself left out.
     mtd ownsInside(type, item: TypeId)->bool
         where ends .waiting => .find(ref .content, type, item, true, false, false)
+
+    // Returns whether a value owns a block of whole numbers, in which trusted code can put any object.
+    mtd ownsNumbers(type: TypeId)->bool
+        where ends .waiting => .ownsInside(type, Native.U8) or
+                               .ownsInside(type, Native.U16) or
+                               .ownsInside(type, Native.U32) or
+                               .ownsInside(type, Native.U64)
 
     // Returns whether a function that has a value of `type` can find one of type `item`, by a handle too.
     mtd reaches(type, item: TypeId)->bool
@@ -648,7 +691,13 @@ impl MemoryTypes
         var answer = finds.known.find(first)
         if answer == Swag.U64.Max
         {
+            .hasUnseen = false
             answer = .search(ref finds.items, first, isContent, isAny, isOpen) ? 2_u64 : 1
+            if .hasUnseen
+            {
+                finds.items.set(cast(u64, first) << 32 | UnseenPart, 1)
+            }
+
             finds.known.set(first, answer)
         }
 
@@ -772,9 +821,17 @@ impl MemoryTypes
     mtd hidesFrom(module: u32, type, item: TypeId, isStorage: bool)->bool
         where ends .waiting
     {
-        if .facts!.heirs.isEmpty() or
-           .isOpaque(item) or
-           not (isStorage ? .endsWith(type, item) : .ownsInside(type, item))
+        return .hasUnseenPart(module, type, isStorage) and
+               not .isOpaque(item) and
+               (isStorage ? .endsWith(type, item) : .ownsInside(type, item)) and
+               not .findSeen(type, item, isStorage)
+    }
+
+    // Returns whether a value, or what it owns, can have an object of a struct that the code of a module cannot name.
+    mtd hasUnseenPart(module: u32, type: TypeId, isStorage: bool)->bool
+        where ends .waiting
+    {
+        if .facts!.heirs.isEmpty() or (module & ~OpenModule) >= .program!.modules.count or .isOpaque(type)
         {
             return false
         }
@@ -786,23 +843,33 @@ impl MemoryTypes
             .seenBy = module
         }
 
-        .isSeen = true
-        defer .isSeen = false
-        return not (isStorage ? .find(ref .seen2, type, item, false, false, true) : .find(ref .seen1, type, item, true, false, false))
+        discard .findSeen(type, type, isStorage)
+        return (isStorage ? .seen2 : .seen1).items.contains(cast(u64, .program!.types.plainOf(type)) << 32 | UnseenPart)
     }
 
-    // Returns whether a struct is one that the module of a search cannot name.
-    private mtd const isUnseen(heir: u32)->bool
+    // Returns whether the code of the module knows that a value, or what it owns, has one of type `item`.
+    private mtd findSeen(type, item: TypeId, isStorage: bool)->bool
+        where ends .waiting
+    {
+        .isSeen = true
+        defer .isSeen = false
+        return isStorage ? .find(ref .seen2, type, item, false, false, true) : .find(ref .seen1, type, item, true, false, false)
+    }
+
+    // Returns whether a struct is one that a module cannot name, or that another module with an interface of it perhaps cannot.
+    private mtd const isHiddenFrom(from, heir: u32)->bool
     {
         let program = unwrap .program
+        let isOpen  = from != NoModule and from & OpenModule and (from & ~OpenModule) < program.modules.count
+        let module  = isOpen ? from & ~OpenModule : from
         let symbol  = program.types.structs[heir].symbol
-        if not .isSeen or symbol == 0
+        if module >= program.modules.count or symbol == 0
         {
             return false
         }
 
-        let module = moduleOf(program, program.symbols[symbol].unit)
-        return module != .seenBy and module != NoModule and not Slice.contains(program.modules[.seenBy].needs, module)
+        let other = moduleOf(program, program.symbols[symbol].unit)
+        return other != module and other != NoModule and (isOpen or not Slice.contains(program.modules[module].needs, other))
     }
 
     // Adds the structs that a cast finds from an address of one of their parts.
@@ -815,7 +882,11 @@ impl MemoryTypes
         {
             let heir = facts.heirs[at].item
             let type = types.structs[heir].type
-            if not .seen.contains(cast(u64, type) << 2 | 1) and not .isUnseen(heir)
+            if .isHiddenFrom(.isSeen ? .seenBy : .viewer, heir)
+            {
+                .hasUnseen = true
+            }
+            else if not .seen.contains(cast(u64, type) << 2 | 1)
             {
                 .waiting.add({type, true})
                 .addHeirs(heir)

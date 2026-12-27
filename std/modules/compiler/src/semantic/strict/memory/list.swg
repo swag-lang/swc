@@ -569,6 +569,14 @@ impl MemoryChecker
     // Refuses to release a part of a larger object, or to give it to an owner, which would release it alone. Returns whether it is one.
     private mtd reportPart(at, start: u32, first: u64, type: TypeId)->bool
     {
+        let item = ref .graph.regions[.graph.find(start)]
+        if item.isVaried and item.firstType == NoValue
+        {
+            // It stands for objects of too many types: one of them can be larger.
+            .report(.StrictErrEscapingView, at)
+            return true
+        }
+
         let whole = .wholeOf(start, first, type)
         if whole == Native.Invalid
         {
@@ -611,9 +619,19 @@ impl MemoryChecker
     private mtd const isPartIn(whole: TypeId, first: u64, type: TypeId)->bool
     {
         let types = ref .program!.types
-        return whole != Native.Invalid and
-               types.sizeOf(whole) > types.sizeOf(type) and
-               types.kindOf(types.plainOf(whole)) == .Struct and
+        if whole == Native.Invalid or types.kindOf(types.plainOf(whole)) != .Struct
+        {
+            return false
+        }
+
+        if types.kindOf(types.plainOf(type)) == .Interface
+        {
+            // The method of the interface releases the struct that has the implementation.
+            let goal = types.interfaceOf(types.plainOf(type)).type
+            return first != 0 or implementerOf(.program, whole, goal, 0).type == Native.Invalid
+        }
+
+        return types.sizeOf(whole) > types.sizeOf(type) and
                types.plainOf(.typeAt(whole, first, types.sizeOf(type))) == types.plainOf(type)
     }
 
@@ -710,7 +728,7 @@ impl MemoryChecker
         {
             let region = .graph.find(event.place.region)
             let isKept = .isItem(region)
-            if not .isTrusted[event.at] and event.released == Native.Invalid and .reportPart(event.at, region, event.place.first, event.place.type)
+            if not .isTrusted[event.at] and .reportPart(event.at, region, event.place.first, event.released != Native.Invalid ? event.released : event.place.type)
             {
                 return false
             }

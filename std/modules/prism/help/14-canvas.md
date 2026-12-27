@@ -36,15 +36,42 @@ camera stays in place.
 Give [[Prism.Canvas.run]] a function to compute before drawing. It receives a [[Prism.Canvas.Context]] and calls its
 steps in their order; each step sees what the previous ones wrote.
 
-- [[Prism.Canvas.Context.fitImage]] and [[Prism.Canvas.Context.createBuffer]] make what the shaders keep between images.
+- [[Prism.Canvas.Context.fitImage]] and [[Prism.Canvas.Context.fitBuffer]] make what the shaders keep between images.
 - [[Prism.Canvas.Context.dispatch]] runs a compute shader on a grid.
 - [[Prism.Canvas.Context.draw]] draws triangles in the window or in an image. Without a vertex shader, one triangle
   covers it all.
 - [[Prism.Canvas.Context.frame]] holds the size, the time, the pointer and the samplers. Put it in the push constants of
   each shader.
 
-In a shader, [[Prism.Canvas.sample]] reads an image, `Canvas.texels!{Format}` writes one, and `Canvas.elements!{T}` reads
-and writes a buffer. They take the numbers that the program passes in its push constants.
+The push constants say what each shader does with an image or a buffer, and the program passes the matching part of it:
+
+| In the push constants | From | In the shader |
+| --- | --- | --- |
+| [[Prism.Canvas.Sampled]] | `image.sampled` | `push.source.sample(push.frame.smooth, at.uv)` |
+| `ConstTexels!{.Rgba16F}` | `image.constTexels` | `push.source.load(cell)` |
+| `Texels!{.Rgba16F}` | `image.texels` | the same, and `push.target.store(cell, color)` |
+| `ConstElements!{Star}` | `buffer.constElements` | `push.stars[index].place` |
+| `Elements!{Star}` | `buffer.elements` | the same, and `push.stars[index].speed = speed` |
+
+```swag
+struct FadePush
+{
+    frame:  Frame
+    source: Sampled
+    target: Texels!{.Rgba16F}
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func fade(push: FadePush)
+{
+    let cell = Swag.Gpu.globalInvocationId()
+    let uv   = vec2((cast(f32, cell.x) + 0.5) / push.frame.width, (cast(f32, cell.y) + 0.5) / push.frame.height)
+    push.target.store([cast(s32, cell.x), cast(s32, cell.y)], push.source.sample(push.frame.smooth, uv) * 0.98)
+}
+```
+
+The compiler refuses an image where a buffer goes, one of another format, buffers of another type, and a shader that writes
+what it only reads. These types cost nothing: each one is the number that the device reads.
 
 ## In a window of your own
 

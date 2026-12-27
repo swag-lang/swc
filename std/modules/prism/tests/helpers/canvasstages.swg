@@ -7,9 +7,18 @@ using Core, Prism.Canvas
 struct CanvasPush
 {
     frame:  Canvas.Frame
-    image:  u32
-    buffer: u32
+    image:  Texels!{.Rgba16F}
+    buffer: Elements!{f32}
     red:    f32
+    pad:    u32
+}
+
+struct ShownPush
+{
+    frame:  Canvas.Frame
+    image:  Sampled
+    texels: ConstTexels!{.Rgba16F}
+    buffer: ConstElements!{f32}
     pad:    u32
 }
 
@@ -20,29 +29,29 @@ func fillCanvas(push: CanvasPush)
     let at = Swag.Gpu.globalInvocationId()
     if at.x < 4 and at.y < 5
     {
-        Canvas.elements!{f32}(push.buffer)[at.y * 4 + at.x] = push.red
-        Swag.Gpu.store(Canvas.texels!{.Rgba16F}(push.image), [cast(s32, at.x), cast(s32, at.y)], [push.red, 0, 0, 1])
+        push.buffer[at.y * 4 + at.x] = push.red
+        push.image.store([cast(s32, at.x), cast(s32, at.y)], [push.red, 0, 0, 1])
     }
 }
 
 // Shows the image with the first half of the buffer, in red at the top and with blue at the bottom.
 #[Swag.Shader(.Fragment)]
-func showCanvas(push: CanvasPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+func showCanvas(push: ShownPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
 {
-    let read = Canvas.sample(push.image, push.frame.smooth, at.uv).x
-    let kept = Canvas.constElements!{f32}(push.buffer)[5]
+    let read = push.image.sample(push.frame.smooth, at.uv).x
+    let kept = push.buffer[5] * push.texels.load([3, 2]).w
     return [read * kept, 0, at.uv.y < 0.5 ? 1.0_f32 : 0, 1]
 }
 
 // Adds green on the left half of the window.
 #[Swag.Shader(.Fragment)]
-func addGreen(_: CanvasPush, #[Swag.StageInput] at: Canvas.Point)->F32x4 => [0, at.uv.x < 0.5 ? 1.0_f32 : 0, 0, 0]
+func addGreen(_: ShownPush, #[Swag.StageInput] at: Canvas.Point)->F32x4 => [0, at.uv.x < 0.5 ? 1.0_f32 : 0, 0, 0]
 
 // Draws two images of a canvas in `canvas`, the second one with other sizes, and gives each texture to `check`.
 func drawCanvasImages(canvas: *Canvas.Context, renderer: Pixel.IRenderer, check: func||(Pixel.Texture, index: u32)) fail
 {
-    var image:  Canvas.Image
-    var buffer: Canvas.Buffer
+    var image:  Canvas.Image!{.Rgba16F}
+    var buffer: Canvas.Buffer!{f32}
     for index in 8_u32
     {
         let size = index < 4 ? 64_u32 : 48_u32
@@ -50,14 +59,10 @@ func drawCanvasImages(canvas: *Canvas.Context, renderer: Pixel.IRenderer, check:
         Swag.require(canvas.frame.width == cast(f32, size) and canvas.frame.index == index)
         let isNew = try canvas.fitImage(ref image, 4, index < 4 ? 4_u32 : 5)
         Swag.require(isNew == (index == 0 or index == 4))
-        if buffer.size == 0
-        {
-            buffer = try canvas.createBuffer(20 * #sizeof(f32))
-        }
-
-        var push = CanvasPush{frame: canvas.frame, image: image.stored, buffer: buffer.index, red: 1}
-        try canvas.dispatch(Swag.shaderOf(fillCanvas), push, 4, 5)
-        push.image = image.sampled
+        let isFirst = try canvas.fitBuffer(ref buffer, 20)
+        Swag.require(isFirst == (index == 0))
+        try canvas.dispatch(Swag.shaderOf(fillCanvas), CanvasPush{frame: canvas.frame, image: image.texels, buffer: buffer.elements, red: 1}, 4, 5)
+        let push = ShownPush{frame: canvas.frame, image: image.sampled, texels: image.constTexels, buffer: buffer.constElements}
         try canvas.draw({fragment: Swag.shaderOf(showCanvas)}, push)
         try canvas.draw({fragment: Swag.shaderOf(addGreen), blend: .Additive}, push)
         let texture = try canvas.present()

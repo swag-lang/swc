@@ -25,7 +25,7 @@ using Core
     expect canvas.open({software: true})
     defer canvas.close()
     expect canvas.begin(ref renderer, 8, 8, {})
-    let image = expect canvas.createImage(8, 8)
+    let image = expect canvas.createImage!{.Rgba16F}(8, 8)
     var push  = CanvasPush{frame: canvas.frame}
     expect canvas.draw({fragment: Swag.shaderOf(addGreen), into: ref image}, push)
     discard expect canvas.present()

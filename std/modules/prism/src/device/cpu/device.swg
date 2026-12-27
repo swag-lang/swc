@@ -323,19 +323,15 @@ struct CpuDevice
 
 impl CpuDevice
 {
-    // Creates a CPU device.
-    //
-    // Fails when a creation of its null resources does. With `compileShaders` off, the device runs
-    // from the shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier
-    // fails.
-    func open(options: CpuDeviceOptions = {})->*CpuDevice fail
+    internal func open(options: CpuDeviceOptions, compiler: maybe IStageCompiler)->*CpuDevice fail
+        where result keeps compiler
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
         result.heapSize      = options.heapSize
         result.checkShaders  = options.checkShaders
         result.caps.rayQuery = options.rayQuery
-        try result.createCaches(options)
+        try result.createCaches(options, compiler)
         try result.createDefaults()
         result.describe()
         if options.meshShaders
@@ -345,9 +341,6 @@ impl CpuDevice
 
         return result
     }
-
-    // Creates a CPU device that checks its shaders, as the tests of the repository open it.
-    func openTest()->*CpuDevice fail => try CpuDevice.open({checkShaders: true})
 
     // Releases a device and every resource it owns.
     func close(device: *CpuDevice)
@@ -423,7 +416,8 @@ impl CpuDevice
 internal impl CpuDevice
 {
     // Opens the tiers of the cooked shaders, which the Vulkan device shares.
-    mtd createCaches(options: CpuDeviceOptions) fail
+    mtd createCaches(options: CpuDeviceOptions, compiler: maybe IStageCompiler) fail
+        where .shaderCache keeps compiler
     {
         var directory = String.from(options.cacheDirectory)
         if directory.isEmpty()
@@ -460,7 +454,7 @@ internal impl CpuDevice
             tiers.add(Cook.Tier{path: options.sharedShaders, shared: true})
         }
 
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: options.compileShaders})
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: options.compileShaders}, compiler)
     }
 
     // Creates the null resources behind index zero of the tables.

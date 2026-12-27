@@ -71,7 +71,8 @@ private func isNamed(program: *Program, index: u32, place: *const ShaderPlace)->
     let info = ref program.functions[index]
     if place.name.length
     {
-        return program.names.get(program.symbols[info.symbol].name) == place.name.toString()
+        let name = place.name.toString()
+        return Slice.contains(cast([..] const u8, name), '.'_u8) ? program.fullName(info.symbol) == name : program.names.get(program.symbols[info.symbol].name) == name
     }
 
     return info.unit == program.placed[place.source] and info.node == place.node

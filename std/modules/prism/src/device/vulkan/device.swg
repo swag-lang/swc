@@ -234,18 +234,10 @@ struct VulkanDevice
 
 impl VulkanDevice
 {
-    // Creates a Vulkan device.
-    //
-    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
-    // with `validation`, no validation layer. With `compileShaders` off, the device runs from the
-    // shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are
-    // in no tier fails, unless it names fallback shaders a tier holds.
-    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
-
     // Opens a device as [[Prism.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
-    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
-        where result from nothing
+    internal func openObserved(options: VulkanDeviceOptions, compiler: maybe IStageCompiler, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
+        where result keeps compiler
         where ends profile.startupWork
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
@@ -291,7 +283,7 @@ impl VulkanDevice
 
             try result.createDevice()
             endStage("Create graphics device and queues")
-            result.openShaderCache()
+            result.openShaderCache(compiler)
             endStage("Open cooked shader cache")
             let awaitingCache = not cacheRead.isDone()
             cacheRead.wait()
@@ -938,7 +930,8 @@ internal impl VulkanDevice
     }
 
     // Opens the tiers of the cooked shaders and starts their workers.
-    mtd openShaderCache()
+    mtd openShaderCache(compiler: maybe IStageCompiler)
+        where .shaderCache keeps compiler
     {
         catch Directory.create(.cacheDirectory, true)
         var baked = String.from(.options.bakedShaders)
@@ -970,7 +963,7 @@ internal impl VulkanDevice
         }
 
         .shaderCache.profileCapture = .pipelineProfile
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders}, compiler)
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
         .imageExecutor.start("Prism Upload")
         .openShaderReload()

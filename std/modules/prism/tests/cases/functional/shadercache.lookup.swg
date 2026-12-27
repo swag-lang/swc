@@ -10,14 +10,16 @@ using Core, Prism.Vulkan
     defer discard catch Directory.delete(directory, recurse: true)
     let tiers: [1] Cook.Tier = [{path: directory}]
     var cache: ShaderCache
-    cache.open({cook: {tiers: tiers}, compile: false})
+    cache.open({cook: {tiers: tiers}}, null)
     Swag.require(not cache.canCompile() and cache.toolchain() == "")
 
     const Text = "the text of a stage"
     let found = cache.find({text: Text, stage: .Compute})
     Swag.require(found.origin == .Missing and found.words.isEmpty() and found.error.count > 0)
 
-    requireError(try cache.load({text: Text, stage: .Compute}))
+    var error: Swag.Error
+    discard catch cache.load({text: Text, stage: .Compute, fileName: "test"}) into error
+    Swag.require(error.value() and Errors.message(error.value()) == "the shader 'test' needs a compiler or a cooked stage")
     Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
     Swag.require(not File.exists(Path.combine(directory, ShaderToolchainFileName)))
 }

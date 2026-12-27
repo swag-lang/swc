@@ -14,29 +14,41 @@ struct Importer {}
 
 impl ISceneImporter for Importer
 {
-    mtd impl format()->SceneFormat => {"Maya ASCII", ".ma"}
+    mtd impl format()->SceneFormat => {"Autodesk Maya", ".ma;.mb"}
 
     mtd impl matches(head: [..] const u8)->bool
     {
         let text = Utf8.startsWith(head, "\uFEFF") ? head[3 until] : head
-        return Utf8.startsWith(text, "//Maya ASCII")
+        return Utf8.startsWith(text, "//Maya ASCII") or isBinary(head)
     }
 
-    mtd impl load(bytes: [..] const u8, _: maybe string, options: ImportOptions)->Scene fail
+    mtd impl load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
     {
         if bytes.count > options.maxInputBytes
         {
-            fail limitError("Maya ASCII input exceeds the limit of % bytes", options.maxInputBytes)
+            fail limitError("Maya input exceeds the limit of % bytes", options.maxInputBytes)
         }
 
-        if not .matches(bytes)
+        var document: Document
+        if isBinary(bytes)
         {
-            fail InvalidFormatError{"Maya ASCII input is missing its file signature"}
+            try readBinary(bytes, ref document)
+        }
+        else
+        {
+            let offset = Utf8.startsWith(bytes, "\uFEFF") ? 3_u64 : 0_u64
+            if not Utf8.startsWith(bytes[offset until], "//Maya ASCII")
+            {
+                fail InvalidFormatError{"Maya input is missing its ASCII or binary file signature"}
+            }
+
+            document.reader = {text: cast(string, bytes), offset: offset}
+            try document.read()
         }
 
-        let offset   = Utf8.startsWith(bytes, "\uFEFF") ? 3_u64 : 0_u64
-        var document = Document{reader: {text: cast(string, bytes), offset: offset}}
-        try document.read()
-        return try document.build(options)
+        try document.generate(options)
+        var scene = try document.build(options, baseDirectory, bytes.count)
+        scene.generateTangents()
+        return scene
     }
 }

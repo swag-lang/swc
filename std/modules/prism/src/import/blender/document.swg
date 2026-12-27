@@ -285,6 +285,62 @@ impl Document
         return .reader.number(try .fieldOffset(record, field, .pointerBytes), .pointerBytes)
     }
 
+    mtd const pointerIf(record: Record, name: string)->u64 fail
+    {
+        if let field = .schema.find(record.structure, name)
+        {
+            return try .pointer(record, deref field)
+        }
+
+        return 0
+    }
+
+    mtd const numberIf(record: Record, name: string, fallback = 0_u64)->u64 fail
+    {
+        if let field = .schema.find(record.structure, name)
+        {
+            if field.isPointer or
+               (field.size != 1 and
+                field.size != 2 and
+                field.size != 4 and
+                field.size != 8)
+            {
+                fail invalidError("Blender integer field has an unexpected representation")
+            }
+
+            return .reader.number(record.offset + field.offset, field.size)
+        }
+
+        return fallback
+    }
+
+    mtd const floatIf(record: Record, name: string, fallback: f32)->f32 fail
+    {
+        if let field = .schema.find(record.structure, name)
+        {
+            let value = .reader.floatAt(try .fieldOffset(record, deref field, 4))
+            return Math.isFinite(value) ? value : fallback
+        }
+
+        return fallback
+    }
+
+    mtd const first(record: Record, list: string)->u64 fail
+    {
+        let embedded = try .embedded(record, try .field(record, list))
+        return try .pointer(embedded, try .field(embedded, "first"))
+    }
+
+    mtd const pointerArrayEntry(block: Block, index: u64)->u64 fail
+    {
+        if index >= block.size / .pointerBytes
+        {
+            fail invalidError("Blender pointer array is truncated")
+        }
+
+        return .reader.number(block.offset + index * .pointerBytes, .pointerBytes)
+    }
+
     mtd const embedded(record: Record, field: Field)->Record fail
     {
         let structure = .schema.byType[field.typeIndex]

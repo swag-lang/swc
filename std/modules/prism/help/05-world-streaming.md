@@ -173,6 +173,16 @@ cache has seen a remote mount, it rejects reads and writes to the local director
 an unmount. When copying a hit, [[Prism.CookOptions.sharedTimeout]] includes downloading and
 verifying the pack. Processes exchange pack data through one reusable block of shared memory.
 
+Set [[Prism.CookOptions.sharedCompression]] to `.Lz4` or `.Zstd` to compress new shared
+packs. Each pack records its codec, so changing the writer setting keeps previous packs
+readable. The default `.None` also lets older Prism clients read new publications.
+Use clients that support the chosen codec on a shared tier with compression enabled.
+Prism decodes and verifies compressed packs before publishing the standard pack to the
+local tier. A compressed pack counts as a miss if copying is disabled or the local copy
+cannot fit. Local pack layouts and their direct streaming reads use the standard pack format.
+The optional texture mip zero also uses the standard pack format on the share so Prism can
+stream it by range even when the local tier has no room for it.
+
 Native applications run shared cache operations in a separate process. Closing the cache gives
 outstanding shared work a short grace period, then requests cancellation. A local record tracks
 each temporary publication, so opening the same cache or contacting the share again can remove

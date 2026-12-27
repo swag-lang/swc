@@ -623,7 +623,6 @@ impl Explorer
         {
             .focusPolicy                = .Click
             configurePanePath(.breadcrumb)
-            .breadcrumb.overflowCommand = ViewerCommands.ChooseFolder
             .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
             {
@@ -642,13 +641,8 @@ impl Explorer
 
             .breadcrumb.sigFillOverflowMenu += func|explorer = me|(_, menu)
             {
-                if explorer.window.workspace
-                {
-                    menu.addItem(ViewerCommands.FolderTree)
-                }
-
                 menu.addItem(ViewerCommands.TreeMode)
-                menu.addItem(ViewerCommands.Places)
+                menu.addItem(ViewerCommands.CopyLocation)
                 explorer.addPaneMenuItems(menu)
             }
 

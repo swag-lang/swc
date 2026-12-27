@@ -460,10 +460,13 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh])
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ClearCaches, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Folder,
-                         [ViewerCommands.EditLocation, ViewerCommands.ChooseFolder, ViewerCommands.CopyLocation,
+                         [ViewerCommands.EditLocation, ViewerCommands.CopyLocation,
                           ViewerCommands.OpenSystemFolder, ViewerCommands.RevealArchive],
                          menuSection: 1)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
+            // The two root destinations stay in the house menu and the lens. A file
+            // should not gain a separate Folder menu just for the picker.
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ChooseFolder, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ViewAs, inMenu: false)
@@ -1912,8 +1915,8 @@ impl ViewerWindow
         case ViewerCommands.ChooseFolder:
             owned  = Format.toString("%…", Gui.strings().fileDlg_TitleSelectFolder)
             name   = owned
-            icon   = .commandGlyph(.ExploreFolder)
-            hidden = not browsing
+            icon   = .commandGlyph(.Folder)
+            hidden = not browsing and not hasFile
 
         case ViewerCommands.Places:
             name   = texts.home_Places
@@ -2416,6 +2419,21 @@ impl ViewerWindow
 
             return .movePinnedFolder(argument, id == ViewerCommands.MovePinUp ? index - 1 : index + 1)
 
+        case ViewerCommands.ChooseFolder:
+            if .isExploring()
+            {
+                .explorer!.chooseFolder()
+            }
+            else
+            {
+                let chosen = .selectExplorerFolder(Path.directoryName(.currentFile) orelse "")
+                if not chosen.isEmpty()
+                {
+                    discard .endPdfPresentation()
+                    .openExplorer(chosen)
+                }
+            }
+
         case ViewerCommands.Places:
             discard .endPdfPresentation()
             if .isExploring()
@@ -2785,9 +2803,6 @@ impl ViewerWindow
 
         case ViewerCommands.EditLocation:
             explorer.address.beginEdit()
-
-        case ViewerCommands.ChooseFolder:
-            explorer.chooseFolder()
 
         case ViewerCommands.CopyLocation:
             .runFileAction(id, explorer.locationText())

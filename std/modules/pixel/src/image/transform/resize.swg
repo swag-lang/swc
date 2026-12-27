@@ -441,6 +441,8 @@ namespace ResizeTools
         }
     }
 
+    // Round each product before adding it, as in the column pass. Contracting
+    // the two operations can move a half-byte tie across the rounding boundary.
     func scaleRowBytes!{Size: u64}(target: [..] u8, source: [..] const u8, contrib: *const LineContrib)
     {
         for ref crow, x in contrib.row
@@ -451,12 +453,12 @@ namespace ResizeTools
             for f, i in weights
             {
                 let pixel = pixels[i * Size to][until Size]
-                sums[0] += f * pixel[0]
-                sums[1] += f * pixel[1]
-                sums[2] += f * pixel[2]
+                sums[0] = Math.mulAdd(f, pixel[0], sums[0])
+                sums[1] = Math.mulAdd(f, pixel[1], sums[1])
+                sums[2] = Math.mulAdd(f, pixel[2], sums[2])
                 #static if Size == 4
                 {
-                    sums[3] += f * pixel[3]
+                    sums[3] = Math.mulAdd(f, pixel[3], sums[3])
                 }
             }
 
@@ -472,7 +474,7 @@ namespace ResizeTools
     //
     // Walking a picture down its columns touches another cache line at every sample. A run is
     // summed over all the source rows it needs before the next one, so each line is read once.
-    // The products are fused, so that a tie rounds the same way whatever the code around them.
+    // Keep the same separate rounding of products and sums as in the row pass.
     func scaleColRow(target: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
         let crow = ref contrib.row[row]

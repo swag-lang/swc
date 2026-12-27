@@ -524,6 +524,7 @@ struct ViewerWorkspace
     dropHighlight:       maybe *FileDropHighlight
     vacancy:             maybe *ViewerWindow
     vacantCell:          u64
+    emptyCrosses:        [16] maybe *IconButton
     readingLinksBusy:    bool
 }
 
@@ -1314,7 +1315,7 @@ impl ViewerWorkspace
         .layoutScene()
     }
 
-    mtd closeDocument(document: *ViewerWindow)
+    mtd closeDocument(document: *ViewerWindow, removePane = false)
     {
         if document == .vacancy
         {
@@ -1329,7 +1330,7 @@ impl ViewerWorkspace
         }
 
         // Closing the reader leaves its linked pane available for the next file.
-        if not document.isExploring() and not document.home.isLocallyVisible() and .explorerPaneOpen(document)
+        if not removePane and not document.isExploring() and not document.home.isLocallyVisible() and .explorerPaneOpen(document)
         {
             .clearDropHighlight()
             scene.maximized = false
@@ -1344,12 +1345,12 @@ impl ViewerWorkspace
 
         for view, index in scene.views where view.document == document
         {
-            .closeView(index)
+            .closeView(index, removePane)
             return
         }
     }
 
-    mtd closeView(index = Swag.U64.Max)
+    mtd closeView(index = Swag.U64.Max, removePane = false)
     {
         let scene = .scene()
         if not scene
@@ -1364,12 +1365,7 @@ impl ViewerWorkspace
 
         if .vacancy and index == Swag.U64.Max and scene.canReduce()
         {
-            .clearDropHighlight()
-            .stopDividerDrags()
-            .dismissVacancy()
-            scene.reduce()
-            .showScene()
-            catch .primary.saveState()
+            .reduceEmptyCells()
             return
         }
 
@@ -1395,7 +1391,7 @@ impl ViewerWorkspace
             return
         }
 
-        if scene.views.count == 1 and (not scene.manual or not .isTiled())
+        if scene.views.count == 1 and (removePane or not scene.manual or not .isTiled())
         {
             .closeScene(.active)
             return
@@ -1407,7 +1403,7 @@ impl ViewerWorkspace
         .retireDocument(document)
         scene.releaseFollowers(closing)
         scene.removeView(closing)
-        if empty and scene.canReduce()
+        if (empty or removePane) and scene.canReduce()
         {
             scene.reduce()
         }
@@ -1779,6 +1775,7 @@ impl ViewerWorkspace
             .rowDividers[index]!.place(.dividerRect(columns: false, track: index + 1))
         }
 
+        .layoutEmptyCrosses()
         .switchBackdrop?.setPosition(area, computeLayout: false)
         .refreshComparison()
         if .pointerKnown
@@ -1787,6 +1784,52 @@ impl ViewerWorkspace
         }
 
         .comparisonSheet?.refresh()
+    }
+
+    private mtd reduceEmptyCells()
+    {
+        let scene = .scene()
+        if scene and scene.canReduce()
+        {
+            .clearDropHighlight()
+            .stopDividerDrags()
+            .dismissVacancy()
+            scene.reduce()
+            .showScene()
+            catch .primary.saveState()
+        }
+    }
+
+    // Unselected holes have no ViewerWindow. Offer the same cross without borrowing
+    // a document or changing the active cell on mouse down.
+    private mtd layoutEmptyCrosses()
+    {
+        let scene = .scene()
+        let visible = scene and .isTiled() and scene.canReduce() and not .comparisonVisible()
+        for slot, cell in .emptyCrosses
+        {
+            if not scene or not visible or cell >= scene.cellCount() or scene.viewInCell(cell) != Swag.U64.Max or
+               (.vacancy and cell == .vacantCell)
+            {
+                slot?.hide()
+                continue
+            }
+
+            let area = .gridPaneRect(scene, cell)
+            let size = Explorer.ControlSize
+            if not slot
+            {
+                let button = IconButton.createQuiet(me, menu: false, id: "scope.pane.close")
+                button.sigPressed += func|workspace = me|(_) { workspace.reduceEmptyCells() }
+                .emptyCrosses[cell] = button
+            }
+
+            let cross = unwrap .emptyCrosses[cell]
+            cross.setIcon(.theme().icon(.WndClose, themeRowIconSize(.themeMetrics())))
+            cross.toolTip = appStrings().scene_CloseView
+            cross.setPosition({area.right() - Explorer.PageMargin - size, area.y + Math.round((Explorer.HeaderHeight - size) * 0.5), size, size})
+            cross.show(area.width >= size + Explorer.PageMargin and area.height >= Explorer.HeaderHeight)
+        }
     }
 
     private mtd refreshTabs()
@@ -1902,7 +1945,7 @@ impl ViewerWorkspace
             let document = view.document
 
             // A cross closes its pane without first making it the one the keys act on.
-            if child == document.paneBar.close or
+            if child == document.paneBar.close or child == document.home.closePane or
                document.explorer != null and
                child == document.explorer.closeButton
             {

@@ -38,7 +38,7 @@ func checkPaneBar(bar: *PaneBar)
     {
         let rect = button.surfaceRect()
         Swag.require(area.contains(rect) and rect.x >= edge and rect.width >= Explorer.ControlSize)
-        Swag.require((button.text().count == 0) == bar.form.compact)
+        Swag.require(button.text().count == 0 and button.toolTip.count != 0 and rect.width == Explorer.ControlSize)
         Swag.require(button.checkIndicator == .Frame)
         edge = rect.right()
         count += 1

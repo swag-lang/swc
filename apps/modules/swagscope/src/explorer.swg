@@ -622,7 +622,7 @@ impl Explorer
         with .address = PathBar.create(line, "scope.explorer.address")
         {
             .focusPolicy                = .Click
-            .breadcrumb.maxVisibleItems = 3
+            configurePanePath(.breadcrumb)
             .breadcrumb.overflowCommand = ViewerCommands.ChooseFolder
             .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
@@ -753,11 +753,13 @@ impl Explorer
             }
         }
 
-        // An archive offers to extract all it holds, a quiet word acting at once.
+        // Use the same glyph as the archive menu.
         with .extractAll = IconButton.createQuiet(.tools, ViewerCommands.ExtractAll, menu: false)
         {
             .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
+            .updateFlags(add: .IconOnly)
+            .setIcon(theme.icon(.Download, iconSize))
+            .resize(ControlSize, ControlSize)
             .hide()
         }
 
@@ -789,7 +791,7 @@ impl Explorer
             {
                 if view.window.workspace
                 {
-                    view.window.workspace.closeDocument(view.window)
+                    view.window.workspace.closeDocument(view.window, removePane: true)
                 }
                 else
                 {
@@ -1190,7 +1192,7 @@ impl Explorer
         .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
         .paneForm.refresh()
-        .extractAll.setQuietText(text.cmd_ExtractAll)
+        .extractAll.toolTip = text.cmd_ExtractAll
         .window.refreshExplorerCaption()
 
         .layoutTools()

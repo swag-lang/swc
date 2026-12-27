@@ -21,6 +21,38 @@ var BreadcrumbPressedCount: u32
     Swag.require(path.itf.measureContent({}).x == item.bodyRect.right())
 }
 
+// Only ancestors have to leave the requested trailing space. The leaf can use it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 80)
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 900, 34})
+    path.fitToWidth = true
+    path.addItem("Projects")
+    path.addItem("Archive")
+    path.addItem("Quarterly report.pdf", hasArrow: false)
+    path.layout()
+    let full = path.items.back().bodyRect.right()
+    let leaf = path.items.back().bodyRect.width
+    let tail = full - path.items[1].bodyRect.x + path.themeMetrics().control_DialogHeight
+    path.resize(full, 34)
+    path.layout()
+    Swag.require(not path.items[0].bodyRect.isEmpty())
+    path.ancestorReserve = 36
+    path.resize(full + 36, 34)
+    path.layout()
+    Swag.require(not path.items[0].bodyRect.isEmpty())
+    path.resize(tail + 36, 34)
+    path.layout()
+    Swag.require(path.items[0].bodyRect.isEmpty() and not path.items[1].bodyRect.isEmpty())
+    path.resize(tail + 35, 34)
+    path.layout()
+    Swag.require(path.items[1].bodyRect.isEmpty())
+    path.resize(leaf + path.themeMetrics().control_DialogHeight, 34)
+    path.layout()
+    Swag.require(path.items.back().bodyRect.width == leaf)
+}
+
 // Measured breadcrumb mutations reflow their parent layout.
 #test
 {

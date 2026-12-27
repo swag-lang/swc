@@ -61,8 +61,7 @@ impl ViewerWindow
                                     .explorer.listing.isArchive and
                                     not .committedMember.isEmpty()
 
-    // Writes the details a viewer reports on the faint line of readings, with the size of the
-    // file after them; the whole of it is the line's tooltip.
+    // Keep the full report for Information and the tooltip. Only the reading belongs at the foot.
     mtd showFileInfo(details, size: string)
     {
         var line: String = details
@@ -76,7 +75,8 @@ impl ViewerWindow
             line += size
         }
 
-        .readingLine.details.setText(line)
+        let key = .activeChoiceIndex < .choices.count ? .choices[.activeChoiceIndex].key.toString() : ""
+        .readingLine.summary = essentialReading(key, details)
         .readingLine.details.toolTip = line
     }
 
@@ -1031,4 +1031,77 @@ private func bindPathMenu(menu: *MenuCtrl)
 
         return false
     }
+}
+
+// Project the host's middle-dot separated report onto the reading line. Keep the
+// session report intact for Information, accessibility and the full tooltip.
+internal func essentialReading(key, details: string)->String
+{
+    if details.count == 0
+    {
+        return {}
+    }
+
+    // These viewers already show the document kind or page in their own controls.
+    switch key
+    {
+    case "html":
+        if details == Viewers.Html.texts().ui_Details
+        {
+            return {}
+        }
+    case "pdf", "comic", "shortcut":
+        return {}
+    case "epub":
+        if details == Viewers.Epub.texts().ui_Name
+        {
+            return {}
+        }
+    }
+
+    let fields = Tokenize.split(details, key == "model" ? ", " : " · ", removeEmpty: false)
+    var result: String
+    for field, i in fields
+    {
+        // Keep live state after the static fields, including altered playback, a
+        // selected channel, a table summary or a warning about omitted content.
+        switch key
+        {
+        case "model":
+            if i == 1 or i == 2 { continue }
+        case "archive", "subtitle":
+            if i != 0 { continue }
+        case "code", "image":
+            if i == 1 { continue }
+        case "markdown":
+            if i != 0 and i != 2 { continue }
+        case "text":
+            if fields.count >= 3 and (i == 0 or i > 2) { continue }
+        case "table":
+            if i == 2 or i == 3 { continue }
+        case "video":
+            if i < 2 { continue }
+        case "sound":
+            // A recording with an unavailable picture leads with its diagnostic.
+            let start = Utf8.endsWith(fields[0], " Hz") ? 0_u64 : 1_u64
+            if i == start or i == start + 2 { continue }
+        case "midi":
+            if i == 1 or i == 2 { continue }
+        case "hex":
+            if i == 0 or fields.count > 3 and (i == 2 or i == 3) { continue }
+        case "trace":
+            if i != 0 and i + 1 != fields.count { continue }
+        case "rtf", "docx", "odt", "pptx", "odp", "odg":
+            if i == 0 { continue }
+        }
+
+        if not result.isEmpty()
+        {
+            result += " · "
+        }
+
+        result += field
+    }
+
+    return result
 }

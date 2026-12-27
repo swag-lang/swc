@@ -96,14 +96,14 @@ func callerKeeps(panel: *Panel, button: *Button)
     where ends any Panel.plain
 {
     keeps(button, ref panel.plain[0])
-    clearsThenClicks(panel, button)
+    clearsThenClicks(panel, button)     // swc-expected-error {{strict_err_shared_argument}}
 }
 
 func callerMakes(panel: *Panel)
     where ends any Panel.plain
 {
     let button = makes(ref panel.plain[0])
-    clearsThenClicks(panel, ref button)
+    clearsThenClicks(panel, ref button)     // swc-expected-error {{strict_err_shared_argument}}
 }
 
 // Right: the closure runs before the event.

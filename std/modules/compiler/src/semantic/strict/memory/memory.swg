@@ -43,6 +43,7 @@ struct MemoryEvent
     place:       MemoryPlace
     isHidden:    bool                   // A call that can come back to the module does it, to storage that no signature shows
     isStorage:   bool                   // The place itself ends too, and not only what it owns
+    isGlobal:    bool                   // The signature of the function called names this place from a variable of the module
     isEntry:     bool                   // Before the instruction, and not after it
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
     callee:      u32    = NoValue       // Function of the program that does it
@@ -476,6 +477,7 @@ struct MemoryChecker
     partAsked:   RegionVisits           // By region, four times: the parts already judged for this event
     reached:     Array!{u32}            // Regions that a search from a place found
     reachedSeen: RegionVisits           // These
+    shownEnded:   Array!{u32}           // Regions of the last search that a view leads to, among what a call ends
     endedSeen:   RegionVisits           // Regions that the event under judgment ends
     outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
     looseTypes:  MarkTable              // Types with a region that can be any part of something

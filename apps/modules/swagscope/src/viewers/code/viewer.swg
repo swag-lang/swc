@@ -952,7 +952,18 @@ impl Panel
         .services.showDetails(me, .readingDetails())
     }
 
-    mtd languageDetails()->String => Format.toString(texts().ui_Details, .languageName, Viewer.encodingName(.encoding))
+    mtd languageDetails()->String
+    {
+        let details = Format.toString(texts().ui_Details, .languageName, Viewer.encodingName(.encoding))
+        if not .hasStatistics
+        {
+            return details
+        }
+
+        let strings = PlainText.texts()
+        let lines   = .statistics.lines == 1 ? String.from(strings.ui_OneLine) : Format.toString(strings.ui_Lines, .statistics.lines)
+        return Format.toString("% · %", details, lines)
+    }
 
     // Returns the reading line: the language, the encoding, then the symbols being read.
     mtd readingDetails()->String
@@ -1723,6 +1734,11 @@ impl IWnd for Panel
         }
 
         .hasStatistics = countError.isEmpty()
+        if .hasStatistics
+        {
+            .showLanguageDetails()
+        }
+
         .services.informationChanged(me)
     }
 

@@ -445,7 +445,10 @@ using Core, Gui, Pixel, Audio, Swagscope.Viewers
     workspace.closeView(1)
     Swag.require(scene.layout == .Single and workspace.activeDocument() == document)
     Swag.require(not film.bottomVeil.compact and not film.sceneManaged and film.sceneViewport == {})
-    Swag.require(document.readingLine.isLocallyVisible() and document.viewerBar.isVisible())
+    // A single film keeps its transport. With no file steps, rate change or loop
+    // there is no separate row of technical readings below the picture.
+    Swag.require(document.viewerBar.isVisible() and film.bottomVeil.timeButton.isLocallyVisible())
+    Swag.require(not document.readingLine.hasContent() and not document.readingLine.isLocallyVisible())
     Swag.require(not workspace.isMediaScene())
     Swag.require(workspace.tabs.isLocallyVisible() and workspace.tabs.showsClose(0))
 }

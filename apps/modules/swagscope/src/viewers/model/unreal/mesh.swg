@@ -1,0 +1,479 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math, Core.Errors
+
+private const MaximumMeshElements = 1_500_000_u32
+private const AttributeWidths     = [16_u64, 12, 8, 4, 4, 1, 0, 80]
+
+private struct MeshDescription
+{
+    positions: Array!{Vector3}
+    normals:   Array!{Vector3}
+    uv:        Array!{Array!{Vector2}}
+    vertices:  Array!{u32}
+    triangles: Array!{u32}
+    groups:    Array!{u32}
+    slotNames: Array!{String}
+    active:    Array!{u8}
+}
+
+struct StaticMaterialSlot
+{
+    name:      String
+    imported:  String
+    reference: s32
+}
+
+struct ImportedMesh
+{
+    mesh:      Prism.Mesh
+    slots:     Array!{u32}
+    materials: Array!{StaticMaterialSlot}
+}
+
+private struct MeshPart
+{
+    primitive: Prism.Primitive
+    vertices:  HashTable!{u32, u32}
+}
+
+func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
+{
+    let source = package.exports[objectIndex]
+    if package.version == 0
+    {
+        var description = try readLegacyMesh(package, source)
+        return try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+    }
+
+    for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
+                                         package.className(payload) == "StaticMeshDescriptionBulkData" and
+                                         package.name(payload.nameIndex) != "HiResMeshDescription"
+    {
+        var reader = try package.objectData(payload)
+        try package.skipObjectProperties(ref reader)
+        let bytes       = try readEditorPayload(package, ref reader)
+        var description = try readMeshDescription(bytes.toSlice())
+        return try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+    }
+
+    fail UnsupportedFormatError{"This Unreal static mesh has no local editor mesh description."}
+}
+
+private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
+{
+    var result: MeshDescription
+    var reader   = Archive{bytes: bytes}
+    let elements = try reader.count(32)
+    for elements
+    {
+        let element  = try reader.text()
+        let channels = try reader.count(32)
+        for channel in channels
+        {
+            let count = try reader.count(MaximumMeshElements)
+            let bits  = try reader.read(((cast(u64, count) + 31) / 32) * 4)
+            let holes = try reader.count(count)
+            if channel == 0 and element == "Triangles" and holes
+            {
+                result.active.add(bits)
+            }
+
+            try result.readAttributes(ref reader, channel == 0 ? element.toString() : "", modern: true)
+        }
+    }
+
+    if reader.offset != bytes.count
+    {
+        fail UnsupportedFormatError{"The Unreal mesh description has an unsupported layout."}
+    }
+
+    return #move result
+}
+
+private impl MeshDescription
+{
+    mtd readAttributes(reader: *Archive, element: string, modern: bool) fail
+    {
+        discard try reader.count(MaximumMeshElements)     // Owning element count.
+        let attributes = try reader.count(256)
+        for attributes
+        {
+            let name   = try reader.text()
+            let kind   = try reader.count(7)
+            let extent = modern ? try reader.count(64) : 1
+            if extent == 0
+            {
+                fail UnsupportedFormatError{"Variable-length Unreal mesh attributes are unsupported."}
+            }
+
+            discard try reader.count(MaximumMeshElements)
+            let channels = try reader.count(64)
+            for channel in channels
+            {
+                if modern and (try reader.count(64)) != extent
+                {
+                    fail InvalidFormatError{"Unreal mesh attribute extent does not match its channels."}
+                }
+
+                if kind == 6
+                {
+                    let strings = try reader.count(MaximumMeshElements)
+                    for strings
+                    {
+                        var text = try reader.text()
+                        if channel == 0 and
+                           element == "PolygonGroups" and
+                           name == "ImportedMaterialSlotName"
+                        {
+                            .slotNames.add(#move text)
+                        }
+                    }
+
+                    continue
+                }
+
+                let stride = try reader.count(128)
+                let size   = try reader.count(MaximumMeshElements * 3)
+                if stride != AttributeWidths[kind]
+                {
+                    fail InvalidFormatError{"Invalid Unreal mesh attribute stride."}
+                }
+
+                var source = Archive{bytes: try reader.read(cast(u64, stride) * size)}
+                if element == "VertexInstances" and
+                   name == "TextureCoordinate" and
+                   kind == 2 and
+                   extent == 1
+                {
+                    var coordinates: Array!{Vector2}
+                    coordinates.reserve(size)
+                    for size
+                    {
+                        let u = try source.float32()
+                        let v = try source.float32()
+                        if not Math.isFinite(u) or not Math.isFinite(v)
+                        {
+                            fail InvalidFormatError{"An Unreal mesh has non-finite texture coordinates."}
+                        }
+
+                        coordinates.add({u, v})
+                    }
+
+                    .uv.add(#move coordinates)
+                }
+                else if channel == 0
+                {
+                    if element == "Vertices" and
+                       (name == "Position " or name == "Position") and
+                       kind == 1 and
+                       extent == 1
+                    {
+                        for size
+                        {
+                            .positions.add(try readMeshVector(ref source, 0.01))
+                        }
+                    }
+                    else if element == "VertexInstances" and name == "Normal" and kind == 1 and extent == 1
+                    {
+                        for size
+                        {
+                            .normals.add(try readMeshVector(ref source, 1))
+                        }
+                    }
+                    else if element == "VertexInstances" and
+                            name == "VertexIndex" and
+                            kind == 4 and
+                            extent == 1
+                    {
+                        for size
+                        {
+                            .vertices.add(try source.number!{u32}())
+                        }
+                    }
+                    else if element == "Triangles" and
+                            name == "VertexInstanceIndex" and
+                            kind == 4 and
+                            extent == 3
+                    {
+                        for size
+                        {
+                            .triangles.add(try source.number!{u32}())
+                        }
+                    }
+                    else if element == "Triangles" and
+                            name == "PolygonGroupIndex" and
+                            kind == 4 and
+                            extent == 1
+                    {
+                        for size
+                        {
+                            .groups.add(try source.number!{u32}())
+                        }
+                    }
+                }
+            }
+
+            if kind == 6
+            {
+                discard try reader.text()     // Default name.
+            }
+            else
+            {
+                try reader.skip(kind == 5 ? 4 : AttributeWidths[kind])
+            }
+
+            try reader.skip(4)     // Attribute flags.
+        }
+    }
+
+    mtd const toMesh(name: string, materials: #move Array!{StaticMaterialSlot})->ImportedMesh fail
+    {
+        let count = .triangles.count / 3
+        if .vertices.isEmpty() or
+           .positions.isEmpty() or
+           not count or
+           .triangles.count % 3 or
+           (not .normals.isEmpty() and .normals.count != .vertices.count) or
+           (not .groups.isEmpty() and .groups.count != count)
+        {
+            fail InvalidFormatError{"Incomplete Unreal static mesh geometry."}
+        }
+
+        for coordinates in .uv where coordinates.count != .vertices.count
+        {
+            fail InvalidFormatError{"Incomplete Unreal static mesh texture coordinates."}
+        }
+
+        var parts:   Array!{MeshPart}
+        var indices: HashTable!{u32, u32}
+        var result:  ImportedMesh
+        result.mesh.name = String.from(name)
+        result.materials = #move materials
+        for triangle in count
+        {
+            if not .active.isEmpty()
+            {
+                let byte = triangle / 8
+                if byte >= .active.count or not (.active[byte] & (1_u8 << (triangle % 8)))
+                {
+                    continue
+                }
+            }
+
+            let group = .groups.isEmpty() ? 0_u32 : .groups[triangle]
+            let slot  = .materialSlot(group, result.materials.toSlice())
+            if not indices.contains(slot)
+            {
+                if parts.count >= 4096
+                {
+                    fail InvalidFormatError{"The Unreal mesh has too many material groups."}
+                }
+
+                indices[slot] = cast(u32, parts.count)
+                parts.add({})
+                parts.backPtr().primitive.texCoordSets.resize(.uv.count)
+                result.slots.add(slot)
+            }
+
+            let part = ref parts[indices[slot]]
+            for index in .triangles.toSlice()[triangle * 3 until (triangle + 1) * 3]
+            {
+                if index >= .vertices.count or .vertices[index] >= .positions.count
+                {
+                    fail InvalidFormatError{"An Unreal triangle references an invalid vertex."}
+                }
+
+                if not part.vertices.contains(index)
+                {
+                    part.vertices[index] = cast(u32, part.primitive.positions.count)
+                    part.primitive.positions.add(.positions[.vertices[index]])
+                    if not .normals.isEmpty()
+                    {
+                        part.primitive.normals.add(.normals[index])
+                    }
+
+                    for coordinates, channel in .uv
+                    {
+                        part.primitive.texCoordSets[channel].add(coordinates[index])
+                    }
+                }
+
+                part.primitive.indices.add(part.vertices[index])
+            }
+        }
+
+        if parts.isEmpty()
+        {
+            fail InvalidFormatError{"The Unreal static mesh has no drawable triangles."}
+        }
+
+        for ref part in parts
+        {
+            result.mesh.primitives.add(#move part.primitive)
+        }
+
+        return #move result
+    }
+
+    mtd const materialSlot(group: u32, slots: [..] const StaticMaterialSlot)->u32
+    {
+        if group < .slotNames.count
+        {
+            let name = .slotNames[group].toString()
+            for ref slot, index in slots where not slot.imported.isEmpty() and slot.imported == name
+            {
+                return cast(u32, index)
+            }
+
+            for ref slot, index in slots where not slot.name.isEmpty() and slot.name == name
+            {
+                return cast(u32, index)
+            }
+        }
+
+        return group
+    }
+}
+
+private func readStaticMaterialSlots(package: *const Package, object: ObjectExport)->Array!{StaticMaterialSlot} fail
+{
+    var result: #returntype
+    var root = try package.objectData(object)
+    try package.beginObjectProperties(ref root)
+    var property = Property{}
+    while try package.readProperty(ref root, ref property)
+    {
+        if package.name(property.nameIndex) != "StaticMaterials"
+        {
+            continue
+        }
+
+        var values = Archive{bytes: property.data}
+        let count  = try package.beginStructArray(ref values, 4096)
+        for count
+        {
+            var slot: StaticMaterialSlot
+            while try package.readProperty(ref values, ref property)
+            {
+                var value = Archive{bytes: property.data}
+                switch package.name(property.nameIndex)
+                {
+                case "MaterialInterface":        slot.reference = try value.number!{s32}()
+                case "MaterialSlotName":         slot.name = try package.readNumberedName(ref value)
+                case "ImportedMaterialSlotName": slot.imported = try package.readNumberedName(ref value)
+                default: break
+                }
+            }
+
+            result.add(#move slot)
+        }
+
+        break
+    }
+
+    return #move result
+}
+
+private func readMeshVector(reader: *Archive, scale: f32)->Vector3 fail
+{
+    let x = try reader.float32()
+    let y = try reader.float32()
+    let z = try reader.float32()
+    if not Math.isFinite(x) or not Math.isFinite(y) or not Math.isFinite(z)
+    {
+        fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
+    }
+
+    // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
+    return {x * scale, z * scale, y * scale}
+}
+
+private func readLegacyMesh(package: *const Package, object: ObjectExport)->MeshDescription fail
+{
+    var reader = try package.objectData(object)
+    try package.skipObjectProperties(ref reader)
+    try reader.skip(2)     // Strip flags.
+    if try reader.number!{u32}()
+    {
+        fail UnsupportedFormatError{"The Unreal preview reads editor geometry from uncooked meshes."}
+    }
+
+    try reader.skip(8)     // Body setup and navigation collision.
+    discard try reader.text()
+    try reader.skip(20)     // Deprecated source CRC and lighting GUID.
+    let sockets = try reader.count(16384)
+    try reader.skip(cast(u64, sockets) * 4)
+    if not (try reader.number!{u32}())
+    {
+        fail UnsupportedFormatError{"This legacy Unreal mesh has no LOD 0 source mesh."}
+    }
+
+    let bytes = try readLegacyPayload(package, ref reader)
+    return try readLegacyDescription(bytes.toSlice())
+}
+
+private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
+{
+    var reader = Archive{bytes: bytes}
+    var result: MeshDescription
+    discard try readLegacyBits(ref reader)     // Vertices.
+    let instanceCount = try readLegacyBits(ref reader)
+    for instanceCount
+    {
+        result.vertices.add(try reader.number!{u32}())
+    }
+
+    let edgeCount = try readLegacyBits(ref reader)
+    try reader.skip(cast(u64, edgeCount) * 8)
+    var groups: Array!{u32}
+    let polygons = try readLegacyBits(ref reader)
+    for polygons
+    {
+        let triangles = try reader.count(MaximumMeshElements)
+        try reader.skip(cast(u64, triangles) * 4)
+        groups.add(try reader.number!{u32}())
+    }
+
+    discard try readLegacyBits(ref reader)     // Polygon groups.
+    try result.readAttributes(ref reader, "Vertices", modern: false)
+    try result.readAttributes(ref reader, "VertexInstances", modern: false)
+    for 2
+    {
+        try result.readAttributes(ref reader, "", modern: false)
+    }
+
+    try result.readAttributes(ref reader, "PolygonGroups", modern: false)
+
+    let triangles = try readLegacyBits(ref reader)
+    for triangles
+    {
+        for 3
+        {
+            result.triangles.add(try reader.number!{u32}())
+        }
+
+        let polygon = try reader.number!{u32}()
+        if polygon >= groups.count
+        {
+            fail InvalidFormatError{"An Unreal triangle references an invalid polygon."}
+        }
+
+        result.groups.add(groups[polygon])
+    }
+
+    return #move result
+}
+
+private func readLegacyBits(reader: *Archive)->u32 fail
+{
+    let count = try reader.count(MaximumMeshElements)
+    let bits  = try reader.read(((cast(u64, count) + 31) / 32) * 4)
+    for index in count where not (bits[index / 8] & (1_u8 << (index % 8)))
+    {
+        fail UnsupportedFormatError{"Sparse legacy Unreal mesh descriptions are unsupported."}
+    }
+
+    return count
+}

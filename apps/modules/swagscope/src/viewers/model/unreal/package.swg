@@ -6,6 +6,10 @@ using Core, Core.Errors
 const PackageSignature    = 0x9E2A83C1_u32
 const MaximumPackageBytes = 256 * 1024 * 1024_u64
 
+private const PackageOwnerVersion    = 518_u32
+private const NonOuterImportVersion  = 520_u32
+private const LatestUE4ObjectVersion = 522_u32
+
 struct ObjectExport
 {
     classIndex: s32
@@ -71,7 +75,13 @@ impl Package
         }
 
         try reader.skip(4)     // Legacy UE3 version.
-        if (try reader.number!{u32}()) != 522
+        let ue4Version = try reader.number!{u32}()
+        if ue4Version == 0
+        {
+            fail UnsupportedFormatError{"This Unreal package omits its object version. Open the versioned editor package."}
+        }
+
+        if ue4Version < PackageOwnerVersion or ue4Version > LatestUE4ObjectVersion
         {
             fail UnsupportedFormatError{"This Unreal object version is outside the preview's supported range."}
         }
@@ -156,6 +166,11 @@ impl Package
         }
 
         try reader.skip(16)     // Persistent GUID.
+        if ue4Version < NonOuterImportVersion
+        {
+            try reader.skip(16)     // Owner's persistent GUID.
+        }
+
         let generations = try reader.count(65536)
         try reader.skip(cast(u64, generations) * 8)
         for 2
@@ -195,7 +210,16 @@ impl Package
             let outer  = try reader.number!{s32}()
             let name   = try result.readNameIndex(ref reader)
             let number = try reader.number!{u32}()
-            try reader.skip(version >= 1003 ? 12 : 8)     // Package name and optional import flag.
+            if ue4Version >= NonOuterImportVersion
+            {
+                try reader.skip(8)     // Package name.
+            }
+
+            if version >= 1003
+            {
+                try reader.skip(4)     // Optional import flag.
+            }
+
             result.imports.add({outer: outer, nameIndex: name, number: number})
         }
 

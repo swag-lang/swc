@@ -141,9 +141,10 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
 Use the model viewer's free camera to look around and move through the scene. The native reader
-handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Scope
-assigns materials by mesh slot, applies placed component overrides and follows inherited material
-parameters and static switches. It reads local texture source pixels and evaluates supported graph
+handles versioned UE4.25 through UE4.27 editor packages and tested UE5 editor package layouts.
+The reader handles unused edge slots in legacy mesh descriptions. Scope assigns materials by mesh
+slot, applies placed component overrides and follows inherited material parameters and static switches.
+It reads local texture source pixels and evaluates supported graph
 operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
 color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
 resolution to fit the preview memory budget. The information bar reports unresolved references
@@ -156,7 +157,7 @@ When the map supplies a skylight and a sun, the daylight panorama follows the im
 direction and uses serialized sky colors where available. The heightmap path uses the landscape's
 base material when available. Painted terrain layers, terrain holes, vegetation generated at
 runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
-execution and cooked archives are outside the current coverage.
+execution and cooked packages are outside the current coverage. Open the versioned editor map.
 
 The reader resolves `/Game/` under the project's `Content`, and a named project plugin under
 `Plugins/<Name>/Content` when that folder has `<Name>.uplugin`. Set

@@ -547,17 +547,18 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
 {
     var reader = Archive{bytes: bytes}
     var result: MeshDescription
-    discard try readLegacyBits(ref reader)     // Vertices.
-    let instanceCount = try readLegacyBits(ref reader)
+    discard try readLegacyElementCount(ref reader)     // Vertices.
+    let instanceCount = try readLegacyElementCount(ref reader)
     for instanceCount
     {
         result.vertices.add(try reader.number!{u32}())
     }
 
-    let edgeCount = try readLegacyBits(ref reader)
+    // Edges are skipped. The sparse array stores an endpoint pair only for each live slot.
+    let edgeCount = try readLegacyElementCount(ref reader, allowSparse: true)
     try reader.skip(cast(u64, edgeCount) * 8)
     var groups: Array!{u32}
-    let polygons = try readLegacyBits(ref reader)
+    let polygons = try readLegacyElementCount(ref reader)
     for polygons
     {
         let triangles = try reader.count(MaximumMeshElements)
@@ -565,7 +566,7 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
         groups.add(try reader.number!{u32}())
     }
 
-    discard try readLegacyBits(ref reader)     // Polygon groups.
+    discard try readLegacyElementCount(ref reader)     // Polygon groups.
     try result.readAttributes(ref reader, "Vertices", modern: false)
     try result.readAttributes(ref reader, "VertexInstances", modern: false)
     for 2
@@ -575,7 +576,7 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
 
     try result.readAttributes(ref reader, "PolygonGroups", modern: false)
 
-    let triangles = try readLegacyBits(ref reader)
+    let triangles = try readLegacyElementCount(ref reader)
     for triangles
     {
         for 3
@@ -599,14 +600,20 @@ private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->
     return #move result
 }
 
-private func readLegacyBits(reader: *Archive)->u32 fail
+private func readLegacyElementCount(reader: *Archive, allowSparse: bool = false)->u32 fail
 {
     let count = try reader.count(MaximumMeshElements)
     let bits  = try reader.read(((cast(u64, count) + 31) / 32) * 4)
+    var live  = count
     for index in count where not (bits[index / 8] & (1_u8 << (index % 8)))
     {
-        fail UnsupportedFormatError{"Sparse legacy Unreal mesh descriptions are unsupported."}
+        if not allowSparse
+        {
+            fail UnsupportedFormatError{"Sparse legacy Unreal mesh descriptions are unsupported."}
+        }
+
+        live -= 1
     }
 
-    return count
+    return live
 }

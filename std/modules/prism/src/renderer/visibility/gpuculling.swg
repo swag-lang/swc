@@ -1149,8 +1149,8 @@ impl Renderer
         return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision, clusters}
     }
 
-    // Decides which primitives of the uploaded scene the GPU culls and draws: those the opaque
-    // passes draw at full detail, without levels of detail.
+    // Decides which primitives keep a full-detail GPU instance bucket for this upload.
+    // Streamed primitives may replace their buffers with levels or cluster pages during a frame.
     mtd refreshCullEligibility()
         where ends .cullMeshes
         where ends .cullPrimitives
@@ -1161,9 +1161,12 @@ impl Renderer
         .cullMeshes.reserve(.meshFirst.count - 1)
         .cullRevision += 1
         .cullInstancePrimitives = 0
-        for gpu in .primitives
+        let streaming = .meshStreaming
+        for gpu, index in .primitives
         {
-            .cullPrimitives.add(gpu.indexCount != 0 and not gpu.levelCount and not .materials[gpu.material].transparent)
+            let streamed = streaming and index < streaming.byPrimitive.count and
+                           streaming.byPrimitive[index] != MeshStreaming.NotStreamed
+            .cullPrimitives.add(gpu.indexCount != 0 and not streamed and not gpu.levelCount and not .materials[gpu.material].transparent)
         }
 
         for mesh in .meshFirst.count - 1

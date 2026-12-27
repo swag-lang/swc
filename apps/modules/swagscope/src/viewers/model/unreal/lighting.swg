@@ -1,0 +1,450 @@
+#global internal
+#global namespace Viewers.Model.Unreal
+
+using Core, Core.Math, Core.Errors
+
+enum LightComponentKind
+{
+    None
+    Directional
+    Point
+    Spot
+    Rect
+}
+
+private enum LightUnits
+{
+    Unitless
+    Candelas
+    Lumens
+    Luminance
+}
+
+struct LightSource
+{
+    component: Component
+    light:     Prism.Light
+    units:     LightUnits
+}
+
+struct LightingReader
+{
+    templates:        HashTable!{String, LightSource}
+    skyIntensity:     f32 = -1
+    exposurePriority: f32 = -Swag.F32.Max
+    extendedExposure: bool
+    sky:              SkyGradient
+}
+
+func lightComponentKind(name: string)->LightComponentKind
+{
+    switch name
+    {
+    case "DirectionalLightComponent": return .Directional
+    case "PointLightComponent":       return .Point
+    case "SpotLightComponent":        return .Spot
+    case "RectLightComponent":        return .Rect
+    default: return .None
+    }
+}
+
+impl LightingReader
+{
+    mtd readLight(root: string, package: *const Package, object: ObjectExport, kind: LightComponentKind)->LightSource fail
+    {
+        var source = defaultLight(kind)
+        if object.outer > 0 and cast(u64, object.outer) <= package.exports.count
+        {
+            let actor = package.exports[cast(u64, object.outer - 1)]
+            let path  = package.importPath(actor.classIndex)
+            if Utf8.startsWith(path, "/Game/")
+            {
+                let name = package.name(object.nameIndex)
+                let key  = Format.toString("%#%", path, name)
+                if let template = .templates.tryFind(key)
+                {
+                    source = template.value
+                }
+                else
+                {
+                    catch
+                    {
+                        let asset        = try Package.load(try projectAsset(root, path))
+                        let templateName = Format.toString("%_GEN_VARIABLE", name)
+                        for item in asset.exports where asset.className(item) == package.className(object) and
+                                                        asset.name(item.nameIndex) == templateName
+                        {
+                            try readLightProperties(ref asset, item, ref source)
+                            try readComponent(ref asset, item, ref source.component)
+                            source.component.parent = 0
+                            break
+                        }
+                    }
+
+                    .templates[key] = source
+                }
+            }
+        }
+
+        try readLightProperties(package, object, ref source)
+        try readComponent(package, object, ref source.component)
+        source.light.name = String.from(package.name(object.nameIndex))
+        return #move source
+    }
+
+    mtd readSceneLighting(scene: *Prism.Scene, package: *const Package, object: ObjectExport, kind: string) fail
+    {
+        var reader = try package.objectData(object)
+        try package.beginObjectProperties(ref reader)
+        if kind == "SkyLightComponent"
+        {
+            var intensity = 1_f32
+            var visible   = true
+            var property  = Property{}
+            while try package.readProperty(ref reader, ref property)
+            {
+                switch package.name(property.nameIndex)
+                {
+                case "Intensity": intensity = try lightFloat(property.data)
+                case "bVisible":  visible = property.truth
+                default:          break
+                }
+            }
+
+            if visible
+            {
+                .skyIntensity = Math.max(.skyIntensity, intensity)
+            }
+        }
+        else if kind == "ExponentialHeightFogComponent"
+        {
+            let fog = try readHeightFog(package, ref reader)
+            if fog.density > scene.fog.density
+            {
+                scene.fog = fog
+            }
+        }
+        else if kind == "BP_Sky_Sphere_C"
+        {
+            var property = Property{}
+            while try package.readProperty(ref reader, ref property)
+            {
+                if package.name(property.nameIndex) == "Sky material"
+                {
+                    var value = Archive{bytes: property.data}
+                    let index = try value.number!{s32}()
+                    if index > 0 and cast(u64, index) <= package.exports.count
+                    {
+                        .sky = try readSkyGradient(package, package.exports[cast(u64, index - 1)])
+                    }
+
+                    return
+                }
+            }
+        }
+        else
+        {
+            let exposure = try readExposureVolume(package, ref reader, .extendedExposure)
+            if exposure.meter.enabled and exposure.priority >= .exposurePriority
+            {
+                .exposurePriority = exposure.priority
+                scene.metering    = exposure.meter
+            }
+        }
+    }
+}
+
+func addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
+{
+    if not source.component.visible or (source.light.intensity <= 0 and source.units != .Luminance)
+    {
+        return
+    }
+
+    var light = source.light
+    if light.kind != .Directional
+    {
+        switch source.units
+        {
+        case .Lumens:
+            light.setPower(light.intensity)
+
+        case .Luminance:
+            light.intensity = Math.exp2(light.intensity - 3)
+
+        case .Unitless, .Candelas:
+
+            // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
+            if source.units == .Unitless
+            {
+                light.intensity /= 625
+            }
+
+            if light.kind == .Rect
+            {
+                light.intensity /= light.area()
+            }
+        }
+    }
+
+    if not Math.isFinite(light.intensity)
+    {
+        fail InvalidFormatError{"Invalid Unreal light intensity."}
+    }
+
+    // Components face +X in Unreal. The child leaves their attachment axes unchanged.
+    let node = Prism.Node{name: light.name, light: cast(u32, scene.lights.count),
+                          rotation: Quaternion.fromAxisAngle({0, 1, 0}, -Math.ConstF32.Pi / 2)}
+    scene.nodes[component].children.add(cast(u32, scene.nodes.count))
+    scene.nodes.add(node)
+    scene.lights.add(#move light)
+}
+
+func addDaylight(scene: *Prism.Scene, gradient: SkyGradient) fail
+{
+    for ref node, index in scene.nodes where node.light != Prism.NoLight and scene.lights[node.light].kind == .Directional
+    {
+        let transforms = scene.worldTransforms()
+        let toward     = transforms[index].transformDirection({0, 0, 1})
+        if toward.y > 0
+        {
+            scene.environment = try Prism.Environment.daylightImage(toward)
+            if gradient.present
+            {
+                applySkyGradient(ref scene.environment, gradient)
+            }
+
+            return
+        }
+    }
+}
+
+private func applySkyGradient(image: *Pixel.Image, gradient: SkyGradient)
+{
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    let pixels = cast([*] Vector3, image.pixels.storage())
+    let luma   = Vector3{0.2126, 0.7152, 0.0722}
+    for row in height
+    {
+        let start   = row * width
+        let up      = -Math.cos((cast(f32, row) + 0.5) * Math.ConstF32.Pi / cast(f32, height))
+        let horizon = Math.pow(1 - Math.abs(up), gradient.falloff)
+        let ground  = 0.15_f32 + 0.85 * Math.smoothstep(-0.12, 0, up)
+        let color   = (gradient.zenith + (gradient.horizon - gradient.zenith) * horizon) * ground
+
+        // Keep the azimuthal variation from the daylight model at the authored sky colors.
+        var average = 0_f32
+        for column in width
+        {
+            average += pixels[start + column].dot(luma)
+        }
+
+        average = Math.max(average / cast(f32, width), 1e-4)
+        for column in width
+        {
+            let scale = Math.clamp(pixels[start + column].dot(luma) / average, 0.25, 4)
+            pixels[start + column] = color * scale
+        }
+    }
+}
+
+private func defaultLight(kind: LightComponentKind)->LightSource
+{
+    var result: LightSource
+    result.light.intensity = 5000
+    result.light.range     = 10
+    switch kind
+    {
+    case .Directional:
+        result.light.kind            = .Directional
+        result.light.intensity       = 10
+        result.light.range           = 0
+        result.light.angularDiameter = Angle.fromDegrees(0.5357)
+
+    case .Spot:
+        result.light.kind = .Spot
+        result.light.outerConeAngle = Angle.fromDegrees(44)
+
+    case .Rect:
+        result.light.kind   = .Rect
+        result.light.width  = 0.64
+        result.light.height = 0.64
+
+    case .Point, .None:
+        break
+    }
+
+    return #move result
+}
+
+private func readLightProperties(package: *const Package, object: ObjectExport, result: *LightSource) fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property = Property{}
+    while try package.readProperty(ref reader, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "Intensity":                     result.light.intensity = Math.max(0, try lightFloat(property.data))
+        case "AttenuationRadius":             result.light.range = Math.max(0, try lightFloat(property.data)) * 0.01
+        case "SourceRadius":                  result.light.radius = Math.max(0, try lightFloat(property.data)) * 0.01
+        case "SourceWidth":                   result.light.width = Math.max(0.01, try lightFloat(property.data)) * 0.01
+        case "SourceHeight":                  result.light.height = Math.max(0.01, try lightFloat(property.data)) * 0.01
+        case "LightSourceAngle":              result.light.angularDiameter = Angle.fromDegrees(try lightFloat(property.data))
+        case "InnerConeAngle":                result.light.innerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+        case "OuterConeAngle":                result.light.outerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+        case "IndirectLightingIntensity":     result.light.indirectScale = Math.max(0, try lightFloat(property.data))
+        case "VolumetricScatteringIntensity": result.light.scatteringScale = Math.max(0, try lightFloat(property.data))
+
+        case "LightColor": var value = Archive{bytes: property.data}
+            let blue  = try value.number!{u8}()
+            let green = try value.number!{u8}()
+            let red   = try value.number!{u8}()
+            let color = Pixel.Color{r: red, g: green, b: blue, a: 255}.toLinear()
+            result.light.color = {color.x, color.y, color.z}
+
+        case "IntensityUnits": var value = Archive{bytes: property.data}
+            let name = try package.readNumberedName(ref value)
+            switch name.toString()
+            {
+            case "ELightUnits::Candelas": result.units = .Candelas
+            case "ELightUnits::Lumens":   result.units = .Lumens
+            case "ELightUnits::EV":       result.units = .Luminance
+            default: result.units = .Unitless
+            }
+
+        default: break
+        }
+    }
+}
+
+private func readHeightFog(package: *const Package, reader: *Archive)->Prism.VolumetricFogSettings fail
+{
+    // Unreal stores density and falloff in thousandths per centimeter and uses exp2.
+    const ToNaturalPerMeter = 0.069314718_f32
+    var fog = Prism.VolumetricFogSettings{density: 0.02 * ToNaturalPerMeter,
+                                          heightFalloff: 0.2 * ToNaturalPerMeter, noiseStrength: 0}
+    var visible  = true
+    var property = Property{}
+    while try package.readProperty(reader, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "FogDensity":       fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogHeightFalloff": fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+
+        case "RelativeLocation": var value = Archive{bytes: property.data}
+            fog.baseHeight = (try readVector(ref value)).z * 0.01
+
+        case "bVisible": visible = property.truth
+        default:         break
+        }
+    }
+
+    if not visible
+    {
+        fog.density = 0
+    }
+
+    return fog
+}
+
+private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->{meter: Prism.AutoExposure, priority: f32} fail
+{
+    var enabled  = true
+    var unbound  = false
+    var weight   = 1_f32
+    var priority: f32
+    var settings: [..] const u8 = []
+    var property = Property{}
+    while try package.readProperty(reader, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "bEnabled":    enabled = property.truth
+        case "bUnbound":    unbound = property.truth
+        case "BlendWeight": weight = Math.saturate(try lightFloat(property.data))
+        case "Priority":    priority = try lightFloat(property.data)
+        case "Settings":    settings = property.data
+        default:            break
+        }
+    }
+
+    var meter: Prism.AutoExposure
+    if not enabled or not unbound or not weight or not settings.count
+    {
+        return {meter, priority}
+    }
+
+    var data = Archive{bytes: settings}
+    var minimum, maximum, bias: f32
+    var useMinimum, useMaximum, useBias: bool
+    while try package.readProperty(ref data, ref property)
+    {
+        switch package.name(property.nameIndex)
+        {
+        case "bOverride_AutoExposureMinBrightness": useMinimum = property.truth
+        case "bOverride_AutoExposureMaxBrightness": useMaximum = property.truth
+        case "bOverride_AutoExposureBias":          useBias = property.truth
+        case "AutoExposureMinBrightness":           minimum = try lightFloat(property.data)
+        case "AutoExposureMaxBrightness":           maximum = try lightFloat(property.data)
+        case "AutoExposureBias": bias = try lightFloat(property.data)
+        default: break
+        }
+    }
+
+    if useMinimum
+    {
+        let value = extended ? minimum : Math.log2(Math.max(minimum, 1e-4) * 8)
+        meter.minEv100 += (value - meter.minEv100) * weight
+    }
+
+    if useMaximum
+    {
+        let value = extended ? maximum : Math.log2(Math.max(maximum, 1e-4) * 8)
+        meter.maxEv100 += (value - meter.maxEv100) * weight
+    }
+
+    meter.maxEv100     = Math.max(meter.maxEv100, meter.minEv100)
+    meter.compensation = useBias ? bias * weight : 0
+    meter.enabled      = useMinimum or useMaximum or useBias
+    return {meter, priority}
+}
+
+func extendedExposure(root: string, defaultValue: bool)->bool
+{
+    let folder = Path.directoryName(root) orelse ""
+    if not folder.count
+    {
+        return defaultValue
+    }
+
+    let path   = Path.combine(folder, "Config/DefaultEngine.ini")
+    let source = catch File.readAllText(path) { return defaultValue; }
+    const Key = "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"
+    for line in Tokenize.split(source, '\n'_u8)
+    {
+        let setting = Tokenize.split(line, '='_u8)
+        if setting.count == 2 and Latin1.compare(Latin1.trim(setting[0]), Key, ignoreCase: true) == 0
+        {
+            let value = Latin1.trim(setting[1])
+            return Latin1.compare(value, "true", ignoreCase: true) == 0 or value == "1"
+        }
+    }
+
+    return defaultValue
+}
+
+private func lightFloat(bytes: [..] const u8)->f32 fail
+{
+    var value  = Archive{bytes: bytes}
+    let number = try value.float32()
+    if not Math.isFinite(number)
+    {
+        fail InvalidFormatError{"Non-finite Unreal lighting property."}
+    }
+
+    return number
+}

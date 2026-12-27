@@ -14,6 +14,7 @@ struct OpenedScene
     missing:              u32
     missingMaterials:     u32
     approximateMaterials: u32
+    skyIntensity:         f32 = -1
 }
 
 private struct SceneReader
@@ -23,6 +24,7 @@ private struct SceneReader
     loaded:          HashTable!{String, s32}
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
+    lighting:        LightingReader
     meshSlots:       Array!{Array!{u32}}
     unresolved:      HashSet!{String}
     vertices:        u64
@@ -30,7 +32,7 @@ private struct SceneReader
     lastAssetError:  String
 }
 
-private struct Component
+struct Component
 {
     mesh:        s32
     parent:      s32
@@ -83,9 +85,15 @@ func load(fileName: string)->OpenedScene fail
         fail UnsupportedFormatError{"The Unreal package has no supported placed static meshes."}
     }
 
-    reader.result.missing = cast(u32, reader.unresolved.count)
+    reader.result.missing              = cast(u32, reader.unresolved.count)
     reader.result.missingMaterials     = cast(u32, reader.materialLibrary.missing.count)
     reader.result.approximateMaterials = cast(u32, reader.materialLibrary.incomplete.count)
+    reader.result.skyIntensity         = reader.lighting.skyIntensity
+    if reader.result.skyIntensity > 0
+    {
+        try addDaylight(ref reader.result.scene, reader.lighting.sky)
+    }
+
     reader.result.scene.generateTangents()
     return #move reader.result
 }
@@ -161,6 +169,7 @@ private impl SceneReader
     mtd addMap(path: string) fail
     {
         let package = try Package.load(path)
+        .lighting.extendedExposure = extendedExposure(.root, package.version != 0)
         try .addComponents(ref package)
 
         // World Partition and One File Per Actor put each actor in an editor package.
@@ -197,10 +206,21 @@ private impl SceneReader
         var nodeIndices: Array!{s32}
         nodeIndices.resize(package.exports.count)
         Slice.fill(nodeIndices.toSlice(), -1)
-        for object, index in package.exports where package.className(object) == "StaticMeshComponent" and not (object.flags & 0x30)
+        for object, index in package.exports where not (object.flags & 0x30)
         {
             try checkCancellation()
-            discard try .addComponent(package, ref nodeIndices, index, 0)
+            let kind = package.className(object)
+            if kind == "StaticMeshComponent" or lightComponentKind(kind) != .None
+            {
+                discard try .addComponent(package, ref nodeIndices, index, 0)
+            }
+            else if kind == "SkyLightComponent" or
+                    kind == "ExponentialHeightFogComponent" or
+                    kind == "PostProcessVolume" or
+                    (kind == "BP_Sky_Sphere_C" and package.importPath(object.classIndex) == "/Engine/EngineSky/BP_Sky_Sphere")
+            {
+                try .lighting.readSceneLighting(ref .result.scene, package, object, kind)
+            }
         }
     }
 
@@ -226,11 +246,23 @@ private impl SceneReader
 
         nodeIndices[index] = -2
         let object    = package.exports[index]
-        let component = try readComponent(package, object)
-        let parent    = component.parent > 0 ? try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), depth + 1) : -1
-        let mesh      = try .applyOverrides(package, try .componentMesh(package, component.mesh), component.overrides.toSlice())
-        var node      = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
-                                   translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
+        let kind      = lightComponentKind(package.className(object))
+        var source    = LightSource{}
+        var component = Component{}
+        if kind != .None
+        {
+            source    = try .lighting.readLight(.root, package, object, kind)
+            component = source.component
+        }
+        else
+        {
+            try readComponent(package, object, ref component)
+        }
+
+        let parent = component.parent > 0 ? try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), depth + 1) : -1
+        let mesh   = try .applyOverrides(package, try .componentMesh(package, component.mesh), component.overrides.toSlice())
+        var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
+                                translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
         let nodeIndex = cast(u32, .result.scene.nodes.count)
         .result.scene.nodes.add(#move node)
         if parent < 0
@@ -240,6 +272,11 @@ private impl SceneReader
         else
         {
             .result.scene.nodes[cast(u64, parent)].children.add(nodeIndex)
+        }
+
+        if kind != .None
+        {
+            try addLight(ref .result.scene, nodeIndex, source)
         }
 
         nodeIndices[index] = cast(s32, nodeIndex)
@@ -376,9 +413,8 @@ private impl SceneReader
     }
 }
 
-private func readComponent(package: *const Package, object: ObjectExport)->Component fail
+func readComponent(package: *const Package, object: ObjectExport, result: *Component) fail
 {
-    var result: Component
     var reader = try package.objectData(object)
     try package.beginObjectProperties(ref reader)
     var property = Property{}
@@ -392,6 +428,7 @@ private func readComponent(package: *const Package, object: ObjectExport)->Compo
 
         case "OverrideMaterials":
             let count = try value.count(4096)
+            result.overrides.clear()
             for count
             {
                 result.overrides.add(try value.number!{s32}())
@@ -418,11 +455,9 @@ private func readComponent(package: *const Package, object: ObjectExport)->Compo
             break
         }
     }
-
-    return #move result
 }
 
-private func readVector(reader: *Archive)->Vector3 fail
+func readVector(reader: *Archive)->Vector3 fail
 {
     var values: [3] f32
     let double = reader.bytes.count == 24

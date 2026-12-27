@@ -90,7 +90,7 @@ using Core, Core.Math
     Swag.require(address and offset)
     for byte in 8
     {
-        raw[offset + byte] = cast(u8, address >> (byte * 8))
+        raw[offset + byte] = cast #wrap (u8, address >> (byte * 8))
     }
 
     requireError(try Scene.decode(raw.toSlice(), path), Errors.InvalidFormatError)

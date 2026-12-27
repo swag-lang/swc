@@ -114,7 +114,7 @@ struct Renderer
     baker:                               EnvironmentBaker
     fallbackEnvironment:                 maybe *Environment
     lightingFallbacks:                   bool = true
-    brdfRetryAt, studioRetryAt:           u64
+    brdfRetryAt, studioRetryAt:          u64
     panoramaSelected:                    bool     // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
@@ -144,11 +144,11 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
-    topPending:                          bool                 // The top level of the traced scene was still preparing in the last traced frame.
-    defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
-    decalGrid:                           ElementArray         // World-space projection lists in material paint order.
-    bakedIrradianceTable: BakedIrradianceTable
-    reflectionCaptureTable: ReflectionCaptureTable
+    topPending:                          bool             // The top level of the traced scene was still preparing in the last traced frame.
+    defaultEntry:                        Descriptor       // Sampler table entry of `defaultSampler`.
+    decalGrid:                           ElementArray     // World-space projection lists in material paint order.
+    bakedIrradianceTable:                BakedIrradianceTable
+    reflectionCaptureTable:              ReflectionCaptureTable
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.
@@ -196,10 +196,10 @@ struct Renderer
     rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
-    cooking:                             CookChoices             // What is cooked into `cookCache`.
-    meshDecodeBudget:                    u64 = Cook.DefaultMemoryBudget
+    cooking:                             CookChoices     // What is cooked into `cookCache`.
+    meshDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
-    interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
+    interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
@@ -294,7 +294,7 @@ impl Renderer
         let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
                                   options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
         var result = Renderer{device: device,
-                              baker: try EnvironmentBaker.create(device, bakerOptions(options, cookCache), allowApproximation: not thumbnail),
+                              baker: try EnvironmentBaker.create(device, bakerOptions(device, options, cookCache), allowApproximation: not thumbnail),
                               lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
@@ -363,7 +363,7 @@ impl Renderer
     }
 
     // Returns the options of the environment baker of a renderer created with `options`.
-    internal func bakerOptions(options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
+    internal func bakerOptions(device: IDevice, options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
         where result from cache
     {
         var result: EnvironmentBakerOptions
@@ -373,10 +373,18 @@ impl Renderer
         {
             result.brdfTableSize = options.brdfTableSize
         }
+        else if device is CpuDevice
+        {
+            result.brdfTableSize = CpuBrdfTableSize
+        }
 
         if options.brdfTableSamples
         {
             result.brdfTableSamples = options.brdfTableSamples
+        }
+        else if device is CpuDevice
+        {
+            result.brdfTableSamples = CpuBrdfTableSamples
         }
 
         return result

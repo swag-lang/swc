@@ -17,7 +17,7 @@ internal struct FrameRequest
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
 // interactive view, keep the raster lighting and avoid the traced-lighting passes.
-private func softwareInteractiveSettings(settings: RenderSettings)->RenderSettings
+internal func softwareInteractiveSettings(settings: RenderSettings)->RenderSettings
 {
     var result = settings
     result.globalIllumination.enabled      = false
@@ -72,6 +72,7 @@ internal struct RenderedViewFrame
 struct View
 {
     thread:            Threading.Thread
+    borrowed:          maybe *BorrowedView
     deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
     ready:             Sync.Event        // Signaled when the worker started, or published a frame.
@@ -209,9 +210,18 @@ impl View
 
         // The profiler's names remain valid until the snapshot has written its frame data.
         view.snapshot.wait()
-        view.thread.safeForceEnd()
-        view.wake.signal()
-        view.thread.wait()
+        if let borrowed = view.borrowed
+        {
+            borrowed.close()
+            Memory.delete(borrowed)
+        }
+        else
+        {
+            view.thread.safeForceEnd()
+            view.wake.signal()
+            view.thread.wait()
+        }
+
         Memory.delete(view)
     }
 
@@ -779,7 +789,7 @@ impl View
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if .sharedFrames
+            if .sharedFrames or .borrowed
             {
                 fail Errors.BadParameterError{"a view using shared frames requires asynchronous requests"}
             }

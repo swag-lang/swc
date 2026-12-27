@@ -95,9 +95,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 
 - Tags: #feature #optim #memory #gpu #3d
 - Evidence: Swag Scope opens a Vulkan device beside the OpenGL context of its window, and exchanges three images with semaphores.
-- In progress: explicit Vulkan applications share a device across their windows and Canvas can draw a texture on it for the painter.
-  Prism can provide the device's Cook stores and profile, and has a ticket exchange for its targets. `Prism.View` and Swag Scope still need
-  the device-owner scheduler so the renderer can publish a texture without holding the interface.
+- In progress: explicit Vulkan applications share the device across windows, Canvas and Prism.View. Swag Scope's `--vulkan` path samples its
+  3D texture directly and releases it with a graphics ticket. The owner processes one requested 3D frame at a time without waiting on the preceding
+  producer ticket. Cold upload, compilation and picking can still consume time on the owner thread.
 - Done when: Swag Scope and the scripts of `Canvas` draw 3D with one device, no external image and no copy.
 - Related: design.gpu.006, std.prism.004
 

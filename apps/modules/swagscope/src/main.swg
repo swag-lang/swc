@@ -15,7 +15,8 @@ private const ViewerCommandHelp = """
     swagscope --mcp
     swagscope --location-viewer=KEY FOLDER [FOLDER ...]
 
-    --help  Show this help.
+    --help    Show this help.
+    --vulkan  Use the Vulkan renderer and shared 3D device.
 
     """
 
@@ -146,6 +147,12 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     {
         try runIndexRestart(#move index, restart)
         return
+    }
+
+    if Env.hasArgument("--vulkan")
+    {
+        let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
+        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
     }
 
     let workspace = try createScopeWorkspace(#move index, {})

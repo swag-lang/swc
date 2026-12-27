@@ -26,7 +26,7 @@ var g_Painter:     Pixel.Painter
 var g_RC:          Pixel.RenderContext
 var g_NeedsPaint = true
 
-late var g_TypeFace:   *Pixel.TypeFace
+late var g_TypeFace:   *const Pixel.TypeFace
 late var g_HeaderFont: *Pixel.Font
 late var g_TitleFont:  *Pixel.Font
 

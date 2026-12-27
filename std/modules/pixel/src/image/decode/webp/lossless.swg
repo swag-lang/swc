@@ -1815,49 +1815,74 @@ private func losslessAverageDown(a, b: Math.Simd.U8x16)->Math.Simd.U8x16
     return average(a, b) - ((a ^ b) & splat(1_u8))
 }
 
-// Predicts the pixels of row `y` from column `first` until column `last`.
-//
-// The row above must be complete through column `last`.
-func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, y, first, last: s32)
+// Adds the channels of two pixels, each one modulo 256.
+#[Swag.Inline]
+func losslessAddPixel(value, prediction: u32)->u32
+{
+    // The low seven bits of each channel add without carrying into the next channel.
+    let low = (value & 0x7F7F7F7F_u32) + (prediction & 0x7F7F7F7F_u32)
+    return low ^ ((value ^ prediction) & 0x80808080_u32)
+}
+
+// Decodes the first row of an image.
+func losslessPredictFirst(row: [..] u32)
+{
+    losslessPredictLeft(row, 0, cast(s32, row.count))
+}
+
+// Decodes pixels of the first row of an image, each one from the pixel on its left. The first pixel of the row is there when `start` is zero.
+func losslessPredictLeft(row: [..] u32, start, end: s32)
+{
+    var first = cast(u64, start)
+    if first == 0
+    {
+        row[0] = losslessAddPixel(row[0], 0xFF000000)
+        first  = 1
+    }
+
+    losslessAddFromLeft(row, first, cast(u64, end))
+}
+
+private func losslessAddFromLeft(row: [..] u32, start, end: u64)
 {
     using Math.Simd
 
-    // The low seven bits of each channel add without carrying into the next channel.
-    #[Swag.Inline]
-    func addPixel(value, prediction: u32)->u32
+    var column = start
+    if end - start >= 4
     {
-        let low = (value & 0x7F7F7F7F_u32) + (prediction & 0x7F7F7F7F_u32)
-        return low ^ ((value ^ prediction) & 0x80808080_u32)
+        let zero  = splat(0_u8)
+        var carry = row[start - 1]
+        while end - column >= 4
+        {
+            // Two shifts accumulate four residuals independently in every channel.
+            let residual = cast #bit(U8x16, Slice.loadAt!{U32x4}(row, column))
+            let pairs    = residual + align(zero, residual, 12)
+            let sums     = pairs + align(zero, pairs, 8)
+            let pixels   = cast #bit(U32x4, (sums + cast #bit(U8x16, splat(carry))))
+            Slice.storeAt(row, column, pixels)
+            carry  = pixels[3]
+            column += 4
+        }
     }
+
+    for x in column until end
+    {
+        row[x] = losslessAddPixel(row[x], row[x - 1])
+    }
+}
+
+// Predicts the pixels of row `y` from column `first` until column `last`.
+//
+// The row above must be complete through column `last`.
+// Decodes the pixels of row `y` from column `first` until column `last`. `row` and `top`, the row above, start at column `origin`.
+//
+// The pixel above and to the right of the last one of the row is `wrapped`, the first pixel of the row.
+func losslessPredictSpan(transform: *const LosslessTransform, row: [..] u32, top: [..] const u32, origin, y, first, last: s32, wrapped: u32)
+{
+    using Math.Simd
 
     #[Swag.Inline]
     func averagePixel(a, b: u32)->u32 => (a & b) + (((a ^ b) & 0xFEFEFEFE_u32) >> 1)
-
-    func addFromLeft(row: [..] u32, start, end: u64)
-    {
-        var column = start
-        if end - start >= 4
-        {
-            let zero  = splat(0_u8)
-            var carry = row[start - 1]
-            while end - column >= 4
-            {
-                // Two shifts accumulate four residuals independently in every channel.
-                let residual = cast #bit(U8x16, Slice.loadAt!{U32x4}(row, column))
-                let pairs    = residual + align(zero, residual, 12)
-                let sums     = pairs + align(zero, pairs, 8)
-                let pixels   = cast #bit(U32x4, (sums + cast #bit(U8x16, splat(carry))))
-                Slice.storeAt(row, column, pixels)
-                carry  = pixels[3]
-                column += 4
-            }
-        }
-
-        for x in column until end
-        {
-            row[x] = addPixel(row[x], row[x - 1])
-        }
-    }
 
     func addSpan(destination: [..] u32, prediction: [..] const u32)
     {
@@ -1872,7 +1897,7 @@ func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, 
 
         for j in i until destination.count
         {
-            destination[j] = addPixel(destination[j], prediction[j])
+            destination[j] = losslessAddPixel(destination[j], prediction[j])
         }
     }
 
@@ -1890,7 +1915,7 @@ func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, 
 
         for i in x until destination.count
         {
-            destination[i] = addPixel(destination[i], averagePixel(left[i], right[i]))
+            destination[i] = losslessAddPixel(destination[i], averagePixel(left[i], right[i]))
         }
     }
 
@@ -1907,7 +1932,7 @@ func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, 
 
         for i in x until last
         {
-            row[i] = addPixel(row[i], color)
+            row[i] = losslessAddPixel(row[i], color)
         }
     }
 
@@ -1965,27 +1990,14 @@ func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, 
         }
     }
 
-    let width = cast(u64, transform.oldWidth)
-    let start = cast(u64, y) * width
-    let row   = pixels[start until start + width]
+    let start = cast(u64, origin)
     let end   = cast(u64, last)
-    var x     = Math.max(cast(u64, first), 1)
-    if y == 0
+    let width = cast(u64, transform.oldWidth)
+    var x     = cast(u64, first)
+    if x == 0
     {
-        if first == 0
-        {
-            row[0] = addPixel(row[0], 0xFF000000)
-        }
-
-        addFromLeft(row, x, end)
-        return
-    }
-
-    // The pixel above and to the right of the last one is the first pixel of the row.
-    let top = pixels[start - width until start + 1]
-    if first == 0
-    {
-        row[0] = addPixel(row[0], top[0])
+        row[0] = losslessAddPixel(row[0], top[0])
+        x      = 1
     }
 
     let tilesPerRow = cast(u64, losslessTileCount(transform.oldWidth, transform.bits))
@@ -1993,68 +2005,93 @@ func losslessPredictSpan(transform: *const LosslessTransform, pixels: [..] u32, 
     let parameters  = transform.pixels.toSlice()[4 * tileRow until 4 * (tileRow + tilesPerRow)]
     while x < end
     {
-        let tile  = x >> transform.bits
-        let endX  = Math.min(end, (tile + 1) << transform.bits)
-        let mode  = parameters[4 * tile + 1] & 0x0F
-        let count = endX - x
+        let tile = x >> transform.bits
+        let endX = Math.min(end, (tile + 1) << transform.bits)
+        let mode = parameters[4 * tile + 1] & 0x0F
+        let from = x - start
+        var stop = endX - start
+        x = endX
+        if endX == width
+        {
+            // The last pixel of the row has `wrapped` above and to its right.
+            switch mode
+            {
+            case 3, 5, 9, 10: stop -= 1
+            default: break
+            }
+        }
+
         switch mode
         {
         case 0:
-            addColor(row, x, endX, 0xFF000000)
+            addColor(row, from, stop, 0xFF000000)
 
         case 1:
-            addFromLeft(row, x, endX)
+            losslessAddFromLeft(row, from, stop)
 
         case 2:
-            addSpan(row[x until endX], top[x until x + count])
+            addSpan(row[from until stop], top[from until stop])
 
         case 3:
-            addSpan(row[x until endX], top[x + 1 until x + 1 + count])
+            addSpan(row[from until stop], top[from + 1 until stop + 1])
 
         case 4:
-            addSpan(row[x until endX], top[x - 1 until x - 1 + count])
+            addSpan(row[from until stop], top[from - 1 until stop - 1])
 
         case 5:
-            for column in x until endX
+            for column in from until stop
             {
-                row[column] = addPixel(row[column], averagePixel(averagePixel(row[column - 1], top[column + 1]), top[column]))
+                row[column] = losslessAddPixel(row[column], averagePixel(averagePixel(row[column - 1], top[column + 1]), top[column]))
             }
 
         case 6:
-            for column in x until endX
+            for column in from until stop
             {
-                row[column] = addPixel(row[column], averagePixel(row[column - 1], top[column - 1]))
+                row[column] = losslessAddPixel(row[column], averagePixel(row[column - 1], top[column - 1]))
             }
 
         case 7:
-            for column in x until endX
+            for column in from until stop
             {
-                row[column] = addPixel(row[column], averagePixel(row[column - 1], top[column]))
+                row[column] = losslessAddPixel(row[column], averagePixel(row[column - 1], top[column]))
             }
 
         case 8:
-            addAverages(row[x until endX], top[x - 1 until x - 1 + count], top[x until x + count])
+            addAverages(row[from until stop], top[from - 1 until stop - 1], top[from until stop])
 
         case 9:
-            addAverages(row[x until endX], top[x until x + count], top[x + 1 until x + 1 + count])
+            addAverages(row[from until stop], top[from until stop], top[from + 1 until stop + 1])
 
         case 10:
-            for column in x until endX
+            for column in from until stop
             {
-                row[column] = addPixel(row[column], averagePixel(averagePixel(row[column - 1], top[column - 1]), averagePixel(top[column], top[column + 1])))
+                row[column] = losslessAddPixel(row[column], averagePixel(averagePixel(row[column - 1], top[column - 1]), averagePixel(top[column], top[column + 1])))
             }
 
         case 11:
-            addSelected(row, top, x, endX)
+            addSelected(row, top, from, stop)
 
         case 12:
-            addGradient!{false}(row, top, x, endX)
+            addGradient!{false}(row, top, from, stop)
 
         case 13:
-            addGradient!{true}(row, top, x, endX)
+            addGradient!{true}(row, top, from, stop)
         }
 
-        x = endX
+        if stop == endX - start
+        {
+            continue
+        }
+
+        let before = row[stop - 1]
+        let above  = top[stop]
+        switch mode
+        {
+        case 3:  row[stop] = losslessAddPixel(row[stop], wrapped)
+        case 5:  row[stop] = losslessAddPixel(row[stop], averagePixel(averagePixel(before, wrapped), above))
+        case 9:  row[stop] = losslessAddPixel(row[stop], averagePixel(above, wrapped))
+        default: row[stop] = losslessAddPixel(row[stop], averagePixel(averagePixel(before, top[stop - 1]), averagePixel(above, wrapped)))
+        }
     }
 }
 
@@ -2267,6 +2304,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
 func losslessApplyInverseTransform(transform: *LosslessTransform, pixels: *Array!{u8}, height: s32, bottomUp: bool = false)
     where ends pixels
     where waits
+    where lends pixels
 {
     switch transform.kind
     {
@@ -2280,6 +2318,7 @@ func losslessApplyInverseTransform(transform: *LosslessTransform, pixels: *Array
 func losslessDecodeStream(reader: *LosslessBitReader, pixels: *Array!{u8}, width, height: s32, bottomUp: bool = false) fail
     where ends pixels
     where waits
+    where lends pixels
 {
     var transforms:     Array!{LosslessTransform}
     var seenTransforms: [LOSSLESS_TRANSFORM_COUNT] bool

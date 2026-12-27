@@ -1,4 +1,5 @@
 #import("gui", location: "swag@std")
+#import("gpu", location: "swag@std")
 #import("audio", location: "swag@std")
 #import("truetype", location: "swag@std")
 #import("video", location: "swag@std")

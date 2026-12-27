@@ -3,13 +3,13 @@
 
 using Swag, Core
 
-const HairlineWidth  = 176
-const HairlineHeight = 112
+internal const HairlineWidth  = 176
+internal const HairlineHeight = 112
 
 // One-pixel rules the way a grid draws them: horizontal and vertical, each a tenth of a pixel
 // further from the device grid than the one before, so the set crosses every place where a rule
 // has to choose the row or the column it lands on.
-func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
+internal func renderHairlines(renderer: IRenderer, antialiased: bool, pixelOffset = 0.0_f32)->Image
 {
     var target = renderer.createRenderTarget(HairlineWidth, HairlineHeight)
     defer renderer.deleteRenderTarget(ref target)
@@ -26,7 +26,7 @@ func renderHairlines(renderer: IRenderer, antialiased: bool)->Image
     let rule = Color.fromArgb(255_u8, 40_u8, 60_u8, 80_u8)
     for i in 11
     {
-        let offset = cast(f32, i) * 0.1
+        let offset = cast(f32, i) * 0.1 + pixelOffset
         let y      = 6.0_f32 + cast(f32, i) * 9 + offset
         painter.drawLine(6, y, 80, y, rule)
 

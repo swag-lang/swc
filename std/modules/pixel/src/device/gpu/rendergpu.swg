@@ -47,6 +47,7 @@ enum GpuPaintProgram: u8
     YuvCoverage
     UnpackYuv
     Hdr
+    Composite
 }
 
 struct GpuPaintPipeline
@@ -84,6 +85,7 @@ public struct RenderGpu
     vertexCapacity: [Gpu.FrameRing.MaxFramesInFlight] u64
     tables:         [Gpu.FrameRing.MaxFramesInFlight] GpuPaintTables
     masks:          Array!{GpuMask}
+    blendScratch:   Array!{GpuBlendScratch}
 }
 
 public impl RenderGpu
@@ -165,6 +167,12 @@ public impl RenderGpu
         {
             device.destroyDescriptor(mask.image.descriptor)
             device.destroyTexture(mask.image.handle)
+        }
+
+        for entry in .blendScratch
+        {
+            .dropNativeTexture(entry.source)
+            .dropNativeTexture(entry.backdrop)
         }
 
         .generation.release()
@@ -265,6 +273,7 @@ internal impl RenderGpu
 
         case .UnpackYuv: desc.shaders = {name: "Pixel video readback", vertex: Swag.shaderOf(DeviceShaders.hdrVertex), fragment: Swag.shaderOf(DeviceShaders.unpackYuvFragment)}
         case .Hdr:       desc.shaders = {name: "Pixel HDR display", vertex: Swag.shaderOf(DeviceShaders.hdrVertex), fragment: Swag.shaderOf(DeviceShaders.hdrFragment)}
+        case .Composite: desc.shaders = {name: "Pixel blend", vertex: Swag.shaderOf(DeviceShaders.hdrVertex), fragment: Swag.shaderOf(DeviceShaders.compositeFragment)}
         }
 
         let pipeline = try device.createPipeline(desc)

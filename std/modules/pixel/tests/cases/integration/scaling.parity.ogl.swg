@@ -78,7 +78,7 @@ func drawScaledTexture(renderer: IRenderer, texture: Texture, scale: f32, mode: 
     return renderer.readRenderTarget(ref target, 0, 0, ScaledTargetWidth, ScaledTargetHeight)
 }
 
-func renderScaledPicture(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
+internal func renderScaledPicture(renderer: IRenderer, scale: f32, mode: InterpolationMode)->Image
 {
     var texture = renderer.addImage(makeScaledPicture())
     defer renderer.removeTexture(ref texture)
@@ -192,7 +192,7 @@ func makePhoto()->Image
     return result
 }
 
-func renderReducedPhoto(renderer: IRenderer, scale: f32)->Image
+internal func renderReducedPhoto(renderer: IRenderer, scale: f32)->Image
 {
     var texture = renderer.addImage(makePhoto())
     defer renderer.removeTexture(ref texture)

@@ -377,6 +377,7 @@ enum BlendMode
     StraightAlpha      // Multiplies the source RGB by its alpha before adding the uncovered target color and alpha.
     DestinationOut     // Keeps the target color and alpha outside the source's coverage.
     Maximum            // Keeps the larger value of the source and target in each channel.
+    ConsumeAlpha       // Mixes source and target RGB by destination alpha, then clears the written alpha.
 }
 
 // Selects the channels a pipeline writes in each color attachment.

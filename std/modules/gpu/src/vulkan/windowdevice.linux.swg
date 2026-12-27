@@ -57,13 +57,14 @@ impl VulkanDevice
 public impl VulkanDevice
 {
     // Opens a Vulkan device for an XCB window. The device does not keep the drawable.
-    func openForWindow(drawable: Env.XcbDrawable, options: VulkanDeviceOptions = {})->*VulkanDevice fail
+    func openForWindow(drawable: Env.XcbDrawable, options: VulkanDeviceOptions = {}, services: maybe WindowDeviceServicesFactory = null)->*VulkanDevice fail
     {
         if not drawable.connection or not drawable.visual or not drawable.window
         {
             fail Errors.BadParameterError{"Vulkan presentation needs a live XCB drawable"}
         }
 
-        return try openWithPresentation(options, null, presentation: ref drawable)
+        let stores = services ? try services(options) : WindowDeviceServices{}
+        return try openWithPresentation(options, stores.shaders, stores.directory, stores.profile, pipelineStore: stores.pipelines, presentation: ref drawable)
     }
 }

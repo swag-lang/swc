@@ -299,7 +299,7 @@ impl Application
 
     internal mtd sendSystemEvents()
     {
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             return
         }

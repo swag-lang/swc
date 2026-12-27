@@ -3,10 +3,10 @@
 
 using Swag, Core, Ogl
 
-const ShaderSimpleTextureWidth  = 64
-const ShaderSimpleTextureHeight = 48
+internal const ShaderSimpleTextureWidth  = 64
+internal const ShaderSimpleTextureHeight = 48
 
-func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
+internal func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
 {
     var image = Image.create(4, 4, .BGRA8)
     for index in 16
@@ -20,7 +20,7 @@ func createShaderSimpleAlphaTexture(renderer: IRenderer)->Texture
     return renderer.addImage(image)
 }
 
-func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, disableTextureFastPath: bool, includeAntialiasedTriangle: bool)->Image
+internal func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, disableTextureFastPath: bool, includeAntialiasedTriangle: bool)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()
@@ -99,7 +99,7 @@ func renderShaderSimpleTextureScene(renderer: IRenderer, target: *RenderTarget, 
     return renderer.readRenderTarget(target, 0, 0, ShaderSimpleTextureWidth, ShaderSimpleTextureHeight)
 }
 
-func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, forceDefaultShader: bool)->Image
+internal func renderShaderSimpleCopyTextureScene(renderer: IRenderer, target: *RenderTarget, texture: Texture, forceDefaultShader: bool)->Image
 {
     var painter = Painter.create(renderer)
     painter.begin()

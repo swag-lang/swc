@@ -99,7 +99,7 @@ impl Application
 
     internal mtd refreshSystemMotionPreference()
     {
-        if .renderer != null and not .renderer.needsNativeWindow()
+        if .renderer != null and not .usesNativeWindows()
         {
             return
         }
@@ -115,7 +115,7 @@ impl Application
 
     internal mtd refreshSystemAppearance()
     {
-        if .renderer != null and not .renderer.needsNativeWindow()
+        if .renderer != null and not .usesNativeWindows()
         {
             return
         }
@@ -134,7 +134,7 @@ impl Application
     internal mtd captureMouse(window: *Wnd)
         where .mouseCaptureWnd keeps window
     {
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             .mouseCaptureWnd = window
             return
@@ -176,7 +176,7 @@ impl Application
 
     internal mtd releaseMouse()
     {
-        if .renderer.needsNativeWindow()
+        if .usesNativeWindows()
         {
             let context    = expect LinuxDesktop.ensure()
             let connection = unwrap context.connection
@@ -285,7 +285,7 @@ impl Application
 
     internal mtd sendSystemEvents()
     {
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             return
         }

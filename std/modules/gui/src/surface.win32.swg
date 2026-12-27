@@ -1072,7 +1072,10 @@ impl Surface
     {
         // The private WGL drawable lets us prepare a new frame at the proposed size
         // before USER32 exposes the committed client. An opaque swap needs the real HWND.
-        if .directPresentation or .preparingPlacement or not .canPresentPlacement()
+        if .app.vulkanRequested or
+           .directPresentation or
+           .preparingPlacement or
+           not .canPresentPlacement()
         {
             return
         }
@@ -1249,7 +1252,7 @@ impl Surface
     // window procedure continues to recognize the version 0 mouse notifications.
     mtd setTrayIcon(icon: Pixel.Image, tip: maybe string = null)
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             return
         }
@@ -1312,7 +1315,7 @@ impl Surface
     // without a notification-area icon.
     mtd showTrayMessage(title, message: string)
     {
-        if not .trayIcon or not .app.renderer.needsNativeWindow()
+        if not .trayIcon or not .app.usesNativeWindows()
         {
             return
         }
@@ -1367,7 +1370,7 @@ impl Surface
             return
         }
 
-        if .app.renderer.needsNativeWindow()
+        if .app.usesNativeWindows()
         {
             var tnid: NOTIFYICONDATAA
             tnid.cbSize = #sizeof(NOTIFYICONDATAA)
@@ -1385,7 +1388,7 @@ impl Surface
     mtd requestClose()
         where ends any Application.postedEvents
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             postSurfaceSysCommand(me, .Close)
             return
@@ -1398,7 +1401,7 @@ impl Surface
     mtd requestMinimize()
         where ends any Application.postedEvents
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             postSurfaceSysCommand(me, .Minimize)
             return
@@ -1411,7 +1414,7 @@ impl Surface
     mtd requestMaximize()
         where ends any Application.postedEvents
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             postSurfaceSysCommand(me, .Maximize)
             return
@@ -1424,7 +1427,7 @@ impl Surface
     mtd requestRestore()
         where ends any Application.postedEvents
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             postSurfaceSysCommand(me, .Restore)
             return
@@ -1439,7 +1442,7 @@ impl Surface
         let topMostChanged  = .topMost != shouldBeTopMost
         .topMost = shouldBeTopMost
 
-        if not .app.renderer.needsNativeWindow() or not .hWnd
+        if not .app.usesNativeWindows() or not .hWnd
         {
             return
         }
@@ -1562,7 +1565,7 @@ impl Surface
     {
         let clampPos = .clampToSizeLimits(pos)
         .position = clampPos
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             .sendResizeEvent(clampPos.width, clampPos.height)
             return
@@ -1584,7 +1587,7 @@ impl Surface
     // Brings the surface to the front of its current Z-order group.
     mtd bringToFront()
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             return
         }
@@ -1603,7 +1606,7 @@ impl Surface
         .isDisabled = false
 
         .invalidate()
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             return
         }
@@ -1621,7 +1624,7 @@ impl Surface
 
         .isDisabled = true
         .invalidate()
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             return
         }
@@ -1691,7 +1694,7 @@ impl Surface
         // Paint before showing the window so font and glyph setup stays out of the transition.
         .paint()
 
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             let curFocus = .wnd.view.focusedWindow()
             if not curFocus or not .wnd.isAncestorOf(curFocus)
@@ -1727,7 +1730,7 @@ impl Surface
         .isHidden = true
         .endBorderResize(commit: false)
 
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             .wnd.view.sendStateEvent(.Hide)
             return
@@ -1759,7 +1762,7 @@ impl Surface
         if .isMaximized
         {
             .isMinimized = false
-            if not .app.renderer.needsNativeWindow()
+            if not .app.usesNativeWindows()
             {
                 .invalidate()
                 return
@@ -1776,7 +1779,7 @@ impl Surface
         .isMaximized      = true
         .isMinimized      = false
         .restoredPosition = restoreTo
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             .invalidate()
             return
@@ -1807,7 +1810,7 @@ impl Surface
         .isMinimized = false
         .position    = clampPos
 
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             .sendResizeEvent(clampPos.width, clampPos.height)
             return
@@ -1853,7 +1856,7 @@ impl Surface
         }
 
         .isMinimized = true
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             .invalidate()
             return
@@ -1865,7 +1868,7 @@ impl Surface
     // Converts `pt` in place from physical screen pixels to logical surface coordinates.
     mtd screenToSurface(pt: *Math.Point)
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             pt.x = (pt.x - .position.x) / .dpiScale
             pt.y = (pt.y - .position.y) / .dpiScale
@@ -1881,7 +1884,7 @@ impl Surface
     // Converts `pt` in place from logical surface coordinates to physical screen pixels.
     mtd surfaceToScreen(pt: *Math.Point)
     {
-        if not .app.renderer.needsNativeWindow()
+        if not .app.usesNativeWindows()
         {
             pt.x = pt.x * .dpiScale + .position.x
             pt.y = pt.y * .dpiScale + .position.y

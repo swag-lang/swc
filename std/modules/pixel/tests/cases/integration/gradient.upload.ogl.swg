@@ -2,10 +2,10 @@
 
 using Swag, Core
 
-const GradientUploadTestWidth  = 192
-const GradientUploadTestHeight = 64
+internal const GradientUploadTestWidth  = 192
+internal const GradientUploadTestHeight = 64
 
-func renderGradientUploadScene(renderer: IRenderer)->Image
+internal func renderGradientUploadScene(renderer: IRenderer)->Image
 {
     var target = renderer.createRenderTarget(GradientUploadTestWidth, GradientUploadTestHeight)
     defer renderer.deleteRenderTarget(ref target)

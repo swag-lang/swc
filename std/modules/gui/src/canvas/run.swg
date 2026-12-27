@@ -11,6 +11,7 @@ struct WindowOptions
         width:  s32 = 1280      // Width of the window at its opening.
         height: s32 = 720       // Height of the window at its opening.
         view:   ViewOptions     // Options of the view that fills it.
+        vulkan: bool            // Whether Vulkan presents the window and draws its canvas on the application device.
     }
 }
 
@@ -36,6 +37,11 @@ struct WindowOptions
 func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions = {})
 {
     var app: Application
+    if options.vulkan
+    {
+        expect app.useVulkan()
+    }
+
     let surface = expect app.createSurface(100, 100, options.width, options.height)
     surface.setTitle(title)
     let view = View.create(surface.view(), fragment, options.view)
@@ -53,6 +59,11 @@ func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions
 func run(title: string, draw: DrawImage, options: WindowOptions = {})
 {
     var app: Application
+    if options.vulkan
+    {
+        expect app.useVulkan()
+    }
+
     let surface = expect app.createSurface(100, 100, options.width, options.height)
     surface.setTitle(title)
     let view = View.create(surface.view(), draw, options.view)

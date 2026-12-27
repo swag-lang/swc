@@ -17,6 +17,8 @@ struct WindowOptions
 
 // Opens a window that one fragment shader fills, and returns when it closes.
 //
+// A Vulkan startup error is reported to the user before the program exits.
+//
 // This is a whole program:
 //
 // ```swag
@@ -37,12 +39,7 @@ struct WindowOptions
 func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions = {})
 {
     var app: Application
-    if options.vulkan
-    {
-        expect app.useVulkan()
-    }
-
-    let surface = expect app.createSurface(100, 100, options.width, options.height)
+    let surface = app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
     surface.setTitle(title)
     let view = View.create(surface.view(), fragment, options.view)
     view.dockStyle = .Center
@@ -59,12 +56,7 @@ func run(title: string, fragment: *const Swag.ShaderCode, options: WindowOptions
 func run(title: string, draw: DrawImage, options: WindowOptions = {})
 {
     var app: Application
-    if options.vulkan
-    {
-        expect app.useVulkan()
-    }
-
-    let surface = expect app.createSurface(100, 100, options.width, options.height)
+    let surface = app.createStartupSurface(100, 100, options.width, options.height, title, vulkan: options.vulkan)
     surface.setTitle(title)
     let view = View.create(surface.view(), draw, options.view)
     view.dockStyle = .Center

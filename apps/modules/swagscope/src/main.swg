@@ -149,13 +149,24 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
         return
     }
 
-    if Env.hasArgument("--vulkan")
+    var opened: maybe *ViewerWorkspace
+    catch
     {
-        let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
-        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
+        if Env.hasArgument("--vulkan")
+        {
+            let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
+            try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
+        }
+
+        opened = try createScopeWorkspace(#move index, {})
+    }
+        as error
+    {
+        Gui.reportStartupError(ProductName, error, nativeDialog: Env.smokeFrames() == 0)
+        Env.exit(1)
     }
 
-    let workspace = try createScopeWorkspace(#move index, {})
+    let workspace = unwrap opened
     let version   = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
     workspace.primary.appearanceButton.enableUpdates(Net.selfUpdate({
         source: func||()->Net.Release fail => try Net.latestGitHubRelease({owner: "swag-lang", repository: "swc", tagPrefix: "swc-"}),

@@ -349,9 +349,9 @@ impl VulkanDevice
             }
         }
 
-        try result.createInstance(profile, loader, presentation != null)
+        let windowRequirement = try result.createInstance(profile, loader, presentation != null)
         endStage("Create Vulkan instance")
-        try result.pickPhysicalDevice(presentation)
+        try result.pickPhysicalDevice(presentation, windowRequirement)
         endStage("Select graphics adapter")
 
         scope
@@ -497,18 +497,31 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
     return VK_FALSE
 }
 
+private struct VulkanRequiredFeature
+{
+    supported: VkBool32
+    name:      string
+}
+
 internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
-    mtd createInstance(profile: maybe IDeviceProfile, loader: maybe *const Loader, presentation: bool = false) fail
+    mtd createInstance(profile: maybe IDeviceProfile, loader: maybe *const Loader, presentation: bool)->string fail
         where .loader keeps loader
     {
         var stageStart = profile ? deviceProfileNow() : 0
-        .loader    = loader orelse try Loader.process()
-        stageStart = profile?.startup("Load Vulkan runtime", stageStart) orelse 0
-        if .loader.instanceVersion() < VK_API_VERSION_1_3
+        catch { .loader = loader orelse try Loader.process() } as error
         {
-            fail Swag.SystemError{"the Vulkan loader is older than 1.3"}
+            let message = Errors.mkString(Format.toString("The Vulkan loader % is unavailable (%)", LoaderLibraryName, Errors.message(error)))
+            fail VulkanStartupError{message, reason: .NoLoader}
+        }
+
+        stageStart = profile?.startup("Load Vulkan runtime", stageStart) orelse 0
+        let version = .loader.instanceVersion()
+        if version < VK_API_VERSION_1_3
+        {
+            let message = Errors.mkString(Format.toString("Vulkan 1.3 is required. The Vulkan loader supports %.%", apiVersionMajor(version), apiVersionMinor(version)))
+            fail VulkanStartupError{message, reason: .OldLoader, availableVersion: version}
         }
 
         let globalTable = .loader.globalTable
@@ -562,24 +575,32 @@ internal impl VulkanDevice
             extensionNames.add(VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer)
         }
 
+        // Diagnose a missing driver or device before reporting a missing window capability. A
+        // loader with no driver may list no usable surface extensions.
+        var windowRequirement = ""
         if presentation
         {
             #static if #os == Swag.TargetOs.Linux
             {
-                if not hasExtension(extensions, VK_KHR_SURFACE_EXTENSION_NAME) or
-                   not hasExtension(extensions, VK_KHR_XCB_SURFACE_EXTENSION_NAME)
+                if not hasExtension(extensions, VK_KHR_SURFACE_EXTENSION_NAME)
                 {
-                    fail Swag.SystemError{"the Vulkan loader needs VK_KHR_surface and VK_KHR_xcb_surface for an XCB window"}
+                    windowRequirement = VK_KHR_SURFACE_EXTENSION_NAME
                 }
-
-                extensionNames.add(VK_KHR_SURFACE_EXTENSION_NAME.buffer)
-                extensionNames.add(VK_KHR_XCB_SURFACE_EXTENSION_NAME.buffer)
-                .windowMaintenanceSurface = hasExtension(extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) and
-                                            hasExtension(extensions, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
-                if .windowMaintenanceSurface
+                else if not hasExtension(extensions, VK_KHR_XCB_SURFACE_EXTENSION_NAME)
                 {
-                    extensionNames.add(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME.buffer)
-                    extensionNames.add(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME.buffer)
+                    windowRequirement = VK_KHR_XCB_SURFACE_EXTENSION_NAME
+                }
+                else
+                {
+                    extensionNames.add(VK_KHR_SURFACE_EXTENSION_NAME.buffer)
+                    extensionNames.add(VK_KHR_XCB_SURFACE_EXTENSION_NAME.buffer)
+                    .windowMaintenanceSurface = hasExtension(extensions, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) and
+                                                hasExtension(extensions, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
+                    if .windowMaintenanceSurface
+                    {
+                        extensionNames.add(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME.buffer)
+                        extensionNames.add(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME.buffer)
+                    }
                 }
             }
             else if #os != Swag.TargetOs.Windows
@@ -598,7 +619,13 @@ internal impl VulkanDevice
         }
 
         stageStart = profile?.startup("Query Vulkan instance capabilities", stageStart) orelse 0
-        try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
+        let status = globalTable.vkCreateInstance(ref info, null, ref .instance)
+        if status == .VK_ERROR_INCOMPATIBLE_DRIVER
+        {
+            fail VulkanStartupError{"No usable Vulkan driver could create a Vulkan 1.3 instance", reason: .NoDriver}
+        }
+
+        try check(status, "vkCreateInstance")
         stageStart = profile?.startup("Call vkCreateInstance", stageStart) orelse 0
         .vki       = try .loader.loadInstance(.instance)
         if .options.validation
@@ -607,6 +634,7 @@ internal impl VulkanDevice
         }
 
         discard (profile?.startup("Resolve Vulkan instance functions", stageStart) orelse 0)
+        return windowRequirement
     }
 
     mtd supportsWindowQueue(physical: VkPhysicalDevice, family: u32, presentation: maybe *const void)->bool
@@ -629,80 +657,97 @@ internal impl VulkanDevice
         }
     }
 
-    // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
-    mtd pickPhysicalDevice(presentation: maybe *const void = null) fail
+    // Prefers a suitable discrete device and records a prerequisite if no device qualifies.
+    mtd pickPhysicalDevice(presentation: maybe *const void, windowRequirement: string) fail
     {
-        let vki          = ref .vki
-        let instance     = .instance
-        let devices      = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
+        let vki      = ref .vki
+        let instance = .instance
+        let devices  = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
+        if not devices.count
+        {
+            fail VulkanStartupError{"The Vulkan driver found no physical device", reason: .NoDevice}
+        }
+
         var best: VkPhysicalDevice
         var bestDiscrete = false
-        for physical in devices where .isSuitable(physical, presentation)
+        var newestVersion: u32
+        var missing      = ""
+        for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
-            let discrete = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
-            if best == cast(VkPhysicalDevice, 0) or (discrete and not bestDiscrete)
+            newestVersion = Math.max(newestVersion, properties.apiVersion)
+            if properties.apiVersion < VK_API_VERSION_1_3
             {
-                best              = physical
-                bestDiscrete      = discrete
-                .pipelineCacheKey = {vendor: properties.vendorID, device: properties.deviceID, driver: properties.driverVersion}
+                continue
             }
+
+            let discrete = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+            if best != cast(VkPhysicalDevice, 0) and (bestDiscrete or not discrete)
+            {
+                continue
+            }
+
+            let requirement = windowRequirement.count ? windowRequirement : try .missingDeviceRequirement(physical, presentation)
+            if requirement.count
+            {
+                if not missing.count
+                {
+                    missing = requirement
+                }
+
+                continue
+            }
+
+            best              = physical
+            bestDiscrete      = discrete
+            .pipelineCacheKey = {vendor: properties.vendorID, device: properties.deviceID, driver: properties.driverVersion}
         }
 
         if best == cast(VkPhysicalDevice, 0)
         {
-            if presentation
+            if newestVersion < VK_API_VERSION_1_3
             {
-                #static if #os == Swag.TargetOs.Windows
-                {
-                    fail Swag.SystemError{"Windows composition needs a Vulkan 1.3 adapter with a DXGI LUID and importable D3D11 textures and fence timelines"}
-                }
-                else
-                {
-                    fail Swag.SystemError{"no suitable Vulkan 1.3 device has an XCB presentation queue and VK_KHR_swapchain"}
-                }
+                let message = Errors.mkString(Format.toString("Vulkan 1.3 is required. The newest detected device supports %.%", apiVersionMajor(newestVersion), apiVersionMinor(newestVersion)))
+                fail VulkanStartupError{message, reason: .OldDevice, availableVersion: newestVersion}
             }
 
-            fail Swag.SystemError{"no Vulkan 1.3 device offers dynamic rendering, timeline semaphores, descriptor indexing and depth clip control"}
+            fail missingVulkanRequirement(missing)
         }
 
         .physical = best
     }
 
-    // Returns whether `physical` has every feature and extension Prism needs.
-    mtd isSuitable(physical: VkPhysicalDevice, presentation: maybe *const void = null)->bool
+    // Returns the first unavailable required feature or extension of a Vulkan 1.3 device.
+    mtd missingDeviceRequirement(physical: VkPhysicalDevice, presentation: maybe *const void)->string fail
     {
-        var properties: VkPhysicalDeviceProperties
-        .vki.vkGetPhysicalDeviceProperties(physical, ref properties)
-        if properties.apiVersion < VK_API_VERSION_1_3
-        {
-            return false
-        }
-
         var clipControl: VkPhysicalDeviceDepthClipControlFeaturesEXT
         var features13 = VkPhysicalDeviceVulkan13Features{pNext: ref clipControl}
         var features12 = VkPhysicalDeviceVulkan12Features{pNext: ref features13}
         var features   = VkPhysicalDeviceFeatures2{pNext: ref features12}
         .vki.vkGetPhysicalDeviceFeatures2(physical, ref features)
-        if not features13.dynamicRendering or
-           not features13.synchronization2 or
-           not features12.timelineSemaphore or
-           not clipControl.depthClipControl
+        let required: [?] VulkanRequiredFeature = [
+            {features13.dynamicRendering,                              "dynamicRendering"},
+            {features13.synchronization2,                              "synchronization2"},
+            {features12.timelineSemaphore,                             "timelineSemaphore"},
+            {clipControl.depthClipControl,                             "depthClipControl"},
+            {features12.runtimeDescriptorArray,                        "runtimeDescriptorArray"},
+            {features12.descriptorBindingPartiallyBound,               "descriptorBindingPartiallyBound"},
+            {features12.descriptorBindingVariableDescriptorCount,      "descriptorBindingVariableDescriptorCount"},
+            {features12.descriptorBindingSampledImageUpdateAfterBind,  "descriptorBindingSampledImageUpdateAfterBind"},
+            {features12.descriptorBindingStorageBufferUpdateAfterBind, "descriptorBindingStorageBufferUpdateAfterBind"},
+            {features12.descriptorBindingUpdateUnusedWhilePending,     "descriptorBindingUpdateUnusedWhilePending"},
+            {features12.shaderSampledImageArrayNonUniformIndexing,     "shaderSampledImageArrayNonUniformIndexing"},
+            {features12.hostQueryReset,                                "hostQueryReset"}]
+        for entry in required where not entry.supported
         {
-            return false
+            return entry.name
         }
 
-        if not features12.runtimeDescriptorArray or
-           not features12.descriptorBindingPartiallyBound or
-           not features12.descriptorBindingVariableDescriptorCount or
-           not features12.descriptorBindingSampledImageUpdateAfterBind or
-           not features12.descriptorBindingStorageBufferUpdateAfterBind or
-           not features12.descriptorBindingUpdateUnusedWhilePending or
-           not features12.shaderSampledImageArrayNonUniformIndexing or
-           not features12.hostQueryReset
+        let extensions = try .deviceExtensions(physical)
+        if not hasExtension(extensions, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME)
         {
-            return false
+            return VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME
         }
 
         var familyCount: u32
@@ -721,20 +766,35 @@ internal impl VulkanDevice
             }
         }
 
-        if graphics and presentation
+        if not graphics
         {
-            let extensions = catch .deviceExtensions(physical) { return false; }
+            #static if #os == Swag.TargetOs.Linux
+            {
+                if presentation
+                {
+                    return "a graphics and compute queue that supports XCB presentation"
+                }
+            }
+
+            return "a graphics and compute queue"
+        }
+
+        if presentation
+        {
             #static if #os == Swag.TargetOs.Windows
             {
-                return .supportsWindowsComposition(physical, extensions)
+                return .windowsCompositionRequirement(physical, extensions)
             }
             else
             {
-                return hasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)
+                if not hasExtension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME)
+                {
+                    return VK_KHR_SWAPCHAIN_EXTENSION_NAME
+                }
             }
         }
 
-        return graphics
+        return ""
     }
 
     // Creates the device with one queue of each distinct family Prism uses.

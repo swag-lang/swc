@@ -85,9 +85,8 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Tags: #feature #gpu #rendering
 - Evidence: `RenderOgl` is 5,800 lines without its bindings, behind `Pixel.IRenderer`, which `RenderCpu` also implements. The painter does not
   know which one draws.
-- In progress: `RenderGpu` implements `IRenderer` for offscreen drawing. The current Vulkan cases cover fills, clipping, text, layers,
-  backdrop, planar video, HDR, compressed textures and readback. The remaining portable OpenGL integration cases must be exercised
-  before switching the GUI default.
+- In progress: Vulkan parity covers the common drawing paths, persistent clipping, blend modes, readback and worker ownership.
+  The legacy suite also exercises EGL and WGL lifetime, native shader and sampler state, and OpenGL asynchronous readback.
 - Done when: `RenderGpu` passes every test tagged `integration.renderer.opengl`, renamed for it, within the tolerances of today.
 - Related: design.gpu.004, design.gpu.005, std.pixel.034, std.pixel.038
 
@@ -114,9 +113,9 @@ Each step leaves `master` working and is useful alone. The entries follow the or
 - Tags: #robustness #gpu #ui
 - Evidence: `Canvas` goes to `CpuDevice` by itself when Vulkan does not open, and GUI has no message for this case.
 - Decided: such a computer is not supported, and nothing takes over for now.
-- Next: make `Canvas` and GUI stop with an error that names what is missing: no Vulkan loader, no device, a version older than 1.3 or the absent
-  feature. Show it in a message box of the system on Windows, since a program without a console shows nothing else, and on the error output
-  everywhere. Keep the software device when the caller asks for it.
+- In progress: Vulkan startup failures report the missing loader, driver, device, version or feature. An explicit Vulkan window in GUI,
+  Canvas or Swag Scope exits with an error on standard error and a system message box on interactive Windows launches. The default window
+  selection still depends on design.gpu.008. Explicit software rendering remains available.
 - Done when: a test without any Vulkan driver gets this error from a window and from `Canvas`, with no other renderer started.
 - Related: design.gpu.008
 

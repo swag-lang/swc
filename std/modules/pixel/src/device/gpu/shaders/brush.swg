@@ -46,11 +46,21 @@ struct BrushVaryings
     path: F32x2
 }
 
+func sampleHatch(push: BrushPush, uv: F32x2)->F32x4
+{
+    let at   = cast(S32x2, Swag.floor(uv))
+    let bit  = cast(u32, (at.y & 7) * 8 + (at.x & 7))
+    let row  = bit < 32 ? push.dataBuffer : push.dataIndex
+    let mask = cast(f32, (row >> (bit & 31)) & 1)
+    return [mask, mask, mask, mask]
+}
+
 func sampleBrush(push: BrushPush, path, uv: F32x2)->F32x4
 {
     switch push.source
     {
     case .Solid:                     return [1, 1, 1, 1]
+    case .Hatch:                     return sampleHatch(push, uv)
     case .Texture, .GrayTexture:     return swizzleBc4(sampleTexture(push.texture, push.sampler, uv), push.source == .GrayTexture)
     case .AtlasRect, .GrayAtlasRect: return swizzleBc4(sampleAtlasRect(push.texture, push.sampler, push.dataBuffer, push.dataIndex, uv), push.source == .GrayAtlasRect)
     default:                         return sampleGradient(push.dataBuffer, push.dataIndex, push.source, path)

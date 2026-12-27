@@ -1862,7 +1862,7 @@ private func readSelectionCoverage!{T}(bytes: [..] const u8, layout: *const Layo
         fail UnsupportedFormatError{"XCF floating selection exceeds the decoded byte limit"}
     }
 
-    coverage.samples.resizeUninitialized(count)
+    coverage.samples.resize(count)
     let firstX = cast(u64, x) / TileSide
     let firstY = cast(u64, y) / TileSide
     let endX   = (cast(u64, right) + TileSide - 1) / TileSide
@@ -2283,7 +2283,7 @@ private func clearedPixels(storage: *Array!{[4] f32}, count: u64)->[..] [4] f32
     where result from storage
     where ends storage
 {
-    storage.resizeUninitialized(count)
+    storage.resize(count)
     Slice.clear(storage.toSlice())
     return storage.toSlice()
 }

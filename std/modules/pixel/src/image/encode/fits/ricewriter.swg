@@ -82,7 +82,7 @@ func writeRice!{Bits: u32, NativeWords: bool}(output: *Array!{u8}, input: [..] c
     // The chosen split makes the normal form at most one byte longer per
     // block than the fixed-width differences, plus the selector for that block.
     output.clear()
-    let target   = output.emplaceSlice(Bytes + input.count + (blocks * (SelectorBits + 8) + 7) / 8)
+    let target   = output.emplaceInitSlice(Bytes + input.count + (blocks * (SelectorBits + 8) + 7) / 8)
     var writer   = TileBitWriter{target}
     var previous = sample!{Bits, NativeWords}(input, 0)
 

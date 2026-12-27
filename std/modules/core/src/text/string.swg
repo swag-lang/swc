@@ -76,6 +76,7 @@ impl String
     // A String with no buffer returns a non-null sentinel aligned for bytes. That address must
     // not be dereferenced. An empty String may still own storage; check 'isNullOrEmpty' before
     // reading bytes.
+    #[Swag.NeedsTrust("nothing says how many bytes this address has, nor when it ends")]
     #[Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
@@ -91,6 +92,7 @@ impl String
     }
 
     // Makes a string that takes over a block of `capacity` bytes of `allocator`, whose `length` first ones are the text.
+    #[Swag.NeedsTrust("the block has 'capacity' bytes, and 'allocator' gave it")]
     internal func fromStorage(allocator: maybe IAllocator, buffer: [*] u8, length, capacity: u64)->String
         where result from allocator
         where ends buffer
@@ -581,6 +583,7 @@ impl String
     //
     // The first bytes stay as they are, and a growth follows [[Core.String.grow]]: reserve before to choose the capacity.
     // A byte that was written through [[Core.String.storage]] below the capacity stays as it was written.
+    #[Swag.NeedsTrust("nothing wrote the new bytes")]
     #[Swag.Inline]
     mtd resizeUninitialized(newLength: u64)
         where ends .buffer
@@ -594,12 +597,17 @@ impl String
     //
     // They hold anything until then. A later change of the string can move them. Use [[Core.String.truncate]] to give back
     // those that were not used.
+    #[Swag.NeedsTrust("nothing wrote the new bytes")]
     mtd emplaceSlice(num: u64)->[..] u8
         where result from .buffer
         where ends .buffer
     {
         let first = .length
-        .resizeUninitialized(first + num)
+        #[Swag.Trusted("This function needs trust for the same bytes, and says so to its caller")]
+        {
+            .resizeUninitialized(first + num)
+        }
+
         return .toSlice()[first until]
     }
 
@@ -946,9 +954,12 @@ impl String
     {
         // Four bytes per rune in the worst case, and one more for the terminator.
         .clear()
-        let reserved = runes.count * 4
-        let written  = Utf8.fromUnicode(.emplaceSlice(reserved), runes)
-        .removeBack(reserved - written)
+        #[Swag.Trusted("The conversion writes the bytes that it counts, and the others leave the string before anything reads them")]
+        {
+            let reserved = runes.count * 4
+            let written  = Utf8.fromUnicode(.emplaceSlice(reserved), runes)
+            .removeBack(reserved - written)
+        }
     }
 
     // Converts the string to upper case in place.

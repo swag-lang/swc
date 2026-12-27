@@ -460,7 +460,7 @@ impl SetDecoder
     private mtd decodeFrame(index: u32) fail
         where ends .indices
     {
-        .indices.resizeUninitialized(.frames[index].storedSize() + 3)
+        .indices.resize(.frames[index].storedSize() + 3)
         try IndexedFrame.decodeIndices(.indices.toSlice(), ref .frames[index])
         if .frames[index].isClipped()
         {

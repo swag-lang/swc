@@ -70,7 +70,7 @@ impl Event
         }
 
         let nativeName = Utf16.toZeroTerminated(Format.toString("Local\\%", name))
-        .handle = try CreateEventW(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, nativeName.storage())
+        .handle = try CreateEventW(null, manual ? TRUE : FALSE, initState ? TRUE : FALSE, nativeName.toSlice().buffer)
     }
 
     // Closes the native event handle; repeated calls do nothing.

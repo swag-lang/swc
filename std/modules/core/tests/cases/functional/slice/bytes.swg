@@ -97,11 +97,22 @@ struct Addressed
 {
     var bytes: Array!{u8}
     bytes.add(7)
-    let room = bytes.emplaceSlice(3)
-    Slice.fill(room, 9)
-    Swag.require(room.count == 3)
-    Swag.require(Slice.equals(bytes.toSlice(), [7_u8, 9, 9, 9]))
-    Swag.require(bytes.emplaceSlice(0).count == 0 and bytes.count == 4)
+    #[Swag.Trusted("The next line writes the three elements")]
+    {
+        let room = bytes.emplaceSlice(3)
+        Slice.fill(room, 9)
+        Swag.require(room.count == 3)
+        Swag.require(Slice.equals(bytes.toSlice(), [7_u8, 9, 9, 9]))
+        Swag.require(bytes.emplaceSlice(0).count == 0 and bytes.count == 4)
+    }
+
+    // The elements that a call adds with a value have the one of their type, also in a place that was used before.
+    bytes.clear()
+    let zeros = bytes.emplaceInitSlice(4)
+    Swag.require(Slice.equals(zeros, [0_u8, 0, 0, 0]))
+    zeros[3] = 5
+    Swag.require(bytes.count == 4 and bytes[3] == 5)
+    Swag.require(bytes.emplaceInitSlice(0).count == 0 and bytes.count == 4)
 }
 
 #test

@@ -103,7 +103,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
     // Read in file order even when the collection's directory is sorted by tag.
     tables.sort(func(a, b) => a.sourceOffset <=> b.sourceOffset)
     result.reserve(memberSize)
-    discard result.emplaceSlice(memberSize - directorySize)
+    discard result.emplaceInitSlice(memberSize - directorySize)
     let bytes  = result.toSlice()
     var target = directorySize
     for table in tables
@@ -307,7 +307,7 @@ private func readCompleteFont(stream: *File.FileStream, length: u64)->Array!{u8}
         return result
     }
 
-    let kept = try readFontRange(stream, 0, result.emplaceSlice(length), cursorAtOffset: true)
+    let kept = try readFontRange(stream, 0, result.emplaceInitSlice(length), cursorAtOffset: true)
     result.truncate(kept)
     return result
 }

@@ -185,7 +185,7 @@ internal func developCanonSmallPreview(bytes: [..] const u8, options: DecodeOpti
     }
 
     var samples: Array!{u16}
-    let decoded = samples.emplaceSlice(count * 2)
+    let decoded = samples.emplaceInitSlice(count * 2)
     try decodeCanonSmallLossless(jpeg, ref layout.slices, decoded.buffer)
     result.image.allocPixels()
     try renderCanonSmallPreview(ref result.image, ref layout, decoded, step)

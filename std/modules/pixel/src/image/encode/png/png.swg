@@ -422,7 +422,7 @@ impl Encoder
 
             // Read non-interlaced native rows directly and convert their output byte order.
             let row    = pixels[start until start + lineBytes]
-            let output = .bufferToCompress.emplaceSlice(lineBytes + 1)
+            let output = .bufferToCompress.emplaceInitSlice(lineBytes + 1)
             if .rowInfo.rowNum
             {
                 if .encodeDirectRow(output, row, pixels[start + stride until start + stride + lineBytes], native16Rows)
@@ -533,7 +533,7 @@ impl Encoder
         let exactLimit = format == .Gray8 ? Math.min(options.paletteColors, 16) : options.paletteColors
         let source     = image.convertedTo(.RGBA8)
         var colors: Array!{u32}
-        colors.resizeUninitialized(source.pixels.count / 4)
+        colors.resize(source.pixels.count / 4)
         Slice.copy(Slice.asMutableBytes(colors.toSlice()), source.pixels.toSlice())
         let pixels = colors.toSlice()
         if buildExactPalette(ref .indexed, pixels, options.palette == .Exact ? exactLimit : options.paletteColors)

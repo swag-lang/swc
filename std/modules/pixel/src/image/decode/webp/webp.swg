@@ -467,7 +467,7 @@ func vp8DecodeAlpha(source: [..] const u8, width, height: s32, alpha: *Array!{u8
         var reader = LosslessBitReader{source: source[1 to]}
         var rgba: Array!{u8}
         try losslessDecodeStream(ref reader, ref rgba, width, height)
-        alpha.resizeUninitialized(pixelCount)
+        alpha.resize(pixelCount)
 
         const GreenBytes = cast(U8x16, [1_u8, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
         let alphaData = alpha.toSlice()

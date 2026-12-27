@@ -1634,7 +1634,7 @@ func losslessDecodePixels(reader: *LosslessBitReader, result: *Array!{u8}, width
     }
 
     result.grow(Math.max(cast(u64, minimumCapacity), byteCount))
-    result.resizeUninitialized(byteCount)
+    result.resize(byteCount)
     let output = losslessWords(result)
     let first  = ref groups[0]
 
@@ -2177,7 +2177,7 @@ func losslessInverseColorIndexing(transform: *LosslessTransform, pixels: *Array!
     let bitsPerPixel = 8_u32 >> transform.bits
     let valueMask    = (1_u32 << bitsPerPixel) - 1
     var decoded: Array!{u8}
-    decoded.resizeUninitialized(4 * width * rows)
+    decoded.resize(4 * width * rows)
 
     let usePairs = transform.bits < 3 and width >= 8 and decoded.count >= 32768
     var pairs: [256] u64

@@ -21,5 +21,5 @@ func macAddress()->u64
         }
     }
 
-    return Math.readLittleEndian!{u64}(info[0].address)
+    return Math.readLittleEndian!{u64}(info[0].address, 0)
 }

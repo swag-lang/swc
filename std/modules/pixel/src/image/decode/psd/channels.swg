@@ -260,7 +260,7 @@ func storeInks(image: *Image, layout: ColorLayout, planes: [..] Plane, channels:
     }
 
     var scratch: Array!{u8}
-    scratch.resizeUninitialized(layout.rowBytes(cast(u64, image.width)) * chosen.count)
+    scratch.resize(layout.rowBytes(cast(u64, image.width)) * chosen.count)
     try storeInkRows(image, ref layout, chosen.toSlice(), inks.toSlice(), scratch.toSlice())
 }
 

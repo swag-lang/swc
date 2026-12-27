@@ -228,7 +228,7 @@ func makeFusedLiterals(coding: *const EntropyCode)->Array!{Array!{u32}}
         let indexMask  = (1_u32 << table.width) - 1
         let source     = table.lookup.toSlice()
         let entries    = 1_u32 << FusedLiteralBits
-        result[cluster].resizeUninitialized(entries)
+        result[cluster].resize(entries)
         let destination = result[cluster].toSlice()
         for key in entries
         {
@@ -526,7 +526,7 @@ impl ResidualRun
         if not .repeatOnly
         {
             let size = 1_u32 << (32 - Math.leadingZeros(Math.min(capacity, LzWindow) - 1))
-            .history.resizeUninitialized(size)
+            .history.resize(size)
             .windowMask = size - 1
         }
     }

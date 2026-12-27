@@ -358,7 +358,7 @@ internal func readRafPacked!{Bits: u32}(source: [..] const u8, bit: u64)->u32
 }
 
 #[Swag.Inline]
-internal func readRaf14BayerPairs(source: [*] const u8, offset: u64)->Math.Simd.U32x4
+internal func readRaf14BayerPairs(source: [..] const u8, offset: u64)->Math.Simd.U32x4
 {
     using Math.Simd
 
@@ -367,7 +367,7 @@ internal func readRaf14BayerPairs(source: [*] const u8, offset: u64)->Math.Simd.
     const First     = cast(U8x16, [0_u8, 1, 2, 3, 5, 6, 7, 0, 9, 10, 11, 4, 14, 15, 8, 9])
     const Second    = cast(U8x16, [6_u8, 7, 0, 1, 11, 4, 5, 6, 15, 8, 9, 10, 12, 13, 14, 15])
     const EvenPairs = cast(U32x4, [0xFFFF_FFFF_u32, 0, 0xFFFF_FFFF, 0])
-    let bytes   = load(source + (offset & ~3_u64))
+    let bytes   = Slice.loadAt!{U8x16}(source, offset & ~3_u64)
     let windows = cast #bit(U32x4, shuffle(bytes, offset & 2 ? Second : First))
     return select(EvenPairs, windows >> 4, windows & splat(0x0FFF_FFFF_u32))
 }

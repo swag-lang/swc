@@ -24,10 +24,10 @@ internal impl ReconstructedPlane
         .height  = cast(u64, stream.rows) * .rows * 4
 
         // Tile reconstruction initializes every block, with the grid bounded by reconstructFrame.
-        discard .samples.emplaceAddress(cast(u32, .width * .height))
+        discard .samples.emplaceInitSlice(.width * .height)
         if stream.overlap == 2
         {
-            discard .lowpass.emplaceAddress(cast(u32, .width * .height / 16))
+            discard .lowpass.emplaceInitSlice(.width * .height / 16)
         }
     }
 

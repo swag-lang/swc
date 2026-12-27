@@ -53,7 +53,7 @@ struct CompressScratch
 func applyZipPredictor(source: [..] const u8, output: *Array!{u8})
     where ends output
 {
-    output.resizeUninitialized(source.count)
+    output.resize(source.count)
     let low   = output.toSlice()
     let high  = low[(source.count + 1) / 2 to]
     let pairs = source.count / 2
@@ -161,7 +161,7 @@ func roundPxr24(bits: u32)->u32
 func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, output: *Array!{u8})
     where ends output
 {
-    output.resizeUninitialized(source.count)
+    output.resize(source.count)
     let packed = output.toSlice()
     var used: u64
     for row in rows
@@ -219,7 +219,7 @@ func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64,
         }
     }
 
-    output.resizeUninitialized(used)
+    output.resize(used)
 }
 
 // Divides by a power of two and rounds ties to the even result.

@@ -211,7 +211,7 @@ impl Encoder
         let pass     = .rowInfo.pass
         let rowBytes = cast(u64, .subimage[pass].scanlineWidth) - 1
         let line     = .rowInfo.scanlineIdx & 1
-        let output   = .bufferToCompress.emplaceSlice(rowBytes + 1)
+        let output   = .bufferToCompress.emplaceInitSlice(rowBytes + 1)
         .convertRow(row, .lines[line].toSlice()[until rowBytes])
         if not .rowInfo.scanlineIdx
         {

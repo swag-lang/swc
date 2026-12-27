@@ -181,7 +181,7 @@ func readAnsCounts(input: *BitInput, counts: *[256] u32, alphabet: u32) fail
 func makeAnsTable(counts: *const ([256] u32), alphabet: u32)->AnsTable fail
 {
     var result: AnsTable
-    let table = result.slots.emplaceSlice(AnsRange)
+    let table = result.slots.emplaceInitSlice(AnsRange)
     var total: u32
     for symbol in alphabet
     {

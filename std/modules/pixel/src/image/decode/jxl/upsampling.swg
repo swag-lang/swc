@@ -101,7 +101,7 @@ func upsampleRows(work: *const UpsampleWork, target: [..] f32, start, end: u32)
     let lines  = source.samples.toSlice()
     var ring   = openRing(lines, source.stride, source.width, source.height, start, end, 2)
     var scratch: Array!{f32}
-    scratch.resizeUninitialized(stride * factor)
+    scratch.resize(stride * factor)
     let line = scratch.toSlice()
     for y in start until end
     {

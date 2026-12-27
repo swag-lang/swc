@@ -1215,7 +1215,7 @@ impl Decoder
         }
 
         var samples: Array!{u8}
-        samples.resizeUninitialized(samplesSize)
+        samples.resize(samplesSize)
         if not .defilterImage(samples.toSlice())
         {
             fail InvalidFormatError{"invalid PNG row filter"}

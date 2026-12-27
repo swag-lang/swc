@@ -126,7 +126,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         {
             names.postOffsets.reserve(customCount)
             defer #fail names.postOffsets.clear()
-            let offsets = names.postOffsets.emplaceSlice(customCount)
+            let offsets = names.postOffsets.emplaceInitSlice(customCount)
             var offset  = customOffset
             var checked = 0_u64
 
@@ -187,7 +187,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 offset         += cast(u32, length) + 1
             }
 
-            names.postOffsets.resizeUninitialized(customCount)
+            names.postOffsets.resize(customCount)
         }
 
         names.postStrings = postTable

@@ -70,13 +70,12 @@ private impl SonySrfPad
         let at = .cursor
 
         // The extra word mirrors slot zero for a vector whose last lane wraps.
-        let values = .values.buffer
-        let left   = values + at + 1
-        let right  = values + ((at + 65) & 127)
-        let first  = load(left) ^ load(right)
-        let second = load(left + 4) ^ load(right + 4)
-        store(values + at, first)
-        store(values + at + 4, second)
+        let left   = at + 1
+        let right  = (at + 65) & 127
+        let first  = Slice.loadAt!{U32x4}(.values, left) ^ Slice.loadAt!{U32x4}(.values, right)
+        let second = Slice.loadAt!{U32x4}(.values, left + 4) ^ Slice.loadAt!{U32x4}(.values, right + 4)
+        Slice.storeAt(.values, at, first)
+        Slice.storeAt(.values, at + 4, second)
         if not at
         {
             .values[128] = .values[0]

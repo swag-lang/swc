@@ -92,8 +92,12 @@ impl Guid128
     mtd const toString()->String
     {
         var result: #returntype
-        result.resizeUninitialized(36)
-        .toString(result.toSlice())
+        #[Swag.Trusted("The next call writes the 36 characters")]
+        {
+            result.resizeUninitialized(36)
+            .toString(result.toSlice())
+        }
+
         return result
     }
 

@@ -13,7 +13,7 @@ using Core
             {
                 let input = byteHalfTestImage(format, mode, size[0], size[1])
                 let reference = input.halved()
-                let result = expect input.halvedByteGpu(device)
+                let result = expect input.halvedIntegerGpu(device)
                 assertByteHalfImage(ref result, ref reference, ref input)
             }
         }
@@ -44,7 +44,7 @@ using Core
     }
 
     let reference = input.halved()
-    let result = expect input.halvedByteGpu(device)
+    let result = expect input.halvedIntegerGpu(device)
     assertByteHalfImage(ref result, ref reference, ref input)
 }
 
@@ -59,13 +59,13 @@ using Core
         Slice.storeAt(bytes, i * 4, 0x00FF7F01_u32)
     }
 
-    let uncovered = expect input.halvedByteGpu(device)
+    let uncovered = expect input.halvedIntegerGpu(device)
     Swag.require(Slice.loadAt!{u32}(uncovered.pixels.toSlice()) == 0)
 
     // A nonzero source alpha survives into the color computation even when the
     // final stored alpha rounds to zero.
     Slice.storeAt(bytes, 0, 0x01AA5231_u32)
-    let faint = expect input.halvedByteGpu(device)
+    let faint = expect input.halvedIntegerGpu(device)
     Swag.require(Slice.loadAt!{u32}(faint.pixels.toSlice()) == 0x00AA5231)
     let reference = input.halved()
     assertByteHalfImage(ref faint, ref reference, ref input)
@@ -92,8 +92,15 @@ using Core
     Swag.require(Slice.equals(thin.pixels.toSlice(), before.pixels.toSlice()))
     Swag.require(thin.metadata[0].signature == 37)
 
-    let unsupported = byteHalfTestImage(.RGB8, .Straight, 3, 5)
+    let unsupported = byteHalfTestImage(.RGBF16, .Straight, 3, 5)
     error = {}
     discard catch unsupported.halved(.Gpu) into error
     Swag.require(error.value() is ImageProcessingError)
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedHalf(device)
 }

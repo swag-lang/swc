@@ -123,11 +123,10 @@ on the GPU. They use the eager fill color encoding and preserve every retained s
 exactly. Negative margins trim the corresponding edges. If the margins remove every
 source pixel, the result consists of the fill color.
 
-[[Pixel.Image.halve]] and [[Pixel.Image.halved]] support GPU 2-by-2 box filtering on RGBA8
-and BGRA8. The filter uses complete boxes starting at the bottom-left pixel. Premultiplied
-samples round down and match the CPU exactly. Straight samples weight colors by alpha
-and stay within one sample unit of the CPU. Straight alpha matches exactly away from
-half-byte rounding ties.
+[[Pixel.Image.halve]] and [[Pixel.Image.halved]] support GPU 2-by-2 box filtering on every
+packed 8-bit and 16-bit integer layout. The filter uses complete boxes starting at the
+bottom-left pixel. RGB8, BGR8 and premultiplied RGBA8/BGRA8 match the CPU exactly. Straight
+samples weight colors by alpha. Quantization differences are bounded to one stored sample unit.
 
 Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
 input while it runs and owns no device. Gpu placement keeps crops, resize, color adjustments,

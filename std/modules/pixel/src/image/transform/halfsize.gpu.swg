@@ -65,16 +65,104 @@ private func halveByteImage(push: ByteHalfPush)
                                                                   averageStoredBytePixels(a, b, c, d)
 }
 
+private struct PackedHalfPush
+{
+    source: Gpu.Canvas.ConstElements!{u32}
+    target: Gpu.Canvas.Elements!{u32}
+    sourceWidth, width: u32
+    gridWidth, sampleCount: u32
+    channels, bits: u32
+    rounding, straight: u32
+}
+
+private func readHalfSample(source: Gpu.Canvas.ConstElements!{u32}, index, lanes, bits, mask: u32)->u32
+{
+    return (source[index / lanes] >> ((index % lanes) * bits)) & mask
+}
+
+private func averagePackedHalfSample(push: PackedHalfPush, sample, lanes, mask: u32)->u32
+{
+    let pixel = sample / push.channels
+    let channel = sample % push.channels
+    let x = pixel % push.width
+    let y = pixel / push.width
+    let first = ((2 * y * push.sourceWidth + 2 * x) * push.channels)
+    let row = push.sourceWidth * push.channels
+    var samples, alpha: [4] u32
+    var sum, coverage: u32
+    for i in 4_u32
+    {
+        let start = first + (i / 2) * row + (i % 2) * push.channels
+        samples[i] = readHalfSample(push.source, start + channel, lanes, push.bits, mask)
+        sum += samples[i]
+        if push.straight != 0 and channel + 1 != push.channels
+        {
+            alpha[i] = readHalfSample(push.source, start + push.channels - 1, lanes, push.bits, mask)
+            coverage += alpha[i]
+        }
+    }
+
+    if push.straight == 0 or channel + 1 == push.channels
+    {
+        return (sum + push.rounding) / 4
+    }
+    if coverage == 0
+    {
+        return 0
+    }
+
+    // One product of two 16-bit samples fits in u32. Split each product before
+    // summing so neither a 64-bit accumulator nor float rounding is needed.
+    var quotient, remainder: u32
+    for i in 4_u32
+    {
+        let weighted = samples[i] * alpha[i]
+        quotient += weighted / coverage
+        remainder += weighted % coverage
+    }
+    return quotient + (remainder + coverage / 2) / coverage
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func halvePackedIntegerImage(push: PackedHalfPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    if cell.x >= push.gridWidth
+    {
+        return
+    }
+
+    let word = cell.y * push.gridWidth + cell.x
+    let lanes = 32 / push.bits
+    let first = word * lanes
+    if first >= push.sampleCount
+    {
+        return
+    }
+
+    let mask = (1_u32 << push.bits) - 1
+    var packed: u32
+    for lane in lanes
+    {
+        let sample = first + lane
+        if sample < push.sampleCount
+        {
+            packed |= averagePackedHalfSample(push, sample, lanes, mask) << (lane * push.bits)
+        }
+    }
+    push.target[word] = packed
+}
+
 public impl Image
 {
     // Halves the image with a 2-by-2 box filter and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu accepts straight and premultiplied
-    // RGBA8 and BGRA8. If supplied, the hardware compute device is borrowed for this call.
+    // Cpu and Auto use the eager implementation. Gpu accepts all packed 8-bit and 16-bit
+    // integer formats. If supplied, the hardware compute device is borrowed for this call.
     // Both dimensions must be at least two. The last stored row or column of an odd extent
-    // is omitted. Premultiplied samples round down, matching the CPU exactly. Straight samples
-    // average color with alpha weights and can differ from the CPU by one 8-bit unit.
-    // Straight alpha matches exactly away from half-byte rounding ties.
+    // is omitted. RGB8, BGR8 and premultiplied RGBA8/BGRA8 round down, matching the CPU.
+    // Straight samples average color with alpha weights. Other integer results can differ
+    // from the CPU by one stored sample unit at rounding ties.
     // Failure leaves the previous image intact.
     mtd halve(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -114,9 +202,9 @@ impl Image
     private mtd const checkHalfCompute() fail
     {
         try .checkPixelMapCompute()
-        if .pixelFormat != .RGBA8 and .pixelFormat != .BGRA8
+        if not .pixelFormat.isNormalizedInteger()
         {
-            fail ImageProcessingError{"GPU half-size filtering supports RGBA8 and BGRA8"}
+            fail ImageProcessingError{"GPU half-size filtering requires a packed integer image"}
         }
         if .width < 2 or .height < 2
         {
@@ -134,19 +222,29 @@ impl Image
             {
                 fail ImageProcessingError{"Image half-size filtering needs a hardware compute device"}
             }
-            return try .halveBytesOnDevice(borrowed)
+            return try .halveOnDevice(borrowed)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try .halveBytesOnDevice(owned)
+        return try .halveOnDevice(owned)
     }
 
-    internal mtd const halvedByteGpu(device: Gpu.IDevice)->Image fail
+    internal mtd const halvedIntegerGpu(device: Gpu.IDevice)->Image fail
         where waits
     {
         try .checkHalfCompute()
-        return try .halveBytesOnDevice(device)
+        return try .halveOnDevice(device)
+    }
+
+    private mtd const halveOnDevice(device: Gpu.IDevice)->Image fail
+        where waits
+    {
+        if .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
+        {
+            return try .halveBytesOnDevice(device)
+        }
+        return try .halvePackedOnDevice(device)
     }
 
     private mtd const halveBytesOnDevice(device: Gpu.IDevice)->Image fail
@@ -168,6 +266,43 @@ impl Image
         defer compute.close()
         try compute.dispatchTransformBytes(Swag.Shader.of!{ByteHalfPush}(halveByteImage), .pixels.toSlice(), result.pixels.toSlice(),
                                            bind, push.width, push.height)
+        return #move result
+    }
+
+    private mtd const halvePackedOnDevice(device: Gpu.IDevice)->Image fail
+        where waits
+    {
+        let source = .pixels.toSlice()
+        let aligned = source.count & ~3_u64
+        let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned])
+        defer releaseImageComputeBuffer(device, input)
+        if aligned < source.count
+        {
+            var tail: [4] u8
+            Slice.copy(tail[until source.count - aligned], source[aligned to])
+            try device.writeBuffer(input.handle, aligned, tail)
+        }
+
+        var result = .createSimilar(.width / 2, .height / 2)
+        let words = cast(u32, (result.byteCount + 3) / 4)
+        let gridWidth = Math.min(words, 4096_u32)
+        let rows = (words + gridWidth - 1) / gridWidth
+        let bits = .pixelFormat.bitDepth()
+        let channels = cast(u32, .pixelFormat.channels())
+        let rgb8 = .pixelFormat == .RGB8 or .pixelFormat == .BGR8
+        let push = PackedHalfPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                  sourceWidth: cast(u32, .width), width: cast(u32, result.width),
+                                  gridWidth: gridWidth, sampleCount: cast(u32, result.byteCount / (bits / 8)),
+                                  channels: channels, bits: bits, rounding: rgb8 ? 0 : 2,
+                                  straight: .pixelFormat.hasAlpha() and .alphaMode == .Straight ? 1 : 0}
+        let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PackedHalfPush
+        {
+            var args = push
+            args.target = target
+            return args
+        }
+
+        try result.writePackedCompute(Swag.Shader.of!{PackedHalfPush, .Compute}(halvePackedIntegerImage), bind, gridWidth, rows, device)
         return #move result
     }
 }

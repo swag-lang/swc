@@ -29,12 +29,13 @@ func verifyVulkanHalf(hardware: bool) fail
                 }
                 else
                 {
-                    let result = try input.halvedByteGpu(device)
+                    let result = try input.halvedIntegerGpu(device)
                     assertByteHalfImage(ref result, ref reference, ref input)
                 }
             }
         }
     }
+    try verifyPackedHalf(device, hardware ? device : null)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

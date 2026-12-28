@@ -423,6 +423,16 @@ func fillNoise(push: ScalePush)
 A 'groupshared' variable has one copy for each workgroup. 'Swag.Shader.workgroupBarrier' waits
 for all the invocations of the workgroup, which then see what the others wrote there.
 
+Every invocation in the group must reach the same barriers in the same order. Guard
+the work on an element with a bounds test and place the barrier after that test.
+Returning early can leave the other invocations waiting.
+
+For compute shaders the compiler follows a bounded number of steps in workgroup
+'(0, 0, 0)', including inlined helpers. When two invocations demonstrably disagree,
+the diagnostic gives their zero-based local indices and the one-based barrier number.
+A branch that depends on a buffer or a push constant can stop the check. The program
+must still ensure participation for every group and every dispatch.
+
 An atomic such as 'Swag.Shader.atomicAdd' changes a number that several invocations change at
 once, in a buffer or in a 'groupshared' variable, and returns what it was. The number has 32 or 64
 bits. An atomic orders nothing else: 'Swag.Shader.memoryBarrier' does it for the memories that it names.

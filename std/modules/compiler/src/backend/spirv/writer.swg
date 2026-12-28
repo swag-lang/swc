@@ -68,11 +68,29 @@ impl SpirvWriter
         let shader   = ref module.device.shaders[index]
         let function = ref module.functions[shader.function]
         var result   = SpirvShader{name: function.name}
-        for ref inst in function.code where isCall(inst.op)
+        var hasBarrier = false
+        for ref inst in function.code
         {
-            result.failure  = "a call to a function that is not known when it is compiled, or that calls itself"
-            result.position = inst.position
-            return result
+            if isCall(inst.op)
+            {
+                result.failure  = "a call to a function that is not known when it is compiled, or that calls itself"
+                result.position = inst.position
+                return result
+            }
+
+            if inst.op == .Device and deviceCallOf(inst.detail) == .ControlBarrier
+            {
+                hasBarrier = true
+            }
+        }
+
+        if hasBarrier and shader.stage == .Compute
+        {
+            checkBarriers(function, shader.workgroup, ref result)
+            if result.failure.count != 0
+            {
+                return result
+            }
         }
 
         .module   = module

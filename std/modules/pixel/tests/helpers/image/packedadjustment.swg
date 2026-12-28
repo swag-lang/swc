@@ -2,13 +2,14 @@
 
 using Core
 
+const PackedAdjustmentTestCases: [11] struct {format: PixelFormat, alphaMode: AlphaMode} =
+    [{.RGB8, .Straight}, {.BGR8, .Straight}, {.Gray8, .Straight}, {.GrayAlpha8, .Straight},
+     {.Gray16, .Straight}, {.GrayAlpha16, .Straight}, {.RGB16, .Straight}, {.RGBA16, .Straight},
+     {.RGBA8, .Premultiplied}, {.BGRA8, .Premultiplied}, {.GrayAlpha8, .Premultiplied}]
+
 internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
 {
-    const Cases: [11] struct {format: PixelFormat, alphaMode: AlphaMode} =
-        [{.RGB8, .Straight}, {.BGR8, .Straight}, {.Gray8, .Straight}, {.GrayAlpha8, .Straight},
-         {.Gray16, .Straight}, {.GrayAlpha16, .Straight}, {.RGB16, .Straight}, {.RGBA16, .Straight},
-         {.RGBA8, .Premultiplied}, {.BGRA8, .Premultiplied}, {.GrayAlpha8, .Premultiplied}]
-    for entry in Cases
+    for entry in PackedAdjustmentTestCases
     {
         let format = entry.format
         let alphaMode = entry.alphaMode
@@ -77,11 +78,14 @@ internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.
 internal func verifyPackedFade(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
 {
     let tint = Color.fromArgb(19_u8, 217_u8, 17_u8, 83_u8)
-    for format in [PixelFormat.RGB8, .BGR8, .Gray8, .GrayAlpha8, .RGB16, .RGBA16, .Gray16, .GrayAlpha16]
+    for entry in PackedAdjustmentTestCases
     {
-        let dimension = format.bitDepth() == 16 ? 257 : 17
+        let format = entry.format
+        let alphaMode = entry.alphaMode
+        let associated = alphaMode == .Premultiplied
+        let dimension = format.bitDepth() == 16 or associated ? 257 : 17
         let channels = cast(u32, format.channels())
-        var input = Image.create(dimension, dimension, format)
+        var input = Image.create(dimension, dimension, format, alphaMode: alphaMode)
         input.setColorEncoding(.Srgb)
         input.metadata.add({tag: "fade", signature: 70})
         let bytes = input.pixels.toSlice()
@@ -90,7 +94,7 @@ internal func verifyPackedFade(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanD
             for channel in channels
             {
                 let at = i * channels + channel
-                let value = i * 31 + channel * 11353
+                let value = associated and channel + 1 == channels ? i >> 8 : i * 31 + channel * 11353
                 if format.bitDepth() == 16
                 {
                     Slice.storeAt(bytes, at * 2, cast #wrap(u16, value))
@@ -102,7 +106,7 @@ internal func verifyPackedFade(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanD
             }
         }
 
-        for blend in [0_f32, 0.321, 0.5, 1]
+        for blend in [0_f32, 0.321, 0.5, 1] where not associated or blend != 0.5
         {
             var native = input
             native.fade(tint, blend)
@@ -117,7 +121,7 @@ internal func verifyPackedFade(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanD
             }
 
             Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
-            Swag.require(actual.metadata[0].signature == 70 and actual.colorEncoding == .Srgb and actual.alphaMode == .Straight)
+            Swag.require(actual.metadata[0].signature == 70 and actual.colorEncoding == .Srgb and actual.alphaMode == alphaMode)
         }
     }
 }

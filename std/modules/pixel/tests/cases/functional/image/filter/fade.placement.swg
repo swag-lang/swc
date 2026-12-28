@@ -38,11 +38,15 @@ using Core
 {
     let target = Color.fromArgb(7_u8, 12_u8, 178_u8, 229_u8)
     let input = Image.create(2, 1, .RGBA8, [15_u8, 61, 49, 95, 10, 0, 74, 144], alphaMode: .Premultiplied)
-    var image = input
+    var unsupported = Image.create(2, 1, .RGBA16, alphaMode: .Premultiplied)
+    unsupported.fill(target)
+    let unsupportedBefore = unsupported
     var failure: Swag.Error
-    discard catch image.fade(target, 0.5, .Gpu) into failure
+    discard catch unsupported.fade(target, 0.5, .Gpu) into failure
     Swag.require(failure.value() is ImageProcessingError)
-    Swag.require(Slice.equals(image.pixels.toSlice(), input.pixels.toSlice()))
+    assertExpandedStorage(ref unsupported, ref unsupportedBefore)
+
+    var image = input
     Swag.require((expect image.fade(target, 0.5, .Auto)) == .Cpu)
     var reference = input
     reference.fade(target, 0.5)

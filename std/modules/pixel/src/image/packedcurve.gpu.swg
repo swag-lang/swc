@@ -89,7 +89,12 @@ private func packedCurveShader(push: PackedCurvePush)
             // The supported two- and four-byte pixels never cross a storage word.
             let alphaLane = lane + push.channels - 1 - channel
             let alpha = (original >> (alphaLane * 8)) & 255
-            let converted = isColor ? push.curve[alpha * 256 + sample] : sample
+            var converted = sample
+            if isColor
+            {
+                let offset = push.perChannel != 0 ? channel * 65536 : 0
+                converted = push.curve[offset + alpha * 256 + sample]
+            }
             packed |= converted << shift
         }
         else
@@ -107,8 +112,8 @@ private func packedCurveShader(push: PackedCurvePush)
 // One word per input code. The low half is the color result, the high half
 // is the alpha result. One curve is shared by all colors, or the curves
 // follow the packed color order. The first curve carries the alpha result.
-// For an associated byte curve, the table is indexed by stored alpha and color.
-// Its entries replace only color bytes.
+// An associated byte curve uses stored alpha and color to replace only color bytes.
+// Separate curves, when present, are in packed channel order.
 internal impl Image
 {
     mtd applyPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice) fail
@@ -129,9 +134,9 @@ internal impl Image
         let channels = cast(u32, .pixelFormat.channels())
         let pixels   = .byteCount / .bytesPerPixel
         let colors   = .pixelFormat.isGrayscale() ? 1_u32 : 3_u32
-        let curves   = byAlpha ? 256_u32 : perChannel ? colors : 1_u32
+        let curves   = (perChannel ? colors : 1_u32) * (byAlpha ? 256_u32 : 1_u32)
         Swag.assert((bits == 8 or bits == 16) and table.count == cast(u64, curves) << bits)
-        Swag.assert(not byAlpha or (bits == 8 and channels == colors + 1 and not perChannel))
+        Swag.assert(not byAlpha or (bits == 8 and channels == colors + 1))
         let curve = try createImageComputeBuffer(device, table.count * #sizeof(u32), Slice.asBytes(table))
         defer releaseImageComputeBuffer(device, curve)
 

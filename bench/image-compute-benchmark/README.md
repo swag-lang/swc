@@ -64,6 +64,20 @@ Append `--run-arg quick` to omit the 4K row. Append `--run-arg auto` for the def
 policy, which uses CPU when the caller provides no profile. Select a physical adapter with
 `SWAG_VULKAN_ADAPTER` when running the GPU probe.
 
+### Adjacent color operations
+
+Append `--run-arg color-pair` to apply gamma and contrast before the histogram. The resident
+plan composes their exact byte tables into one dispatch. Append `--run-arg eager` to run the
+same operators through their synchronous Image overloads. Both plans compare every output sample
+and histogram bin against the native reference on each iteration. Run them in separate processes
+with an identical device selection to compare time to the same usable output. The resident trace
+reports transfers and waits. Both modes also report the driver pipeline binds in the final run.
+
+```text
+swc run -f bench/image-compute-benchmark/batch.swgs -e native -bc release --run-arg gpu --run-arg color-pair
+swc run -f bench/image-compute-benchmark/batch.swgs -e native -bc release --run-arg gpu --run-arg color-pair --run-arg eager
+```
+
 ### Physical resident baseline
 
 Revision `44ecfef3f3743cb584e9356f99b88ada4adc6bdc` on Windows 11 build 26300, native Release.

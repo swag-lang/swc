@@ -1105,7 +1105,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.135 — Optimize portable kernels under an explicit numerical contract
 
 - Tags: #optim #validate #memory #gpu #simd #compiler
-- Next: Measure two pointwise Pixel passes and the Coral stencil using design.gpu.016. Fuse adjacent
+- Evidence: the Pixel batch composes adjacent gamma and contrast lookup tables with exact byte
+  parity. The image benchmark compares the same crop, resize, color pair and histogram through
+  resident and eager placement. It reports first-to-output and warm percentiles, validates every
+  resulting pixel and histogram bin, and records the resident transfer counts.
+- Next: collect both physical measurements and compare the Coral stencil using design.gpu.016. Fuse adjacent
   pointwise passes only with identical domains, compatible rounding and no observable intermediate, alias
   conflict, atomic effect or required synchronization.
 - Compare native vectorization against the pool baseline. Try shared tiles with halos for stencils and a

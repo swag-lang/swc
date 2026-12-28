@@ -67,9 +67,9 @@ supported arithmetic and bitwise expressions of the absolute index. The example 
 to supply the optional hardware provider.
 The GPU also supports checked unsigned sum, minimum and maximum reductions over one contiguous input,
 bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`.
-Rectangular kernels can read immediate neighbors from an immutable input with clamped, periodic,
-mirrored or constant borders. A missing provider
-or device fails the forced operation before it changes the destination. Each reduction includes the
+Rectangular kernels can read immediate neighbors with clamped, periodic, mirrored or constant
+borders. A forced unsigned map can use two independent read-only inputs. A missing provider or
+device fails the forced operation before it changes the destination. Each reduction includes the
 initial value once and publishes it after merging.
 
 `Swag.chooseCompute` compares native work, startup, pipeline creation, transfers, submission and

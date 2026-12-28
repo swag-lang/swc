@@ -423,6 +423,42 @@ flagged with a reference defect (below) print as `flagged` lines, which neither 
 
 The tests of the metrics run with `python3 bench/render-benchmark/test_benchimage.py`.
 
+## Punctual-light cutoff
+
+The scale driver can measure the CPU cluster list against an exhaustive sum of incident
+illuminance. This isolates the cutoff from shading, tone mapping and exposure metering. The view
+uses 1280 × 720 pixels and a vertical field of view of 90°, with a depth interval of 64.5–70 m.
+The receiver lies on the axis at 65 m. The 1 cd lamps are either coincident at the eye or spread
+over a 16 m square in its plane.
+
+```sh
+bench_root="$(pwd)"
+bench_output=/path/to/benchmark-output
+SWAG_PATH="$bench_root" "$bench_root/tools/compiler/swc/.output/release/swc" run \
+  -d "$bench_root/bench/render-benchmark/scale" \
+  --module-file "$bench_root/bench/render-benchmark/module.swg" -n prismscale -bc release \
+  --work-dir "$bench_output/work" --out-dir "$bench_output/out" \
+  --engine native --run-arg cutoff --run-arg 41
+```
+
+The last argument gives the number of exposure samples from 1 to 1.04. Each CSV row reports
+the number of candidates in the receiver's cluster and the incident lux before exposure. The
+reference includes inverse-square falloff and the receiver's incidence cosine.
+
+On the Release Linux run with 41 samples, the largest step occurred between exposures 1.029
+and 1.030 for both layouts. The cluster box can admit a lamp before its computed reach covers
+the receiver's exact depth.
+
+| Lamps | Coincident step (lux) | Spread step (lux) | Spread at exposure 1.04 (lux) | Spread reference (lux) |
+|---:|---:|---:|---:|---:|
+| 1 | 0.000237 | 0.000237 | 0.000237 | 0.000237 |
+| 100 | 0.023669 | 0.014009 | 0.021013 | 0.023320 |
+| 1,000 | 0.236686 | 0.130271 | 0.211094 | 0.233232 |
+| 10,000 | 2.366864 | 1.351861 | 2.124122 | 2.331636 |
+
+With an authored range of 64 m, all counts yield zero incident light at the receiver throughout
+the sweep. The unbounded spread of 10,000 lamps still loses about 0.208 lux at exposure 1.04.
+
 ## Camera
 
 The camera is part of the manifest: the top-level `camera` entry gives the default, and a scene's

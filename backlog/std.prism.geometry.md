@@ -1146,9 +1146,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
   stationary camera at the geometry budget. Count pending slots, completed tickets,
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
-- Evidence: a selected patch that fails the geometry budget can still trigger a frame
-  join before allocation. Active transitions also join when publishing or retiring
-  buffers a renderer job can still borrow.
+- Evidence: refinement and morph poll their device ticket before joining the renderer.
+  A delayed completion regression preserves the in-flight CPU frame until the result
+  can publish. A selected patch that fails the geometry budget can still trigger a
+  join before allocation.
 - Done when: quantify p95 and p99 waits with refinement off, steady and changing.
   Skip joins for requests that cannot allocate if the trace shows a stall. Verify
   camera, depth and shadow agreement under delayed completion and cancellation.
@@ -1213,9 +1214,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile topology creation and upload bytes during sustained travel after adaptive
   subdivision. If topology churn remains material, prototype one camera-centred clipmap
   ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
-- Evidence: the flight reports the number of GPU topology builds and generated index bytes
-  separately from peak patch residency. A native factor-two to four to two transition writes
-  10,368 index bytes in three builds. Stationary and budget-blocked updates build no topology.
+- Evidence: patches with matching lattice and factor share GPU indices through their last
+  reader. Two factor-four patches with four source quads per side generate one 6,528-byte
+  index buffer and both fit the corresponding residency budget. The flight reports topology
+  generation separately from patch residency.
 - Done when: record the adoption decision from a matched comparison of update p95, upload
   volume, residency, silhouette error and seams on flat and alpine routes. Require stable
   joins to the far cut through negative coordinates, origin shifts and teleports.

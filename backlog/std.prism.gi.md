@@ -3376,15 +3376,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   screen boundary, capture handoff or roughness fade.
 - Related: std.prism.gi.024, std.prism.gi.112, std.prism.gi.139, std.prism.gi.141
 
-### std.prism.gi.160 — Keep baked and dynamic lighting coherent through residency changes
+### std.prism.gi.160 — Check moving shadow and reflection sources during irradiance residency changes
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Place two instances on different atlas islands with a mobile blocker. Evict and restore
-  the irradiance map, directional coefficients, keyed shadow channels and reflection cubes
-  independently. Cross a baked-volume boundary and change the strongest pair of captures.
-- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#L29)
-  permits independent residency of directional and shadow textures.
-- Done when: Verify atlas then volume then dynamic diffuse precedence, no bleed across UV
-  islands and correct light keys while dynamic shadows stay active. Log texture residency, mip
-  changes, linear radiance jumps and fallback duration with a fully resident control.
+- Next: Add a moving blocker to the two-island fixture and evict and restore reflection cubes
+  while the keyed shadow channels change residency. Cross a baked-volume boundary and change
+  the strongest pair of captures.
+- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
+  permits independent residency of directional and shadow textures. The functional fixture
+  covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
+- Done when: The moving shadows and reflection handoff remain coherent with the diffuse
+  precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
+  and fallback duration with a fully resident control.
 - Related: std.prism.gi.156, std.prism.gi.007, std.prism.gi.159

@@ -64,13 +64,23 @@ private impl TerrainPatchLayout
                 cast(u64, indexCount) * #sizeof(u32), materialHeight ? cast(u64, grid) * #sizeof(f32) : 0}
     }
 
-    mtd const bytes()->u64 => 2 * .vertices + .colors + .indices + .heights
+    mtd const bytes(includeIndices: bool)->u64 => 2 * .vertices + .colors + .heights + (includeIndices ? .indices : 0)
 
-    mtd const fits(limit, budget, used: u64)->bool
+    mtd const fits(limit, budget, used: u64, includeIndices: bool)->bool
     {
         return .vertices <= limit and .colors <= limit and .indices <= limit and .heights <= limit and
-               used < budget and .bytes() <= budget - used
+               used < budget and .bytes(includeIndices) <= budget - used
     }
+}
+
+private struct TerrainPatchTopology
+{
+    quads, factor: u32
+    indices: BufferHandle
+    entry: Descriptor
+    bytes: u64
+    users: u32
+    built, queued: bool
 }
 
 private struct TerrainPatch
@@ -82,13 +92,12 @@ private struct TerrainPatch
     baseOccluder: OccluderSurface
     positions:    [2] BufferHandle
     colors:       BufferHandle
-    indices:      BufferHandle
     heights:      BufferHandle
     input:        Descriptor
     paint:        Descriptor
     outputs:      [2] Descriptor
     weights:      Descriptor
-    topology:     Descriptor
+    topology:     u64
     heightEntry:  Descriptor
     vertexCount:  u32
     indexCount:   u32
@@ -105,19 +114,18 @@ private struct TerrainPatch
 
 private impl TerrainPatch
 {
-    func create(device: IDevice, gpu: *const GpuPrimitive, request: TerrainPatchRequest, layout: TerrainPatchLayout)->TerrainPatch fail
+    func create(device: IDevice, gpu: *const GpuPrimitive, request: TerrainPatchRequest, layout: TerrainPatchLayout, topology: u64)->TerrainPatch fail
     {
         let baseSide  = request.quads + 1
         let baseCount = baseSide * baseSide + baseSide * 4
         var result    = TerrainPatch{request,
                                      base: {vertices: gpu.vertices, extras: gpu.extras, indices: gpu.indices},
                                      baseCount: gpu.indexCount, baseBox: gpu.drawBounds, baseOccluder: gpu.occluder,
-                                     vertexCount: layout.vertexCount, indexCount: layout.indexCount, bytes: layout.bytes()}
+                                     topology: topology, vertexCount: layout.vertexCount, indexCount: layout.indexCount, bytes: layout.bytes(false)}
         defer #fail result.release(device)
 
         let vertices = layout.vertices
         let colors   = layout.colors
-        let indices  = layout.indices
         result.input = try device.createBufferDescriptor(gpu.vertices, 0, cast(u64, baseCount) * #sizeof(Vertex))
         result.paint = try device.createBufferDescriptor(gpu.extras, 0, cast(u64, baseCount) * PaintStride)
         for slot in 2
@@ -127,9 +135,7 @@ private impl TerrainPatch
         }
 
         result.colors   = try device.createBuffer({size: colors, usage: .Vertex | .Storage}, [])
-        result.indices  = try device.createBuffer({size: indices, usage: .Index | .Storage}, [])
         result.weights  = try device.createBufferDescriptor(result.colors, 0, colors)
-        result.topology = try device.createBufferDescriptor(result.indices, 0, indices)
         if layout.heights
         {
             result.heights     = try device.createBuffer({size: layout.heights, usage: .Storage}, [])
@@ -144,7 +150,6 @@ private impl TerrainPatch
         device.destroyDescriptor(.input)
         device.destroyDescriptor(.paint)
         device.destroyDescriptor(.weights)
-        device.destroyDescriptor(.topology)
         device.destroyDescriptor(.heightEntry)
         for index in 2
         {
@@ -153,11 +158,10 @@ private impl TerrainPatch
         }
 
         device.destroyBuffer(.colors)
-        device.destroyBuffer(.indices)
         device.destroyBuffer(.heights)
     }
 
-    mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, relief, blend: f32, materialTable, material: u32, bakeHeight: bool)
+    mtd record(commands: *CommandList, pipeline, detailPipeline: PipelineHandle, relief, blend: f32, materialTable, material: u32, bakeHeight: bool, build: maybe *const TerrainPatchTopology)
     {
         let factor = .request.factor
         let output = .drawn ^ 1
@@ -166,14 +170,18 @@ private impl TerrainPatch
         let seed   = (cast #bit (u32, origin.x)) ^ cast(u32, (cast(u64, cast #bit (u32, origin.z)) * 0x9E3779B9_u64) & Swag.U32.Max)
         let eased  = terrainReliefWeight(blend)
         let push   = Shading.TerrainTessellationPush{
-            .input.index, .paint.index, .outputs[output].index, .weights.index, .topology.index,
+            .input.index, .paint.index, .outputs[output].index, .weights.index, build ? build.entry.index : 0,
             .request.quads, factor, seed, cast(u32, not .visible),
             relief * eased, cast(f32, .request.width / (.request.quads * factor)),
             .heightEntry.index, materialTable, material}
         commands.barrier(Barrier.ofBuffer(vertex, .AnyRead, .ShaderWrite))
+        if build
+        {
+            commands.barrier(Barrier.ofBuffer(build.indices, .AnyRead, .ShaderWrite))
+        }
+
         if not .visible
         {
-            commands.barrier(Barrier.ofBuffer(.indices, .AnyRead, .ShaderWrite))
             commands.barrier(Barrier.ofBuffer(.colors, .AnyRead, .ShaderWrite))
         }
 
@@ -189,13 +197,17 @@ private impl TerrainPatch
 
         commands.setPipeline(pipeline)
         commands.setPushConstants(push)
-        let items = not .visible ? Math.max(.vertexCount, .indexCount / 6) : .vertexCount
+        let items = build ? Math.max(.vertexCount, .indexCount / 6) : .vertexCount
         commands.dispatch((items + 63) / 64)
 
         commands.barrier(Barrier.ofBuffer(vertex, .ShaderWrite, .AnyRead))
+        if build
+        {
+            commands.barrier(Barrier.ofBuffer(build.indices, .ShaderWrite, .AnyRead))
+        }
+
         if not .visible
         {
-            commands.barrier(Barrier.ofBuffer(.indices, .ShaderWrite, .AnyRead))
             commands.barrier(Barrier.ofBuffer(.colors, .ShaderWrite, .AnyRead))
         }
 
@@ -278,6 +290,7 @@ internal struct TerrainRefinement
     wanted:   Array!{TerrainPatchRequest}
     patches:  Array!{TerrainPatch}
     retired:  Array!{TerrainPatchRetirement}
+    topologies: Array!{TerrainPatchTopology}
     adaptive: bool
     pipeline: PipelineHandle
     detailPipeline: PipelineHandle
@@ -323,6 +336,54 @@ internal impl TerrainRefinement
         return patch and patch.visible ? relief * terrainReliefWeight(patch.blend) : 0
     }
 
+    private mtd const topologyAt(quads, factor: u32)->u64
+    {
+        for ref topology, index in .topologies where topology.users and topology.quads == quads and topology.factor == factor
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    private mtd acquireTopology(renderer: *Renderer, index: u64, quads, factor: u32, bytes: u64)->u64 fail
+    {
+        if index != Swag.U64.Max
+        {
+            .topologies[index].users += 1
+            return index
+        }
+
+        let device = renderer.device
+        let indices = try device.createBuffer({size: bytes, usage: .Index | .Storage}, [])
+        defer #fail device.destroyBuffer(indices)
+        let entry = try device.createBufferDescriptor(indices, 0, bytes)
+        let topology = TerrainPatchTopology{quads, factor, indices, entry, bytes, users: 1}
+        renderer.meshStreaming!.wholeBytes += bytes
+        for ref free, slot in .topologies where not free.users
+        {
+            deref free = topology
+            return slot
+        }
+
+        let slot = .topologies.count
+        .topologies.add(topology)
+        return slot
+    }
+
+    private mtd releaseTopology(renderer: *Renderer, index: u64)
+    {
+        let topology = ref .topologies[index]
+        topology.users -= 1
+        if not topology.users
+        {
+            renderer.meshStreaming!.wholeBytes -= topology.bytes
+            renderer.device.destroyDescriptor(topology.entry)
+            renderer.device.destroyBuffer(topology.indices)
+            deref topology = {}
+        }
+    }
+
     mtd const sample(stats: *TerrainStreamingStats)
     {
         stats.refinedBytes = 0
@@ -347,6 +408,11 @@ internal impl TerrainRefinement
         {
             stats.refinedBytes += retired.patch.bytes
         }
+
+        for topology in .topologies
+        {
+            stats.refinedBytes += topology.bytes
+        }
     }
 
     mtd begin(cells: *WorldStreaming, relief: f32)
@@ -363,12 +429,12 @@ internal impl TerrainRefinement
         }
 
         let renderer = unwrap cells.renderer
-        renderer.finishFrames()
         if not renderer.device.isComplete(.ticket)
         {
             return
         }
 
+        renderer.finishFrames()
         .ticket = {}
         for ref patch in .patches where patch.queued
         {
@@ -381,7 +447,7 @@ internal impl TerrainRefinement
             gpu.visibility.release(renderer.device)
             gpu.vertices     = patch.positions[patch.drawn]
             gpu.extras       = patch.colors
-            gpu.indices      = patch.indices
+            gpu.indices      = .topologies[patch.topology].indices
             gpu.indexCount   = patch.indexCount
             gpu.occluder     = {}
             var bounds       = patch.request.bounds
@@ -525,14 +591,17 @@ internal impl TerrainRefinement
             let primitive = ref renderer.primitives[request.primitive]
             let materialHeight = options.materialHeight and renderer.materialTable[primitive.material].terrainLayers[0] != 0
             var layout = TerrainPatchLayout.of(request.quads, request.factor, materialHeight)
+            var topology = .topologyAt(request.quads, request.factor)
+            var buildTopology = topology == Swag.U64.Max
             if active
             {
                 // Reserve the additional bytes in priority order. The replacement can
                 // allocate only after the previous buffers have retired.
-                let current = active.bytes
-                if layout.fits(limit, budget, used - current)
+                let previous = ref .topologies[active.topology]
+                let current = active.bytes + (previous.users == 1 ? previous.bytes : 0)
+                if layout.fits(limit, budget, used - current, buildTopology)
                 {
-                    used += layout.bytes() - current
+                    used += layout.bytes(buildTopology) - current
                 }
                 else
                 {
@@ -547,19 +616,23 @@ internal impl TerrainRefinement
                 continue
             }
 
-            if .adaptive and request.factor == 4 and not layout.fits(limit, budget, used)
+            if .adaptive and request.factor == 4 and not layout.fits(limit, budget, used, buildTopology)
             {
                 request.factor = 2
                 layout = TerrainPatchLayout.of(request.quads, request.factor, materialHeight)
+                topology = .topologyAt(request.quads, request.factor)
+                buildTopology = topology == Swag.U64.Max
             }
 
-            if not layout.fits(limit, budget, used)
+            if not layout.fits(limit, budget, used, buildTopology)
             {
                 continue
             }
 
-            var patch = try TerrainPatch.create(device, primitive, deref request, layout)
-            used += patch.bytes
+            let index = try .acquireTopology(renderer, topology, request.quads, request.factor, layout.indices)
+            defer #fail .releaseTopology(renderer, index)
+            var patch = try TerrainPatch.create(device, primitive, deref request, layout, index)
+            used += layout.bytes(buildTopology)
             renderer.meshStreaming!.wholeBytes += patch.bytes
             .patches.add(#move patch)
         }
@@ -580,6 +653,11 @@ internal impl TerrainRefinement
             for ref patch in .patches
             {
                 patch.queued = false
+            }
+
+            for ref topology in .topologies
+            {
+                topology.queued = false
             }
         }
 
@@ -619,7 +697,11 @@ internal impl TerrainRefinement
             let next = patch.visible ? Math.clamp(patch.blend + (rising ? step : -step), 0.0_f32, 1.0_f32) : 0
             if not patch.visible or bakeHeight or next != patch.blend
             {
-                patch.record(ref commands, .pipeline, .detailPipeline, options.relief, next, materialTable, material, bakeHeight)
+                let topology = ref .topologies[patch.topology]
+                let build = not topology.built and not topology.queued
+                patch.record(ref commands, .pipeline, .detailPipeline, options.relief, next, materialTable, material, bakeHeight,
+                             build ? topology : null)
+                topology.queued = topology.queued or build
                 patch.pendingHeightRevisions = bakeHeight ? revisions : patch.heightRevisions
                 recorded = true
             }
@@ -632,10 +714,12 @@ internal impl TerrainRefinement
             let lists: [1] *const CommandList = [ref commands]
             .ticket = try device.submit({lists: lists, waits: terrainFrameTickets(renderer)})
             renderer.frames.track(.ticket)
-            for patch in .patches where patch.queued and not patch.visible
+            for ref topology in .topologies where topology.queued
             {
+                topology.queued = false
+                topology.built = true
                 .topologyBuilds += 1
-                .topologyBytes += cast(u64, patch.indexCount) * #sizeof(u32)
+                .topologyBytes += topology.bytes
             }
         }
 
@@ -673,6 +757,7 @@ internal impl TerrainRefinement
 
         .ticket = {}
         .wanted.clear()
+        .topologies.clear()
         .topologyBuilds = 0
         .topologyBytes = 0
     }
@@ -712,6 +797,7 @@ internal impl TerrainRefinement
         {
             renderer.meshStreaming!.wholeBytes -= patch.bytes
             patch.release(renderer.device)
+            .releaseTopology(renderer, patch.topology)
         }
         else
         {
@@ -750,6 +836,7 @@ internal impl TerrainRefinement
 
             renderer.meshStreaming!.wholeBytes -= retired.patch.bytes
             retired.patch.release(device)
+            .releaseTopology(renderer, retired.patch.topology)
             .retired.removeAt(remaining)
         }
     }

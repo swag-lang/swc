@@ -49,6 +49,7 @@ impl Dib
     // `logicalPalette` gives the colors of a bitmap whose color table holds palette indices.
     func read(header, data: [..] const u8, usesPalette: bool, logicalPalette: [..] const u32)->Dib
         where result from header or data
+        where waits
     {
         var result: #returntype
         var reader      = RecordReader{header}

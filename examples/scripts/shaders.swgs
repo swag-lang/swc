@@ -362,7 +362,7 @@ namespace Fluid
     const Rounds     = 24_u32       // Steps of the pressure; more is closer to a real fluid.
 
     // One step of the flow, which reads two images cell by cell.
-    struct FlowPush
+    struct FlowPush!{CountWrites: bool = false}
     {
         frame:  Frame
         width:  u32     // Cells written.
@@ -370,6 +370,26 @@ namespace Fluid
         source: ConstTexels!{.Rgba16F}
         other:  ConstTexels!{.Rgba16F}
         target: Texels!{.Rgba16F}
+
+        #static if CountWrites
+        {
+            visits:     Elements!{u32}
+            visitWidth: u32
+        }
+    }
+
+    impl FlowPush
+    {
+        mtd const store(at: S32x2, value: F32x4)
+        {
+            #static if CountWrites
+            {
+                let index = cast(u32, at.y) * .visitWidth + cast(u32, at.x)
+                discard Swag.Gpu.atomicAdd(ref .visits[index], 1_u32)
+            }
+
+            .target.store(at, value)
+        }
     }
 
     struct CarryPush
@@ -451,7 +471,7 @@ namespace Fluid
 
     // Measures how fast the fluid turns around each cell.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func turning(push: FlowPush)
+    func turning!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -462,12 +482,12 @@ namespace Fluid
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
         let down  = push.source.load(cellOf(push.width, push.height, y: -1))
-        push.target.store(cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
+        push.store(cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
     }
 
     // Pushes the fluid around the whirls, then measures how much each cell gains or loses.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func whirl(push: FlowPush)
+    func whirl!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -484,11 +504,11 @@ namespace Fluid
         let along = slope / (length(slope) + 0.001)
         let force = vec2(along.y, -along.x) * (here * 5 * push.frame.delta)
         let speed = push.source.load(at)
-        push.target.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
+        push.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
     }
 
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func gain(push: FlowPush)
+    func gain!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -499,12 +519,12 @@ namespace Fluid
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
         let down  = push.source.load(cellOf(push.width, push.height, y: -1))
-        push.target.store(cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0])
+        push.store(cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0])
     }
 
     // Brings the pressure closer to the one that cancels these gains.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func press(push: FlowPush)
+    func press!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -516,12 +536,12 @@ namespace Fluid
         let up    = push.source.load(cellOf(push.width, push.height, y: 1)).x
         let down  = push.source.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
-        push.target.store(at, [(right + left + up + down - push.other.load(at).x) * 0.25, 0, 0, 0])
+        push.store(at, [(right + left + up + down - push.other.load(at).x) * 0.25, 0, 0, 0])
     }
 
     // Removes the slope of the pressure from the speed.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func settle(push: FlowPush)
+    func settle!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -534,7 +554,7 @@ namespace Fluid
         let down  = push.other.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
         let speed = push.source.load(at)
-        push.target.store(at, [speed.x - (right - left) * 0.5, speed.y - (up - down) * 0.5, 0, 0])
+        push.store(at, [speed.x - (right - left) * 0.5, speed.y - (up - down) * 0.5, 0, 0])
     }
 
     // Shows the ink as a wet surface: its thickness gives the slope that a light catches.
@@ -678,6 +698,130 @@ namespace Fluid
         canvas.draw({fragment: Swag.shaderOf(show)},
                     ShowPush{frame: frame, width: inkWidth, height: InkHeight, ink: g_Ink.now.sampled})
     }
+
+    #static if #command == Swag.CompilerCommand.Test
+    {
+        func referenceValue(x, y: s32)->F32x2
+        {
+            return [cast(f32, (x + 2 * y) % 4), cast(f32, (2 * x + y) % 4)]
+        }
+
+        func referenceStep(step: u64, x, y, width, height: s32)->F32x4
+        {
+            let at    = referenceValue(x, y)
+            let right = referenceValue(min(x + 1, width - 1), y)
+            let left  = referenceValue(max(x - 1, 0), y)
+            let up    = referenceValue(x, min(y + 1, height - 1))
+            let down  = referenceValue(x, max(y - 1, 0))
+            switch step
+            {
+            case 0: return [right.y - left.y - (up.x - down.x), 0, 0, 0]
+            case 1: return [at.x, at.y, 0, 0]
+            case 2: return [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0]
+            case 3: return [(right.x + left.x + up.x + down.x - at.x) * 0.25, 0, 0, 0]
+            default: return [at.x - (right.x - left.x) * 0.5, at.y - (up.x - down.x) * 0.5, 0, 0]
+            }
+        }
+
+        func testDomain(gpu: IDevice, width, height: u32) fail
+        {
+            var canvas: Gpu.Canvas.Context
+            try canvas.open(gpu)
+            defer canvas.close()
+            let source = try canvas.createImage!{.Rgba16F}(width, height)
+            let pitch  = width + 7
+            let rows   = height + 7
+            let target = try canvas.createImage!{.Rgba16F}(pitch, rows)
+
+            // Small exact half-floats give both nontrivial borders and exact comparisons.
+            const Halves: [4] u16 = [0x0000, 0x3C00, 0x4000, 0x4200]
+            var values: Array!{[4] u16}
+            for y in height
+            {
+                for x in width
+                {
+                    let value = referenceValue(cast(s32, x), cast(s32, y))
+                    values.add([Halves[cast(u32, value.x)], Halves[cast(u32, value.y)], 0, 0])
+                }
+            }
+
+            try gpu.writeTexture({texture: source.texture}, cast([..] const u8, values.toSlice()))
+
+            let cells = cast(u64, pitch) * rows
+            let bytes = cells * #sizeof(u32)
+            let readback = try gpu.createBuffer({size: bytes, usage: .CopyDest, memory: .Readback}, [])
+            defer gpu.destroyBuffer(readback)
+
+            for shader, step in [Swag.shaderOf(turning!{true}), Swag.shaderOf(whirl!{true}), Swag.shaderOf(gain!{true}),
+                                 Swag.shaderOf(press!{true}), Swag.shaderOf(settle!{true})]
+            {
+                var visits = try canvas.createBuffer!{u32}(cells)
+                defer canvas.destroyBuffer(ref visits)
+                let pipeline = try gpu.createComputePipeline({shaders: {compute: shader}})
+                defer gpu.destroyPipeline(pipeline)
+
+                var commands: CommandList
+                commands.barrier(Barrier.ofTexture(target.texture, .ShaderRead, .ShaderWrite))
+                commands.barrier(Barrier.ofBuffer(visits.buffer, .AnyRead, .ShaderWrite))
+                commands.setPipeline(pipeline)
+                commands.setPushConstants(FlowPush!{true}{width: width, height: height,
+                                                   source: source.constTexels, other: source.constTexels, target: target.texels,
+                                                   visits: visits.elements, visitWidth: pitch})
+                commands.dispatchInvocations(shader, width, height)
+                commands.barrier(Barrier.ofTexture(target.texture, .ShaderWrite, .ShaderRead))
+                commands.barrier(Barrier.ofBuffer(visits.buffer, .ShaderWrite, .CopySource))
+                commands.copyBuffer(visits.buffer, 0, readback, 0, bytes)
+                try gpu.wait(try gpu.submit({lists: [ref commands]}))
+                try gpu.invalidateBuffer(readback, 0, bytes)
+                let counts = try gpu.mapBuffer(readback)
+                let output = try gpu.readTextureTexels({texture: target.texture})
+                for y in rows
+                {
+                    for x in pitch
+                    {
+                        let index  = cast(u64, y) * pitch + x
+                        let inside = x < width and y < height
+                        let count  = Slice.loadAt!{u32}(counts, index * #sizeof(u32))
+                        Swag.require(count == (inside ? 1 : 0), "each logical Fluid cell must have one writer")
+                        let expected: F32x4 = inside ? referenceStep(step, cast(s32, x), cast(s32, y), cast(s32, width), cast(s32, height)) : [0, 0, 0, 0]
+                        let texel    = Gpu.readTexel(output.format, unwrap output.bytes.buffer, index)
+                        for channel in 4
+                        {
+                            Swag.require(texel[channel] == expected[channel], "Fluid must match the bounded CPU stencil")
+                        }
+                    }
+                }
+            }
+        }
+
+        func testPartialWorkgroups(gpu: IDevice) fail
+        {
+            try testDomain(gpu, 1, 1)
+            try testDomain(gpu, 7, 9)
+            try testDomain(gpu, 8, 8)
+            try testDomain(gpu, 479, 270)
+            try testDomain(gpu, 480, 270)
+        }
+
+        // Set SWAG_TEST_FLUID_VULKAN=1 to run the same fixture on a physical GPU with validation.
+        #test
+        {
+            if Env.variable("SWAG_TEST_FLUID_VULKAN") == "1"
+            {
+                let device = expect VulkanDevice.open({validation: true, requireHardwareCompute: true})
+                defer VulkanDevice.close(device)
+                expect testPartialWorkgroups(device)
+                Swag.require(device.stats().validationMessages == 0)
+            }
+            else
+            {
+                let device = expect CpuDevice.open({checkShaders: true})
+                defer CpuDevice.close(device)
+                expect testPartialWorkgroups(device)
+            }
+        }
+    }
+
 }
 
 /**

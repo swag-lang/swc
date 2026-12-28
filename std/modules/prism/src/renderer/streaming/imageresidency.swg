@@ -1255,7 +1255,7 @@ internal impl Renderer
         let desc  = TextureDesc{width: image.levels.levelWidth(first), height: image.levels.levelHeight(first), format: image.format, levels: count}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        let completed = try .takeImageTransfer(image, first, true, ref replacements)
+        let completed = try .takeImageTransfer(image, first, true, image.format, image.normalZ.texture.isValid(), ref replacements)
         if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, true, desc, image.normalZ.texture.isValid(), ref replacements)))
         {
             return false
@@ -1294,7 +1294,7 @@ internal impl Renderer
         if capturing
         {
             image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
-                              first: first, dropping: true, textures: replacements}
+                              first: first, dropping: true, format: image.format, textures: replacements}
             return false
         }
 

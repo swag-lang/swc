@@ -1579,6 +1579,11 @@ internal impl ImageStreaming
         for index in .active.items
         {
             let image = ref .images[index]
+            if let planner = .planner where planner.planning and image.transfer.sequence and not image.transfer.serves(image)
+            {
+                planner.abandoned.add(index)
+            }
+
             if image.preparation and .frame - image.preparingFrame > 2
             {
                 .cancelPreparation(image)
@@ -1745,7 +1750,7 @@ internal impl Renderer
         let desc = TextureDesc{width: top.width, height: top.height, format: top.format, levels: delivered + held}
         var replacements: [2] ImageReplacement
         defer #fail .releaseImageReplacements(replacements)
-        let completed = try .takeImageTransfer(image, first, false, ref replacements)
+        let completed = try .takeImageTransfer(image, first, false, top.format, top.normalZ, ref replacements)
         if not completed and (image.transfer.sequence or not (try streaming.prepareReplacement(image, first, false, desc, top.normalZ, ref replacements)))
         {
             return false
@@ -1888,8 +1893,9 @@ internal impl Renderer
 
         if capturing
         {
+            let source = image.stage == .Whole ? image.whole : image.requests[first]
             image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
-                              first: first, textures: replacements}
+                              first: first, source: source, format: top.format, textures: replacements}
             return false
         }
 

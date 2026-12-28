@@ -223,17 +223,16 @@ internal impl ImageStreaming
         return false
     }
 
+    mtd const plansLevels(image: *const StreamedImage)->bool
+    {
+        return image.levels.levelCount != 0 and
+               (image.stage == .Levels or image.stage == .Complete or image.stage == .Paused)
+    }
+
     // Reports whether an image can drop its finest resident level: it streams by level and holds
     // levels finer than its tail that its plan no longer gives it. `dropTo` stands for the
     // levels the current frame already dropped.
-    mtd const canDrop(image: *const StreamedImage)->bool
-    {
-        switch image.stage
-        {
-        case .Levels, .Complete, .Paused: return image.levels.levelCount != 0 and image.dropTo < image.target
-        default: return false
-        }
-    }
+    mtd const canDrop(image: *const StreamedImage)->bool => .plansLevels(image) and image.dropTo < image.target
 
     // Returns the delivery format used to reserve bytes before the levels arrive.
     mtd const expectedFormat(image: *const StreamedImage)->TextureFormat
@@ -321,71 +320,32 @@ internal impl ImageStreaming
     mtd plan(budget: u64)
     {
         var fixed = 0_u64
-        .steps.clear()
+        var tails = 0_u64
         for index in .active.items
         {
             let image = ref .images[index]
-            switch image.stage
+            if .plansLevels(image)
             {
-            case .Idle, .Header:
-                continue
-
-            case .Whole:
+                tails += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
+                image.target = image.tailFirst
+            }
+            else if image.stage == .Whole
+            {
                 fixed += .wholeDeliveryBytes(image, .loader.data(image.whole))
-                continue
-
-            case .Levels, .Paused, .Complete:
-                if not image.levels.levelCount
-                {
-                    fixed += image.residentBytes
-                    continue
-                }
-
-            default:
+            }
+            else if image.stage != .Idle and image.stage != .Header
+            {
                 fixed += image.residentBytes
-                continue
-            }
-
-            fixed        += .rangeBytes(image, .expectedFormat(image), image.tailFirst, image.levels.levelCount)
-            image.target = image.tailFirst
-            if fixed >= budget
-            {
-                continue
-            }
-
-            for step in image.tailFirst
-            {
-                let level    = image.tailFirst - 1 - step
-                let resident = level >= image.resident
-                if level == 0 and image.pack and not image.mip0Pack and not resident
-                {
-                    break
-                }
-
-                // A paused image reads no detail, even while it reads its tail again.
-                if image.priority <= 0 and not resident
-                {
-                    break
-                }
-
-                let priority = .levelPriority(image, level, 1)
-
-                // Keep spare resident detail when it fits. Read new detail only when a view
-                // needs it, with one finer mip for filtering across a level boundary.
-                if .viewDemandOnly and not resident and image.demand != BaseLevelDemand and (image.demand == UnseenDemand or priority < -1)
-                {
-                    break
-                }
-
-                let ranked = priority + (resident ? ResidentBonus : 0)
-                .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
         }
 
-        // The last tails can consume the space earlier images counted on for detail.
-        if fixed >= budget
+        fixed += tails
+        .tailBytes = tails
+        .minimumResidentBytes = fixed
+        .steps.clear()
+        if fixed < budget
         {
-            .steps.clear()
+            .planDetailSteps()
         }
 
         // Most needed first; among equals, in the order they were listed.
@@ -422,6 +382,42 @@ internal impl ImageStreaming
             if .canDrop(image)
             {
                 .evictable += .rangeBytes(image, image.format, image.resident, image.target)
+            }
+        }
+    }
+
+    // Enumerates detail only when the tails and whole images leave room.
+    mtd planDetailSteps()
+    {
+        for index in .active.items where .plansLevels(ref .images[index])
+        {
+            let image = ref .images[index]
+            for step in image.tailFirst
+            {
+                let level    = image.tailFirst - 1 - step
+                let resident = level >= image.resident
+                if level == 0 and image.pack and not image.mip0Pack and not resident
+                {
+                    break
+                }
+
+                // A paused image reads no detail, even while it reads its tail again.
+                if image.priority <= 0 and not resident
+                {
+                    break
+                }
+
+                let priority = .levelPriority(image, level, 1)
+
+                // Keep spare resident detail when it fits. Read new detail only when a view
+                // needs it, with one finer mip for filtering across a level boundary.
+                if .viewDemandOnly and not resident and image.demand != BaseLevelDemand and (image.demand == UnseenDemand or priority < -1)
+                {
+                    break
+                }
+
+                let ranked = priority + (resident ? ResidentBonus : 0)
+                .steps.add(PlanStep{ranked, cast(u32, index), level})
             }
         }
     }
@@ -974,7 +970,8 @@ impl Renderer
     // share what remains, those the screen needs most first. A level beyond what the budget
     // gives an image stays resident until its memory is needed, then the least needed is dropped
     // first. The budget set holds until [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it
-    // follows the memory of the device.
+    // follows the memory of the device. [[Prism.Renderer.imageStreamingStats]] reports the
+    // minimum planned bytes and any deficit against this budget.
     mtd setImageMemoryBudget(bytes: u64)
     {
         .imageBudgetPending = .imageBudgetPending or bytes != .imageMemoryBudget

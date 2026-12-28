@@ -1980,12 +1980,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.176 — Detect when even the active texture tails exceed the budget
 
 - Tags: #design #test #memory #gpu #rendering #image #3d #streaming
-- Next: Exercise ImageStreaming with 10,000 distinct active square chains ending in a
-  128-to-1 tail. Sweep the budget below and above the combined minimum. Repeat with
-  shared maps, odd extents, unsupported compressed formats and two competing cameras.
+- Next: Exercise two competing cameras under a physical heap cap that cannot fit
+  the active tails. Compare whole tails and virtual parents at equal physical commitment.
 - Evidence: At one layer, before device alignment, each such tail takes 21,872 bytes
   in BC7 or 87,380 in RGBA8. Ten thousand cost about 208.6 or 833.3 MiB. The planner
   accounts for tails before allocating finer levels.
+- Progress: Image streaming counters expose the active tail bytes, the minimum
+  including whole images and the deficit against the current image budget. The
+  planner reserves the floor first and skips finer candidates when there is no
+  space for them. A 10,000-image replay verifies BC7 and RGBA8 delivery, shared
+  color and data uses and odd BC5 extents with a BC4 plane. Across 56 warmed
+  samples, median planning time below the minimum fell from 731 to 311
+  microseconds. The Vulkan idle-service fixture preserves the tail without
+  extra reads and regains mip zero when the budget grows.
 - Done when: Expose the true floor by delivered format and the resulting deficit.
   Define admission and fallback for an impossible working set. Retain valid color,
   normal and alpha samples, bound repeated reads and recover detail when demand falls.

@@ -20,7 +20,8 @@ func isSet()->bool
     wide.last  = "end"
     return wide.link != null
 }
-#test { discard scribble(); Swag.require(not isSet()) }
+#test { discard scribble()
+    Swag.require(not isSet()) }
 #test
 {
     var node = Node{3}

@@ -1332,7 +1332,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   reflection, spray and caustics toggled independently. Report the water share of the
   whole-frame budget and keep software timing separate.
 - Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019,
-  std.prism.materials.021, std.prism.materials.027, std.prism.materials.037,
+  std.prism.materials.021, std.prism.materials.037,
   std.prism.validation.023, std.prism.validation.024
 
 ### std.prism.materials.021 — Scale the shoreline solve with active water
@@ -1420,29 +1420,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.026 — Check terrain relief after late height-map arrivals
 
 - Tags: #test #investigate #gpu #rendering #3d #streaming
-- Next: delay the metallic-roughness map carrying height while the colour map is ready.
-  Keep a visible patch stationary through fallback, coarse mip and fine mip arrival.
-  Compare its height cache and shadow depth with a preloaded run at the same final mip.
-- Evidence: terrainReady accepts secondary texture fallbacks. TerrainPatch.record builds
-  the height cache before the patch becomes visible. Verify the invalidation path.
-- Done when: cold and warm runs converge without camera motion or patch eviction. If
-  stale, refresh on the relevant binding or mip revision, blend the new heights and
-  verify no repeated dispatch at stable residency. Cover cancellation and reload.
+- Next: fail a secondary metallic-roughness map and reload it without moving the camera.
+  Repeat with a cancelled read. Compare shadow depth with a preloaded run at the same mip
+  under Vulkan validation.
+- Done when: fallback, coarse and fine versions converge to the preloaded surface and
+  shadow depth, including cancellation and reload. The patch stops submitting detail
+  work once its inputs settle.
 - Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021
-
-### std.prism.materials.027 — Preserve small simulated waves at high elevations
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: pass 1,024 phases of a ±0.10 m sine through [writeTexels](../std/modules/prism/src/renderer/water/shallowwatertexture.swg)
-  at levels 0, 100, ±500, ±1,000 and ±2,000 m. Read back heights and slopes. Store
-  residual heights relative to an explicit grid datum and reconstruct consistently in
-  the surface, CPU elevation range, caustics and wetness. Vary the body's nominal level
-  independently and include dry neighbours.
-- Evidence: a Python f32-to-binary16 probe of absolute elevation gives five values at
-  100 m and one at 500 m. Subtracting the datum after sampling loses the wave.
-- Done when: keep RMS height error below 1 mm for this probe, preserve crest-to-trough
-  height and match the sea-level crossing sequence, wet marks and shading after translation.
-- Related: std.prism.materials.008, std.prism.materials.020, std.prism.validation.024
 
 ### std.prism.materials.028 — Match water normals to the blended shoreline position
 
@@ -1583,7 +1567,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
   tile changes and delayed GPU completion.
-- Related: std.prism.materials.021, std.prism.validation.023, std.prism.materials.027
+- Related: std.prism.materials.021, std.prism.validation.023
 
 ### std.prism.materials.040 — Reduce the fixed cost of sparse material records
 

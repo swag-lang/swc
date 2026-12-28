@@ -269,7 +269,7 @@ func ofOwners()
 
 func ofSlices!{T}(values: [..] T)
 {
-    Slice.forEachMutable(values, func(item) { discard item; })
+    Slice.forEachMutable(values, func(item) { discard item })
     discard Slice.map!{T, T}(values, func(item) => item)
     discard Slice.reduce(values, func(a, b) => a)
     discard Slice.fold(values, values[0], func(a, b) => b)

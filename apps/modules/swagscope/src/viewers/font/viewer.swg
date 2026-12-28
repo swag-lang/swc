@@ -678,7 +678,10 @@ private impl Panel
         }
 
         var options: FaceOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not options.face or options.face > .faceCount
         {
             return

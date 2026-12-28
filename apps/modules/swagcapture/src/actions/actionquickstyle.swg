@@ -103,7 +103,7 @@ impl IActionUI for ActionQuickStyle
             if editorCaptureOf(quick.main)
             {
                 var options: QuickStyleCommandOptions
-                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true }
                 quick.editPreset(cxt.id, options)
             }
         }

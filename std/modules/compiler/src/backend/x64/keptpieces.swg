@@ -210,8 +210,14 @@ impl KeptPieces
                          (emitter.asm.isFixed ? 1_u64 : 0) |
                          (emitter.trap != NoValue ? 2_u64 : 0) |
                          (emitter.module.trapped != NoValue ? 4_u64 : 0))
-        .mapped = catch File.MappedFile.open(.path, .Read) { return; }
-        .region = catch .mapped.mapAll() { return; }
+        .mapped = catch File.MappedFile.open(.path, .Read)
+        {
+            return
+        }
+        .region = catch .mapped.mapAll()
+        {
+            return
+        }
         let bytes = .region.bytes()
         if bytes.count < #sizeof(KeptHead)
         {
@@ -400,7 +406,7 @@ impl KeptPieces
         .region  = {}
         .mapped  = {}
         .parts   = parts
-        .writing.spawn(func|me|() { me.write(); })
+        .writing.spawn(func|me|() { me.write() })
     }
 
     mtd finish() { .writing.wait() }

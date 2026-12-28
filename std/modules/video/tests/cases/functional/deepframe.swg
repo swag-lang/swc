@@ -214,7 +214,7 @@ func expectedPixel(frame: *const DeepFrame, color: *const HdrColor, x, y: s32)->
     return [Pixel.linearToSrgbByte(light.x), Pixel.linearToSrgbByte(light.y), Pixel.linearToSrgbByte(light.z)]
 }
 
-func requireClose(value, expected: u8) { Swag.require(Math.abs(cast(s32, value) - cast(s32, expected)) <= 1, Format.toString("% %", value, expected)); }
+func requireClose(value, expected: u8) { Swag.require(Math.abs(cast(s32, value) - cast(s32, expected)) <= 1, Format.toString("% %", value, expected)) }
 
 #test
 {

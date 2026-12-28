@@ -82,7 +82,10 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                func|page|(arguments)
                                {
                                    var options: MarkupOptions
-                                   let parsed = catch Commands.parse(ref options, arguments) { return; }
+                                   let parsed = catch Commands.parse(ref options, arguments)
+                                   {
+                                       return
+                                   }
                                    setMarkup(page, parsed.isSet(ref options.show) ? options.show : not page.document.showingMarkup)
                                },
                                disabled: none,
@@ -96,7 +99,10 @@ func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.Lens
                                func|page|(arguments)
                                {
                                    var options: ChangeOptions
-                                   discard catch Commands.parse(ref options, arguments) { return; }
+                                   discard catch Commands.parse(ref options, arguments)
+                                   {
+                                       return
+                                   }
                                    goToChange(page, options.index)
                                },
                                disabled: none,

@@ -518,7 +518,10 @@ func solve(text: string)->SolveResult
 #test
 {
     var buf: [4] u8
-    buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
+    buf[0] = '0'
+    buf[1] = '2'
+    buf[2] = '9'
+    buf[3] = 'A'
     let sl = Swag.makeSlice(ref buf[0], 4_u64)
     Swag.require(codeNumericValue(sl, 4) == 29_u64)
 }
@@ -546,7 +549,10 @@ func solve(text: string)->SolveResult
     var m = memoInit()
     defer memoFree(ref m)
     var buf: [4] u8
-    buf[0] = '0'; buf[1] = '2'; buf[2] = '9'; buf[3] = 'A'
+    buf[0] = '0'
+    buf[1] = '2'
+    buf[2] = '9'
+    buf[3] = 'A'
     let sl   = Swag.makeSlice(ref buf[0], 4_u64)
     let cost = solveCode(sl, 4, 2, ref m)
     Swag.require(cost == 68_u64)

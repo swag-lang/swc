@@ -222,7 +222,9 @@ namespace compiler301
         var c   = str.count
         Swag.require(c == 4)
 
-        str = "totototo"; c = str.count; Swag.require(c == 8)
+        str = "totototo"
+        c = str.count
+        Swag.require(c == 8)
     }
 }
 
@@ -274,8 +276,10 @@ namespace compiler311
 
     #test
     {
-        g = "toto"; Swag.require(g == "toto")
-        g = "titi"; Swag.require(g == "titi")
+        g = "toto"
+        Swag.require(g == "toto")
+        g = "titi"
+        Swag.require(g == "titi")
         // Swag.print(g);
     }
 }

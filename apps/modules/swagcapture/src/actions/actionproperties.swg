@@ -151,7 +151,7 @@ impl IActionUI for ActionProperties
         {
         case .Color:
             var options: ColorOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if parsed.isSet(ref options.slot) and
                parsed.isSet(ref options.argb) and
                canSetColor(prop, options.slot)
@@ -165,7 +165,7 @@ impl IActionUI for ActionProperties
 
         case .Choice:
             var options: ChoiceOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if parsed.isSet(ref options.row) and
                parsed.isSet(ref options.value) and
                canSetChoice(prop, options.row)
@@ -179,7 +179,7 @@ impl IActionUI for ActionProperties
 
         case .ImageKind:
             var options: ImageKindOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if let image = prop.getSelectedForm!{FormImage}() where parsed.isSet(ref options.kind) and image.subKind == .None
             {
                 prop.pushTypedValue(cast(u32, options.kind), FormImage, #nameof(FormImage.kind), true)
@@ -187,7 +187,7 @@ impl IActionUI for ActionProperties
 
         case .StepNumber:
             var options: StepNumberOptions
-            discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+            discard catch Commands.parse(ref options, cxt.arguments) { return true }
             if options.number >= 1 and options.number <= 999 and prop.getSelectedFormType() == FormStep
             {
                 prop.pushTypedValue(options.number, FormStep, #nameof(FormStep.index), true)
@@ -195,7 +195,7 @@ impl IActionUI for ActionProperties
 
         case .TextAlignment:
             var options: TextAlignmentOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             let style  = main.selectedTextStyle()
             if parsed.isSet(ref options.align) and style.found
             {

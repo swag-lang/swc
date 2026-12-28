@@ -272,9 +272,15 @@ impl Application
 
     internal func unregisterNativeHotKey(modifiers: Input.KeyModifiers, key: Input.Key)
     {
-        let context       = catch LinuxDesktop.ensure() { return; }
+        let context       = catch LinuxDesktop.ensure()
+        {
+            return
+        }
         let connection    = unwrap context.connection
-        let code          = catch nativeKeyCode(context, key) { return; }
+        let code          = catch nativeKeyCode(context, key)
+        {
+            return
+        }
         let mask          = nativeModifiers(modifiers)
         let locks: [4]u16 = [0, 2, 16, 18]
         for lock in locks

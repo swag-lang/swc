@@ -81,7 +81,7 @@ func addsBefore(columns, rows, lanes: u32)->Array!{u32}
 {
     var values: #returntype
     values.resize(cast(u64, columns) * rows * 4)
-    for ref value, i in values { deref value = cast(u32, i * 7 % 11); }
+    for ref value, i in values { deref value = cast(u32, i * 7 % 11) }
     var front: Threading.Wavefront
     front.init(columns, rows)
     let areas = front.areasOf(values.toSlice(), cast(u64, columns) * 2, 2, 2, 2, 1)
@@ -142,9 +142,9 @@ func addsBefore(columns, rows, lanes: u32)->Array!{u32}
 #test
 {
     var front: Threading.Wavefront
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
     front.init(0, 5)
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
     front.init(5, 0)
-    front.run(4, func(_) { Swag.panic("no cell", #curlocation); })
+    front.run(4, func(_) { Swag.panic("no cell", #curlocation) })
 }

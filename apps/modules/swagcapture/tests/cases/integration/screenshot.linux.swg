@@ -476,7 +476,8 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     let script = Path.combine(testSourceRoot(), "fixtures/py/capture-area-x11.peer.py")
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString()],
                                                        standardError: .Pipe})
-    defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+    defer { discard catch peer.kill()
+        discard catch peer.waitForExit() }
 
     // The selection ends the command. The application is stopped only when the peer failed, or
     // when nothing at all happened for so long that the run is hung.

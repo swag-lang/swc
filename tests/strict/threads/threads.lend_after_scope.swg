@@ -21,7 +21,7 @@ func ownerReplacedLater() fail
     {
         let shown = Shown{name.toString()}
         var group: Swag.TaskGroup
-        group.spawn(func|shown|() { discard shown.text.count + #wrap 1; })
+        group.spawn(func|shown|() { discard shown.text.count + #wrap 1 })
         try group.join()
     }
 
@@ -38,7 +38,7 @@ func ownerReadLater() fail
     {
         let shown = Shown{name.toString()}
         var group: Swag.TaskGroup
-        group.spawn(func|shown|() { discard shown.text.count + #wrap 1; })
+        group.spawn(func|shown|() { discard shown.text.count + #wrap 1 })
         try group.join()
     }
 
@@ -57,7 +57,7 @@ func fieldReplacedAfterTheJoin() fail
 {
     var box:   Box
     var group: Swag.TaskGroup
-    group.spawn(func|ref box|() { box.count += #wrap 1; })
+    group.spawn(func|ref box|() { box.count += #wrap 1 })
     try group.join()
     box.name = String.from("cd")
 }
@@ -69,7 +69,7 @@ func fieldReplacedAfterTheBlock() fail
     scope
     {
         var group: Swag.TaskGroup
-        group.spawn(func|ref box|() { box.count += #wrap 1; })
+        group.spawn(func|ref box|() { box.count += #wrap 1 })
     }
 
     box.name = String.from("cd")
@@ -79,7 +79,7 @@ func fieldReplacedBeforeTheJoin() fail
 {
     var box:   Box
     var group: Swag.TaskGroup
-    group.spawn(func|ref box|() { box.count += #wrap 1; })
+    group.spawn(func|ref box|() { box.count += #wrap 1 })
     box.name = String.from("cd")     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }

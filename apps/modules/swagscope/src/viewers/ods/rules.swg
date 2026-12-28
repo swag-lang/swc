@@ -451,12 +451,12 @@ impl RuleReader
             var value: String
             if token.isElement("named-range")
             {
-                let reference = catch CellReference.parse(token.attribute("cell-range-address") orelse "") { continue; }
-                value = catch reference.text("") { continue; }
+                let reference = catch CellReference.parse(token.attribute("cell-range-address") orelse "") { continue }
+                value = catch reference.text("") { continue }
             }
             else if token.isElement("named-expression")
             {
-                value = catch workbookFormula(token.attribute("expression") orelse "", "") { continue; }
+                value = catch workbookFormula(token.attribute("expression") orelse "", "") { continue }
             }
             else
             {
@@ -1008,7 +1008,10 @@ impl RuleReader
     mtd bind(workbook: *Xlsx.Workbook)
     {
         let theme  = Package.OfficeTheme.defaults()
-        let colors = catch Xlsx.CellColors.parse("<styles/>", ref theme) { return; }
+        let colors = catch Xlsx.CellColors.parse("<styles/>", ref theme)
+        {
+            return
+        }
         var budget = MaxRuleModelBytes
         for ref sheet, index in workbook.sheets
         {

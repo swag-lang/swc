@@ -22,7 +22,7 @@ struct WaterConstants
     cascadeLengths:        F32x4
     wind:                  F32x4
     shallowDomain:         F32x4
-    shallowTexel:          F32x4
+    shallowTexel:          F32x4     // Reciprocal grid dimensions and the elevation datum.
     breaker:               F32x4
     breakerFlow:           F32x4
     suspended:             F32x4
@@ -295,7 +295,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
         let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
         let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
-        displaced.y += (field.x - body.origin.y) * simulated
+        displaced.y += ((body.shallowTexel.z - body.origin.y) + field.x) * simulated
         dx.y        += slope.x * simulated
         dz.y        += slope.y * simulated
         if body.breaker.w > 0

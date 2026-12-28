@@ -5,7 +5,7 @@ using Core
 // A foreign function is called by a trusted block only.
 
 #[Swag.Foreign("c", "abs", callconv: Swag.CallConv.C)]
-func absOfC(value: s32)->s32;
+func absOfC(value: s32)->s32
 
 func calls(value: s32)->s32
 {

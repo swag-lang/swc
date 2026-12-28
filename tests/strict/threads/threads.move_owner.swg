@@ -37,7 +37,7 @@ func behindConst(node: *const Counter) fail
     {
         var one = Holder{names: {}, node: node}
         one.names.add(i)
-        group.spawn(func|#move one|() { if let shown = one.node { deref shown.total += 1; }; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|#move one|() { if let shown = one.node { deref shown.total += 1 } })     // swc-expected-error {{strict_err_shared_write}}
     }
 
     try group.join()
@@ -50,7 +50,7 @@ func writableInALoop(values: [..] u32) fail
     {
         var one = Work{names: {}, values: values}
         one.names.add(i)
-        group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1; }; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1 } })     // swc-expected-error {{strict_err_shared_write}}
     }
 
     try group.join()
@@ -64,7 +64,7 @@ func localInALoop() fail
     {
         var one = Work{names: {}, values: cells}
         one.names.add(i)
-        group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1; }; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1 } })     // swc-expected-error {{strict_err_shared_write}}
     }
 
     try group.join()
@@ -74,7 +74,7 @@ func writtenBeside(values: [..] u32) fail
 {
     var one = Work{names: {}, values: values}
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { if let shown = one.values { discard shown[0]; }; })
+    group.spawn(func|#move one|() { if let shown = one.values { discard shown[0] } })
     values[0] = 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -83,7 +83,7 @@ func stillBorrows(values: [..] u32) fail
 {
     var one = Work{names: {}, values: values}
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1; }; })
+    group.spawn(func|#move one|() { if let shown = one.values { shown[0] = 1 } })
     values[0] = 2     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -93,7 +93,8 @@ func movedThenNew(values: [..] const u32) fail
 {
     var one = Job{names: {}, values: values}
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { discard one.names.count; discard one.values != null; })
+    group.spawn(func|#move one|() { discard one.names.count
+        discard one.values != null })
     one = Job{names: {}, values: values}
     try group.join()
 }
@@ -106,7 +107,8 @@ func movedInALoop(values: [..] const u32) fail
     {
         var one = Job{names: {}, values: values}
         one.names.add(i)
-        group.spawn(func|#move one|() { discard one.names.count; discard one.values != null; })
+        group.spawn(func|#move one|() { discard one.names.count
+            discard one.values != null })
     }
 
     try group.join()

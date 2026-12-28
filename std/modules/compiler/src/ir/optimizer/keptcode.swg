@@ -409,8 +409,8 @@ private impl KeptCode
 
     mtd read()->bool
     {
-        .mapped = catch File.MappedFile.open(.path, .Read) { return false; }
-        .region = catch .mapped.mapAll() { return false; }
+        .mapped = catch File.MappedFile.open(.path, .Read) { return false }
+        .region = catch .mapped.mapAll() { return false }
         let bytes = .region.bytes()
         if bytes.count < #sizeof(KeptHead)
         {

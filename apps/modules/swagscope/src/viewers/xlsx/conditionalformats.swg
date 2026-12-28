@@ -228,7 +228,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
                 return false
             }
 
-            let range = catch conditionalRange(rangeSource[start until at]) { return false; }
+            let range = catch conditionalRange(rangeSource[start until at]) { return false }
             rule.ranges.add(range)
         }
 
@@ -739,7 +739,7 @@ private impl VisualRule
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
 
         case .CalendarPeriod:
-            let date = catch excelDate(Math.floor(number), sheet.autoFilter.date1904) { return false; }
+            let date = catch excelDate(Math.floor(number), sheet.autoFilter.date1904) { return false }
             if not date.isValid()
             {
                 return false

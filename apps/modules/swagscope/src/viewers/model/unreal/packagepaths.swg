@@ -93,7 +93,7 @@ impl ProjectMounts
         {
             try checkCancellation()
             let directory = pending.popBack()
-            let entries = catch Directory.enumerate(directory, {skipAttributes: .Hidden | .ReparsePoint}) { continue; }
+            let entries = catch Directory.enumerate(directory, {skipAttributes: .Hidden | .ReparsePoint}) { continue }
             var found = false
             for entry in entries where not entry.isDirectory() and Path.hasExtension(entry.fullName, ".uplugin")
             {

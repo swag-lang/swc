@@ -38,7 +38,7 @@ struct Layer
 
 impl Layer
 {
-    mtd opDrop() { .plane = null; }
+    mtd opDrop() { .plane = null }
 
     mtd const shows()->maybe *Plane => .plane
 }

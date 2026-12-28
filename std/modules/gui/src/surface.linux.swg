@@ -771,7 +771,10 @@ impl Surface
         }
 
         let context    = expect LinuxDesktop.ensure()
-        let bytes      = catch LinuxDesktop.readProperty(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_STATE")) { return; }
+        let bytes      = catch LinuxDesktop.readProperty(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_STATE"))
+        {
+            return
+        }
         let count      = bytes.count / 4
         let values     = cast(maybe [*] const u32, bytes.buffer)
         let horizontal = expect LinuxDesktop.atom(context, "_NET_WM_STATE_MAXIMIZED_HORZ")
@@ -818,10 +821,10 @@ impl Surface
     // when no matching surface exists or the server rejects the request.
     func sendCustomMessage(surfaceId: string, id: u32, param: u64)->bool
     {
-        let context    = catch LinuxDesktop.ensure() { return false; }
+        let context    = catch LinuxDesktop.ensure() { return false }
         let connection = unwrap context.connection
-        let identity   = catch LinuxDesktop.atom(context, "_SWAG_GUI_SURFACE") { return false; }
-        let kind       = catch LinuxDesktop.atom(context, "_SWAG_GUI_MESSAGE") { return false; }
+        let identity   = catch LinuxDesktop.atom(context, "_SWAG_GUI_SURFACE") { return false }
+        let kind       = catch LinuxDesktop.atom(context, "_SWAG_GUI_MESSAGE") { return false }
         var pending: Array!{u32}
         pending.add(context.screen.root)
         while not pending.isEmpty()

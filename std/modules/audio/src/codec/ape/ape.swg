@@ -240,7 +240,10 @@ private impl Codec
             // The frame can be the last one, which is shorter.
             let end  = count < .config.lastBlocks ? .config.lastBlocks : .config.frameBlocks
             let part = Math.min(TrialFrames, end - count)
-            discard catch trial.decode(samples.toSlice(), part, false) { return; }
+            discard catch trial.decode(samples.toSlice(), part, false)
+            {
+                return
+            }
             count += part
             if count == end and trial.matchesCrc()
             {

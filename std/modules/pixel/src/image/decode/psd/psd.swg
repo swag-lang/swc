@@ -327,7 +327,7 @@ impl Header
             return false
         }
 
-        deref storage = catch Icc.Transform.parse(bytes) { return false; }
+        deref storage = catch Icc.Transform.parse(bytes) { return false }
         return storage.space == .Cmyk
     }
 
@@ -362,13 +362,13 @@ impl Header
         {
             let tail  = start + .readSize(layerSection)
             let depth = .layout.depth
-            let mark  = catch .findBlock(layerSection, tail, depth == 16 ? "Mt16" : depth == 32 ? "Mt32" : "Mtrn") { return .Unnamed; }
+            let mark  = catch .findBlock(layerSection, tail, depth == 16 ? "Mt16" : depth == 32 ? "Mt32" : "Mtrn") { return .Unnamed }
             if mark
             {
                 return .Transparency
             }
 
-            let deep = catch .deepLayers(layerSection, tail) { return .Unnamed; }
+            let deep = catch .deepLayers(layerSection, tail) { return .Unnamed }
             if count > 0 or deep.count
             {
                 return .Selection

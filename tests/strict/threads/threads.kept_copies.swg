@@ -25,7 +25,7 @@ struct Reader
 
 impl Holder
 {
-    mtd opDrop() { .count = null; }
+    mtd opDrop() { .count = null }
 
     mtd const shows()->maybe *u64 => .count
 }

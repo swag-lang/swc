@@ -22,7 +22,7 @@ struct Plain
 
 impl Plain
 {
-    mtd opDrop() { discard g_Ended.add(1); }
+    mtd opDrop() { discard g_Ended.add(1) }
 }
 
 struct Locker

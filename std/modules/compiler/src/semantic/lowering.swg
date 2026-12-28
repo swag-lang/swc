@@ -468,7 +468,10 @@ const FailureText = """
     func shareError(target: *Error)
     {
     let allocator = Swag.getContext().defaultAllocator
-    if allocator == null { return; }
+    if allocator == null
+    {
+        return
+    }
     settleError(target)
     var request: AllocatorRequest
     request.size      = 32 + #sizeof(Error)
@@ -485,7 +488,10 @@ const FailureText = """
     }
     func releaseShared(place: u64)
     {
-    if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1 { return; }
+    if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1
+    {
+        return
+    }
     dropError(cast(*Error, place + 32))
     let allocator = deref cast(*const IAllocator, place + 8)
     var request: AllocatorRequest
@@ -500,14 +506,20 @@ const FailureText = """
     const InfoKind = 44
     const InfoHooks = 9
     const StructKind = 14
-    if cast([*] const u8, kind)[InfoKind] != StructKind { return; }
+    if cast([*] const u8, kind)[InfoKind] != StructKind
+    {
+        return
+    }
     let hook = ref cast([*] const u64, kind)[InfoHooks + which]
     if deref hook != 0 { (deref cast(*const func(*void), hook))(address) }
     }
     func dropError(target: *Error)
     {
     let kind = target.kind
-    if kind == 0 { return; }
+    if kind == 0
+    {
+        return
+    }
     if kind == 1
     {
     target.kind = 0
@@ -533,8 +545,14 @@ const FailureText = """
     func settleError(target: *Error)
     {
     let address = cast(u64, target)
-    if target.kind == 1 { return; }
-    if target.origin == 0 or target.origin == address { return; }
+    if target.kind == 1
+    {
+        return
+    }
+    if target.origin == 0 or target.origin == address
+    {
+        return
+    }
     let fields = cast([*] u64, ref target.content[0])
     for i in 62
     {
@@ -548,13 +566,20 @@ const FailureText = """
     func reportError(target: *Error)
     {
     let error = target.value()
-    if error == null { return; }
+    if error == null
+    {
+        return
+    }
     if error is BaseError as base
     {
     let message = base.message
-    if message != null { Swag.print("error: ", message, "\\n"); return; }
+    if message != null { Swag.print("error: ", message, "\\n")
+        return
     }
-    if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
+    }
+    if error is string as text { Swag.print("error: ", deref text, "\\n")
+        return
+    }
     Swag.print("error: nothing handles an error of the program\\n")
     }
     func keepCastError(target: *Error)

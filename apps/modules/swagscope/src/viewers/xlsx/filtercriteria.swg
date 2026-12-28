@@ -201,14 +201,14 @@ func filterDateKey(cell: *const Cell, date1904: bool)->u64
 {
     if cell.numeric and cell.calendarDate and Math.isFinite(cell.number)
     {
-        let date = catch excelDate(cell.number, date1904) { return 0; }
+        let date = catch excelDate(cell.number, date1904) { return 0 }
         return (((((cast(u64, date.year) * 100 + date.month) * 100 + date.day) * 100 + date.hour) * 100 + date.minute) * 100 + date.second)
     }
 
     if cell.calendarDate and not cell.numeric and cell.text.count >= 10
     {
         let length = cell.text.count >= 19 ? 19 : 10
-        let date   = catch FilterDateGroup.parse(cell.text[until length]) { return 0; }
+        let date   = catch FilterDateGroup.parse(cell.text[until length]) { return 0 }
         return date.value * date.divisor
     }
 

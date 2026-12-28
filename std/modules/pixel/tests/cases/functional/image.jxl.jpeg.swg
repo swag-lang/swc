@@ -49,7 +49,7 @@ func readFixture(name: string)->Array!{u8} => expect File.readAllBytes(getTestFi
         {
             var damaged = packed
             damaged[index] ^= 1_u8 << bit
-            let restored = catch Jxl.reconstructJpeg(damaged.toSlice()) { continue; }
+            let restored = catch Jxl.reconstructJpeg(damaged.toSlice()) { continue }
             Swag.require(restored.count < 4096 + original.count)
         }
     }

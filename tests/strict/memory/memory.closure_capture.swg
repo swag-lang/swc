@@ -18,7 +18,7 @@ struct Button
 func ending(name: *String)->Button
     where result from name
 {
-    return Button{func|name|() { name.clear(); }}     // swc-expected-error {{strict_err_stored_capture}}
+    return Button{func|name|() { name.clear() }}     // swc-expected-error {{strict_err_stored_capture}}
 }
 
 func structByValue()
@@ -44,7 +44,8 @@ func ownText()
 {
     var name  = String.from("a")
     let text  = name.toString()
-    let clear = func|ref name, text|() { name.clear(); discard text.count; }
+    let clear = func|ref name, text|() { name.clear()
+        discard text.count }
     clear()     // swc-expected-error {{strict_err_shared_argument}}
 }
 

@@ -1513,7 +1513,7 @@ impl Panel
     {
         const CueBatch     = 512_u64
         const Microseconds = 8_000_u64
-        var matcher = catch Viewer.createNameMatcher(text, options) { return true; }
+        var matcher = catch Viewer.createNameMatcher(text, options) { return true }
         let count   = .track!.cueCount()
         let start   = Time.monotonicMicroseconds()
         while deref progress < count and Time.monotonicMicroseconds() - start < Microseconds
@@ -1686,7 +1686,10 @@ impl Panel
     mtd navigateCueCommand(forward: bool, arguments: [..] const string)
     {
         var options: CueNavigationOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         discard .navigateCue(forward, extend: options.extend)
     }
 
@@ -1801,7 +1804,10 @@ impl Panel
                                            return
                                        }
 
-                                       let number = catch StrConv.toU64(position) { return; }
+                                       let number = catch StrConv.toU64(position)
+                                       {
+                                           return
+                                       }
                                        if number
                                        {
                                            discard view.revealCue(number - 1)
@@ -1820,7 +1826,10 @@ impl Panel
                 entries.addOptionInvocation("scope.subtitle.goToTime", "position", entries.query, Viewer.timeJumpText(target, entries.query), .GoTo)
             }
 
-            let cue = catch StrConv.toU64(Latin1.trim(query)) { return; }
+            let cue = catch StrConv.toU64(Latin1.trim(query))
+            {
+                return
+            }
             if cue < 1 or cue > count
             {
                 return
@@ -1927,7 +1936,10 @@ impl Panel
             return
         }
 
-        let seconds = catch StrConv.toF64(Latin1.trim(dialog.text())) { return; }
+        let seconds = catch StrConv.toF64(Latin1.trim(dialog.text()))
+        {
+            return
+        }
         if not Math.isFinite(seconds) or seconds < 0
         {
             return

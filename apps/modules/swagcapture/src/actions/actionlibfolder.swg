@@ -92,7 +92,7 @@ impl IActionUI for ActionLibFolder
             }
             else
             {
-                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true }
             }
 
             if not options.path.isEmpty() and Directory.exists(options.path)

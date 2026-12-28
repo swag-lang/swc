@@ -397,9 +397,15 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 {
     func visit(text: string)
     {
-        let stage = catch Usd.readText(text, "test.usda") { return; }
+        let stage = catch Usd.readText(text, "test.usda")
+        {
+            return
+        }
         var source: MemorySource
-        let scene = catch Usd.buildScene(stage, ref source, {}) { return; }
+        let scene = catch Usd.buildScene(stage, ref source, {})
+        {
+            return
+        }
         for ref node in scene.nodes where node.skin != NoSkin
         {
             for vertex in scene.meshes[node.mesh].primitives[0].positions.count

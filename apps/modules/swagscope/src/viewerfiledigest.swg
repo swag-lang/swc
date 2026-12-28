@@ -55,7 +55,7 @@ impl ViewerFileDigest
             return {}
         }
 
-        let current = catch File.version(path) { return {changed: true}; }
+        let current = catch File.version(path) { return {changed: true} }
         if not version.sameVersion(try source.version()) or not version.sameVersion(current)
         {
             return {changed: true}

@@ -3,8 +3,10 @@
 // A function wins only when it takes each argument at least as directly as every other one. The written
 // order of the arguments never chooses.
 
-func split(a: s64, b: s32) { discard a; discard b }     // swc-expected-note@* {{could refer to a function 'split'}}
-func split(a: s32, b: s64) { discard a; discard b }
+func split(a: s64, b: s32) { discard a
+    discard b }     // swc-expected-note@* {{could refer to a function 'split'}}
+func split(a: s32, b: s64) { discard a
+    discard b }
 
 #test
 {
@@ -45,8 +47,10 @@ func split(a: s32, b: s64) { discard a; discard b }
 #assert(settled(b: 0_s32, a: 0_s32) == 3)
 
 // Being generic only counts when the arguments tell nothing apart.
-func generic(a: s32, b: s64) { discard a; discard b }     // swc-expected-note@* {{could refer to a function 'generic'}}
-func generic!{T}(a: s64, b: T) { discard a; discard b }
+func generic(a: s32, b: s64) { discard a
+    discard b }     // swc-expected-note@* {{could refer to a function 'generic'}}
+func generic!{T}(a: s64, b: T) { discard a
+    discard b }
 
 #[Swag.ConstExpr]
 {
@@ -93,7 +97,8 @@ impl Grid
 // The two forms of a '#fwd' declaration are one function, which a mixed call can name in any order.
 struct Held { value: s32 }
 
-func forwarded(a: #fwd Held, b: #fwd Held) { discard a; discard b }
+func forwarded(a: #fwd Held, b: #fwd Held) { discard a
+    discard b }
 
 #test
 {
@@ -137,8 +142,10 @@ struct K29 {}
 struct K30 {}
 struct K31 {}
 
-func large(a: s32, b: s64) { discard a; discard b }     // swc-expected-note@* {{could refer to a function 'large'}}
-func large(a: s64, b: s32) { discard a; discard b }
+func large(a: s32, b: s64) { discard a
+    discard b }     // swc-expected-note@* {{could refer to a function 'large'}}
+func large(a: s64, b: s32) { discard a
+    discard b }
 func large(a: K00) { discard a }
 func large(a: K01) { discard a }
 func large(a: K02) { discard a }

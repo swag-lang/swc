@@ -150,7 +150,7 @@ impl IActionUI for ActionRecording
 
         case .SelectScreen:
             var options: RecordingScreenOptions
-            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true; }
+            let parsed = catch Commands.parse(ref options, cxt.arguments) { return true }
             if options.all and not parsed.isSet(ref options.screen)
             {
                 recorder.selectScreen(Swag.U64.Max)

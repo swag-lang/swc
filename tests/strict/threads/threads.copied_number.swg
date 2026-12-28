@@ -25,7 +25,7 @@ func copiesTheNumbers(decoder: *Decoder)
     painter.next  = decoder.next + 1
     painter.next += decoder.count
     var group: Swag.TaskGroup
-    group.spawn(func|decoder|() { parse(decoder); })
+    group.spawn(func|decoder|() { parse(decoder) })
     paint(ref painter)
     group.wait()
 }

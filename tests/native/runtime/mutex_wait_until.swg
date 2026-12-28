@@ -35,7 +35,7 @@ func adds(shared: *Shared)
 {
     var shared: Shared
     var group:  Swag.TaskGroup
-    group.spawn(func|ref shared|() { adds(ref shared); })
+    group.spawn(func|ref shared|() { adds(ref shared) })
     Swag.scopedLock(ref shared.lock)
     Swag.require(shared.lock.waitUntil(func|ref shared|()->bool => shared.count == 1, 10_000))
     Swag.require(not shared.lock.tryLock())

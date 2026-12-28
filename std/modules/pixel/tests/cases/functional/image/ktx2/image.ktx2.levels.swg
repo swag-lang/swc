@@ -42,9 +42,9 @@ using Swag, Core
         // A level does not decode from bytes of the wrong size, or past the level count.
         let first = levels.range(0)
         var shortened: Swag.Error
-        catch { discard try levels.decodeLevel(metadata, 0, bytes[first.offset until first.offset + first.size - 1]); } into shortened
+        catch { discard try levels.decodeLevel(metadata, 0, bytes[first.offset until first.offset + first.size - 1]) } into shortened
         var beyond: Swag.Error
-        catch { discard try levels.decodeLevel(metadata, levels.levelCount, bytes[first.offset until first.offset + first.size]); } into beyond
+        catch { discard try levels.decodeLevel(metadata, levels.levelCount, bytes[first.offset until first.offset + first.size]) } into beyond
         Swag.require(not shortened.isEmpty() and not beyond.isEmpty())
     }
 

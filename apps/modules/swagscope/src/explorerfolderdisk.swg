@@ -170,7 +170,10 @@ private impl ExplorerFolderDisk
         }
 
         .found.known = true
-        .found.label = catch .readLabel() { return; }
+        .found.label = catch .readLabel()
+        {
+            return
+        }
         .found.space = catch Directory.volumeSpace(.root) orelse {}
     }
 
@@ -213,7 +216,7 @@ private impl ExplorerFolderDisk
     // `Directory` has no enumeration that stops at the first match, so the whole folder is read.
     internal func glance(path: string, showHidden: bool, wantFiles = false)->FolderGlance
     {
-        let folders = catch Directory.enumerate(path, {wantFiles: wantFiles}) { return .Unreadable; }
+        let folders = catch Directory.enumerate(path, {wantFiles: wantFiles}) { return .Unreadable }
         for ref folder in folders
         {
             let name = Path.fileName(folder.fullName) orelse ""

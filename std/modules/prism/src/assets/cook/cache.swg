@@ -2306,7 +2306,10 @@ impl TierJob
 
         if not .whole
         {
-            let match = catch matchesSharedPack(.path, .producer, .key) { return; }
+            let match = catch matchesSharedPack(.path, .producer, .key)
+            {
+                return
+            }
             .found = match.found
             .compressed = match.compressed
             return
@@ -2353,7 +2356,7 @@ impl TierJob
         {
             // A read can fall back to the share without evicting the current
             // scene's local data. Check staging headroom before holding a pack.
-            let volume = catch Directory.volumeSpace(local.path) { return false; }
+            let volume = catch Directory.volumeSpace(local.path) { return false }
             let reserve = cache.options.localFreeSpaceReserve
             if size > volume.available - Math.min(volume.available, reserve)
             {

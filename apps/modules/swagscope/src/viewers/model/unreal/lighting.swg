@@ -517,7 +517,7 @@ func extendedExposure(root: string, defaultValue: bool)->bool
     }
 
     let path   = Path.combine(folder, "Config/DefaultEngine.ini")
-    let source = catch File.readAllText(path) { return defaultValue; }
+    let source = catch File.readAllText(path) { return defaultValue }
     const Key = "r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange"
     for line in Tokenize.split(source, '\n'_u8)
     {

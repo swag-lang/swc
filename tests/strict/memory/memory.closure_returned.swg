@@ -67,7 +67,8 @@ func throughAnAddress()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    var reader = Reader{func|ref name|()->u64 { name.clear(); return 0; }}
+    var reader = Reader{func|ref name|()->u64 { name.clear()
+        return 0 }}
     let same   = sameAddress(ref reader)
     discard same.read()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -77,7 +78,8 @@ func throughADesk()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    var reader = Reader{func|ref name|()->u64 { name.clear(); return 0; }}
+    var reader = Reader{func|ref name|()->u64 { name.clear()
+        return 0 }}
     let desk   = deskOf(ref reader)
     discard desk.reader.read()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -87,7 +89,8 @@ func givenToACall()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    var reader = Reader{func|ref name|()->u64 { name.clear(); return 0; }}
+    var reader = Reader{func|ref name|()->u64 { name.clear()
+        return 0 }}
     let desk   = deskOf(ref reader)
     discard readsDesk(desk)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -97,7 +100,7 @@ func closureOfACall()
 {
     var name  = String.from("a")
     let text  = name.toString()
-    let click = sameClosure(func|ref name|() { name.clear(); })
+    let click = sameClosure(func|ref name|() { name.clear() })
     click()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -106,7 +109,8 @@ func behindAnInterface()
 {
     var name   = String.from("a")
     let text   = name.toString()
-    var reader = Reader{func|ref name|()->u64 { name.clear(); return 0; }}
+    var reader = Reader{func|ref name|()->u64 { name.clear()
+        return 0 }}
     let same   = asReader(ref reader)
     discard same.size()     // swc-expected-error {{strict_err_shared_argument}}
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
@@ -115,7 +119,7 @@ func behindAnInterface()
 func submitted(button: *Button)
 {
     var count = 0
-    keepIt(button, func|ref count|() { count += 1; })     // swc-expected-error {{strict_err_escaping_view}}
+    keepIt(button, func|ref count|() { count += 1 })     // swc-expected-error {{strict_err_escaping_view}}
 }
 
 // Right: a closure says when it keeps what it receives.

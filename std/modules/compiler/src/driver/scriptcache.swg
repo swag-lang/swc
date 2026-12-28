@@ -265,7 +265,10 @@ func writeCachedParts(path: string, parts: [..] [..] const u8)
     let directory = Path.directoryName(path) orelse ""
     if not Directory.exists(directory)
     {
-        catch Directory.create(directory, recurse: true) { return; }
+        catch Directory.create(directory, recurse: true)
+        {
+            return
+        }
     }
 
     // A lost entry is compiled again: the rename alone keeps a reader from seeing half of one.

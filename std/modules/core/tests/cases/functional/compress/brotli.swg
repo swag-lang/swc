@@ -135,7 +135,7 @@ func requireStream(packed, plain: [..] const u8)
         {
             var damaged = WordStream
             damaged[index] ^= 1_u8 << bit
-            let result = catch Brotli.decompress(damaged, 4096) { continue; }
+            let result = catch Brotli.decompress(damaged, 4096) { continue }
             Swag.require(result.count <= 4096)
         }
     }

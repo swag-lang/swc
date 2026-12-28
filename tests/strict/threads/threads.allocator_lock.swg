@@ -66,8 +66,8 @@ struct Waiting
 
 impl IAllocator for Waiting
 {
-    mtd impl alloc(_: *AllocatorRequest) { .task.wait(); }     // swc-expected-error {{strict_err_lock_order}}
-    mtd impl realloc(_: *AllocatorRequest) { .told(); }     // swc-expected-error {{strict_err_lock_order}}
+    mtd impl alloc(_: *AllocatorRequest) { .task.wait() }     // swc-expected-error {{strict_err_lock_order}}
+    mtd impl realloc(_: *AllocatorRequest) { .told() }     // swc-expected-error {{strict_err_lock_order}}
     mtd impl free(_: *AllocatorRequest) {}
 }
 
@@ -156,7 +156,7 @@ impl IAllocator for Under
         .parent.realloc(request)
     }
 
-    mtd impl free(request: *AllocatorRequest) { .parent.free(request); }
+    mtd impl free(request: *AllocatorRequest) { .parent.free(request) }
 }
 
 func copyOf(text: string)->String

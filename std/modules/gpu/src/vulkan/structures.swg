@@ -736,7 +736,10 @@ impl VulkanDevice
     // Queues the objects of a structure for destruction once the GPU no longer uses them.
     mtd destroyStructure(handle: AccelerationStructureHandle)
     {
-        let owned   = catch .structure(handle) { return; }
+        let owned   = catch .structure(handle)
+        {
+            return
+        }
         var garbage = VulkanGarbage{structure: owned.structure}
         garbage.buffers.add(owned.buffer)
         garbage.buffers.add(owned.scratch)

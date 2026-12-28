@@ -19,7 +19,8 @@
         var peer     = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
-        defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+        defer { discard catch peer.kill()
+            discard catch peer.waitForExit() }
         Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native keypad peer did not become ready")
@@ -66,7 +67,8 @@
         var peer     = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
-        defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
+        defer { discard catch peer.kill()
+            discard catch peer.waitForExit() }
         Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native pointer peer did not become ready")

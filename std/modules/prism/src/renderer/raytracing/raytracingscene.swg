@@ -530,7 +530,10 @@ impl RayTracingScene
             return
         }
 
-        let vulkan = catch cast(*VulkanDevice, device) { return; }
+        let vulkan = catch cast(*VulkanDevice, device)
+        {
+            return
+        }
         var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()

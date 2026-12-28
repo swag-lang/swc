@@ -570,7 +570,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 - Tags: #test #gpu #rendering #3d
 - Evidence: The raster and traced light tables agree on the selected sources at tied scores
-  and across a solar or authored brightness crossover. Water uses one of those sources.
+  and across a solar or authored brightness crossover. Water uses one of those sources. The Vulkan
+  fog fixture gives the same image with four directionals and with twelve dimmer sources
+  inserted before them in reverse admitted order. Muting the fourth source changes fog.
 - Next: Permute one to sixteen directionals and rotate the authored primary. Compare linear
   energy in raster surfaces, traced hits, shadow views, fog and water, including when a source
   enters or leaves the four-light budget.

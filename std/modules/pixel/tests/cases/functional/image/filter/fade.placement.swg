@@ -37,7 +37,7 @@ using Core
 #test
 {
     let target = Color.fromArgb(7_u8, 12_u8, 178_u8, 229_u8)
-    let input = Image.create(2, 1, .RGB8, [15_u8, 201, 49, 255, 0, 144])
+    let input = Image.create(2, 1, .RGBA8, [15_u8, 61, 49, 95, 10, 0, 74, 144], alphaMode: .Premultiplied)
     var image = input
     var failure: Swag.Error
     discard catch image.fade(target, 0.5, .Gpu) into failure
@@ -53,4 +53,11 @@ using Core
     discard catch image.fade(target, 2, .Gpu) into failure
     Swag.require(failure.value() is ImageProcessingError)
     Swag.require(Slice.equals(image.pixels.toSlice(), before.pixels.toSlice()))
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedFade(device)
 }

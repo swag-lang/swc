@@ -26,6 +26,7 @@ func verifyVulkanFade(requireHardware: bool) fail
             Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
         }
     }
+    try verifyPackedFade(device, requireHardware ? device : null)
     Swag.require(device.stats().validationMessages == 0)
 }
 

@@ -9,12 +9,13 @@ internal enum PackedAdjustment
     Lightness
 }
 
-private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjustment, factor: f32)->Array!{u32}
+internal func packedAdjustmentRamp(format: PixelFormat)->Image
 {
     let bits = format.bitDepth()
     let levels = 1_u32 << bits
+    let blueFirst = format == .BGR8 or format == .BGRA8
     let rampFormat = format.isGrayscale() ? (bits == 8 ? PixelFormat.Gray8 : .Gray16) :
-                                            (bits == 8 ? PixelFormat.RGB8 : .RGB16)
+                                            (bits == 16 ? .RGB16 : blueFirst ? .BGR8 : .RGB8)
     var ramp = Image.create(cast(s32, levels), 1, rampFormat)
     let bytes = ramp.pixels.toSlice()
     let channels = cast(u32, rampFormat.channels())
@@ -35,6 +36,34 @@ private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjust
         }
     }
 
+    return #move ramp
+}
+
+internal func packedAdjustmentTable(ramp: *const Image, perChannel = false)->Array!{u32}
+{
+    let bits = ramp.pixelFormat.bitDepth()
+    let bytes = ramp.pixels.toSlice()
+    let channels = cast(u32, ramp.pixelFormat.channels())
+    let curves = perChannel ? channels : 1_u32
+    let sampleBytes = bits / 8
+    let levels = 1_u32 << bits
+    var table: Array!{u32}
+    table.resize(levels * curves)
+    for channel in curves
+    {
+        for value in levels
+        {
+            let at = (value * channels + channel) * sampleBytes
+            let color = bits == 8 ? cast(u32, bytes[at]) : cast(u32, Slice.loadAt!{u16}(bytes, at))
+            table[channel * levels + value] = color | (value << 16)
+        }
+    }
+    return table
+}
+
+private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjustment, factor: f32)->Array!{u32}
+{
+    var ramp = packedAdjustmentRamp(format)
     // Use the ordinary eager implementation for table entries, including the native
     // grayscale luminance and the separate RGB8 truncating path.
     switch adjustment
@@ -44,15 +73,7 @@ private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjust
     case .Lightness: ramp.lightness(factor)
     }
 
-    var table: Array!{u32}
-    table.resize(levels)
-    for value in levels
-    {
-        let at = value * channels * sampleBytes
-        let color = bits == 8 ? cast(u32, bytes[at]) : cast(u32, Slice.loadAt!{u16}(bytes, at))
-        table[value] = color | (value << 16)
-    }
-    return table
+    return packedAdjustmentTable(ref ramp)
 }
 
 internal impl Image

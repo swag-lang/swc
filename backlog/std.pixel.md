@@ -669,7 +669,7 @@ ships; history lives in Git, not here.
   Rec. 709 coefficients and independent alpha quantization. Straight
   half-float gray and RGB color transfer now uses exact packed sample tables on GPU, with and
   without alpha. The grayscale integer ICC path uses the same lookup kernel. Add RGB ICC,
-  float32 transfer and premultiplied coverage. Gamma, contrast and lightness now provide exact
+  float32 transfer and premultiplied coverage. Gamma, contrast, lightness and fade provide exact
   GPU table maps for every straight packed integer layout. Tests compare all byte and word codes
   including odd rows, color encoding and alpha. Keep premultiplied and float adjustments open.
 - Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and

@@ -63,3 +63,51 @@ internal func verifyPackedAdjustments(device: Gpu.IDevice, hardware: maybe *Gpu.
         }
     }
 }
+
+internal func verifyPackedFade(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    let tint = Color.fromArgb(19_u8, 217_u8, 17_u8, 83_u8)
+    for format in [PixelFormat.RGB8, .BGR8, .Gray8, .GrayAlpha8, .RGB16, .RGBA16, .Gray16, .GrayAlpha16]
+    {
+        let dimension = format.bitDepth() == 16 ? 257 : 17
+        let channels = cast(u32, format.channels())
+        var input = Image.create(dimension, dimension, format)
+        input.setColorEncoding(.Srgb)
+        input.metadata.add({tag: "fade", signature: 70})
+        let bytes = input.pixels.toSlice()
+        for i in cast(u32, input.width * input.height)
+        {
+            for channel in channels
+            {
+                let at = i * channels + channel
+                let value = i * 31 + channel * 11353
+                if format.bitDepth() == 16
+                {
+                    Slice.storeAt(bytes, at * 2, cast #wrap(u16, value))
+                }
+                else
+                {
+                    bytes[at] = cast #wrap(u8, value)
+                }
+            }
+        }
+
+        for blend in [0_f32, 0.321, 0.5, 1]
+        {
+            var native = input
+            native.fade(tint, blend)
+            var actual = input
+            if let adapter = hardware
+            {
+                Swag.require(try actual.fade(tint, blend, .Gpu, adapter) == .Gpu)
+            }
+            else
+            {
+                try actual.fadeGpu(tint, blend, device)
+            }
+
+            Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+            Swag.require(actual.metadata[0].signature == 70 and actual.colorEncoding == .Srgb and actual.alphaMode == .Straight)
+        }
+    }
+}

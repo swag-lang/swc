@@ -391,3 +391,51 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   growth. Test a provisional 10% limit on settled CPU p95 growth at fixed window across
   pack sizes. Report whole-frame headroom against 16.67 ms at 1080p separately.
 - Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.geometry.095, std.prism.materials.023
+
+### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
+- Next: split [flight](../bench/render-benchmark/terrain/flight.swg) into timing and image
+  replays. Move readback and PNG writes outside timing. Freeze tile IDs, morph factors,
+  patches, mip levels and camera for forward, hardware visibility and compute visibility.
+  Also run free streaming with cold and warm caches, rapid turns and a ground-to-air return.
+- Evidence: the historical lavapipe comparison ended with six versus three refined patches
+  at the same pose. The software round trip reached 27.76 MiB of a 28 MiB geometry budget.
+- Done when: reject mismatched cuts in pass comparisons. Record device, driver, pack hash,
+  internal resolution and settings for at least three repeats per cache state on integrated
+  and discrete GPUs at 1080p and 4K. Report moving and settled CPU/GPU p50/p95/p99, frame
+  joins, request latency, camera and shadow triangles, compute fallback, residency and holes.
+  Show whole-frame headroom at 60 Hz separately from the terrain budget.
+- Related: std.prism.geometry.002, std.prism.geometry.097, std.prism.streaming.161,
+  std.prism.validation.021, std.prism.validation.022
+
+### std.prism.validation.021 — Detect terrain seams, aliasing and loss of surface detail
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: reproduce the [reference views](../bench/render-benchmark/terrain/README.md) at
+  1080p and 4K. Compare alpine ridges with forced fine geometry and denser source data.
+  Isolate canyon edge bands with coloured skirts, depth and shadows off in separate runs.
+  Sweep grazing angles on the valley wall and ground with UV warp, mip bias, parallax
+  and occlusion varied independently. Include a region corner, reversal and origin shift.
+- Evidence: low-resolution stills show angular crests, repeated ground grain and bands
+  on the descent. Determine which come from source content, sampling or geometry.
+- Done when: automated comparisons flag uncovered pixels and regressions against recorded
+  bounds for silhouette distance, edge normals, shadow depth, paint coverage, reprojected
+  flicker and raster-to-proxy height. Include a forced defect to check each detector and
+  distinguish intentional fine relief from a discontinuity in traced lighting.
+- Related: std.prism.geometry.100, std.prism.materials.024, std.prism.materials.026,
+  std.prism.validation.020, std.prism.gi.001
+
+### std.prism.validation.022 — Locate the depth prepass crossover on streamed terrain
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: alternate the opaque forward control and a single-pass variant on identical flight
+  cuts. Sweep from open slopes to overlapping ridges and dense scatter. Count shaded
+  fragments per covered pixel and measure depth, shading and total GPU time independently.
+- Evidence: the [Arc comparison](../bench/render-benchmark/reports/intel-arc-scale.md#terrain-geometry-experiments)
+  favoured one pass for 50 million opaque triangles at 720p. Two overlapping planes reversed
+  the gain in a separate test. Recheck with layered terrain, shadows and current shaders.
+- Done when: record the crossover by device and material load, including p95 and image
+  parity on moving views. Document which depth consumers require the prepass. Keep the
+  control wherever a safe eligibility rule fails to predict a gain.
+- Related: std.prism.geometry.001, std.prism.validation.020

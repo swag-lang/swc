@@ -1345,3 +1345,47 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Report shaded fragments per covered pixel and GPU time for camera and shadow passes.
   Use the failing band to choose between coverage-preserving mips and geometry changes.
 - Related: std.prism.materials.009, std.prism.geometry.003, std.prism.validation.019
+
+### std.prism.materials.024 — Preserve painted terrain features across mesh levels
+
+- Tags: #feature #test #rendering #3d #streaming
+- Next: paint a triangular weight stripe parallel to Z on a flat two-layer tile, 2 m wide
+  with peak one at X = 16 or 17 m. Sweep grid steps 1, 2, 4 and 8 m. Compare a per-node
+  paint error with independently streamed, area-filtered weight maps with shared borders.
+  Keep vertex weights as fallback. Repeat on oblique riverbanks and slope-driven paint.
+- Evidence: at 2 m spacing the stripe integral doubles or vanishes by phase with zero
+  elevation error. A Python model of [flightSample](../bench/render-benchmark/terrain/flight.swg)
+  found 14.79% dominant-layer changes at 8 m versus 1 m before shading. Recheck natively
+  using 4,096 integer XZ pairs from Python Random(91), drawing X in [0,1024) then Z in
+  [0,2048), and the cooked triangle diagonal. These are uniform forced levels.
+- Done when: both stripe phases remain visible at 80 m depth, 1080p and 60° vertical FOV.
+  Bound integrated weight loss and temporal drift against the finest reference at equal
+  budgets. Check raster, traced lighting and scatter masks across page misses and rebases.
+- Related: std.prism.geometry.002, std.prism.materials.025, std.prism.validation.021
+
+### std.prism.materials.025 — Reduce the cost of triplanar terrain shading
+
+- Tags: #optim #gpu #rendering #3d
+- Next: collect active axis and layer histograms, sampled mips and GPU time per covered
+  pixel in [terrainPlane](../std/modules/prism/src/renderer/shaders/material.swg). Separate
+  flat ground, cliffs and four-way blends. Compare a dominant-layer path and cached
+  distant materials, including cache update traffic and the cost of abrupt turns.
+- Evidence: three projections, four painted layers and three bound maps allow up to 36
+  texture samples per shading point. Zero weights and weak axes already skip work.
+- Done when: retain only paths with a measured GPU benefit at matched coverage, normal
+  variance and roughness. Verify macro variation, texture phase at negative origins,
+  height blending and agreement with traced shading across mip changes.
+- Related: std.prism.materials.024, std.prism.validation.020, std.prism.validation.021
+
+### std.prism.materials.026 — Check terrain relief after late height-map arrivals
+
+- Tags: #test #investigate #gpu #rendering #3d #streaming
+- Next: delay the metallic-roughness map carrying height while the colour map is ready.
+  Keep a visible patch stationary through fallback, coarse mip and fine mip arrival.
+  Compare its height cache and shadow depth with a preloaded run at the same final mip.
+- Evidence: terrainReady accepts secondary texture fallbacks. TerrainPatch.record builds
+  the height cache before the patch becomes visible. Verify the invalidation path.
+- Done when: cold and warm runs converge without camera motion or patch eviction. If
+  stale, refresh on the relevant binding or mip revision, blend the new heights and
+  verify no repeated dispatch at stable residency. Cover cancellation and reload.
+- Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021

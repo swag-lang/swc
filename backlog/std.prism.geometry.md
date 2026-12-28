@@ -461,24 +461,21 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.002 — Render terrain from height fields
 
-- Tags: #feature #gpu #rendering #3d #streaming
-- Evidence: [Terrain regions](../std/modules/prism/help/09-terrain.md) stream independently
-  compressed tiles in a camera-centered quadtree. The world controller keeps coarse coverage,
-  shadow geometry and traced proxies during transitions. Edge envelopes join different levels.
-  The CPU test traverses a 16 by 16 km region with two probe cascades active.
-- Outcome: view-dependent refinement ranks the near-eye lattice and projected errors across
-  mounted regions before allocating the tile budget. Unmounted regions reserve no tile slots.
-  Contiguous terrain regions retain one base mesh index instead of the full HLOD node array.
-- Outcome: nearby patches can use the painted material's filtered height maps for geometric
-  relief. The flight derives scatter receivers from the finest cooked triangles and uses the
-  visible terrain error to admit instanced detail and impostors.
-- Next: profile a long traversal on a physical GPU at one-meter sample spacing. Measure the mesh,
-  image and traced-residency budgets under pressure as more regions are mounted. Extend the terrain
-  material with streamed splat maps for blending PBR layers by paint, height and slope.
-- Done when: GPU frame cost and asset residency stay within the configured budgets as world
-  coverage grows, terrain transitions remain stable under motion, and the same layered surface
-  appears in the camera and traced lighting.
-- Related: std.prism.geometry.001, std.prism.shadows.001, std.prism.gi.001, std.prism.streaming.001
+- Tags: #feature #validate #gpu #rendering #3d #streaming
+- Next: establish the repeatable flight in std.prism.validation.020. Run a one-metre
+  lattice across independently mounted regions, from panorama to ground and back.
+  First isolate paint loss, scatter contact, frame joins and visible tile priority.
+  Then compare adaptive patches and paged paint under the same budgets.
+- Evidence: the [terrain fixtures](../bench/render-benchmark/terrain/README.md) cover a
+  16,384 m square at 8 m spacing, 128 m ground crops at 12.5 cm and a two-region flight
+  at 1 m. The existing four-layer palette uses painted vertex weights.
+- Done when: the long hardware traversal meets declared frame and residency budgets as
+  coverage grows. Record worst visible error, transition continuity and agreement of
+  camera, shadow and traced surfaces within the declared proxy tolerance.
+- Related: std.prism.validation.020, std.prism.validation.021, std.prism.geometry.096,
+  std.prism.geometry.097, std.prism.geometry.099, std.prism.materials.024,
+  std.prism.streaming.161, std.prism.geometry.001, std.prism.shadows.001,
+  std.prism.gi.001, std.prism.streaming.001
 
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
 
@@ -1175,3 +1172,97 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   by the search region and active set. Match the exhaustive selection, tie order, fallback
   coverage and refresh decisions on turns and teleports. Report planning p95 and cache bytes.
 - Related: std.prism.geometry.003, std.prism.validation.019
+
+### std.prism.geometry.096 — Prioritize terrain detail in the camera's field of view
+
+- Tags: #optim #gpu #rendering #3d #streaming
+- Next: instrument [enqueueView and planView](../std/modules/prism/src/renderer/terrain/terrainstreaming.swg)
+  by visibility, projected error and bytes requested. Compare an expanded frustum and
+  velocity lead with current ranking. Reserve coarse coverage, shadow casters and turn margin.
+- Evidence: a cold queue model with a centred eye inside the height range of a 1,024 m
+  region, 32 m cells, 1 m internal errors, 1080 pixels vertically, 60° vertical FOV and
+  1.5 px threshold placed 44 of 88 leaves behind the eye at a 117-tile cap. Actual draw
+  cost depends on subsequent culling and shadow use.
+- Done when: at equal tile and request caps, visible p95 error improves on a constrained
+  flight without holes, missing casters or longer recovery after a 180° turn. Check edge
+  pixels against the finest surface, including orthographic views and negative origins.
+- Related: std.prism.geometry.002, std.prism.validation.020, std.prism.shadows.001
+
+### std.prism.geometry.097 — Avoid unnecessary frame joins for settled terrain
+
+- Tags: #optim #investigate #concurrency #gpu #3d #streaming
+- Next: time Renderer.finishFrames from TerrainRefinement.begin/update and TerrainMorph.
+  Count pending slots, completed tickets, published buffers and actual waits on a fixed
+  camera, during flight and on reversal. Separate CPU job joins from GPU dependencies.
+- Evidence: resident patches can reach finishFrames before the ticket check and again
+  before deciding whether any new commands are needed, even at full blend.
+- Done when: quantify p95 and p99 waits with refinement off, steady and changing. If joins
+  stall the steady path, skip unchanged work and retire replaced buffers after their last
+  reader. Verify camera, depth and shadow agreement under delayed completion and cancellation.
+  Close with a trace if no avoidable stalls reproduce.
+- Related: std.prism.geometry.098, std.prism.validation.020
+
+### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
+
+- Tags: #optim #memory #gpu #rendering #3d #streaming
+- Next: compare factors two and four on the same flight cut. Rank patches by projected
+  displacement and slope under the remaining geometry budget. Add hysteresis at factor
+  changes and retain the original tile while replacement buffers are pending.
+- Evidence: [TerrainPatch.create](../std/modules/prism/src/renderer/terrain/terraintessellation.swg)
+  with six 32-quad tiles and cached heights needs 3.47 MiB at factor two versus 13.40 MiB
+  at four (50,688 versus 198,144 triangles). The flight geometry budget is 28 MiB.
+- Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
+  silhouette and shadow tolerances. Include retiring allocations, repeated threshold
+  crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.
+- Related: std.prism.geometry.097, std.prism.geometry.100, std.prism.validation.020
+
+### std.prism.geometry.099 — Keep scatter anchors on the refined terrain surface
+
+- Tags: #feature #test #gpu #rendering #3d #streaming
+- Next: place stones and grass roots on a flat painted cell with unit material height.
+  Measure signed anchor-to-raster height through patch entry, reversal, eviction and a grid
+  rebase. Compare sampling the final blended height with attenuating relief around anchors.
+- Evidence: scatterSurface and hasCoverage use cooked heights and transition errors.
+  A fully refined flight patch can add 14 cm even with zero cooked error.
+- Done when: record and enforce vertical tolerances per object size throughout the route.
+  Verify meshes and impostors at cell edges, no position jump on handoff, and unchanged
+  placements without compute. Measure update cost for dense cells.
+- Related: std.prism.geometry.092, std.prism.materials.026, std.prism.validation.021
+
+### std.prism.geometry.100 — Keep relief continuous across terrain patch edges
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: light four adjacent patches at grazing incidence. Sweep the shared corner across
+  region boundaries, mixed refinement factors and different morph phases. Compare edge
+  height, normals and shadow profiles with a continuous reference and visualize skirts.
+- Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
+  attenuates material relief over four dense steps. On a 32 m tile at factor four the
+  first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.
+- Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
+  If bands reproduce, share border samples between compatible neighbours and retain a safe
+  blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.
+- Related: std.prism.geometry.098, std.prism.validation.021
+
+### std.prism.geometry.101 — Evaluate reusable near-field terrain grids
+
+- Tags: #optim #design #memory #gpu #3d #streaming
+- Next: profile topology creation and upload bytes during sustained travel after adaptive
+  subdivision. If topology churn remains material, prototype one camera-centred clipmap
+  ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
+- Done when: record the adoption decision from a matched comparison of update p95, upload
+  volume, residency, silhouette error and seams on flat and alpine routes. Require stable
+  joins to the far cut through negative coordinates, origin shifts and teleports.
+- Related: std.prism.geometry.098, std.prism.streaming.161, std.prism.validation.020
+
+### std.prism.geometry.102 — Define how local overhang meshes meet streamed height fields
+
+- Tags: #design #rendering #3d #streaming
+- Next: check whether target landscapes need walkable overhangs or cave entrances.
+  For a required case, use a rock arch crossing a tile boundary to compare overlapping
+  local meshes with an explicit terrain cutout and a shared contact strip.
+- Evidence: a height field provides one elevation per XZ point. An arch needs more than one.
+- Done when: document the supported authoring boundary. If the scene requires an opening,
+  demonstrate a clear passage without terrain occlusion, light leaks or floating scatter
+  through level changes, delayed mesh arrival and proxy replacement. Otherwise close with
+  the scope decision.
+- Related: std.prism.geometry.002, std.prism.validation.021

@@ -7,16 +7,16 @@
     let device = expect Gpu.VulkanDevice.open({requireHardwareCompute: true, validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
 
-    for format in OrientTestFormats
+    for format in PackedRearrangeTestFormats
     {
-        let input = orientInput(format, 7, 9)
+        let input = rearrangeInput(format, 7, 9)
         for orientation in 9_u32
         {
             var image = input
             let reference = input.oriented(orientation)
             let actual = expect image.orient(orientation, .Gpu, device)
             Swag.require(actual == .Gpu)
-            assertOriented(ref image, ref reference)
+            assertRearrangedImage(ref image, ref reference)
         }
     }
 

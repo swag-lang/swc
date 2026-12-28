@@ -69,11 +69,11 @@ func nextRandom(state: *u32)->u32
     return deref state
 }
 
-const OrientTestFormats = [PixelFormat.Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8, .Gray16, .GrayAlpha16,
+const PackedRearrangeTestFormats = [PixelFormat.Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8, .Gray16, .GrayAlpha16,
                            .GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32, .RGB16, .RGBA16, .RGBF16, .RGBAF16,
                            .RGBF32, .RGBAF32]
 
-func orientInput(format: PixelFormat, width, height: s32)->Image
+func rearrangeInput(format: PixelFormat, width, height: s32)->Image
 {
     var image = Image.create(width, height, format, alphaMode: format.hasAlpha() ? .Premultiplied : .Straight)
     for i in image.pixels.count
@@ -95,7 +95,7 @@ func orientInput(format: PixelFormat, width, height: s32)->Image
     return image
 }
 
-func assertOriented(actual, reference: *const Image)
+func assertRearrangedImage(actual, reference: *const Image)
 {
     Swag.require(actual.width == reference.width and actual.height == reference.height)
     Swag.require(actual.rowStride == reference.rowStride and actual.pixelFormat == reference.pixelFormat)
@@ -121,3 +121,12 @@ func colorTableInput(format: PixelFormat)->Image
     }
     return image
 }
+
+const CropTestRegions: [5] {x, y, width, height: s32} =
+[
+    {0, 0, 17, 9},
+    {2, -3, 11, 5},
+    {-3, 3, 7, 7},
+    {81, 19, 9, 6},
+    {13, 1, 17, 3},
+]

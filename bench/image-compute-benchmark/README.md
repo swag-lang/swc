@@ -1,6 +1,6 @@
 # Pixel image compute benchmark
 
-This probe times straight RGBA8 inversion, gamma and contrast at three resolutions. The timed interval ends when
+This probe times straight RGBA8 inversion, gamma, contrast and cropping at three input resolutions. The timed interval ends when
 the host image is ready to read. It includes table generation, pipeline creation, copies and waits incurred by
 the operation. Filling the input and computing the one-pixel CPU reference happen outside
 the timed interval. Pixel's GPU overload currently receives an open device for these measurements.
@@ -16,7 +16,8 @@ swc run -f bench/image-compute-benchmark/filters.swgs -e native -bc release --ru
 ```
 
 The first command forces CPU execution. The second reports the actual choice made by Auto. They run
-inversion by default. Append `--run-arg gamma` or `--run-arg contrast` for the other filters.
+inversion by default. Append `--run-arg gamma`, `--run-arg contrast` or `--run-arg crop` to choose another operation.
+The crop measures a centered half-width and half-height region and checks its resulting dimensions.
 The third requires a compatible integrated or discrete device. Record the revision, compiler,
 adapter and driver for each measurement. Each row reports a first call and the nearest-rank
 median and p95 of 20 subsequent calls. Values shorter than the microsecond resolution can read

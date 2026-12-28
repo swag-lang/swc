@@ -31,6 +31,10 @@ EXIF orientation to packed images on the GPU, including the formats that store i
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions
 and EXIF Orientation in the same way as the eager operation.
 
+The fallible overloads of [[Pixel.Image.crop]] and [[Pixel.Image.cropped]] take the same
+placement policy. They use the same clamped rectangle on both processors. The copied form
+returns the image and the placement used. Cropping preserves the encoded samples and metadata.
+
 ## Load, transform, save
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,

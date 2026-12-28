@@ -4,6 +4,13 @@ using Core
 
 impl Image
 {
+    internal mtd const cropBounds(x, y, w, h: s32)->{x, y, width, height: s32}
+    {
+        let cx = Math.clamp(x, 0, .width - 1)
+        let cy = Math.clamp(y, 0, .height - 1)
+        return {cx, cy, Math.min(w, .width - cx), Math.min(h, .height - cy)}
+    }
+
     private mtd const doCrop(destination: *Image, x, y: s32)
     {
         if not .isValid() or not destination.isValid()
@@ -33,14 +40,11 @@ impl Image
         where ends .pixels
         where ends .workingBuffer
     {
-        let cx = Math.clamp(x, 0, .width - 1)
-        let cy = Math.clamp(y, 0, .height - 1)
-        let cw = Math.min(w, .width - cx)
-        let ch = Math.min(h, .height - cy)
-        Swag.assert(cw > 0 and ch > 0)
+        let bounds = .cropBounds(x, y, w, h)
+        Swag.assert(bounds.width > 0 and bounds.height > 0)
 
-        var result = .takeWorkingImage(cw, ch, .pixelFormat)
-        .doCrop(ref result, cx, cy)
+        var result = .takeWorkingImage(bounds.width, bounds.height, .pixelFormat)
+        .doCrop(ref result, bounds.x, bounds.y)
         .applyWorkingImage(ref result)
     }
 
@@ -57,14 +61,11 @@ impl Image
     // Coordinates are clamped as by [[Pixel.Image.crop]].
     public mtd const cropped(x, y, w, h: s32)->Image
     {
-        let cx = Math.clamp(x, 0, .width - 1)
-        let cy = Math.clamp(y, 0, .height - 1)
-        let cw = Math.min(w, .width - cx)
-        let ch = Math.min(h, .height - cy)
-        Swag.assert(cw > 0 and ch > 0)
+        let bounds = .cropBounds(x, y, w, h)
+        Swag.assert(bounds.width > 0 and bounds.height > 0)
 
-        var result: #returntype = .createSimilar(cw, ch)
-        .doCrop(ref result, cx, cy)
+        var result: #returntype = .createSimilar(bounds.width, bounds.height)
+        .doCrop(ref result, bounds.x, bounds.y)
         result.metadata = .metadata
         return result
     }

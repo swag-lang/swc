@@ -1,7 +1,5 @@
 #global #[Swag.StrictSafety]
 
-using Core
-
 public impl Image
 {
     // Turns the image upright from an EXIF Orientation using the requested placement.
@@ -23,10 +21,7 @@ public impl Image
             return .Cpu
         }
 
-        if not .isValid() or .byteCount > 128_u64 * 1024 * 1024
-        {
-            fail ImageProcessingError{"GPU orientation needs valid packed pixels within the compute buffer limit"}
-        }
+        try .checkPixelMapCompute()
 
         if let borrowed = device
         {
@@ -46,95 +41,6 @@ public impl Image
     }
 }
 
-private struct OrientImagePush
-{
-    source:      u32
-    target:      u32
-    width:       u32
-    height:      u32
-    targetWidth: u32
-    pixelBytes:  u32
-    bytes:       u32
-    gridWidth:   u32
-    orientation: u32
-}
-
-// Both row indices count from the top while applying the EXIF mapping.
-private func orientationSource(push: OrientImagePush, targetPixel: u32)->u32
-{
-    let x = targetPixel % push.targetWidth
-    let y = (push.orientation >= 5 and push.orientation <= 8 ? push.width : push.height) - 1 - targetPixel / push.targetWidth
-    let right = push.width - 1
-    let bottom = push.height - 1
-    var sx = x
-    var sy = y
-    switch push.orientation
-    {
-    case 2:
-        sx = right - x
-    case 3:
-        sx = right - x
-        sy = bottom - y
-    case 4:
-        sy = bottom - y
-    case 5:
-        sx = y
-        sy = x
-    case 6:
-        sx = y
-        sy = bottom - x
-    case 7:
-        sx = right - y
-        sy = bottom - x
-    case 8:
-        sx = right - y
-        sy = x
-    }
-    return (bottom - sy) * push.width + sx
-}
-
-#[Swag.Shader.Compute(8, 8)]
-private func orientImageShader(push: OrientImagePush)
-{
-    let cell = Swag.Shader.globalInvocationId()
-    if cell.x >= push.gridWidth
-    {
-        return
-    }
-
-    // One invocation writes a whole storage word. Three-byte pixels can span two words.
-    let index = cell.y * push.gridWidth + cell.x
-    let offset = index * 4
-    if offset >= push.bytes
-    {
-        return
-    }
-
-    let source = Swag.Shader.readBuffer!{u32}(0, 2, push.source)
-    let target = Swag.Shader.buffer!{u32}(0, 2, push.target)
-    if push.pixelBytes % 4 == 0
-    {
-        let pixel = orientationSource(push, offset / push.pixelBytes)
-        let from = pixel * push.pixelBytes + offset % push.pixelBytes
-        target[index] = source[from / 4]
-        return
-    }
-
-    var word: u32
-    for lane in 4_u32
-    {
-        let byteIndex = offset + lane
-        if byteIndex < push.bytes
-        {
-            let pixel = orientationSource(push, byteIndex / push.pixelBytes)
-            let from  = pixel * push.pixelBytes + byteIndex % push.pixelBytes
-            let sample = (source[from / 4] >> ((from % 4) * 8)) & 255
-            word |= sample << (lane * 8)
-        }
-    }
-    target[index] = word
-}
-
 impl Image
 {
     internal mtd orientGpu(orientation: u32, device: Gpu.IDevice, keepWorkingBuffer = true) fail
@@ -142,51 +48,43 @@ impl Image
         where ends .pixels
         where ends .workingBuffer
     {
-        let bytes = .byteCount
-        let storageBytes = (bytes + 3) & ~3_u64
-        let pixels = .pixels.toSlice()
-        let fullWords = bytes & ~3_u64
-        let input = try device.createBuffer({size: storageBytes, usage: .Storage}, pixels[until fullWords])
-        defer device.destroyBuffer(input)
-        if fullWords < bytes
-        {
-            var tail: [4] u8
-            Slice.copy(tail[until bytes - fullWords], pixels[fullWords to])
-            try device.writeBuffer(input, fullWords, tail)
-        }
-        let output = try device.createBuffer({size: storageBytes, usage: .Storage | .CopySource}, [])
-        defer device.destroyBuffer(output)
-        let readback = try device.createBuffer({size: storageBytes, usage: .CopyDest, memory: .Readback}, [])
-        defer device.destroyBuffer(readback)
-        let source = try device.createBufferDescriptor(input, 0, storageBytes)
-        defer device.destroyDescriptor(source)
-        let target = try device.createBufferDescriptor(output, 0, storageBytes)
-        defer device.destroyDescriptor(target)
-
-        var compute: Gpu.ComputeContext
-        try compute.open(device)
-        defer compute.close()
-
+        let right  = .width - 1
+        let bottom = (.height - 1) * .width
         let transposed = orientation >= 5 and orientation <= 8
-        let width  = transposed ? .height : .width
-        let height = transposed ? .width : .height
-        let wordCount = cast(u32, storageBytes / 4)
-        let gridWidth = Math.min(wordCount, 4096_u32)
-        let gridHeight = (wordCount + gridWidth - 1) / gridWidth
-        let push = OrientImagePush{source.index, target.index, cast(u32, .width), cast(u32, .height),
-                                   cast(u32, width), cast(u32, .bytesPerPixel), cast(u32, bytes), gridWidth, orientation}
-        var commands: Gpu.CommandList
-        commands.barrier(Gpu.Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
-        try compute.dispatch(ref commands, orientImageShader, push, gridWidth, gridHeight)
-        commands.barrier(Gpu.Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(output, 0, readback, 0, storageBytes)
-        let lists: [1] *const Gpu.CommandList = [ref commands]
-        try device.wait(try device.submit({lists: lists}))
-        try device.invalidateBuffer(readback, 0, storageBytes)
-        let mapped = try device.mapBuffer(readback)
+        var map = ImagePixelMap{width: transposed ? .height : .width,
+                                height: transposed ? .width : .height,
+                                rowStep: .width}
+        // Map the output's leftmost bottom pixel and its two steps into the source storage.
+        switch orientation
+        {
+        case 2:
+            map.origin     = right
+            map.columnStep = -1
+        case 3:
+            map.origin     = bottom + right
+            map.columnStep = -1
+            map.rowStep    = -.width
+        case 4:
+            map.origin  = bottom
+            map.rowStep = -.width
+        case 5:
+            map.origin     = bottom + right
+            map.columnStep = -.width
+            map.rowStep    = -1
+        case 6:
+            map.origin     = right
+            map.columnStep = .width
+            map.rowStep    = -1
+        case 7:
+            map.columnStep = .width
+            map.rowStep    = 1
+        case 8:
+            map.origin     = bottom
+            map.columnStep = -.width
+            map.rowStep    = 1
+        }
 
-        var result = .takeWorkingImage(width, height, .pixelFormat)
-        Slice.copy(result.pixels.toSlice(), mapped[until bytes])
+        var result = try .rearrangedGpu(map, device)
         .applyWorkingImage(ref result)
         if orientation >= 2 and orientation <= 8
         {

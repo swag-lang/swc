@@ -3336,19 +3336,20 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.
 
-### std.prism.gi.157 — Bound light candidates at secondary hits outside the camera
+### std.prism.gi.157 — Measure light traversal at secondary hits outside the camera
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Instrument received in probetrace.swg, gather misses and reflection hit shading
-  separately. Compare a world grid and a hierarchy of conservative local bounds. Keep
-  directional and unbounded sources available. Sweep cell size, 1 to 10,000 lamps and moving
-  edits. Include impacts behind the eye and across cell boundaries.
-- Evidence: RayScene uploads all active local lamps. The general probe loop over
-  frame().counts.y can visit 1,310,720,000 lamp records per bounce for 131,072 hits and 10,000
-  lamps. Reservoir sampling alone still scans its input.
-- Done when: At fixed local density, expanding the world keeps candidate visits near the local
-  count. Report update cost, memory, overflow handling, cache hits, visits and nonzero
-  contributions. Check exhaustive linear radiance before enabling stochastic selection.
+- Evidence: Probes, gather misses and reflection hits query a world-space hierarchy of finite
+  ranges. Directional and unbounded sources still visit the exhaustive list for those classes.
+  A Vulkan fixture with 10,002 sources visits at most 17 lamp records at its sampled hits, agrees
+  with exhaustive linear radiance, and uses 251,968 bytes for the index.
+- Next: Measure node and lamp visits, update cost, memory, cache hits and nonzero contributions
+  for probe, gather and reflection passes separately on physical GPUs. Compare a world grid and
+  wider local bounds under moving edits, varied density and different receiver distributions.
+  Measure where the exhaustive path is cheaper and where unbounded sources dominate.
+- Done when: At fixed local density, expanding the world keeps shading cost near the local
+  workload. Compare frame percentiles and overlap costs, retaining exhaustive linear radiance
+  in memory fallbacks and before any stochastic selection.
 - Related: std.prism.gi.041, std.prism.gi.027, std.prism.shadows.017, std.prism.validation.029
 
 ### std.prism.gi.158 — Keep diffuse occlusion from darkening a path twice

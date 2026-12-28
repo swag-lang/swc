@@ -91,6 +91,13 @@ using Core, Core.Math
     let hit = picking.hit(x, y)
     Swag.require(hit.isValid() and world.contains(hit.instance))
     Swag.require(Math.abs(hit.position.z - 0.5) < 0.001)
+    Swag.require(hit.reference.isValid() and world.resolveInstance(hit.reference).isValid())
+    let other = world
+    Swag.require(not other.resolveInstance(hit.reference).isValid())
+    world.extract(ref scene)
+    let reused = world.instanceOf(0)
+    Swag.require(reused.slot == hit.instance.slot and reused.generation == hit.instance.generation)
+    Swag.require(not world.resolveInstance(picking.hit(x, y).reference).isValid())
 }
 
 // Invalid host projections are rejected before any view in the batch can submit.

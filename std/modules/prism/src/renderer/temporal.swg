@@ -41,6 +41,7 @@ struct TemporalState
     outputValid:            bool                  // Whether the previous frame was finished and had this output size.
     finished:               bool                  // Whether the last frame begun was finished.
     previousRevision:       u64                   // Instance transform revision of the saved snapshot.
+    previousLifetime:       u64                   // World identity of the saved snapshot.
     previousTransforms:     Array!{Matrix4x4}     // Transform of each instance slot in the previous frame.
     previousGenerations:    Array!{u32}           // Generation of each slot in the previous frame, zero for none.
     previousCursor:         ChangeCursor          // Change log of the world of the snapshot, read up to here.
@@ -174,7 +175,7 @@ impl TemporalState
     // Reports whether slot `slot` of `world` held its current instance in the previous frame.
     mtd const hadInstance(world: *const RenderWorld, slot: u32)->bool
     {
-        return (.valid or .outputValid) and
+        return (.valid or .outputValid) and .previousLifetime == world.lifetime and
            slot < .previousGenerations.count and
            .previousGenerations[slot] == world.generations[slot]
     }
@@ -192,7 +193,7 @@ impl TemporalState
         where ends .previousTransforms
     {
         let revision = world.placementRevision
-        if not revision or revision != .previousRevision
+        if not revision or revision != .previousRevision or .previousLifetime != world.lifetime
         {
             let slots = world.slotCount()
             let kept  = Math.min(.previousTransforms.count, slots)
@@ -217,6 +218,7 @@ impl TemporalState
             }
 
             .previousRevision = revision
+            .previousLifetime = world.lifetime
             .previousCursor   = world.changeCursor()
         }
 

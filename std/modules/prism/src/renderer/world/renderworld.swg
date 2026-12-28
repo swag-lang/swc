@@ -18,8 +18,8 @@ private const NoSlot = Swag.U32.Max
 
 // Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
 //
-// A handle stays valid until its instance is removed. The slot is then reused by a later
-// instance under another generation, so the old handle never names the new instance.
+// Within the same world lifetime, a reused slot carries a new generation. Use
+// [[Prism.InstanceReference]] for handles that may outlive that world or reach a different one.
 struct InstanceHandle
 {
     public
@@ -33,6 +33,22 @@ impl InstanceHandle
 {
     // Reports whether the handle names an instance, live or removed since.
     mtd const isValid()->bool => .generation != 0
+}
+
+// A reference to an instance of one [[Prism.RenderWorld]] lifetime, including hand-off mirrors.
+// Clearing, re-extracting or copying a world starts a new lifetime. Pass the reference back to
+// [[Prism.RenderWorld.resolveInstance]] before applying delayed edits or selections.
+#[Swag.Opaque]
+struct InstanceReference
+{
+    lifetime: u64
+    handle:   InstanceHandle
+}
+
+impl InstanceReference
+{
+    // Reports whether this reference was set. Use [[Prism.RenderWorld.resolveInstance]] to check that it still names a live instance.
+    mtd const isValid()->bool => .lifetime != 0 and .handle.isValid()
 }
 
 // An axis-aligned box as a center and half extents, the form the frustum test reads.
@@ -358,6 +374,8 @@ struct RenderWorld
     castersQueued:     bool        // Whether a list waits for `recastShadows`.
     instancesRevision: u64 = 1     // Grows when an instance comes or goes.
 
+    lifetime:     u64     // Identity shared with hand-off mirrors until the contents are replaced.
+
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
     // [[ChangeCursor]] and read the slots changed since with `changedSlots`.
@@ -594,6 +612,18 @@ impl RenderWorld
                .meshes[instance.slot] != NoMesh
     }
 
+    // Returns a world-scoped reference to the live instance, or an empty reference.
+    mtd const referenceOf(instance: InstanceHandle)->InstanceReference
+    {
+        return .contains(instance) ? InstanceReference{.lifetime, instance} : InstanceReference{}
+    }
+
+    // Returns the live handle if the reference still names an instance of this world, or an empty handle.
+    mtd const resolveInstance(reference: InstanceReference)->InstanceHandle
+    {
+        return .lifetime == reference.lifetime and .contains(reference.handle) ? reference.handle : InstanceHandle{}
+    }
+
     // Returns the number of live instances.
     mtd const instanceCount()->u64 => .liveCount
 
@@ -730,13 +760,13 @@ impl RenderWorld
         .castersQueued     = false
         .instancesRevision += 1
         .changeRing.clear()
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 
-    // Gives a copy its own change log, so that a reader of the original reads the copy from scratch.
+    // Gives a copy its own lifetime and change log.
     mtd opPostCopy()
     {
-        .restartChanges()
+        .restartChanges(newLifetime: true)
     }
 }
 
@@ -954,10 +984,14 @@ internal impl RenderWorld
     }
 
     // Starts a new log: readers of the previous one compare every slot once.
-    mtd restartChanges()
+    mtd restartChanges(newLifetime: bool = false)
     {
         .changeOrigin = g_ChangeOrigin.add(1) + 1
         .changeStart  = .changeEnd
+        if newLifetime or not .lifetime
+        {
+            .lifetime = .changeOrigin
+        }
     }
 
     // Grows the ring to at least four entries per slot while keeping the serials it still holds.

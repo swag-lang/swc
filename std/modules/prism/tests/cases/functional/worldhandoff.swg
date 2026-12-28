@@ -94,6 +94,46 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// Reused slot generations resolve only in the world that created the reference. Its
+// hand-off mirrors keep that identity even after a new change log forces a whole copy.
+#test
+{
+    let scene = rowScene(1)
+    var source, other, mirror, frame: RenderWorld
+    source.extract(ref scene)
+    other.extract(ref scene)
+    let instance = source.instanceOf(0)
+    let matching = other.instanceOf(0)
+    Swag.require(instance.slot == matching.slot and instance.generation == matching.generation)
+    let reference = source.referenceOf(instance)
+    Swag.require(reference.isValid() and source.resolveInstance(reference).isValid())
+    Swag.require(not other.resolveInstance(reference).isValid())
+    let copy = source
+    Swag.require(not copy.resolveInstance(reference).isValid())
+
+    var handoff, relay: WorldHandoff
+    for _ in 2
+    {
+        Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+        Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+        Swag.require(mirror.resolveInstance(reference).isValid() and frame.resolveInstance(reference).isValid())
+        source.restartChanges()
+    }
+
+    source.remove(instance)
+    let reused = source.add(0, Matrix4x4.createIdentity())
+    Swag.require(reused.slot == instance.slot and reused.generation != instance.generation)
+    Swag.require(not source.resolveInstance(reference).isValid())
+    source.extract(ref scene)
+    let extracted = source.instanceOf(0)
+    Swag.require(extracted.slot == instance.slot and extracted.generation == instance.generation)
+    Swag.require(not source.resolveInstance(reference).isValid())
+
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(relay.publish(ref mirror) and relay.receive(ref frame) == 1)
+    Swag.require(not mirror.resolveInstance(reference).isValid() and not frame.resolveInstance(reference).isValid())
+}
+
 // Replaying a game transform column only publishes effective changes.
 #test
 {

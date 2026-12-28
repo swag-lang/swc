@@ -94,6 +94,12 @@ infinite perspective matrix.
 Use the same explicit camera with [[Prism.Renderer.renderPicking]] to reconstruct picked
 surfaces from the unjittered projection.
 
+Use the hit's [[Prism.PickingHit.reference]] for a selection that can outlive the frame.
+Resolve it with [[Prism.RenderWorld.resolveInstance]] before changing the instance.
+A hand-off mirror keeps the source world's lifetime, so a pick can refer back to the
+simulation world. An independently extracted world or a replacement of the same scene
+rejects references from the previous world.
+
 ## Recover a partially submitted batch
 
 Pass a writable slice of [[Prism.ViewSubmission]] entries to [[Prism.Renderer.renderViews]]

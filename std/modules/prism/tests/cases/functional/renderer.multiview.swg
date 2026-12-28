@@ -133,6 +133,17 @@ using Core, Core.Math
     Swag.require(Math.abs(b.temporal.previousViewProjection.m[0, 0] - sideProjection.m[0, 0]) < 1e-5)
     Swag.require(renderer.settings.samples == 4)
 
+    // A changed render world may contain identical slot generations and render sizes.
+    var other: RenderWorld
+    other.extract(ref scene)
+    let instance = world.instanceOf(0)
+    Swag.require(instance.slot == other.instanceOf(0).slot and instance.generation == other.instanceOf(0).generation)
+    other.setTransform(other.instanceOf(0), Matrix4x4.createTranslation({0.1, 0, 0}))
+    expect renderer.renderViews(ref other, views)
+    Swag.require(not a.temporal.valid and not a.temporal.outputValid and not b.temporal.valid)
+    expect renderer.renderViews(ref other, views)
+    Swag.require(a.temporal.valid and b.temporal.valid)
+
     expect renderer.resetView(views[1].view)
     Swag.require(a.temporal.valid and not b.temporal.valid)
     let stale = views[0].view

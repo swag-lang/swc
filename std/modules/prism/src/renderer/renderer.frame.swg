@@ -77,7 +77,7 @@ impl Renderer
         let projection = .frameSlots[.frameSlot].camera.outputProjection
         var readback   = try .device.readTargetTexels(.pickingTarget)
         return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
-                             generations: world.generations, inverseViewProjection: projection.inverted()}
+                             generations: world.generations, lifetime: world.lifetime, inverseViewProjection: projection.inverted()}
     }
 
     // Renders just the tile containing an in-bounds output pixel. The tile origin is aligned to
@@ -101,7 +101,7 @@ impl Renderer
 
         let index = ((row - bottom) * TileSize + x - left) * 4
         let pixel = cast([*] const f32, texels.storage()) + index
-        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), projection.inverted())
+        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), world.lifetime, projection.inverted())
     }
 
     // Reads depth, shading normal and albedo without applying the view's lighting or tone mapping.
@@ -375,6 +375,13 @@ internal impl Renderer
             {
                 .adoptOcclusionPyramid(device)
             }
+        }
+
+        if .viewState.worldLifetime != world.lifetime
+        {
+            .viewState.restart()
+            .graph.resetHistories()
+            .viewState.worldLifetime = world.lifetime
         }
 
         scope

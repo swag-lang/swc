@@ -68,6 +68,7 @@ internal struct WorldChanges
     instancesRevision: u64
     lightingRevision:  u64
     fogRevision:       u64
+    lifetime:          u64             // World lifetime shared by the source and all of its mirrors.
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
     logFirst:          u64             // Serial of the first of `log`.
@@ -111,6 +112,7 @@ internal impl WorldChanges
     // Records the counts and revisions, plus any light or fog data the delta replaces.
     mtd addTotals(source: *const RenderWorld, lightsChanged, fogChanged: bool)
     {
+        .lifetime       = source.lifetime
         .slotCount      = source.slotCount()
         .liveCount      = source.liveCount
         .deformElements = source.deformation.count
@@ -186,6 +188,7 @@ internal impl WorldChanges
         }
 
         target.resizeSlots(.slotCount)
+        target.lifetime  = .lifetime
         target.liveCount = .liveCount
         if .hasLights
         {

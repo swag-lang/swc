@@ -3,6 +3,7 @@
 //! Not supported: Comments on markers.
 //! Role: This file walks the chunks of a form and turns its markers into sound frames.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aiff
 #global internal
 

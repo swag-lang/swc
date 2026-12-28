@@ -23,7 +23,7 @@ using Core
     var cache: FontCache
     let primary = expect fallbackTestFace(false)
     let symbols = expect fallbackTestFace(true)
-    var empty: Array!{*TypeFace}
+    var empty: Array!{*const TypeFace}
     cache.setFallbackTypeFaces(empty.toSlice(), false)
     let font = cache.createFont(primary, 24, .Bitmap)
     Swag.require(font.glyphIndex('\u2192'_rune) == 0)

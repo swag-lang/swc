@@ -3,6 +3,7 @@
 //! Not supported: Layer I, free-format streams, and writing.
 //! Role: This file walks native Layer II frames and builds the packet index used for streamed decoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp2
 #global internal
 

@@ -8,7 +8,7 @@ struct FontSample
     pixels:  Array!{u8}
 }
 
-func renderFontSample(face: *TypeFace, size: u32, mode: FontRenderMode)->FontSample
+func renderFontSample(face: *const TypeFace, size: u32, mode: FontRenderMode)->FontSample
 {
     var result: #returntype
     var cache:  FontCache

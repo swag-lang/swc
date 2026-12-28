@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode packets.
 //! Role: This file owns the normative values the parametric stereo decoder reads.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

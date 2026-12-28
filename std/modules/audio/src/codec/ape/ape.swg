@@ -291,8 +291,10 @@ private impl IPacketCodec for Codec
         .done = 0
     }
 
-    mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
     {
+        let destination: [*] void = target.buffer
+        let destinationSize = target.count
         let total = .config.channels
         let count = destinationSize / (total * .base.sampleBytes())
         if packet.count > LastPieceMarkerBytes

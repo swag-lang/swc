@@ -18,7 +18,7 @@ struct InstalledFonts
     pending:   Array!{InstalledFontFile}            // Files the catalog has not read.
     catalog:   FontCatalog                          // Faces of the files already read.
     preferred: Array!{String}                       // Families that answer a missing character first.
-    faces:     HashTable!{u64, maybe *TypeFace}     // Answers by character and style, misses included.
+    faces:     HashTable!{u64, maybe *const TypeFace}     // Answers by character and style, misses included.
 }
 
 // Reports whether one of the full names in 'title' starts with a family name, as those of its faces do.
@@ -113,7 +113,7 @@ impl InstalledFonts
     }
 
     // Returns the first installed face that covers a character, or `null`.
-    mtd findFallback(c: rune, style: FontFamilyStyle)->maybe *TypeFace
+    mtd findFallback(c: rune, style: FontFamilyStyle)->maybe *const TypeFace
     {
         if not isFontFallbackRune(c)
         {
@@ -131,7 +131,7 @@ impl InstalledFonts
         return result
     }
 
-    private mtd searchFallback(c: rune, style: FontFamilyStyle)->maybe *TypeFace
+    private mtd searchFallback(c: rune, style: FontFamilyStyle)->maybe *const TypeFace
     {
         for ref family in .preferred
         {
@@ -155,7 +155,7 @@ impl InstalledFonts
         return null
     }
 
-    private mtd findFamily(family: string, c: rune, style: FontFamilyStyle)->maybe *TypeFace
+    private mtd findFamily(family: string, c: rune, style: FontFamilyStyle)->maybe *const TypeFace
     {
         let closest = .catalog.findFace(family, style)
         if not closest
@@ -163,7 +163,7 @@ impl InstalledFonts
             return null
         }
 
-        var first: maybe *TypeFace
+        var first: maybe *const TypeFace
         catch { first = try closest.load() }
         if first and first.face.hasChar(c)
         {
@@ -171,7 +171,7 @@ impl InstalledFonts
         }
 
         // A different style in this family may cover a rune missing from its closest face.
-        var result: maybe *TypeFace
+        var result: maybe *const TypeFace
         var score = 0xFFFFFFFF_u32
         for ref candidate in .catalog.toSlice()
         {

@@ -3,6 +3,7 @@
 //! Not supported: Further programs, which are left out, transport-stream and IEC 61937 wrappers, and writing either format.
 //! Role: This file owns native Dolby elementary stream traversal and the streamed packet sound it builds.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 #global internal
 

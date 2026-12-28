@@ -146,10 +146,10 @@ const Widths: [16] WidthCase = [
         var codec: CodecPcmToFloat32
         codec.configure(item.encoding, .Float32, #typeof(CodecPcmToFloat32), unwrap Swag.getContext().allocator)
         let decoder: ICodec = ref codec
-        var sample          = 9.0_f32
-        let progress        = expect decoder.decode(ref sample, #sizeof(f32), ref item.value, item.count)
+        var sample          = [9.0_f32]
+        let progress        = expect decoder.decode(Slice.asMutableBytes(sample), item.value[until item.count])
         Swag.require(progress.bytesWritten == 4 and progress.bytesRead == item.count)
-        Swag.require(sample == item.expected, Format.toString("%: %", item.encoding, sample))
+        Swag.require(sample[0] == item.expected, Format.toString("%: %", item.encoding, sample[0]))
     }
 }
 

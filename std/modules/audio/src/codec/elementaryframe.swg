@@ -3,6 +3,7 @@
 //! Not supported: Encodings without self-delimited frames, and decoding.
 //! Role: This file owns what a demultiplexer needs to synchronize with a sound stream that has no packet table.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core

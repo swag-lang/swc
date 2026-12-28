@@ -152,7 +152,7 @@ private func substituteFamily(name: string)->string
 }
 
 // Looks for a face among the installed ones.
-private func installedFace(request: *const FaceRequest)->maybe *TypeFace
+private func installedFace(request: *const FaceRequest)->maybe *const TypeFace
 {
     let style = request.bold ? (request.italic ? FontFamilyStyle.BoldItalic : .Bold) : (request.italic ? FontFamilyStyle.Italic : .Regular)
     if request.character
@@ -230,7 +230,7 @@ impl Device
     }
 
     // The face of a family, or of the one that stands in for it.
-    mtd resolveFace(family: string, bold, italic, fixedPitch: bool)->maybe *TypeFace
+    mtd resolveFace(family: string, bold, italic, fixedPitch: bool)->maybe *const TypeFace
     {
         let request  = FaceRequest{family, bold, italic, fixedPitch}
         let resolver = .typeFace orelse ref installedFace
@@ -238,11 +238,11 @@ impl Device
     }
 
     // The measures of a face, at `GlyphSize` pixels.
-    mtd measures(face: *TypeFace)->*Font
+    mtd measures(face: *const TypeFace)->*Font
         where ends .fonts => .fonts.createFont(face, GlyphSize, .Bitmap)
 
     // The font itself, or another face that holds a character missing from it.
-    mtd faceFor(code: u32, face: *TypeFace)->maybe *TypeFace
+    mtd faceFor(code: u32, face: *const TypeFace)->maybe *const TypeFace
         where result from me or face
         where ends .fonts
         where ends .fallbacks
@@ -260,7 +260,7 @@ impl Device
 
         const MaxAttempts = 16_u32
         let resolver = .typeFace orelse ref installedFace
-        var found: maybe *TypeFace
+        var found: maybe *const TypeFace
         for attempt in MaxAttempts
         {
             let request   = FaceRequest{"", false, false, false, character, attempt}
@@ -285,14 +285,14 @@ impl Device
 struct FallbackFace
 {
     #[Swag.View]
-    face: maybe *TypeFace
+    face: maybe *const TypeFace
 }
 
 // One character ready to paint.
 private struct PlacedGlyph
 {
     #[Swag.View]
-    face: maybe *TypeFace
+    face: maybe *const TypeFace
     #[Swag.View]
     font:    maybe *Font     // The same face, for its measures.
     glyph:   u32
@@ -497,7 +497,7 @@ impl Device
 }
 
 // Adds the curves of a glyph, measured at `GlyphSize` pixels.
-func appendGlyphCurves(ink: *Outline, face: *TypeFace, glyph: u32, place: Matrix)
+func appendGlyphCurves(ink: *Outline, face: *const TypeFace, glyph: u32, place: Matrix)
     where ends ink.points
     where ends ink.verbs
 {

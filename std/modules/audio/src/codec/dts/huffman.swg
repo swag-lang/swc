@@ -1,4 +1,5 @@
 //! DTS Core Huffman codebooks from FFmpeg. See THIRDPARTY.md.
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 const QuantBookBias:  [10] s32    = [1, 2, 3, 4, 6, 8, 12, 16, 32, 64]

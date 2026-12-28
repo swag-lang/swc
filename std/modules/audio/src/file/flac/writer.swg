@@ -212,7 +212,7 @@ impl Writer
                 fail InvalidFormatError{"FLAC resume frame count exceeds the writer's limit"}
             }
 
-            let decoded = try decoder.decodePacket(pcm.storage(), pcm.count, packet)
+            let decoded = try decoder.decodePacket(pcm.toSlice(), packet)
             if decoded != cast(u64, block) * channelCount * outputBytes
             {
                 fail InvalidFormatError{"FLAC resume frame decoded an unexpected sample count"}

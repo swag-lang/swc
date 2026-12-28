@@ -3085,7 +3085,7 @@ internal impl Renderer
 
         if gpu.levelCount != count
         {
-            .releaseLevels(streamed.primitive, keepTraced: streamed.eagerIndices != 0)
+            .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0 or streamed.eagerIndices != 0)
             if gpu.levelCapacity < count
             {
                 gpu.levelFirst    = cast(u32, .meshLevels.count)
@@ -3567,7 +3567,7 @@ internal impl Renderer
                     levels.add(StreamedMeshLevel{error: level.error, indexCount: level.indexCount, bytes: level.bytes})
                 }
 
-                .releaseLevels(streamed.primitive)
+                .releaseLevels(streamed.primitive, keepTraced: streamed.proxyBound >= 0)
                 streamed.proxy          = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
                 streamed.levelRevision  += 1
                 streamed.levels         = #move levels

@@ -593,7 +593,8 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.require(streaming.ready.isEmpty() and not mesh.levels[0].request.isValid())
 }
 
-// Beginning an incremental recook upload keeps the previous classic draw until the new base is complete.
+// A recook keeps the classic draw until the new base is complete, and the traced proxy until
+// the replacement hierarchy is ready to publish.
 #test
 {
     var files    = documentFiles()
@@ -604,6 +605,7 @@ func checkPacklessDetail(cacheBudget: u64)
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
     const UploadBudget = 128 * 1024_u64
     renderer.setMeshUploadBudget(UploadBudget)
+    renderer.settings.globalIllumination.enabled = true
     expect renderer.upload(ref scene)
 
     let streaming  = unwrap renderer.meshStreaming
@@ -613,8 +615,14 @@ func checkPacklessDetail(cacheBudget: u64)
     let oldView    = oldStreams.view(fallback.indices.toSlice())
     mesh.levels.add({bytes: oldView.byteCount(), indexCount: cast(u32, oldView.indices.count)})
     mesh.resident = 1
+    mesh.proxy    = 0
     let buffers = expect renderer.createGeometry(oldView)
     renderer.publishMeshLevel(mesh, 0, oldView, geometryHead(ref fallback, oldStreams), buffers)
+    let traced = ref renderer.rayScene
+    traced.awaitStaged()
+    Swag.require(expect traced.update(ref device))
+    let firstTriangle = traced.primitives[0].firstTriangle
+    Swag.require(traced.primitives[0].triangleCount == oldView.indices.count / 3)
 
     let replacement = spherePrimitive(4)
     let streams     = GeometryStreams.build(ref replacement)
@@ -661,6 +669,29 @@ func checkPacklessDetail(cacheBudget: u64)
     Swag.check(not mesh.request.isValid() and not streaming.transfer.request.isValid())
     Swag.check(renderer.primitives[0].indexCount == view.indices.count and mesh.resident == 0)
     Swag.check(renderer.meshStreamingStats().residentBytes == view.byteCount())
+
+    // Let the raster base finish before releasing the replacement's proxy worker.
+    traced.awaitStaged()
+    scope
+    {
+        var executor: Swag.Executor
+        executor.start()
+        defer executor.close()
+        var gate = Sync.Event.create()
+        let pending = traced.staged[0]
+        pending.work.submit(func|ref gate|() { gate.wait() }, executor: ref executor)
+        defer
+        {
+            gate.signal()
+            pending.work.wait()
+        }
+
+        Swag.require(not expect traced.update(ref device), "publishing the raster base withdrew its still-needed traced proxy")
+        Swag.require(traced.primitives[0].firstTriangle == firstTriangle and traced.primitives[0].triangleCount == oldView.indices.count / 3)
+    }
+
+    Swag.require(expect traced.update(ref device))
+    Swag.require(traced.primitives[0].triangleCount == view.indices.count / 3 and traced.stats().proxies == 1)
 
     // A denied recook leaves the currently drawn mesh in place until the retry can publish.
     let retry = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})

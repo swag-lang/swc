@@ -1936,16 +1936,10 @@ internal impl RayScene
     // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
     // pool, until its surface would move by more than `simplifyTo` local units.
     mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
-        where ends .leaving
         where ends .retired
         where ends .staged
     {
         .unstage(primitive)
-        if .spans[primitive].streamed
-        {
-            .leaving.add(primitive)
-        }
-
         let proxy = Memory.new!{StagedProxy}()
         proxy.primitive  = primitive
         proxy.error      = error
@@ -2390,10 +2384,11 @@ private impl RayScene
         }
     }
 
-    // Appends the hierarchy, vertices and triangles of a staged proxy, and makes its primitive
-    // trace them.
+    // Replaces the old proxy in the batch that publishes the ready hierarchy. Until this
+    // batch publishes, the traced tables still refer to the old geometry.
     mtd insert(proxy: *const StagedProxy)
     {
+        .remove(proxy.primitive)
         let firstVertex   = cast(u32, .vertices.count)
         let firstNode     = cast(u32, .blasNodes.count)
         let firstTriangle = cast(u32, .triangles.count)

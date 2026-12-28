@@ -7,6 +7,8 @@ struct MaskCutoffs
 
 impl MaskCutoffs
 {
+    func all()->MaskCutoffs => {words: [~1_u64, Swag.U64.Max, Swag.U64.Max, Swag.U64.Max]}
+
     mtd add(code: u32)
     {
         .words[code / 64] |= 1_u64 << (code % 64)

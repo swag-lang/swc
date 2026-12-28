@@ -346,3 +346,70 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// An interpolated cutoff and opacity share one mip chain. At each pose its coverage
+// follows the authored image at the effective cutoff, including between keys.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let pipeline = fetchPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 8, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var scene = texturedSquares(1, {})
+    let image = gradedMaskMipChart()
+    scene.images.add(image)
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.25
+    var opacity = AnimationSampler{components: 4}
+    opacity.times.add([0, 0.5, 1])
+    opacity.values.add([1, 1, 1, 1, 1, 1, 1, 0.75, 1, 1, 1, 0.5])
+    var cutoff = AnimationSampler{components: 1}
+    cutoff.times.add([0, 0.5, 1])
+    cutoff.values.add([0.25, 0.375, 0.375])
+    var clip: Animation
+    clip.samplers.add(#move opacity)
+    clip.samplers.add(#move cutoff)
+    clip.channels.add([{target: 0, path: .BaseColor, sampler: 0}, {target: 0, path: .AlphaCutoff, sampler: 1}])
+    scene.animations.add(#move clip)
+
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
+    expect renderer.upload(ref scene)
+    let texture = renderer.colorTextures[0]
+    let mip = fetchTexels(gpu, pipeline, texture, output, level: 2)
+    let filtered = cast([*] const f32, mip.pixels.storage())
+    let authored = image.pixels.toSlice()
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(AnimationPlayer{clip: 0, looping: false})
+    for time in [0.0_f32, 0.25, 0.5, 0.75, 1, 0]
+    {
+        pose.players[0].time = time
+        pose.evaluate(ref world)
+        renderer.applyWorldMaterials(ref world)
+        let value = (unwrap renderer.animatedMaterial(0)).current
+        var expected = 0_u64
+        for i in authored.count / 4 where cast(f32, authored[4 * i + 3]) / 255 * value.baseColor.w >= value.alphaCutoff
+        {
+            expected += 1
+        }
+
+        var covered = 0_u64
+        for i in 8 where filtered[4 * i + 3] * value.baseColor.w >= value.alphaCutoff
+        {
+            covered += 1
+        }
+
+        Swag.require(covered * 16 == expected and renderer.colorTextures[0] == texture)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

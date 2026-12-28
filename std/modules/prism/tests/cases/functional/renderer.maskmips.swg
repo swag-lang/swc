@@ -52,14 +52,8 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 // coverage at the lowest threshold and raise it at the other two.
 #test
 {
-    var image = Pixel.Image.create(32, 4, .RGBA8)
+    let image = gradedMaskMipChart()
     let pixels = image.pixels.toSlice()
-    let alpha = [0_u8, 0, 72, 0, 160, 128, 224, 240]
-    for i in pixels.count / 4
-    {
-        let tile = (i % 32) / 4
-        pixels[i * 4 + 3] = tile < 6 or i < 64 ? alpha[tile] : 0
-    }
 
     const Cutoffs = [64_u32, 128, 192]
     const Wanted = [4_u64, 3, 1]
@@ -92,8 +86,8 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     Swag.require(cook.recipe("", 0, 0).sourceKey(source, []) == sharedKey)
 }
 
-// All static cutoffs can correct a shared file. Blending, vertex alpha, animation,
-// multiplied opacity and mixed color/data reads each need the ordinary chain.
+// Static uses collect exact cutoffs and uniform animation covers their full range.
+// Blending, vertex alpha, mapped opacity and mixed color/data reads keep the ordinary chain.
 #test
 {
     let directory = cookDirectory()
@@ -128,6 +122,7 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
 
     var clip: Animation
     clip.channels.add({target: 4, path: .AlphaCutoff})
+    clip.channels.add({target: 5, path: .BaseColor})
     scene.animations.add(#move clip)
     scene.materials[5].setTexture(.Opacity, {texture: 6})
     scene.materials[6].setTexture(.Occlusion, {texture: 6})
@@ -139,7 +134,9 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     Swag.require(streamed(ref renderer, 0).cook.maskCutoffs.contains(128))
     let shared = streamed(ref renderer, 1).cook.maskCutoffs
     Swag.require(shared.contains(128) and shared.contains(192))
-    for index in 2_u32 until 7
+    let animated = streamed(ref renderer, 4).cook.maskCutoffs
+    Swag.require(animated.contains(1) and animated.contains(255))
+    for index in [2_u32, 3, 5, 6]
     {
         Swag.require(streamed(ref renderer, index).cook.maskCutoffs.isEmpty())
     }

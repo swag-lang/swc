@@ -6,7 +6,7 @@ private struct MaskCoverageTarget
     fraction: f64
 }
 
-// How many authored texels passed each fixed cutoff of a shared mask.
+// How many authored texels passed each cutoff of a shared or animated mask.
 struct MaskCoverage
 {
     private targets: Array!{MaskCoverageTarget}
@@ -102,9 +102,36 @@ impl MaskCoverage
     {
         var source = 1_u32
         var lower = 0_u32
+        var first = 1_u32
+        var last = 1_u32
         for target in .targets
         {
-            let boundary = closestCutoff(passing, target)
+            let wanted = target.fraction * cast(f64, passing[0])
+            // Walk successive coverage plateaus once for the whole set of thresholds.
+            while true
+            {
+                while last < 256 and passing[last + 1] == passing[first]
+                {
+                    last += 1
+                }
+
+                if last == 256
+                {
+                    break
+                }
+
+                let error = Math.abs(cast(f64, passing[first]) - wanted)
+                let next  = Math.abs(cast(f64, passing[last + 1]) - wanted)
+                if next > error or (next == error and target.cutoff <= last)
+                {
+                    break
+                }
+
+                first = last + 1
+                last  = first
+            }
+
+            let boundary = Math.clamp(target.cutoff, first, last)
             for code in source until boundary
             {
                 table[code] = cast(u8, Math.clamp(code, lower, target.cutoff - 1))

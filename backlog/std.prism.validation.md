@@ -353,3 +353,41 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Done when: the import suite detects when a map loses an actor sidecar, terrain patch, material
   or camera frame, and the checks run with the editor packages in their original layout.
 - Related: std.prism.import.001, app.scope.model.015, app.scope.model.016.
+
+### std.prism.validation.018 — Measure scatter preparation from receiver to render world
+
+- Tags: #optim #test #memory #gpu #3d #streaming
+- Next: run [prismscatter](../bench/render-benchmark/scatter/prismscatter.swg) with zero
+  frames at 100 k, 1 M and 10 M placements where memory permits. Match mesh, seed, cap
+  and cache state on CPU and compute. Separate prefix planning, dispatch, waits, readback,
+  host transforms, cell conversion and extraction. Add a fixed-area density sweep alongside
+  the existing growing field and record requested, capped and emitted counts by layer.
+- Evidence: `Plan.sampleOnDevice` waits after each batch of at most 262,144 samples and
+  returns 16 bytes per point. A million points require at least four waits. The span table
+  must fit a single storage buffer. The placement cap and cell read limit default to 1 M each.
+- Done when: reports include repeatable placement hashes across backends, wall time,
+  throughput, dispatch count, transfer bytes and peak host memory. Exercise both sides
+  of the batch boundary, clipped counts and oversized cells. Compare end-to-end costs
+  before choosing CPU sampling, overlapping transfers or a resident GPU consumer.
+- Related: std.prism.geometry.091, std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
+
+### std.prism.validation.019 — Separate forest world size, visible density and transition cost
+
+- Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
+- Next: start with [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128
+  cells per side with the same window and seeds. Then vary window and density independently.
+  Compare authored proxies, wind and shadows one switch at a time. In `prismscatter` move
+  per-frame target readback to a separate capture replay before comparing timings.
+  Then run [horizon.py](../bench/render-benchmark/jungle/horizon.py) with `--forest-cut`
+  at 1, 4, 12 and 24 tiles, then allow multiple detailed tiles. Include fast turns and
+  return trips. Record adapter, driver, resolution, settings and pack hash for three or
+  more repetitions per cold and warm case on integrated and discrete GPUs.
+- Evidence: the 2.77 M placement pack held 13,814 active instances in the wide view.
+  The reported lavapipe run excluded shadows. The horizon driver normally allows one
+  detailed tile among four foreground tiles.
+- Done when: reports separate moving and settled frames, software and hardware, active,
+  tested and drawn counts by path, CPU/GPU p50/p95/p99, shadow cascade work, readiness,
+  missing coverage, and live, reserved and retiring bytes. Flag holes and sustained memory
+  growth. Test a provisional 10% limit on settled CPU p95 growth at fixed window across
+  pack sizes. Report whole-frame headroom against 16.67 ms at 1080p separately.
+- Related: std.prism.geometry.085, std.prism.streaming.157, std.prism.geometry.095, std.prism.materials.023

@@ -260,6 +260,9 @@ operand guard an access in the second, including a nullable pointer access.
 The ternary operator tests an expression and returns one of two values depending
 on whether the condition is true or false. Only the selected branch is evaluated.
 
+An identifier can touch the `?`, as in `ready? a : b`. If the true branch starts with a
+dot, leave a space between the `?` and the dot because `?.` is an optional access operator.
+
 Syntax:
 `A = Condition ? B : C`
 */

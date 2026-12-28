@@ -891,15 +891,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   Start with `->`, the blank before a postfix, and `to` or `until`.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
 
-### std.compiler.106 — `catch ... as` reads across a line break
-
-- Tags: #bug #language #compiler
-- Evidence: `catch g() as e` followed by a line `.n += 1` reports that `as` cannot name an existing place.
-  `parseCatchBinding` looks for a `.` after the name without testing the line
-  ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)).
-- Next: stop the name at the end of its line.
-- Done when: a test of `tests/parser` holds the two lines.
-
 ### std.compiler.108 — Format long lines in linear time
 
 - Tags: #optim #compiler #tooling

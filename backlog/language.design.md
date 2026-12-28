@@ -649,31 +649,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.081 — Accept a blank before the colon of a named argument
-
-- Tags: #design #language #compiler #tooling
-- Evidence: `f(a: 1)` and `f(a:1)` name an argument, but `f(a :1)` and `f(a : 1)` report a missing comma,
-  because the parser checks that the name touches the colon. Declarations have no such rule. The
-  conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
-  one of its parts, since its `?` always comes first.
-- Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
-- Next: remove the check in the parser and let `swc format` write the usual form.
-- Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
-
-### language.design.085 — Decide whether a declaration and a lent name of one scope clash
-
-- Tags: #design #language #compiler
-- Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
-  declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
-  declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
-  module shares with `Swag`, `Gui`, `Pixel`, or a sibling codec namespace. A lent name that would win
-  over a declaration is already an error.
-- Proposed contract: keep "declared comes first" in one scope, which a reader can tell without the
-  lent scope, unless a case shows that it surprises.
-- Next: decide between that rule and an error, which needs a qualifier at those uses.
-- Done when: the rule is decided, and the reference keeps stating it.
-- Related: std.compiler.056.
-
 ### language.design.088 — A `#run` value that writes a global depends on the file names
 
 - Tags: #bug #design #language #compiler
@@ -706,15 +681,6 @@ propose language declarations where they can express facts that the compiler can
   body. An initializer there takes parentheses.
 - Next: apply the rule in the two places and build the workspaces.
 - Done when: the two spellings give the same tree.
-
-### language.design.093 — A `?` that touches a name is read as the retired nullable suffix
-
-- Tags: #bug #design #language
-- Evidence: `let x = c? 1 : 2` reports that a nullable type is written with `maybe`, while `f()? 1 : 2` and
-  `n > 2? 1 : 2` compile. `c ?.A : .B` is read as an optional access, because `?.` is one token.
-- Proposed contract: an expression never looks for the old `T?` form, which stays reported in a type.
-- Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
-- Done when: the three conditions compile alike.
 
 ### language.design.094 — Spell the negated type test `is not`
 
@@ -871,3 +837,17 @@ propose language declarations where they can express facts that the compiler can
 - Decisions: whether a user-defined pattern is worth its cost in the language.
 - Next: measure the slot reads that a generated accessor per kind would already make safe.
 - Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.
+
+### language.design.107 — Read the operands of an operator from left to right
+
+- Tags: #bug #design #safety #language #compiler
+- Evidence: an operator reads a variable on its left after the call on its right. With `g[0] = 1` and a function `set(v)` that writes 100 in
+  `g[0]` and returns `v`, `g[0] + set(5)` is 105 in the program and at compile time, and so is `l + bump(ref l)` for a local variable. `-g[0] + set(5)`,
+  `[g[0], set(5)]`, `(g[0], set(5))` and `show(g[0], set(5))` read `g[0]` first, as the reference says for a literal
+  ([006_009](../reference/modules/language/src/006_009_custom_copy_and_move.swg)). So a sign before the variable changes the moment of its read.
+- Evidence: the strict checker follows the code, and refuses `.list[i] <= .edge(h).x` when `edge` can end the list, while the source seems right.
+- Proposed contract: the left operand is read before the right one runs, for every operator but the ones that write (`+=`).
+- Decision: whether the language promises this order.
+- Next: detach the left operand in `joinOperands` of [operator.swg](../std/modules/compiler/src/semantic/operator.swg) when the right one can write
+  (a call), then compare the programs that change, and the code size.
+- Done when: the order is written in the reference, with tests for each kind of operand, at compile time and in the program.

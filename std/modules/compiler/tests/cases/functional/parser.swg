@@ -104,6 +104,15 @@ private func errors(text: string)->String
 
 #test
 {
+    let named = expression("f(a: 1)")
+    Swag.require(expression("f(a:1)") == named)
+    Swag.require(expression("f(a :1)") == named)
+    Swag.require(expression("f(a : 1)") == named)
+    Swag.require(expression("f(c ? a : b, b : 2)") == "(CallExpr f (ConditionalExpr c a b) (NamedArgument 2))")
+}
+
+#test
+{
     // A type constructor applies to all that follows it.
     Swag.require(shape("var x: [4] *const T") == "(SingleVarDecl (ArrayType 4 (QualifiedType (ValuePointerType (NamedType T)))))")
     Swag.require(shape("var x: maybe [..] u8") == "(SingleVarDecl (QualifiedType (SliceType u8)))")

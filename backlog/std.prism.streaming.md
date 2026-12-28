@@ -2233,3 +2233,40 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   first drawable cut, CPU streaming time, storage bytes and GPU time against the mapped
   upload path on each target.
 - Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153
+
+### std.prism.streaming.157 — Bound the cost of making a dense cell visible
+
+- Tags: #optim #memory #3d #streaming
+- Next: time resource discovery, instance insertion and removal separately in
+  [WorldStreaming](../std/modules/prism/src/renderer/streaming/worldstreaming.swg).
+  Activation calls `world.add` for every placement after prefetch. Compare one large cell
+  with many small cells of equal total count, then queue preparation by instance and time
+  budgets. Keep the previous representation visible until the incoming set can draw.
+- Done when: a burst, reversal, cancellation and teleport respect the configured preparation
+  budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
+  Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
+- Related: std.prism.streaming.084, std.prism.geometry.084, std.prism.validation.019
+
+### std.prism.streaming.158 — Compact cell-local scatter transforms in world packs
+
+- Tags: #optim #memory #3d #streaming
+- Next: prototype a versioned 16–24 byte record for uniform-scale scatter with a local
+  prototype index, quantized position, rotation and scale. Compare with the 68-byte
+  `StreamCellPlacement` layout. Keep the full affine path for unsupported transforms.
+- Done when: legacy packs still load, malformed ranges fail cleanly and eligible records
+  fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
+  bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
+  seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
+- Related: std.prism.streaming.159, std.prism.validation.018
+
+### std.prism.streaming.159 — Cook large vegetation packs with bounded placement memory
+
+- Tags: #optim #memory #3d #streaming
+- Next: trace peak live transforms, placement arrays and crown data through `cookForest`
+  and [WorldPack.write](../std/modules/prism/src/renderer/streaming/worldpack.swg).
+  The driver retains every cell payload until the write. Try incremental region writes
+  with a final index and shared catalog. Stream crown data alongside the cells.
+- Done when: increasing the cell count at fixed batch size keeps live payload memory within
+  the batch budget. Account for index growth separately. Random cell reads reproduce the
+  original transforms and catalog mapping, and interrupted cooks leave no partial published pack.
+- Related: std.prism.streaming.158, std.prism.validation.018

@@ -1238,6 +1238,7 @@ internal impl VulkanDevice
             .name                  = me.name
             .identity              = me.identity
             .compute               = true
+            .maxDispatchGroups     = me.limits.maxComputeWorkGroupCount
             .storageBuffers        = true
             .fragmentInt64Atomics  = me.fragmentInt64Atomics
             .primitiveIds          = me.primitiveIds

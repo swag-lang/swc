@@ -372,12 +372,8 @@ impl IDevice for CpuDevice
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        if offset + size > owned.desc.size or offset >= owned.desc.size
-        {
-            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
-        }
-
-        return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: size})}
+        let range = try storageDescriptorRange(owned.desc.size, offset, size, .caps.maxStorageBufferBytes)
+        return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: range})}
     }
 
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
@@ -461,6 +457,7 @@ impl IDevice for CpuDevice
         // resumes it, within the submission.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .caps.maxDispatchGroups)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {

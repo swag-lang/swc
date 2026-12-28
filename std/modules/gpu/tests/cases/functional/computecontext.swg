@@ -31,6 +31,7 @@ func fill(push: FillPush)
     const Bytes = cast(u64, Count) * #sizeof(u32)
     let buffer  = expect gpu.createBuffer({size: Bytes, usage: .Storage | .CopySource}, [])
     defer gpu.destroyBuffer(buffer)
+    requireError(try gpu.createBufferDescriptor(buffer, 4, Swag.U64.Max))
     let entry = expect gpu.createBufferDescriptor(buffer, 0, Bytes)
     defer gpu.destroyDescriptor(entry)
     let readback = expect gpu.createBuffer({size: Bytes, usage: .CopyDest, memory: .Readback}, [])
@@ -41,6 +42,8 @@ func fill(push: FillPush)
     var commands: CommandList
     expect context.dispatch(ref commands, fill, push, 0)
     requireError(try context.dispatchCode(ref commands, shader, Count, Count))
+    let tooWide = gpu.features().maxDispatchGroups[0] * shader.workgroup[0] + 1
+    requireError(try context.dispatchCode(ref commands, shader, push, tooWide))
     Swag.require(commands.isEmpty())
 
     commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
@@ -71,7 +74,12 @@ func fill(push: FillPush)
     }
 
     Swag.require(bound.isValid() and dispatches == 2)
-    expect gpu.wait(expect gpu.submit({lists: [ref commands]}))
+    var invalid: CommandList
+    invalid.dispatch(gpu.features().maxDispatchGroups[0] + 1)
+    requireError(try gpu.submit({lists: [ref commands, ref invalid]}))
+    Swag.require(device.stats().submissions == 0)
+    invalid.clear()
+    expect gpu.wait(expect gpu.submit({lists: [ref commands, ref invalid]}))
     expect gpu.invalidateBuffer(readback, 0, Bytes)
     let values = expect gpu.mapBuffer(readback)
     for index in Count
@@ -113,6 +121,29 @@ func add(push: AddPush)
     let shader = Swag.shaderOf(add, AddPush)
     requireError(try context.dispatchBufferBytes(shader, bytes[until 11], bind, 3))
     Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
+    let tooWide = cast(IDevice, device).features().maxDispatchGroups[0] * shader.workgroup[0] + 1
+    requireError(try context.dispatchBufferBytes(shader, bytes, bind, tooWide))
+    Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
     expect context.dispatchBufferBytes(shader, bytes, bind, 3)
     Swag.require(values[0] == 25 and values[1] == 26 and values[2] == 27)
+}
+
+
+// Round workgroups and check byte ranges without overflowing intermediates.
+#test
+{
+    var shader = deref Swag.Shader.of(fill)
+    shader.workgroup = [7, 1, 1]
+    let features = DeviceFeatures{maxDispatchGroups: [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max],
+                                  maxPushConstantBytes: 128, storageBuffers: true, maxStorageBufferBytes: 8}
+    let groups = expect checkComputeDispatch(features, ref shader, #sizeof(FillPush), [Swag.U32.Max - 3, 1, 1])
+    Swag.require(groups[0] == (Swag.U32.Max - 3) / 7)
+    requireError(try checkComputeDispatch(features, ref shader, #sizeof(FillPush), [Swag.U32.Max, 1, 1]))
+
+    let size = expect computeStorageSize(features, 2, 4)
+    Swag.require(size == 8)
+    requireError(try computeStorageSize(features, Swag.U64.Max, 4))
+    requireError(try storageDescriptorRange(16, 8, 0, 7))
+    let remaining = expect storageDescriptorRange(16, 8, 0, 8)
+    Swag.require(remaining == 8)
 }

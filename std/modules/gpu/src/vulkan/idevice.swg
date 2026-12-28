@@ -638,10 +638,7 @@ impl IDevice for VulkanDevice
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        if offset + size > owned.size or offset >= owned.size
-        {
-            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
-        }
+        let range = try storageDescriptorRange(owned.size, offset, size, .limits.maxStorageBufferRange)
 
         if offset % Math.max(.limits.minStorageBufferOffsetAlignment, 1)
         {
@@ -649,7 +646,7 @@ impl IDevice for VulkanDevice
         }
 
         let index = try .takeIndex(.Buffer)
-        .writeBuffer(index, owned.buffer, offset, size ? size : VK_WHOLE_SIZE)
+        .writeBuffer(index, owned.buffer, offset, range)
         return {.Buffer, index}
     }
 
@@ -1687,10 +1684,10 @@ internal impl VulkanDevice
         // Pipelines whose shaders cooked take the place of their fallback before any list reads them.
         .publishCompletedPipelines()
 
-        // The parts of a split pass run as one pass: a suspended list is followed by the list that
-        // resumes it, within the submission.
+        // Check before changing any resource states or encoding commands.
         for list, index in desc.lists
         {
+            try checkDispatchGroupCounts(list.dispatchGroups, .limits.maxComputeWorkGroupCount)
             let resumable = index + 1 < desc.lists.count and desc.lists[index + 1].isResumed()
             if list.isSuspended() != resumable
             {

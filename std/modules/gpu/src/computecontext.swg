@@ -78,9 +78,10 @@ impl ComputeContext
             return
         }
 
-        try checkComputeDispatch(shader, #sizeof(T))
+        let device   = try .openedDevice()
+        let groups   = try checkComputeDispatch(device.features(), shader, #sizeof(T), [width, height, depth])
         let pipeline = try .pipelineOf(shader)
-        recordComputeDispatch(commands, pipeline, shader, push, width, height, depth)
+        recordComputeDispatch(commands, pipeline, push, groups)
     }
 
     // Runs a named compute function with the buffer binding produced by `bind`.
@@ -97,8 +98,8 @@ impl ComputeContext
     // Runs a compute shader with one read/write storage buffer and waits for the result.
     //
     // The device starts with a copy of `values`. Elements can be numbers, vectors or arrays of these.
-    // The binding callback packs the returned buffer
-    // view into the shader's push constant type. Constants or logical extents can be captured by
+    // The binding callback packs the returned buffer view into the shader's push constant type.
+    // Constants or logical extents can be captured by
     // the callback. Empty data or extent returns without recording work. Success copies results
     // back to the caller. On failure, `values` retains its original content.
     mtd dispatchBuffer!{T, P}(shader: *const Swag.ShaderCode, values: [..] T,
@@ -132,10 +133,12 @@ impl ComputeContext
             return
         }
 
-        try checkComputeDispatch(shader, #sizeof(P))
-        let device = try .openedDevice()
+        let device   = try .openedDevice()
+        let features = device.features()
+        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        let size     = try computeStorageSize(features, bytes.count, 1)
+        let pipeline = try .pipelineOf(shader)
 
-        let size  = bytes.count
         let buffer = try device.createBuffer({size: size, usage: .Storage | .CopySource}, bytes)
         defer device.destroyBuffer(buffer)
         let entry = try device.createBufferDescriptor(buffer, 0, size)
@@ -145,7 +148,7 @@ impl ComputeContext
 
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
-        try .dispatchCode(ref commands, shader, bind({entry.index}), width, height, depth)
+        recordComputeDispatch(ref commands, pipeline, bind({entry.index}), groups)
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
         try device.wait(try device.submit({lists: [ref commands]}))
@@ -187,7 +190,8 @@ private impl ComputeContext
 }
 
 // Checks the dynamic path before a dispatch changes its list.
-internal func checkComputeDispatch(shader: *const Swag.ShaderCode, pushSize: u64) fail
+internal func checkComputeDispatch(features: DeviceFeatures, shader: *const Swag.ShaderCode, pushSize: u64,
+                                   extent: [3] u32)->[3] u32 fail
 {
     if shader.stage != .Compute or shader.words.count == 0
     {
@@ -203,11 +207,24 @@ internal func checkComputeDispatch(shader: *const Swag.ShaderCode, pushSize: u64
     {
         fail Errors.BadParameterError{"The push constant size differs from the compute shader declaration"}
     }
+
+    if pushSize > features.maxPushConstantBytes
+    {
+        fail Errors.BadParameterError{"The compute push constants exceed the device limit"}
+    }
+
+    let groups = computeGroups(extent, shader.workgroup)
+    try checkDispatchGroupCounts(groups, features.maxDispatchGroups)
+    for count, axis in groups where cast(u64, count) * shader.workgroup[axis] > cast(u64, Swag.U32.Max) + 1
+    {
+        fail Errors.BadParameterError{"The rounded compute grid overflows its invocation indices"}
+    }
+
+    return groups
 }
 
 // Records the validated pipeline, block and grid after the caller has ordered its resources.
-internal func recordComputeDispatch!{T}(commands: *CommandList, pipeline: PipelineHandle, shader: *const Swag.ShaderCode,
-                                         push: T, width, height, depth: u32)
+internal func recordComputeDispatch!{T}(commands: *CommandList, pipeline: PipelineHandle, push: T, groups: [3] u32)
     where ends commands.commands
 {
     commands.setPipeline(pipeline)
@@ -216,5 +233,5 @@ internal func recordComputeDispatch!{T}(commands: *CommandList, pipeline: Pipeli
         commands.setPushConstants(push)
     }
 
-    commands.dispatchInvocations(shader, width, height, depth)
+    commands.dispatch(groups[0], groups[1], groups[2])
 }

@@ -14,6 +14,7 @@ struct DeviceFeatures
         name:                              string = ""     // Backend and driver, for diagnostics.
         identity:                          string = ""     // Backend, adapter and driver version, the same in every run on one machine: keys what is cached from the results of the device.
         compute:                           bool            // Compute pipelines and dispatches.
+        maxDispatchGroups:                 [3] u32 = [65535, 65535, 65535]  // Largest direct dispatch grid, in workgroups along each axis.
         fragmentInt64Atomics:              bool            // 64-bit atomic operations on storage buffers in fragment shaders.
         fragmentStores:                    bool            // Writes and 32-bit atomic operations on storage buffers in fragment shaders.
         primitiveIds:                      bool            // Fragment shaders read the index of their triangle in its draw, `gl_PrimitiveID`.

@@ -255,9 +255,15 @@ impl Context
     mtd createBuffer!{T}(count: u64, data: [..] const T = [])->Buffer!{T} fail
     {
         let device = unwrap .device
-        let bytes  = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
+        let size   = try computeStorageSize(device.features(), count, #sizeof(T))
+        if data.count > count
+        {
+            fail Errors.BadParameterError{"The initial data exceeds the compute buffer size"}
+        }
+
+        let bytes = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
         var result: Buffer!{T}
-        result.buffer = try device.createBuffer({size: count * #sizeof(T), usage: .Storage | .CopyDest | .CopySource}, bytes)
+        result.buffer = try device.createBuffer({size: size, usage: .Storage | .CopyDest | .CopySource}, bytes)
         defer #fail device.destroyBuffer(result.buffer)
         result.entry         = try device.createBufferDescriptor(result.buffer, 0, 0)
         result.count         = count
@@ -354,20 +360,20 @@ impl Context
             return
         }
 
-        let code = .codeOf(shader)
-        try checkComputeDispatch(code, #sizeof(T))
+        let code   = .codeOf(shader)
+        let groups = try checkComputeDispatch(.device!.features(), code, #sizeof(T), [width, height, depth])
         let pipeline = try .pipelineOf({compute: shader})
         .endWindow()
         if .resolveComputeAccesses(code, ref push)
         {
             .computeResources.transition(ref .commands, .computeAccesses.toSlice())
-            recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
+            recordComputeDispatch(ref .commands, pipeline, push, groups)
         }
         else
         {
             .computeResources.restore(ref .commands)
             .order(.ShaderRead, .AnyRead, .ShaderWrite)
-            recordComputeDispatch(ref .commands, pipeline, code, push, width, height, depth)
+            recordComputeDispatch(ref .commands, pipeline, push, groups)
             .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
         }
     }

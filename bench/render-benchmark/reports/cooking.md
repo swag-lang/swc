@@ -1274,8 +1274,9 @@ and retained the catalogue. The noncontiguous mapping added one four-byte index 
 The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
 still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
 stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
-peak of resident geometry. The test visits the start again and checks the packed source for the
-currently drawn tile. The counts exclude files held by cancelled loader requests until retirement.
+peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
+request before reusing its range, and checks the source, elevation and shared material of each
+drawn root. The counts exclude files held by cancelled loader requests until retirement.
 
 ## Paint at forced terrain levels
 

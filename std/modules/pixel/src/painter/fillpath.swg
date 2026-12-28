@@ -802,6 +802,8 @@ public impl Painter
         where ends .scanPoints
         where ends .vertexBuffer
         where ends any LinePath.polygon.points
+        where .commandBuffer apart from paths
+        where .vertexBuffer apart from paths
     {
         if not paths.count or
            not .useScanlineFills or

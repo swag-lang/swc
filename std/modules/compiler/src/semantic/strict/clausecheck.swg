@@ -334,12 +334,12 @@ private impl ClauseCheck
         for ref clause in signature.clauses where clause.kind == .Ends
         {
             let fact = StrictFact{kind: .Ends, place: placeOf(.program, info, ref .program.clausePlaces[clause.firstPlace])}
-            .addEndText(info, ref fact, need.place.index, ref texts)
+            .addEndText(info, ref fact, need.place.index, ref texts, false)
         }
 
         for ref fact in signature.found where fact.kind == .Ends
         {
-            .addEndText(info, fact, need.place.index, ref texts)
+            .addEndText(info, fact, need.place.index, ref texts, true)
         }
 
         for ref text in texts
@@ -350,14 +350,14 @@ private impl ClauseCheck
         }
     }
 
-    // Adds the name of a part that ends, when it is one of a parameter.
-    mtd addEndText(info: *const FunctionInfo, fact: *const StrictFact, param: u32, texts: *Array!{String})
+    // Adds the name of a part that ends, when it is one of a parameter. What a clause already names needs no other reason with `isFound` false.
+    mtd addEndText(info: *const FunctionInfo, fact: *const StrictFact, param: u32, texts: *Array!{String}, isFound: bool)
         where ends texts
     {
         var text: String
         if fact.place.root == .Param and
            fact.place.index == param and
-           .writePlace(info, ref fact.place, ref text, true) and
+           .writePlace(info, ref fact.place, ref text, isFound) and
            not texts.contains(text)
         {
             texts.add(text)

@@ -140,7 +140,7 @@ impl MemoryChecker
             let found = .resolve(ref place, .paramPlace.toSlice())
             if found.region != NoValue
             {
-                .apart.add({found, namedParams(.program, clause), false})
+                .addApartPlace({found, namedParams(.program, clause), false})
             }
         }
 
@@ -165,19 +165,36 @@ impl MemoryChecker
                 let found = .resolve(ref place, .paramPlace.toSlice())
                 if found.region != NoValue
                 {
-                    .apart.add({found, params, true})
+                    .addApartPlace({found, params, true})
                 }
             }
         }
     }
 
+    // Adds a place, or the parameters of another clause about the same one.
+    private mtd addApartPlace(place: ApartPlace)
+    {
+        for ref known in .apart where known.isViews == place.isViews and
+                                      known.place.region == place.place.region and
+                                      known.place.first == place.place.first and
+                                      known.place.size == place.place.size
+        {
+            known.params |= place.params
+            return
+        }
+
+        .apart.add(place)
+    }
+
+    // Finds whether these places are all in one object and apart from the same parameters. A view that is put in this object then says nothing
+    // new to these parameters.
     private mtd readOneApart()
     {
         .isOneApart = true
         for ref item in .apart
         {
-            let first = ref .apart[0].place
-            if item.place.region != first.region or item.place.first != first.first or item.place.size != first.size
+            let first = ref .apart[0]
+            if item.place.region != first.place.region or item.params != first.params or item.isViews != first.isViews
             {
                 .isOneApart = false
             }

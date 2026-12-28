@@ -6,7 +6,8 @@ struct ClusterPlanEntry
 {
     load:     MeshClusterLoad
     bytes:    u64
-    resident: bool
+    resident:  bool
+    needsDrop: bool     // A resident page, pending read or submitted upload.
 }
 
 #[Swag.NoCopy]
@@ -28,8 +29,8 @@ impl ClusterPlanner
     {
         Slice.sort(.order.toSlice())
         var remaining = room
+        var accepted  = 0_u64
         .kept = 0
-        .drop = 0
         for key in .order
         {
             let entry = .entries[key & 0xFFFF_FFFF]
@@ -40,10 +41,9 @@ impl ClusterPlanner
             }
 
             remaining -= bytes
-            .drop     += 1
+            accepted  += 1
 
-            // The budget includes resident pages. The device only needs to service
-            // missing ones. Compact the prefix without changing the eviction suffix.
+            // Resident pages count against the budget. Only missing pages require service.
             if not entry.resident
             {
                 .order[.kept] = key
@@ -51,6 +51,17 @@ impl ClusterPlanner
             }
         }
 
+        // Retire only pages with resources to release. This runs on the planner worker so
+        // a long suffix of cold pages cannot delay admissions across render frames.
+        var end = .kept
+        for key in .order.toSlice()[accepted to] where .entries[key & 0xFFFF_FFFF].needsDrop
+        {
+            .order[end] = key
+            end        += 1
+        }
+
+        .order.resize(end)
+        .drop  = .kept
         .raise = 0
     }
 }
@@ -159,7 +170,9 @@ impl Renderer
                            (mesh.priority > 0 or cluster.resident)
             let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
             planner.order.add((cast(u64, key) << 32) | planner.entries.count)
-            planner.entries.add({load, eligible ? cluster.poolBytes() : Swag.U64.Max, cluster.resident})
+            planner.entries.add({load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max,
+                                 resident: cluster.resident,
+                                 needsDrop: cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0})
         }
 
         let alreadyUsed = .meshAdmissionBytes() - candidateBytes

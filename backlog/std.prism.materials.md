@@ -1267,8 +1267,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #optim #test #validate #gpu #rendering #3d
 - Next: use the [water benchmark](../bench/render-benchmark/water/README.md) to compare
-  animated and held-state runs without image readback in the timed frames. Split texture
-  packing and upload, then replay ocean, beach, backwash, river contact, lake and
+  animated and held-state runs without image readback in the timed frames. Replay ocean,
+  beach, backwash, river contact, lake and
   immersion with matching camera, forcing, exposure and lighting in a reference renderer.
 - Evidence: the logical output of HDR capture, depth and half-resolution caustics
   totals 102.83 MiB at 4K
@@ -1463,13 +1463,14 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.039 — Keep large shallow-water fields resident on the GPU
 
 - Tags: #optim #memory #gpu #3d
-- Next: separate flux, wetness, curvature, half conversion, upload and waits in
-  [ShallowWaterTexture.update](../std/modules/prism/src/renderer/water/shallowwatertexture.swg).
+- Next: time flux and wet-mark evolution separately inside the solver on large fields.
   Compare dirty tile uploads with a resident compute solve. Define bounded queries
   for gameplay, immersion range and breaker tracking, and preserve the CPU fallback.
 - Evidence: two RGBA16F textures plus optional wetness cost 16 or 24 bytes per cell
   per full update. At 1,024² with wetness that is 24 MiB per update or 1,440 MiB/s
-  at 60 Hz, excluding driver copies.
+  at 60 Hz, excluding driver copies. The [water benchmark](../bench/render-benchmark/water/README.md)
+  separates CPU interpolation, state and half packing, curvature, wetness packing and device
+  writes, and records the logical upload size.
 - Done when: compare end-to-end p95, transfer volume, peak memory and query latency
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through

@@ -631,17 +631,18 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   uploads. Compare low-exposure HDR and shadow coverage with the general loop.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
-### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs
+### std.prism.shadows.017 — Reduce the work of tightly bounded light cutoffs
 
 - Tags: #investigate #gpu #rendering #3d
-- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) measures
-  a 2.367 lux step for 10,000 coincident points and a 1.352 lux step for 10,000 points spread
-  across a 16 m square. The spread still loses 0.208 lux at exposure 1.04.
-- Next: Compare the clustered incident light with TraceScene lamp evaluation. Use the same
-  receiver and exposure steps to compare a conservative aggregate residual bound with sampling
-  the omitted sources.
-- Done when: Keep the exposure-compensated step and error within a regional budget while
-  preserving authored ranges. Report the extra candidate work and storage under both layouts.
+- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) shows
+  that an equal share of the exposed error budget removes the 2.367 lux coincident step and
+  the 1.352 lux spread step for 10,000 unbounded lamps. It keeps all 10,000 in the receiving
+  cluster. Views covered by all of their visible unbounded lights share an exact list.
+- Next: Compare candidate work with a spatial residual bound and with sampling omitted sources,
+  against exhaustive traced illumination. Include mixed views where a shared list cannot serve
+  all receivers.
+- Done when: Reduce candidate work within the aggregate exposed budget, preserving authored
+  ranges. Report error, noise, storage and frame time on the two layouts and a moving mixed view.
 - Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
 
 ### std.prism.shadows.018 — Reduce the cost of bounded lists for overlapping lights

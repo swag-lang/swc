@@ -18,6 +18,21 @@ and the whole frame. The wait includes a queue signal submitted after the render
 the warmed simulation without advancing it. `water-completed-ms` identifies GPU samples by their
 completed profiler frame index, which can lag the CPU frame number.
 
+`water-grid` records the solver dimensions and cell spacing. `water-upload-us` breaks down
+the texture update into interpolation, state packing and half conversion, curvature, wetness,
+and the host time spent inside device writes. The last column counts logical bytes handed to
+the device. The device-write column includes any synchronous wait inside the write call.
+The graphics queue wait is still reported with the whole frame.
+
+At 128 × 72 with 4× MSAA on lavapipe, the following median CPU durations in microseconds
+excluded the initial draw and the first update. Tern Inlet used `--physics-clock` and wetness.
+Alder Lake used immediate advance with wetness disabled. Each row samples seven frames.
+
+| Fixture | Grid | Interpolate | Pack state | Curvature | Wetness | Device writes | Bytes per update |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tern Inlet beach | 166 × 170 | 44 | 665 | 321 | 257 | 104 | 677,280 |
+| Alder Lake | 136 × 136 | 0 | 541 | 97 | 0 | 72 | 295,936 |
+
 Omit `--measure` to save the animated frames. Repeat a held ocean view with a shot from the static
 preview list, such as `ocean`, and give a positive timed-frame count with zero animation frames. The
 script saves one image before timing the held state. The repeated frames wait for the queue without

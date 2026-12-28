@@ -121,6 +121,14 @@ using Core, Core.Math
     Swag.require(Math.abs(foam - blend.w / blend.x) < 0.0002)
     Swag.require(simulation.time() == completed and simulation.cells[2] == after)
 
+    let timed = expect texture.updateTimed(ref simulation, interpolated: true)
+    Swag.require(timed.uploadBytes == 4 * 16 and timed.wetnessUs == 0)
+    Swag.require(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) == depth)
+    let wet = expect ShallowWater.create({width: 4, height: 1, cellSize: 0.5, dryingTime: 2}, bed)
+    var wetTexture = expect ShallowWaterTexture.create(device, ref wet)
+    let wetTiming = expect wetTexture.updateTimed(ref wet)
+    Swag.require(wetTiming.uploadBytes == 4 * 24 and wetTiming.interpolationUs == 0)
+
     expect texture.update(ref simulation)
     Swag.require(Math.abs(Gpu.halfToFloat(texture.texels[2 * 4 + 1]) - after.x) < 0.0002)
     expect simulation.advance(0.01)

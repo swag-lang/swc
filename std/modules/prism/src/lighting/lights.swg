@@ -157,12 +157,8 @@ internal impl RenderLight
         }
     }
 
-    // Returns the distance from its center beyond which the light adds less than `cutoff` to the
-    // illuminance, its range when that is shorter. A directional light reaches everywhere.
-    //
-    // Every element of a sized light lies within `extent()` of the center and none is brighter
-    // than the light's peak intensity spread over its surface, so beyond `extent() + d` the
-    // illuminance is at most the peak over `d` squared.
+    // Returns the full authored range, or the distance beyond which an unbounded local light
+    // adds less than `cutoff` to the illuminance. A directional light reaches everywhere.
     mtd const reach(cutoff: f32)->f32
     {
         if .kind == .Directional
@@ -170,8 +166,27 @@ internal impl RenderLight
             return Swag.F32.Max
         }
 
-        let fades = Math.sqrt(.peakIntensity() / Math.max(cutoff, 1e-30)) + .extent()
-        return .range > 0 ? Math.min(.range, fades) : fades
+        var peak = .peakIntensity()
+        if peak <= 0
+        {
+            return 0
+        }
+        if .range > 0
+        {
+            return .range
+        }
+
+        var extent = .extent()
+        if .kind == .Tube
+        {
+            // The facing rectangle can present up to 4 / Pi times the tube's nominal candela.
+            let halfLength = .extentX + 0.25 * Math.ConstF32.Pi * .extentY
+            extent = Math.sqrt(halfLength * halfLength + .extentY * .extentY)
+            peak *= 4 / Math.ConstF32.Pi
+        }
+
+        // Every point of the emitter is at least this far from the receiver.
+        return extent + Math.sqrt(peak / Math.max(cutoff, 1e-30))
     }
 
     // Reports whether the light lights only the side of a plane: a one-sided rect or disk, which

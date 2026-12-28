@@ -377,6 +377,48 @@ using Core, Core.Math
     Swag.require(grid.lightIndex(light.slot) == 0)
 }
 
+// Even coincident lights collectively lose at most the exposed budget. An authored range
+// keeps its contribution when an otherwise equivalent unbounded light has faded below it.
+#test
+{
+    var world: RenderWorld
+    let at = Matrix4x4.createIdentity()
+    for 1000
+    {
+        discard world.addLight({kind: .Point, intensity: 1}, at)
+    }
+
+    let authored = world.addLight({kind: .Point, intensity: 0.00001, range: 70}, at)
+    var view = gridView()
+    view.view       = at
+    view.nearPlane  = 64.5
+    view.farPlane   = 70
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+
+    var grid: LightGrid
+    for exposure in [1.0_f32, 1.02, 1.04]
+    {
+        view.exposure = exposure
+        grid.build(ref world, view)
+        let listed = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, grid.sliceOf(65))
+        Swag.require(listed.count == 1001 and listed[1000] == grid.lightIndex(authored.slot))
+    }
+
+    world.removeLight(authored)
+    grid.buildWithSun(ref world, view, {}, onGpu: true)
+    Swag.require(not grid.clustersOnGpu and grid.indices.count == 1000)
+    Swag.require(grid.clusterLights(0, 0, 0) == grid.clusterLights(LightGrid.TilesX - 1, LightGrid.TilesY - 1, LightGrid.Slices - 1))
+
+    view.nearPlane = 2070
+    view.farPlane  = 2085
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 16.0 / 9.0, view.nearPlane, view.farPlane)
+    grid.build(ref world, view)
+    let listed = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, grid.sliceOf(2075))
+    let omitted = cast(f32, 1000 - listed.count) * view.exposure / (2075.0 * 2075.0)
+    Swag.require(omitted > 0)
+    Swag.require(omitted <= LightGrid.ExposedCutoff)
+}
+
 // A world of `count` sized lights of every local kind scattered in front of the camera.
 func scatteredAreaLights(count: u32)->RenderWorld
 {

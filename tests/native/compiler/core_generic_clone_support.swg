@@ -106,7 +106,7 @@ namespace GenericCloneCodegenSupport
     {
         #[Swag.Macro]
         mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
-            where not ptr
+            #when not ptr
         {
 
             if me.count > 0

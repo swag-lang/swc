@@ -13,7 +13,7 @@ impl Complex
     // Unary +  : identity
     // Unary -  : negate both parts
     func opUnary!{op: Swag.Operator}(const me)->Complex!{T}
-        where op == .Pos or op == .Neg
+        #when op == .Pos or op == .Neg
     {
         #static switch op
         {
@@ -31,7 +31,7 @@ impl Complex
     //   (a+bi) - (c+di) = (a-c) + (b-d)i
     //   (a+bi) * (c+di) = (ac-bd) + (ad+bc)i
     func opBinary!{op: Swag.Operator}(const me, other: Complex!{T})->Complex!{T}
-        where op == .Add or op == .Sub or op == .Mul
+        #when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {
@@ -53,7 +53,7 @@ impl Complex
     //   (a+bi) - s = (a-s) + bi
     //   (a+bi) * s = (a*s) + (b*s)i
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Complex!{T}
-        where op == .Add or op == .Sub or op == .Mul
+        #when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
         {

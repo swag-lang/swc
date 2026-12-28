@@ -23,7 +23,7 @@ impl WorkloadPairs
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(today: s32, nextDay: s32))
-        where not ptr
+        #when not ptr
     {
         #inject(stmt, today = .source.monday, nextDay = .source.tuesday)
         #inject(stmt, today = .source.tuesday, nextDay = .source.wednesday)
@@ -66,7 +66,7 @@ impl WorkloadForecast
 
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        #when not ptr
     {
         for idx in 5
         {

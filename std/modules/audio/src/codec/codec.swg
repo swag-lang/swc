@@ -592,7 +592,7 @@ func destroyCodec(codec: IPacketCodec)
 // Returns the samples of type `T` that the bytes of a buffer hold, without the rest that is no whole sample.
 #[Swag.Inline]
 func samplesOf!{T}(bytes: [..] u8)->[..] T
-    where T == s16 or T == u16 or T == s32 or T == f32
+    #when T == s16 or T == u16 or T == s32 or T == f32
     where result from bytes
     where never writes
 {

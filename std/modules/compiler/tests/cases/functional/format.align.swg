@@ -993,13 +993,13 @@
     requireFormat(Source, Expected, Style)
 }
 
-// A constraint's `where` leads its clause like a control keyword: the wrapped
+// A constraint's `#when` leads it like a control keyword: the wrapped
 // conditions line up under the first one, not under the keyword.
 #test
 {
     const Source = """
         func foo!{op: u32}()
-            where op == 1 or
+            #when op == 1 or
             op == 2
         {
         }
@@ -1008,7 +1008,7 @@
 
     const Expected = """
         func foo!{op: u32}()
-            where op == 1 or
+            #when op == 1 or
                   op == 2
         {
         }

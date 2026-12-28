@@ -299,16 +299,16 @@
             struct Rev!{T} { values: [..] T }
             impl Rev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) #when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) where ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) #when ptr
              { for i in .values.count { #inject(stmt, item = ref .values[i], index = i) } }
             }
             struct CRev!{T} { values: [..] const T }
             impl CRev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) #when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
             }
             struct Arr!{T} { v: [3] T }
@@ -336,16 +336,16 @@
             struct Rev!{T} { values: [..] T }
             impl Rev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) #when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
              #[Swag.Macro]
-             mtd opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) where ptr
+             mtd opVisit!{ptr: bool}(stmt: #code(item: *T, index: u64)) #when ptr
              { for i in .values.count { #inject(stmt, item = ref .values[i], index = i) } }
             }
             struct CRev!{T} { values: [..] const T }
             impl CRev {
              #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64)) #when not ptr
              { for i in .values.count { #inject(stmt, item = .values[i], index = i) } }
             }
             struct Arr!{T} { v: [3] T }
@@ -477,7 +477,7 @@
         """
             struct P { a: s32 }
             impl P { #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) #when not ptr
              { for i in 2 { #inject(stmt, left = i, right = .a, index = i) } } }
             #main { var p = P{7}
              for a, b, c in p { Swag.print(a, b, c) }
@@ -493,7 +493,7 @@
         """
             struct P { a: s32 }
             impl P { #[Swag.Macro]
-             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) where not ptr
+             mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64)) #when not ptr
              { for i in 2 { #inject(stmt, left = i, right = .a, index = i) } } }
             #main { var p = P{7}
              for a, b, c, d in p { Swag.print(a, b, c, d) } }

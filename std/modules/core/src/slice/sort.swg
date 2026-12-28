@@ -222,7 +222,7 @@ private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)-
 //
 // Sorting takes at most `O(n log n)` comparisons and can change the relative order of equal elements.
 func sort!{T}(values: [..] T, descending = false)
-    where Reflection.canCompare(T)
+    #when Reflection.canCompare(T)
     where values keeps values
     where drops T
 {
@@ -250,7 +250,7 @@ func sort!{T}(values: [..] T, compare: func||(T, T)->s32)
 
 // Returns whether the slice is in ascending order.
 func isSorted!{T}(values: [..] const T)->bool
-    where Reflection.canCompare(T)
+    #when Reflection.canCompare(T)
 {
     return isSorted(values, func(x, y: T)->s32 => x <=> y)
 }

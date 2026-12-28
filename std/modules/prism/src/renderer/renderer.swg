@@ -217,7 +217,7 @@ struct Renderer
     settledStreaming:                    u64     // [[Renderer.streamingState]] that a step without a scheduler left as it was, zero when it changed.
     streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}
-    streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
+    streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.
     streamDepth:                         PipelineHandle
     meshUploadBudget:                    u64  = 16 * 1024 * 1024       // Bytes of streamed geometry a frame writes. A first small upload always fits.

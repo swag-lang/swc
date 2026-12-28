@@ -3198,7 +3198,7 @@ internal impl Renderer
             {
                 let part = cooked.levels.count - 1 - level
                 if part >= cooked.parts.count or
-                   (level < streamed.proxy and (baseOnly or .streamTrim or streamed.awaitingClusters or level < wanted))
+                   (level < streamed.proxy and (baseOnly or .streamTrim != .None or streamed.awaitingClusters or level < wanted))
                 {
                     break
                 }
@@ -3255,13 +3255,13 @@ internal impl Renderer
     }
 
     // Collects ready mesh deliveries and drops levels outside the current plan.
-    mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)
+    #[Swag.Discardable]
+    mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)->bool
     {
         let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
         if let planner = streaming.planner
         {
-            .prepareMeshPlan(streaming, planner, memoryBudget)
-            return
+            return .prepareMeshPlan(streaming, planner, memoryBudget)
         }
 
         streaming.loader.batch(func|streaming, memoryBudget|()
@@ -3278,6 +3278,7 @@ internal impl Renderer
         })
 
         .dropMeshLevels(streaming)
+        return true
     }
 
     mtd const pendingMeshUpload(delivery: MeshDelivery)->bool

@@ -496,12 +496,12 @@ func twoColorCapture(size: u32)->ReflectionCube
     Swag.require(table.bytes == 24 and table.buffer.descriptor.index == published and table.cubes[0].texture.id == red,
                  "a refused replacement table discarded usable captures within the budget")
 
-    renderer.streamTrim = true
+    renderer.streamTrim = .Images
     expect renderer.publishStreaming(ref renderer.frameProfiler, false)
     Swag.require(table.bytes == 0 and not table.buffer.descriptor.isValid() and renderer.uploadedTextureBytes == base)
     device.bufferQuota = Swag.U32.Max
 
-    renderer.streamTrim = false
+    renderer.streamTrim = .None
     renderer.setReflectionCaptureMemoryBudget(48)
     device.textureDenials = 1
     discard expect renderer.serviceStreaming()

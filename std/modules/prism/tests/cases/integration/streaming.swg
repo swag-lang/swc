@@ -1183,3 +1183,104 @@ impl Prism.Streaming.ISource for RetiringTextureRead
     Threading.waitUntil("the repaired texture settles after the last draw", quiet)
     Swag.require(renderer.isStreamingSettled())
 }
+
+func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
+{
+    const MiB = 1024 * 1024_u64
+    const KiB = 1024_u64
+    var source: Prism.Streaming.MemorySource
+    let larger = "large-texture.pack"
+    let small  = "small-texture.pack"
+    var bytes: Array!{u8}
+    bytes.resize(64 * KiB)
+    bytes[0] = 0x29
+    var largeWriter = Prism.Streaming.Pack.Writer.create(7, 42)
+    largeWriter.addRaw(7, TextureCook.Resource, [bytes.toSlice()], [], 1)
+    let largeFile = largeWriter.finish()
+    source.add(larger, largeFile.toSlice())
+    var smallWriter = Prism.Streaming.Pack.Writer.create(7, 43)
+    smallWriter.addRaw(7, TextureCook.Resource, [bytes.toSlice()[0 until 4 * KiB]], [], 1)
+    let smallFile = smallWriter.finish()
+    source.add(small, smallFile.toSlice())
+    let largeIndex = expect Prism.Streaming.Pack.Index.parse(largeFile.toSlice())
+    let smallIndex = expect Prism.Streaming.Pack.Index.parse(smallFile.toSlice())
+
+    var renderer = expect Prism.Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    let images = Prism.ImageStreaming.create(device.features(), null, false, device: device, scheduler: renderer.streamingScheduler())
+    renderer.imageStreaming = images
+    images.untimed = true
+    images.uploads.budget = 128 * KiB
+    let held = unwrap expect images.uploads.acquire(112 * KiB)
+    defer discard held.released.raise()
+    images.images.resize(largeCount + 1)
+    images.imageCount = largeCount + 1
+    let plan = unwrap images.planner
+    plan.sample.resize(largeCount + 1)
+    for ref image, number in images.images
+    {
+        let large = number < largeCount
+        let path = large ? larger : small
+        let size = large ? 64 * KiB : 4 * KiB
+        let side = large ? 256_u32 : 64_u32
+        let pack = Memory.new!{Prism.Streaming.Pack.Source}()
+        pack.open(large ? largeIndex : smallIndex, path, ref source, localCook: true)
+        image.pack = pack
+        image.levels = {side, side, 2, .Rgba8}
+        image.levels.ranges.add({})
+        image.levels.ranges.add({offset: 0, size: size})
+        image.stage = .Levels
+        image.priority = 1
+        image.tailFirst = 1
+        image.resident = 2
+        image.colorUse = true
+        images.openLevelRequests(image)
+        images.active.add(cast(u32, number))
+    }
+
+    let fitting = ref images.images[largeCount]
+    for pass in passes
+    {
+        images.buildPlan(plan, 8 * MiB, MiB)
+        Swag.require(plan.mapped.count == largeCount + 1 and plan.mapped.back() == largeCount)
+        expect renderer.takeImagePlan(images, plan, 8 * MiB, MiB, false)
+        Swag.require(fitting.requests[1].isValid() == (pass + 1 == passes))
+        Swag.require(images.requestAttempts <= ImageStreaming.ImageRequestAttemptsPerFrame)
+    }
+
+    Swag.require(images.requestsMade == 1 and images.uploads.bytes == 116 * KiB)
+    Swag.require(not images.images[0].requests[1].isValid())
+    images.loader.waitFor(fitting.requests[1])
+    let fitted = images.loader.data(fitting.requests[1])
+    Swag.require(fitted.count == 4 * KiB and fitted[0] == 0x29)
+    Console.printf("mapped admission: 4 KiB tail starts in % pass(es) behind % refused tails\n", passes, largeCount)
+
+    discard held.released.raise()
+    images.buildPlan(plan, 8 * MiB, MiB)
+    expect renderer.takeImagePlan(images, plan, 8 * MiB, MiB, false)
+    var resumed: Streaming.Request
+    for image in images.images.toSlice()[0 until largeCount] where image.requests[1].isValid()
+    {
+        resumed = image.requests[1]
+        break
+    }
+
+    Swag.require(resumed.isValid())
+    images.loader.waitFor(resumed)
+    let recovered = images.loader.data(resumed)
+    Swag.require(recovered.count == 64 * KiB and recovered[0] == 0x29)
+}
+
+// A fitting tail can progress both inside the scan window and beyond it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    checkMappedAdmission(device, 48, 1)
+    checkMappedAdmission(device, 132, 2)
+}

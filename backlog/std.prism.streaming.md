@@ -1320,22 +1320,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
 
-### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: mapped texture admission counts a request before
-  it acquires a staging lease. An acquisition that returns no
-  lease still uses a request slot. With 48 oversized tails
-  ahead of a smaller fitting one, a service pass can use its
-  entire quota without submitting a read.
-- Next: keep 16 KiB free in the mapped pool, queue 48 tails
-  larger than 16 KiB, then add a ready 4 KiB tail. Charge
-  actual submissions to the request quota and bound candidate
-  scanning separately, preserving another turn for larger tails.
-- Done when: the small tail starts using the available space
-  and higher-priority tails resume when their leases fit.
-- Related: std.prism.streaming.070
-
 ### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
 
 - Tags: #optim #gpu #3d #streaming

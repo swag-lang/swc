@@ -9,8 +9,16 @@ impl ImageStreaming
     const ImageAdmissionMicros  = 800_u64
     const ImageHeadersPerFrame  = 32_u32
     const ImageRequestsPerFrame = 48_u32
+    const ImageRequestAttemptsPerFrame = 96_u32
     const ImageUpdateMicros     = 1_000_u64
     const ImageUpdatesPerFrame  = 24_u32
+
+    mtd const canRequestImages()->bool
+    {
+        return not .uploads.device or (.requestsMade < ImageRequestsPerFrame and
+                                       .requestAttempts < ImageRequestAttemptsPerFrame and
+                                       .requestMicros < ImageAdmissionMicros)
+    }
 
     mtd const canUpdateImages()->bool
     {

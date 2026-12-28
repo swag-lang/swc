@@ -204,12 +204,15 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.014 — Size graph records and descriptor reservations by declared use
 
 - Tags: #optim #test #robustness #memory #gpu #3d
-- Next: Instrument GraphRecords.begin, write and flush. Sweep 64 to 1,024 parts with zero,
-  one, four and five requested records per part on coherent and noncoherent memory. Test
-  sparse writers and delayed retirement. Compare exact declared counts with fixed slots.
-- Evidence: When records are enabled, four 1,024-byte slots per part reserve 4 MiB and
-  4,096 descriptor entries for 1,024 parts. The flush covers the reserved range. A fifth
-  write in one part can panic.
+- Progress: Graph passes declare records per list. The graph allocates records only for live
+  writers, flushes the envelope of slots written, and rejects an excess write before submitting.
+  If submission fails after accepting a batch, its ticket still protects the upload buffer.
+- Evidence: A fixture with 1,024 zero-record lists, one unused reservation and four split writers
+  reserves 26 KiB and 26 descriptors, down from 4,116 KiB and 4,116 descriptors with fixed slots.
+  It writes five records per split list and flushes 23 KiB. A separate fixture keeps the first
+  buffer in flight after the second queue rejects its batch, then reuses it once complete.
+- Next: Measure recording CPU cost and peak descriptors under delayed retirement on coherent and
+  noncoherent devices.
 - Done when: Validate capacity before recording or provide a bounded overflow path. Report
   reserved versus written bytes, flush ranges, descriptor high-water mark and CPU cost.
   Check atom alignment, distinct concurrent writers and reuse only after all readers finish.

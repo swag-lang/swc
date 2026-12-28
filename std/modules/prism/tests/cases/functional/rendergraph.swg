@@ -82,6 +82,143 @@ impl IRenderPass for NotedPass
     }
 }
 
+// Writes independent records from each list of a split pass.
+struct RecordWriterPass
+{
+    count: u32
+}
+
+impl IRenderPass for RecordWriterPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, items: GraphItems)
+    {
+        for index in .count
+        {
+            discard graph.writeRecord(commands, items.first * 10 + index)
+        }
+    }
+}
+
+// A large pass without records reserves none, and split writers can use a fifth slot.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let desc = BufferDesc{size: 16, usage: .Storage}
+    let buffer = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.itemsPerList = 1
+    graph.balancing = false
+    graph.begin()
+
+    let intermediate = graph.createBuffer("intermediate", desc)
+    let initialized = graph.createBuffer("initialized", desc)
+    let output = graph.importBuffer("output", buffer)
+    let first = graph.addPass("many lists without records", .Compute)
+    graph.write(first, intermediate)
+    graph.splitPass(first, 1024)
+    let unused = graph.addPass("unused reservation", .Compute, recordSlots: 2)
+    graph.read(unused, intermediate)
+    graph.write(unused, initialized)
+    let last = graph.addPass("split writer", .Compute, recordSlots: 6)
+    graph.read(last, initialized)
+    graph.write(last, output)
+    graph.splitPass(last, 4)
+
+    var idle = RecordWriterPass{}
+    var writer = RecordWriterPass{5}
+    let recorders: [3] IRenderPass = [ref idle, ref idle, ref writer]
+    expect graph.execute(gpu, recorders)
+    Swag.require(graph.passes[first.id - 1].listCount == 1024)
+    Swag.require(graph.records.buffers.count == 1)
+    let records = ref graph.records.buffers[0]
+    let slotBytes = GraphRecords.RecordBytes
+    Swag.require(records.entries.count == 26 and records.bytes.count == 26 * slotBytes)
+    for list in 4
+    {
+        for index in 5
+        {
+            let at = (2 + 6 * list + index) * slotBytes
+            let record = cast(*const u32, records.bytes.buffer + at)
+            Swag.require(deref record == list * 10 + index)
+        }
+    }
+
+    Swag.require(device.flushes == 1 and device.lastFlush.offset == 2 * slotBytes)
+    Swag.require(device.lastFlush.size == 23 * slotBytes)
+}
+
+// An undeclared or excess write rejects the frame before flushing or submitting any commands.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var writer = RecordWriterPass{2}
+    let recorders: [1] IRenderPass = [ref writer]
+    for slots in [0_u32, 1, 2]
+    {
+        graph.begin()
+        let output = graph.importBuffer("output", buffer)
+        let pass = graph.addPass("writer", .Compute, recordSlots: slots)
+        graph.write(pass, output)
+        if slots < 2
+        {
+            requireError(try graph.execute(gpu, recorders), Errors.BadParameterError, message: "a graph pass wrote more records than it reserved")
+            Swag.require(device.flushes == 0 and device.batches.isEmpty() and graph.records.current == 0)
+        }
+        else
+        {
+            expect graph.execute(gpu, recorders)
+            Swag.require(device.flushes == 1 and device.batches.count == 1)
+        }
+    }
+}
+
+// A later submission failure must keep the upload records read by an accepted batch alive.
+#test
+{
+    var device = RecordingDevice{holdQueues: true, submissionQuota: 1}
+    let gpu: IDevice = ref device
+    let desc = BufferDesc{size: 16, usage: .Storage}
+    let input = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(input)
+    let buffer = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let intermediate = graph.importBuffer("intermediate", input)
+    let output = graph.importBuffer("output", buffer)
+    let produce = graph.addPass("prepare", .Compute, .Compute, recordSlots: 1)
+    graph.write(produce, intermediate)
+    let consume = graph.addPass("consume", .Compute, recordSlots: 1)
+    graph.read(consume, intermediate)
+    graph.write(consume, output)
+    var pass = RecordWriterPass{1}
+    let recorders: [2] IRenderPass = [ref pass, ref pass]
+
+    requireError(try graph.execute(gpu, recorders), Swag.SystemError)
+    Swag.require(graph.submissions().count == 1 and graph.records.current == 0)
+    let partial = graph.submissions()[0]
+    Swag.require(partial.queue == .Compute and not gpu.isComplete(partial))
+    Swag.require(graph.records.buffers.count == 1 and graph.records.buffers[0].tickets.count == 1)
+    Swag.require(graph.records.buffers[0].tickets[0].value == partial.value)
+    expect graph.records.begin(gpu, graph.passes.toSlice(), 2)
+    Swag.require(graph.records.current == 2)
+    graph.records.finish([])
+    expect gpu.wait(partial)
+    expect graph.records.begin(gpu, graph.passes.toSlice(), 2)
+    Swag.require(graph.records.current == 1)
+    graph.records.finish([])
+}
+
 // An imported texture, such as a shadow atlas, is not a result of the frame: the pass that draws
 // it runs only when a live pass reads it, and the graph gives the texture back as imported.
 #test

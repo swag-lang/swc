@@ -894,7 +894,7 @@ impl Renderer
                             countedMaterial: raster.countedMaterial}
         }
 
-        let pass = graph.addPass("visibility raster", .Compute)
+        let pass = graph.addPass("visibility raster", .Compute, recordSlots: 1)
         readCulledDraws(graph, pass, culled)
         readViewTextures(graph, pass, inputTextures)
         graph.write(pass, result.texels)
@@ -934,7 +934,7 @@ impl Renderer
         passes.second.dispatch = dispatch
         passes.second.constants.tailCapacity = cast(u32, software.secondTailCapacity)
 
-        let pass = graph.addPass("visibility raster, second phase", .Compute)
+        let pass = graph.addPass("visibility raster, second phase", .Compute, recordSlots: 1)
         readCulledDraws(graph, pass, culled)
         readViewTextures(graph, pass, inputTextures)
         graph.read(pass, raster.texels)

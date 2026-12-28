@@ -117,7 +117,7 @@ semantic checks cover the native presentation path. Wine runs the Windows offscr
 startup tests. Active DirectComposition presentation needs a native Windows driver with compatible
 D3D11 texture and fence imports.
 
-The [Pixel coverage matrix](pixel-coverage.md) lists the CPU oracles and the device evidence
+The [Pixel coverage matrix](../../../std/modules/pixel/tests/image-processing-coverage.md) lists the CPU oracles and the device evidence
 required for each operation family.
 
 Run the [headless compute check](../../../tools/std/gpu/headless-compute.py) on glibc Linux to

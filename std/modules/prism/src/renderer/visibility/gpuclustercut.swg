@@ -71,6 +71,7 @@ struct ClusterCutTables
     residency:      ElementArray
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
+    chunkPages:     Array!{Array!{u32}}    // Resident pages of each mesh, by chunk, for its camera bucket limits.
     pendingResidency: Array!{u32}        // Meshes whose page placements have changed.
     dirty:            Array!{u32}        // Meshes whose updated residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
@@ -101,6 +102,8 @@ impl ClusterCutTables
         .meshes.clear()
         defer #fail .meshes.clear()
         .residencyWords.clear()
+        .chunkPages.clear()
+        .chunkPages.resize(dags.count)
         .pendingResidency.clear()
         .dirty.clear()
         .levels = 0
@@ -391,11 +394,20 @@ impl ClusterCutTables
     // Converts the page pool addresses of a mesh into its shader-visible residency.
     mtd setPageResidency(mesh: u32, dag: *const MeshClusterDag, placements: *Array!{ClusterPlacement})
     {
+        let counts = ref .chunkPages[mesh]
+        counts.clear()
         placements.clear()
         placements.resize(dag.clusters.count)
         for cluster, index in dag.clusters where cluster.resident and cluster.place.chunk != ClusterPagePool.NoChunk
         {
-            placements[index] = {cluster.place.corner(), cluster.place.chunk}
+            let chunk = cluster.place.chunk
+            if counts.count <= chunk
+            {
+                counts.resize(cast(u64, chunk) + 1)
+            }
+
+            counts[chunk] += 1
+            placements[index] = {cluster.place.corner(), chunk}
         }
 
         discard .setResidency(mesh, dag, placements.toSlice())
@@ -516,6 +528,7 @@ impl ClusterCutTables
         .residency.release(device)
         .meshes.clear()
         .residencyWords.clear()
+        .chunkPages.clear()
         .pendingResidency.clear()
         .dirty.clear()
         .revision = 0
@@ -2488,11 +2501,12 @@ impl Renderer
         }
 
         // One run of buckets for each primitive and mirroring, a bucket for each chunk of the
-        // pool, each with room for every cluster of the views of the run.
+        // pool, each with room for the placements' resident pages in that chunk.
         let chunks = cast(u32, .clusterPages.chunks.count)
         var runs:       HashTable!{u64, u32}
         var firsts:     Array!{u32}
-        var capacities: Array!{u32}
+        var capacities: Array!{u64}
+        var placements: Array!{u64}
         var heads:      Array!{ClusterCutItem}
         for entry, index in culling.clusterItems where entry.shadow == ClusterCutItem.NoShadow
         {
@@ -2508,10 +2522,12 @@ impl Renderer
                 runs.add(key, run)
                 firsts.add(ClusterPagePool.NoChunk)
                 capacities.add(0)
+                placements.add(0)
                 heads.add(entry)
             }
 
             capacities[run] += .clusterTables.meshes[culling.clusterViews[index].mesh].clusterCount
+            placements[run] += 1
             culling.clusterViews[index].bucket = run
         }
 
@@ -2574,17 +2590,20 @@ impl Renderer
                             runs.add(key, run)
                             firsts.add(ClusterPagePool.NoChunk)
                             capacities.add(0)
+                            placements.add(0)
                             heads.add({item: {primitive: primitive}, mirrored: mirrored == 1})
                         }
 
                         let every = slots * clusters
-                        capacities[run] += cast(u32, gated ? Math.min(every, cameraGates[gated.value].room) : every)
+                        capacities[run] += gated ? Math.min(every, cameraGates[gated.value].room) : every
+                        placements[run] += slots
                     }
                 }
             }
         }
 
         let taskCapacity = meshTaskCapacity(.device)
+        let drawLimit    = GpuCullBuffer.wordLimit(.device) / (GpuClusterCut.ArgumentWords + 2)
         var buckets: Array!{ClusterCutBucket}
         for head, run in heads
         {
@@ -2627,12 +2646,21 @@ impl Renderer
                 meshVisibility = stages.visibility
             }
 
+            // A placement can draw a page only once. The limit the gate measured
+            // still bounds the whole run, and the resident pages bound each chunk.
+            let pages = .clusterTables.chunkPages[streaming.byPrimitive[head.item.primitive]].toSlice()
             firsts[run] = cast(u32, buckets.count)
             for chunk in chunks
             {
-                let valid = .clusterPages.chunks[chunk].words.isValid()
-                buckets.add({draws: {capacity: valid ? capacities[run] : 0}})
-                if valid
+                let valid = chunk < pages.count and .clusterPages.chunks[chunk].words.isValid()
+                let capacity = valid ? Math.min(capacities[run], placements[run] * pages[chunk]) : 0
+                if capacity > drawLimit
+                {
+                    fail Errors.OverflowError{"the camera's cluster bucket exceeds the storage binding"}
+                }
+
+                buckets.add({draws: {capacity: cast(u32, capacity)}})
+                if capacity
                 {
                     let storage  = .clusterPages.chunks[chunk].storage
                     let resolved = resolve != PipelineCache.Missing and storage.isValid() ? resolve : PipelineCache.Missing
@@ -2739,7 +2767,7 @@ impl Renderer
             for chunk in chunks
             {
                 let valid = .clusterPages.chunks[chunk].words.isValid()
-                buckets.add({draws: {capacity: valid ? capacities[run] : 0}})
+                buckets.add({draws: {capacity: valid ? cast(u32, capacities[run]) : 0}})
             }
         }
 

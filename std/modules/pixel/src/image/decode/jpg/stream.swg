@@ -126,7 +126,7 @@ impl Decoder
         }
 
         word = .getOctet()
-        for 3
+        for _ in 3
         {
             word = (word << 8) | .getOctet()
         }
@@ -881,7 +881,7 @@ impl Decoder
     func memset16(p: [*] void, c: u16, n: u32)
     {
         var ps = cast([*] u16, p)
-        for n
+        for _ in n
         {
             deref ps = c
             ps       += 1

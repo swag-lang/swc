@@ -355,7 +355,7 @@ impl Streaming.ISource for DelayedFileSource
         var batch:  RangeBatch
         var random: Random.Generator
         random.seedU32(5)
-        for 3000
+        for _ in 3000
         {
             let seed = cast(u64, random.nextU32() % 3)
             let size = cast(u64, 4096 + random.nextU32() % (60 * 1024))

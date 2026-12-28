@@ -175,7 +175,7 @@ func tableFromHtml(source: string)->String
 
             columns = count
             result  += "|"
-            for count
+            for _ in count
             {
                 result += " --- |"
             }

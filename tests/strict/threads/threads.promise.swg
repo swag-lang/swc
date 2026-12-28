@@ -89,7 +89,7 @@ func givesNothing(_: #move Swag.Promise!{u32})
 func roundALoop(count: u64)
 {
     var giver: Swag.Promise!{u32}
-    for count
+    for _ in count
     {
         var (next, _) = Swag.promise!{u32}()
         giver = #move next     // swc-expected-error {{strict_err_lock_order}}
@@ -297,7 +297,7 @@ func assigned()->u32
 func inTurns(count: u64)->u32
 {
     var sum: u32
-    for count
+    for _ in count
     {
         let (giver, receiver) = Swag.promise!{u32}()
         giver.give(1)

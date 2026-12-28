@@ -219,7 +219,7 @@ func applyArrayEdit(edit, base: Value, limits: ReadLimits)->Value fail
             fail invalidError("USD array edit ends before its operands")
         }
 
-        for repeats
+        for _ in repeats
         {
             let first  = words[at]
             let second = operands == 2 ? words[at + 1] : 0_s64

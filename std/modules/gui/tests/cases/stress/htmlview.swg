@@ -16,14 +16,14 @@ using Core, Pixel
     Swag.require(fixtureOffset != Swag.U64.Max)
 
     var source: String = "<html><body>"
-    for 24_000
+    for _ in 24_000
     {
         source += "<h2>Streamed section</h2><p>A paragraph stays outside the resident window.</p>"
     }
 
     let offset = source.length + fixtureOffset
     source += fixture
-    for 5_000
+    for _ in 5_000
     {
         source += "<p>A trailing paragraph keeps the document large.</p>"
     }
@@ -66,7 +66,7 @@ using Core, Pixel
     defer discard catch File.delete(fileName)
 
     var source: String = "<style>pre { color: #102030 }</style><pre>"
-    for 2_400
+    for _ in 2_400
     {
         source += "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ repeated source line\n"
     }
@@ -167,7 +167,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
         comment.add(character)
     }
 
-    for EuroBytes
+    for _ in EuroBytes
     {
         comment.add(0x80)
     }
@@ -189,7 +189,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
         tailSize   += blockDecodedSize
     }
 
-    for fullBlocks
+    for _ in fullBlocks
     {
         try stream.writeAll(comment.toSlice())
     }
@@ -201,7 +201,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     }
 
     let tailEuroCount = (tailSize - 7) / 3
-    for tailEuroCount
+    for _ in tailEuroCount
     {
         comment.add(0x80)
     }
@@ -214,7 +214,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
     try stream.writeAll(comment.toSlice())
 
     let trailingSpaces = (tailSize - 7) % 3
-    for trailingSpaces
+    for _ in trailingSpaces
     {
         try stream.writeAll(cast([..] const u8, " "))
     }
@@ -364,7 +364,7 @@ func writeHtmlAtDecodedSize(fileName: string, decodedSize: u64) fail
 #test
 {
     var source: String
-    for 4000
+    for _ in 4000
     {
         source += "<div>"
     }

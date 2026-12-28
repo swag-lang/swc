@@ -269,7 +269,7 @@ func day9A()
         case "D": incy += 1
         }
 
-        for cpt
+        for _ in cpt
         {
             H.x += incx
             H.y += incy

@@ -64,7 +64,7 @@
                 var blocks: [100] maybe [*] u8
                 var sizes:  [100] u64
                 var seed = 7_u64
-                for rounds
+                for _ in rounds
                 {
                     seed = (seed * #wrap 6364136223846793005) + #wrap 1442695040888963407
                     let k = (seed >> 33) % 100
@@ -463,7 +463,7 @@
                 let heap = unwrap Swag.getContext().allocator
                 var bad  = 0
                 var seed = 1_u32
-                for 400
+                for _ in 400
                 {
                     seed = seed * #wrap 1103515245 + #wrap 12345
                     let at = (seed >> 16) % blocks.count

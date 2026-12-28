@@ -51,7 +51,7 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
         let first = interval & 1 ? 0xA0_u8 : 0x80_u8
         let count = Math.min(3_u32, Mcus - interval * 3)
         jpeg.addBytes([first])
-        for count - 1
+        for _ in count - 1
         {
             jpeg.addBytes([0_u8])
         }

@@ -118,7 +118,7 @@ private func requireLoopedSamples(voice: *Voice, whole: [..] const f32, first, c
     Swag.require(voice.loopRange() == {start: 0_u64, end: 0_u64})
     expect voice.setLoopRange(1_000, 1_500)
     expect voice.play()
-    for 10
+    for _ in 10
     {
         Swag.require(expect voice.updateNative())
         Swag.require(voice.playbackSampleFrame() == loopedFrame(0, voice.playedFramesNative(), 1_000, 1_500))

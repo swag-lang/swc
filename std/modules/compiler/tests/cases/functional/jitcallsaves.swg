@@ -19,7 +19,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     b.copy(i, b.integer(.I64, 0))
     b.jump(head)
     b.begin(head)
-    for isHot ? 0_u32 : 4
+    for _ in isHot ? 0_u32 : 4
     {
         b.copy(sum, b.op(.AddF, .F64, b.op(.MulF, .F64, sum, step), step))
     }
@@ -35,7 +35,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     }
 
     b.begin(rare)
-    for calls
+    for _ in calls
     {
         discard b.call(.Call, .I64, 0, [i])
     }

@@ -179,7 +179,7 @@ private func buildMix(seed: u64)->MixedModule
         }
     }
 
-    for 14 + w.dice.below(20)
+    for _ in 14 + w.dice.below(20)
     {
         let target = w.dice.below(w.rows)
         w.mix(target, (target + 1 + w.dice.below(w.rows - 1)) % w.rows, w.dice.chance(40) ? w.dice.below(Lanes) : 0)

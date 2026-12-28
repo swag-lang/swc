@@ -199,7 +199,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     let loaded = watch.elapsedMicroseconds()
 
     deref stage = "still"
-    for frames
+    for _ in frames
     {
         image = try view.render(place(0), width, height, Background)
         stats = view.frameStats()
@@ -261,7 +261,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     deref stage = "settled"
     for index in saved
     {
-        for SettledFrames
+        for _ in SettledFrames
         {
             image = try view.render(place(index), width, height, Background)
         }

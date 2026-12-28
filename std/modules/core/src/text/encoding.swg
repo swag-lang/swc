@@ -692,7 +692,7 @@ internal func repairUtf8(bytes: [..] const u8, firstInvalid: u64)->String
 
         let count = cursor - invalidStart
         result.grow(result.length + count * 3 + 1)
-        for count / ReplacementCount
+        for _ in count / ReplacementCount
         {
             result.append(cast(string, Replacements[to]))
         }

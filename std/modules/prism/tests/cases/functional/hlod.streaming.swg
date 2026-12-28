@@ -39,7 +39,7 @@ using Core, Core.Math
 {
     var scene  = texturedSquares(2, {})
     let source = ref scene.meshes[0].primitives[0]
-    for 4
+    for _ in 4
     {
         source.tangents.add({1, 0, 0, 1})
         source.colors.add({1, 0, 0, 1})
@@ -319,7 +319,7 @@ using Core, Core.Math
     {
         let source = ref scene.meshes[1].primitives[0]
         source.texCoordSets.resize(3)
-        for 4
+        for _ in 4
         {
             source.tangents.add({1, 0, 0, -1})
             source.colors.add({0.25, 0.5, 1, 1})
@@ -463,7 +463,7 @@ using Core, Core.Math
     var scene = texturedSquares(9, {})
     let sets  = ref scene.meshes[8].primitives[0].texCoordSets
     sets.resize(29)
-    for 4
+    for _ in 4
     {
         (deref sets)[28].add({0.25, 0.75})
     }

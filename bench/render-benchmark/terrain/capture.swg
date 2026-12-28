@@ -154,7 +154,7 @@ internal func warmCamera(gpu: IDevice, renderer: *Renderer, terrain: *TerrainStr
     }
 
     var readyFrames = 0_u32
-    for 240
+    for _ in 240
     {
         let terrainStats = viewportHeight ? try terrain.updateView(camera, viewportHeight, 0.125, viewportWidth: viewportWidth) : try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})
@@ -203,7 +203,7 @@ func capture(gpu: IDevice, dir: string, field: *const HeightField, renderer: *Re
 
     let target = try gpu.createTarget({width: width, height: width * 9 / 16})
     defer gpu.destroyTarget(target)
-    for 3
+    for _ in 3
     {
         discard try terrain.update(focus, 0.125)
         try renderer.render(world, camera, target, {})

@@ -47,7 +47,7 @@ private impl PasswordEdit
     mtd byteOffsetAt(runeIndex: u64)->u64
     {
         var byteOffset = 0_u64
-        for runeIndex
+        for _ in runeIndex
         {
             let {c: _, eat} = Utf8.decodeRune(.storage[byteOffset until .byteCount])
             byteOffset += eat

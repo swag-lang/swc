@@ -80,7 +80,7 @@ private func readCollisionShapes(package: *const Package, reader: *Archive)->Pri
         }
 
         let count = try package.beginStructArray(ref array, MaximumCollisionShapes)
-        for count
+        for _ in count
         {
             try checkCancellation()
             switch shape
@@ -198,7 +198,7 @@ private func appendCollisionHull(package: *const Package, reader: *Archive, prim
                 fail UnsupportedFormatError{"Unsupported Unreal convex collision vertex layout."}
             }
 
-            for count
+            for _ in count
             {
                 var vertex = Archive{bytes: try field.read(stride)}
                 let point  = try readVector(ref vertex)
@@ -207,7 +207,7 @@ private func appendCollisionHull(package: *const Package, reader: *Archive, prim
 
         case "IndexData":
             let count = try field.count(MaximumHullIndices)
-            for count
+            for _ in count
             {
                 indices.add(try field.number!{u32}())
             }

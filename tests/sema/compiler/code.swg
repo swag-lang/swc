@@ -77,7 +77,7 @@ func forwardGenericCodeWhen(cond: #code->bool, stmt: #code)
 func semaTest001()
 {
     var count = 0
-    for 4
+    for _ in 4
     {
         count += 1
         breakAsContinue(#code {
@@ -93,7 +93,7 @@ func semaTest002()
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             breakAsScopeBreak(#code {
@@ -154,7 +154,7 @@ func semaTest006()
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             remapLoopFlow(#code {
@@ -180,7 +180,7 @@ func semaTest007()
     var count = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             continueAsScopeBreak(#code {

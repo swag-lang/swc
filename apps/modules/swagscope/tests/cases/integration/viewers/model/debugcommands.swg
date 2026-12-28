@@ -164,13 +164,13 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         Swag.require(daylight.solarSky.enabled and
                      daylight.solarSky.hour == 12.5 and
                      daylight.background == .Environment)
-        for 10
+        for _ in 10
         {
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }
 
         Swag.require(sheet.page.rows[6].value.text == "7:30")
-        for 3
+        for _ in 3
         {
             Swag.require(sheet.activateRow(labels.ui_SolarTime, -1))
         }

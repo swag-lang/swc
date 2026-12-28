@@ -21,7 +21,7 @@ func shownAfterItsBlock()
 func shownByTheNextTurn()
 {
     var last = ""
-    for 4
+    for _ in 4
     {
         discard use(last)     // swc-expected-error {{strict_err_ended_view}}
         let name = String.from("a")
@@ -62,7 +62,7 @@ func shownFromAround()
 {
     let name = String.from("a")
     var last = ""
-    for 4
+    for _ in 4
     {
         discard use(last)
         last = name.toString()

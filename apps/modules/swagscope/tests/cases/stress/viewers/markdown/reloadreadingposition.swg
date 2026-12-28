@@ -9,7 +9,7 @@ using Core, Gui, Viewers
     defer MarkdownText.g_ViewerSettings = previous
     MarkdownText.g_ViewerSettings = {}
     var source: String
-    for 12_000
+    for _ in 12_000
     {
         source += "A paragraph of the manuscript remains at the same reading position.\n\n"
     }
@@ -41,7 +41,7 @@ using Core, Gui, Viewers
     writeReloadFile(fileName, source)
     pollFileWatch(ref host, window)
     Swag.require(window.pendingFile.isEmpty())
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }
@@ -63,7 +63,7 @@ using Core, Gui, Viewers
     pollFileWatch(ref host, window)
     Swag.require(window.currentView != null and window.pendingFile.isEmpty())
     writeReloadFile(fileName, "Short document.\n")
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }

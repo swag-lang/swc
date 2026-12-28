@@ -12,7 +12,7 @@ using Core, Pixel
     app.setMotionPreference(.Reduced)
     let main = expect app.createSurface(40, 52, 260, 175, surfaceId: "opening-main")
     main.show()
-    for 3
+    for _ in 3
     {
         app.runFrame()
     }

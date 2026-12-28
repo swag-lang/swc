@@ -118,7 +118,7 @@ func repackSingleLightmapChart(mesh: LightmapChartInput, settings: LightmapLayou
     }
 
     let total = pixels * pixels
-    for 6
+    for _ in 6
     {
         lower = (lower + upper) * 0.5
         scale = chartScale(chart, pixels, worldArea, lower)
@@ -329,7 +329,7 @@ private func chartScale(chart: LightmapChart, resolution, worldArea, size: f32)-
     }
 
     var rebalance = 1_f32
-    for 1000
+    for _ in 1000
     {
         let scaledExtent = (extent * scale) * rebalance
         let scaled       = scale * rebalance

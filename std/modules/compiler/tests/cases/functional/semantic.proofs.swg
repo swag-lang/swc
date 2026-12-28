@@ -547,7 +547,7 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
             {
             var t: Count
             var w = Window{t: ref t}
-            for 3 where w.t
+            for _ in 3 where w.t
             {
                fire(unwrap w.t)
                w.t = null

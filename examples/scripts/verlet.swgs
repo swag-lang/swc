@@ -65,7 +65,7 @@ func solveCollisions()
 func simulate(dt: f32)
 {
     const Steps = 8
-    for Steps
+    for _ in Steps
     {
         for ref v in g_Objs
         {

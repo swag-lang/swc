@@ -183,7 +183,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
         var value = Serialization.Value.nullValue()
         var node: Array!{u8}
         node.add([0_u8, 0])
-        for depth - 1
+        for _ in depth - 1
         {
             var parent = Serialization.Value.array()
             expect parent.append(value)
@@ -527,7 +527,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     }
 
     var payload: Array!{u8}
-    for 48
+    for _ in 48
     {
         payload.add(0)
     }

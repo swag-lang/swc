@@ -49,7 +49,7 @@ private impl WaysWriter
     mtd const path(from: string, count: u32)->String
     {
         var text = String.from(from)
-        for count
+        for _ in count
         {
             text.append(.kind == .Owner ? ".next.getMutable()" : .kind == .List ? ".next[0]" : ".next")
         }

@@ -416,7 +416,7 @@ private
 
         let isPacked = payload[flag + 1] != 0
         var rest     = payload[flag + 3 to]
-        for 2
+        for _ in 2
         {
             let end = Slice.findLinear(rest, 0_u8)
             if end >= rest.count

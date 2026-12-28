@@ -64,7 +64,7 @@ func tessellatedTestTile(amount: f32, materialHeight = false, factor = 4_u32, or
         }
     }
 
-    for 4 * (Quads + 1)
+    for _ in 4 * (Quads + 1)
     {
         source.add({position: {0, -3, 0}})
         colors.add({1, 0, 0, 0})
@@ -269,7 +269,7 @@ func requireSharedTerrainEdge(fine, coarse: *const TessellatedTestTile, fineEdge
 func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
     let height = 9_u32
-    for 6
+    for _ in 6
     {
         discard expect terrain.updateView(camera, height, 0.025)
         expect renderer.render(world, camera, target, {})
@@ -445,7 +445,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4)) + 2 * 289 * #sizeof(f32)
     let baseBytes = renderer.meshResidentBytes()
     renderer.setMeshMemoryBudget(baseBytes + 2 * BufferBytes + IndexBytes)
-    for 12
+    for _ in 12
     {
         discard expect terrain.updateView(camera, 32, 0.075)
     }

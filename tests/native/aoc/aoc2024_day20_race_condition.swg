@@ -191,7 +191,7 @@ func tracePath(g: *Grid)
     var cc     = g.sc
     var d: u32 = 0
 
-    for MaxCells
+    for _ in MaxCells
     {
         if cr == g.er and cc == g.ec
         {

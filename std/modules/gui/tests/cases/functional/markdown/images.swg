@@ -11,7 +11,7 @@ using Swag, Core, Pixel
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(imagePath, "<svg width='40' height='20'><rect width='40' height='20'/></svg>")
     var source = Format.toString("![Figure](<%>)\n\n<div><img src='%'></div>\n\n", imagePath, imagePath)
-    for 100
+    for _ in 100
     {
         source += "A paragraph after the figures.\n\n"
     }
@@ -23,7 +23,7 @@ using Swag, Core, Pixel
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(480, 240)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -44,7 +44,7 @@ using Swag, Core, Pixel
     }
 
     host.fireTimer(view.loadTimer)
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -66,7 +66,7 @@ using Swag, Core, Pixel
     discard expect File.writeAllText(fileName,
                                      "<svg width='120' height='60'><rect width='120' height='60' fill='#285078'/></svg>")
     var source: String
-    for 20
+    for _ in 20
     {
         source += "A paragraph above the embedded image.\n\n"
     }
@@ -128,7 +128,7 @@ using Swag, Core, Pixel
     Swag.require(not html.images.parsing.isEmpty() and not html.images.entries[0].uploaded)
 
     // The surface loop consumes only the region the loading image invalidated.
-    for 4
+    for _ in 4
     {
         Swag.require(host.surface.isDirty)
         let phase = html.images.loadingPhase
@@ -208,7 +208,7 @@ using Swag, Core, Pixel
     cache.asynchronous = true
     defer
     {
-        for 3
+        for _ in 3
         {
             slowGate.release()
         }
@@ -243,7 +243,7 @@ using Swag, Core, Pixel
                             executor: ref executors[index])
     }
 
-    for 4
+    for _ in 4
     {
         started.acquire()
     }

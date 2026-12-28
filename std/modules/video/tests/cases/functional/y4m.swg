@@ -277,13 +277,13 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 {
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, "YUV4MPEG2 W9 H3 F1:1 Ip C420jpeg\nFRAME\n"))
-    for 27
+    for _ in 27
     {
         bytes.add(128)
     }
 
     bytes.add([16_u8, 240, 16, 240, 16, 240, 16, 240, 16, 240])
-    for 10
+    for _ in 10
     {
         bytes.add(128)
     }

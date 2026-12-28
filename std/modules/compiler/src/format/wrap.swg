@@ -1641,7 +1641,7 @@ private impl Wrapper
         let isForced = .model.options.caseValuesWrap == .Always
         .rows.clear()
         .rows.add(CaseRow{})
-        for values.count
+        for _ in values.count
         {
             .rows.add(CaseRow{lines: Swag.U32.Max})
         }

@@ -65,7 +65,7 @@ private func tnefProperty(block: [..] const u8, wanted: u32)->TnefProperty
     var result: #returntype
     let count = Math.min(msgScalar(block, 0, 4), TnefPropertyLimit)
     var at    = 4_u64
-    for count
+    for _ in count
     {
         if at + 4 > block.count
         {
@@ -119,7 +119,7 @@ private func tnefProperty(block: [..] const u8, wanted: u32)->TnefProperty
 
         let values = Math.min(msgScalar(block, at, 4), TnefPropertyLimit)
         at += 4
-        for values
+        for _ in values
         {
             let length = msgScalar(block, at, 4)
             at += 4

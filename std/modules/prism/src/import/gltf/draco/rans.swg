@@ -321,7 +321,7 @@ func decodeSymbols(reader: *Reader, values: [..] u32, componentCount: u32) fail
         var at   = 0_u64
         for length in lengths
         {
-            for componentCount
+            for _ in componentCount
             {
                 let value = try bits.readBits(length)
                 if at < values.count

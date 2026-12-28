@@ -268,7 +268,7 @@ impl Header
             }
             else if isObject(id, LanguageList)
             {
-                for fields.read16()
+                for _ in fields.read16()
                 {
                     let text = readText(fields.take(fields.readInteger(1)))
                     if fields.isShort
@@ -386,13 +386,13 @@ impl Header
         let frameTime = fields.readInteger(8)
         let names     = fields.read16()
         let systems   = fields.read16()
-        for names where not fields.isShort
+        for _ in names where not fields.isShort
         {
             discard fields.take(2)
             discard fields.take(fields.readInteger(2))
         }
 
-        for systems where not fields.isShort
+        for _ in systems where not fields.isShort
         {
             discard fields.take(18)
             discard fields.take(fields.readInteger(4))
@@ -408,7 +408,7 @@ impl Header
     // Reads the shape of the samples, the only property that this object gives.
     private mtd readMetadata(fields: *FieldReader) fail
     {
-        for fields.read16() where not fields.isShort
+        for _ in fields.read16() where not fields.isShort
         {
             discard fields.take(2)
             let number   = fields.read16()

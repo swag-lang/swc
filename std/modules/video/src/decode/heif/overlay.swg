@@ -80,7 +80,7 @@ impl Container
         result.background.a = cast(u8, alpha >> 8)
         result.transparent  = alpha != U16.Max
         result.offsets.reserve(item.sources.count)
-        for item.sources.count
+        for _ in item.sources.count
         {
             let x = wide ? try reader.readBigEndian!{s32}() : cast(s32, try reader.readBigEndian!{s16}())
             let y = wide ? try reader.readBigEndian!{s32}() : cast(s32, try reader.readBigEndian!{s16}())

@@ -811,7 +811,7 @@ private impl Decoder
     mtd checkUniformFrames(source: *ByteSource, frameCount: u64) fail
     {
         try source.seek(.firstMarker)
-        for frameCount
+        for _ in frameCount
         {
             if try .readMarker(source) != .markerSize
             {

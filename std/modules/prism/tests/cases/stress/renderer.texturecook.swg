@@ -18,7 +18,7 @@ using Core
         let cook = TextureCook.create(true, .Rgba8, linearLight: true)
         var watch: Time.Stopwatch
         watch.start()
-        for count
+        for _ in count
         {
             let cooked = expect cook.cook(image)
             Swag.require(cooked.levels.back().count == 4)

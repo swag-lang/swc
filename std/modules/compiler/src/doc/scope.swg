@@ -387,7 +387,7 @@ impl ScopeTable
     mtd const scopeOf(id: DeclId, depth = 0_u32)->DeclId
     {
         var result = id
-        for 8
+        for _ in 8
         {
             let decl = ref .decls[result]
             if decl.kind != .Alias

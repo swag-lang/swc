@@ -24,7 +24,7 @@ private func traceProbes(trial: *StageTrial, shaders: ShaderSources, push: Shadi
     var traced = TracedTrial.create(device)
     const Coincident = 64_u32
     var lights: Array!{TracedLight}
-    for Coincident
+    for _ in Coincident
     {
         lights.add({kind: cast(u32, LightKind.Point), position: {0, 3.875, 0}, radiance: {1.0 / Coincident, 0, 0}})
     }
@@ -47,7 +47,7 @@ private func traceProbes(trial: *StageTrial, shaders: ShaderSources, push: Shadi
     let constants: [1] Shading.ProbeConstants = [{}]
     trial.add(constants)
     trial.addEmpty(32)
-    for 3
+    for _ in 3
     {
         trial.addEmpty(16)
     }

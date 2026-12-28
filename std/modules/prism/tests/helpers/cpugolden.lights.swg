@@ -90,7 +90,7 @@ func renderImage(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pr
     defer gpu.destroyTarget(target)
     var previous: Pixel.Image
     var result:   #returntype
-    for frames
+    for _ in frames
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         previous = #move result

@@ -73,7 +73,7 @@ func gatherEight(table: [*] const s32, indices: #simd [8] u32)->S32x8 => Swag.ve
     let value: F64x4   = [1.5, 2.5, 3.5, 4.5]
     let lanes          = cast([4] f64, value)
     var raw:   [4] u64 = [3, 2, 1, 0]
-    for 4
+    for _ in 4
     {
         for i in 4 { raw[i] = (raw[i] + 1) % 4 }
         let r = cast([4] f64, reverseQuads(value, cast(U64x4, raw)))
@@ -159,7 +159,7 @@ func combineRows(first, second: [*] const s16, out: [*] s16, count, rows, shift:
     var target       = out
     var a            = first
     var b            = second
-    for rows
+    for _ in rows
     {
         var column = 0_u32
         while column + 16 <= count

@@ -57,7 +57,7 @@ func putWord()
 {
     let n = 3 + next() % 9
     putByte('"')
-    for n
+    for _ in n
     {
         if next() % 40 == 0
         {
@@ -350,7 +350,7 @@ func readValue(depth: s32)->bool
 {
     writeDoc()
     var ok = 1
-    for 8
+    for _ in 8
     {
         g_At = 0
         ok   &= readValue(0) ? 1 : 0

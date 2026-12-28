@@ -15,7 +15,7 @@ struct ScriptedSite
 func serveSite(thread: *const Threading.Thread)
 {
     let site = assume cast(*ScriptedSite, thread.userParam)
-    for site.count
+    for _ in site.count
     {
         var stream = catch site.listener.accept()
         {

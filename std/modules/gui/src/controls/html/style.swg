@@ -1859,7 +1859,7 @@ impl HtmlComputedStyle
                     // A count large enough to hit this bound is hostile input, not a layout.
                     let times = cast(u32, Math.min(count.value, cast(f32, TrackLimit)))
                     let inner = htmlSplitValue(call.arguments[1].toString())
-                    for times
+                    for _ in times
                     {
                         let remaining = TrackLimit - tracks.count
                         if not remaining

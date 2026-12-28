@@ -832,7 +832,7 @@ impl ImageView
         // Undo the rotation, then the mirror, about the centre of the content, in source units.
         var dx = (local.x - content.horzCenter()) / scale
         var dy = (local.y - content.vertCenter()) / scale
-        for .rotationQuarterTurns % 4
+        for _ in .rotationQuarterTurns % 4
         {
             let x = dx
             dx = dy

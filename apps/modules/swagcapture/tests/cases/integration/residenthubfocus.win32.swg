@@ -33,7 +33,7 @@ using Core, Gui, Pixel, Win32
     journey.main.showHub()
     let panel      = unwrap journey.main.residentPanel
     let hubSurface = unwrap panel.surface
-    for 8
+    for _ in 8
     {
         journey.app.runFrame()
     }
@@ -48,7 +48,7 @@ using Core, Gui, Pixel, Win32
         return Win32.GetForegroundWindow() == peerWindow
     })
 
-    for 12
+    for _ in 12
     {
         journey.app.runFrame()
     }

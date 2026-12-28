@@ -49,14 +49,14 @@ func addWords(bytes: *Array!{u8}, values: [..] const u32)
 // Appends the rows of a square RGB image of one gray level. The rows take a multiple of `alignment`.
 func addSurface(bytes: *Array!{u8}, side: u64, alignment: u64, level: u8)
 {
-    for side
+    for _ in side
     {
-        for side * 3
+        for _ in side * 3
         {
             bytes.add(level)
         }
 
-        for (alignment - side * 3 % alignment) % alignment
+        for _ in (alignment - side * 3 % alignment) % alignment
         {
             bytes.add(0xEE_u8)
         }

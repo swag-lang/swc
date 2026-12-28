@@ -8,7 +8,7 @@ using Swag, Core
     let fileName = Testing.tempFilePath("markdown-first-viewport-", ".md")
     defer discard catch File.delete(fileName)
     var source: String
-    for 512
+    for _ in 512
     {
         source += "A short paragraph is followed by more source.\n\n"
     }
@@ -25,7 +25,7 @@ using Swag, Core
     host.mouseWheel({360, 240}, -1)
     host.finishAnimations()
     Swag.require(view.scroll.scrollPosition().y == 0 and view.waitingScroll)
-    for 64 where view.waitingScroll
+    for _ in 64 where view.waitingScroll
     {
         host.fireTimer(view.loadTimer)
     }
@@ -40,7 +40,7 @@ using Swag, Core
     let fileName = Testing.tempFilePath("markdown-initial-wheel-", ".md")
     defer discard catch File.delete(fileName)
     var source: String
-    for 512
+    for _ in 512
     {
         source += "A paragraph remains available while the rest of this large document is loading.\n\n"
     }
@@ -58,7 +58,7 @@ using Swag, Core
         Swag.require(view.blocks.isEmpty() and view.isLoading())
 
         let step = view.scroll.verticalScrollStep * 3
-        for 3
+        for _ in 3
         {
             host.mouseWheel({360, 240}, -1)
         }
@@ -66,7 +66,7 @@ using Swag, Core
         Swag.require(view.scroll.scrollPosition().y == 0)
 
         // Do not wait for the prefetch reserve to finish before expecting the first movement.
-        for 64 where view.scroll.scrollTarget().y == 0 and view.isLoading()
+        for _ in 64 where view.scroll.scrollTarget().y == 0 and view.isLoading()
         {
             host.fireTimer(view.loadTimer)
         }
@@ -83,7 +83,7 @@ using Swag, Core
     let fileName = Testing.tempFilePath("markdown-initial-reverse-", ".md")
     defer discard catch File.delete(fileName)
     var source: String
-    for 256
+    for _ in 256
     {
         source += "A paragraph keeps a pending wheel gesture separate from the loading extent.\n\n"
     }
@@ -97,7 +97,7 @@ using Swag, Core
     view.applyLayout()
     host.mouseWheel({360, 240}, -2)
     host.mouseWheel({360, 240}, 1)
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimer(view.loadTimer)
     }

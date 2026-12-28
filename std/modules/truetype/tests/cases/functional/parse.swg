@@ -206,7 +206,7 @@ private func lookupCffName(thread: *const Threading.Thread)
 #test
 {
     let bytes = buildCffExpertEncoding()
-    for 16
+    for _ in 16
     {
         var font   = expect parseCffFont(FontTable.copy(bytes.toSlice()))
         var start:   Swag.Semaphore

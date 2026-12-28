@@ -1257,7 +1257,7 @@ private impl Zip
         let region = try file.map(directory.offset, directory.size)
         let data   = region.bytes()
         var at     = 0_u64
-        for directory.count
+        for _ in directory.count
         {
             let read = try Compress.Zip.readEntry(data, at, directory.offset)
             at += read.length

@@ -26,7 +26,7 @@ const Source = """
 {
     var work: DriverWorkspace
     work.add("a.swg", Source)
-    for 2
+    for _ in 2
     {
         let text = work.run("build -f a.swg -bc release --show-checks -od out")
         for expected in ["\nChecks:\n", "\n  Index: 2, 1 in loops\n", "\n  Total: "]

@@ -58,7 +58,7 @@ func writeSections(fileName: string)->Array!{u64}
     {
         offsets.add(source.length)
         source += Format.toString("# Section %\n\n", index)
-        for 6
+        for _ in 6
         {
             source += "A paragraph of ordinary prose that gives the section some height on the page.\n\n"
         }

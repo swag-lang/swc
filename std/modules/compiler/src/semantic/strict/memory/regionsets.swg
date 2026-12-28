@@ -22,7 +22,7 @@ impl RegionSets
     mtd add()->u64
     {
         let result = .bits.count
-        for .width
+        for _ in .width
         {
             .bits.add(0)
         }

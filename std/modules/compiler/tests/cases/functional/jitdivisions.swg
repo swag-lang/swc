@@ -136,7 +136,7 @@ func addNarrowLoop(b: *IrBuilder, seed: u64, shown: u64)->u32
     var values: Array!{u32}
     values.add([rest, other, 2 + dice.below(2)])
     values.add(b.emit(.ExtendU, .I64, .I64, b.emit(.Truncate, .I32, .I32, b.binary(.Mul, .I64, 2, left))))
-    for 2 + dice.below(8)
+    for _ in 2 + dice.below(8)
     {
         const Ops: [12] IrOp = [.Add, .Add, .Sub, .Mul, .Mul, .Or, .Xor, .And, .Shl, .ShrU, .DivU, .RemU]
         let op = dice.pick(Ops)

@@ -993,7 +993,7 @@
               discard s.item == null
               var t: Slot
               discard t.item.value
-              for 3 { if cond { discard t.item } \n t.item = ref it }
+              for _ in 3 { if cond { discard t.item } \n t.item = ref it }
               return t.item.value
             }
             """

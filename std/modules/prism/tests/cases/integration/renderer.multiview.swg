@@ -45,7 +45,7 @@ using Core.Math, Core
     let layout: [2] ViewComposition = [
         {source: left,  region: {2, 2, 32, 24}},
         {source: right, region: {36, 2, 32, 24}}]
-    for 2
+    for _ in 2
     {
         expect renderer.renderViews(ref world, views)
         expect renderer.composeViews(display, layout, {0, 0, 1, 1})
@@ -100,7 +100,7 @@ using Core.Math, Core
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
 
     Renderer.prepareVisibilityPipelines(device)
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
@@ -114,7 +114,7 @@ using Core.Math, Core
         view.settings.gpuCulling = true
     }
 
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()

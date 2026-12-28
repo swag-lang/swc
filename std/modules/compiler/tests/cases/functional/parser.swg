@@ -218,7 +218,7 @@ private func errors(text: string)->String
 private func repeat(unit: string, count: u64)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result += unit
     }

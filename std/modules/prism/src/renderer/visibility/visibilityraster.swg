@@ -282,7 +282,7 @@ impl VisibilityRaster
         where ends .workWords
     {
         let first = cast(u32, .chunkWords.count)
-        for count
+        for _ in count
         {
             .chunkWords.add(position)
         }

@@ -105,7 +105,7 @@ func parsePostGlyphNames(table: FontTable, glyphCount, format: u32)->GlyphNames 
             const SwapWords = cast(Math.Simd.U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
             let blocks  = count / 8
             var largest = Math.Simd.splat(maxCustomIndex)
-            for blocks
+            for _ in blocks
             {
                 let words = cast #bit(Math.Simd.U16x8, Math.Simd.permute(Slice.loadAt!{Math.Simd.U8x16}(indices, entry), SwapWords))
                 largest = Math.Simd.select(words > largest, words, largest)
@@ -116,7 +116,7 @@ func parsePostGlyphNames(table: FontTable, glyphCount, format: u32)->GlyphNames 
             checked        = cast(u32, blocks) * 8
         }
 
-        for checked until count
+        for _ in checked until count
         {
             maxCustomIndex = Math.max(maxCustomIndex, Math.readBigEndian!{u16}(indices, entry))
             entry += 2

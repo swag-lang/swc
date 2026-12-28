@@ -59,7 +59,7 @@ private func addAppends(module: *IrModule, isSame: bool)
     var b     = IrWriter.start(module, "append", .I64, [.I64])
     let items = b.op(.GlobalAddress, .I64, NoValue, NoValue, 16)
     let count = b.op(.GlobalAddress, .I64, NoValue, NoValue, isSame ? 16 : 80)
-    for 2
+    for _ in 2
     {
         // With `isSame`, the count can become any number.
         let at = b.op(.And, .I64, b.op(.Load, .I64, count), b.integer(.I64, 63))

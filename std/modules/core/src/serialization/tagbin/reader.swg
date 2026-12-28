@@ -265,7 +265,7 @@ impl TagBin
         try .chargeElements(count, #typeof(TagBinFieldRange).sizeof)
         .fieldRanges.reserve(.fieldRanges.count + count)
         var previous = 0_u64
-        for count
+        for _ in count
         {
             let field = try .readFieldRange(end, previous)
             previous = field.id
@@ -325,7 +325,7 @@ impl TagBin
 
         let plan     = unwrap record.plan
         var previous = 0_u64
-        for record.fieldCount
+        for _ in record.fieldCount
         {
             let field = try .readFieldRange(record.end, previous)
             previous = field.id

@@ -34,7 +34,7 @@ private const Source = """
 
     #main
     {
-    for 2
+    for _ in 2
     {
     let caught = Swag.catchPanic(func() { sort() })
     Swag.print(caught.raised, " ", caught.message(), "\\n")

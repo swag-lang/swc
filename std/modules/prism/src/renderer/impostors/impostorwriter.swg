@@ -60,7 +60,7 @@ impl ImpostorWriter
 
         Format.append(ref .views, """{"buffer":0,"byteOffset":%,"byteLength":%}""", .binary.count(), bytes.count)
         .binary.addBytes(bytes, false)
-        for (4 - bytes.count % 4) % 4
+        for _ in (4 - bytes.count % 4) % 4
         {
             .binary.addNative(0_u8)
         }
@@ -205,7 +205,7 @@ impl ImpostorWriter
 
     mtd writePack(path: string, layout: ImpostorLayout, json: *ConcatBuffer) fail
     {
-        for (4 - json.count() % 4) % 4
+        for _ in (4 - json.count() % 4) % 4
         {
             json.addNative(' '_u8)
         }

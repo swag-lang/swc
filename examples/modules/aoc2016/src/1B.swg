@@ -43,7 +43,7 @@ func day1B()
             dx = -dx
         }
 
-        for n
+        for _ in n
         {
             pos.x += dx
             pos.y += dy

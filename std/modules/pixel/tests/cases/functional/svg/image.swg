@@ -78,7 +78,7 @@ using Swag, Core
     let blueBytes = expect blue.encodeToBytes("blue.qoi")
     var redData   = Base64.encode(redBytes.toSlice())
     var blueData  = Base64.encode(blueBytes.toSlice())
-    for 64
+    for _ in 64
     {
         redData.append(' '_u8)
         blueData.append(' '_u8)

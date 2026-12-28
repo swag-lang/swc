@@ -21,7 +21,7 @@ struct Box
 func givesItBackToTheNextLoop(a, b: [..] u32)
 {
     var holder = Holder{a}
-    for 2
+    for _ in 2
     {
         parallel for |const holder, b| i in b.count
         {
@@ -36,9 +36,9 @@ func givesItBackThroughTwoLoops(a, b: [..] u32)
 {
     var holder = Holder{a}
     var other  = Holder{a}
-    for 3
+    for _ in 3
     {
-        for 2
+        for _ in 2
         {
             parallel for |const holder, b| i in b.count
             {
@@ -154,7 +154,7 @@ func storesAfterTheLoop(a, b: [..] u32)
 // Right. The value of another turn never comes back.
 func startsAgainEachTime(a, b: [..] u32)
 {
-    for 2
+    for _ in 2
     {
         var holder = Holder{a}
         parallel for |const holder, b| i in b.count

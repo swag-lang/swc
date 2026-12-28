@@ -59,7 +59,7 @@ performance, since the queries can change GPU scheduling.
 
 ```swag
 var trace: Prism.FrameTrace
-for 60
+for _ in 60
 {
     try renderer.render(world, camera, target, background)
     trace.add(renderer.frameStats())

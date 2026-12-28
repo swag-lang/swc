@@ -185,7 +185,7 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
     defer graph.release(gpu)
     var empty:     BarrierPass
     let recorders: [4] IRenderPass = [ref empty, ref empty, ref empty, ref empty]
-    for 2
+    for _ in 2
     {
         let signal = expect gpu.createBuffer(desc, [])
         defer gpu.destroyBuffer(signal)

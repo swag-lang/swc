@@ -937,7 +937,7 @@ impl FrameDecoder
     mtd const decodeSymbolTail(tree: [..] const s16, start, axis: u32, reader: *BitReader)->s32
     {
         var node = cast(s32, start)
-        for PairPrefixBits + PairTailBits until 32_u32
+        for _ in PairPrefixBits + PairTailBits until 32_u32
         {
             let slot = cast(u64, (node * 2)) + cast(u64, reader.readBit())
             if slot >= tree.count
@@ -1015,7 +1015,7 @@ impl FrameDecoder
                     continue
                 }
 
-                for take
+                for _ in take
                 {
                     let token = cast(u32, PairCodes.roots[table, reader.peek(PairPrefixBits)])
                     let bits  = (token >> 10) & 15

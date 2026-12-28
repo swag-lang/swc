@@ -424,7 +424,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     explorer.setMode(.Medium)
     explorer.grid.select(0)
     explorer.focusContent()
-    for 2
+    for _ in 2
     {
         host.keyPress(.Right, .Shift)
     }

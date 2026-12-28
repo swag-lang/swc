@@ -82,7 +82,7 @@ func __splitWindowsCommandLine(commandLine: string, storage: *void)->[..] const 
             }
 
             let atQuote = offset < size and source[offset] == '"'
-            for atQuote ? backslashes / 2 : backslashes
+            for _ in atQuote ? backslashes / 2 : backslashes
             {
                 target[0] = '\\'
                 target    += 1

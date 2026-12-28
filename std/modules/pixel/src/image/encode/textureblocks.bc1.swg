@@ -111,7 +111,7 @@ func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [..] u8, error: *B
     }
 
     var first, second = colors[0]
-    for 2
+    for _ in 2
     {
         var farthest = 0_f32
         for color in colors

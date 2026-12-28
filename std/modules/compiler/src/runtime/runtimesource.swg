@@ -395,7 +395,7 @@ const WindowsText = #raw """
     }
 
     let isEscape = line[at] == Quote
-    for isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
+    for _ in isEscape ? slashes / 2 : slashes { addByte(ref text, Backslash) }
     if isEscape
     {
     at += 1
@@ -598,7 +598,7 @@ const NativeText = #raw """
     var whole    = cast(s64, value)
     var fraction = value - cast(f64, whole)
     if fraction < 0 { fraction = -fraction }
-    for 8 { fraction *= 10 }
+    for _ in 8 { fraction *= 10 }
 
     var decimals = cast(s64, fraction)
     if fraction - cast(f64, decimals) > 0.5 { decimals += 1 }
@@ -705,7 +705,7 @@ const NativeText = #raw """
     var from   = bytes + source.lines
     var line   = 0_u32
     var start  = 0_u32
-    for source.lineCount
+    for _ in source.lineCount
     {
     var number   = 0_u32
     var distance = 0_u32
@@ -858,7 +858,7 @@ const NativeText = #raw """
     func afterTest(list: [*] const u8, place: u64)->u64
     {
     var next = place
-    for 3 { next += textAt(cast(u64, list + next)).count + 1 }
+    for _ in 3 { next += textAt(cast(u64, list + next)).count + 1 }
     return next
     }
 

@@ -99,7 +99,7 @@ private func rsaMontgomeryCreate(modulus: [..] const u8)->RsaMontgomery fail
     result.modulus   = rsaReadWords(modulus)
 
     var inverse = 1_u64
-    for 6
+    for _ in 6
     {
         inverse *= 2 - result.modulus[0] * inverse
     }
@@ -118,7 +118,7 @@ private func rsaMontgomeryCreate(modulus: [..] const u8)->RsaMontgomery fail
     if result.byteCount % 8
     {
         result.one[result.limbCount - 1] &= 0xFFFFFFFF
-        for 32
+        for _ in 32
         {
             rsaDoubleModulo(ref result.one, ref result)
         }
@@ -126,7 +126,7 @@ private func rsaMontgomeryCreate(modulus: [..] const u8)->RsaMontgomery fail
 
     // Raise 2^64 to the public limb count in the Montgomery domain.
     var seed = result.one
-    for 64
+    for _ in 64
     {
         rsaDoubleModulo(ref seed, ref result)
     }
@@ -336,7 +336,7 @@ private func rsaPrivatePower(base: [64] u64, exponent: [..] const u8, context: *
     var result = context.one
     for step in context.byteCount * 2
     {
-        for 4
+        for _ in 4
         {
             var squared = rsaMontgomerySquare(result, context)
             Crypto.secureClear(result)
@@ -608,13 +608,13 @@ private func rsa52Initialize(result: *Rsa52Context, source: *const RsaMontgomery
     }
 
     result.one[count - 1] &= Rsa52Mask >> padding
-    for padding
+    for _ in padding
     {
         rsa52Double(ref result.one, result)
     }
 
     var seed = result.one
-    for Rsa52Bits
+    for _ in Rsa52Bits
     {
         rsa52Double(ref seed, result)
     }
@@ -658,7 +658,7 @@ private func rsa52PrivatePower(input: *const ([64] u64), exponent: [..] const u8
     scratch.working = context.one
     for step in source.byteCount * 2
     {
-        for 4
+        for _ in 4
         {
             rsa52Product!{true}(ref scratch.working, ref scratch.working, ref scratch.working, ref context, ref scratch.temporary)
         }

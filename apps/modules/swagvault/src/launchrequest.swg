@@ -80,7 +80,7 @@ impl LaunchRequest
 
         // The session lock can become visible before its native window is ready.
         var delivered = false
-        for 250
+        for _ in 250
         {
             if not delivered
             {

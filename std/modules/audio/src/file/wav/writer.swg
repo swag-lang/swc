@@ -433,7 +433,7 @@ private impl Writer
         try .sink.writeLittleEndian(LongHeaderSize - 8)
         try .sink.writeText("WAVEJUNK")
         try .sink.writeLittleEndian(cast(u32, LongSizesBytes))
-        for LongSizesBytes
+        for _ in LongSizesBytes
         {
             try .sink.writeByte(0)
         }

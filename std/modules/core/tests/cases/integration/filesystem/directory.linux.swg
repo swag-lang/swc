@@ -34,7 +34,7 @@
     Swag.require((assume cast(*const Errors.InvalidFileNameError, invalidName.value())).nativeErrorID == 0)
 
     var component: String
-    for 256
+    for _ in 256
     {
         component.append("x")
     }

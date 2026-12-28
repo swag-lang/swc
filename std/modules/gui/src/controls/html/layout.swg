@@ -4015,7 +4015,7 @@ private impl HtmlLayout
         let parsed = catch StrConv.toU64(.document.attribute(node, "span")) orelse 1_u64
         let span   = Math.min(Math.max(parsed, 1), count - hints.count)
         let hint   = Math.isFinite(width.value) ? width : HtmlLength{}
-        for span
+        for _ in span
         {
             hints.add(hint)
         }

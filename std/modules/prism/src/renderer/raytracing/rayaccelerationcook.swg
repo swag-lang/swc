@@ -118,7 +118,7 @@ impl RayTracingScene
 
         var blobs: Array!{[..] const u8}
         var offset = 16_u64
-        for handles.count
+        for _ in handles.count
         {
             if bytes.count - offset < 8
             {

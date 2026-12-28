@@ -43,7 +43,7 @@ using Swag, Core, Pixel
         Pixel.Testing.assertImageGolden(ref image, Format.toString("markdownview.images.loading.%", name).toString())
 
         // Waiting belongs to the test harness; an actual frame only polls the tasks.
-        for 3 where not inline.images.parsing.isEmpty() or not html.images.parsing.isEmpty()
+        for _ in 3 where not inline.images.parsing.isEmpty() or not html.images.parsing.isEmpty()
         {
             for parsing in inline.images.parsing
             {

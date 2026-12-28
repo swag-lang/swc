@@ -37,7 +37,7 @@ impl HeldWriter
         .last = .pool[0]
         .b.jump(body)
         .b.enter(body)
-        for 60
+        for _ in 60
         {
             .step()
         }

@@ -85,7 +85,7 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     renderer.setImageMemoryBudget(2 * 1024 * 1024)
     settleTerrainRelief(ref renderer, ref terrain, ref world, ref camera, target, fineImage: true)
     let lateHeight = terrainCenterHeight(ref renderer, ref world, camera)
-    for 3
+    for _ in 3
     {
         discard expect terrain.updateView(camera, HeightViewSide, 0.025)
         Swag.require(not terrain.refinement.ticket.isValid())
@@ -141,7 +141,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     var layer = Material{metallic: 0}
     layer.setTexture(.MetallicRoughness, {texture: 0})
     scene.materials.add(layer)
-    for 2
+    for _ in 2
     {
         var mesh: Mesh
         var marker = Primitive{material: 1}
@@ -208,7 +208,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     let falling = sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
     Swag.require(falling > 0.05 and falling < full)
     requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + falling)
-    for 5
+    for _ in 5
     {
         discard sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
     }
@@ -216,7 +216,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     let restored = sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
     Swag.require(Math.abs(restored - full) < 1e-4)
     requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + restored)
-    for 6
+    for _ in 6
     {
         discard sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
     }

@@ -69,7 +69,7 @@ using Core, Core.Math
     let initial = volume.spacing[0]
     Swag.require(initial < 1 and not volume.needsLayout({}))
     let origin = volume.origins[0]
-    for 20
+    for _ in 20
     {
         volume.adapt({room.center + Vector3{0.001, 0, 0}, room.width * 1.01, room.height})
         volume.follow({}, bounds)
@@ -78,7 +78,7 @@ using Core, Core.Math
 
     volume.adapt(hall)
     Swag.require(volume.spacing[0] == initial)
-    for 12
+    for _ in 12
     {
         volume.adapt(hall)
         volume.follow({}, bounds)
@@ -86,14 +86,14 @@ using Core, Core.Math
 
     let wider = volume.spacing[0]
     Swag.require(wider > initial and volume.origins[0][2] > origin[2])
-    for 12
+    for _ in 12
     {
         volume.adapt(yard)
         volume.follow({0, 0, -3}, bounds)
     }
 
     Swag.require(volume.spacing[0] > wider and volume.spacing[2] == 4)
-    for 12
+    for _ in 12
     {
         volume.adapt(room)
         volume.follow({}, bounds)
@@ -187,7 +187,7 @@ using Core, Core.Math
     var close, wide: Shading.ProbeConstants
     volume.fillConstants(ref close, {}, 1)
     let room = ProbeFocus{{0, 0, -3}, 4, 1.5, 3}
-    for 5
+    for _ in 5
     {
         volume.adapt(room)
         Swag.require(volume.spacing[0] == 0.125 and volume.spacing[1] == 0.5)
@@ -235,7 +235,7 @@ using Core, Core.Math
     var wide, close: Shading.ProbeConstants
     volume.fillConstants(ref wide, {}, 1)
     Swag.require(volume.spacing[0] == 1 and volume.spacing[1] == 1.5)
-    for 5
+    for _ in 5
     {
         volume.adapt(detail, false, bounds)
         Swag.require(volume.spacing[1] == 1.5)
@@ -261,7 +261,7 @@ using Core, Core.Math
     volume.fillConstants(ref before, {}, 1)
     volume.adapt(hall)
     Swag.require(volume.spacing[2] == 4)
-    for 8
+    for _ in 8
     {
         volume.adapt(hall)
         volume.follow({})
@@ -272,7 +272,7 @@ using Core, Core.Math
     Swag.require(before.cascades[2].scaleKey != after.cascades[2].scaleKey and before.cascades[1].scaleKey == after.cascades[1].scaleKey)
     let first = cast(f32, volume.origins[2][2]) * volume.spacing[2]
     Swag.require(first < hall.center.z and first + 15 * volume.spacing[2] > 0)
-    for 8
+    for _ in 8
     {
         volume.adapt(room)
         volume.follow({})
@@ -298,7 +298,7 @@ using Core, Core.Math
 
     var far = wall
     far.farOffset.z = -60
-    for 6
+    for _ in 6
     {
         volume.adapt(far, false, street)
         volume.follow(eye, street)
@@ -309,7 +309,7 @@ using Core, Core.Math
     Swag.require(spacing[0] == 1 and spacing[1] == 1.5 and spacing[2] == 8)
     Swag.require(cast(f32, origin[2] + 2) * spacing[2] <= -69)
     Swag.require(cast(f32, origin[2] + 13) * spacing[2] >= eye.z)
-    for 24
+    for _ in 24
     {
         volume.adapt(wall, false, street)
         volume.follow(eye, street)
@@ -322,7 +322,7 @@ using Core, Core.Math
     // compact view gets its original spacing and covers the new location.
     var there = wall
     there.center.x = 4900
-    for 6
+    for _ in 6
     {
         volume.adapt(there, false, street)
         volume.follow({4900, 1, 0}, street)
@@ -344,7 +344,7 @@ using Core, Core.Math
     volume.adapt(landscape)
     volume.follow({})
     Swag.require(volume.spacing[2] >= 1800.0 / 12)
-    for 6
+    for _ in 6
     {
         volume.adapt(detail)
         volume.follow({})
@@ -383,7 +383,7 @@ using Core, Core.Math
     volume.adapt(view)
     volume.adapt(wall)
     Swag.require(volume.spacing[2] == 4)
-    for 6
+    for _ in 6
     {
         volume.adapt(view)
         volume.follow({})
@@ -606,7 +606,7 @@ func smallVolume()->ProbeVolume
     var volume = smallVolume()
     Swag.require(volume.rayBudget == 64 * 7)
     var probes: Array!{ProbeStatus}
-    for volume.probeCount()
+    for _ in volume.probeCount()
     {
         probes.add(ProbeStatus{current: true, state: Shading.ProbeActive, updates: 4})
     }
@@ -614,7 +614,7 @@ func smallVolume()->ProbeVolume
     var counts: Array!{u32}
     counts.resize(volume.probeCount())
     var cursors: [3] u32
-    for (volume.probeCount() + 6) / 7
+    for _ in (volume.probeCount() + 6) / 7
     {
         let batch = scheduleProbes(ref volume, probes.toSlice(), cursors)
         Swag.require(batch.full.count == 7 and batch.partial.isEmpty())
@@ -644,7 +644,7 @@ func smallVolume()->ProbeVolume
 {
     var volume = smallVolume()
     var probes: Array!{ProbeStatus}
-    for volume.probeCount()
+    for _ in volume.probeCount()
     {
         probes.add(ProbeStatus{current: true, state: Shading.ProbeActive, updates: 4})
     }
@@ -745,7 +745,7 @@ func decoded(p: Vector2)->Vector3
 #test
 {
     var noise: TestNoise
-    for 500
+    for _ in 500
     {
         let direction = Vector3{noise.range(-1, 1), noise.range(-1, 1), noise.range(-1, 1)}
         if direction.lengthSquared() < 1e-4

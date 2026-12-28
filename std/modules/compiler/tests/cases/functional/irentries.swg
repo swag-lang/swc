@@ -26,7 +26,7 @@ impl EarlyWriter
 
         let count = 1 + .dice.below(3)
         var types: Array!{IrType}
-        for count
+        for _ in count
         {
             types.add(.dice.pick([IrType.I64, .I64, .I32, .I8, .F64]))
         }
@@ -65,7 +65,7 @@ impl EarlyWriter
             }
 
             // A copy of the variable, of a parameter, or of what a parameter gives.
-            for .dice.below(3)
+            for _ in .dice.below(3)
             {
                 let name = .b.value(.I64)
                 .b.copy(name, .dice.chance(50) ? .total : .wide(.pick()))
@@ -77,7 +77,7 @@ impl EarlyWriter
         .b.enter(loop)
         let kept = .values.count
         let others: [2] u32 = [.b.newBlock(), .b.newBlock()]
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             .compute()
             if .dice.chance(15)
@@ -111,7 +111,7 @@ impl EarlyWriter
             // The rest: it calls, it has a variable in memory, and it goes to a common end.
             let memory = .b.emit(.SlotAddress, .I64, .I64, slot, NoValue)
             .b.store(.I64, memory, .wide(.pick()))
-            for 1 + .dice.below(3)
+            for _ in 1 + .dice.below(3)
             {
                 .compute()
                 .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .b.constant(.I64, 31)), .wide(.pick())))
@@ -189,7 +189,7 @@ impl EarlyWriter
 
     mtd compute()
     {
-        for .dice.below(2)
+        for _ in .dice.below(2)
         {
             .values.add(.b.binary(.dice.pick([IrOp.Add, .Xor, .Mul]), .I64, .wide(.pick()), .wide(.pick())))
         }

@@ -202,7 +202,7 @@ impl IPageSource for SourcePaper
     var document: Document
     document.kind = .Text
     document.text = "First\trow\r\n\rSecond row\n"
-    for 40
+    for _ in 40
     {
         document.text += "Long ligne accentuée qui traverse la zone imprimable.\n"
     }
@@ -222,7 +222,7 @@ impl IPageSource for SourcePaper
     var fileName = String.from("printed")
 
     // On Linux the target itself is valid. The old temporary name exceeded NAME_MAX.
-    for #os == Swag.TargetOs.Linux ? 232 : 0
+    for _ in #os == Swag.TargetOs.Linux ? 232 : 0
     {
         fileName += "x"
     }
@@ -268,7 +268,7 @@ impl IPageSource for SourcePaper
         // The editor accepts this name, but the filesystem rejects the rename.
         let save = host.autoStages.backPtr()
         save.file = fileName
-        for 252
+        for _ in 252
         {
             save.file += "x"
         }

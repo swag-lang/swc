@@ -1264,7 +1264,7 @@ private func packIndexedRows!{Bits: u8}(result: *Array!{u8}, indices: [*] const 
     for y in height
     {
         var row = indices + y * width
-        for fullBytes
+        for _ in fullBytes
         {
             // Each multiplication places one sample from each little-endian byte in a different output bit group.
             #static if Bits == 1
@@ -1383,7 +1383,7 @@ private func encodeIndexedPixels!{PixelBytes: u8}(image: *const Image, swapRedBl
     for y in height
     {
         var pixel = source + (height - y - 1) * width * PixelBytes
-        for width
+        for _ in width
         {
             let key = rgbKey(pixel)
             if key != previous
@@ -3351,7 +3351,7 @@ private func prepareDocumentWriter(document: *const Document, borrowStreams: boo
 
     let fonts = try documentFonts(document)
     var fontObjects: Array!{u32}
-    for fonts
+    for _ in fonts
     {
         fontObjects.add(nextObject)
         nextObject += 1

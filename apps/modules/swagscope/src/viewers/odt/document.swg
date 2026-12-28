@@ -212,7 +212,7 @@ impl SectionFlow
 
         var low  = tallest
         var high = total
-        for 48
+        for _ in 48
         {
             let middle = (low + high) * 0.5
             if .fits(middle, columns)
@@ -1948,7 +1948,7 @@ private impl Reader
 
             for hint in table.hints
             {
-                for hint.count
+                for _ in hint.count
                 {
                     if shared
                     {
@@ -2854,7 +2854,7 @@ private impl Reader
                     fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                 }
 
-                for count
+                for _ in count
                 {
                     .runText += "\u00A0"
                 }

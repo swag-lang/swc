@@ -20,7 +20,7 @@ private func recordClippedStateBatch(painter: *Painter)->ClipRecordingResult
 
     var watch: Time.Stopwatch
     watch.restart()
-    for CycleCount
+    for _ in CycleCount
     {
         painter.pushState()
         painter.translateTransform(0.125, 0)
@@ -45,7 +45,7 @@ private func recordClippedStateBatch(painter: *Painter)->ClipRecordingResult
 #test
 {
     var painter: Painter
-    for 3
+    for _ in 3
     {
         discard recordClippedStateBatch(ref painter)
     }

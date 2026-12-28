@@ -257,7 +257,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         let isTest   = command[0] == 't'
         Swag.require(Utf8.contains(cast([..] const u8, expected), isTest ? "module error: f" : "module ok: h"), expected.toString())
         Swag.require(not isTest or not Utf8.contains(cast([..] const u8, expected), "module ok: g"), expected.toString())
-        for 8
+        for _ in 8
         {
             work.require(Format.toString("% -j 4", command), expected)
         }

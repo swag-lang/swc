@@ -353,7 +353,7 @@ func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShade
 func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
     drawClustersUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
-    for 4
+    for _ in 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }

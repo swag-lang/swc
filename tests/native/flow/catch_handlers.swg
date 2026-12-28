@@ -129,7 +129,7 @@ func handlerOwnedFailure() fail
         total += value
     }
     Swag.require(total == 42)
-    for 3
+    for _ in 3
     {
         let value = catch handlerValue(false) { break }
         total += value

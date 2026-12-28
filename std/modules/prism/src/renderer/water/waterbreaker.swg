@@ -435,7 +435,7 @@ impl WaterSprayEmitter
         .remainder = integrated - whole
         let count   = cast(u64, Math.min(whole, cast(f64, storage.count)))
         var written = 0_u64
-        for count
+        for _ in count
         {
             let choice  = cast(f64, .rng.nextF32()) * total
             var section = 0_u64

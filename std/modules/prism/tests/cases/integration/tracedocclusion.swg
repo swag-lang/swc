@@ -96,7 +96,7 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
 
     let target = expect gpu.createTarget({width: Width, height: Rows})
     defer gpu.destroyTarget(target)
-    for 6
+    for _ in 6
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         device.waitForShaderCooks()
@@ -125,7 +125,7 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(livePasses(ref renderer, "traced occlusion") == 1)
     Swag.require(not occlusionReadsHistory(ref renderer))
-    for 47
+    for _ in 47
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

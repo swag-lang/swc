@@ -208,7 +208,7 @@ impl CaptionData
     {
         var reader: BitReader
         reader.init(bytes)
-        for reader.read(5)
+        for _ in reader.read(5)
         {
             // The priority, then the field, and the line of the field.
             discard reader.read(2)

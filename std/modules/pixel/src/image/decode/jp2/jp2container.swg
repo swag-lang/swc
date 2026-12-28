@@ -381,7 +381,7 @@ private func readDefinitions(box: [..] const u8, header: *Header) fail
     let colors = header.color == ColorCmyk ? 4_u32 : (header.channelCount <= 2 ? 1_u32 : 3_u32)
     var mapping: [5] u32 = [Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max, Swag.U32.Max]
     var seen:    u32
-    for count
+    for _ in count
     {
         let channel = cast(u32, (try input.word()))
         let kind    = try input.word()
@@ -484,7 +484,7 @@ private func readPalette(bytes: [..] const u8)->Palette fail
     }
 
     result.samples.reserve(entries * columns)
-    for entries
+    for _ in entries
     {
         for column in columns
         {
@@ -732,7 +732,7 @@ private func readSize(bytes: [..] const u8, planar = false)->Geometry fail
         fail InvalidFormatError{"JPEG 2000 component table has an invalid length"}
     }
 
-    for result.count
+    for _ in result.count
     {
         let bits      = try input.byte()
         let dx        = try input.byte()
@@ -957,7 +957,7 @@ private func readMainHeader(data: *Cursor, result: *Stream) fail
     let count = result.geometry.count
     var markers:       ParameterMarkers
     var packetHeaders: Array!{[..] const u8}
-    for count
+    for _ in count
     {
         result.transformOf.add(NoTransform)
     }

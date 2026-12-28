@@ -94,7 +94,7 @@ private func resizeSeparator(model: *Model, piece: u32)
     let used  = text[2] == ' ' ? 3_u32 : 2_u32
     let start = model.textEnd()
     discard model.addText(used == 3 ? "// " : "//")
-    for Math.max(model.options.sectionSeparatorWidth, used + 1) - used
+    for _ in Math.max(model.options.sectionSeparatorWidth, used + 1) - used
     {
         model.addByte(byte)
     }

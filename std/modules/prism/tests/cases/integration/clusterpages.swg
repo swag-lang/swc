@@ -241,7 +241,7 @@ func quantizeAsPages(scene: *Prism.Scene, extras: bool)
 // Draws `count` frames of `world` seen through `camera` into `target`, and reads the last one.
 func drawWorld(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, count: u32)->Pixel.Image
 {
-    for count
+    for _ in count
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }

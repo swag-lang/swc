@@ -283,7 +283,7 @@ private func buildReread(isChanged: bool)->IrModule
         }
 
         var d = b.op(.AddF, .F32, b.op(.MulF, .F32, c, sides[i]), a)
-        for 4
+        for _ in 4
         {
             d = b.op(.AddF, .F32, b.op(.MulF, .F32, d, half), c)
         }

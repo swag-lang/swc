@@ -182,7 +182,7 @@ private func writeReversibleQuantization(output: *ConcatBuffer, precision, level
 {
     output.addNative(cast(u8, GuardBits << 5))
     output.addNative(cast(u8, precision << 3))
-    for levels
+    for _ in levels
     {
         let axis     = cast(u8, (precision + 1) << 3)
         let diagonal = cast(u8, (precision + 2) << 3)
@@ -205,7 +205,7 @@ private func writeCodestreamHeader(output: *ConcatBuffer, plan: *const WritePlan
     long(output, 0)
     long(output, 0)
     word(output, cast(u16, plan.channels))
-    for plan.channels
+    for _ in plan.channels
     {
         output.addBytes([cast(u8, plan.precision - 1), 1, 1])
     }

@@ -67,7 +67,7 @@ func noise(x, y: f32)->f32
             var sum   = 0.0_f32
             var size  = 1.0_f32
             var scale = 0.0078125_f32
-            for 6
+            for _ in 6
             {
                 sum   += noise(cast(f32, cast(s32, x) - 300) * scale + 0.37, cast(f32, cast(s32, y) - 500) * scale + 0.71) * size
                 size  *= 0.5

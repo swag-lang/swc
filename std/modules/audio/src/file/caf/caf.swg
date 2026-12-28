@@ -397,7 +397,7 @@ private func packetEncoding(chunks: *const Chunks, config: *Array!{u8})->SoundFi
 private func readTableNumber(source: *ByteSource, left: *u64)->u32 fail
 {
     var result = 0_u64
-    for 5
+    for _ in 5
     {
         if not deref left
         {
@@ -457,7 +457,7 @@ private func indexTable(source: *ByteSource, chunks: *const Chunks, packets: *Ar
     var offset = 0_u64
     try source.seek(table.offset)
     packets.reserve(table.packetCount)
-    for table.packetCount
+    for _ in table.packetCount
     {
         let byteSize = description.bytesPerPacket ? description.bytesPerPacket : try readTableNumber(source, ref left)
         let frames   = description.framesPerPacket ? description.framesPerPacket : try readTableNumber(source, ref left)

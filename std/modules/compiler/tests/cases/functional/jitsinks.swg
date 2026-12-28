@@ -55,7 +55,7 @@ impl ChoiceWriter
     mtd writeWork(depth: u32, record: u32)
     {
         let count = .known.count
-        for 1 + .next(6)
+        for _ in 1 + .next(6)
         {
             .known.add(.compute(record))
         }
@@ -100,7 +100,7 @@ impl ChoiceWriter
             .writeLoop(depth + 1)
         }
 
-        for 1 + .next(3)
+        for _ in 1 + .next(3)
         {
             .addTotal(.pick())
         }

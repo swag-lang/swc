@@ -35,7 +35,7 @@ func minusTen!{T}(a: T)->T => a - 10
 func power!{T}(a: T, count: u32)->T
 {
     var result: T = 1
-    for count
+    for _ in count
     {
         result *= a
     }

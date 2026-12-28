@@ -27,7 +27,7 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCu
 func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, settle: u32, done: func(*Renderer)->bool)->Pixel.Image
 {
     drawClustersUntil(renderer, world, camera, target, done)
-    for settle
+    for _ in settle
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -138,7 +138,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
 
     renderer.settings.shadows.enabled = true
     renderer.setMeshShadowLevelError(1)
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, clear)
     }
@@ -800,7 +800,7 @@ func coveredPixels(image: Pixel.Image)->u32
     var onGpu  = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
     let image  = drawClusters(gpu, ref onGpu, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
     let before = onGpu.viewState.gpuCulling.cpuClusterDraws
-    for 4
+    for _ in 4
     {
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -951,7 +951,7 @@ func coveredPixels(image: Pixel.Image)->u32
         expect onGpu.visibilityTiles.setCounting(gpu, true)
         discard drawClusters(gpu, ref onGpu, ref world, camera, target, 4, gpuCut)
         let before = onGpu.viewState.gpuCulling.cpuClusterDraws
-        for 4
+        for _ in 4
         {
             expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -1051,7 +1051,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     // Frames that find room for one seed, one cluster and one value, each read back.
     var seeds, cameras = 0_u32
-    for 16
+    for _ in 16
     {
         onGpu.viewState.gpuCulling.seedRoom.room      = 1
         onGpu.viewState.gpuCulling.cameraPool.room    = 1
@@ -1080,7 +1080,7 @@ func coveredPixels(image: Pixel.Image)->u32
     let grid      = cameraRooms(ref onGpu)
     let room      = onGpu.viewState.gpuCulling.cameraRoom(0).room
     let corner    = OrbitCamera{target: {16.5, 0, 16.5}, distance: 6, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
-    for 24
+    for _ in 24
     {
         expect onGpu.render(ref world, corner, target, {0, 0, 0, 1})
     }
@@ -1142,7 +1142,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     // Frames that find room for one seed, one cluster and one value, each read back.
     var seeds, cameras = 0_u32
-    for 16
+    for _ in 16
     {
         onGpu.viewState.gpuCulling.seedRoom.room      = 1
         onGpu.viewState.gpuCulling.cameraPool.room    = 1
@@ -1166,7 +1166,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     // Over a corner of the grid, the seeds and values shrink after a few frames.
     let corner = OrbitCamera{target: {16.5, 0, 16.5}, distance: 6, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
-    for 24
+    for _ in 24
     {
         expect onGpu.render(ref world, corner, target, {0, 0, 0, 1})
     }
@@ -1231,7 +1231,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     // The classic levels of the second primitive leave the GPU: its camera views lose their gate.
     onGpu.releaseLevels(ungated)
-    for 12
+    for _ in 12
     {
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1245,7 +1245,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     // Frames that find room for one gated seed, one cluster and one value, each read back.
     var seeds = 0_u32
-    for 16
+    for _ in 16
     {
         onGpu.viewState.gpuCulling.seedRoom.room          = 1
         onGpu.viewState.gpuCulling.cameraPool.room        = 1

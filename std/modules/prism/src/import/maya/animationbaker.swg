@@ -150,7 +150,7 @@ impl AnimationBaker
     {
         var current = plug
         var factor  = 1_f64
-        for MaxConversionDepth
+        for _ in MaxConversionDepth
         {
             if current.attribute != "o" and current.attribute != "output"
             {

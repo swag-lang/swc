@@ -45,7 +45,7 @@ func modeBlocks(seed: u64)->Array!{u8}
     var result: #returntype
     for mode in Uastc.ModeCount
     {
-        for 64
+        for _ in 64
         {
             result.add(randomUastcBlock(mode, ref state))
         }
@@ -157,7 +157,7 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
     var state = 0x9E3779B97F4A7C15_u64
     var blocks: Array!{u8}
     var colors: Array!{u32}
-    for 64
+    for _ in 64
     {
         let color = cast #wrap(u32, nextRandom(ref state))
         colors.add(color)
@@ -200,7 +200,7 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
     for round in 400
     {
         var blocks: Array!{u8}
-        for 16
+        for _ in 16
         {
             blocks.add(randomUastcBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
         }
@@ -209,7 +209,7 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
         let file     = uastcFixture(blocks.toSlice(), 16, 16, channels)
         var bytes: Array!{u8}
         bytes.add(nnBytes(file.toSlice()))
-        for 1 + nextRandom(ref state) % 4
+        for _ in 1 + nextRandom(ref state) % 4
         {
             bytes[nextRandom(ref state) % bytes.count] ^= cast(u8, 1 + nextRandom(ref state) % 255)
         }

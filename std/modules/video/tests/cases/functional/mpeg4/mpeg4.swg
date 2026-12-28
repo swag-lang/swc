@@ -56,7 +56,7 @@ func mpeg4VolMarkerBit(bytes: [..] const u8, bodyOffset: u64)->u64
         discard reader.bit()
         if reader.bit() != 0
         {
-            for 3
+            for _ in 3
             {
                 discard reader.read(15)
                 discard reader.bit()
@@ -136,7 +136,7 @@ func mpeg4VolChromaFormatBit(bytes: [..] const u8, bodyOffset: u64)->u64
                 reader.bitPos = offset
                 var scalar   = reader
                 var expected = 0_u32
-                for width
+                for _ in width
                 {
                     expected = (expected << 1) | scalar.bit()
                 }
@@ -286,7 +286,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     var seed = 0x1234_5678_u32
     for kept in [1_u32, 2, 4, 8, 16, 32, 64]
     {
-        for 200
+        for _ in 200
         {
             var block: [64] s32
             for index in 64_u64 where next(ref seed) % 64 < kept

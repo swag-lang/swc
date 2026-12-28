@@ -199,7 +199,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
     }
@@ -304,7 +304,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
 
     var camera = glossyFloorCamera()
     let eye    = camera.position()
-    for 64
+    for _ in 64
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -394,19 +394,19 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     defer gpu.destroyTarget(target)
     var camera = glossyFloorCamera()
     camera.target.x = -1
-    for 64
+    for _ in 64
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    for 32
+    for _ in 32
     {
         camera.target.x += 0.0625
         expect renderer.render(ref world, camera, target, {})
     }
 
     let moving = expect Prism.readTarget(gpu, target)
-    for 80
+    for _ in 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -470,19 +470,19 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     defer gpu.destroyTarget(target)
     var camera = glossyFloorCamera()
     camera.target.x = -0.4
-    for 76
+    for _ in 76
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    for 32
+    for _ in 32
     {
         camera.target.x += 0.025
         expect renderer.render(ref world, camera, target, {})
     }
 
     let moving = expect Prism.readTarget(gpu, target)
-    for 80
+    for _ in 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -585,7 +585,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     // UV0 remains opaque. Only the second set addresses the gap.
     let slab = ref scene.meshes[1].primitives[0]
     var second: Array!{Vector2}
-    for slab.positions.count
+    for _ in slab.positions.count
     {
         second.add(Vector2{0.75, 0.5})
     }
@@ -597,7 +597,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(Math.abs(masked.x - clear.x) <= 5, "a masked ray hit uses the base color map's own coordinate set")
 
     scene.materials[1].setTexture(.BaseColor, {})
-    for slab.positions.count
+    for _ in slab.positions.count
     {
         slab.colors.add(Vector4{1, 1, 1, 0})
     }
@@ -624,7 +624,7 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
     let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
     pane.positions.add(corners)
     pane.indices.add(indices)
-    for 4
+    for _ in 4
     {
         pane.normals.add({0, 1, 0})
     }
@@ -709,7 +709,7 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
         camera.distance    = distance
         camera.pitch       = Angle.fromDegrees(30)
         camera.sceneRadius = 16
-        for 8
+        for _ in 8
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -776,7 +776,7 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
         camera.distance    = mirror ? 4 : 5.612
         camera.pitch       = Angle.fromDegrees(mirror ? 7.125 : -7.125)
         camera.sceneRadius = 8
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -820,7 +820,7 @@ internal func addReflectionPane(scene: *Scene, height: f32, material: u32)
         world.extract(ref scene)
         let target = expect gpu.createTarget({width: 320, height: 180})
         defer gpu.destroyTarget(target)
-        for 12
+        for _ in 12
         {
             expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
         }

@@ -335,7 +335,7 @@ private impl PlaceReuser
         var value  = inst.a
         var offset = inst.imm
         key.isWhole = true
-        for MaxSteps
+        for _ in MaxSteps
         {
             let home = .finder.homes[value]
             if home == NoValue or home < first or not .written[value]

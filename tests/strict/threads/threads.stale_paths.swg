@@ -59,7 +59,7 @@ func throughACall(account: *Account)
 func onTheNextTurn(account: *Account)
 {
     var seen = 0_u32
-    for 3
+    for _ in 3
     {
         Swag.scopedLock(ref account.lock)
         account.balance = seen     // swc-expected-error {{strict_err_stale_value}}
@@ -143,7 +143,7 @@ func readsAgain(account: *Account)->u32
 // Right: each turn has its own scope.
 func inEachTurn(account: *Account)
 {
-    for 3
+    for _ in 3
     {
         Swag.scopedLock(ref account.lock)
         if account.balance > 1

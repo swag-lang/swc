@@ -187,7 +187,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     let camera = virtualShadowCamera()
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -487,7 +487,7 @@ func swungBar(step: u32)->Matrix4x4
                  first.waiting == first.requested - first.drawn,
                  "the first frame does not fill the pool")
 
-    for 3
+    for _ in 3
     {
         let stats = renderVirtualFrame(ref virtual, ref world, camera, target)
         Swag.require(stats.evicted == 0 and stats.drawn == 0, "a full pool evicts a page the frame asks for")
@@ -521,7 +521,7 @@ func swungBar(step: u32)->Matrix4x4
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -547,7 +547,7 @@ func swungBar(step: u32)->Matrix4x4
 
     // The temporal resolve of High quality converges over as many frames as the cascades took.
     var stats = virtual.virtualShadowStats()
-    for frames until 3
+    for _ in frames until 3
     {
         stats = renderVirtualFrame(ref virtual, ref world, camera, target)
         Swag.require(stats.drawn == 0, "a static frame at High quality draws pages")
@@ -641,7 +641,7 @@ func reddish(image: Pixel.Image, margin: s32)->u32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -657,7 +657,7 @@ func reddish(image: Pixel.Image, margin: s32)->u32
 
     // The temporal resolve of High quality converges over as many frames as the cascades took.
     var stats = virtual.virtualShadowStats()
-    for frames until 3
+    for _ in frames until 3
     {
         stats = renderVirtualFrame(ref virtual, ref world, camera, target)
     }
@@ -730,7 +730,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     let camera = virtualShadowCamera()
 
     var cascades = foggyShadowRenderer(gpu, ref scene, false)
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -830,7 +830,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     // The blended slab changes from one frame to the next: every image is the same frame.
     var cascades = virtualShadowRenderer(gpu, ref scene, false, .High)
     cascades.settings.volumetricFog.enabled = false
-    for frames
+    for _ in frames
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -839,7 +839,7 @@ func foggyShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, virtual: bool)
     var unshadowed = virtualShadowRenderer(gpu, ref scene, false, .High)
     unshadowed.settings.volumetricFog.enabled = false
     unshadowed.settings.shadows.enabled       = false
-    for frames
+    for _ in frames
     {
         expect unshadowed.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -962,7 +962,7 @@ func largestDifference(a, b: Pixel.Image)->s32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
     cascades.settings.shadows.softShadows = true
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1029,7 +1029,7 @@ func largestDifference(a, b: Pixel.Image)->s32
 
     var cascades = virtualShadowRenderer(gpu, ref scene, false)
     cascades.settings.samples = 4
-    for 3
+    for _ in 3
     {
         expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -1103,7 +1103,7 @@ func largestDifference(a, b: Pixel.Image)->s32
         {view: renderer.createView(), camera: far,  target: second, settings: renderer.settings, background: {0, 0, 0, 1}}]
     var nearStats, farStats: Prism.VirtualShadowStats
     var frames = 0_u32
-    for 12
+    for _ in 12
     {
         expect renderer.renderViews(ref world, views)
         discard expect Prism.readTarget(gpu, first)
@@ -1331,7 +1331,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     defer Prism.View.close(view)
     view.setScene(virtualShadowScene())
     var camera = virtualShadowCamera()
-    for 6
+    for _ in 6
     {
         discard expect view.render(camera, VirtualSize, VirtualSize, {0, 0, 0, 1})
     }

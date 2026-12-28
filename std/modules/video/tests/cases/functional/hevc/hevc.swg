@@ -1396,7 +1396,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
             block.component = component
             let origin = component == 0 ? frame.lumaAtMutable(0, 0) : frame.chromaAtMutable(component - 1, 0, 0)
             let stride = component == 0 ? frame.strideLuma : frame.strideChroma
-            for 64
+            for _ in 64
             {
                 var expected: [6, 6] u16
                 for y in 6_u64
@@ -1474,7 +1474,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
         let maximum = cast(s32, ((1_u32 << bitDepth) - 1))
         for tc in [1_s32, 2, 4, 16, 96]
         {
-            for 256
+            for _ in 256
             {
                 for index in samples.count
                 {
@@ -1513,7 +1513,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
         let maximum = cast(s32, ((1_u32 << bitDepth) - 1))
         for tc in [1_s32, 2, 4, 16, 96]
         {
-            for 256
+            for _ in 256
             {
                 for index in samples.count
                 {
@@ -1561,7 +1561,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
                 {
                     for filterQ in [false, true]
                     {
-                        for 128
+                        for _ in 128
                         {
                             for index in samples.count
                             {

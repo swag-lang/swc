@@ -193,7 +193,7 @@ func requireTexel(actual: [4] f32, expected: Vector4)
     Swag.require(camera.tryFit(world.bounds(), 1, 0.88))
     let target = expect gpu.createTarget({width: 320, height: 320})
     defer gpu.destroyTarget(target)
-    for 2
+    for _ in 2
     {
         expect renderer.render(ref world, camera, target, {})
         let image = expect Prism.readTarget(gpu, target)

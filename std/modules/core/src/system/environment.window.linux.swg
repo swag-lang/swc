@@ -423,7 +423,7 @@ public func processWindowMessages()->bool
 
     let context = catch LinuxDesktop.ensure() { return false }
     catch LinuxDesktop.requireUiThread(context) { return false }
-    for 4096
+    for _ in 4096
     {
         if context.stopRequested
         {

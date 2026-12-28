@@ -65,7 +65,7 @@ func loopOnePastEnd(count: u64)->s32
 func invertedRangeRunsEmpty(low, high: s32)->s32
 {
     var turns = 0_s32
-    for low until high
+    for _ in low until high
     {
         turns += 1
     }
@@ -92,7 +92,7 @@ func sliceUntilCount()->s64
 
     // An empty 'until' range is empty, not inverted: it runs zero turns and does not panic.
     var turns = 0_s32
-    for opaqueS32(2) until opaqueS32(2)
+    for _ in opaqueS32(2) until opaqueS32(2)
     {
         turns += 1
     }

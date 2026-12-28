@@ -311,7 +311,7 @@
     scope
     {
         var group: Swag.TaskGroup
-        for runs.count()
+        for _ in runs.count()
         {
             let run = runs.take()
             group.spawn(func|run|()

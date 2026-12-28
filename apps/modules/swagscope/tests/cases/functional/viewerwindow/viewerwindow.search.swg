@@ -113,7 +113,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     defer discard catch File.delete(fileName)
     let query  = "get a pull request"
     var source = String.from("description: ")
-    for 300
+    for _ in 300
     {
         source += "word "
     }
@@ -246,7 +246,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     defer discard catch File.delete(path)
     var file = expect File.open(path, .CreateNew, .Write, .Read)
     const Line = "This line contains the word target.\n"
-    for 512
+    for _ in 512
     {
         expect file.writeAll(cast([..] const u8, Line))
     }

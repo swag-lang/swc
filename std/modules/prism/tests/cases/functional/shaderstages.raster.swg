@@ -105,7 +105,7 @@ impl RasterScene
 
             let flags = draw == 0 ? 0_u32 : draw == 2 ? Shading.VisibilityDraw.Mirrored : Shading.VisibilityDraw.DoubleSided
             result.draws.add({instance: draw % Instances, material: draw % 2, firstChunk: cast(u32, result.chunks.count), triangles: Triangles, flags: flags, firstIndex: firstIndex})
-            for (Triangles + 63) / 64
+            for _ in (Triangles + 63) / 64
             {
                 result.chunks.add(draw)
             }
@@ -200,7 +200,7 @@ private func maskTexels()->Array!{u8}
 {
     var result: #returntype
     var random: Random.Generator
-    for 16 * 16
+    for _ in 16 * 16
     {
         let texel: [4] u8 = [255, 255, 255, cast(u8, random.nextU32() & 255)]
         result.add(texel)
@@ -258,7 +258,7 @@ private func rasterTrial(scene: *const RasterScene, tail, dispatch: [..] const u
         work.add(cast(u32, i))
     }
 
-    for Width * Height * 2
+    for _ in Width * Height * 2
     {
         texels.add(Shading.VisibilityEmpty)
     }
@@ -457,7 +457,7 @@ private func rasterize(scene: *const RasterScene, kind, bucketDispatch, smallPix
     draws[2].group = 2
     var drawn, texels: Array!{u32}
     var depths:        Array!{f32}
-    for Width * Height
+    for _ in Width * Height
     {
         // Names nothing, a draw or an instance culled on the GPU. The triangle can be in the next draw of a run.
         let name = random.nextU32() % 8

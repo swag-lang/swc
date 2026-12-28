@@ -92,7 +92,7 @@ func completeDescendants(depth: u32, completed: *Swag.AtomicValue!{u32})
     for round in 3_u32
     {
         let value = round + 1
-        for 5
+        for _ in 5
         {
             group.spawn(func|ref total, value|() { total.add(value) })
         }
@@ -231,7 +231,7 @@ func dropGroupWhileFailing(succeeded, failed: *Swag.AtomicValue!{u32}) fail
     parallel for |ref total| 16
     {
         var tasks: [8] Swag.Task
-        for 16
+        for _ in 16
         {
             for index in 8
             {
@@ -347,7 +347,7 @@ func withBlockedWorkers(body: func||())->bool
         var tasks:    [5] Swag.Task
         var expected: [5] u32
         let order:    [5] u32 = [2, 0, 4, 1, 3]
-        for 3
+        for _ in 3
         {
             for index in 5
             {
@@ -379,7 +379,7 @@ func withBlockedWorkers(body: func||())->bool
         parent.submit(func|ref total|()
         {
             var group: Swag.TaskGroup
-            for 40
+            for _ in 40
             {
                 group.spawn(func|ref total|() { total.add(1) })
             }

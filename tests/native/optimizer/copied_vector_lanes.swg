@@ -6,10 +6,10 @@ func updateCopiedLanes(seed: u32, count, rounds: u64)->u64
 {
     var initial: [4] u32 = [seed, seed + 3, seed + 7, seed + 11]
     var result = 0_u64
-    for count
+    for _ in count
     {
         var state = initial
-        for rounds
+        for _ in rounds
         {
             for lane in 4
             {
@@ -27,10 +27,10 @@ func updateCopiedWideLanes(seed: u64, count, rounds: u64)->u64
 {
     var initial: [2] u64 = [seed, seed + 0x100000003]
     var result = 0_u64
-    for count
+    for _ in count
     {
         var state = initial
-        for rounds
+        for _ in rounds
         {
             for lane in 2
             {
@@ -52,9 +52,9 @@ func updateCopiedWideLanes(seed: u64, count, rounds: u64)->u64
         var wide         = 42_u64 + 0x100000003
         var expected     = 0_u64
         var expectedWide = 0_u64
-        for count
+        for _ in count
         {
-            for 10
+            for _ in 10
             {
                 a    = (a + 17) ^ 0x10203
                 b    = (b + 17) ^ 0x10203

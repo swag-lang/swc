@@ -40,7 +40,7 @@ func day10B()
     }
 
     var cur, skip = 0
-    for 64
+    for _ in 64
     {
         for n in nums
         {

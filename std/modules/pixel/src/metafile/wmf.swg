@@ -208,7 +208,7 @@ private func readReversedBox(record: *RecordReader)->Box
 private func readPoints(record: *RecordReader, count: u64)->Array!{Spot}
 {
     var result: #returntype
-    for Math.min(count, record.remaining() / 4)
+    for _ in Math.min(count, record.remaining() / 4)
     {
         result.add(record.readPoint(false))
     }
@@ -523,7 +523,7 @@ func plainPen(style: u32, width: f64, color: u32)->Pen
 func readPalette(record: *RecordReader, count: u32)->Array!{u32}
 {
     var result: #returntype
-    for Math.min(cast(u64, count), record.remaining() / 4)
+    for _ in Math.min(cast(u64, count), record.remaining() / 4)
     {
         let red   = record.readU8()
         let green = record.readU8()
@@ -575,7 +575,7 @@ private func playPolyPolygon(device: *Device, record: *RecordReader)
 {
     let count = record.readU16()
     var sizes: Array!{u16}
-    for Math.min(cast(u64, count), record.remaining() / 2)
+    for _ in Math.min(cast(u64, count), record.remaining() / 2)
     {
         sizes.add(record.readU16())
     }
@@ -611,7 +611,7 @@ private func playExtendedText(device: *Device, record: *RecordReader)
     var advances: Array!{f64}
     if count and record.remaining() / 2 >= count
     {
-        for count
+        for _ in count
         {
             advances.add(cast(f64, record.readS16()))
         }
@@ -628,12 +628,12 @@ private func readRegion(record: *RecordReader)->MetaObject
     record.skip(10)
     let scans = record.readU16()
     record.skip(10)
-    for scans
+    for _ in scans
     {
         let ends = record.readU16()
         let top  = cast(f64, record.readS16())
         let last = cast(f64, record.readS16())
-        for ends / 2
+        for _ in ends / 2
         {
             let left = cast(f64, record.readS16())
             result.region.add(Box{left, top, cast(f64, record.readS16()), last})

@@ -48,7 +48,7 @@ impl PointerFieldHolder
         var arr: [4] s32 = [1, 3, 5, 7]
         var ptr          = cast([*] s32, ref arr[3])
         var acc: s32     = 0
-        for 4
+        for _ in 4
         {
             acc += deref ptr
             ptr -= 1

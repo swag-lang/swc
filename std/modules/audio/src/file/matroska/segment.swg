@@ -544,7 +544,7 @@ impl Segment
         {
         case 1:
             var known = 0_u64
-            for count - 1
+            for _ in count - 1
             {
                 var size = 0_u64
                 for
@@ -586,7 +586,7 @@ impl Segment
                 fail InvalidFormatError{"Matroska fixed lace has no payload"}
             }
 
-            for count
+            for _ in count
             {
                 .laceSizes.add(size)
             }
@@ -601,7 +601,7 @@ impl Segment
             .laceSizes.add(first.value)
             var known    = first.value
             var previous = cast(s64, first.value)
-            for 1 until count - 1
+            for _ in 1 until count - 1
             {
                 let delta = try cursor.readSignedVint(end)
                 if (delta > 0 and previous > Swag.S64.Max - delta) or (delta < 0 and previous < Swag.S64.Min - delta)

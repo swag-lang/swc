@@ -4,7 +4,7 @@ using Core, Gui, Pixel
 
 func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
 {
-    for 8 where comparison.operation.started
+    for _ in 8 where comparison.operation.started
     {
         comparison.operation.task.wait()
         host.pump()
@@ -147,7 +147,7 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     discard expect File.writeAllText(first, "end\n")
 
     var prefix: String
-    for 32
+    for _ in 32
     {
         prefix += "quiet-"
     }
@@ -177,7 +177,7 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     Swag.require(document.searchCountLabel.text() == "!" and document.searchError == appStrings().ui_SearchRegexWorkLimit)
 
     var oversized: String
-    for 513
+    for _ in 513
     {
         oversized += "a"
     }

@@ -31,7 +31,7 @@ func groupsOf(links: [..] const Array!{u32})->String
             }
 
             let count = walk.leave()
-            for count
+            for _ in count
             {
                 result.append(Format.toString("% ", walk.takeMember()).toString())
             }
@@ -98,7 +98,7 @@ func linksOf(count: u32, edges: [..] const Edge)->Array!{Array!{u32}}
     while not walk.isOver()
     {
         let count = walk.leave()
-        for count
+        for _ in count
         {
             discard walk.takeMember()
         }

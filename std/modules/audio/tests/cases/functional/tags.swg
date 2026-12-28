@@ -226,7 +226,7 @@ func appendLittle32(block: *Array!{u8}, value: u64)
         body.add(byte)
     }
 
-    for 124
+    for _ in 124
     {
         body.add('x')
     }
@@ -360,7 +360,7 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
     file.add(0_u8)
     file.add(0_u8)
     file.add(34_u8)
-    for 34
+    for _ in 34
     {
         file.add(0_u8)
     }
@@ -396,7 +396,7 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
 #test
 {
     var longValue = String.from("Comment=")
-    for 2049
+    for _ in 2049
     {
         longValue += "x"
     }
@@ -566,7 +566,7 @@ func writeId3File(frames: [..] const u8)->String
     }
 
     appendBig32(ref picture, 0)
-    for 16
+    for _ in 16
     {
         picture.add(0_u8)
     }
@@ -621,7 +621,7 @@ private func appendTaggedOggPage(file: *Array!{u8}, serial, sequence: u32, flags
     let at = file.count
     file.add(cast([..] const u8, "OggS"))
     file.add([0_u8, flags])
-    for 8
+    for _ in 8
     {
         file.add(0_u8)
     }
@@ -645,7 +645,7 @@ private func oggPictureComment(kind, marker: u8)->String
     var block: Array!{u8}
     block.add([0_u8, 0, 0, kind, 0, 0, 0, 10])
     block.add(cast([..] const u8, "image/jpeg"))
-    for 20
+    for _ in 20
     {
         block.add(0_u8)
     }
@@ -723,7 +723,7 @@ private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPack
     appendLittle32(ref payload, 0)
     appendLittle32(ref payload, 66)
     var longValue = String.from("COMMENT=")
-    for 2049
+    for _ in 2049
     {
         longValue += "x"
     }

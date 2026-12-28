@@ -30,7 +30,7 @@ struct OverloadSet
 private func isLargeSet(program: *const Program, first: SymbolId)->bool
 {
     var symbol = first
-    for FirstLargeSet
+    for _ in FirstLargeSet
     {
         if symbol == 0
         {

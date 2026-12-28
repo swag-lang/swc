@@ -128,7 +128,7 @@ impl SliceGroups
             var group = 0_u32
             while index < .unitCount
             {
-                for .runLength[group]
+                for _ in .runLength[group]
                 {
                     if index == .unitCount
                     {

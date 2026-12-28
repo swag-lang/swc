@@ -312,7 +312,7 @@ using Core, Core.Math
     }
 
     let before = device.targetsCreated
-    for 5
+    for _ in 5
     {
         expect renderer.renderViews(ref world, views)
     }
@@ -446,7 +446,7 @@ impl IRenderOverlay for SlotOverlay
     let views: [2] RenderView = [
         {view: renderer.createView(), camera: main, target: first,  settings: settings},
         {view: renderer.createView(), camera: side, target: second, settings: settings}]
-    for 2
+    for _ in 2
     {
         expect renderer.renderViews(ref world, views)
     }

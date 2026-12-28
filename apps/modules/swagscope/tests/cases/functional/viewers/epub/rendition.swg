@@ -148,7 +148,7 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     Swag.require(plan[1].single == Swag.U64.Max and plan[1].left == 1 and plan[1].right == 2)
 
     var coverPages: Array!{Epub.Chapter}
-    for 2
+    for _ in 2
     {
         var chapter: Epub.Chapter
         chapter.renditionLayout = .PrePaginated

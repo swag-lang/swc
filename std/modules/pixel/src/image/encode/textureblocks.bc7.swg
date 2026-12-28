@@ -445,7 +445,7 @@ impl Bc7Block
 
         // Refit the endpoints to the indices by least squares while the error falls.
         let weights = bc7EncodeWeights(INDEXBITS)
-        for 2
+        for _ in 2
         {
             if error == 0
             {
@@ -522,7 +522,7 @@ impl Bc7Block
             }
         }
 
-        for 2
+        for _ in 2
         {
             var centers: [2, 4] f32
             let second = cast(s32, Math.countOnes(result))
@@ -622,7 +622,7 @@ impl Bc7Block
         // Apply the covariance by columns so all four rows advance in parallel.
         var axis    = covariance[widest]
         var largest = 0_f32
-        for 4
+        for _ in 4
         {
             var next: Simd.F32x4
             for column in FIRST until FIRST + COUNT

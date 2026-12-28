@@ -277,7 +277,7 @@ private impl StoreCarrier
         let definitions = unwrap indices.definitions
         var step        = NoValue
         var writer      = indices.firstWriter[value]
-        for MaxWriters
+        for _ in MaxWriters
         {
             if writer == NoValue
             {

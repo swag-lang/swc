@@ -136,7 +136,7 @@ func texturedDeferredSphere(files: *DocumentFiles)->Scene
             renderer.setImageStreamingActive(0, false)
         }
 
-        for 3
+        for _ in 3
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             Swag.check(renderer.meshStreamingStats().drawnTriangles == triangles)

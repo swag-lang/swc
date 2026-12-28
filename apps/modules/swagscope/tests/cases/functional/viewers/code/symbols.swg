@@ -8,7 +8,7 @@ func symbolTree(symbols: SourceSymbols)->String
     var result: #returntype
     for symbol in symbols.items
     {
-        for symbol.level - 1
+        for _ in symbol.level - 1
         {
             result += "  "
         }

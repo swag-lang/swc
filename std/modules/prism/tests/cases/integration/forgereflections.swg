@@ -47,7 +47,7 @@ using Core, Core.Math, Gpu.Vulkan
         expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
                                              irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
         expect renderer.upload(ref scene)
-        for 48
+        for _ in 48
         {
             expect renderer.render(ref world, camera, target, {})
         }

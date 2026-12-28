@@ -301,7 +301,7 @@ impl EncodedPage
         let grayscale = samples <= 2
         var bits, formats: Array!{u16}
         const FormatFloat = 3_u16
-        for samples
+        for _ in samples
         {
             bits.add(cast(u16, image.pixelFormat.bitDepth()))
             formats.add(FormatFloat)

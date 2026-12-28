@@ -313,7 +313,7 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
         indices.replace("]", "")
         let count  = faces.count / 14 + 1
         var counts = String.from("4")
-        for count - 1
+        for _ in count - 1
         {
             counts += ", 4"
         }

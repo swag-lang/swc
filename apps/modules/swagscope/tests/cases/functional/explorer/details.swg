@@ -56,7 +56,7 @@ private func openColumnsArchive(host: *Testing.HeadlessHost, path: string, width
     entries[0].method     = 8
     entries[0].creator    = 3
     entries[0].attributes = 0x81ED0000
-    for 25
+    for _ in 25
     {
         entries[0].plain.add("one line that packs well\n")
     }
@@ -69,7 +69,7 @@ private func openColumnsArchive(host: *Testing.HeadlessHost, path: string, width
     entries[1].name       = "b.txt"
     entries[1].creator    = 3
     entries[1].attributes = 0x81A40000
-    for 200
+    for _ in 200
     {
         entries[1].plain.add('b'_u8)
     }

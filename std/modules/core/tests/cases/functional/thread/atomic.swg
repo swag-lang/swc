@@ -24,7 +24,7 @@ func incrementAtomicCounter(thread: *const Threading.Thread)
     }
 
     var previousSum = 0_u64
-    for 10000
+    for _ in 10000
     {
         previousSum += Atomic.add(ref shared.value, 1)
     }

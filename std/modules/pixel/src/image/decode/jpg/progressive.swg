@@ -321,7 +321,7 @@ impl Decoder
             .beginScanRow(mcuRow)
             defer .endScanRow(mcuRow)
             Memory.clear(blockMcutX, #sizeof(blockMcutX))
-            for .mcusPerRow
+            for _ in .mcusPerRow
             {
                 var blockMcuOfsX = 0
                 var blockMcuOfsY = 0

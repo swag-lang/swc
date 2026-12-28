@@ -83,7 +83,7 @@ func readAfterIndirectCall(value: Value, writer: func||())->u64
 func readInWritingLoop(value: Value, target: *Value)->u64
 {
     var total = 0_u64
-    for 3
+    for _ in 3
     {
         total        += value.first
         target.first = 0

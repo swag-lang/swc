@@ -7,7 +7,7 @@ func resumePdf(pages: u32, name: string = "")->String
 {
     let fileName = name.count ? String.from(name) : Testing.tempFilePath("scope-resume-", ".pdf")
     var document = Pdf.Document.create()
-    for pages
+    for _ in pages
     {
         var page = Pdf.Page.create(320, 220)
         document.addPage(#move page)

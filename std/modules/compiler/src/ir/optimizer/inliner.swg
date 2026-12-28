@@ -116,7 +116,7 @@ private impl CallOrder
         }
 
         let count = .walk.leave()
-        for count
+        for _ in count
         {
             let member = .walk.takeMember()
             .order.add(member)

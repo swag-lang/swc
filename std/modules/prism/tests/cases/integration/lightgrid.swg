@@ -178,7 +178,7 @@ func randomLights(noise: *TestNoise, count: u32, compact: bool)->RenderWorld
 {
     var result: #returntype
     let kinds:  [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
-    for count
+    for _ in count
     {
         var light = Light{kind: kinds[cast(u32, noise.range(0, 4.99))],
                           intensity: noise.range(0.5, 50),

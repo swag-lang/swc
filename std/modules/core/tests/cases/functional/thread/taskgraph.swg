@@ -116,11 +116,11 @@ struct JobFailure
 {
     var graph: Threading.TaskGraph
     var runs:  AtomicValue!{u32}
-    for 3
+    for _ in 3
     {
         graph.reset()
         var previous: Threading.TaskNode
-        for 100
+        for _ in 100
         {
             let node = graph.add(func|ref runs|(_) { discard runs.add(1) })
             if previous.isValid()
@@ -338,7 +338,7 @@ struct JobFailure
         }
     }
 
-    for count
+    for _ in count
     {
         let work = Memory.new!{Work}()
         workers.add(work)

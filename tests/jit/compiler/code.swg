@@ -156,7 +156,7 @@ func runForced()->bool
 func runBreakReplacementAsContinue()->s32
 {
     var count: s32 = 0
-    for 4
+    for _ in 4
     {
         count += 1
         #inject(#code { break }, break = continue)
@@ -170,7 +170,7 @@ func runBreakReplacementAsScopeBreak()->s32
     var count: s32 = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             #inject(#code { break }, break = break to Outer)
@@ -187,7 +187,7 @@ func runContinueReplacementAsScopeBreak()->s32
     var count: s32 = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             #inject(#code { continue }, continue = break to Outer)
@@ -204,7 +204,7 @@ func runCombinedReplacements()->s32
     var count: s32 = 0
     scope(Outer)
     {
-        for 4
+        for _ in 4
         {
             count += 1
             #inject(#code {

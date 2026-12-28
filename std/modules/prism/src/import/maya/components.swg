@@ -81,7 +81,7 @@ func readComponents(reader: *Reader)->Array!{IndexRange} fail
     }
 
     var result: #returntype
-    for cast(u64, count)
+    for _ in cast(u64, count)
     {
         let component = try reader.take()
         if Utf8.startsWith(component, "f[")
@@ -97,7 +97,7 @@ func readBinaryComponents(cursor: *BinaryCursor)->Array!{IndexRange} fail
 {
     let entries = try cursor.read!{u32}()
     var result: #returntype
-    for entries
+    for _ in entries
     {
         let kind  = cast(string, try cursor.take(4))
         let count = try cursor.read!{u32}()
@@ -107,7 +107,7 @@ func readBinaryComponents(cursor: *BinaryCursor)->Array!{IndexRange} fail
             continue
         }
 
-        for count
+        for _ in count
         {
             let first = try cursor.read!{u32}()
             let last  = try cursor.read!{u32}()

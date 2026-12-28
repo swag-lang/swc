@@ -104,7 +104,7 @@ using Core, Pixel, Pdf
     expect File.writeAllBytes(fileName, bytes.toSlice())
 
     var reader = expect Reader.open(fileName)
-    for 2
+    for _ in 2
     {
         requireError(try reader.loadPage(0), Errors.InvalidFormatError)
     }

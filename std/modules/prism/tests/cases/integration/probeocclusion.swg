@@ -429,7 +429,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         {
             renderer.settings.globalIllumination.enabled = probes == 1
             expect renderer.upload(ref scene)
-            for probes == 1 ? 20 : 6
+            for _ in probes == 1 ? 20 : 6
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -531,7 +531,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         renderer.settings.tracedReflections.enabled = true
         expect renderer.upload(ref scene)
         renderer.settings.tracedReflections.enabled = false
-        for 20
+        for _ in 20
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -640,7 +640,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         try renderer.upload(scene)
         var world: RenderWorld
         world.extract(scene)
-        for 12
+        for _ in 12
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -762,7 +762,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
         world.extract(ref scene)
         try renderer.upload(ref scene)
         renderer.settings.tracedReflections.enabled = false
-        for 20
+        for _ in 20
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }

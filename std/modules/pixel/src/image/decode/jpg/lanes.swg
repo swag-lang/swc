@@ -66,7 +66,7 @@ private impl ScanLane
         }
 
         var result: u32
-        for 4
+        for _ in 4
         {
             var value = 0xFF_u8
             if .offset < .byteCount
@@ -489,7 +489,7 @@ impl Decoder
             let start   = current.starts[joined.firsts[lane] + mcu - joined.bases[lane]].token
             let last    = Math.min(rowEnd, joined.bases[lane + 1])
             var input   = cast([*] const u16, current.tokens.storage()) + start
-            for last - mcu
+            for _ in last - mcu
             {
                 for mcuBlock in .blocksPerMcu
                 {

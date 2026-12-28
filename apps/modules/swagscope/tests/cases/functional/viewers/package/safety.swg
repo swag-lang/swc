@@ -164,7 +164,7 @@ func firstText(source: string)->struct { text: String, damaged: bool }
     Swag.require(theme.color("unknown").isEmpty() and theme.majorFont.isEmpty())
 
     var longName: String
-    for 300
+    for _ in 300
     {
         longName += "x"
     }

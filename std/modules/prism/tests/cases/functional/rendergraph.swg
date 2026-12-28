@@ -173,7 +173,7 @@ impl IRenderPass for NotedPass
     Swag.require(graph.pooledCount() == 2 and device.targetsCreated == 3)
 
     // A new size gets new targets; the old ones go once frames have stopped using them.
-    for 3
+    for _ in 3
     {
         chain(ref graph, gpu, display, 8)
     }

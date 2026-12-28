@@ -5,7 +5,7 @@ using Core, Pixel, Gui, Viewers
 // Replacing a request can leave its cancelled task ahead of the request for the new viewport.
 func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
 {
-    for 8 where view.windowLoad.isPending()
+    for _ in 8 where view.windowLoad.isPending()
     {
         view.windowLoad.task.wait()
         host.pump()
@@ -17,7 +17,7 @@ func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
 // A large table answers its filters and its sort keys on a worker, one request at a time.
 func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
 {
-    for 8 where view.orderLoad.isPending()
+    for _ in 8 where view.orderLoad.isPending()
     {
         view.orderLoad.task.wait()
         host.pump()
@@ -41,7 +41,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     Memory.set(block.storage(), 'x'_u8, block.count)
     expect stream.writeAll(block.toSlice())
     expect stream.writeAll(cast([..] const u8, "\"\"\r\nend\"\r\n"))
-    for 130
+    for _ in 130
     {
         expect stream.writeAll(cast([..] const u8, "3,"))
         expect stream.writeAll(block.toSlice())

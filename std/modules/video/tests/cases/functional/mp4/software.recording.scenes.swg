@@ -13,7 +13,7 @@ func scenePicture(width, height, scene, shift: s32)->Image
         {
             // Two rounds of mixing, so that the shades of one scene say nothing of the next.
             var hash = cast(u32, (x + shift) / 24 + (y / 24) * 64 + scene * 8_192)
-            for 2
+            for _ in 2
             {
                 hash = cast #wrap (u32, cast(u64, hash ^ (hash >> 15)) * 2_654_435_761)
             }

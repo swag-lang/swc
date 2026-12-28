@@ -33,7 +33,7 @@ func quarterRound(state: *[16] u32, a, b, c, d: u32)
 #[Swag.Optimize(true)]
 func chachaRounds(state: *[16] u32)
 {
-    for 10
+    for _ in 10
     {
         quarterRound(state, 0, 4, 8, 12)
         quarterRound(state, 1, 5, 9, 13)
@@ -56,7 +56,7 @@ func chachaRoundsLocal()->u32
         state[i] = cast(u32, (i * 0x01010101))
     }
 
-    for 10
+    for _ in 10
     {
         quarterRound(ref state, 0, 4, 8, 12)
         quarterRound(ref state, 1, 5, 9, 13)

@@ -2857,7 +2857,7 @@ private impl Vectorizer
     {
         .beginBlock(.depth - 1)
         var sides, positions: Array!{u32}
-        for .searches
+        for _ in .searches
         {
             positions.add(.body().addTemporary(.I32))
         }

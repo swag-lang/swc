@@ -1470,7 +1470,7 @@ private func onlyReadsAt(program: *const Program, signatures: *const StrictSigna
     let types = ref program.types
     var inner = types.plainOf(type)
     var place = offset
-    for MaxDepth
+    for _ in MaxDepth
     {
         if types.kindOf(inner) != .Struct and types.kindOf(inner) != .Record
         {

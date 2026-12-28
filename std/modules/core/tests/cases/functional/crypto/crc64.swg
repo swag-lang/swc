@@ -14,7 +14,7 @@ func crc64Reference(buffer: [..] const u8, kind: Hash.Crc64Kind)->u64
         for value in buffer
         {
             crc ^= cast(u64, value) << 56
-            for 8
+            for _ in 8
             {
                 if crc & 0x8000_0000_0000_0000_u64
                 {
@@ -35,7 +35,7 @@ func crc64Reference(buffer: [..] const u8, kind: Hash.Crc64Kind)->u64
         for value in buffer
         {
             crc ^= value
-            for 8
+            for _ in 8
             {
                 if crc & 1
                 {
@@ -56,7 +56,7 @@ func crc64Reference(buffer: [..] const u8, kind: Hash.Crc64Kind)->u64
         for value in buffer
         {
             crc ^= value
-            for 8
+            for _ in 8
             {
                 if crc & 1
                 {

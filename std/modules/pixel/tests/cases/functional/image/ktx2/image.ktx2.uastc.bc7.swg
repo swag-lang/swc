@@ -74,7 +74,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     var blocks: Array!{u8}
     for mode in Uastc.ModeCount
     {
-        for Columns
+        for _ in Columns
         {
             blocks.add(randomUastcBlock(mode, ref state))
         }
@@ -117,7 +117,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     var state = 0x9E3779B97F4A7C15_u64
     var blocks: Array!{u8}
     var colors: Array!{u32}
-    for 64
+    for _ in 64
     {
         let color = cast #wrap (u32, nextRandom(ref state))
         colors.add(color)
@@ -173,10 +173,10 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     requireError(try reader.readCompressedTexture(0), Errors.InvalidFormatError)
 
     var decoded, rejected: u32
-    for 300
+    for _ in 300
     {
         var blocks: Array!{u8}
-        for 16
+        for _ in 16
         {
             blocks.add(randomUastcBlock(cast(u32, nextRandom(ref state) % Uastc.ModeCount), ref state))
         }
@@ -184,7 +184,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
         let file = uastcBc7Fixture(blocks.toSlice(), 16, 16)
         var bytes: Array!{u8}
         bytes.add(nnBytes(file.toSlice()))
-        for 1 + nextRandom(ref state) % 4
+        for _ in 1 + nextRandom(ref state) % 4
         {
             bytes[nextRandom(ref state) % bytes.count] ^= cast(u8, 1 + nextRandom(ref state) % 255)
         }

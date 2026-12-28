@@ -222,7 +222,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 #test
 {
     var scene: Scene
-    for 3
+    for _ in 3
     {
         let white: [4] u8 = [255, 255, 255, 255]
         scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
@@ -390,7 +390,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     place(ref scene, triangle(NoMaterial))
 
     var given = triangle(NoMaterial)
-    for 3
+    for _ in 3
     {
         given.normals.add(Vector3{0, 1, 0})
     }
@@ -474,7 +474,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     let fixed = device.liveCount()
 
     var three: Scene
-    for 3
+    for _ in 3
     {
         place(ref three, triangle(NoMaterial))
     }
@@ -997,7 +997,7 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         camera.yaw += Angle.fromDegrees(10)
@@ -1502,7 +1502,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 
     let prepare = func(_: Threading.TaskJob) fail {}
     let completed: func||(string) = func(failure: string) { Swag.require(failure == "", failure) }
-    for 2
+    for _ in 2
     {
         expect renderer.renderPrepared(ref world, prepare, {camera: camera, target: target, settings: renderer.settings, background: {0, 0, 0, 1}}, completed)
     }
@@ -1686,7 +1686,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         camera.yaw += Angle.fromDegrees(10)

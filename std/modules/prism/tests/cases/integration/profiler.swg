@@ -50,7 +50,7 @@ func profiledCube()->Prism.Scene
     defer gpu.destroyTarget(target)
 
     // Two frames are in flight: the results of a frame are read when its slot comes back.
-    for 4
+    for _ in 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -88,7 +88,7 @@ func profiledCube()->Prism.Scene
     }
 
     renderer.profiler().setPipelineStatistics(false)
-    for 4
+    for _ in 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -110,7 +110,7 @@ func profiledCube()->Prism.Scene
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     view.setScene(#move scene)
-    for 4
+    for _ in 4
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }
@@ -129,7 +129,7 @@ func profiledCube()->Prism.Scene
 
     view.setHud({frameRate: false})
     view.setProfiling(false)
-    for 3
+    for _ in 3
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }
@@ -170,7 +170,7 @@ func profiledCube()->Prism.Scene
     })
     Swag.require(change.frameRequest != 0 and camera.target == Math.Vector3{1, 2, 3} and camera.distance == 4)
 
-    for 4
+    for _ in 4
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }
@@ -283,7 +283,7 @@ func profiledCube()->Prism.Scene
 
     view.setPresentedFrame(moved.frameRequest)
     camera.target.x += 100
-    for 4
+    for _ in 4
     {
         discard expect view.render(camera, 64, 48, {0, 0, 0, 1})
     }

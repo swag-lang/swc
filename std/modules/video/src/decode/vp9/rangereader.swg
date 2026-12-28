@@ -45,7 +45,7 @@ impl RangeReader
             return
         }
 
-        for remaining
+        for _ in remaining
         {
             .code      |= cast(u64, .bytes[.offset]) << (48 - .extraBits)
             .offset    += 1
@@ -164,7 +164,7 @@ impl RangeReader
     mtd literal(width: u32)->u32 fail
     {
         var result: u32
-        for width
+        for _ in width
         {
             result = (result << 1) | cast(u32, try .read(128))
         }

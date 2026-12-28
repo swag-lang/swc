@@ -488,7 +488,7 @@ private impl Body
     mtd const resolveJump(function: *const IrFunction, block: u32)->u32
     {
         var target = block
-        for 8
+        for _ in 8
         {
             let info = function.blocks[target]
             let inst = ref function.code[info.first]
@@ -1699,7 +1699,7 @@ private impl Body
     // address can hold them.
     mtd flatten(address: *Address, isMemory: bool)
     {
-        for 8
+        for _ in 8
         {
             if not .flattenBase(address, isMemory) and not .flattenIndex(address)
             {
@@ -2070,7 +2070,7 @@ private impl Body
     mtd isCheckedDivisor(value: u32, block: u32)->bool
     {
         var current = block
-        for 8
+        for _ in 8
         {
             let info = ref .blocks[current]
             if info.predecessors != 1 or info.from >= current

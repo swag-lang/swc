@@ -78,7 +78,7 @@ namespace Ocean
         var weight    = 1.0_f32
         var height    = 0.0_f32
         var total     = 0.0_f32
-        for octaves
+        for _ in octaves
         {
             let along: F32x2 = [sin(heading), cos(heading)]
             let phase        = dot(along, place) * frequency + time * speed
@@ -112,7 +112,7 @@ namespace Ocean
             var at     = vec2(ray.x, ray.z) * (3 / (ray.y + 0.12)) + vec2(time * 0.05, time * 0.02)
             var cover  = 0.0_f32
             var weight = 0.5_f32
-            for 5
+            for _ in 5
             {
                 cover  += noise([at.x, at.y, 0]) * weight
                 at     = [at.x * 1.6 + at.y * 1.2, at.y * 1.6 - at.x * 1.2]
@@ -142,7 +142,7 @@ namespace Ocean
         let eye    = push.camera.position
         let bottom = -eye.y / ray.y
         var far    = max((Depth - eye.y) / ray.y, 0.0)
-        for 48
+        for _ in 48
         {
             let above = eye.y + ray.y * far - swell([eye.x + ray.x * far, eye.z + ray.z * far], time, 10) * Depth
             if above < 0.004 * far or far > bottom
@@ -217,7 +217,7 @@ namespace Hole
     {
         var light: F32x3 = [0, 0, 0]
         var scale        = 60.0_f32
-        for 3
+        for _ in 3
         {
             let at     = ray * scale
             let cell   = floor(at)
@@ -292,7 +292,7 @@ namespace Hole
         var clear   = 1.0_f32
         var closest = 100.0_f32
         var isLost  = false
-        for 260
+        for _ in 260
         {
             let distance = length(place)
             closest = min(closest, distance)
@@ -653,7 +653,7 @@ namespace Fluid
         push.target = g_Gain.texels
         canvas.dispatch(Swag.shaderOf(gain), push, width, FlowHeight)
         push.other = g_Gain.constTexels
-        for Rounds
+        for _ in Rounds
         {
             push.source = g_Pressure.now.constTexels
             push.target = g_Pressure.next.texels
@@ -1031,7 +1031,7 @@ namespace Coral
             push.isNew = 1
         }
 
-        for Steps
+        for _ in Steps
         {
             push.source = g_Grid.now.constTexels
             push.target = g_Grid.next.texels
@@ -1199,7 +1199,7 @@ namespace Glass
 
         var light = vec3(0, 0, 0)
         var part  = vec3(1, 1, 1)
-        for Bounces
+        for _ in Bounces
         {
             let hit = meet(push, from, ray)
             if hit.far < 0

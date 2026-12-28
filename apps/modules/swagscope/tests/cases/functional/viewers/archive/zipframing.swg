@@ -16,7 +16,7 @@ using Core, Gui, Viewers
         let width  = Utf8.endsWith(entry.path.toString(), "64.txt") ? "64" : "32"
         let line   = Format.toString("Scope % % streaming ZIP payload.\n", prefix, width)
         var expected: String
-        for 5
+        for _ in 5
         {
             expected += line
         }

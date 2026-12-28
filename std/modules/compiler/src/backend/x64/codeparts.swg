@@ -105,7 +105,7 @@ impl CodePart
         let asm = ref emitter.asm
         asm.clear()
         asm.need(Assembler.MaxAlign * 4)
-        for Assembler.MaxAlign * 2 - emitter.leadSize()
+        for _ in Assembler.MaxAlign * 2 - emitter.leadSize()
         {
             asm.byte(0xCC)
         }

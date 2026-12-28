@@ -480,7 +480,7 @@ using Core
     let counter = caller.value(.I64)
     caller.copy(total, 0)
     caller.copy(counter, caller.integer(.I64, 0))
-    for 15
+    for _ in 15
     {
         caller.copy(total, caller.call(.Call, .I64, 1, [total]))
     }
@@ -489,7 +489,7 @@ using Core
     let done = caller.addBlock()
     caller.jump(loop)
     caller.begin(loop)
-    for 3
+    for _ in 3
     {
         caller.copy(total, caller.call(.Call, .I64, 2, [total]))
     }

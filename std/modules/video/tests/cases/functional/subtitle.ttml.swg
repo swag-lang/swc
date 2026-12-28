@@ -142,7 +142,7 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
     requireError(try Subtitle.readTtml("<!DOCTYPE tt [<!ENTITY a 'b'>]><tt/>"), UnsupportedFormatError)
 
     var deep = String.from("<tt>")
-    for 200
+    for _ in 200
     {
         deep += "<a>"
     }
@@ -154,7 +154,7 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
     for index in 1000_u64
     {
         large += Format.toString("<span begin='%s'>", index)
-        for 100
+        for _ in 100
         {
             large += "0123456789"
         }

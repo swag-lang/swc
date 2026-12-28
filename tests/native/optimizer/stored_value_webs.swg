@@ -18,7 +18,7 @@ func update(values: *[8] f64, chooseFirst: bool)
     value             = (deref values)[2] * (deref values)[3]
     (deref values)[5] = value
     (deref values)[6] = (deref values)[4] + (deref values)[5]
-    for 3
+    for _ in 3
     {
         value = (deref values)[6] + 0.5
         (deref values)[6] = value

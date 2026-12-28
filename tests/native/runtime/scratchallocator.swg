@@ -520,7 +520,7 @@ func makeScratchAllocator(scratch: *ScratchAllocator, alloc: *Allocator)->IAlloc
     var scratch: ScratchAllocator
     let itf = makeScratchAllocator(ref scratch, ref alloc)
 
-    for 20
+    for _ in 20
     {
         var req: AllocatorRequest
         req.size = 64

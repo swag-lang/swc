@@ -61,7 +61,7 @@ internal func readFrameEntry(input: *BitInput, image: *const ImageHeader, previe
     try input.align()
     var sizes: Array!{u32}
     sizes.reserve(count)
-    for count
+    for _ in count
     {
         sizes.add(try input.tier(LengthTiers))
     }

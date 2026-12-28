@@ -355,7 +355,7 @@ func completeViewerRetirement(host: *Testing.HeadlessHost, window: *ViewerWindow
 // the window.
 func completeViewerClosing(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 4_096 where not window.pendingEmpty.isEmpty()
+    for _ in 4_096 where not window.pendingEmpty.isEmpty()
     {
         Swag.drainWork()
         host.pump()

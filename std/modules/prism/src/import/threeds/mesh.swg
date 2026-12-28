@@ -177,7 +177,7 @@ impl MeshBuilder
                 let position = mesh.corners[corner]
                 let normal   = normals[corner]
                 var vertex   = heads[position]
-                for MaxPositionEntries
+                for _ in MaxPositionEntries
                 {
                     if vertex == NoIndex or result.normals[vertex] == normal
                     {

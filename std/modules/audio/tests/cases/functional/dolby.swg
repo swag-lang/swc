@@ -49,7 +49,7 @@ private func ac3TestFrameWithBandwidth(bandwidth, exponentStrategy: u32, invalid
         ac3TestAppendBits(ref frame, ref bits, absoluteExponent, 4)     // Absolute exponent.
         let end    = 37 + 3 * cast(s32, (bandwidth + 12))
         let groups = cast(u32, ((end - 1 + 2) / 3))
-        for groups
+        for _ in groups
         {
             ac3TestAppendBits(ref frame, ref bits, groupCode, 7)
         }
@@ -251,7 +251,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
             ac3TestAppendBits(ref frame, ref bits, 24, 4)     // Minimize mantissas if validation is missing.
             let end    = 37 + 3 * cast(s32, (bandwidth + 12))
             let groups = cast(u32, ((end + 1) / 3))
-            for groups
+            for _ in groups
             {
                 ac3TestAppendBits(ref frame, ref bits, 62, 7)
             }     // Keep each exponent unchanged.

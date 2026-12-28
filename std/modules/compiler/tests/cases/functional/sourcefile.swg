@@ -86,7 +86,7 @@ private func requireLocation(source: *SourceFile, offset, line, column: u32, loc
     var text: String
     for i in 200
     {
-        for i % 7
+        for _ in i % 7
         {
             text.append("x")
         }

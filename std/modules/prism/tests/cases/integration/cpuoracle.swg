@@ -46,7 +46,7 @@ using Core, Core.Math, Gpu.Vulkan
         var camera: Prism.OrbitCamera
         discard camera.fitScene(ref scene)
         let target = expect gpu.createTarget({width: 96, height: 96})
-        for 4
+        for _ in 4
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }

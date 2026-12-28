@@ -89,7 +89,7 @@ func compare(a, b: Pixel.Image)->struct {difference: s32, covered: u32}
     // Skinned: every vertex follows joint node 1, which carries the offset.
     var skinned = offsetCube()
     var influences: Prism.SkinInfluences
-    for skinned.meshes[0].primitives[0].positions.count
+    for _ in skinned.meshes[0].primitives[0].positions.count
     {
         let joints: [4] u16 = [0, 0, 0, 0]
         influences.joints.add(joints)
@@ -112,7 +112,7 @@ func compare(a, b: Pixel.Image)->struct {difference: s32, covered: u32}
     // Morphed: one target offsets every vertex, at full weight by default.
     var morphed = offsetCube()
     var target: Prism.MorphTarget
-    for morphed.meshes[0].primitives[0].positions.count
+    for _ in morphed.meshes[0].primitives[0].positions.count
     {
         target.positions.add(CubeOffset)
     }
@@ -424,7 +424,7 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let views: [2] Prism.RenderView = [
         {view: renderer.createView(), camera: camera, target: first,  settings: renderer.settings, background: {0, 0, 0, 1}},
         {view: renderer.createView(), camera: camera, target: second, settings: renderer.settings, background: {0, 0, 0, 1}}]
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         Swag.require(renderer.deformation.palettes.count != 0)

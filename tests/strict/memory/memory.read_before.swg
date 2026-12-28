@@ -43,7 +43,7 @@ func byTwoTurns(count: u64)->u64
         var leaf:   Leaf
         var last:   maybe *const Leaf = null
         var before: maybe *const Leaf = null
-        for count
+        for _ in count
         {
             note.leaf = before
             before    = last

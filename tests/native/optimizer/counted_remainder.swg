@@ -86,7 +86,7 @@ func boundary32()->s32
 {
     var value  = 0x7FFFFFFD_s32
     var result = 0_s32
-    for 8
+    for _ in 8
     {
         result += value % 7
         value  += 1
@@ -99,7 +99,7 @@ func boundary64()->s64
 {
     var value  = 0x7FFFFFFFFFFFFFFD_s64
     var result = 0_s64
-    for 8
+    for _ in 8
     {
         result += value % 7
         value  += 1
@@ -112,7 +112,7 @@ func referenceBoundary32()->s32
 {
     var value  = 0x7FFFFFFD_s32
     var result = 0_s32
-    for 8
+    for _ in 8
     {
         result += value % 7
         value  += 1
@@ -125,7 +125,7 @@ func referenceBoundary64()->s64
 {
     var value  = 0x7FFFFFFFFFFFFFFD_s64
     var result = 0_s64
-    for 8
+    for _ in 8
     {
         result += value % 7
         value  += 1

@@ -286,7 +286,7 @@ internal func ensure()->*Context fail
     }
 
     var screens = result.xcb_setup_roots_iterator(result.xcb_get_setup(connection))
-    for result.screenIndex
+    for _ in result.screenIndex
     {
         result.xcb_screen_next(ref screens)
     }
@@ -750,7 +750,7 @@ internal func parseSettings(bytes: [..] const u8, fallback: Preferences)->Prefer
         fail Errors.InvalidFormatError{"invalid XSETTINGS entry count"}
     }
 
-    for count
+    for _ in count
     {
         let kind = try source.readNative!{u8}()
         discard try source.readNative!{u8}()

@@ -599,7 +599,7 @@ impl Gatherer
         let pixel    = 2 * start.w / (Swag.abs(view.projection.y) * view.viewport.y)
         var previous = 0.0_f32
         var travel   = 3 * pixel
-        for 6
+        for _ in 6
         {
             let clip = start + delta * travel
             if clip.w <= 0 or Swag.vecAny(Swag.abs(clip.xyz) >= clip.w)

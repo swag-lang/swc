@@ -650,7 +650,7 @@ func deformedDraws(device: *RecordingDevice, start: u64)->Array!{Shading.Deforme
 
     var other: RenderWorld
     other.extract(ref scene)
-    for 2
+    for _ in 2
     {
         var added = AnimationInstance.create(ref rig)
         added.players.add(AnimationPlayer{clip: 0, time: 0.5})

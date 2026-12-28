@@ -9,7 +9,7 @@ func square(material: Prism.Material)->Prism.Scene
     var primitive: Prism.Primitive
     let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
     primitive.positions.add(corners)
-    for 4
+    for _ in 4
     {
         primitive.normals.add({0, 0, 1})
     }

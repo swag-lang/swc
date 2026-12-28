@@ -74,7 +74,7 @@ using Core, Gui, Viewers
 {
     var source: String = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
     source += "0\nINSERT\n2\nOUTSIDE.DWG\n"
-    for 512
+    for _ in 512
     {
         source += "0\nLINE\n10\n1\n20\n2\n11\n5\n21\n8\n"
     }

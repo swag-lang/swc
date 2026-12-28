@@ -78,7 +78,7 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
     values.add([8388607.5, 8388609.0, -8388609.0, 4503599627370495.5, 4503599627370497.0, -4503599627370497.0, 1e300, 5e-324])
     values.add([Swag.F64.Inf, -Swag.F64.Inf])
     var bits = 0x9E37_79B9_7F4A_7C15_u64
-    for 500
+    for _ in 500
     {
         bits = bits * #wrap 0x5851_F42D_4C95_7F2D_u64 + #wrap 1
         values.add(cast(f64, cast #bit (s64, bits)) / 1e16)

@@ -8,7 +8,7 @@ using Core, Core.Math, Gui, Pixel
 {
     var cadence: Viewers.Model.CameraCadence
     var time = cadence.advance(0.048)
-    for 40
+    for _ in 40
     {
         let shortStep = cadence.advance(0.032)
         let longStep  = cadence.advance(0.064)

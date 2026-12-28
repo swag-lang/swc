@@ -20,7 +20,7 @@ private func addDivisions(module: *IrModule, seed: u64)
 
     // The last variable is a divisor that is zero for some inputs, and the constants are the usual ones.
     let ten = b.integer(type, dice.chance(50) ? 10 : -1)
-    for 10
+    for _ in 10
     {
         let isSigned = dice.chance(50)
         let first    = DivisionOps[(isSigned ? 0_u32 : 2) + dice.below(2)]
@@ -126,7 +126,7 @@ private func addKnownDividends(module: *IrModule, seed: u64)
     let last = b.addBlock()
     b.jump(turn)
     b.begin(turn)
-    for 4
+    for _ in 4
     {
         let isCounter = dice.chance(40)
         let value     = isCounter ? counter : number
@@ -138,7 +138,7 @@ private func addKnownDividends(module: *IrModule, seed: u64)
         for isGuarded in [true, false]
         {
             b.begin(isGuarded ? small : next)
-            for 1 + dice.below(2)
+            for _ in 1 + dice.below(2)
             {
                 let divisor = b.integer(type, dice.pick([3_s64, 9, 10, 100, 1000]))
                 let rest    = b.op(.Sub, type, value, b.op(.Mul, type, b.op(.DivS, type, value, divisor), divisor))

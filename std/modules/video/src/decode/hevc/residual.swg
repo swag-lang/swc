@@ -241,7 +241,7 @@ impl Decoder
             if codedFlags and singleContext
             {
                 let context = CtxSigCoeffFlagTransformSkip + (component ? 1_u32 : 0_u32)
-                for codedFlags - 1
+                for _ in codedFlags - 1
                 {
                     significant = (significant << 1) | .cabac.decision(context)
                 }

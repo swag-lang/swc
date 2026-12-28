@@ -250,7 +250,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
     var frame: Array!{u8}
     frame.add(Header)
-    for Blocks
+    for _ in Blocks
     {
         frame.add(Stored)
         frame.add(data.toSlice()[until BlockBytes])

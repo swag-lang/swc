@@ -138,7 +138,7 @@ impl OwnedOutcome
         scope
         {
             var group: Swag.TaskGroup
-            for 4
+            for _ in 4
             {
                 group.spawn(func|ref seen|() { if Swag.isCancelled()
                     {
@@ -218,7 +218,7 @@ impl OwnedOutcome
     {
         var group: Swag.TaskGroup
         group.cancel()
-        for 3
+        for _ in 3
         {
             group.spawn(func|ref seen|() { if Swag.isCancelled()
                 {
@@ -295,7 +295,7 @@ impl OwnedOutcome
     var fresh:   Swag.AtomicValue!{u32}
     var group:   Swag.TaskGroup
     group.spawn(func() fail { fail OutcomeFailure{7} })
-    for 3
+    for _ in 3
     {
         group.spawn(func|ref stopped|()
         {

@@ -36,7 +36,7 @@ func checkSingle!{T}(probe: *Av1Probe, depth: u32)
     {
         probe.begin("inter", depth, shape, 901 + shape)
         let width = Sides[shape]
-        for 60
+        for _ in 60
         {
             let height = drawHeight(probe, shape)
             probe.fill!{T}(samples.buffer, ReferenceStride * 96, depth)
@@ -88,7 +88,7 @@ func checkCompound!{T}(probe: *Av1Probe, depth: u32)
     {
         probe.begin("compound", depth, shape, 910 + shape)
         let width = Sides[shape]
-        for 60
+        for _ in 60
         {
             let height = drawHeight(probe, shape)
             probe.fill!{T}(samples.buffer, ReferenceStride * 96, depth)
@@ -161,7 +161,7 @@ func checkBlends!{T}(probe: *Av1Probe, depth: u32)
     var other:   [Stride * 64] T
     var mask:    [MaskStride * 128] u8
     probe.begin("blend", depth, 0, 1010)
-    for 300
+    for _ in 300
     {
         let width  = 1_u32 << cast(u32, probe.between(1, 5))
         let height = 1_u32 << cast(u32, probe.between(1, 5))
@@ -268,7 +268,7 @@ func checkInter!{T}(probe: *Av1Probe, depth: u32)
 {
     var probe: Av1Probe
     probe.begin("position", 8, 0, 900)
-    for 2000
+    for _ in 2000
     {
         let width           = cast(u32, probe.between(16, 8192))
         let height          = cast(u32, probe.between(16, 8192))
@@ -306,7 +306,7 @@ func checkInter!{T}(probe: *Av1Probe, depth: u32)
     const Blocks: [12, 2] u32 = [[8, 8], [8, 16], [16, 8], [16, 16], [32, 16], [32, 64], [64, 64], [128, 64], [128, 128], [16, 64], [8, 32], [64, 16]]
     var probe: Av1Probe
     probe.begin("model", 0, 0, 1100)
-    for 4000
+    for _ in 4000
     {
         let block        = probe.below(12)
         let width        = Blocks[block, 0]
@@ -349,7 +349,7 @@ func checkInter!{T}(probe: *Av1Probe, depth: u32)
 
     probe.end(0x9F2E6E97)
     probe.begin("shears", 0, 0, 1101)
-    for 4000
+    for _ in 4000
     {
         let spread = 1_s32 << cast(u32, probe.between(6, 15))
         var model: Av1.WarpModel

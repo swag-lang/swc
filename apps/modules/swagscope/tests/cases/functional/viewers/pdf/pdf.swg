@@ -658,7 +658,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(Utf8.contains(first, "MediaBox\n[0 0 595.28 841.89]"), first)
     host.focus(sheet)
     Clipboard.setString("")
-    for 12 where Clipboard.getString() != MediaBox
+    for _ in 12 where Clipboard.getString() != MediaBox
     {
         host.keyPress(.Down)
         host.keyPress(.C, .Control)
@@ -769,7 +769,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
             host.focus(window.infoSheet)
             const OriginalDate = "2024-08-03T10:15:40+05:30"
             Clipboard.setString("")
-            for 12 where Clipboard.getString() != OriginalDate
+            for _ in 12 where Clipboard.getString() != OriginalDate
             {
                 host.keyPress(.Down)
                 host.keyPress(.C, .Control)

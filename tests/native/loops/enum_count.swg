@@ -22,7 +22,7 @@ enum Large
 #test
 {
     var visits = 0
-    for Sparse
+    for _ in Sparse
     {
         visits += 1
     }
@@ -32,7 +32,7 @@ enum Large
 #test
 {
     var visits = 0
-    for Medium
+    for _ in Medium
     {
         visits += 1
     }
@@ -42,7 +42,7 @@ enum Large
 #test
 {
     var visits = 0
-    for Large
+    for _ in Large
     {
         visits += 1
     }

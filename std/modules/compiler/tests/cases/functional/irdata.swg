@@ -17,7 +17,7 @@ func buildValues(seed: u64, values: *Array!{TestValue}, hasStray = false)->IrMod
 {
     var dice = IrDice{seed}
     var module: IrModule
-    for 1 + dice.below(16)
+    for _ in 1 + dice.below(16)
     {
         let isLarge = dice.chance(40)
         let align   = isLarge ? 64_u32 : 8_u32 << dice.below(3)
@@ -54,7 +54,7 @@ func buildValues(seed: u64, values: *Array!{TestValue}, hasStray = false)->IrMod
         mix(ref b, ref sum, b.op(.And, .I64, b.op(.GlobalAddress, .I64, imm: module.data.count + 100), b.integer(.I64, 0)))
     }
 
-    for 2
+    for _ in 2
     {
         for ref it in values
         {
@@ -438,7 +438,7 @@ func addTable(module: *IrModule, targets: [..] const u64)->u64
     places.add(addTable(ref module, targets.toSlice()))
     targets[Count - 1] = 1
     places.add(addTable(ref module, targets.toSlice()))
-    for 2
+    for _ in 2
     {
         places.add(addTable(ref module, [8, 16, 24]))
         places.add(addTable(ref module, [16, 8, 24]))

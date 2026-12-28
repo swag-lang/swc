@@ -47,7 +47,7 @@ impl TextStatistics
         }
 
         // The three counts are sorted by hand: a selection over three entries reads plainly.
-        for 3
+        for _ in 3
         {
             var best = Swag.U64.Max
             for end, index in ends where end.count and (best == Swag.U64.Max or end.count > ends[best].count)

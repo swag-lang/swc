@@ -14,7 +14,7 @@ using Swag
     var requests:  [Sizes.count] AllocatorRequest
     var addresses: [Sizes.count] u64
 
-    for 2
+    for _ in 2
     {
         for i in Sizes.count
         {

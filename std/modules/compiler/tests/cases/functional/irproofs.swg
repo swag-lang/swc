@@ -7,7 +7,7 @@ private func requireSame(seed: u64, source, module: *const IrModule)
 {
     const Inputs = 24
     var dice = IrDice{seed}
-    for Inputs
+    for _ in Inputs
     {
         let args   = IrGuardRandomizer.arguments(ref dice)
         var first  = IrInterpreter{module: source, steps: 20000}

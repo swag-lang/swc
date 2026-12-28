@@ -195,7 +195,7 @@ impl BitReader
                 }
 
                 let previous = sizes[cursor - 1]
-                for repeat
+                for _ in repeat
                 {
                     sizes[cursor] = previous
                     cursor        += 1

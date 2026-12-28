@@ -69,7 +69,7 @@ impl FseTable
                 continue
             }
 
-            for cast(u32, count)
+            for _ in cast(u32, count)
             {
                 .entries[position].symbol = cast(u8, symbol)
                 position = (position + step) & mask

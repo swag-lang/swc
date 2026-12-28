@@ -9,7 +9,7 @@ func pointerDocument(pointer: string, values: [..] const f32, interpolation = "L
 {
     var numbers: Array!{f32}
     numbers.add([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1])
-    for values
+    for _ in values
     {
         numbers.add(0)
     }

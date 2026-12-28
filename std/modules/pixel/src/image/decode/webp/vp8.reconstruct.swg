@@ -355,10 +355,10 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 
     // Rotate each column context to the back after replacing it with the coded state.
     // Each block appends one flag to each half of the two packed 24-bit masks.
-    for 4
+    for _ in 4
     {
         var nz = leftNz & 1
-        for 4
+        for _ in 4
         {
             let count = parseBlock(plane, nz + (upperY & 1), quant.y1[0], quant.y1[1], decoder.usePredY16, coeffBase)
             nz     = cast(u8, count != 0)
@@ -378,10 +378,10 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
     while shift < 8
     {
         var upperUv = (upperNz >> shift) & 3
-        for 2
+        for _ in 2
         {
             var nz = leftNz & 1
-            for 2
+            for _ in 2
             {
                 let count = parseBlock(VP8_PLANE_UV, nz + (upperUv & 1), quant.uv[0], quant.uv[1], false, coeffBase)
                 nz      = cast(u8, count != 0)

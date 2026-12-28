@@ -94,7 +94,7 @@ func checkDirectional!{T}(probe: *Av1Probe, depth: u32)
         probe.begin("cdef", depth, shape, 501 + shape)
         let width  = shape & 1 ? 4_u32 : 8_u32
         let height = shape & 2 ? 4_u32 : 8_u32
-        for 1500
+        for _ in 1500
         {
             probe.fill!{T}(samples.buffer, 32 * 32, depth)
             let sides     = av1Case!{Av1.BlockSides}((probe.below(3) ? 15_u32 : probe.below(16)))
@@ -119,7 +119,7 @@ func checkUpscale!{T}(probe: *Av1Probe, depth: u32)
     var source: [600 * 4] T
     var output: [512 * 4] T
     probe.begin("upscale", depth, 0, 600)
-    for 200
+    for _ in 200
     {
         let width       = cast(u32, probe.between(16, 500))
         let denominator = cast(u32, probe.between(9, 16))

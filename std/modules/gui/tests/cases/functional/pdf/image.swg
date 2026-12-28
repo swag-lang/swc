@@ -451,7 +451,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     parser.bytes = bytes.toSlice()
     expect indexDocument(ref parser, ref metadata, ref sources)
 
-    for 2
+    for _ in 2
     {
         let page = expect decodePage(ref parser, sources[0], .Complete)
         Swag.require(page.items.count == 3 and

@@ -115,7 +115,7 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
     var module: IrModule
     var large = IrWriter.start(ref module, "large", .I64, [.I64])
     var value = large.call(.Call, .I64, 1, [0])
-    for 100
+    for _ in 100
     {
         value = large.op(.Xor, .I64, value, 0)
     }

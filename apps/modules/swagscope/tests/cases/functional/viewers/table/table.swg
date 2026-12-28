@@ -65,7 +65,7 @@ using Core, Pixel, Gui, Viewers
     defer catch File.delete(fileName)
 
     var source: String = "city,value\nParis,22\n"
-    for 3000
+    for _ in 3000
     {
         source += "row,2\n"
     }
@@ -305,7 +305,7 @@ using Core, Pixel, Gui, Viewers
 {
     Table.registerTexts(ref g_App)
     var source: String = "day\n"
-    for 128
+    for _ in 128
     {
         source += "2026-01-02\n"
     }
@@ -327,13 +327,13 @@ using Core, Pixel, Gui, Viewers
 {
     var giant: String
     giant.reserve(16 * 1024)
-    for 8 * 1024
+    for _ in 8 * 1024
     {
         giant += "a"
     }
 
     giant += "needle"
-    for 8 * 1024
+    for _ in 8 * 1024
     {
         giant += "z"
     }
@@ -346,7 +346,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(focused.start <= 8 * 1024 and focused.end >= 8 * 1024 + ("needle").count)
 
     var unicode = String.from("x")
-    for 400
+    for _ in 400
     {
         unicode += "\U0001F642"
     }

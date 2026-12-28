@@ -174,7 +174,7 @@ using Core, Core.Math
             let wall = cadence > 0 ? 1 / cadence : (wallTime == 0 ? 0.36_f64 : 0.003_f64)
             var input = Math.min(wall, Duration - wallTime)
             wallTime += input
-            for 4
+            for _ in 4
             {
                 let before = simulation.time()
                 let steps  = expect simulation.advanceFrame(input, 1)

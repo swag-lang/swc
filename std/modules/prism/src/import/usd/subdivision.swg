@@ -58,7 +58,7 @@ impl Subdivision
     func create(mesh: *const HalfEdges, rules: SubdivisionRules, levelCount: u32)->Subdivision fail
     {
         var refiner = Refiner{rules: rules, mesh: deref mesh}
-        for levelCount
+        for _ in levelCount
         {
             try refiner.refine()
 

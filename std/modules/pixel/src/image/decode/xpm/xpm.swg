@@ -272,7 +272,7 @@ impl Lines
             if value >= '0' and value <= '7'
             {
                 var code = cast(u32, value - '0')
-                for 2 where .offset < source.count
+                for _ in 2 where .offset < source.count
                 {
                     let digit = source[.offset]
                     if digit < '0' or digit > '7'
@@ -647,7 +647,7 @@ internal impl IImageDecoder for Decoder
             palette.reserve(cast(u64, colors) * 2)
         }
 
-        for colors
+        for _ in colors
         {
             let line = try lines.read(buffer)
             if line.count <= symbols or not isSpace(line[symbols])

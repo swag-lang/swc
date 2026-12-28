@@ -121,7 +121,7 @@ func finish(scene: *Prism.Scene)
     var scene    = lightingScene([sun, lamp, panel], [lightAt({-2, 2, -1}, {}), Matrix4x4.createTranslation({1.2, 1.0, -0.5}), lightAt({1, 2.5, 2}, {})])
     let material = ref scene.materials[1]
     let sphere   = ref scene.meshes[0].primitives[1]
-    for sphere.positions.count
+    for _ in sphere.positions.count
     {
         sphere.tangents.add({0, 1, 0, 1})
     }

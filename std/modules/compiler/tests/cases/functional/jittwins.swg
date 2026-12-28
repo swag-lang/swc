@@ -58,7 +58,7 @@ impl TwinWriter
     // Writes the work of a few pairs of neighbors.
     mtd writeWork()
     {
-        for 2 + .next(5)
+        for _ in 2 + .next(5)
         {
             let work    = .dice.next()
             let place   = .places[.next(3)]

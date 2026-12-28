@@ -290,7 +290,7 @@ private func hlodDescriptors(path: string, meshCount: u32, parts: [..] const Hlo
 private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts: *Array!{HlodPart}) fail
 {
     var cursor: u64
-    for count
+    for _ in count
     {
         var entry: HlodPart
         let geometry = try HlodCook.checkedPart(payload, ref cursor, ref entry)

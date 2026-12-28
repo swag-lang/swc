@@ -42,7 +42,7 @@ func day6B()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     scan[0] += 1
                     scan    += 1
@@ -53,7 +53,7 @@ func day6B()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     if scan[0]
                     {
@@ -68,7 +68,7 @@ func day6B()
             for y in y0 to y1
             {
                 var scan = lightsBuf + (y * DAY6_GRID_SIZE) + x0
-                for writeCount
+                for _ in writeCount
                 {
                     scan[0] += 2
                     scan    += 1

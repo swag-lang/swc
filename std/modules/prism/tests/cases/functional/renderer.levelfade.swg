@@ -83,7 +83,7 @@ func fadeLevels()->[4] GpuMeshLevel
     Swag.require(choice.level == 2 and choice.next == NoLevel and fades.fading == 0)
 
     // Within the hysteresis band nothing changes, frame after frame.
-    for 8
+    for _ in 8
     {
         fades.beginFrame()
         choice = fades.advance(1, slice, 0, 5.5, 1)
@@ -142,7 +142,7 @@ func fadeLevels()->[4] GpuMeshLevel
     fades.beginFrame()
     let coarse = fades.advance(1, levels, 2, 1, 1)
     Swag.require(coarse.level == 2 and coarse.next == NoLevel)
-    for 3
+    for _ in 3
     {
         fades.beginFrame()
         discard fades.advance(1, levels, 1, 1, 1)
@@ -235,7 +235,7 @@ func plannedMesh(bytes: [4] u64, scale: f32, resident: u32, seen: bool = true)->
     near.drawn = 2
     streaming.plan(Swag.U64.Max)
     Swag.require(near.target == 0, "the levels the screen needed a moment ago were released at once")
-    for MeshStreaming.RetainedPlans
+    for _ in MeshStreaming.RetainedPlans
     {
         streaming.plan(Swag.U64.Max)
     }
@@ -569,7 +569,7 @@ impl LodRig
     // Draws `frames` frames at a fixed distance.
     mtd hold(distance: f32, frames: u32)
     {
-        for frames
+        for _ in frames
         {
             .step(distance)
         }
@@ -685,7 +685,7 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
 
     rig.hold(3, 60)
     let loaded = rig.requested
-    for 6
+    for _ in 6
     {
         rig.hold(80, 8)
         rig.hold(3, 8)
@@ -756,7 +756,7 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
     rig.budget = 300000
 
     var fixed = 0_u64
-    for 6
+    for _ in 6
     {
         fixed += rig.bytes[RigLevels - 1]
     }

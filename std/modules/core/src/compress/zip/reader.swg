@@ -149,7 +149,7 @@ impl Reader
         }
 
         var at = 0_u64
-        for found.count
+        for _ in found.count
         {
             let record = try readEntry(data, at, found.offset)
             at += record.length

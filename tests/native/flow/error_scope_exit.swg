@@ -93,7 +93,7 @@ func loopExits()
 {
     let depth = Swag.getContext().errorIndex
     cleanups = 0
-    for 300
+    for _ in 300
     {
         let result = expect choose(["missing", "present"])
         Swag.require(deref result == 42)
@@ -109,7 +109,7 @@ func loopExits()
 {
     let depth = Swag.getContext().errorIndex
     cleanups = 0
-    for 300
+    for _ in 300
     {
         Swag.require(deref required() == 42)
         loopExits()
@@ -121,7 +121,7 @@ func loopExits()
 #test
 {
     let depth = Swag.getContext().errorIndex
-    for 300
+    for _ in 300
     {
         Swag.require(deref nestedScopes() == 42)
         Swag.require(Swag.getContext().errorIndex == depth)

@@ -10,7 +10,7 @@ func crc32Reference(buffer: [..] const u8, seed: u32 = 0, polynomial = 0xEDB8_83
     for value in buffer
     {
         crc ^= cast(u32, value)
-        for 8
+        for _ in 8
         {
             if crc & 1
             {

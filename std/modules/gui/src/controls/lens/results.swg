@@ -321,7 +321,7 @@ impl Results
     // Removes the first `count` sections, which those added after them replace.
     internal mtd dropSections(count: u64)
     {
-        for count
+        for _ in count
         {
             .sections.deleteAt(0)
         }

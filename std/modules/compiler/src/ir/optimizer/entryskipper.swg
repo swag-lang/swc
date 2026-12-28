@@ -110,7 +110,7 @@ private impl EntrySkipper
         .facts.clear()
         var current = block
         var end     = at
-        for MaxBlocks
+        for _ in MaxBlocks
         {
             let first = function.blocks[current].first
             while end != first

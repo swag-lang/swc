@@ -110,7 +110,7 @@ func buildKtx2(vkFormat, width, height: u32, texels: [..] const u8)->ConcatBuffe
     result.addNative(texels.count)
     result.addNative(texels.count)
     result.addNative(28_u32)
-    for 7
+    for _ in 7
     {
         result.addNative(0_u32)
     }

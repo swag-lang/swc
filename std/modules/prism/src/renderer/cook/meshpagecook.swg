@@ -210,7 +210,7 @@ namespace MeshPageCook
         var members: Array!{Array!{u32}}
         var owners:  Array!{u32}
         owners.resize(primitive.positions.count)
-        for MaxPasses
+        for _ in MaxPasses
         {
             if context and context.isCancelled()
             {

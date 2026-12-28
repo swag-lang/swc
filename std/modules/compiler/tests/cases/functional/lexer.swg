@@ -90,7 +90,7 @@ using Core
 #test
 {
     var text: String
-    for 70000
+    for _ in 70000
     {
         text.append("a")
     }

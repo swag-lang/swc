@@ -63,7 +63,7 @@ func unpackThunderScan(target: [*] u8, source: [..] const u8, width, rows: u64) 
             switch code >> 6
             {
             case 0:
-                for code & 63
+                for _ in code & 63
                 {
                     try row.put(row.last)
                 }

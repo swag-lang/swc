@@ -227,7 +227,7 @@ private func decodeGroup!{T}(states: [..] PacketDecoder,
         var outputLanes = Swag.lanesOf(output, stride, lanes)
         let ownOutput   = outputLanes.take()
         var group: Swag.TaskGroup
-        for lanes - 1
+        for _ in lanes - 1
         {
             let part     = stateLanes.take()
             let partHead = headLanes.take()
@@ -247,7 +247,7 @@ private func decodeGroup!{T}(states: [..] PacketDecoder,
     else
     {
         var group: Swag.TaskGroup
-        for lanes - 1
+        for _ in lanes - 1
         {
             let part     = stateLanes.take()
             let partHead = headLanes.take()

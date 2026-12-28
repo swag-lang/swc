@@ -120,7 +120,7 @@ using Swag
 {
     var integerZeros: ConcatBuffer
     integerZeros.addBytes("1")
-    for 800
+    for _ in 800
     {
         integerZeros.addNative('0'_u8)
     }
@@ -132,7 +132,7 @@ using Swag
 
     var decimalZeros: ConcatBuffer
     decimalZeros.addBytes("1")
-    for 800
+    for _ in 800
     {
         decimalZeros.addNative('0'_u8)
     }

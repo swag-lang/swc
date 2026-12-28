@@ -92,7 +92,7 @@ impl TracedTrial
         camera.distance *= 0.55
 
         // The second frame has the structures that the first one builds.
-        for 2
+        for _ in 2
         {
             expect result.renderer.render(ref result.world, camera, result.target, {0, 0, 0, 1})
         }

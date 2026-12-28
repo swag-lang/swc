@@ -777,7 +777,7 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
             renderer.setImageMemoryBudget(Swag.U64.Max)
             drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).residentBytes == TailBytes)
             Swag.require(image.stage == .Paused and image.resident == 1 and not image.recovering)
-            for 4
+            for _ in 4
             {
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             }
@@ -913,7 +913,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
 
     // The levels are read once a pass has seen their header. Under the JIT a read ends inside its
     // request, so the first pass can publish an image.
-    for 2
+    for _ in 2
     {
         waitForStreamLoader(ref streaming.loader)
         expect renderer.pumpImages()
@@ -1340,7 +1340,7 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
 
     func settle(renderer: *Renderer)
     {
-        for 200
+        for _ in 200
         {
             if not (expect renderer.serviceStreaming())
             {

@@ -47,7 +47,7 @@ func readMeshInstances(package: *const Package, object: ObjectExport, maximum: u
 
     try package.readSceneComponentHeader(ref reader, savesBounds)
     let lods = try reader.count(16)
-    for lods
+    for _ in lods
     {
         let globalFlags = try reader.number!{u8}()
         let classFlags  = try reader.number!{u8}()
@@ -108,7 +108,7 @@ private func readInstanceMatrices(reader: *Archive, count: u32, wide: bool)->Arr
 {
     var result: #returntype
     const Axes = [0_u32, 2, 1, 3]
-    for count
+    for _ in count
     {
         var matrix: Matrix4x4
         for row in 4

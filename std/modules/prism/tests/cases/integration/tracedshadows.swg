@@ -98,7 +98,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
 
     let target = try gpu.createTarget({width: SlabSize, height: SlabSize})
     defer gpu.destroyTarget(target)
-    for 48
+    for _ in 48
     {
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -118,7 +118,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         Swag.require(groundSample(open, viewProjection, umbra).red > groundSample(image, viewProjection, umbra).red + 0.1)
 
         renderer.settings.shadows.traced.distance = 0
-        for 2
+        for _ in 2
         {
             try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
@@ -255,7 +255,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let clear = Vector4{0, 0, 0, 1}
 
     renderer.settings.globalIllumination.enabled = false
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, clear)
         device.waitForShaderCooks()
@@ -350,7 +350,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     let defaults = renderer.settings.shadows
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {})
         device.waitForShaderCooks()
@@ -395,7 +395,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     var views: [2] Prism.RenderView = [
         {view: renderer.createView(), camera: camera, target: target, settings: renderer.settings},
         {view: renderer.createView(), camera: camera, target: other,  settings: biasedSettings}]
-    for 3
+    for _ in 3
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()

@@ -255,7 +255,7 @@ internal
             }
             else
             {
-                for .repeats
+                for _ in .repeats
                 {
                     .put(.previous)
                 }
@@ -276,7 +276,7 @@ internal
             }
             else
             {
-                for .zeros
+                for _ in .zeros
                 {
                     .put(0)
                 }
@@ -1463,7 +1463,7 @@ impl Deflate
 
                 // A tag rules out a collision without reading the candidate bytes.
                 // Always check the distance and bytes, including after a position wrap.
-                for 2
+                for _ in 2
                 {
                     let head         = cast(u16, heads & 0xFFFF)
                     let candidateTag = tags & TagMask

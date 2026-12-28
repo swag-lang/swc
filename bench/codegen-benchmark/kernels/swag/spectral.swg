@@ -44,7 +44,7 @@ func mulAtv(x: [..] const f64, y: [..] f64)
         g_U[i] = 1.0
     }
 
-    for 10
+    for _ in 10
     {
         mulAv(g_U, g_T)
         mulAtv(g_T, g_V)

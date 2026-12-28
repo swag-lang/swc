@@ -34,7 +34,7 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
     let fileName = Testing.tempFilePath("code-scroll-end-", ".cpp")
     defer discard catch File.delete(fileName)
     var source: String
-    for lines
+    for _ in lines
     {
         source += "int value = compute(argument, 42); // a line of source code\n"
     }
@@ -119,7 +119,7 @@ func jumpToEndThenWheel(lines: u32)
     let fileName = Testing.tempFilePath("code-jump-end-", ".cpp")
     defer discard catch File.delete(fileName)
     var source: String
-    for lines
+    for _ in lines
     {
         source += "int value = compute(argument, 42); // a line of source code\n"
     }
@@ -135,14 +135,14 @@ func jumpToEndThenWheel(lines: u32)
 
     view.editor.setFocus()
     host.keyPress(.End, .Control)
-    for 8
+    for _ in 8
     {
         settleCodeLoad(ref host, view)
     }
 
     let atEnd = view.editor.scrollPosition().y
     Swag.require(atEnd > 1000, Format.toString("jump: at % read %/% resident %", atEnd, view.bytesRead, view.fileSize, view.residentStart).toString())
-    for 12
+    for _ in 12
     {
         host.mouseWheel({450, 300}, -3)
         settleCodeLoad(ref host, view)

@@ -61,7 +61,7 @@ func openPooledMember(host: *Testing.HeadlessHost, explorer: *Explorer, name: st
     let pool   = ref window.archivePreviews
     let bytes  = expect Archive.Zip.load(root)
     let report = unwrap bytes.tryFindEntry("docs/readme.txt")
-    for Archive.PreviewPool.FileLimit - 1
+    for _ in Archive.PreviewPool.FileLimit - 1
     {
         let target = Testing.tempFilePath("scope-pooled-member-", ".txt")
         discard expect Archive.Zip.extractEntry(root, report, target, pool: pool)

@@ -811,7 +811,7 @@ private func decodeVarint(data: [*] const u8, offset: *u64)->u32
     // The loop is bounded so that a malformed value still terminates after 5 bytes.
     var result = cast(u32, lead & 127)
     var shift  = 7_u32
-    for 4
+    for _ in 4
     {
         let group = data[position]
         position += 1

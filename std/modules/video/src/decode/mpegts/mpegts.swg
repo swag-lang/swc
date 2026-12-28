@@ -174,7 +174,7 @@ impl StreamIndex
         var payload = PayloadReader{extension: track.part}
         var packet: Packet
         var span:   PayloadSpan
-        for MaxProbedPackets
+        for _ in MaxProbedPackets
         {
             if not (try packets.next(source, ref packet))
             {

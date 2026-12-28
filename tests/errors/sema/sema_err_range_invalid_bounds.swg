@@ -2,10 +2,10 @@
 
 #test
 {
-    for 4 to 4 {}
+    for _ in 4 to 4 {}
 
     // An exclusive range with equal bounds is empty, not invalid.
-    for 4 until 4 {}
+    for _ in 4 until 4 {}
 }
 
 #test
@@ -20,12 +20,12 @@
 
 #test
 {
-    for 5 until 4 {}     // swc-expected-error {{sema_err_range_invalid_bounds}}
+    for _ in 5 until 4 {}     // swc-expected-error {{sema_err_range_invalid_bounds}}
 }
 
 #test
 {
-    for 5 to 4 {}     // swc-expected-error {{sema_err_range_invalid_bounds}}
+    for _ in 5 to 4 {}     // swc-expected-error {{sema_err_range_invalid_bounds}}
 }
 
 #test

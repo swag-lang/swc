@@ -44,7 +44,7 @@ private func keepOrderedKernPairs(face: *Face, range: FontRange)->bool
         }
     }
 
-    for checked until count
+    for _ in checked until count
     {
         let key = cast(s64, Math.readBigEndian!{u32}(pairs, pair))
         if key <= previous
@@ -71,7 +71,7 @@ private func addKernPairs(face: *Face, range: FontRange)
     let count = pairs.count / 6
     face.kernPairs.reserve((face.kernPairs.count + count) * 2)
     var pair = 0_u64
-    for count
+    for _ in count
     {
         let value = Math.readBigEndian!{s16}(pairs, pair + 4)
         if value
@@ -116,7 +116,7 @@ func parseKern(face: *Face) fail
     let nTables = try readU16(table, 2)
     var offset  = 4_u64
 
-    for nTables
+    for _ in nTables
     {
         if offset + 6 > table.count
         {

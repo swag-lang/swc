@@ -41,7 +41,7 @@ func expectedCountOnes8(value: u8)->u8
     let input = cast(u16, value)
     var count = 0_u8
     var mask  = 1_u16
-    for 8
+    for _ in 8
     {
         if input & mask
         {
@@ -58,7 +58,7 @@ func expectedReverse8(value: u8)->u8
 {
     var result = 0_u16
     var source = cast(u16, value)
-    for 8
+    for _ in 8
     {
         result <<= 1
         result |= source & 1
@@ -131,7 +131,7 @@ func expectedCountOnes16(value: u16)->u16
     let input = cast(u32, value)
     var count = 0_u16
     var mask  = 1_u32
-    for 16
+    for _ in 16
     {
         if input & mask
         {
@@ -148,7 +148,7 @@ func expectedReverse16(value: u16)->u16
 {
     var result = 0_u32
     var source = cast(u32, value)
-    for 16
+    for _ in 16
     {
         result <<= 1
         result |= source & 1

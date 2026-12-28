@@ -40,7 +40,7 @@ private func expectEverywhere(source, expected: string)
         func work(start: u64)->u64
         {
         var x = start
-        for 200_000
+        for _ in 200_000
         {
         x = x * #wrap 6364136223846793005_u64 + #wrap 1442695040888963407_u64
         }
@@ -106,7 +106,7 @@ private func expectEverywhere(source, expected: string)
 
         var count: Swag.AtomicValue!{u32}
         var group: Swag.TaskGroup
-        for 20
+        for _ in 20
         {
         group.spawn(func|ref count|() { discard count.add(1) })
         }

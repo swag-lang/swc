@@ -7,7 +7,7 @@ func unbreakableMessage()->String
 {
     var result: #returntype
     result = "This will overwrite the original image.\n<i>Z:"
-    for 8
+    for _ in 8
     {
         result += "\\a-very-long-and-unbreakable-directory-name"
     }

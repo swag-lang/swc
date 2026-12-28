@@ -362,7 +362,7 @@ impl Track
         .hasSyncSampleTable = true
         .syncSamples.reserve(count)
         var previous = 0_u32
-        for count
+        for _ in count
         {
             let number = try source.readBigEndian!{u32}()
             if number <= previous
@@ -421,7 +421,7 @@ impl Track
         }
 
         .ctsEntries.reserve(count)
-        for count
+        for _ in count
         {
             let sampleCount = try source.readBigEndian!{u32}()
 
@@ -448,7 +448,7 @@ impl Track
         }
 
         .times.reserve(count)
-        for count
+        for _ in count
         {
             .times.add(TimeEntry{try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()})
         }
@@ -472,7 +472,7 @@ impl Track
 
         .chunks.reserve(count)
         var previous = 0_u32
-        for count
+        for _ in count
         {
             let entry = ChunkEntry{try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()}
             if entry.firstChunk <= previous
@@ -562,7 +562,7 @@ impl Track
         }
 
         .sizes.reserve(count)
-        for count
+        for _ in count
         {
             .sizes.add(.fixedSize)
         }
@@ -586,7 +586,7 @@ impl Track
         }
 
         .offsets.reserve(count)
-        for count
+        for _ in count
         {
             .offsets.add(wide ? try source.readBigEndian!{u64}() : cast(u64, (try source.readBigEndian!{u32}())))
         }
@@ -669,7 +669,7 @@ impl Track
         var decodeTime = 0_u64
         for run in durations
         {
-            for run.sampleCount
+            for _ in run.sampleCount
             {
                 if index >= frames.count
                 {
@@ -709,7 +709,7 @@ impl Track
         var time = 0_s64
         for entry in .times
         {
-            for entry.sampleCount
+            for _ in entry.sampleCount
             {
                 if result.count >= .sizes.count
                 {
@@ -738,7 +738,7 @@ impl Track
             // The minimum signed composition offset marks a non-display sample in an HEVC
             // image track. Keep that access unit in decode order as a reference.
             let hidden = .hidesUntimed and entry.offset == Swag.S32.Min
-            for entry.sampleCount
+            for _ in entry.sampleCount
             {
                 result[index] = hidden ? NoDisplayTime : result[index] + entry.offset
                 index         += 1
@@ -769,7 +769,7 @@ impl Track
 
             var offset = start
             let count  = tableIndex < .chunks.count ? cast(u64, .chunks[tableIndex].samplesPerChunk) : 0
-            for Math.min(count, .sizes.count - kept)
+            for _ in Math.min(count, .sizes.count - kept)
             {
                 let size = cast(u64, .sizes[kept])
                 if offset > sourceSize or size > sourceSize - offset
@@ -861,7 +861,7 @@ impl Track
             }
 
             var offset = .offsets[chunkIndex]
-            for mapping.samplesPerChunk
+            for _ in mapping.samplesPerChunk
             {
                 if sampleIndex >= .sizes.count
                 {

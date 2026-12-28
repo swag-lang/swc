@@ -127,7 +127,7 @@ impl NestWriter
         }
 
         let inner = .start(.inner, 0)
-        for 1 + .next(3) / 2
+        for _ in 1 + .next(3) / 2
         {
             .statement(scale)
         }

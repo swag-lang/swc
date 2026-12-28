@@ -41,7 +41,7 @@ using Swag, Core
     {
         for scale in [1.0_f32, 1.5]
         {
-            for 2
+            for _ in 2
             {
                 reference.begin({width: 144, height: 96})
                 gpu.begin(context)

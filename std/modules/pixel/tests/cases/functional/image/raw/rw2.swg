@@ -49,7 +49,7 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(preview)
     writer.writeBytes(largest)
-    for padding
+    for _ in padding
     {
         writer.writeLittleEndian(0xA6_u8)
     }

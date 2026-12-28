@@ -236,7 +236,7 @@ func floodFill(g: *Grid, startR, startC: u32, visited: [*] bool)->Region
     tail        += 1
     visited[startR * MaxDim + startC] = true
 
-    for MaxQueue
+    for _ in MaxQueue
     {
         if head >= tail
         {

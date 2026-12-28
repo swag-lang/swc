@@ -43,7 +43,7 @@ internal func selectExplorerPreviewPdf(window: *ViewerWindow, name: string)
 
 internal func completeExplorerPdfPreview(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for ViewerPdfPreview.PageLimit + 3
+    for _ in ViewerPdfPreview.PageLimit + 3
     {
         if not window.information.pdfPreview.started
         {

@@ -88,7 +88,42 @@ private enum AutoOperand: u8
 private struct AutoMap
 {
     index, source, scalar: NameId
-    locals: HashTable!{NameId, bool}
+    grid:      bool
+    partition: u32
+    locals:    HashTable!{NameId, bool}
+}
+
+// Accept only the runtime neighbor methods resolved in this closure and
+// offsets the device can lower. Their indices stay inside a nonempty grid.
+// The runtime checks both array lengths before dispatch.
+private func autoIndex(body: *Body, node: NodeId, map: *AutoMap)->bool
+{
+    if flatIndex(body, node, map.index, map.grid)
+    {
+        return true
+    }
+
+    let tree = body.tree()
+    if not map.grid or tree.kindOf(node) != .CallExpr
+    {
+        return false
+    }
+
+    let callee = tree.child(node, Slot.CallExpr.Callee)
+    let method = body.program.gridReads.tryFind(factKey(map.partition, callee))
+    if method == null
+    {
+        return false
+    }
+
+    let name = body.program.names.get(method.value)
+    let args = tree.childList(node, Slot.CallExpr.Arguments)
+    var delta: s32
+    return (name == "clampedIndex" or name == "wrappedIndex" or name == "mirroredIndex") and
+           gridField(body, callee, map.index, name) and
+           args.count == 2 and
+           neighborDelta(body, args[0], ref delta) and
+           neighborDelta(body, args[1], ref delta)
 }
 
 private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32)->AutoOperand
@@ -120,7 +155,7 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
 
     case .IndexExpr:
         if named(body, tree.child(node, Slot.IndexExpr.Value), map.source) and
-           named(body, tree.child(node, Slot.IndexExpr.Index), map.index)
+           autoIndex(body, tree.child(node, Slot.IndexExpr.Index), map)
         {
             return .Element
         }
@@ -148,10 +183,10 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     return .Invalid
 }
 
-private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, scalar: NameId)->bool
+private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, scalar: NameId, grid: bool, partition: u32)->bool
 {
     let tree = body.tree()
-    var map  = AutoMap{index, source, scalar}
+    var map  = AutoMap{index, source, scalar, grid, partition}
     for node in bindings
     {
         if tree.kindOf(node) != .SingleVarDecl or
@@ -185,7 +220,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
     return autoOperand(body, expression, ref map) == .Element
 }
 
-func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)->IrValue
+func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue, partition: u32)->IrValue
 {
     var target, source, second, scalar: RangeCapture
     if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar) or second.name != 0
@@ -207,7 +242,8 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 
     let iteration = program.nameOf(body.unit, names[0])
     let store     = statements[statements.count - 1]
-    if not writesElement(body, store, target.name, iteration, false)
+    let grid      = width != NoValue
+    if not writesElement(body, store, target.name, iteration, grid)
     {
         return NoValue
     }
@@ -220,18 +256,18 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     {
         if program.quiet != 0 or
            program.machine.isDevice or
-           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, scalar.name)
+           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, scalar.name, grid, partition)
         {
             return NoValue
         }
     }
-    else if bindings.count != 0 or not matchFill(body, store, iteration, ref base, ref factor)
+    else if grid or bindings.count != 0 or not matchFill(body, store, iteration, ref base, ref factor)
     {
         return NoValue
     }
 
     discard loadContext(program)
-    let service = transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
+    let service = grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
     let symbol  = program.find(runtimeScope(program), program.names.intern(service))
     if symbol == 0 or program.symbols[symbol].kind != .Function
     {
@@ -255,15 +291,23 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
             return NoValue
         }
 
-        var inputs = KernelInputs{index: iteration, source: source.name, scalar: scalar.name}
-        let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, false, false)
+        var inputs = KernelInputs{partition: partition, index: iteration, source: source.name, scalar: scalar.name}
+        let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, false)
         if shader.isError()
         {
             return NoValue
         }
 
         let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
-        let result   = emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Bool, {}, node)
+        if grid
+        {
+            let columns = Operand.value(Native.U32, width)
+            let rows    = Operand.value(Native.U32, height)
+            let placed  = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
+            return body.scalar(placed)
+        }
+
+        let result = emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Bool, {}, node)
         return body.scalar(result)
     }
 
@@ -943,9 +987,7 @@ private enum GridBorder: u8
     Mirror
 }
 
-// Only immediate neighbors are available on the device. Both axes have already
-// passed their bounds guards, so stepping only when in range cannot wrap.
-private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue, border: GridBorder, inside: *IrValue)->IrValue
+private func neighborDelta(body: *Body, node: NodeId, delta: *s32)->bool
 {
     let tree     = body.tree()
     let negative = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .SymMinus
@@ -955,19 +997,34 @@ private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, 
        not coefficient(body, amount, ref value) or
        value.bits > 1
     {
+        return false
+    }
+
+    deref delta = negative ? -cast(s32, value.bits) : cast(s32, value.bits)
+    return true
+}
+
+// Only immediate neighbors are available on the device. Both axes have already
+// passed their bounds guards, so stepping only when in range cannot wrap.
+private func neighborAxis(body: *Body, builder: *FunctionBuilder, node: NodeId, position, extent: IrValue, border: GridBorder, inside: *IrValue)->IrValue
+{
+    var delta: s32
+    if not neighborDelta(body, node, ref delta)
+    {
         return NoValue
     }
 
-    if value.bits == 0
+    if delta == 0
     {
         return position
     }
 
-    let zero    = builder.constant(.I32, 0)
-    let one     = builder.constant(.I32, 1)
-    let last    = builder.compute(.Sub, .I32, extent, one)
-    let canStep = negative ? builder.compare(.LtU, .I32, zero, position)
-                  : builder.compare(.LtU, .I32, position, last)
+    let negative = delta < 0
+    let zero     = builder.constant(.I32, 0)
+    let one      = builder.constant(.I32, 1)
+    let last     = builder.compute(.Sub, .I32, extent, one)
+    let canStep  = negative ? builder.compare(.LtU, .I32, zero, position)
+                   : builder.compare(.LtU, .I32, position, last)
     deref inside = canStep
     let step = builder.compute(.Select, .I32, one, zero, canStep)
     let next = builder.compute(negative ? IrOp.Sub : IrOp.Add, .I32, position, step)

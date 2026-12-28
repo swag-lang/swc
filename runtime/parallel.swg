@@ -1656,6 +1656,17 @@ private func parallelHardwareDecision(profile: *const ComputeProfile, state: Par
     return chooseCompute(.Auto, work, profile)
 }
 
+private func recordAutoDecision(trace: maybe *ParallelPlacementTrace, decision: ComputeDecision)->bool
+{
+    let usesGpu = decision.placement == .Gpu
+    if trace
+    {
+        trace.decision = decision
+        trace.attempted = usesGpu
+    }
+    return usesGpu
+}
+
 private func recordParallelFailure(trace: maybe *ParallelPlacementTrace, error: any)
 {
     if trace
@@ -1758,12 +1769,7 @@ internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, fac
 
     let state: ParallelAutoFillState = status ? status() : .Cold
     let decision = parallelHardwareDecision(ref profile, state, past - begin, 0)
-    if trace
-    {
-        trace.decision = decision
-        trace.attempted = decision.placement == .Gpu
-    }
-    if decision.placement != .Gpu
+    if not recordAutoDecision(trace, decision)
     {
         return false
     }
@@ -1926,12 +1932,7 @@ internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..]
 
     let count = past - begin
     let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
-    if trace
-    {
-        trace.decision = decision
-        trace.attempted = decision.placement == .Gpu
-    }
-    if decision.placement != .Gpu
+    if not recordAutoDecision(trace, decision)
     {
         return false
     }
@@ -2097,6 +2098,82 @@ internal func __parallelGridKernel(kernel: *const ShaderCode, values: [..] u32, 
 
 private alias ParallelGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32, u32) fail
 private var g_ParallelGridTransformProvider: maybe ParallelGridTransformProvider
+private var g_ParallelAutoGridProvider: maybe ParallelGridTransformProvider
+private var g_ParallelAutoGridStatus: maybe ParallelAutoTransformStatus
+
+// Registers an Auto-only rectangular map provider and its non-opening pipeline status.
+#[Swag.NoDoc]
+public func registerParallelAutoGridProvider(provider: ParallelGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoGridProvider = provider
+    g_ParallelAutoGridStatus = status
+}
+
+// Runs a proven total rectangular map on hardware when the cost model selects it.
+// Only a successful provider call publishes a new destination.
+#[Swag.NoDoc]
+internal func __parallelTryAutoGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
+                                            width, height, scalar: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+    if count > U32.Max or count > source.count or count > values.count
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let read = source[until count]
+    let write = values[until count]
+    catch checkParallelTransform(read, write) as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoGridProvider
+    let status = g_ParallelAutoGridStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, read, width, height, scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
 
 // Registers the optional synchronous provider for a grid with separate input and output.
 #[Swag.NoDoc]

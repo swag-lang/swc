@@ -189,3 +189,16 @@ func parallelAutoTransformState(shader: *const Swag.Shader.Code)->Swag.ParallelA
     }
     return .Cold
 }
+
+func parallelAutoGridTransform(shader: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32,
+                               width, height, scalar: u32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        try parallelGridTransformWithContext(ref session.compute, shader, values, source, width, height, scalar)
+        return
+    }
+
+    try parallelGridTransformHardware(shader, values, source, width, height, scalar)
+}

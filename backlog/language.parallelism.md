@@ -417,6 +417,7 @@ of simplicity when every useful helper needs an unchecked contract.
   Pixel ImageBatch exposes it through an opt-in profile and trace. A separate opt-in profile enables
   unqualified proven affine fills. `Swag.setParallelComputeProfile` also covers exact pointwise
   unsigned maps that copy or combine one disjoint input and an optional scalar with bitwise operations.
+  Rectangular maps accept same-index or immediate clamp, wrap or mirror reads with those operations.
   `#cpu` bypasses selection. A bounded scope reuses the device and exact cached pipelines and remembers
   deterministic startup failures. A placement trace reports the reason, an attempted provider and any
   fallback error. The loop default without a profile remains CPU.

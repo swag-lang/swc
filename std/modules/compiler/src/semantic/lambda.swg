@@ -48,7 +48,8 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 }
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue, isVolume = false, partition: maybe *u32 = null)->Operand
+func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue, isVolume = false,
+                    partition: maybe *u32 = null, deviceRange = false)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -64,7 +65,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     var values:   Array!{Operand}
     body.destination = {}
     if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0,
-                                        ref captures, ref values, gridWidth, gridHeight, isVolume, partition != null)
+                                        ref captures, ref values, gridWidth, gridHeight, isVolume, deviceRange)
     {
         return Operand.error()
     }

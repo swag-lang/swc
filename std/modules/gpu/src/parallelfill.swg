@@ -276,6 +276,13 @@ func parallelGridTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, v
     var compute: ComputeContext
     try compute.open(device)
     defer compute.close()
+    try parallelGridTransformWithContext(ref compute, kernel, values, source, width, height, scalar)
+}
+
+func parallelGridTransformWithContext(compute: *ComputeContext, kernel: *const Swag.Shader.Code, values: [..] u32,
+                                      source: [..] const u32, width, height, scalar: u32) fail
+    where waits
+{
     if kernel.constantSize == #sizeof(ParallelGridTransformPush)
     {
         let bind = func|width, height|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelGridTransformPush
@@ -412,5 +419,6 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelGridProvider(ref parallelGridHardware)
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
+    Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)
 }

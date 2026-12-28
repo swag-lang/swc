@@ -96,7 +96,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
         // Check the ordinary body even though the device runs a specialized kernel.
         var captures:  Array!{Operand}
         var partition: u32
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, height, dimensions == 3, ref partition)
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, height, dimensions == 3, ref partition, deviceRange: true)
         if not low.isError() and not high.isError() and not closure.isError()
         {
             // The final anonymous extents serve only the CPU partition.
@@ -112,15 +112,16 @@ func lowerParallelFor(body: *Body, node: NodeId)
         return
     }
 
-    // Only the unqualified one-dimensional form may opt in to an automatic fill or map.
+    // Unqualified numeric ranges and rectangles may opt in to an automatic fill or map.
     // Keep the native closure and its original captured place for either outcome.
     let captureCount = tree.childList(lambda, Slot.ClosureExpr.Captures).count
-    let candidate    = dimensions == 0 and
+    let candidate    = (dimensions == 0 or dimensions == 2) and
                        flags & NodeFlag.ParallelCpu == 0 and
-                       captureCount >= 1 and
+                       captureCount >= (dimensions == 2 ? 2 : 1) and
                        captureCount <= 3
-    var captured: Array!{Operand}
-    let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured)
+    var captured:  Array!{Operand}
+    var partition: u32
+    let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured, width, height, partition: ref partition)
                   : width == NoValue ? evaluateValue(body, lambda)
                   : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: height, isVolume: dimensions == 3)
     if low.isError() or high.isError() or closure.isError()
@@ -129,9 +130,11 @@ func lowerParallelFor(body: *Body, node: NodeId)
     }
 
     var done = NoValue
-    if candidate
+    if candidate and captured.count >= captureCount
     {
-        let placed = tryAutoRange(body, node, lambda, low, high, captured.toSlice())
+        // The extra anonymous grid extents belong to the native closure. Both
+        // implementations use the same domain and user capture snapshots.
+        let placed = tryAutoRange(body, node, lambda, low, high, captured.toSlice()[until captureCount], width, height, partition)
         if placed != NoValue
         {
             let native = body.builder.addBlock()

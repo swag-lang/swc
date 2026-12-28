@@ -44,9 +44,9 @@ impl Surface
         let chromaWidth  = cast(s32, .planeWidth(1))
         let chromaHeight = cast(s32, .planeHeight(1))
         return {
-            luma: planeSamples(unwrap .planes[0], .strides[0], width, height),
-            chromaB: planeSamples(unwrap .planes[1], .strides[1], chromaWidth, chromaHeight),
-            chromaR: planeSamples(unwrap .planes[2], .strides[1], chromaWidth, chromaHeight),
+            luma: planeSamples(Swag.makeSlice(unwrap .planes[0], .strides[0] * .height), .strides[0], width, height),
+            chromaB: planeSamples(Swag.makeSlice(unwrap .planes[1], .strides[1] * .planeHeight(1)), .strides[1], chromaWidth, chromaHeight),
+            chromaR: planeSamples(Swag.makeSlice(unwrap .planes[2], .strides[1] * .planeHeight(2)), .strides[1], chromaWidth, chromaHeight),
             lumaStride: .strides[0],
             chromaStride: .strides[1],
             width,
@@ -92,15 +92,15 @@ impl Surface
 
     private mtd const copyDeepPlanes!{T}(target: *DeepFrame)
     {
-        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, cast([*] const T, unwrap .planes[0]), .strides[0], .width, .height)
+        copyDeepPlane!{T}(target.luma.toSlice(), target.strideLuma, Swag.makeSlice(cast([*] const T, unwrap .planes[0]), .strides[0] * .height), .strides[0], .width, .height)
         if .planeCount == 1
         {
             target.clearChroma()
             return
         }
 
-        copyDeepPlane!{T}(target.chromaB.storage(), target.strideChroma, cast([*] const T, unwrap .planes[1]), .strides[1], .planeWidth(1), .planeHeight(1))
-        copyDeepPlane!{T}(target.chromaR.storage(), target.strideChroma, cast([*] const T, unwrap .planes[2]), .strides[2], .planeWidth(2), .planeHeight(2))
+        copyDeepPlane!{T}(target.chromaB.toSlice(), target.strideChroma, Swag.makeSlice(cast([*] const T, unwrap .planes[1]), .strides[1] * .planeHeight(1)), .strides[1], .planeWidth(1), .planeHeight(1))
+        copyDeepPlane!{T}(target.chromaR.toSlice(), target.strideChroma, Swag.makeSlice(cast([*] const T, unwrap .planes[2]), .strides[2] * .planeHeight(2)), .strides[2], .planeWidth(2), .planeHeight(2))
     }
 
     private mtd const convertPlanes!{T}(target: *PlanarFrame)

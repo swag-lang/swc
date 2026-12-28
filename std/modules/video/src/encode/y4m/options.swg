@@ -3,6 +3,7 @@
 //! Not supported: Monochrome, interlaced, or full-range output.
 //! Role: This file owns the public chroma-sampling options for Y4M streams.
 //
+#global #[Swag.StrictSafety]
 #global namespace Y4m
 #global export
 

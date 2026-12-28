@@ -562,4 +562,4 @@ private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8,
 
 private func samplesOf!{T}(plane: *Array!{u8})->[..] T
     where result from plane
-    => Swag.makeSlice(cast([*] T, plane.storage()), plane.count / #sizeof(T))
+        => Swag.makeSlice(cast([*] T, plane.storage()), plane.count / #sizeof(T))

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors, Core.Math, Pixel
@@ -98,6 +99,7 @@ impl DeepFrame
     // primaries that [[Pixel.ColorPrimaries.fromCicp]] does not know.
     mtd const convertToLinear(target: *Image) fail
         where ends target
+        where lends target
     {
         if not .color.isHighDynamicRange()
         {
@@ -176,9 +178,9 @@ internal impl DeepFrame
         .color       = source.color
         .fieldOrder  = source.fieldOrder
         let chromaRows = cast(u64, .chromaHeight())
-        copyDeepPlane!{u8}(.luma.storage(), .strideLuma, source.luma.storage(), source.strideLuma, .strideLuma, cast(u64, .height))
-        copyDeepPlane!{u8}(.chromaB.storage(), .strideChroma, source.chromaB.storage(), source.strideChroma, .strideChroma, chromaRows)
-        copyDeepPlane!{u8}(.chromaR.storage(), .strideChroma, source.chromaR.storage(), source.strideChroma, .strideChroma, chromaRows)
+        copyDeepPlane!{u8}(.luma.toSlice(), .strideLuma, source.luma.toSlice(), source.strideLuma, .strideLuma, cast(u64, .height))
+        copyDeepPlane!{u8}(.chromaB.toSlice(), .strideChroma, source.chromaB.toSlice(), source.strideChroma, .strideChroma, chromaRows)
+        copyDeepPlane!{u8}(.chromaR.toSlice(), .strideChroma, source.chromaR.toSlice(), source.strideChroma, .strideChroma, chromaRows)
     }
 
     // Copies this field into every other row of `target`, from `row` on. The target is twice as high.
@@ -187,9 +189,9 @@ internal impl DeepFrame
         let lumaRows   = cast(u64, .height)
         let chromaRows = cast(u64, .chromaHeight())
         let chroma     = row * target.strideChroma
-        copyDeepPlane!{u16}(target.luma.storage() + row * target.strideLuma, 2 * target.strideLuma, .luma.storage(), .strideLuma, .strideLuma, lumaRows)
-        copyDeepPlane!{u16}(target.chromaB.storage() + chroma, 2 * target.strideChroma, .chromaB.storage(), .strideChroma, .strideChroma, chromaRows)
-        copyDeepPlane!{u16}(target.chromaR.storage() + chroma, 2 * target.strideChroma, .chromaR.storage(), .strideChroma, .strideChroma, chromaRows)
+        copyDeepPlane!{u16}(target.luma.toSlice()[row * target.strideLuma until], 2 * target.strideLuma, .luma.toSlice(), .strideLuma, .strideLuma, lumaRows)
+        copyDeepPlane!{u16}(target.chromaB.toSlice()[chroma until], 2 * target.strideChroma, .chromaB.toSlice(), .strideChroma, .strideChroma, chromaRows)
+        copyDeepPlane!{u16}(target.chromaR.toSlice()[chroma until], 2 * target.strideChroma, .chromaR.toSlice(), .strideChroma, .strideChroma, chromaRows)
     }
 
     // Sizes this frame to weave two pictures like `field` into it.
@@ -206,15 +208,15 @@ internal impl DeepFrame
 }
 
 // Copies rows of samples whose pitches are in samples.
-internal func copyDeepPlane!{T}(target: [*] u16, targetStride: u64, source: [*] const T, sourceStride, width, height: u64)
+internal func copyDeepPlane!{T}(target: [..] u16, targetStride: u64, source: [..] const T, sourceStride, width, height: u64)
 {
     for row in height
     {
-        let output = target + row * targetStride
-        let input  = source + row * sourceStride
+        let output = target[row * targetStride until row * targetStride + width]
+        let input  = source[row * sourceStride until row * sourceStride + width]
         #static if T == u16
         {
-            Memory.copy(output, input, width * #sizeof(u16))
+            Slice.copy(output, input)
         }
         else
         {

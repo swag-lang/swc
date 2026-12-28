@@ -1,6 +1,7 @@
 //! Format: AV1 constant tables of the inter prediction.
 //! Role: Holds interpolation kernels, blending masks and the reciprocals of the warp models.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

@@ -1,6 +1,7 @@
 //! Format: AV1 header fields.
 //! Role: Reads the fixed and variable-length fields of AV1 headers from bounded bytes.
 //
+#global #[Swag.StrictSafety]
 #global namespace Av1
 #global internal
 

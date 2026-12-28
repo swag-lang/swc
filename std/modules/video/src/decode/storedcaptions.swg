@@ -3,6 +3,7 @@
 //! Not supported: Pictures the container compressed.
 //! Role: This file reads the start of stored pictures for captions, and tells soon whether a film has any.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core
@@ -51,6 +52,7 @@ impl StoredCaptions
     mtd accept(head: [..] const u8, time: f64)
         where ends .data.pairs
         where ends .times
+        where ends .rbsp
     {
         if .isOver
         {
@@ -66,6 +68,7 @@ impl StoredCaptions
     // Takes the start of the second field of the last picture.
     mtd addPart(head: [..] const u8)
         where ends .data.pairs
+        where ends .rbsp
     {
         if .kind == .Mpeg2
         {

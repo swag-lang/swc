@@ -3,6 +3,7 @@
 //! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative context initialization, scaling, and prediction tables.
 //
+#global #[Swag.StrictSafety]
 #global namespace Hevc
 #global internal
 

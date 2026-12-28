@@ -1,6 +1,7 @@
 //! Format: VP9 reference syntax.
 //! Role: Derives the entropy contexts of a block's references from the blocks above and to the left.
 //
+#global #[Swag.StrictSafety]
 #global namespace Vp9
 #global internal
 

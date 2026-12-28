@@ -1,6 +1,7 @@
 //! Format: Recovery point message of H.264 supplemental enhancement information.
 //! Role: This file tells where a decode can start without an IDR picture.
 //
+#global #[Swag.StrictSafety]
 #global namespace H264
 #global internal
 

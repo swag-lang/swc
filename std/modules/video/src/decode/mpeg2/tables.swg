@@ -3,6 +3,7 @@
 //! Not supported: The macroblock types of the spatial and SNR scalability extensions.
 //! Role: This file owns the constant tables of the syntax and the lookup tables derived from them.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg2
 #global internal
 

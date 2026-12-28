@@ -3,6 +3,7 @@
 //! Not supported: This file does not parse a container nor decode a sound format.
 //! Role: This file owns how packets with approximate times become one sound without a gap or an overlap.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Audio
@@ -36,8 +37,6 @@ struct TimedSound
     priming:      u32            // Sample frames at the start that the encoder added and that are not heard.
     language:     String
 
-    layout: maybe IByteLayout     // Maps the packets onto the file when their offsets address something else.
-
     packets:  Array!{SoundPacket}
     anchors:  Array!{SoundAnchor}
     expected: f64     // Time in seconds at which the last packet ends.
@@ -64,8 +63,9 @@ impl TimedSound
 
     // Opens the track in the file `path`, on the timeline that starts at `origin` seconds.
     //
-    // Sound from before that is not heard. A track that ends before it is silent.
-    mtd open(path: string, origin: f64)->SoundFile fail
+    // Sound from before that is not heard. A track that ends before it is silent. `layout` maps the packets
+    // onto the file when their offsets address something else, and has to outlive the result.
+    mtd open(path: string, origin: f64, layout: maybe IByteLayout = null)->SoundFile fail
     {
         var packets: Array!{SoundPacket}
         packets.reserve(.packets.count)
@@ -120,7 +120,7 @@ impl TimedSound
             channelOrder: .channelOrder.toSlice(),
             timelineStartSeconds: Math.max(start - origin + cast(f64, unheard) / cast(f64, .sampleRate), 0),
             language: .language.toString(),
-            layout: .layout}
+            layout: layout}
         let sampleBits = Audio.pcmSampleBits(.encoding)
         if sampleBits
         {

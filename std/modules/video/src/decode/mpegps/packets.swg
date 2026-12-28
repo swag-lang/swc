@@ -3,6 +3,7 @@
 //! Not supported: Scrambled packets and the program stream map and directory, which are passed over.
 //! Role: This file finds the payload of every packet and the time it states.
 //
+#global #[Swag.StrictSafety]
 #global namespace MpegPs
 #global internal
 
@@ -66,6 +67,7 @@ impl PacketReader
     // Finds the next packet of sound or pictures from the cursor of `source`. Returns false at
     // the end of the program.
     mtd next(source: *ByteSource, packet: *Packet)->bool fail
+        where ends source.window
     {
         while source.remaining() >= 6
         {

@@ -3,6 +3,7 @@
 //! Not supported: Color and contrast changes during a display, which keep their first state, and the 8-bit units of HD DVD.
 //! Role: This file decodes the self-contained units of one track.
 //
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Subtitle
 
@@ -258,7 +259,7 @@ impl VobSubDecoder
                 let stated = code >> 2
                 let run    = stated ? Math.min(stated, width - at) : width - at
                 let start  = cast(u64, row) * width + at
-                Memory.set(output.storage() + start, cast(u8, code & 3), run)
+                Slice.fill(output.toSlice()[start until start + run], cast(u8, code & 3))
                 at += run
             }
 
@@ -271,6 +272,7 @@ impl VobSubDecoder
 impl IPictureDecoder for VobSubDecoder
 {
     mtd impl decode(packet: [..] const u8) fail
+        where ends .unit
     {
         .unit.add(packet)
         if isWholeUnit(.unit.toSlice())

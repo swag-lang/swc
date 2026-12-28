@@ -3,6 +3,7 @@
 //! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns what is known of the encoders that departed from the format, and how a stream names its encoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mpeg4
 #global internal
 

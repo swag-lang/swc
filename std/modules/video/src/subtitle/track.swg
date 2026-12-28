@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace Subtitle
 
@@ -1014,16 +1015,18 @@ impl Track
     #[Swag.NoInline]
     mtd const cueEndTime(index: u64)->f64 => index < .cues.count ? .cues[index].endSeconds : 0
 
-    // Borrows the UTF-8 bytes for one cue. The pointer remains valid while the track is alive.
+    // Borrows the UTF-8 bytes for one cue, or returns null outside the track. They remain valid while the track is alive.
     #[Swag.NoInline]
-    mtd const cueTextData(index: u64)->maybe [*] const u8
+    mtd const cueTextData(index: u64)->maybe [..] const u8
     {
         if index >= .cues.count
         {
             return null
         }
 
-        return cast([*] const u8, .textStorage.storage()) + .cues[index].textOffset
+        let cue  = ref .cues[index]
+        let text = Slice.asBytes(.textStorage.toSlice())
+        return text[cue.textOffset until cue.textOffset + cue.textLength]
     }
 
     // Returns the UTF-8 byte count for one cue, or zero outside the track.
@@ -1190,12 +1193,12 @@ impl Track
         let allocator   = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
         with let result = Memory.new!{Track}(allocator)
         {
-            .allocationAllocator        = allocator
-            .name.allocator             = allocator
-            .language.allocator         = allocator
-            .cues.allocator             = allocator
-            .textStorage.allocator      = allocator
-            .voiceAnnotations.allocator = allocator
+            .allocationAllocator = allocator
+            .name.setAllocator(allocator)
+            .language.setAllocator(allocator)
+            .cues.setAllocator(allocator)
+            .textStorage.setAllocator(allocator)
+            .voiceAnnotations.setAllocator(allocator)
         }
 
         defer #fail Memory.delete(result, allocator)
@@ -1237,6 +1240,7 @@ impl Track
     internal mtd addShownCue(startSeconds, endSeconds: f64, text: string)
         where ends .cues
         where ends .voiceAnnotations
+        where ends .textStorage
     {
         if not .cues.isEmpty() and
            .cues.back().endSeconds == startSeconds and
@@ -1251,6 +1255,7 @@ impl Track
 
     // Names the track and its syntax once it is known to hold something.
     internal mtd describe(name: string, format: Format)
+        where ends .name
     {
         .name   = name
         .format = format
@@ -1268,7 +1273,7 @@ impl Track
             return
         }
 
-        let cue = .cues.emplaceInitAddress()
+        var cue: Cue
         cue.startSeconds         = startSeconds
         cue.endSeconds           = endSeconds
         cue.textOffset           = .textStorage.length
@@ -1279,10 +1284,11 @@ impl Track
         cue.sourceLine           = sourceLine
         cue.firstVoice           = .voiceAnnotations.count
         cue.voiceCount           = voices.count
-        .textStorage             += text
-        .textStorage             += identifier
-        .textStorage             += timingSettings
-        .textStorage             += sourceBlock
+        .cues.add(cue)
+        .textStorage += text
+        .textStorage += identifier
+        .textStorage += timingSettings
+        .textStorage += sourceBlock
         for ref voice in voices
         {
             .voiceAnnotations.add(VoiceAnnotation{.textStorage.length, voice.length})
@@ -1316,6 +1322,7 @@ impl Track
     internal mtd addWebVttCue(startSeconds, endSeconds: f64, payload, identifier, timingSettings: string)
         where ends .cues
         where ends .voiceAnnotations
+        where ends .textStorage
     {
         var text:   String
         var voices: Array!{String}

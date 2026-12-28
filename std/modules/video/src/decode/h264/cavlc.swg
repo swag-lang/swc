@@ -249,8 +249,8 @@ func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)
     Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(C))
 
     // The position is written back on every way out, a failure included.
-    let data = unwrap bits.data
-    let size = bits.size
+    let data = bits.data.buffer
+    let size = bits.data.count
     var pos  = bits.bitPos
 
     // coeff_token: total coefficients and trailing ones. A leaf packs the consumed bit count

@@ -3,6 +3,7 @@
 //! Not supported: This file does not decode a picture format.
 //! Role: This file owns an indexed track of MPEG-4 Part 2 or VC-1 pictures.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors, Pixel

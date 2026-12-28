@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Panasonic RW2 and Leica RWL with the cameras' TIFF-derived header.
 //! Role: Selects a JPEG from the two preview tags and optional EXIF thumbnails.
 
@@ -17,7 +18,7 @@ internal struct Rw2Root
 
 internal func hasRw2Magic(bytes: [..] const u8)->bool =>
     bytes.count >= Rw2HeaderSize and
-    Tiff.rd32(bytes.buffer, true) == 0x00554949 and
+    Tiff.rd32(bytes, 0, true) == 0x00554949 and
     Slice.equals(bytes[8 until 8 + Rw2Magic.count], Rw2Magic)
 
 internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
@@ -27,13 +28,13 @@ internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
         fail InvalidFormatError{"Panasonic RAW header has an invalid signature"}
     }
 
-    let offset = cast(u64, Tiff.rd32(bytes.buffer + 4, true))
+    let offset = cast(u64, Tiff.rd32(bytes, 4, true))
     if offset < Rw2HeaderSize or offset > bytes.count - 2
     {
         fail InvalidFormatError{"Panasonic RAW root directory is outside the file"}
     }
 
-    let count   = Tiff.rd16(bytes.buffer + offset, true)
+    let count   = Tiff.rd16(bytes, offset, true)
     let entries = offset + 2
     if cast(u64, count) * 12 + 4 > bytes.count - entries
     {
@@ -44,8 +45,8 @@ internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
     for index in count
     {
         let entry = entries + cast(u64, index) * 12
-        let field = bytes.buffer + entry
-        switch Tiff.rd16(field, true)
+        let field = bytes[entry until]
+        switch Tiff.rd16(field, 0, true)
         {
         case 0x002E:
             result.previews[0] = entry
@@ -54,9 +55,9 @@ internal func readRw2Root(bytes: [..] const u8)->Rw2Root fail
             result.previews[1] = entry
 
         case 0x0112:
-            if Tiff.rd16(field + 2, true) == 3 and Tiff.rd32(field + 4, true) == 1
+            if Tiff.rd16(field, 2, true) == 3 and Tiff.rd32(field, 4, true) == 1
             {
-                let orientation = Tiff.rd16(field + 8, true)
+                let orientation = Tiff.rd16(field, 8, true)
                 if orientation <= 8
                 {
                     result.orientation = orientation
@@ -93,15 +94,15 @@ private func rw2JpegLength(bytes: [..] const u8)->u64
 
 private func readRw2Jpeg(bytes: [..] const u8, entry: u64, orientation: u32)->Candidate fail
 {
-    let field = bytes.buffer + entry
-    let declaredLength = cast(u64, Tiff.rd32(field + 4, true))
+    let field = bytes[entry until]
+    let declaredLength = cast(u64, Tiff.rd32(field, 4, true))
     if not declaredLength or declaredLength > Swag.S32.Max
     {
         return {}
     }
 
-    let kind   = Tiff.rd16(field + 2, true)
-    let offset = cast(u64, Tiff.rd32(field + 8, true))
+    let kind   = Tiff.rd16(field, 2, true)
+    let offset = cast(u64, Tiff.rd32(field, 8, true))
     if (kind != 7 and kind != 1) or
        declaredLength <= 4 or
        offset < Rw2HeaderSize or

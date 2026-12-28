@@ -3,6 +3,7 @@
 //! Role: This file splits one entropy-coded scan between workers.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -29,16 +30,18 @@ private struct McuStart
 // lane before it, both lanes read the same codes, so the result no longer depends on the guess.
 private struct ScanLane
 {
-    scan:        maybe *const Decoder
-    bytes:       maybe [*] const u8     // Scan bytes up to the marker that ends them.
-    byteCount:   u64
+    #[Swag.View]
+    scan: maybe *const ScanTables
+    #[Swag.View]
+    bytes:       [..] const u8 = []     // Scan bytes up to the marker that ends them.
     offset:      u64     // Next byte. Padding continues past the end of the scan.
     stuffs:      u64     // Stuffed bytes before the next byte.
     bits:        u64
     count:       s32
     predictors:  [MaxComponents] s16
     starts:      Array!{McuStart}
-    tokens:      Array!{u16}
+    tokens:      Array!{u16}     // With room for the next ones.
+    tokenCount:  u64
     lastInvalid: u64     // Index after the last MCU with an invalid code.
 }
 
@@ -48,15 +51,14 @@ private impl ScanLane
     mtd const position()->u64 => (.offset - .stuffs) * 8 - cast(u64, .count)
 
     // Reports whether the last MCU used bits that the scan does not hold.
-    mtd const isPastEnd()->bool => .offset > .byteCount and (.offset - .byteCount) * 8 > cast(u64, .count)
+    mtd const isPastEnd()->bool => .offset > .bytes.count and (.offset - .bytes.count) * 8 > cast(u64, .count)
 
     #[Swag.NoInline]
     mtd nextWord()->u32
     {
-        let source = unwrap .bytes
-        if .offset + 4 <= .byteCount
+        if .offset + 4 <= .bytes.count
         {
-            let word = deref cast(*const u32, source + .offset)
+            let word = Slice.loadAt!{u32}(.bytes, .offset)
             let low  = word & 0x7F7F_7F7F_u32
             if ((low + 0x0101_0101_u32) & word & 0x8080_8080_u32) == 0
             {
@@ -69,9 +71,9 @@ private impl ScanLane
         for 4
         {
             var value = 0xFF_u8
-            if .offset < .byteCount
+            if .offset < .bytes.count
             {
-                value = source[.offset]
+                value = .bytes[.offset]
                 if value == 0xFF
                 {
                     .offset += 1
@@ -107,7 +109,7 @@ private impl ScanLane
     }
 
     #[Swag.NoInline]
-    mtd readLongCode(tree: [*] const s32, prefix, prefixBits: s32, bits: *u64, count: *s32)->s32
+    mtd readLongCode(tree: [..] const s32, prefix, prefixBits: s32, bits: *u64, count: *s32)->s32
     {
         .skip(bits, count, prefixBits)
         var value = prefix
@@ -123,24 +125,27 @@ private impl ScanLane
 
     // Decodes one MCU after recording its start.
     mtd decodeMcu()
+        where ends .starts
+        where ends .tokens
     {
         let scan     = unwrap .scan
-        let capacity = .tokens.count + cast(u64, scan.blocksPerMcu) * MaxBlockTokens
-        if capacity > .tokens.capacity
+        let first    = .tokenCount
+        let capacity = first + cast(u64, scan.blocksPerMcu) * MaxBlockTokens
+        if capacity > .tokens.count
         {
-            .tokens.reserve(capacity * 2)
+            .tokens.resize(capacity * 2)
         }
 
-        .starts.add({.position(), .tokens.count, .predictors})
-        let first  = .tokens.storage()
-        var output = first + .tokens.count
+        .starts.add({.position(), first, .predictors})
+        let output = .tokens.toSlice()[first until capacity]
+        var at     = 0_u64
         var bits   = .bits
         var count  = .count
         var valid  = true
         for mcuBlock in scan.blocksPerMcu
         {
             let block = ref scan.baselineBlocks[mcuBlock]
-            let dc    = unwrap block.dc
+            let dc    = ref scan.h[block.dc]
             var size  = dc.lookUp[bits >> (64 - HuffLookupBits)]
             if size < 0
             {
@@ -159,15 +164,14 @@ private impl ScanLane
                 deref predictor = cast #wrap(s16, difference + deref predictor)
             }
 
-            output[0] = cast #bit(u16, deref predictor)
-            output    += 1
+            output[at] = cast #bit(u16, deref predictor)
+            at         += 1
 
-            let ac     = unwrap block.ac
-            let lookup = ac.baselineAc.storage()
-            var k      = 1
+            let ac = ref scan.h[block.ac]
+            var k  = 1
             while k < 64
             {
-                let entry = lookup[bits >> (64 - BaselineAcLookupBits)]
+                let entry = ac.baselineAc[bits >> (64 - BaselineAcLookupBits)]
                 if entry >= 1 << 24
                 {
                     .skip(ref bits, ref count, entry >> 24)
@@ -179,9 +183,9 @@ private impl ScanLane
                     }
 
                     let amplitude = (entry << 8) >> 24
-                    output[0] = cast #wrap(u16, (amplitude << PositionBits) | k)
-                    output    += 1
-                    k         += 1
+                    output[at] = cast #wrap(u16, (amplitude << PositionBits) | k)
+                    at         += 1
+                    k          += 1
                     continue
                 }
 
@@ -225,26 +229,26 @@ private impl ScanLane
 
                 if amplitude > WideValue and amplitude < -WideValue
                 {
-                    output[0] = cast #wrap(u16, (amplitude << PositionBits) | k)
+                    output[at] = cast #wrap(u16, (amplitude << PositionBits) | k)
                 }
                 else
                 {
-                    output[0] = cast #wrap(u16, (WideValue << PositionBits) | k)
-                    output[1] = cast #wrap(u16, amplitude)
-                    output    += 1
+                    output[at]     = cast #wrap(u16, (WideValue << PositionBits) | k)
+                    output[at + 1] = cast #wrap(u16, amplitude)
+                    at             += 1
                 }
 
-                output += 1
-                k      += 1
+                at += 1
+                k  += 1
             }
 
-            output[0] = 0
-            output    += 1
+            output[at] = 0
+            at         += 1
         }
 
-        .bits         = bits
-        .count        = count
-        .tokens.count = cast(u64, output - first)
+        .bits       = bits
+        .count      = count
+        .tokenCount = first + at
         if not valid
         {
             .lastInvalid = .starts.count
@@ -253,9 +257,11 @@ private impl ScanLane
 
     // Decodes up to the position where the next lane starts.
     mtd run(limit, maximumMcus: u64)
+        where ends .starts
+        where ends .tokens
     {
         // Common scans hold about one coefficient for every five bits.
-        .tokens.reserve((limit - .position()) / 5)
+        .tokens.resize((limit - .position()) / 5)
         .bits  = cast(u64, .nextWord()) << 32
         .count = 32
         while .position() < limit and .starts.count <= maximumMcus
@@ -264,35 +270,23 @@ private impl ScanLane
         }
     }
 
-    // Continues to the first MCU that `next` also found. Returns its index there, or its count.
-    mtd join(next: *const ScanLane, maximumMcus: u64)->u64
+    // Returns the index of the first MCU from `first` on that starts at `position` or after it, or the number of them.
+    mtd const startAfter(first, position: u64)->u64
     {
-        var index = 0_u64
-        while .starts.count <= maximumMcus
+        var index = first
+        while index < .starts.count and .starts[index].position < position
         {
-            let position = .position()
-            while index < next.starts.count and next.starts[index].position < position
-            {
-                index += 1
-            }
-
-            if index == next.starts.count or next.starts[index].position == position
-            {
-                return index
-            }
-
-            .decodeMcu()
+            index += 1
         }
 
-        return next.starts.count
+        return index
     }
 }
 
 // The lanes of one scan. Joining them gives the lane and the predictors of every MCU.
 internal struct JoinedLanes
 {
-    lanes:   [ScanLanes] ScanLane
-    count:   u64
+    lanes:   Array!{ScanLane}
     firsts:  [ScanLanes] u64         // First MCU of each lane in step with the scan.
     bases:   [ScanLanes + 1] u64     // Scan index of that MCU.
     offsets: [ScanLanes][MaxComponents] s16     // DC predictors in front of each lane.
@@ -300,31 +294,51 @@ internal struct JoinedLanes
 
 private impl JoinedLanes
 {
+    // Continues a lane to the first MCU that the next one also found. Returns its index there, or its count.
+    mtd continueLane(lane, maximumMcus: u64)->u64
+        where ends .lanes
+    {
+        var index = 0_u64
+        while .lanes[lane].starts.count <= maximumMcus
+        {
+            let position = .lanes[lane].position()
+            index = .lanes[lane + 1].startAfter(index, position)
+            if index == .lanes[lane + 1].starts.count or .lanes[lane + 1].starts[index].position == position
+            {
+                return index
+            }
+
+            .lanes[lane].decodeMcu()
+        }
+
+        return .lanes[lane + 1].starts.count
+    }
+
     // Returns false when a lane never falls into step, or the scan holds an invalid code.
     mtd join(maximumMcus: u64)->bool
+        where ends .lanes
     {
-        for lane in .count
+        for lane in .lanes.count
         {
-            let current = ref .lanes[lane]
-            var end     = current.starts.count
-            if lane + 1 < .count
+            if lane + 1 < .lanes.count
             {
-                let next  = ref .lanes[lane + 1]
-                let index = current.join(next, maximumMcus)
-                if index >= next.starts.count
+                let index = .continueLane(lane, maximumMcus)
+                if index >= .lanes[lane + 1].starts.count
                 {
                     return false
                 }
 
-                end = current.starts.count
                 .firsts[lane + 1] = index
                 for component in MaxComponents
                 {
-                    let total = current.predictors[component] + #wrap .offsets[lane][component]
-                    .offsets[lane + 1][component] = total - #wrap next.starts[index].predictors[component]
+                    let total = .lanes[lane].predictors[component] + #wrap .offsets[lane][component]
+                    .offsets[lane + 1][component] = total - #wrap .lanes[lane + 1].starts[index].predictors[component]
                 }
             }
-            else if current.isPastEnd()
+
+            let current = ref .lanes[lane]
+            var end     = current.starts.count
+            if lane + 1 == .lanes.count and current.isPastEnd()
             {
                 // Padding bits after the last MCU can look like the start of another one.
                 end -= 1
@@ -419,7 +433,10 @@ impl Decoder
     mtd decodeLanes(joined: *JoinedLanes, file: [..] const u8, laneCount: u64)->bool fail
         where joined.lanes keeps file
         where joined.lanes keeps me
+        where lends joined
         where ends joined.lanes
+        where lends me
+        where lends file
     {
         // Shorter lanes spend too much of their data on falling into step.
         const MinLaneBytes = 4096
@@ -438,45 +455,43 @@ impl Decoder
 
         let mcus      = cast(u64, .mcusPerRow) * cast(u64, .mcusPerCol)
         let dataBytes = byteCount - stuffed.count
-        joined.count = laneCount
+        let tables: *const ScanTables = ref .tables
+        joined.lanes.resize(laneCount)
         for index in laneCount
         {
             let origin = index * dataBytes / laneCount
+            let stuffs = stuffedBefore(stuffed.toSlice(), origin)
             with joined.lanes[index]
             {
-                .scan      = me
-                .bytes     = scan.buffer
-                .byteCount = byteCount
-                .stuffs    = stuffedBefore(stuffed.toSlice(), origin)
-                .offset    = origin + .stuffs
+                .scan   = tables
+                .bytes  = scan[until byteCount]
+                .stuffs = stuffs
+                .offset = origin + stuffs
             }
         }
 
-        var group: Swag.TaskGroup
-        for index in 1 until laneCount
+        let lanes = Swag.partsOf(joined.lanes.toSlice(), 1)
+        parallel for |lanes, laneCount, dataBytes, mcus| index in lanes.count()
         {
-            let lane  = ref joined.lanes[index]
-            let limit = (index + 1) * dataBytes / laneCount * 8
-            group.spawn(func|lane, limit, mcus|() { lane.run(limit, mcus) })
+            lanes[index][0].run((index + 1) * dataBytes / laneCount * 8, mcus)
         }
 
-        joined.lanes[0].run(dataBytes / laneCount * 8, mcus)
-        try group.join()
         try checkDecodeCancellation()
         return joined.join(mcus) and joined.bases[laneCount] >= mcus
     }
 
     // Reconstructs one MCU row from the words that the lanes stored.
-    mtd renderLaneRow(joined: *const JoinedLanes, source: *const Decoder)
+    mtd renderLaneRow(joined: *const JoinedLanes, from: maybe *const ScanTables)
     {
+        let source: *const ScanTables = from orelse ref .tables
         var mcu    = cast(u64, .laneMcuRow) * cast(u64, .mcusPerRow)
         let rowEnd = mcu + cast(u64, .mcusPerRow)
         .laneMcuRow += 1
 
         var coefficients: [64] s16
-        let p      = cast([*] s16, ref coefficients[0])
-        var sample = .safeSampleBuf()
-        var lane   = 0_u64
+        let samples = .sampleBuf.toSlice()
+        var sample  = 0_u64
+        var lane    = 0_u64
         while mcu < rowEnd
         {
             while mcu >= joined.bases[lane + 1]
@@ -488,53 +503,55 @@ impl Decoder
             let current = ref joined.lanes[lane]
             let start   = current.starts[joined.firsts[lane] + mcu - joined.bases[lane]].token
             let last    = Math.min(rowEnd, joined.bases[lane + 1])
-            var input   = cast([*] const u16, current.tokens.storage()) + start
+            let input   = current.tokens.toSlice()[start until current.tokenCount]
+            var at      = 0_u64
             for last - mcu
             {
                 for mcuBlock in .blocksPerMcu
                 {
-                    let weights = unwrap source.baselineBlocks[mcuBlock].quant
-                    let dc      = cast #bit(s16, input[0]) + #wrap offsets[source.mcuOrg[mcuBlock]]
-                    p[0]  = dc * #wrap weights[0]
-                    input += 1
+                    let weights = source.quant[source.baselineBlocks[mcuBlock].quant][0 to]
+                    let target  = samples[sample until sample + 64]
+                    let dc      = cast #bit(s16, input[at]) + #wrap offsets[source.mcuOrg[mcuBlock]]
+                    coefficients[0] = dc * #wrap weights[0]
+                    at += 1
 
                     var ac       = 0_s16
                     var position = 0
-                    while input[0]
+                    while input[at]
                     {
-                        let word = cast #bit(s16, input[0])
+                        let word = cast #bit(s16, input[at])
                         position = word & PositionMask
                         var amplitude = word >> PositionBits
-                        input += 1
+                        at += 1
                         if amplitude == WideValue
                         {
-                            amplitude = cast #bit(s16, input[0])
-                            input     += 1
+                            amplitude = cast #bit(s16, input[at])
+                            at        += 1
                         }
 
                         let value = amplitude * #wrap weights[position]
-                        p[ZigzagToTransposed[position]] = value
+                        coefficients[ZigzagToTransposed[position]] = value
                         ac |= value
                     }
 
-                    input += 1
+                    at += 1
                     if ac
                     {
                         // The first ten zigzag positions lie in the low-frequency 4x4 corner.
                         if position < 10
                         {
-                            idctFull!{true}(p, sample)
+                            idctFull!{true}(coefficients, target)
                         }
                         else
                         {
-                            idctFull!{false}(p, sample)
+                            idctFull!{false}(coefficients, target)
                         }
 
-                        Memory.clear(p, 64_u64 * #sizeof(s16))
+                        Slice.clear(coefficients)
                     }
                     else
                     {
-                        idctFlat(p[0], sample)
+                        idctFlat(coefficients[0], target)
                     }
 
                     sample += 64

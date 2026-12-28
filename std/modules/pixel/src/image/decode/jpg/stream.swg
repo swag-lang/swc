@@ -4,6 +4,7 @@
 //! Role: This file owns buffered bit reads, byte stuffing, marker traversal, and marker payload parsing.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors, Core.Math
 
@@ -84,7 +85,7 @@ impl Decoder
     {
         if .progressiveFlag and .inBufLeft >= 8
         {
-            let word = deref cast([*] const u64, unwrap .inBufOfs) & 0x0000_FFFF_FFFF_FFFF_u64
+            let word = Slice.loadAt!{u64}(.inBuf, .inBufOfs) & 0x0000_FFFF_FFFF_FFFF_u64
             let low  = word & 0x7F7F_7F7F_7F7F_7F7F_u64
 
             // Read six entropy bytes at once without crossing a marker or stuffed byte.
@@ -108,11 +109,10 @@ impl Decoder
     #[Swag.Inline]
     private mtd readEntropyWord()->u32
     {
-        let input = unwrap .inBufOfs
         var word: u32
         if .inBufLeft >= 4
         {
-            word = deref cast([*] const u32, input)
+            word = Slice.loadAt!{u32}(.inBuf, .inBufOfs)
 
             // Adding one to each low seven-bit field identifies bytes whose low bits are all
             // set. A set high bit then identifies 0xFF, which must go through the marker reader.
@@ -187,8 +187,7 @@ impl Decoder
 
         deref paddingFlag  = false
         .lastCharSynthetic = false
-        let inBufOfs = unwrap .inBufOfs
-        let c        = deref inBufOfs
+        let c = .inBuf[.inBufOfs]
         .inBufOfs  += 1
         .inBufLeft -= 1
         return c
@@ -213,8 +212,7 @@ impl Decoder
             }
         }
 
-        let inBufOfs = unwrap .inBufOfs
-        let c        = inBufOfs[0]
+        let c = .inBuf[.inBufOfs]
         .lastCharSynthetic = false
         .inBufOfs          += 1
         .inBufLeft         -= 1
@@ -343,8 +341,9 @@ impl Decoder
     // Marker lookahead holds two whole bytes and the remainder of its current word.
     // A fully available payload can be read directly without walking those bits one at a time.
     mtd takeMarkerPayload(count: u32)->maybe [..] const u8
+        where result from .stream
     {
-        if .streamLen > InBufSize
+        if .stream.count > InBufSize
         {
             return null
         }
@@ -359,13 +358,13 @@ impl Decoder
            skipped > .inBufLeft or
            .bitSyntheticMask or
            offset < 0 or
-           count > .streamLen - offset
+           count > .streamSize() - offset
         {
             return null
         }
 
-        let payload = Swag.makeSlice(unwrap .stream + offset, count)
-        .inBufOfs  += skipped
+        let payload = .stream[cast(u64, offset) until cast(u64, offset) + count]
+        .inBufOfs  += cast(u32, skipped)
         .inBufLeft -= skipped
 
         .primeMarkerBits()
@@ -377,18 +376,18 @@ impl Decoder
         return payload
     }
 
-    mtd readMarkerBytes(destination: [*] u8, amount: u32)
+    mtd readMarkerBytes(destination: [..] u8)
     {
-        let payload = .takeMarkerPayload(amount)
+        let payload = .takeMarkerPayload(cast(u32, destination.count))
         if payload
         {
-            Memory.copy(destination, payload.buffer, payload.count)
+            Slice.copy(destination, payload)
         }
         else
         {
-            for offset in amount
+            for ref value in destination
             {
-                destination[offset] = cast(u8, .getBits1(8))
+                deref value = cast(u8, .getBits1(8))
             }
         }
     }
@@ -411,7 +410,7 @@ impl Decoder
             var index = .getBits1(8)
             var count = 0
             huffNumt[0] = 0
-            .readMarkerBytes(ref huffNumt[1], 16)
+            .readMarkerBytes(huffNumt[1 to])
 
             // More codes than a length can hold would fill the lookup tables past their end.
             var available = 1_s32
@@ -444,7 +443,7 @@ impl Decoder
                 fail InvalidFormatError{"JPEG Huffman table class or identifier is invalid"}
             }
 
-            .readMarkerBytes(huffValt, cast(u32, count))
+            .readMarkerBytes(huffValt[until count])
             if tableClass == 0
             {
                 for i in count where huffValt[i] > MaxLosslessCategory
@@ -456,10 +455,9 @@ impl Decoder
             index = tableId + tableClass * (MaxHuffTables >> 1)
             .h[index].ready = false
 
-            .huffNum[index].resize(17)
-            .huffVal[index].resize(256)
-            Memory.copy(.huffNum[index].storage(), huffNumt, 17)
-            Memory.copy(.huffVal[index].storage(), huffValt, 256)
+            .hasHuff[index] = true
+            .huffNum[index] = huffNumt
+            .huffVal[index] = huffValt
         }
     }
 
@@ -483,29 +481,27 @@ impl Decoder
                 fail InvalidFormatError{"bad dqt table"}
             }
 
-            .quant[n].resize(64)
-            let qbuf   = .quant[n].storage()
+            .hasQuant[n] = true
+            let qbuf   = .quant[n][0 to]
             let bytes  = prec ? 128_u32 : 64
             let values = left > bytes ? .takeMarkerPayload(bytes) : null
             if values
             {
-                let input = values.buffer
                 if prec
                 {
-                    let words = cast([*] const u16, input)
-                    for group in 8
+                    for group in 8_u64
                     {
-                        let weights = Math.byteSwap(Math.Simd.load(words + group * 8))
-                        Math.Simd.store(qbuf + group * 8, cast #bit(Math.Simd.S16x8, weights))
+                        let weights = Math.byteSwap(Slice.loadAt!{Math.Simd.U16x8}(values, group * 16))
+                        Slice.storeAt(qbuf, group * 8, cast #bit(Math.Simd.S16x8, weights))
                     }
                 }
                 else
                 {
-                    for group in 4
+                    for group in 4_u64
                     {
-                        let weights = Math.Simd.load(input + group * 16)
-                        Math.Simd.store(qbuf + group * 16, cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(weights)))
-                        Math.Simd.store(qbuf + group * 16 + 8, cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(weights)))
+                        let weights = Slice.loadAt!{Math.Simd.U8x16}(values, group * 16)
+                        Slice.storeAt(qbuf, group * 16, cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(weights)))
+                        Slice.storeAt(qbuf, group * 16 + 8, cast #bit(Math.Simd.S16x8, Math.Simd.widenHigh(weights)))
                     }
                 }
             }
@@ -630,11 +626,11 @@ impl Decoder
 
         // Marker lookahead keeps two bytes plus the remainder of its current word.
         let offset = .streamSeek - .inBufLeft - 2 - .bitsLeft / 8
-        if left >= 256 and not .bitSyntheticMask and offset >= 0 and left <= .streamLen - offset
+        if left >= 256 and not .bitSyntheticMask and offset >= 0 and left <= .streamSize() - offset
         {
-            let payload = Swag.makeSlice(unwrap .stream + offset, left)
+            let payload = .stream[cast(u64, offset) until cast(u64, offset) + left]
             prefixCount = cast(u32, Math.min(payload.count, prefix.count))
-            Memory.copy(prefix, payload.buffer, prefixCount)
+            Slice.copy(prefix[until prefixCount], payload[until prefixCount])
 
             if keepsRecord
             {
@@ -878,50 +874,36 @@ impl Decoder
         }
     }
 
-    func memset16(p: [*] void, c: u16, n: u32)
-    {
-        var ps = cast([*] u16, p)
-        for n
-        {
-            deref ps = c
-            ps       += 1
-        }
-    }
+    // The entry points refuse a stream whose size does not fit.
+    #[Swag.Inline]
+    mtd const streamSize()->s32 => cast(s32, .stream.count)
 
     mtd prepareInBuffer()
     {
-        let start = cast([*] u8, ref .inBuf[PushbackBytes])
         .inBufLeft = 0
-        .inBufOfs  = start
+        .inBufOfs  = PushbackBytes
         if .eofReached
         {
             return
         }
 
-        for
+        let input = .inBuf[PushbackBytes to]
+        var size  = InBufSize
+        if size + .streamSeek > .streamSize()
         {
-            var size = InBufSize - .inBufLeft
-            if size + .streamSeek > .streamLen
-            {
-                size        = .streamLen - .streamSeek
-                .eofReached = 1
-            }
-
-            let bytesRead = size
-            if size
-            {
-                Memory.copy(start + .inBufLeft, unwrap .stream + .streamSeek, cast(u64, size))
-            }
-
-            .streamSeek += size
-            .inBufLeft  += bytesRead
-            if .inBufLeft >= InBufSize or .eofReached
-            {
-                break
-            }
+            size        = .streamSize() - .streamSeek
+            .eofReached = 1
         }
 
-        .totalBytesRead += .inBufLeft
-        memset16(start + .inBufLeft, 0xD9FF, 64)
+        Slice.copy(input[until size], .stream[.streamSeek until .streamSeek + size])
+        .streamSeek     += size
+        .inBufLeft      = size
+        .totalBytesRead += size
+
+        // The end of the stream reads as markers that end the image.
+        for index in 64_u64
+        {
+            Slice.storeAt(input, cast(u64, size) + index * 2, 0xD9FF_u16)
+        }
     }
 }

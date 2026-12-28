@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Canon CRW still-image container based on CIFF.
 //! Supported: JPEG image and thumbnail records, with rotation from ImageInfo.
 //! Role: Reads the CIFF directory blocks and selects a stored JPEG range.
@@ -29,8 +30,8 @@ private struct CrwReader
 
 private impl CrwReader
 {
-    mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
-    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
+    mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes, offset, .littleEndian)
+    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes, offset, .littleEndian)
 
     mtd considerJpeg(offset, length: u64)
     {

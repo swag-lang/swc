@@ -4,6 +4,7 @@
 //! Role: This file owns marker parsing, component metadata, and top-level decoding.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -16,6 +17,7 @@ private
 {
     // Marker lookahead may return four bytes before the current input window.
     internal const PushbackBytes   = 4
+    internal const NoScan          = Swag.U32.Max
     internal const InBufSize       = 4096
     internal const MaxComponents   = 4
     internal const MaxQuantTables  = 4
@@ -69,15 +71,15 @@ private
     internal struct HuffTables
     {
         lookUp:     [HuffLookupCount] s32
-        baselineAc: Array!{s32}
+        baselineAc: [BaselineAcLookupCount] s32
         tree:       [512] s32
         ready:      bool
     }
 
+    // The blocks of a component.
     internal struct CoeffBuf
     {
-        values:    Array!{s16}
-        nonzeroAc: Array!{u64}     // Occupied AC positions in zigzag order for each block.
+        first:     u64     // Its first block, among those of every component.
         blockNumX: s32
         blockNumY: s32
     }
@@ -177,12 +179,46 @@ internal func checkDecodeCancellation() fail
 }
 
 // Tables and the DC predictor for one block position in a baseline MCU.
-struct BaselineBlock
+internal struct BaselineBlock
 {
-    dc:         maybe *HuffTables
-    ac:         maybe *HuffTables
-    quant:      maybe [*] const s16
-    previousDc: maybe *s32
+    dc, ac:    u32     // Their Huffman tables.
+    quant:     u32
+    component: u32
+}
+
+// What the workers of an image read of its decoder.
+internal struct ScanTables
+{
+    h:              [MaxHuffTables] HuffTables
+    quant:          [MaxQuantTables][64] s16
+    mcuOrg:         [MaxBlocksPerMcu] u32
+    blocksPerMcu:   u32
+    baselineBlocks: [MaxBlocksPerMcu] BaselineBlock
+    planes:         [MaxComponents] CoeffBuf
+    coefficients:   Array!{s16}     // Sixty-four for each block, component after component.
+}
+
+// The frame and scan headers that the entropy-coded data of a scan depends on.
+internal struct ScanState
+{
+    compSampH:       [MaxComponents] s32
+    compSampV:       [MaxComponents] s32
+    compList:        [MaxCompsInScan] u32
+    compDcTab:       [MaxComponents] s32
+    compAcTab:       [MaxComponents] s32
+    compsInFrame:    s32
+    compsInScan:     u32
+    mcusPerRow:      s32
+    mcusPerCol:      s32
+    spectralStart:   s32
+    spectralEnd:     s32
+    successiveLow:   s32
+    successiveHigh:  s32
+    entropyStart:    s32
+    progressiveFlag: bool     // Whether every scan fills coefficients before the first row renders.
+    sequentialFlag:  bool     // Whether each of these scans holds complete blocks.
+    arithmeticFlag:  bool
+    conditioning:    ArithmeticConditioning
 }
 
 // Decodes baseline and progressive JPEG image data.
@@ -197,13 +233,11 @@ internal struct Decoder
 
     private
     {
-        stream:     maybe [*] const u8
-        inBufOfs:   maybe [*] u8
-        pSampleBuf: maybe [*] u8
+        #[Swag.View]
+        stream: [..] const u8 = []
 
         imageSizeX:          s32
         imageSizeY:          s32
-        streamLen:           s32
         streamSeek:          s32
         bitBuf:              u32
         entropyBits:         u64
@@ -213,33 +247,24 @@ internal struct Decoder
         lastCharSynthetic:   bool
         lastMarkerSynthetic: bool
         bitsLeft:            s32
+        inBufOfs:            u32     // Next byte of `inBuf`.
         inBufLeft:           s32
         temFlag:             s32
         eofReached:          s32
         totalBytesRead:      s32
-        entropyStart:        s32
-        compsInFrame:        s32
         restartInterval:     s32
         scanType:            s32
         maxBlocksPerMcu:     s32
         maxMcuSizeX:         s32
         maxMcuSizeY:         s32
-        blocksPerMcu:        u32
         maxMcusPerRow:       s32
         maxMcusPerCol:       s32
         maxBlocksPerRow:     s32
         totalLinesLeft:      s32
         mcuLinesLeft:        s32
-        spectralStart:       s32
-        spectralEnd:         s32
-        successiveLow:       s32
-        successiveHigh:      s32
-        mcusPerRow:          s32
-        mcusPerCol:          s32
         eobRun:              s32
         restartsLeft:        s32
         nextRestartNum:      s32
-        compsInScan:         u32
 
         destBytesPerPixel:        s32
         realDestBytesPerScanLine: s32
@@ -247,10 +272,7 @@ internal struct Decoder
 
         acceptMetadata:       bool
         losslessFlag:         bool
-        precision:            s32      // Bits of a stored sample.
-        progressiveFlag:      bool     // Whether every scan fills coefficients before the first row renders.
-        arithmeticFlag:       bool
-        sequentialFlag:       bool     // Whether each of these scans holds complete blocks.
+        precision:            s32     // Bits of a stored sample.
         hasAdobeMarker:       bool
         scanHeaderReady:      bool
         mapCmyk:              bool
@@ -265,46 +287,39 @@ internal struct Decoder
         adobeTransform:       u8
 
         inBuf:       [PushbackBytes + InBufSize + 128] u8
-        compSampH:   [MaxComponents] s32
-        compSampV:   [MaxComponents] s32
         compQuant:   [MaxComponents] u32
         compIdent:   [MaxComponents] s32
-        compList:    [MaxCompsInScan] u32
-        compDcTab:   [MaxComponents] s32
-        compAcTab:   [MaxComponents] s32
         compBlocksH: [MaxComponents] s32
         compBlocksV: [MaxComponents] s32
-        mcuOrg:      [MaxBlocksPerMcu] u32
-        h:           [MaxHuffTables] HuffTables
         blockMcuY:   [MaxComponents] s32
         lastDcVal:   [MaxComponents] s32
 
-        conditioning:     ArithmeticConditioning
-        baselineBlocks:   [MaxBlocksPerMcu] BaselineBlock
-        rowSource:        maybe *const Decoder         // Owns the tables and coefficients of a row worker.
-        rowLanes:         maybe *const JoinedLanes     // Sequential coefficients of a row worker.
-        laneMcuRow:       s32
-        previousScan:     maybe *ScanProgress     // Progress of the scan that this one refines.
-        scanProgress:     maybe *ScanProgress
-        previousScanRows: bool     // Whether both scans have the same rows.
+        huffNum:  [MaxHuffTables][17] u8      // Codes of each length.
+        huffVal:  [MaxHuffTables][256] u8     // Their symbols.
+        hasHuff:  [MaxHuffTables] bool        // Whether the stream defines the table.
+        hasQuant: [MaxQuantTables] bool
 
-        coefficients: [MaxComponents] CoeffBuf
-        huffNum:      [MaxHuffTables] Array!{u8}
-        huffVal:      [MaxHuffTables] Array!{u8}
-        quant:        [MaxQuantTables] Array!{s16}
-        scanLine0:    Array!{u8}
-        scanLine1:    Array!{u8}
-        sampleBuf:    Array!{u8}
-        decOptions:   DecodeOptions
-        metadata:     Array!{ImageMetadata}
-        keepsInks:    bool     // The four channels hold the light that each ink leaves.
+        using tables: ScanTables
+        using scan:   ScanState
+
+        laneMcuRow: s32
+
+        scanIndex:        u32 = NoScan     // Place of a queued scan.
+        previousScan:     u32 = NoScan     // Place of the scan that this one refines.
+        previousScanRows: bool             // Whether both scans have the same rows.
+
+        nonzeroAc:  Array!{u64}     // Occupied AC positions in zigzag order for each block, while scans fill them.
+        scanLine0:  Array!{u8}
+        scanLine1:  Array!{u8}
+        sampleBuf:  Array!{u8}
+        decOptions: DecodeOptions
+        metadata:   Array!{ImageMetadata}
+        keepsInks:  bool     // The four channels hold the light that each ink leaves.
     }
 }
 
 impl Decoder
 {
-    mtd safeSampleBuf()->[*] u8 => unwrap .pSampleBuf
-
     // The other operations render eight-bit samples of the discrete cosine transform.
     mtd requireStandardFrame() fail
     {
@@ -319,8 +334,7 @@ impl Decoder
         where ends .metadata
     {
         .decOptions = options
-        .stream     = buffer.buffer
-        .streamLen  = cast(s32, buffer.count)
+        .stream     = buffer
 
         .prepareInBuffer()
         .primeMarkerBits()
@@ -329,6 +343,12 @@ impl Decoder
 
     mtd start() fail
         where ends .metadata
+        where ends .coefficients
+        where ends .nonzeroAc
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
+        where lends me
     {
         if .decOptions.keepJpegRgbSamples and .compsInFrame == 3
         {
@@ -370,40 +390,60 @@ impl Decoder
         }
     }
 
-    // Decodes the next lines to the rows of `buf`, from the last one: `lineCount` of them, or all those of the image when it is zero.
-    mtd decodeGrayPixels(buf: [*] u8, lineCount: s32 = 0) fail
+    // Decodes the next lines to `rows`, which end with the first of them. `Clip` tells that the last MCU goes past the end of a row.
+    private mtd decodeRows!{Rgb: bool}(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes, rows: Swag.Tile!{u8}, direct, clipTail: bool) fail
         where ends .metadata
+        where .metadata apart from source, lanes, rows
     {
-        let stride      = cast(u64, .imageSizeX)
-        let lines       = lineCount ? lineCount : .imageSizeY
-        let direct      = .destBytesPerScanLine == .realDestBytesPerScanLine
-        var destination = buf + cast(u64, lines - 1) * stride
-        for lines
+        for index in rows.count().reversed()
         {
-            let source = try .decodeScanLine!{false}(direct ? destination : null)
-            if source != destination
+            let row = rows[index]
+            if not direct
             {
-                Memory.copy(destination, source, stride)
+                Slice.copy(row, try .decodeScanLine!{Rgb}(source, lanes)[until row.count])
+                continue
             }
 
-            destination -= stride
+            // One row of chroma samples can give two lines at once.
+            try .prepareLine(source, lanes)
+            if .isFirstOfPair()
+            {
+                if index
+                {
+                    .convertPair!{Rgb}(row, rows[index - 1], clipTail)
+                }
+                else
+                {
+                    .convertPair!{Rgb}(row, .scanLine1.toSlice(), clipTail)
+                }
+            }
+            else if not .isSecondOfPair()
+            {
+                .convertLine!{Rgb}(row, clipTail)
+            }
+
+            .finishLine()
         }
     }
 
-    // Decodes the next lines as [[decodeGrayPixels]] does, with three or four bytes for each pixel.
-    mtd decodePixels!{Rgb: bool}(buf: [*] u8, lineCount: s32 = 0) fail
+    // Decodes the next lines to `rows`, from the last one.
+    mtd decodeGrayPixels(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes, rows: Swag.Tile!{u8}) fail
         where ends .metadata
+        where .metadata apart from source, lanes, rows
     {
-        let stride      = cast(u64, .imageSizeX) * (.hasCmykColorKey ? 4_u64 : 3_u64)
-        let lines       = lineCount ? lineCount : .imageSizeY
-        var destination = buf + cast(u64, lines - 1) * stride
+        try .decodeRows!{false}(source, lanes, rows, .destBytesPerScanLine == .realDestBytesPerScanLine, false)
+    }
+
+    // Decodes the next lines as [[decodeGrayPixels]] does, with three or four bytes for each pixel.
+    mtd decodePixels!{Rgb: bool}(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes, rows: Swag.Tile!{u8}) fail
+        where ends .metadata
+        where .metadata apart from source, lanes, rows
+    {
         if .compsInFrame == 1
         {
-            for lines
+            for index in rows.count().reversed()
             {
-                let source = try .decodeScanLine!{Rgb}()
-                expandGrayRow(destination, source, .imageSizeX)
-                destination -= stride
+                expandGrayRow(rows[index], try .decodeScanLine!{Rgb}(source, lanes), cast(u64, .imageSizeX))
             }
 
             return
@@ -420,12 +460,13 @@ impl Decoder
            .compList[1] == 1 and
            .compList[2] == 2
         {
-            for row in (lines + 7) / 8
+            var left = rows.count()
+            while left
             {
-                let blockLines = Math.min(8, lines - row * 8)
-                try .decodeNextRow!{1, true, Rgb}(destination, blockLines)
-                .totalLinesLeft -= blockLines
-                destination     -= cast(u64, blockLines) * stride
+                let lines = Math.min(8, left)
+                try .decodeNextRow!{1, true, Rgb}(source, ref rows, left, lines)
+                .totalLinesLeft -= cast(s32, lines)
+                left -= lines
             }
 
             if not .totalLinesLeft
@@ -438,17 +479,16 @@ impl Decoder
 
         // The specialized YCbCr converters stage only a partial MCU at the right edge.
         let clipTail = .maxMcusPerRow >= 4 and (.scanType == YH1V1 or .scanType == YH2V2)
-        let direct   = .destBytesPerScanLine == .realDestBytesPerScanLine or clipTail
-        for lines
-        {
-            let source = try .decodeScanLine!{Rgb}(direct ? destination : null)
-            if source != destination
-            {
-                Memory.copy(destination, source, stride)
-            }
+        let isWide   = .destBytesPerScanLine != .realDestBytesPerScanLine
+        try .decodeRows!{Rgb}(source, lanes, rows, clipTail or not isWide, clipTail and isWide)
+    }
 
-            destination -= stride
-        }
+    // Returns the rows of a whole image, for the decoder that writes them all.
+    mtd const wholeImage(pixels: [..] u8, keepGray: bool)->Swag.Tile!{u8}
+        where result from pixels
+    {
+        let stride = .strideOf(keepGray)
+        return Swag.tilesOf(pixels, stride, cast(u32, stride), cast(u32, .imageSizeY))[0]
     }
 }
 
@@ -463,6 +503,8 @@ impl Decoder
 // decoding fails after pixels have been written, a reused destination may be incomplete.
 public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s32 = 0, expectedHeight: s32 = 0) fail
     where ends target
+    where lends target
+    where lends bytes
 {
     let options = DecodeOptions{decodeMetadata: false}
     if expectedWidth < 0 or expectedHeight < 0
@@ -497,10 +539,10 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
         let overlaps    = source <= destination ? destination - source < bytes.count : source - destination < target.byteCount
         if not overlaps
         {
-            let pixels = target.pixels.storage()
+            let pixels = target.pixels.toSlice()
             if not try decoder.decodeParallel!{true}(pixels, bytes, false)
             {
-                try decoder.decodePixels!{true}(pixels)
+                try decoder.decodePixels!{true}(null, null, decoder.wholeImage(pixels, false))
             }
 
             target.metadata.clear()
@@ -509,10 +551,10 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
     }
 
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .RGB8)
-    let pixels = result.pixels.storage()
+    let pixels = result.pixels.toSlice()
     if not try decoder.decodeParallel!{true}(pixels, bytes, false)
     {
-        try decoder.decodePixels!{true}(pixels)
+        try decoder.decodePixels!{true}(null, null, decoder.wholeImage(pixels, false))
     }
 
     deref target = #move result
@@ -530,8 +572,8 @@ private func convertInks(source: *const Image, target: *Image, profile: *const I
         let light = parts[batch]
         for y in light.count / stride
         {
-            let inks = source.pixels.storage() + (batch * RowsPerBatch + y) * cast(u64, source.rowStride)
-            Icc.convertInkRow!{u8, false}(inks, light.buffer + y * stride, width, 4, profile, isLight: true)
+            let inks = source.pixels.toSlice()[(batch * RowsPerBatch + y) * cast(u64, source.rowStride) until]
+            Icc.convertInkRow!{u8, false}(inks, light[y * stride until], width, 4, profile, isLight: true)
         }
     }
 }
@@ -622,10 +664,10 @@ private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, col
     try options.checkImage(decoder.imageSizeX, decoder.imageSizeY, format)
     try decoder.start()
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, format)
-    let pixels = result.pixels.storage()
+    let pixels = result.pixels.toSlice()
     if not try decoder.decodeParallel!{false}(pixels, bytes, false)
     {
-        try decoder.decodePixels!{false}(pixels)
+        try decoder.decodePixels!{false}(null, null, decoder.wholeImage(pixels, false))
     }
 
     return #move result
@@ -731,9 +773,16 @@ impl Decoder
     // Decodes the pixels. `inkProfile` converts the four inks of a file whose container holds their profile.
     mtd renderImage(buffer: [..] const u8, inkProfile: maybe *const Icc.Transform = null)->Image fail
         where ends .metadata
+        where ends .coefficients
+        where ends .nonzeroAc
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
+        where lends me
+        where lends buffer
     {
         let options = .decOptions
-        var inks    = inkProfile
+        var hasInks = inkProfile != null
 
         // The mask turns a stored sample into the light that its ink leaves. Adobe files already store that.
         var mask = 255_u8
@@ -744,8 +793,8 @@ impl Decoder
         }
         else if try .readInkProfile(ref profile)
         {
-            inks = ref profile
-            mask = .hasAdobeMarker ? 0 : 255
+            hasInks = true
+            mask    = .hasAdobeMarker ? 0 : 255
         }
 
         if .needsPlanes()
@@ -754,7 +803,7 @@ impl Decoder
         }
 
         var format = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
-        if inks
+        if hasInks
         {
             format           = .BGRA8
             .mapCmyk         = true
@@ -777,23 +826,25 @@ impl Decoder
 
         result.allocPixels()
 
-        let pixels = result.pixels.storage()
-        if not try .decodeParallel!{false}(pixels, buffer, format == .Gray8)
+        let pixels   = result.pixels.toSlice()
+        let keepGray = format == .Gray8
+        if not try .decodeParallel!{false}(pixels, buffer, keepGray)
         {
-            if inks
+            try .decodeLines!{false}(null, null, .wholeImage(pixels, keepGray), keepGray)
+        }
+
+        if hasInks
+        {
+            var colors = Image.create(.imageSizeX, .imageSizeY, .BGR8)
+            if inkProfile
             {
-                try .decodePixels!{false}(pixels)
+                convertInks(ref result, ref colors, inkProfile)
             }
             else
             {
-                try .decodeLines!{false}(pixels, format == .Gray8)
+                convertInks(ref result, ref colors, ref profile)
             }
-        }
 
-        if inks
-        {
-            var colors = Image.create(.imageSizeX, .imageSizeY, .BGR8)
-            convertInks(ref result, ref colors, inks)
             result = #move colors
         }
 
@@ -808,8 +859,9 @@ impl Decoder
 // Frames of more than eight bits per sample return [[Pixel.PixelFormat.Gray16]] or
 // [[Pixel.PixelFormat.RGB16]], with their range scaled to sixteen bits. The other frames return
 // [[Pixel.PixelFormat.BGR8]], or Gray8 when `options` asks for it.
-public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
-    try Image.decodeWith!{Decoder}(bytes, options)
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+    where waits =>
+        try Image.decodeWith!{Decoder}(bytes, options)
 
 internal impl IImageDecoder for Decoder
 {
@@ -817,14 +869,9 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        // Readers reuse this decoder for the index probe and for subsequent reads.
-        defer
-        {
-            Swag.drop(me, 1)
-            Swag.init(me, 1)
-        }
-
-        try .init(buffer, options)
-        return try .renderImage(buffer)
+        // Readers reuse this object for the index probe and for subsequent reads.
+        var decoder: Decoder
+        try decoder.init(buffer, options)
+        return try decoder.renderImage(buffer)
     }
 }

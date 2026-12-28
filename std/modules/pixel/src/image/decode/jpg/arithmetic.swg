@@ -3,6 +3,7 @@
 //! Role: This file decodes the scans of an arithmetic-coded image into its coefficients.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -45,6 +46,7 @@ private
     // One arithmetic-coded segment and the statistics that its decisions update.
     struct ArithmeticReader
     {
+        #[Swag.View]
         bytes:    [..] const u8
         offset:   u64     // The next byte, or the marker that ends the segment.
         code:     u64     // The position inside the interval, followed by `bits` bits read in advance.
@@ -75,9 +77,13 @@ private impl ArithmeticReader
         .bits   = -16
         .range  = 0x10000
         .refill()
-        Memory.clear(ref .dcStats, #sizeof([TableCount][DcBins] u8))
-        Memory.clear(ref .acStats, #sizeof([TableCount][AcBins] u8))
-        Memory.clear(ref .contexts, #sizeof([MaxComponents] u64))
+        for table in TableCount
+        {
+            Slice.clear(.dcStats[table])
+            Slice.clear(.acStats[table])
+        }
+
+        .contexts = [0, 0, 0, 0]
     }
 
     // An encoder drops the zero bytes that end a segment, so the reader supplies them.
@@ -170,11 +176,11 @@ private impl ArithmeticReader
     }
 
     // Decodes the rest of a magnitude whose category continues at `bin`, minus one.
-    mtd magnitude(bin: [*] u8, first: s32)->s32 fail
+    mtd magnitude(bins: [..] u8, bin: u64, first: s32)->s32 fail
     {
         var category = bin
         var high     = first
-        while .decide(category)
+        while .decide(ref bins[category])
         {
             high <<= 1
             if high == MaxMagnitude
@@ -185,18 +191,18 @@ private impl ArithmeticReader
             category += 1
         }
 
-        return .pattern(category, high)
+        return .pattern(ref bins[category + BitPatternOffset], high)
     }
 
     // Decodes the bits below the high bit of a magnitude.
     #[Swag.Inline]
-    mtd pattern(category: [*] u8, high: s32)->s32
+    mtd pattern(bin: *u8, high: s32)->s32
     {
         var value = high
         var bit   = high >> 1
         while bit
         {
-            if .decide(category + BitPatternOffset)
+            if .decide(bin)
             {
                 value |= bit
             }
@@ -210,19 +216,19 @@ private impl ArithmeticReader
     // Decodes the difference of a DC coefficient from the previous one of its component.
     mtd dcDifference(component: u32, table: u64, conditioning: *const ArithmeticConditioning)->s32 fail
     {
-        let bins = cast([*] u8, ref .dcStats[table])
-        let bin  = bins + .contexts[component]
-        if not .decide(bin)
+        let bins = .dcStats[table][0 to]
+        let bin  = .contexts[component]
+        if not .decide(ref bins[bin])
         {
             .contexts[component] = 0
             return 0
         }
 
-        let negative = .decide(bin + 1)
+        let negative = .decide(ref bins[bin + 1])
         var value: s32
-        if .decide(bin + (negative ? 3 : 2))
+        if .decide(ref bins[bin + (negative ? 3 : 2)])
         {
-            value = try .magnitude(bins + DcMagnitudeBin, 1)
+            value = try .magnitude(bins, DcMagnitudeBin, 1)
         }
 
         // The context depends on the high bit of the magnitude.
@@ -233,19 +239,19 @@ private impl ArithmeticReader
     }
 
     // Decodes the coefficients of a band that has no value yet.
-    mtd acFirst(values: [*] s16, present: *u64, table: u64, split, first, last, shift: s32) fail
+    mtd acFirst(values: [..] s16, present: *u64, table: u64, split, first, last, shift: s32) fail
     {
-        let bins = cast([*] u8, ref .acStats[table])
+        let bins = .acStats[table][0 to]
         var mask = deref present
         for var k = first; k <= last; k += 1
         {
-            var bin = bins + 3 * (k - 1)
-            if .decide(bin)
+            var bin = cast(u64, 3 * (k - 1))
+            if .decide(ref bins[bin])
             {
                 break
             }
 
-            while not .decide(bin + 1)
+            while not .decide(ref bins[bin + 1])
             {
                 bin += 3
                 k   += 1
@@ -257,12 +263,12 @@ private impl ArithmeticReader
 
             let negative = .decide(ref .fixedBin)
             var value: s32
-            if .decide(bin + 2)
+            if .decide(ref bins[bin + 2])
             {
                 value = 1
-                if .decide(bin + 2)
+                if .decide(ref bins[bin + 2])
                 {
-                    value = try .magnitude(bins + (k <= split ? AcLowMagnitudeBin : AcMagnitudeBin), 2)
+                    value = try .magnitude(bins, k <= split ? AcLowMagnitudeBin : AcMagnitudeBin, 2)
                 }
             }
 
@@ -274,15 +280,15 @@ private impl ArithmeticReader
     }
 
     // Decodes one more bit of the coefficients of a band.
-    mtd acRefine(values: [*] s16, present: *u64, table: u64, first, last: s32, bit: s16) fail
+    mtd acRefine(values: [..] s16, present: *u64, table: u64, first, last: s32, bit: s16) fail
     {
-        let bins = cast([*] u8, ref .acStats[table])
+        let bins = .acStats[table][0 to]
         let mask = deref present
         let end  = mask ? 63 - cast(s32, Swag.leadingZeros(mask)) : 0     // The last coefficient of the earlier scans.
         for var k = first; k <= last; k += 1
         {
-            var bin = bins + 3 * (k - 1)
-            if k > end and .decide(bin)
+            var bin = cast(u64, 3 * (k - 1))
+            if k > end and .decide(ref bins[bin])
             {
                 break
             }
@@ -292,7 +298,7 @@ private impl ArithmeticReader
                 let value = ref values[ZigzagToTransposed[k]]
                 if mask & (1_u64 << k)
                 {
-                    if .decide(bin + 2)
+                    if .decide(ref bins[bin + 2])
                     {
                         deref value += #wrap deref value < 0 ? -bit : bit
                     }
@@ -300,7 +306,7 @@ private impl ArithmeticReader
                     break
                 }
 
-                if .decide(bin + 1)
+                if .decide(ref bins[bin + 1])
                 {
                     deref value   = .decide(ref .fixedBin) ? -bit : bit
                     deref present |= 1_u64 << k
@@ -373,14 +379,13 @@ impl Decoder
         .nextRestartNum = (.nextRestartNum + 1) & 7
         .restartsLeft   = .restartInterval
         reader.start(marker + 1)
-        Memory.clear(ref .lastDcVal, #sizeof([MaxComponents] s32))
+        .lastDcVal = [0, 0, 0, 0]
     }
 
-    private mtd decodeArithmeticBlock(reader: *ArithmeticReader, component: u32, column, row: s32) fail
+    private mtd decodeArithmeticBlock(reader: *ArithmeticReader, plane: *const ScanPlane, component: u32, column, row: s32) fail
     {
-        let plane  = .coefficientPlane(component)
-        let block  = cast(u64, row) * cast(u64, plane.blockNumX) + cast(u64, column)
-        let values = plane.values.storage() + block * 64
+        let block  = cast(u64, row) * plane.width + cast(u64, column)
+        let values = plane.values[block * 64 until block * 64 + 64]
         if .spectralStart == 0
         {
             if .successiveHigh
@@ -401,7 +406,7 @@ impl Decoder
         if .spectralEnd
         {
             let first   = Math.max(.spectralStart, 1)
-            let present = ref plane.nonzeroAc.storage()[block]
+            let present = ref plane.nonzeroAc[block]
             let table   = cast(u64, .compAcTab[component]) - TableCount
             if .successiveHigh
             {
@@ -415,15 +420,15 @@ impl Decoder
     }
 
     // Decodes the current scan. A sequential scan holds the whole band of its components.
-    mtd decodeArithmeticScan() fail
+    mtd decodeArithmeticScan(planes: [..] const ScanPlane, queue: maybe *const ScanQueue) fail
     {
-        var reader = ArithmeticReader{bytes: Swag.makeSlice(unwrap .stream, cast(u64, .streamLen))}
+        var reader = ArithmeticReader{bytes: .stream}
         reader.start(cast(u64, .entropyStart))
         for mcuRow in .mcusPerCol
         {
             try checkDecodeCancellation()
-            .beginScanRow(mcuRow)
-            defer .endScanRow(mcuRow)
+            .beginScanRow(queue, mcuRow)
+            defer .endScanRow(queue, mcuRow)
             for mcu in .mcusPerRow
             {
                 if .restartInterval
@@ -438,7 +443,7 @@ impl Decoder
 
                 if .compsInScan == 1
                 {
-                    try .decodeArithmeticBlock(ref reader, .compList[0], mcu, mcuRow)
+                    try .decodeArithmeticBlock(ref reader, ref planes[.compList[0]], .compList[0], mcu, mcuRow)
                     continue
                 }
 
@@ -451,7 +456,7 @@ impl Decoder
                     {
                         for x in across
                         {
-                            try .decodeArithmeticBlock(ref reader, component, mcu * across + x, mcuRow * down + y)
+                            try .decodeArithmeticBlock(ref reader, ref planes[component], component, mcu * across + x, mcuRow * down + y)
                         }
                     }
                 }

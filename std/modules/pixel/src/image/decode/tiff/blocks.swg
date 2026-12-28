@@ -3,6 +3,7 @@
 //! Role: This file locates and decompresses blocks, then writes their visible rows or a requested region.
 //
 #global namespace Tiff
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -52,7 +53,7 @@ impl ChromaLayout
 
     // Converts `rows` complete lines of a block to interleaved RGB. The target can be the source when no
     // samples share their chroma.
-    mtd const convert(source: [*] const u8, target: [*] u8, width, rows: u64)
+    mtd const convert(source: [..] const u8, target: [..] u8, width, rows: u64)
     {
         #[Swag.Inline]
         func toByte(value: f32)->u8 => cast(u8, Math.clamp(value + 0.5, 0.0, 255.0))
@@ -65,42 +66,51 @@ impl ChromaLayout
         let greenRed     = -.coefficients[0] / .coefficients[1]
         for y in rows
         {
-            let unitRow = source + (y / .vertical) * unitRowBytes
+            let unitRow = source[(y / .vertical) * unitRowBytes until]
             let lumaRow = (y % .vertical) * .horizontal
             for x in width
             {
-                let unit  = unitRow + (x / .horizontal) * .unitBytes()
-                let luma  = (cast(f32, unit[lumaRow + x % .horizontal]) - .levels[0]) * lumaScale
-                let blue  = (cast(f32, unit[.unitBytes() - 2]) - .levels[2]) * blueScale
-                let red   = (cast(f32, unit[.unitBytes() - 1]) - .levels[4]) * redScale
-                let pixel = target + (y * width + x) * 3
-                pixel[0] = toByte(luma + red)
-                pixel[1] = toByte(luma + blue * greenBlue + red * greenRed)
-                pixel[2] = toByte(luma + blue)
+                let first         = (x / .horizontal) * .unitBytes()
+                let unit          = unitRow[first until first + .unitBytes()]
+                let luma          = (cast(f32, unit[lumaRow + x % .horizontal]) - .levels[0]) * lumaScale
+                let blue          = (cast(f32, unit[.unitBytes() - 2]) - .levels[2]) * blueScale
+                let red           = (cast(f32, unit[.unitBytes() - 1]) - .levels[4]) * redScale
+                let pixel: [3] u8 = [toByte(luma + red), toByte(luma + blue * greenBlue + red * greenRed), toByte(luma + blue)]
+                Slice.storeAt(target, (y * width + x) * 3, pixel)
             }
         }
     }
 }
 
-// Buffers and codec states reused by the blocks of one worker.
+// Buffers that decompress the blocks of one worker.
 struct BlockScratch
 {
     decoded:       Array!{u8}     // decompressed block
-    interleaved:   Array!{u8}     // samples gathered from separate planes, or converted chroma
-    row:           Array!{u8}     // normalized samples of one row
-    reversed:      Array!{u8}     // encoded input in the usual bit order
-    bytes:         Array!{u8}     // intermediate bytes of one row
-    pixels:        Array!{u8}     // one decoded pixel row of a region read
     lzwDictionary: Array!{u64}
-    zlib:          Compress.ZLib
+}
+
+// Buffers that convert the rows of one worker.
+struct RowScratch
+{
+    row:   Array!{u8}     // normalized samples of one row
+    bytes: Array!{u8}     // intermediate bytes of one row
 }
 
 // Rows of one decompressed block in file order.
 private struct BlockRows
 {
-    data:       [*] const u8
+    bytes:      [..] const u8 = []
     rowBytes:   u64
     normalized: bool     // Samples need no unpacking, byte swapping or prediction.
+}
+
+// Returns a row of an image, counted from the top.
+private func imageRow(image: *const Image, y: u64)->[..] const u8
+    where result from image
+{
+    let stride = cast(u64, image.rowStride)
+    let first  = (cast(u64, image.height) - 1 - y) * stride
+    return image.pixels.toSlice()[first until first + stride]
 }
 
 // Visible part of one block in the page.
@@ -144,7 +154,7 @@ impl BlockReader
     // Creates a reader without blocks, ready to receive the layout of a page.
     func create(file: FileLayout)->BlockReader
     {
-        let empty = Values{file.bytes.buffer, 0, TYPE_LONG, file.littleEndian}
+        let empty = Values{type: TYPE_LONG, littleEndian: file.littleEndian}
         return {file: file, offsets: empty, counts: empty}
     }
 
@@ -170,8 +180,11 @@ impl BlockReader
 
     // Decodes the blocks of a run of [[tiles]], in the order of the file.
     mtd const decodeBlocks(run: Swag.TileRun!{u8}) fail
+        where waits
     {
-        var scratch: BlockScratch
+        var blocks:      BlockScratch
+        var interleaved: Array!{u8}
+        var scratch:     RowScratch
 
         // True-color PackBits strips can be written directly to the output rows.
         let directPackBits = .compression == COMPRESSION_PACKBITS and
@@ -189,22 +202,27 @@ impl BlockReader
             let row    = .rows - 1 - number / .columns
             for i in end - 1 - left until end
             {
-                try .decodeBlock(row * .columns + (run.first() + i) % .columns, run[i], directPackBits, ref scratch)
+                try .decodeBlock(row * .columns + (run.first() + i) % .columns, run[i], directPackBits, ref blocks, ref interleaved, ref scratch)
             }
 
             end -= left + 1
         }
     }
 
-    private mtd const decodeBlock(index: u64, tile: Swag.Tile!{u8}, directPackBits: bool, scratch: *BlockScratch) fail
+    private mtd const decodeBlock(index: u64, tile: Swag.Tile!{u8}, directPackBits: bool, blocks: *BlockScratch, interleaved: *Array!{u8}, scratch: *RowScratch) fail
+        where ends blocks
+        where ends interleaved
+        where ends scratch
+        where waits
+        where blocks apart from me, tile
+        where interleaved apart from me, tile, blocks
+        where scratch apart from me, tile, blocks, interleaved
     {
         let area = .area(index)
         let last = area.height - 1
         if directPackBits
         {
-            let source = try .encodedBlock(index)
-            let stride = tile.width()
-            try unpackBits(tile[last].buffer, stride * area.height, source.buffer, source.buffer + source.count, stride)
+            try unpackBitsBottomUp(tile, try .encodedBlock(index))
             return
         }
 
@@ -214,24 +232,27 @@ impl BlockReader
             let image = try .decodeImageBlock(index, area)
             for y in area.height
             {
-                let source = image.pixels.storage() + (cast(u64, image.height) - 1 - y) * cast(u64, image.rowStride)
-                Memory.copy(tile[last - y].buffer, source, area.width * pixelBytes)
+                let bytes = area.width * pixelBytes
+                Slice.copy(tile[last - y][until bytes], imageRow(ref image, y)[until bytes])
             }
 
             return
         }
 
-        let rows = try .loadBlock(index, area, scratch)
+        let rows = try .loadBlock(index, area, blocks, interleaved, scratch)
         for y in area.height
         {
-            try .writeRow(rows, y, 0, tile[last - y].buffer, area.width, scratch)
+            try .writeRow(rows, y, 0, tile[last - y], area.width, scratch)
         }
     }
 
     // Decodes only the blocks that contain sampled pixels of `region`.
-    mtd const decodeRegion(destination: [*] u8, rowStride: u64, region: ImageRegion) fail
+    mtd const decodeRegion(destination: [..] u8, rowStride: u64, region: ImageRegion) fail
+        where waits
     {
-        var scratch: BlockScratch
+        var blocks:      BlockScratch
+        var interleaved: Array!{u8}
+        var scratch:     RowScratch
         let pixelBytes  = .pixelBytes()
         let width       = region.sampleWidth()
         let height      = region.sampleHeight()
@@ -258,9 +279,10 @@ impl BlockReader
             }
 
             var current = Swag.U64.Max
-            var area:  BlockArea
-            var rows    = BlockRows{.file.bytes.buffer, 0, false}
-            var image: Image
+            var area:   BlockArea
+            var rows:   BlockRows
+            var image:  Image
+            var pixels: Array!{u8}     // One row of the sampled columns.
             for y in height
             {
                 let sourceY = cast(u64, region.sampleY(y))
@@ -275,36 +297,37 @@ impl BlockReader
                     }
                     else
                     {
-                        rows = try .loadBlock(index, area, ref scratch)
+                        rows = try .loadBlock(index, area, ref blocks, ref interleaved, ref scratch)
                     }
                 }
 
                 let left  = cast(u64, region.sampleX(firstX)) - area.left
                 let count = cast(u64, region.sampleX(endX - 1)) - area.left - left + 1
                 let line  = sourceY - area.top
-                var source: [*] const u8 = scratch.pixels.storage()
+                let bytes = count * pixelBytes
+                let row   = blockBytes(ref pixels, bytes)
                 if image.isValid()
                 {
-                    source = image.pixels.storage() + (cast(u64, image.height) - 1 - line) * cast(u64, image.rowStride) + left * pixelBytes
+                    Slice.copy(row, imageRow(ref image, line)[left * pixelBytes until left * pixelBytes + bytes])
                 }
                 else
                 {
-                    scratch.pixels.reserve(count * pixelBytes)
-                    source = scratch.pixels.storage()
-                    try .writeRow(rows, line, left, scratch.pixels.storage(), count, ref scratch)
+                    try .writeRow(rows, line, left, row, count, ref scratch)
                 }
 
-                let target = destination + cast(u64, height - 1 - y) * rowStride
+                let target = destination[cast(u64, height - 1 - y) * rowStride until]
+                let first  = cast(u64, firstX) * pixelBytes
                 if region.step == 1
                 {
-                    Memory.copy(target + cast(u64, firstX) * pixelBytes, source, count * pixelBytes)
+                    Slice.copy(target[first until first + bytes], row)
                     continue
                 }
 
                 for x in firstX until endX
                 {
-                    let offset = cast(u64, region.sampleX(x)) - area.left - left
-                    Memory.copy(target + cast(u64, x) * pixelBytes, source + offset * pixelBytes, pixelBytes)
+                    let offset = (cast(u64, region.sampleX(x)) - area.left - left) * pixelBytes
+                    let place  = cast(u64, x) * pixelBytes
+                    Slice.copy(target[place until place + pixelBytes], row[offset until offset + pixelBytes])
                 }
             }
         }
@@ -322,7 +345,13 @@ private impl BlockReader
     }
 
     mtd const encodedBlock(index: u64)->[..] const u8 fail
+        where result from me
     {
+        if .rebuilt.count
+        {
+            return .rebuilt.toSlice()
+        }
+
         if .embedded.count
         {
             return .embedded
@@ -378,7 +407,7 @@ private impl BlockReader
                     result.convertTo(.RGB8)
                     for y in cast(u64, result.height)
                     {
-                        let row = result.pixels.storage() + y * cast(u64, result.rowStride)
+                        let row = result.pixels.toSlice()[y * cast(u64, result.rowStride) until]
                         .chroma.convert(row, row, cast(u64, result.width), 1)
                     }
                 }
@@ -397,10 +426,9 @@ private impl BlockReader
 
         if .samples.photometric == PHOTO_WHITE_IS_ZERO
         {
-            let pixels = result.pixels.storage()
-            for i in result.byteCount
+            for ref sample in result.pixels.toSlice()
             {
-                pixels[i] = ~pixels[i]
+                deref sample = ~deref sample
             }
         }
 
@@ -423,12 +451,12 @@ private impl BlockReader
 
     // Expands a LERC blob to the sample layout of the page. The mask of the blob replaces an alpha
     // channel it leaves out, and marks missing floating-point samples as not a number.
-    mtd const unpackLerc(source: [..] const u8, limit, rows: u64, target: *Array!{u8}, scratch: *BlockScratch) fail
+    mtd const unpackLerc(source: [..] const u8, limit, rows: u64, target: *Array!{u8}) fail
+        where ends target
     {
         const WrapNone    = 0
         const WrapDeflate = 1
         const WrapZstd    = 2
-        var blob = source
         var unwrapped: Array!{u8}
         switch .lercWrapping
         {
@@ -437,13 +465,12 @@ private impl BlockReader
 
         case WrapDeflate:
             const HeaderMargin = 1024_u64
-            try scratch.zlib.decompress(ref unwrapped, source, maxOutputSize: limit * 2 + HeaderMargin)
-            blob = unwrapped.toSlice()
+            var zlib: Compress.ZLib
+            try zlib.decompress(ref unwrapped, source, maxOutputSize: limit * 2 + HeaderMargin)
 
         case WrapZstd:
             const HeaderMargin = 1024_u64
             unwrapped = try Compress.Zstd.decompress(source, limit * 2 + HeaderMargin)
-            blob      = unwrapped.toSlice()
 
         default:
             fail UnsupportedFormatError{"TIFF LERC blocks use an unknown compression"}
@@ -461,19 +488,25 @@ private impl BlockReader
         case 64: type = .F64
         }
 
-        var raster      = try Lerc.decode(blob, .blockWidth, rows, stored, type)
+        let isWrapped = .lercWrapping != WrapNone
+        var raster    = isWrapped ? try Lerc.decode(unwrapped.toSlice(), .blockWidth, rows, stored, type) :
+                        try Lerc.decode(source, .blockWidth, rows, stored, type)
         let missing     = raster.valid.count != 0
         let sampleBytes = cast(u64, samples.bits) / 8
         if raster.depth == stored
         {
             if missing and floating
             {
-                let quiet32 = Swag.F32.NaN
-                let quiet64 = Swag.F64.NaN
-                let nan     = samples.bits == 32 ? cast(*const void, ref quiet32) : cast(*const void, ref quiet64)
                 for i in raster.samples.count / sampleBytes where not raster.valid[i / stored]
                 {
-                    Memory.copy(raster.samples.storage() + i * sampleBytes, nan, sampleBytes)
+                    if samples.bits == 32
+                    {
+                        Slice.storeAt(raster.samples.toSlice(), i * 4, Swag.F32.NaN)
+                    }
+                    else
+                    {
+                        Slice.storeAt(raster.samples.toSlice(), i * 8, Swag.F64.NaN)
+                    }
                 }
             }
 
@@ -489,13 +522,15 @@ private impl BlockReader
         }
 
         // Signed and floating-point samples have their own largest value.
-        let ones   = Swag.U32.Max
-        let one32  = 1.0_f32
-        let one64  = 1.0_f64
-        var opaque = cast(*const void, ref ones)
-        if floating
+        var opaque: [8] u8
+        Slice.fill(opaque, 0xFF)
+        if floating and samples.bits == 32
         {
-            opaque = samples.bits == 32 ? cast(*const void, ref one32) : cast(*const void, ref one64)
+            Slice.storeAt(opaque, 0, 1.0_f32)
+        }
+        else if floating
+        {
+            Slice.storeAt(opaque, 0, 1.0_f64)
         }
         else if samples.signed
         {
@@ -507,59 +542,83 @@ private impl BlockReader
         target.resize(.blockWidth * rows * pixelBytes)
         for i in .blockWidth * rows
         {
-            let pixel = target.storage() + i * pixelBytes
-            Memory.copy(pixel, raster.samples.storage() + i * colorBytes, colorBytes)
+            let pixel = target.toSlice()[i * pixelBytes until (i + 1) * pixelBytes]
+            Slice.copy(pixel[until colorBytes], raster.samples.toSlice()[i * colorBytes until (i + 1) * colorBytes])
             if not missing or raster.valid[i]
             {
-                Memory.copy(pixel + colorBytes, opaque, sampleBytes)
+                Slice.copy(pixel[colorBytes until], opaque[until sampleBytes])
             }
         }
     }
 
-    // Decompresses `expected` bytes. The result borrows raw input or `target`.
-    mtd const unpackBlock(index, expected, limit: u64, area: BlockArea, target: *Array!{u8}, scratch: *BlockScratch)->[*] const u8 fail
+    // Decompresses `expected` bytes. The result borrows raw input or `scratch`.
+    mtd const unpackBlock(index, expected, limit: u64, area: BlockArea, scratch: *BlockScratch)->[..] const u8 fail
+        where result from me or scratch
+        where ends scratch
+        where waits
+        where scratch apart from me
     {
-        var source = try .encodedBlock(index)
+        let source = try .encodedBlock(index)
         if source.count > Swag.U32.Max
         {
             fail UnsupportedFormatError{"TIFF block exceeds the supported size"}
         }
 
-        if .fillReversed
+        if .compression == COMPRESSION_NONE and source.count < expected
         {
-            scratch.reversed.reserve(source.count)
-            let reversed = scratch.reversed.storage()
-            for i in source.count
-            {
-                reversed[i] = Math.reverse(source[i])
-            }
-
-            source = Swag.makeSlice(reversed, source.count)
+            fail InvalidFormatError{"invalid source buffer"}
         }
 
-        target.clear()
-        switch .compression
+        if not .fillReversed
         {
-        case COMPRESSION_NONE:
-            if source.count < expected
+            if .compression == COMPRESSION_NONE
             {
-                fail InvalidFormatError{"invalid source buffer"}
+                return source[until expected]
             }
 
-            return source.buffer
+            return try .unpackBytes(source, expected, limit, area, scratch)
+        }
 
+        var reversed: Array!{u8}
+        reversed.reserve(source.count)
+        for byte in source
+        {
+            reversed.add(Math.reverse(byte))
+        }
+
+        if .compression == COMPRESSION_NONE
+        {
+            scratch.decoded = #move reversed
+            return scratch.decoded.toSlice()[until expected]
+        }
+
+        return try .unpackBytes(reversed.toSlice(), expected, limit, area, scratch)
+    }
+
+    // Decompresses `source`, which has the usual bit order. The result borrows `scratch`.
+    mtd const unpackBytes(source: [..] const u8, expected, limit: u64, area: BlockArea, scratch: *BlockScratch)->[..] const u8 fail
+        where result from scratch
+        where ends scratch
+        where waits
+        where scratch apart from me, source
+    {
+        let target = ref scratch.decoded
+        switch .compression
+        {
         case COMPRESSION_LZW:
-            target.reserve(expected)
-            try unpackLzw(target.storage(), expected, source.buffer, cast(u32, source.count), ref scratch.lzwDictionary)
-            return target.storage()
+            let bytes = blockBytes(target, expected)
+            try unpackLzw(bytes, source, ref scratch.lzwDictionary)
+            return bytes
 
         case COMPRESSION_PACKBITS:
-            target.reserve(expected)
-            try unpackBits(target.storage(), expected, source.buffer, source.buffer + source.count)
-            return target.storage()
+            let bytes = blockBytes(target, expected)
+            try unpackBits(bytes, source)
+            return bytes
 
         case COMPRESSION_ADOBE_DEFLATE, COMPRESSION_DEFLATE:
-            try scratch.zlib.decompress(target, source, hintSize: expected, maxOutputSize: limit)
+            target.clear()
+            var zlib: Compress.ZLib
+            try zlib.decompress(target, source, hintSize: expected, maxOutputSize: limit)
 
         case COMPRESSION_ZSTD:
             deref target = try Compress.Zstd.decompress(source, limit)
@@ -568,22 +627,23 @@ private impl BlockReader
             deref target = try Compress.Xz.decompress(source, limit)
 
         case COMPRESSION_LERC:
-            try .unpackLerc(source, limit, area.storedRows, target, scratch)
+            target.clear()
+            try .unpackLerc(source, limit, area.storedRows, target)
 
         case COMPRESSION_THUNDERSCAN:
-            target.reserve(expected)
-            try unpackThunderScan(target.storage(), source, .blockWidth, area.storedRows)
-            return target.storage()
+            let bytes = blockBytes(target, expected)
+            try unpackThunderScan(bytes, source, .blockWidth, area.storedRows)
+            return bytes
 
         case COMPRESSION_NEXT:
-            target.reserve(expected)
-            try unpackNext(target.storage(), source, .blockWidth, area.storedRows)
-            return target.storage()
+            let bytes = blockBytes(target, expected)
+            try unpackNext(bytes, source, .blockWidth, area.storedRows)
+            return bytes
 
         case COMPRESSION_LOG_RLE, COMPRESSION_LOG_LUV:
             let packed = .compression == COMPRESSION_LOG_LUV
             try unpackLogBlock(source, .blockWidth, area.storedRows, .samples.samples, packed, target)
-            return target.storage()
+            return target.toSlice()
 
         case COMPRESSION_CCITT_RLE, COMPRESSION_CCITT_GROUP3, COMPRESSION_CCITT_GROUP4:
             var fax: Ccitt.Parameters
@@ -607,14 +667,13 @@ private impl BlockReader
                 fail InvalidFormatError{"TIFF JPEG plane does not match its block"}
             }
 
-            target.reserve(expected)
+            let bytes = blockBytes(target, area.storedRows * .blockWidth)
             for y in area.storedRows
             {
-                let row = plane.pixels.storage() + (cast(u64, plane.height) - 1 - y) * .blockWidth
-                Memory.copy(target.storage() + y * .blockWidth, row, .blockWidth)
+                Slice.copy(bytes[y * .blockWidth until (y + 1) * .blockWidth], imageRow(ref plane, y)[until .blockWidth])
             }
 
-            return target.storage()
+            return bytes
         }
 
         if target.count < expected
@@ -622,78 +681,90 @@ private impl BlockReader
             fail InvalidFormatError{"TIFF block ends before its last row"}
         }
 
-        return target.storage()
+        return target.toSlice()
     }
 
-    mtd const loadBlock(index: u64, area: BlockArea, scratch: *BlockScratch)->BlockRows fail
+    mtd const loadBlock(index: u64, area: BlockArea, blocks: *BlockScratch, interleaved: *Array!{u8}, scratch: *RowScratch)->BlockRows fail
+        where result from me or blocks or interleaved
+        where ends blocks
+        where ends interleaved
+        where ends scratch
+        where waits
+        where blocks apart from me
+        where interleaved apart from me, blocks
+        where scratch apart from me, blocks, interleaved
     {
         if .hasChromaUnits()
         {
             let rowBytes = .chroma.rowBytes(.blockWidth)
             let unitRows = (area.storedRows + .chroma.vertical - 1) / .chroma.vertical
             let allRows  = (.blockHeight + .chroma.vertical - 1) / .chroma.vertical
-            let units    = try .unpackBlock(index, rowBytes * unitRows, rowBytes * allRows, area, ref scratch.decoded, scratch)
-            var source   = units
+            let units    = try .unpackBlock(index, rowBytes * unitRows, rowBytes * allRows, area, blocks)
+            let pixels   = blockBytes(interleaved, .blockWidth * area.height * 3)
             if .samples.predictor == 2
             {
-                scratch.row.reserve(rowBytes * unitRows)
-                source = scratch.row.storage()
+                let restored = blockBytes(ref scratch.row, rowBytes * unitRows)
                 for y in unitRows
                 {
-                    let offset = y * rowBytes
-                    PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(units + offset, rowBytes), Swag.makeSlice(scratch.row.storage() + offset, rowBytes), 3)
+                    let first = y * rowBytes
+                    PackedPixel.restoreHorizontalDeltas(units[first until first + rowBytes], restored[first until first + rowBytes], 3)
                 }
+
+                .chroma.convert(restored, pixels, .blockWidth, area.height)
+            }
+            else
+            {
+                .chroma.convert(units, pixels, .blockWidth, area.height)
             }
 
-            scratch.interleaved.reserve(.blockWidth * area.height * 3)
-            .chroma.convert(source, scratch.interleaved.storage(), .blockWidth, area.height)
-            return {scratch.interleaved.storage(), .blockWidth * 3, true}
+            return {pixels, .blockWidth * 3, true}
         }
 
         let samples  = .blockWidth * .samplesPerBlockPixel()
         let rowBytes = (samples * .samples.bits + 7) / 8
         if not .planar
         {
-            let data = try .unpackBlock(index, rowBytes * area.storedRows, rowBytes * .blockHeight, area, ref scratch.decoded, scratch)
-            return {data, rowBytes, false}
+            let bytes = try .unpackBlock(index, rowBytes * area.storedRows, rowBytes * .blockHeight, area, blocks)
+            return {bytes, rowBytes, false}
         }
 
         // Gather the used planes as normalized interleaved samples.
         let storedBytes = .samples.storage.byteCount()
         let channels    = cast(u64, .samples.samples)
         let pixelBytes  = storedBytes * channels
-        scratch.interleaved.reserve(.blockWidth * area.height * pixelBytes)
-        scratch.row.reserve(.blockWidth * storedBytes)
+        let pixels      = blockBytes(interleaved, .blockWidth * area.height * pixelBytes)
+        let row         = blockBytes(ref scratch.row, .blockWidth * storedBytes)
 
         // The planes of ignored extra samples can be missing.
         let used = .samples.photometric == PHOTO_CMYK ? 4_u64 : cast(u64, .samples.channels)
         for plane in used
         {
-            let source = try .unpackBlock(index + plane * .blockCount(), rowBytes * area.storedRows, rowBytes * .blockHeight, area, ref scratch.decoded, scratch)
+            let source = try .unpackBlock(index + plane * .blockCount(), rowBytes * area.storedRows, rowBytes * .blockHeight, area, blocks)
             for y in area.height
             {
-                let row = scratch.row.storage()
-                .samples.normalizeRow(source + y * rowBytes, row, .blockWidth, 1, ref scratch.bytes)
-
-                var target = scratch.interleaved.storage() + y * .blockWidth * pixelBytes + plane * storedBytes
-                for x in .blockWidth
+                .samples.normalizeRow(source[y * rowBytes until (y + 1) * rowBytes], row, .blockWidth, 1, ref scratch.bytes)
+                let target = pixels[y * .blockWidth * pixelBytes + plane * storedBytes until]
+                switch storedBytes
                 {
-                    Memory.copy(target, row + x * storedBytes, storedBytes)
-                    target += pixelBytes
+                case 1:  spreadSamples!{u8}(row, target, channels)
+                case 2:  spreadSamples!{u16}(row, target, channels)
+                default: spreadSamples!{u32}(row, target, channels)
                 }
             }
         }
 
-        return {scratch.interleaved.storage(), .blockWidth * pixelBytes, true}
+        return {pixels, .blockWidth * pixelBytes, true}
     }
 
     // Writes `count` pixels of block row `y`, starting at column `left`.
-    mtd const writeRow(rows: BlockRows, y, left: u64, target: [*] u8, count: u64, scratch: *BlockScratch) fail
+    mtd const writeRow(rows: BlockRows, y, left: u64, target: [..] u8, count: u64, scratch: *RowScratch) fail
+        where ends scratch
+        where scratch apart from me, rows, target
     {
-        let source = rows.data + y * rows.rowBytes
+        let source = rows.bytes[y * rows.rowBytes until (y + 1) * rows.rowBytes]
         if .hasChromaUnits()
         {
-            Memory.copy(target, source + left * 3, count * 3)
+            Slice.copy(target[until count * 3], source[left * 3 until (left + count) * 3])
             return
         }
 
@@ -701,14 +772,14 @@ private impl BlockReader
         let sampleBytes = .samples.storage.byteCount()
         if rows.normalized
         {
-            try .samples.convertRow(source + left * samples * sampleBytes, target, count, .palette, ref scratch.bytes)
+            try .samples.convertRow(source[left * samples * sampleBytes until], target, count, .palette, ref scratch.bytes)
             return
         }
 
         let predicted = .samples.predictor != 1
         if .samples.isBaseline() and (not predicted or not left)
         {
-            try .writeBaselineRow(source + left * samples, target, count, scratch)
+            try .writeBaselineRow(source[left * samples until (left + count) * samples], target, ref scratch.row)
             return
         }
 
@@ -718,49 +789,68 @@ private impl BlockReader
         let first     = fromStart ? left : 0_u64
         let end       = .samples.predictor == 3 ? .blockWidth : first + count
         let at        = fromStart ? 0_u64 : left * samples * .samples.bits / 8
-        scratch.row.reserve(end * samples * sampleBytes)
-        let row = scratch.row.storage()
-        .samples.normalizeRow(source + at, row, end * samples, samples, ref scratch.bytes)
-        try .samples.convertRow(row + first * samples * sampleBytes, target, count, .palette, ref scratch.bytes)
+        let row       = blockBytes(ref scratch.row, end * samples * sampleBytes)
+        .samples.normalizeRow(source[at until], row, end * samples, samples, ref scratch.bytes)
+        try .samples.convertRow(row[first * samples * sampleBytes until], target, count, .palette, ref scratch.bytes)
     }
 
+    // Converts the stored samples of a row of pixels.
     #[Swag.Inline]
-    mtd const writeBaselineRow(source: [*] const u8, target: [*] u8, count: u64, scratch: *BlockScratch) fail
+    mtd const writeBaselineRow(source: [..] const u8, target: [..] u8, scratch: *Array!{u8}) fail
+        where ends scratch
+        where scratch apart from me, source, target
     {
         let samples   = cast(u64, .samples.samples)
         let palette   = .samples.photometric == PHOTO_PALETTE
         let grayMask  = .samples.photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
         let predicted = .samples.predictor == 2
-        var samplesAt = source
         if predicted and (palette or samples == 2)
         {
-            scratch.row.reserve(count * samples)
-            PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(source, count * samples), Swag.makeSlice(scratch.row.storage(), count * samples), samples)
-            samplesAt = scratch.row.storage()
+            let restored = blockBytes(scratch, source.count)
+            PackedPixel.restoreHorizontalDeltas(source, restored, samples)
+            if palette and samples == 1
+            {
+                try expandPaletteRow(restored, target, .palette)
+            }
+            else if samples == 2
+            {
+                expandGrayAlphaRow(restored, target, grayMask)
+            }
+
+            return
         }
 
         if samples == 2
         {
-            expandGrayAlphaRow(samplesAt, target, count, grayMask)
+            expandGrayAlphaRow(source, target, grayMask)
         }
         else if samples != 1
         {
             if predicted
             {
-                PackedPixel.restoreHorizontalDeltas(Swag.makeSlice(samplesAt, count * samples), Swag.makeSlice(target, count * samples), samples)
+                PackedPixel.restoreHorizontalDeltas(source, target[until source.count], samples)
             }
             else
             {
-                Memory.copy(target, samplesAt, count * samples)
+                Slice.copy(target[until source.count], source)
             }
         }
         else if palette
         {
-            try expandPaletteRow(samplesAt, target, count, .palette)
+            try expandPaletteRow(source, target, .palette)
         }
         else
         {
-            expandGrayRow(samplesAt, target, count, grayMask, predicted)
+            expandGrayRow(source, target, grayMask, predicted)
         }
+    }
+}
+
+// Copies the samples of one plane, of type `T`, to their channel of each pixel. The first one goes at the start of `target`.
+private func spreadSamples!{T}(source: [..] const u8, target: [..] u8, channels: u64)
+{
+    for x in source.count / #sizeof(T)
+    {
+        Slice.storeAt(target, x * channels * #sizeof(T), Slice.loadAt!{T}(source, x * #sizeof(T)))
     }
 }

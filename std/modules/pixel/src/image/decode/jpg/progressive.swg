@@ -4,76 +4,73 @@
 //! Role: This file owns progressive scan coefficient refinement.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
+
+// The coefficients of a component that a scan changes.
+internal struct ScanPlane
+{
+    #[Swag.View]
+    values: [..] s16 = []
+    #[Swag.View]
+    nonzeroAc: [..] u64 = []
+    width:     u64     // Blocks of a row.
+}
 
 impl Decoder
 {
     // The first write to new memory costs more than the write itself, so workers share it.
     func clearCoefficients(values: [..] s16)
+        where lends values
     {
         const PartCount = 512 * 1024
         let parts = Swag.partsOf(values, PartCount)
         parallel for |parts| index in parts.count()
         {
-            let part = parts[index]
-            Memory.clear(part.buffer, part.count * #sizeof(s16))
+            Slice.clear(parts[index])
         }
     }
 
-    func coeffBufOpen(blkNumX, blkNumY: s32)->CoeffBuf
-    {
-        with var result: #returntype
-        {
-            .blockNumX = blkNumX
-            .blockNumY = blkNumY
-            let blocks     = cast(u64, blkNumX) * cast(u64, blkNumY)
-            let valueCount = blocks * 64
-            .values.reserve(valueCount)
-            .values.count = valueCount
-            clearCoefficients(.values.toSlice())
-            .nonzeroAc.reserve(blocks)
-            Memory.clear(.nonzeroAc.storage(), blocks * #sizeof(u64))
-            .nonzeroAc.count = blocks
-        }
-
-        return result
-    }
-
-    // The coefficients belong to the decoder that reads the headers of every scan.
     #[Swag.Inline]
-    mtd coefficientPlane(component: u32)->*const CoeffBuf
+    mtd decodeBlockDcFirst(cmpId: u32, block: [..] s16)
     {
-        let owner: *const Decoder = .rowSource orelse me
-        return ref owner.coefficients[component]
-    }
-
-    mtd decodeBlockDcFirst(cmpId: u32, blkX, blkY: s32)
-    {
-        var p = coeffBufGetp(deref .coefficientPlane(cmpId), blkX, blkY)
         var s = .huffDecode(ref .h[.compDcTab[cmpId]])
         if s != 0
         {
             s = extendSign(.readEntropyBits(s), s)
         }
 
-        s    += #wrap .lastDcVal[cmpId]
+        s        += #wrap .lastDcVal[cmpId]
         .lastDcVal[cmpId] = s
-        p[0] = cast #wrap(s16, s << .successiveLow)
+        block[0] = cast #wrap(s16, s << .successiveLow)
     }
 
-    mtd decodeBlockDcRefine(cmpId: u32, blkX, blkY: s32)
+    #[Swag.Inline]
+    mtd decodeBlockDcRefine(block: [..] s16)
     {
         if .readEntropyBits(1)
         {
-            var p = coeffBufGetp(deref .coefficientPlane(cmpId), blkX, blkY)
-            p[0] |= (1_s16 << .successiveLow)
+            block[0] |= (1_s16 << .successiveLow)
         }
+    }
+
+    // Makes room for coefficients without a value.
+    func openCoefficients(values: *Array!{s16}, count: u64)
+        where ends values
+        where lends values
+    {
+        #[Swag.Trusted("The call that follows writes every coefficient")]
+        {
+            values.resizeUninitialized(count)
+        }
+
+        clearCoefficients(values.toSlice())
     }
 
     // A short AC prefix can carry both its Huffman symbol and its signed amplitude.
     #[Swag.Inline]
-    mtd decodeProgressiveAc(table: *HuffTables)->s32
+    mtd decodeProgressiveAc(table: *const HuffTables)->s32
     {
         let entry = table.lookUp[.entropyBits >> (64 - HuffLookupBits)]
         if entry < 0
@@ -91,7 +88,7 @@ impl Decoder
         return entry & 255
     }
 
-    mtd decodeBlockAcFirst(p: [*] s16, present: *u64, table: *HuffTables)->bool
+    mtd decodeBlockAcFirst(p: [..] s16, present: *u64, table: *const HuffTables)->bool
     {
         var mask = deref present
         for var k = .spectralStart; k <= .spectralEnd; k += 1
@@ -143,13 +140,11 @@ impl Decoder
     }
 
     // Decodes the AC coefficients of a block that a sequential scan stores after its DC coefficient.
-    private mtd decodeSequentialAc(component: u32, column, row: s32) fail
+    private mtd decodeSequentialAc(component: u32, values: [..] s16, present: *u64) fail
     {
-        let plane = .coefficientPlane(component)
-        let block = cast(u64, row) * cast(u64, plane.blockNumX) + cast(u64, column)
         .spectralStart = 1
         defer .spectralStart = 0
-        let decoded = .decodeBlockAcFirst(plane.values.storage() + block * 64, ref plane.nonzeroAc.storage()[block], ref .h[.compAcTab[component]])
+        let decoded = .decodeBlockAcFirst(values, present, ref .h[.compAcTab[component]])
         if not decoded or .eobRun
         {
             fail InvalidFormatError{"decode error"}
@@ -167,7 +162,7 @@ impl Decoder
         }
     }
 
-    mtd decodeBlockAcRefine(p: [*] s16, present: *u64, table: *HuffTables, band: u64, bit: s16)->bool
+    mtd decodeBlockAcRefine(p: [..] s16, present: *u64, table: *const HuffTables, band: u64, bit: s16)->bool
     {
         let first     = .spectralStart
         let last      = .spectralEnd
@@ -239,24 +234,20 @@ impl Decoder
     }
 
     // An AC scan always visits one component in coefficient-block order.
-    mtd decodeAcScan!{REFINE: bool}() fail
+    mtd decodeAcScan!{REFINE: bool}(planes: [..] const ScanPlane, queue: maybe *const ScanQueue) fail
     {
         let component    = .compList[0]
         let table        = ref .h[.compAcTab[component]]
-        let coefficients = .coefficientPlane(component)
-        let stride       = cast(u64, coefficients.blockNumX) * 64
+        let coefficients = ref planes[component]
         let band         = (Swag.U64.Max << .spectralStart) & (Swag.U64.Max >> (63 - .spectralEnd))
         let bit          = cast(s16, 1 << .successiveLow)
-        var row          = coefficients.values.storage()
-        var presenceRow  = coefficients.nonzeroAc.storage()
         for mcuRow in .mcusPerCol
         {
             try checkDecodeCancellation()
-            .beginScanRow(mcuRow)
-            defer .endScanRow(mcuRow)
-            var block    = row
-            var presence = presenceRow
-            var columns  = .mcusPerRow
+            .beginScanRow(queue, mcuRow)
+            defer .endScanRow(queue, mcuRow)
+            var block   = cast(u64, mcuRow) * coefficients.width
+            var columns = .mcusPerRow
             while columns
             {
                 if .restartInterval and .restartsLeft == 0
@@ -265,7 +256,7 @@ impl Decoder
                 }
 
                 var count = 1
-                if .eobRun and (not REFINE or not (presence[0] & band))
+                if .eobRun and (not REFINE or not (coefficients.nonzeroAc[block] & band))
                 {
                     // A first-pass run touches no coefficients. In refinement, only blocks
                     // with coefficients in this band consume bits. Stop at such a block,
@@ -278,7 +269,7 @@ impl Decoder
 
                     #static if REFINE
                     {
-                        while count < limit and not (presence[count] & band)
+                        while count < limit and not (coefficients.nonzeroAc[block + cast(u64, count)] & band)
                         {
                             count += 1
                         }
@@ -292,7 +283,9 @@ impl Decoder
                 }
                 else
                 {
-                    let decoded = REFINE ? .decodeBlockAcRefine(block, ref presence[0], table, band, bit) : .decodeBlockAcFirst(block, ref presence[0], table)
+                    let values  = coefficients.values[block * 64 until block * 64 + 64]
+                    let present = ref coefficients.nonzeroAc[block]
+                    let decoded = REFINE ? .decodeBlockAcRefine(values, present, table, band, bit) : .decodeBlockAcFirst(values, present, table)
                     if not decoded
                     {
                         fail InvalidFormatError{"decode error"}
@@ -301,16 +294,12 @@ impl Decoder
 
                 .restartsLeft -= count
                 columns       -= count
-                block         += 64 * count
-                presence      += count
+                block         += cast(u64, count)
             }
-
-            row         += stride
-            presenceRow += coefficients.blockNumX
         }
     }
 
-    mtd decodeDcScan!{Refine: bool}() fail
+    mtd decodeDcScan!{Refine: bool}(planes: [..] const ScanPlane, queue: maybe *const ScanQueue) fail
     {
         var blockMcutX: [MaxComponents] s32
         var blockMcutY: [MaxComponents] s32
@@ -318,9 +307,9 @@ impl Decoder
         for mcuRow in .mcusPerCol
         {
             try checkDecodeCancellation()
-            .beginScanRow(mcuRow)
-            defer .endScanRow(mcuRow)
-            Memory.clear(blockMcutX, #sizeof(blockMcutX))
+            .beginScanRow(queue, mcuRow)
+            defer .endScanRow(queue, mcuRow)
+            blockMcutX = [0, 0, 0, 0]
             for .mcusPerRow
             {
                 var blockMcuOfsX = 0
@@ -336,16 +325,19 @@ impl Decoder
                     let componentId = .mcuOrg[mcuBlock]
                     let blkX        = blockMcutX[componentId] + blockMcuOfsX
                     let blkY        = blockMcutY[componentId] + blockMcuOfsY
+                    let plane       = ref planes[componentId]
+                    let block       = cast(u64, blkY) * plane.width + cast(u64, blkX)
+                    let values      = plane.values[block * 64 until block * 64 + 64]
                     #static if Refine
                     {
-                        .decodeBlockDcRefine(componentId, blkX, blkY)
+                        .decodeBlockDcRefine(values)
                     }
                     else
                     {
-                        .decodeBlockDcFirst(componentId, blkX, blkY)
+                        .decodeBlockDcFirst(componentId, values)
                         if .sequentialFlag
                         {
-                            try .decodeSequentialAc(componentId, blkX, blkY)
+                            try .decodeSequentialAc(componentId, values, ref plane.nonzeroAc[block])
                         }
                     }
 
@@ -405,12 +397,12 @@ impl Decoder
         }
     }
 
-    // Decodes the entropy-coded data of the current scan.
-    mtd decodeProgressiveScan() fail
+    // Decodes the entropy-coded data of the current scan to `planes`. A queued scan waits for the others in `queue`.
+    mtd decodeProgressiveScan(planes: [..] const ScanPlane, queue: maybe *const ScanQueue) fail
     {
         if .arithmeticFlag
         {
-            try .decodeArithmeticScan()
+            try .decodeArithmeticScan(planes, queue)
             return
         }
 
@@ -419,30 +411,46 @@ impl Decoder
         {
             if refinementScan
             {
-                try .decodeDcScan!{true}()
+                try .decodeDcScan!{true}(planes, queue)
             }
             else
             {
-                try .decodeDcScan!{false}()
+                try .decodeDcScan!{false}(planes, queue)
             }
         }
         else if refinementScan
         {
-            try .decodeAcScan!{true}()
+            try .decodeAcScan!{true}(planes, queue)
         }
         else
         {
-            try .decodeAcScan!{false}()
+            try .decodeAcScan!{false}(planes, queue)
         }
     }
 
-    mtd initProgressive() fail
+    // Gives each component its place among the blocks, and returns their number.
+    private mtd placePlanes()->u64
     {
+        var blocks: u64
         for i in .compsInFrame
         {
-            try checkDecodeCancellation()
-            .coefficients[i] = coeffBufOpen(.maxMcusPerRow * .compSampH[i], .maxMcusPerCol * .compSampV[i])
+            .planes[i] = {blocks, .maxMcusPerRow * .compSampH[i], .maxMcusPerCol * .compSampV[i]}
+            blocks     += cast(u64, .planes[i].blockNumX) * cast(u64, .planes[i].blockNumY)
         }
+
+        return blocks
+    }
+
+    mtd initProgressive() fail
+        where ends .metadata
+        where ends .coefficients
+        where ends .nonzeroAc
+        where lends me
+    {
+        let blocks = .placePlanes()
+        .nonzeroAc.resize(blocks)
+        openCoefficients(ref .coefficients, blocks * 64)
+        try checkDecodeCancellation()
 
         try .decodeProgressiveScans()
         if .lastMarkerSynthetic
@@ -451,28 +459,25 @@ impl Decoder
         }
 
         // The masks have no further use once every scan has been decoded.
-        for ref component in .coefficients
-        {
-            component.nonzeroAc.free()
-        }
+        .nonzeroAc.free()
 
         // Rendering reads every component, even one that no scan mentions.
-        for i in .compsInFrame where .quant[.compQuant[i]].isEmpty()
+        for i in .compsInFrame where not .hasQuant[.compQuant[i]]
         {
             fail InvalidFormatError{"undefined quant table"}
         }
 
         // Match the transposed coefficient layout so dequantization can multiply a vector of
         // coefficients at a time.
-        for ref table in .quant where not table.isEmpty()
+        for table in MaxQuantTables
         {
             var weights: [64] s16
             for i in 64
             {
-                weights[ZigzagToTransposed[i]] = table[i]
+                weights[ZigzagToTransposed[i]] = .quant[table][i]
             }
 
-            Memory.copy(table.storage(), ref weights[0], #sizeof(weights))
+            .quant[table] = weights
         }
 
         .compsInScan = .compsInFrame

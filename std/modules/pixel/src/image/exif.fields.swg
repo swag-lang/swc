@@ -70,11 +70,10 @@ impl Fields
     func collectDirectory(layout: Tiff.FileLayout, offset: u64, result: *Array!{Field}, isImage: bool, budget: *u64) fail
     {
         let table = try layout.entries(offset)
-        var entry = table.buffer
-        for Math.min(table.count / layout.entrySize(), MaxFields)
+        for index in Math.min(table.count, MaxFields)
         {
-            let tag    = cast(u32, Tiff.rd16(entry, layout.littleEndian))
-            let field  = layout.readEntry(entry)
+            let tag    = layout.readTag(table, index)
+            let field  = layout.readEntry(table.first + index * layout.entrySize())
             let size   = valueSize(field.type)
             var wanted = not isImage
             for listed in ImageTags where listed == tag
@@ -84,7 +83,6 @@ impl Fields
 
             // The interoperability directory is not copied, so neither is its location.
             wanted = wanted and tag != TagInteroperability
-            entry  += layout.entrySize()
             if not wanted or not size or not field.count or field.count > MaxFieldBytes
             {
                 continue
@@ -116,18 +114,18 @@ impl Fields
     // Reads the directory at `offset` and the photo and GPS ones that it points to. Damaged
     // fields are left out.
     internal func collect(layout: Tiff.FileLayout, offset: u64)->Fields
+        where result from nothing
     {
         var result = Fields{littleEndian: layout.littleEndian}
         var budget = MaxFieldBytes
         catch collectDirectory(layout, offset, ref result.image, true, ref budget)
         let table = catch layout.entries(offset) { return result; }
-        var entry = table.buffer
-        for table.count / layout.entrySize()
+        for index in table.count
         {
-            let tag = cast(u32, Tiff.rd16(entry, layout.littleEndian))
+            let tag = layout.readTag(table, index)
             if tag == TagPhoto or tag == TagGps
             {
-                let values = catch layout.readValues(entry) { return result; }
+                let values = catch layout.readValues(table.first + index * layout.entrySize()) { return result; }
                 let place  = values.count ? values.read(0) : 0_u64
                 if place
                 {
@@ -136,8 +134,6 @@ impl Fields
                     catch collectDirectory(layout, place, target, false, ref budget)
                 }
             }
-
-            entry += layout.entrySize()
         }
 
         return result

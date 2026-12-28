@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: Canon CR3 still-image container based on ISO BMFF.
 //! Supported: Canon PRVW and THMB JPEG previews and a full-size, one-sample CRAW/JPEG track.
 //! Excluded: CRX sensor data, movie samples, and RAW development.
@@ -52,7 +53,7 @@ private struct Cr3Reader
 
 private impl Cr3Reader
 {
-    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, false)
+    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes, offset, false)
     mtd const read64(offset: u64)->u64 => (cast(u64, .read32(offset)) << 32) | .read32(offset + 4)
 
     mtd readBox(offset, end: u64)->Cr3Box fail
@@ -304,13 +305,13 @@ private impl Cr3Reader
 
 internal func hasCr3Brand(bytes: [..] const u8)->bool
 {
-    if bytes.count < 12 or Tiff.rd32(bytes.buffer + 4, false) != BoxFileType
+    if bytes.count < 12 or Tiff.rd32(bytes, 4, false) != BoxFileType
     {
         return false
     }
 
-    let brand = Tiff.rd32(bytes.buffer, false) == 1 ? 16_u64 : 8_u64
-    return bytes.count - 4 >= brand and Tiff.rd32(bytes.buffer + brand, false) == BrandCanonRaw
+    let brand = Tiff.rd32(bytes, 0, false) == 1 ? 16_u64 : 8_u64
+    return bytes.count - 4 >= brand and Tiff.rd32(bytes, brand, false) == BrandCanonRaw
 }
 
 internal func findCr3Preview(bytes: [..] const u8, preferredSide: u32)->Candidate fail

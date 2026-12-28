@@ -127,7 +127,7 @@ private func withMany(rest: string)->String
     const Program = """
 
         struct Base { a: s32 }
-        struct Derived { using base: Base; b: s32 }
+        struct Derived { using base: Base, b: s32 }
         struct Same { x: s32 }
         struct Given { x: s32 }
         impl Given
@@ -174,7 +174,7 @@ private func withMany(rest: string)->String
     const Program = """
 
         struct Base { a: s32 }
-        struct Derived { using base: Base; b: s32 }
+        struct Derived { using base: Base, b: s32 }
         func f(_: Base)->s32 => 1
         func f(_: *Base)->s32 => 2
         func f(_: *const Derived, _: s32)->s32 => 3

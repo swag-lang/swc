@@ -4,8 +4,8 @@ using Core
 
 const ShownSource = """
     enum Color: s8 { Red = -1, Green, Blue }
-    struct Point { x, y: s32; name: string; next: maybe *Point }
-    union Mixed { whole: u32; part: f32 }
+    struct Point { x, y: s32, name: string, next: maybe *Point }
+    union Mixed { whole: u32, part: f32 }
     var counter: s64 = 41
 
     #[Swag.NoInline]

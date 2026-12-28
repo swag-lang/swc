@@ -10,8 +10,8 @@ const Start = """
     const Names = ["one", "two", "three"]
     const Table: [6] s32 = [1, 2, 3, 5, 8, 13]
     var g_Left, g_Right: s32
-    struct Point { x, y: s32; }
-    struct Setting { width: s32 = 640; height: s32 = 480; ratio: f32 = 1.5; name: string = "first"; }
+    struct Point { x, y: s32, }
+    struct Setting { width: s32 = 640, height: s32 = 480, ratio: f32 = 1.5, name: string = "first", }
     func small(p: *Point)->s32 => p.x + p.y
     func large(p: *Point, k: s32)->s32
     {
@@ -118,15 +118,15 @@ func replaced(text, from, by: string)->String
 {
     const Types = """
 
-        struct Text { items: [64] u64; count: u64; }
+        struct Text { items: [64] u64, count: u64, }
         impl Text
         {
         mtd add(value: u64) { .items[.count] = value; .count += 1; }
         mtd opDrop() { .count = 0; }
         }
-        struct Inner { first: u64; }
-        struct Names { count: u64; }
-        struct Holder { inner: Inner; names: Names; }
+        struct Inner { first: u64, }
+        struct Names { count: u64, }
+        struct Holder { inner: Inner, names: Names, }
         impl Inner
         {
         mtd const walk(text: *Text, n: u32, names: *const Names, holder: *const Holder)
@@ -177,7 +177,7 @@ func replaced(text, from, by: string)->String
         requireSame(ref work, Types, Main)
     }
 
-    requireSame(ref work, replaced(Types, "first: u64;", "first: u64; more: u64;"), Main)
+    requireSame(ref work, replaced(Types, "first: u64,", "first: u64, more: u64,"), Main)
 }
 
 // The machine code is also kept without the optimizer, and a damaged file is only a file with less in it.

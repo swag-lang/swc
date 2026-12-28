@@ -109,7 +109,7 @@ func messageOf(source: string)->String
 #test
 {
     expectOutput(withForeign("""
-        interface IShape { mtd area()->s32; mtd double()->s32; }
+        interface IShape { mtd area()->s32, mtd double()->s32, }
         struct Square { side: s32 }
         impl IShape for Square { mtd impl area()->s32 => .side * .side
         mtd impl double()->s32 => .area() * 2 }

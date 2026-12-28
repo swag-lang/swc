@@ -1,12 +1,20 @@
 #global private
 
 /**
-# Statement Termination in Swag
+# Statements and Lists
 
-Unlike languages such as C or C++, there is no strict requirement to end statements
-with a semicolon (';'). In Swag, a statement naturally terminates at the end of a line
-('end of line'). This allows for cleaner, more concise syntax and reduces visual clutter,
-making the code easier to read and maintain.
+Statements naturally end at a line break or at the closing delimiter of their
+block. A semicolon can separate statements on the same line.
+
+| List | Separator |
+| --- | --- |
+| File or namespace declarations, struct or union members, interface methods, and enum values | Line break or comma |
+| Consecutive variable declarations in a block | Line break or comma |
+| Values and types in delimited lists, such as arguments, parameters and indices | Comma, with an optional trailing comma |
+| C-style `for` header | Semicolon |
+
+Names in one declaration share its type and initializer. Repeat the keyword
+after a comma to declare variables separately, as in `let x = 1, let y = true`.
 */
 
 #test
@@ -72,11 +80,8 @@ control flow harder to scan.
 
 #test
 {
-    // Two variable declarations and initializations on a single line.
-    var x = 0
-    var y = 0
+    var x = 0, var y = 0
 
-    // Increment both 'x' and 'y' on the same line.
     x += 1
     y += 1
 

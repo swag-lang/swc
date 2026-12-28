@@ -5631,7 +5631,7 @@
     let source =
         """
             #[Swag.Pack(1)]
-            struct P { a: u8 = 3; s: string = "abc" }
+            struct P { a: u8 = 3, s: string = "abc" }
             var g: P
             var h: [3] P
             #main { var p: P
@@ -5646,8 +5646,8 @@
     let source =
         """
             #[Swag.Pack(1)]
-            struct P { a: u8 = 3; s: string = "abc" }
-            struct Q { z: u8; p: P }
+            struct P { a: u8 = 3, s: string = "abc" }
+            struct Q { z: u8, p: P }
             const C = Q{p: P{s: "xyz"}}
             #main { const D = #run C.p
              var c = C
@@ -5677,7 +5677,7 @@
         """
             #[Swag.DynCast, Swag.Pack(1)]
             struct P { a: u8 = 7 }
-            struct Q { using p: P; b: u8 }
+            struct Q { using p: P, b: u8 }
             const C = Q{b: 3}
             var g: Q
             #main { var q = C
@@ -5693,8 +5693,8 @@
     let source =
         """
             #[Swag.Pack(1)]
-            union U { a: [9] u8; s: string }
-            struct Q { z: u8; u: U = U{s: "abc"} }
+            union U { a: [9] u8, s: string }
+            struct Q { z: u8, u: U = U{s: "abc"} }
             #main { let q = Q{}
              Swag.print(q.u.s) }
             """
@@ -5705,7 +5705,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func create!{U}(x: U)->D!{U} => D!{U}{v: x, n: 2} }
             #main { let d = D.create!{u8}(5)
              Swag.print(d.v, #typeof(d).name) }
@@ -5717,7 +5717,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func size()->u64 => #sizeof(T) }
             #main { Swag.print(D!{u32}.size()) }
             """
@@ -5728,7 +5728,7 @@
 {
     let source =
         """
-            struct D!{T} { v: T; n: u64 }
+            struct D!{T} { v: T, n: u64 }
             impl D { func create!{T}(x: T)->D!{T} => D!{T}{v: x, n: 2} }
             #main { let d = D.create!{u8}(5)
              let e = D.create(6_u16)
@@ -6233,7 +6233,7 @@
 {
     let source =
         """
-            struct W { c: [2] maybe *W; n: u64 }
+            struct W { c: [2] maybe *W, n: u64 }
             #main { var a: W; var w = ref a
              var v: maybe *W = w
              if a.n == 9 { v = null; }
@@ -6251,7 +6251,7 @@
 {
     let source =
         """
-            struct W { c: [2] *W; n: u64 }
+            struct W { c: [2] *W, n: u64 }
             func f(a: *W, idx: [..] const u64)
             { var v: maybe *W = a
               for i in idx { if i >= v.n { v = null; break; }
@@ -6269,7 +6269,7 @@
 {
     let source =
         """
-            struct W { c: [2] *W; n: u64 }
+            struct W { c: [2] *W, n: u64 }
             func f(a: maybe *W, idx: [..] const u64)
             { var v = a
               for i in idx { if i >= v.n { v = null; break; }
@@ -6287,7 +6287,7 @@
 {
     let source =
         """
-            struct W { c: [2] maybe *W; n: u64 }
+            struct W { c: [2] maybe *W, n: u64 }
             func f(a: maybe *W, idx: [..] const u64)
             { if not a { return; }
               var v = a
@@ -6306,7 +6306,7 @@
 {
     let source =
         """
-            struct B { sig: maybe func||()->s32; n: s32 }
+            struct B { sig: maybe func||()->s32, n: s32 }
             struct E { link: maybe *B }
             func make(b: *B)->*B => b
             impl E {
@@ -6335,7 +6335,7 @@
     let source =
         """
             struct B { n: s32 }
-            struct E { link: maybe *B; o: s32 }
+            struct E { link: maybe *B, o: s32 }
             func open(e: *E, b: *B)
             {
               if e.link { e.link!.n = 5; }
@@ -8790,7 +8790,7 @@
     let source =
         """
             struct B { x: s32 }
-            struct D { using b: B, y: s32 }
+            struct D { using b: B, using y: s32 }
             #[Swag.Macro]
             func m(a: *B) { Swag.print(#typeof(a).name, a.x) }
             #main { var d = D{{1}, 2}
@@ -8798,7 +8798,7 @@
              m(p); m(ref d) }
             """
     let expected =
-        """2:24 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct"""
+        """2:30 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct"""
     expectMessages(source, expected)
 }
 

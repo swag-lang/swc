@@ -6,7 +6,7 @@
         """
             struct Item { x, y: u32 }
             struct Box { item: Item }
-            struct Link { value: s32; cursor: maybe *s32 }
+            struct Link { value: s32, cursor: maybe *s32 }
 
             func read()->u32
             {
@@ -118,7 +118,7 @@
     let source =
         """
             struct Item { x, y: u32 }
-            struct Link { value: s32; cursor: maybe *s32 }
+            struct Link { value: s32, cursor: maybe *s32 }
             struct Held { x: u32 = 9 }
             impl Held { mtd opDrop() {} }
 
@@ -194,7 +194,7 @@
     let source =
         """
             #[Swag.DynCast] struct Base { value: s32 = 1 }
-            struct Child { head: s32; using base: Base }
+            struct Child { head: s32, using base: Base }
             #main
             {
                 var child: Child

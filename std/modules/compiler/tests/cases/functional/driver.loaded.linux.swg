@@ -167,7 +167,7 @@ const Common = #raw """
 
     namespace Shared
     {
-    struct Refused { using base: Swag.BaseError; code: s32 }
+    struct Refused { using base: Swag.BaseError, code: s32 }
     struct Point { x, y: s32 }
     struct Other { a, b: s32 }
     interface Shape { mtd const area()->s32 }
@@ -182,7 +182,7 @@ const Raising = #raw """
     var P = Shared.Point{3, 4}
     var Q = Shared.Square{9}
     var M: Mine = {{5, 6}, 7}
-    struct Mine { using point: Shared.Point; z: s32 }
+    struct Mine { using point: Shared.Point, z: s32 }
     func refuse(code: s32) fail { if code == 1 { fail Swag.BaseError{"base"} }; fail Shared.Refused{"no way", code} }
     func point()->any => P
     func mine()->any => M

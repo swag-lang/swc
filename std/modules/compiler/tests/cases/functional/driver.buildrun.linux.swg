@@ -35,7 +35,7 @@ private func requirePrinted(source, expected: string, loc = #callerlocation)
 {
     const Source = #raw """
 
-        struct Pair { a: s32 = 3; next: maybe *Pair; f: maybe func()->s32; name: maybe string }
+        struct Pair { a: s32 = 3, next: maybe *Pair, f: maybe func()->s32, name: maybe string }
         func seven()->s32 => 7
         var count: s32 = 4
         var part:  maybe [..] s32

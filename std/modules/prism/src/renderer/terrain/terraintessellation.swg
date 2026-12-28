@@ -284,6 +284,7 @@ internal struct TerrainRefinement
     ticket:   SubmitTicket
 
     heightChanges: u64
+    topologyBuilds, topologyBytes: u64
 }
 
 internal impl TerrainRefinement
@@ -327,6 +328,8 @@ internal impl TerrainRefinement
         stats.refinedBytes = 0
         stats.refinedPatches = 0
         stats.refinedTriangles = 0
+        stats.refinementTopologyBuilds = .topologyBuilds
+        stats.refinementTopologyBytes = .topologyBytes
         for patch in .patches
         {
             stats.refinedBytes += patch.bytes
@@ -629,6 +632,11 @@ internal impl TerrainRefinement
             let lists: [1] *const CommandList = [ref commands]
             .ticket = try device.submit({lists: lists, waits: terrainFrameTickets(renderer)})
             renderer.frames.track(.ticket)
+            for patch in .patches where patch.queued and not patch.visible
+            {
+                .topologyBuilds += 1
+                .topologyBytes += cast(u64, patch.indexCount) * #sizeof(u32)
+            }
         }
 
         if not pendingHeightChange
@@ -665,6 +673,8 @@ internal impl TerrainRefinement
 
         .ticket = {}
         .wanted.clear()
+        .topologyBuilds = 0
+        .topologyBytes = 0
     }
 
     mtd release(cells: *WorldStreaming)

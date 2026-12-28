@@ -679,6 +679,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
         fail Errors.BadParameterError{"flight retained terrain geometry after clearing the cut"}
     }
 
+    Console.printf("flight-topology builds=% generated_index_bytes=%\n",
+                   flightCut.refinementTopologyBuilds - warm.refinementTopologyBuilds,
+                   flightCut.refinementTopologyBytes - warm.refinementTopologyBytes)
     let rasterLabel = timing ? "final_terrain_compute" : "peak_terrain_compute"
     let rasterTriangles = timing ? terrainRaster.computeTriangles : peakRaster
     Console.printf("flight frames=% peak_geometry_bytes=% peak_texture_bytes=% peak_patches=% relief_pixels=% peak_patch_bytes=% peak_patch_triangles=% %=% peak_scatter=% peak_impostors=% peak_morphs=% splits=% merges=%\n",

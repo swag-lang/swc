@@ -682,24 +682,25 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Measure cold coverage and oldest stale depth separately on cuts and stationary frames.
 - Evidence: 4096² and 8192² D32 pools use 64 and 256 MiB each. Layering can double this. Filling
   all 4,096 UltraHigh pages at 256 pages per frame takes at least 16 frames, or 64 for full
-  redraws capped at 64.
+  redraws capped at 64. A refused primary pool allocation leaves its resident size in use, or
+  uses cascades while a cold view waits. The requested size still needs a byte budget that
+  accounts for layering, staging, filters and multiple views.
 - Done when: Publish peak resident bytes and frames to recover for High and UltraHigh with
   static layering on and off. Under pressure retain a valid shadow fallback, avoid resize
   oscillation and meet the moving-scene checks of std.prism.shadows.006.
 - Related: std.prism.shadows.005, std.prism.shadows.006, std.prism.shadows.010
 
-### std.prism.shadows.021 — Accumulate colored visibility through overlapping thin casters
+### std.prism.shadows.021 — Measure colored visibility beyond two thin casters
 
 - Tags: #feature #conformance #gpu #rendering #3d
-- Next: Stack two red diffuse-transmission sheets with factor 0.5 between a white source and
-  receiver. Disable secondary light. Compare nearest-layer filtering with bounded layered
-  transmission in classic and virtual maps, then with probe rays. Exercise mirrored blended
-  foliage, reversed order and an opaque blocker.
-- Evidence: The thin-caster filter in std.prism.shadows.001 keeps the nearest thin surface, so
-  overlapping sheets can be filtered only once.
-- Done when: The red channel reaches 0.5 through one ideal sheet and 0.25 through two within
-  sampling tolerance. Opaque depth blocks every channel. Quantify error, bytes and cost beyond
-  supported layer count.
+- Evidence: The classic and virtual maps retain two layers. The
+  [layered shadow fixture](../std/modules/prism/tests/cases/integration/shadows.transmission.swg)
+  measures red shares of 0.4986, 0.2482 and 0.2482 with one, two and three half-transmitting
+  sheets in both modes on lavapipe. The third sheet would reduce the share to 0.125.
+- Next: Compare the two-layer limit with probe rays and an exhaustive visibility reference.
+  Exercise mirrored foliage and three or more layers at different depths and opacities.
+- Done when: Report the error, bytes and cost of retaining or approximating the additional
+  layers while preserving the opaque blocker and reversed-order results.
 - Related: std.prism.gi.137, std.prism.shadows.001
 
 ### std.prism.shadows.022 — Match anisotropic and textured area highlights to integrated light

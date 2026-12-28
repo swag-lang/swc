@@ -75,6 +75,24 @@ private struct ShallowWaterFlux
     contactFoam:  f32     // Positive on the near side, negative on the far side.
 }
 
+internal struct ShallowWaterBudget
+{
+    substeps:      u64
+    inflow:        f64    // Volume entering the grid, in cubic meters.
+    outflow:       f64    // Volume leaving the grid, in cubic meters.
+    depthRestored: f64    // Volume added by clamping negative depth to zero.
+    dryLoss:       f64    // Positive volume discarded below the dry threshold.
+}
+
+private impl ShallowWaterBudget
+{
+    mtd exchange(depth: f32, area: f64)
+    {
+        .inflow  += Math.max(depth, 0) * area
+        .outflow += Math.max(-depth, 0) * area
+    }
+}
+
 private impl ShallowWater
 {
     const Gravity         = 9.80665_f32
@@ -241,7 +259,7 @@ private impl ShallowWater
                {h, velocity(interior).x * h, discharge, foam}
     }
 
-    mtd sweep(axis: u32, scale: f32)
+    mtd sweep(axis: u32, scale: f32, budget: maybe *ShallowWaterBudget)
     {
         let width       = cast(u64, .desc.width)
         let height      = cast(u64, .desc.height)
@@ -254,6 +272,7 @@ private impl ShallowWater
         let alongOrigin = axis == 0 ? .desc.origin.y : .desc.origin.x
         let phase0      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, start.period)) / start.period
         let phase1      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, stop.period)) / stop.period
+        let area        = cast(f64, .desc.cellSize) * .desc.cellSize
         for along in alongCount
         {
             let at       = alongOrigin + (cast(f64, along) + 0.5) * .desc.cellSize
@@ -279,26 +298,38 @@ private impl ShallowWater
             let last = exterior(stop, .cells[i], .bed[i], at, phase1, -1, axis)
             let exit = flux(.cells[i], last, .bed[i], .bed[i], .desc.cellSize, axis)
             .next[i] -= corrected(exit.transfer, exit.nearPressure, axis) * scale
+            if let measured = budget
+            {
+                measured.exchange(entrance.transfer.x * scale, area)
+                measured.exchange(-exit.transfer.x * scale, area)
+            }
         }
     }
 
-    mtd step(seconds: f32)
+    mtd step(seconds: f32, budget: maybe *ShallowWaterBudget)
     {
         let width = cast(u64, .desc.width)
         let count = .cells.count
         let inverseCellSize = 1 / .desc.cellSize
         let scale = seconds * inverseCellSize
         Slice.copy(.next.toSlice(), .cells.toSlice())
-        .sweep(0, scale)
-        .sweep(1, scale)
+        .sweep(0, scale, budget)
+        .sweep(1, scale, budget)
 
         let decay = Math.exp(-seconds / .desc.foamLifetime)
+        let area  = cast(f64, .desc.cellSize) * .desc.cellSize
         var rate  = 0.0_f32
         for ref cell, i in .next
         {
             let h = Math.max(cell.x, 0)
             if h <= Dry
             {
+                if let measured = budget where cell.x != 0
+                {
+                    measured.depthRestored += Math.max(-cell.x, 0) * area
+                    measured.dryLoss       += h * area
+                }
+
                 deref cell = {}
                 continue
             }
@@ -338,6 +369,10 @@ private impl ShallowWater
         swap(ref .cells, ref .next)
         .clock += seconds
         .rate  = rate
+        if let measured = budget
+        {
+            measured.substeps += 1
+        }
     }
 
     mtd recordWetness(seconds: f32)
@@ -506,7 +541,9 @@ impl ShallowWater
 
     // Advances numerical time with as many stable substeps as needed.
     // Fails before advancing for a negative or nonfinite duration.
-    mtd advance(seconds: f64) fail
+    mtd advance(seconds: f64) fail => try .advanceWithBudget(seconds, null)
+
+    internal mtd advanceWithBudget(seconds: f64, budget: maybe *ShallowWaterBudget) fail
     {
         if not (seconds >= 0 and Math.isFinite(seconds)) or not Math.isFinite(.clock + seconds)
         {
@@ -524,7 +561,7 @@ impl ShallowWater
                 fail Errors.BadParameterError{"shallow-water time step is below numerical precision"}
             }
 
-            .step(dt)
+            .step(dt, budget)
             remaining -= dt
 
             // Wetness only needs the rate of the surface updates. Long warmups

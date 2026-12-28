@@ -2201,14 +2201,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.157 — Bound the cost of making a dense cell visible
 
 - Tags: #optim #memory #3d #streaming
-- Next: time resource discovery, instance insertion and removal separately in
-  [WorldStreaming](../std/modules/prism/src/renderer/streaming/worldstreaming.swg).
-  Activation calls `world.add` for every placement after prefetch. Compare one large cell
-  with many small cells of equal total count, then queue preparation by instance and time
-  budgets. Keep the previous representation visible until the incoming set can draw.
-- Evidence: a 100,000-placement single-mesh cell still takes about 18 ms to activate on the
-  Linux CPU replay after publishing one placement revision per cell. Budget the insertion work
-  itself as well as the publication.
+- Evidence: [budgeted preparation](../bench/render-benchmark/reports/cooking.md#budgeted-dense-cell-activation)
+  computes transforms and bounds while the cell is hidden and publishes its slots together.
+  The forest replay shares the budget across incoming cells and keeps the outgoing level until
+  its replacement is ready. The 100,000-placement steady replay brought the median peak down
+  from 17.25 ms to 6.26 ms, with a staged p95 of 15.70 ms and p99 of 29.34 ms.
+- Next: bring cold allocation and the final atomic slot publication within the frame budget.
+  Measure renderer table uploads and overlapping GPU residency during the handoff independently
+  of preparation, including a teleport with many arrivals and retirements.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

@@ -24,6 +24,87 @@ impl Streaming.ISource for CatalogReadSource
     }
 }
 
+// Shares work between cells, preserves their hidden state until publication, and
+// discards stale or cancelled preparation without claiming any instance slots.
+#test
+{
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+
+    let coordinate = WorldCell{-12, 9}
+    let grid = coordinate.id()
+    let identity = Matrix4x4.createIdentity()
+    let placements: [3] StreamCellPlacement = [
+        {0, Matrix4x4.createScale({-2, 1, 3}).multiplied(Matrix4x4.createTranslation({1, 2, 3}))},
+        {0, Matrix4x4.createScale({1, 0, 1})},
+        {0, identity}]
+    expect cells.setGridOrigin({-11, 8}, 24)
+    expect cells.prefetchCell(coordinate, placements)
+    let proxyPlacements: [1] StreamCellPlacement = [{0, identity}]
+    expect cells.prefetch(1, proxyPlacements)
+    expect cells.prefetch(2, placements)
+    Swag.require(cells.setVisible(1, true))
+    let unrelated = world.add(0, identity)
+    var handoff: WorldHandoff
+    var mirror: RenderWorld
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    let before = world.changeCursor()
+    let slots = world.slotCount()
+    var budget = WorldCellActivationBudget{2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget) and budget.placements == 0)
+    Swag.require(not cells.prepareActivation(2, ref budget))
+    Swag.require(world.instanceCount() == 2 and world.slotCount() == slots)
+    Swag.require(world.changeCursor().serial == before.serial and cells.isVisible(1) and not cells.isVisible(grid))
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 0 and mirror.instanceCount() == 2)
+
+    budget = {1, 0}
+    Swag.require(not cells.prepareActivation(grid, ref budget) and budget.placements == 1)
+    budget = {1, Swag.U64.Max}
+    Swag.require(cells.prepareActivation(grid, ref budget))
+    expect cells.setGridOrigin({-14, 11}, 16)
+    budget = {2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+
+    expect world.setMeshWind(0, {0.25, 0.125})
+    budget = {3, Swag.U64.Max}
+    Swag.require(cells.prepareActivation(grid, ref budget) and budget.placements == 0)
+    Swag.require(cells.trySetDetail(1, [grid], true) and world.instanceCount() == 4)
+    Swag.require(not cells.isVisible(1) and cells.isVisible(grid))
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1 and mirror.instanceCount() == 4)
+    let entry = ref (unwrap cells.cells.tryFind(grid)).value
+    let offset = Vector3{32, 0, -32}
+    for instance, index in entry.instances
+    {
+        let transform = placements[index].translated(offset)
+        let equivalent = world.add(0, transform)
+        Swag.require(mirror.contains(instance) and mirror.transform(instance) == transform)
+        Swag.require(world.transform(instance) == transform)
+        Swag.require(world.normalMatrices[instance.slot] == world.normalMatrices[equivalent.slot])
+        Swag.require(world.boxes[instance.slot].center == world.boxes[equivalent.slot].center)
+        Swag.require(world.boxes[instance.slot].extent == world.boxes[equivalent.slot].extent)
+        Swag.require(world.mirrored[instance.slot] == world.mirrored[equivalent.slot])
+        Swag.require(world.singular[instance.slot] == world.singular[equivalent.slot])
+        world.remove(equivalent)
+    }
+
+    let old = entry.instances[0]
+    Swag.require(cells.trySetDetail(1, [grid], false) and not world.contains(old))
+    budget = {2, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+    Swag.require(cells.setVisible(grid, false) and entry.prepared.capacity == 0)
+    budget = {1, Swag.U64.Max}
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+    Swag.require(cells.remove(grid) and world.instanceCount() == 2 and world.contains(unrelated) and cells.isVisible(1))
+    Swag.require(not cells.prepareActivation(grid, ref budget))
+}
+
 // Catalog metadata can fit in one pack chunk or cross a boundary. Each stored chunk
 // is fetched once, and bulk JSON reads stay grouped without fetching the image.
 #test
@@ -94,7 +175,7 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.prefetch(19, firstCell)
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
-    Swag.require(commands.entries("world").count == 8)
+    Swag.require(commands.entries("world").count == 9)
 
     let meshIndex  = renderer.streamedPrimitivesOf(firstMount.firstMesh)[0]
     let imageIndex = (unwrap cells.cells.tryFind(1)).value.images[0].index

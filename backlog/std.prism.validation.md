@@ -440,24 +440,6 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   control wherever a safe eligibility rule fails to predict a gain.
 - Related: std.prism.geometry.001, std.prism.validation.020
 
-### std.prism.validation.023 — Measure shallow-water conservation, phase and damping independently
-
-- Tags: #test #validate #3d
-- Next: count CFL substeps and measure solver runtime separately from the native
-  [standing wave](../std/modules/prism/tests/cases/functional/shallowstandingwave.swg) at 24, 60 and 120 Hz.
-  Extend the wet and dry cases with independent accounting for the boundary and dry-cell terms.
-- Evidence: at 60 Hz with 16, 32, 64 and 128 cells the native 9.6 m basin retained
-  30.73%, 56.92%, 77.47% and 88.07% after one period. At 32 cells after three periods,
-  24, 60 and 120 Hz retained 19.18%, 18.41% and 16.98%. Across those three rates the
-  first zero-crossing error stayed below 0.62% of a period and relative mass drift
-  below 0.0000005. These are comparison values for the existing solver.
-- Done when: report substeps and runtime by spacing and cadence. Check a resting stepped
-  lake, wet and dry dam breaks, slope runup, an emerged obstacle and axial versus diagonal
-  flow. Account for inlet and outlet fluxes, negative-depth corrections and losses below
-  the 0.00001 m dry threshold. Include constant foam transport and decay.
-- Related: std.prism.materials.020, std.prism.materials.030, std.prism.materials.031,
-  std.prism.materials.033, std.prism.materials.039
-
 ### std.prism.validation.024 — Verify water optics against controlled radiance references
 
 - Tags: #test #validate #gpu #rendering #3d

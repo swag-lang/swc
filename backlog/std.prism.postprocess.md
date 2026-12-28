@@ -355,7 +355,8 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: With High and UltraHigh compare 8, 9, 16 and 17 overlapping local lights, including a
   dominant spot moved from first to last in the input list. Match surface and shaft
   contributions to an exhaustive reference over a lake and through foliage. Record omitted
-  energy and flicker during admission changes.
+  energy and flicker during admission changes. Lights with positive incident energy still
+  receive the cell's budget in cluster order.
 - Done when: Compare direct and diffuse energy against reference rays for pure absorption and
   varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
   same bounce through probes and ambient fog. Measure extra samples and cost.

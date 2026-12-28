@@ -202,6 +202,7 @@ struct Renderer
     rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
+    internal cookGeneration:             u64
     cooking:                             CookChoices     // What is cooked into `cookCache`.
     assetDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.

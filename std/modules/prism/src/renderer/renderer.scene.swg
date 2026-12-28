@@ -773,11 +773,13 @@ internal impl Renderer
             }
 
             .imageStreaming.clear()
+            .imageStreaming.cookGeneration = .cookGeneration
         }
 
         if .meshStreaming
         {
             .meshStreaming.clear()
+            .meshStreaming.cookGeneration = .cookGeneration
         }
 
         .imageStreaming?.localFiles.reopenAll()

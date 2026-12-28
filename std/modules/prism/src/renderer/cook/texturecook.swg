@@ -1553,17 +1553,18 @@ internal impl ImageStreaming
         desc.priority = .levelPriority(image, 0, 1)
         desc.profileStage = "Rebuild optional texture mip"
         desc.parameters = cook.decodeParameters()
-        trackViewCook(ref desc, .activity, .Textures, false)
-        desc.decode = func|format, streaming|(context: *Streaming.DecodeContext) fail
+        let activity   = .activity
+        let generation = .cookGeneration
+        trackViewCook(ref desc, activity, .Textures, false, generation)
+        desc.decode = func|format, streaming, activity, generation|(context: *Streaming.DecodeContext) fail
         {
             let cook = TextureCook.fromDecode(context)
-            let activity = streaming.activity
             let encoder = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
-            reportViewActivity(activity, .Textures)
-            reportViewCook(activity, .Textures, .Started)
-            defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
+            reportViewActivity(activity, .Textures, generation: generation)
+            reportViewCook(activity, .Textures, .Started, generation: generation)
+            defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
             try rebuildTextureMip0(context, cook, unwrap streaming.cache, format, encoder)
-            reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format)
+            reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format, generation: generation)
         }
 
         image.mip0Retried = true
@@ -1580,8 +1581,8 @@ internal impl ImageStreaming
             (unwrap .cache).noteLimitedTextureCook(cacheSpace: true)
         }
 
-        reportViewCook(.activity, .Textures, .Unavailable)
-        reportViewCookProblem(.activity, .Textures, "Texture cooking", "The texture is visible with lower mips. Mip zero will be retried on the next load.")
+        reportViewCook(.activity, .Textures, .Unavailable, generation: .cookGeneration)
+        reportViewCookProblem(.activity, .Textures, "Texture cooking", "The texture is visible with lower mips. Mip zero will be retried on the next load.", generation: .cookGeneration)
     }
 
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.

@@ -10,6 +10,7 @@ internal struct ViewSceneWork
 {
     scene:       maybe *const Scene     // The scene to extract and upload, or null.
     settings:    RenderSettings         // The settings `scene` uploads with.
+    cookGeneration: u64                 // The view cook counters this upload reports to.
     environment: Pixel.Image            // The environment to bake, when `relight`.
     options:     EnvironmentOptions
     relight:     bool
@@ -57,6 +58,7 @@ internal impl ViewSceneWork
         {
             let uploading = renderer.profiler().beginJob("upload")
             renderer.settings = .settings
+            renderer.cookGeneration = .cookGeneration
             catch renderer.uploadScene(scene) as error
             {
                 result = Format.toString("cannot upload the scene: %", Errors.message(error))

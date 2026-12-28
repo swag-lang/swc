@@ -382,3 +382,54 @@ using Core, Gpu.Vulkan
     cache.waitPublications()
     Swag.check(texture.cook.key != missed.key and cache.lookup(TextureCook.cooker(), texture.cook.key).isHit())
 }
+
+// A texture queued by the previous scene can still complete after the view resets its HUD.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "old.png")
+    var pixels = Pixel.Image.create(17, 9, .RGBA8)
+    pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let bytes = expect pixels.encode("old.png")
+    discard expect File.writeAllBytes(path.toString(), bytes)
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    var hud: DebugDraw.Hud
+    var activity = ViewActivityLog{hud: ref hud}
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.activity = ref activity
+    streaming.loader   = Streaming.Loader.create({manual: true})
+    streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let texture = ref streaming.images[0]
+    streaming.beginCooked(texture)
+    streaming.loader.waitFor(texture.head)
+    streaming.readLookup(texture)
+    let counts = ref activity.cooks[cast(u32, ViewCook.Textures)]
+    Swag.require(counts.queued == 1)
+
+    streaming.cookGeneration = resetViewCooks(ref activity)
+    streaming.loader.waitFor(texture.whole)
+    Swag.require(streaming.loader.state(texture.whole) == .Ready, "the previous cook did not finish")
+    Swag.require(counts.queued == 0 and counts.cooking == 0 and counts.cooked == 0 and counts.failed == 0,
+                 "the previous scene's texture reached the new scene's cook counters")
+    Swag.require(not hud.hasGroup(PrepareGroup) and not activity.pending)
+
+    // The same loader reports its next scene's work.
+    streaming.clear()
+    let freshPath = Path.combine(directory, "current.png")
+    pixels.fill(Pixel.Color.fromRgb(0, 0, 255))
+    let freshBytes = expect pixels.encode("current.png")
+    discard expect File.writeAllBytes(freshPath.toString(), freshBytes)
+    streaming.images.add({path: freshPath, size: freshBytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let current = ref streaming.images[0]
+    streaming.beginCooked(current)
+    streaming.loader.waitFor(current.head)
+    streaming.readLookup(current)
+    Swag.require(counts.queued == 1)
+    streaming.loader.waitFor(current.whole)
+    Swag.require(streaming.loader.state(current.whole) == .Ready and counts.cooked == 1)
+    Swag.require(counts.queued == 0 and counts.cooking == 0 and counts.failed == 0 and activity.pending == .Textures)
+}

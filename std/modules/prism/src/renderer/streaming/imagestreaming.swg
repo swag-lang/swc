@@ -250,6 +250,7 @@ internal impl StreamedImage
 internal struct ImageStreaming
 {
     activity:     maybe *ViewActivityLog
+    cookGeneration: u64
     loader:       Streaming.Loader
     localFiles:   Streaming.FileSource
     late source:  *Streaming.FileSource
@@ -631,21 +632,22 @@ internal impl ImageStreaming
         if image.cook.enabled
         {
             // ImageStreaming waits for its decodes before releasing their shared encoder.
-            let streaming = me
-            trackViewCook(ref desc, .activity, .Textures, retry)
-            desc.decode = func|streaming|(context: *Streaming.DecodeContext) fail
+            let streaming  = me
+            let activity   = .activity
+            let generation = .cookGeneration
+            trackViewCook(ref desc, activity, .Textures, retry, generation)
+            desc.decode = func|streaming, activity, generation|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)
-                let activity = streaming.activity
                 let encoder  = cook.cpuKey.isEmpty() ? null : streaming.vulkanBc7
-                reportViewActivity(activity, .Textures)
-                reportViewCook(activity, .Textures, .Started)
-                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
+                reportViewActivity(activity, .Textures, generation: generation)
+                reportViewCook(activity, .Textures, .Started, generation: generation)
+                defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed, generation: generation)
                 let cooked = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
-                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format)
+                reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : cooked.partial ? .Failed : .Finished, cooked.format, generation: generation)
                 if cooked.partial and not context.isCancelled()
                 {
-                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.")
+                    reportViewCookProblem(activity, .Textures, "Texture cooking", "Cook cache space allows lower texture mips only. Full resolution will be retried on the next load.", generation: generation)
                 }
             }
 
@@ -1466,6 +1468,7 @@ internal impl Renderer
 
                 .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler(), .assetDecodeBudget)
                 .imageStreaming.activity = .activity
+                .imageStreaming.cookGeneration = .cookGeneration
                 .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }
 

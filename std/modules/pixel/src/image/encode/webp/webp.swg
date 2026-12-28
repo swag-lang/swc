@@ -1965,6 +1965,8 @@ impl Encoder
     }
 
     func tryPackPredicted!{Bgr: bool, Alpha: bool, Gray: bool = false}(image: Image, pixels: *Array!{u32})->bool
+        where lends pixels
+        where lends image
         where ends pixels
     {
         let source  = image.pixels.toSlice()
@@ -2557,6 +2559,7 @@ impl Encoder
     }
 
     func tryEncodeRawGray8(image: Image, encoded: *Array!{u8})->bool
+        where lends image
         where ends encoded
     {
         if not preferRawGrayPrediction(image)
@@ -2587,6 +2590,7 @@ impl Encoder
 
     #[Swag.NoInline]
     func tryEncodeRawImage(image: Image, encoded: *Array!{u8})->bool
+        where lends image
         where ends encoded
     {
         var pixels:    Array!{u32}
@@ -2790,6 +2794,7 @@ impl Encoder
     }
 
     func encodeLossless(image: Image, alphaPlane = false)->Array!{u8}
+        where lends image
     {
         // Alpha gradients can fill a palette at small sizes, even when their residuals are cheap.
         let predictionSize = alphaPlane ? 16_384_u64 : 262_144

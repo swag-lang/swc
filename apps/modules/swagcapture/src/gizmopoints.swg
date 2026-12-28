@@ -104,7 +104,7 @@ impl GizmoPoints
             {
                 .hotAnchor = Swag.U32.Max
                 let half = .anchorSize * 0.5
-                for c, i in .anchors where Math.Rectangle{c.x - half, c.y - half, .anchorSize, .anchorSize}.contains(pos)
+                for c, i in .anchors where (Math.Rectangle{c.x - half, c.y - half, .anchorSize, .anchorSize}).contains(pos)
                 {
                     .hotAnchor = cast(u32, i)
                     break

@@ -365,7 +365,7 @@ private impl OpenPbrWriter
         // Light crosses the thickness, so the tint becomes the absorption that gives it there.
         var color = volume.attenuationColor
         if texture.isEmpty() and
-           tint != Vector3{1, 1, 1} and
+           tint != (Vector3{1, 1, 1}) and
            isLimited and
            volume.thickness > 0
         {

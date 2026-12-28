@@ -77,7 +77,7 @@ internal impl PdfView
         case .Pressed where evt.button == .Left:
             let hit  = .documentPointAt(local)
             let size = .pageSizes[hit.pageIndex]
-            if evt.modifiers == .None and Math.Rectangle{0, 0, size.x, size.y}.contains(hit.point)
+            if evt.modifiers == .None and (Math.Rectangle{0, 0, size.x, size.y}).contains(hit.point)
             {
                 .regionCopy.index  = hit.pageIndex
                 .regionCopy.anchor = hit.point

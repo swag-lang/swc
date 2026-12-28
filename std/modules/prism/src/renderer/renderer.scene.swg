@@ -578,7 +578,7 @@ impl Renderer
         if .device is VulkanDevice
         {
             gpu.drawBounds = geometry.drawBounds()
-            if not .materials[gpu.material].transparent and ShaderKey{gpu.key}.alphaMode() == .Opaque
+            if not .materials[gpu.material].transparent and (ShaderKey{gpu.key}).alphaMode() == .Opaque
             {
                 gpu.occluder = OccluderSurface.of(geometry)
             }

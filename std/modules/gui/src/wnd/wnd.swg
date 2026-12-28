@@ -1575,7 +1575,7 @@ impl Wnd
     {
         if .presentationOpacity == 1 and
            .presentationOffset == {} and
-           .presentationScale == Math.Point{1, 1} and
+           .presentationScale == (Math.Point{1, 1}) and
            not .hasPresentationClip
         {
             return
@@ -2230,7 +2230,7 @@ impl Wnd
         var pos = Math.Rectangle{0, 0, Math.round(width), Math.round(height)}
         .clampSize(ref pos)
 
-        if computeLayout and .preferredSize != Math.Point{pos.width, pos.height}
+        if computeLayout and .preferredSize != (Math.Point{pos.width, pos.height})
         {
             .preferredSize = Math.Point{pos.width, pos.height}
             .invalidateLayout()

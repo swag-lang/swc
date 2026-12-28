@@ -396,7 +396,7 @@ impl Material
         }
 
         if .specular.factor != 1 or
-           .specular.color != Vector3{1, 1, 1} or
+           .specular.color != (Vector3{1, 1, 1}) or
            .texture(.Specular).isPresent() or
            .texture(.SpecularColor).isPresent()
         {
@@ -408,7 +408,7 @@ impl Material
             result |= .Clearcoat
         }
 
-        if .sheen.color != Vector3{0, 0, 0}
+        if .sheen.color != (Vector3{0, 0, 0})
         {
             result |= .Sheen
         }

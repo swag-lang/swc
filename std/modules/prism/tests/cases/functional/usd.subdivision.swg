@@ -219,7 +219,7 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 
     let faces = primitiveOf([Grid, "color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1)] ( interpolation = \"uniform\" )"])
     Swag.require(faces.positions.count == 4 * 25)
-    for color, vertex in faces.colors where deref color == Vector4{0, 0, 1, 1}
+    for color, vertex in faces.colors where deref color == (Vector4{0, 0, 1, 1})
     {
         Swag.require(faces.positions[vertex].x < 1e-5 and faces.positions[vertex].y > -1e-5)
     }

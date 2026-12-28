@@ -129,7 +129,7 @@ internal impl Renderer
         gpu.pipelines = Unresolved
 
         // A surface with holes hides nothing.
-        if .materials[material].transparent or ShaderKey{gpu.key}.alphaMode() != .Opaque
+        if .materials[material].transparent or (ShaderKey{gpu.key}).alphaMode() != .Opaque
         {
             gpu.occluder = {}
         }

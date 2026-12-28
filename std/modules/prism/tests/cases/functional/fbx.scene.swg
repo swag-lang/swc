@@ -460,7 +460,7 @@ func smoothed(layer: string)->Array!{Vector3}
         for corner in 6
         {
             let vertex = primitive.indices[face * 6 + corner]
-            if primitive.positions[vertex] == Vector3{}
+            if primitive.positions[vertex] == (Vector3{})
             {
                 result.add(primitive.normals.isEmpty() ? Vector3{} : primitive.normals[vertex])
                 break

@@ -37,3 +37,23 @@ using Core
     Swag.require((expect gpu.createBufferDescriptor(current, 0, 0)).isValid())
     Swag.require((expect foreign.createBufferDescriptor(alien, 0, 0)).isValid())
 }
+
+// A software acceleration address preserves the resource identity, including after slot reuse.
+#test
+{
+    let device = expect CpuDevice.open({rayQuery: true})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let storage = expect gpu.createBuffer({size: #sizeof(AccelerationInstance), usage: .AccelerationInput}, [])
+    let desc = AccelerationStructureDesc{level: .Top, instanceBuffer: storage, maxInstances: 1}
+    let first = expect gpu.createAccelerationStructure(desc)
+    let address = gpu.accelerationStructureAddress(first)
+    Swag.require(address != 0 and device.structureAt(address) == expect device.structure(first))
+    gpu.destroyAccelerationStructure(first)
+
+    let replacement = expect gpu.createAccelerationStructure(desc)
+    let current = gpu.accelerationStructureAddress(replacement)
+    Swag.require(resourceSlot(first.id) == resourceSlot(replacement.id) and address != current)
+    Swag.require(not device.structureAt(address))
+    Swag.require(device.structureAt(current) == expect device.structure(replacement))
+}

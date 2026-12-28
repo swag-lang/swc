@@ -58,6 +58,8 @@ struct Loader
     contents:        HashTable!{Hash.Md5.Digest, *LoadEntry}     // Verified recipes, separate from physical read keys.
     readQueue:       Array!{*LoadEntry}     // Heap of the queued entries, most urgent first.
     decodeQueue:     Array!{*LoadEntry}     // Heap of the entries ready to decode, most urgent first.
+    memoryWaits:     Array!{*LoadEntry}     // Decodes parked until a cook reservation changes.
+    memoryWaitCount: AtomicValue!{u32}
     delivery:        Array!{Request}        // Handles to deliver at the next pump.
     staging:         StagingArena           // Memory the reads land in, reused from one read to the next.
     sequence:        u64     // Order of creation, which breaks priority ties.
@@ -187,7 +189,7 @@ enum RequestState
     Released     // The handle was released, or never named a request.
     Queued       // Waiting for its read to start.
     Reading      // Its read is with the source.
-    Waiting      // Read, waiting for the requests it depends on.
+    Waiting      // Read, waiting for dependencies or decode capacity.
     Decoding     // Decompressed and decoded on a worker.
     Ready        // Its data can be used, until the handle is released.
     Failed       // It could not be read or decoded; [[Prism.Streaming.Loader.error]] says why.
@@ -243,6 +245,8 @@ struct DecodeContext
     profile:      StreamingPhases
     publication:  Cook.Publication
     cookMemory:   Shared!{Cook.MemoryCharge}
+    retryMemory:  bool
+    memoryRevision: u64
 }
 
 impl DecodeContext
@@ -264,8 +268,16 @@ impl DecodeContext
         }
     }
 
+    // Parks a raw decode without giving up its source. Call before producing output or
+    // releasing any dependency. The next cook memory change makes it eligible again.
+    internal mtd retryAfterCookMemory(revision: u64)
+    {
+        .retryMemory    = true
+        .memoryRevision = revision
+    }
+
     // Returns whether every holder released the request: its result will be discarded.
-    mtd const isCancelled()->bool => (unwrap .entry).cancelled.isRaised()
+    mtd const isCancelled()->bool => .entry?.cancelled.isRaised() orelse false
 }
 
 // Counters of a [[Prism.Streaming.Loader]], as [[Prism.Streaming.Loader.stats]] reports them.
@@ -320,6 +332,8 @@ struct LoadEntry
     priority:           f32     // Highest priority of its tickets.
     sequence:           u64
     heapIndex:          u64
+    memoryWaitIndex:    u64 = Swag.U64.Max
+    memoryRevision:     u64
     cancelled:          AtomicFlag     // Raised once no holder remains.
     sourceSubmitted:    bool           // Whether this selected read reached its source.
     live:               bool
@@ -825,6 +839,10 @@ impl Loader
             .harvest()
             .runDecodes()
         }
+        else
+        {
+            .scheduleMemoryDecodes()
+        }
 
         var batch: Array!{*Read}
         scope
@@ -864,11 +882,7 @@ impl Loader
     mtd waitFor(request: Request)
     {
         let loader = me
-        let done   = func|loader, request|()->bool
-        {
-            let state = loader.state(request)
-            return state == .Ready or state == .Failed or state == .Released
-        }
+        let done   = func|loader, request|()->bool => loader.requestSettled(request)
 
         if .options.manual
         {
@@ -876,6 +890,7 @@ impl Loader
             {
                 // Sample before admission so a concurrent release cannot be missed.
                 let revision = .manualRevision.load()
+                let memory   = Cook.processCookMemoryVersion()
                 .harvest()
                 .runDecodes(request)
                 var batch: Array!{*Read}
@@ -890,7 +905,8 @@ impl Loader
                 if not done()
                 {
                     discard .manualParked.add(1)
-                    helpUntil(func|loader, revision|()->bool => loader.manualRevision.load() != revision or loader.hasCompletions())
+                    helpUntil(func|loader, revision, memory|()->bool
+                              => loader.manualRevision.load() != revision or loader.hasCompletions() or loader.cookMemoryChanged(memory))
                     discard .manualParked.sub(1)
                 }
             }
@@ -898,12 +914,27 @@ impl Loader
             return
         }
 
-        helpUntil(done)
+        while not done()
+        {
+            let memory = Cook.processCookMemoryVersion()
+            .scheduleMemoryDecodes()
+            // A worker can park after a memory release and still own its work slot until it exits.
+            let reconsider = Time.monotonicMilliseconds() + 2
+            helpUntil(func|loader, request, memory, reconsider|()->bool
+                      => loader.requestSettled(request) or loader.cookMemoryChanged(memory) or
+                         (loader.memoryWaitCount.load() != 0 and Time.monotonicMilliseconds() >= reconsider))
+        }
     }
 }
 
 private impl Loader
 {
+    mtd requestSettled(request: Request)->bool
+    {
+        let state = .state(request)
+        return state == .Ready or state == .Failed or state == .Released
+    }
+
     mtd const ownsBatch()->bool
     {
         let owner = .batchOwner.load()
@@ -1260,11 +1291,7 @@ private impl Loader
             .freeEntry(entry)
 
         case .Waiting:
-            if entry.heapIndex != Swag.U64.Max
-            {
-                .removeHeap(ref .decodeQueue, entry)
-            }
-
+            .removeWaitingDecode(entry)
             .statistics.waiting   -= 1
             .statistics.cancelled += 1
             .freeEntry(entry)
@@ -1411,11 +1438,7 @@ private impl Loader
             .statistics.queued -= 1
 
         case .Waiting:
-            if entry.heapIndex != Swag.U64.Max
-            {
-                .removeHeap(ref .decodeQueue, entry)
-            }
-
+            .removeWaitingDecode(entry)
             .statistics.waiting -= 1
 
         case .Reading:
@@ -1882,6 +1905,80 @@ private impl Loader
         .submitLoads(#move batch)
     }
 
+    // This predicate also runs under the runtime scheduler's lock. Only read the counters.
+    mtd const cookMemoryChanged(revision: u64)->bool
+        => .memoryWaitCount.load() != 0 and Cook.processCookMemoryVersion() != revision
+
+    // The owner can advance parked decodes even while no worker has a result to deliver.
+    mtd scheduleMemoryDecodes()
+    {
+        if not .memoryWaitCount.load()
+        {
+            return
+        }
+
+        var batch: ScheduledLoads
+        scope
+        {
+            .lock()
+            defer .unlock()
+            .reserveDecodes(ref batch.decodes)
+        }
+
+        .submitLoads(#move batch)
+    }
+
+    mtd removeMemoryWait(entry: *LoadEntry)
+    {
+        let index = entry.memoryWaitIndex
+        let last  = .memoryWaits.popBack()
+        if index < .memoryWaits.count
+        {
+            .memoryWaits[index] = last
+            last.memoryWaitIndex = index
+        }
+
+        entry.memoryWaitIndex = Swag.U64.Max
+        discard .memoryWaitCount.sub(1)
+    }
+
+    mtd removeWaitingDecode(entry: *LoadEntry)
+    {
+        if entry.heapIndex != Swag.U64.Max
+        {
+            .removeHeap(ref .decodeQueue, entry)
+        }
+        else if entry.memoryWaitIndex != Swag.U64.Max
+        {
+            .removeMemoryWait(entry)
+        }
+    }
+
+    // Returns eligible requests to the ordinary priority queue. Leave other reads and decodes
+    // free to run while the process has no workspace for these requests.
+    mtd resumeMemoryDecodes()
+    {
+        if .memoryWaits.isEmpty()
+        {
+            return
+        }
+
+        let revision = Cook.processCookMemoryVersion()
+        var index = 0_u64
+        while index < .memoryWaits.count
+        {
+            let entry = .memoryWaits[index]
+            if entry.memoryRevision == revision or entry.work.isPending()
+            {
+                index += 1
+                continue
+            }
+
+            .removeMemoryWait(entry)
+            .pushHeap(ref .decodeQueue, entry)
+        }
+    }
+
     // Reserves available decode slots in priority order while the loader lock is held.
     mtd reserveDecodes(entries: *Array!{*LoadEntry})
     {
@@ -1890,6 +1987,7 @@ private impl Loader
             return
         }
 
+        .resumeMemoryDecodes()
         while .decodeQueue.count and .decodesInFlight < .options.maxDecodesInFlight
         {
             entries.add(.takeDecode())
@@ -1941,6 +2039,7 @@ private impl Loader
             {
                 .mutex.lock()
                 defer .mutex.unlock()
+                .resumeMemoryDecodes()
                 if not .decodeQueue.count or .decodesInFlight >= .options.maxDecodesInFlight
                 {
                     return
@@ -2072,6 +2171,16 @@ private impl Loader
             {
                 .staging.give(inflated)
                 .finishFailed(entry, failure, .Decode)
+            }
+            else if context.retryMemory
+            {
+                Swag.assert(entry.read.codec == .None and not entry.read.chunks.count and context.output.isEmpty())
+                entry.state           = .Waiting
+                entry.memoryRevision  = context.memoryRevision
+                entry.memoryWaitIndex = .memoryWaits.count
+                .memoryWaits.add(entry)
+                discard .memoryWaitCount.add(1)
+                .statistics.waiting += 1
             }
             else
             {

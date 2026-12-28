@@ -76,7 +76,8 @@ internal func issueResourceId(slot: u64)->u64 fail
     }
 
     var previous = Swag.atomicLoad(ref lastResourceStamp)
-    while previous < (Swag.U64.Max >> ResourceSlotBits)
+    // Software acceleration addresses reserve the high bit for their address tag.
+    while previous < (Swag.U64.Max >> (ResourceSlotBits + 1))
     {
         let next   = previous + 1
         let actual = Swag.atomicCompareExchange(ref lastResourceStamp, previous, next)

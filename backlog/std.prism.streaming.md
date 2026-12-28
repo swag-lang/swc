@@ -1233,22 +1233,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   documented progress cases.
 - Related: std.prism.streaming.001, std.prism.streaming.027
 
-### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
-
-- Tags: #optim #startup #3d #streaming
-- Evidence: `ClusterPlanner.select` leaves every out-of-budget
-  candidate in its drop list. `pumpClusterPlan` visits at most
-  32 entries per pass and waits for that list to finish before
-  issuing or publishing selected loads. With 32,000 unrequested
-  and nonresident rejected pages, a fitting cold root can wait
-  at least 1,000 passes even if there is no memory to reclaim.
-- Next: build a retirement list from rejected pages with a
-  residency, read or upload to release. Compare first-root
-  latency in a cold scene with a large rejected set.
-- Done when: admission waits only for outstanding retirement work
-  and retains the current budget and cancellation behavior.
-- Related: std.prism.streaming.003, std.prism.streaming.014
-
 ### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
 
 - Tags: #bug #optim #concurrency #3d #streaming
@@ -1279,7 +1263,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: budget changes take effect at application, retained
   pages survive an abandoned trim and already queued transfers
   preserve correct ownership until they finish.
-- Related: std.prism.streaming.030, std.prism.streaming.041
+- Related: std.prism.streaming.030
 
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
@@ -1877,7 +1861,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: device preparation stops within its admission
   window under dense cuts, ready bases keep progressing and
   applying the resulting plan preserves priority and residency.
-- Related: std.prism.streaming.003, std.prism.streaming.041
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
 

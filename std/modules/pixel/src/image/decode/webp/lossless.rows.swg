@@ -1,6 +1,7 @@
 //! Format: WebP still-image decoder component.
 //! Role: This file shares the VP8L inverse transforms of a large image between workers.
 //
+#global #[Swag.StrictSafety]
 #global namespace Webp
 
 using Swag, Core

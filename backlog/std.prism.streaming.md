@@ -1046,20 +1046,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the blocked encode finishes and the cook queue stays bounded.
 - Related: std.prism.streaming.064
 
-### std.prism.streaming.081 — Keep the traced proxy drawable during classic mesh recooking
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: a completed replacement raster base can publish before
-  its traced proxy is ready. Releasing the old levels schedules a
-  proxy withdrawal, and staging a replacement can also schedule
-  that withdrawal while the proxy worker is still building.
-- Next: fail a fine-level read with a drawable traced proxy,
-  let the replacement raster base publish, then hold the new
-  proxy build. Preserve the old traced store until the matching
-  replacement is ready to publish.
-- Done when: rays keep the previous proxy throughout the rebuild,
-  the replacement takes over when ready, and old storage retires safely.
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Tags: #bug #concurrency #gpu #rendering #3d #streaming

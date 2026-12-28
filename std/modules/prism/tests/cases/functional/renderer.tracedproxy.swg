@@ -244,9 +244,28 @@ func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Arra
 
     let before = positionsOf(traced, 0)
 
-    // Staged again, a primitive leaves and enters in the same update.
+    // A pending replacement leaves the old proxy traceable. Once ready, the old one leaves
+    // and the new one enters in the same update.
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.3)
     traced.awaitStaged()
+    scope
+    {
+        var executor: Swag.Executor
+        executor.start()
+        defer executor.close()
+        var gate = Sync.Event.create()
+        let pending = traced.staged[0]
+        pending.work.submit(func|ref gate|() { gate.wait() }, executor: ref executor)
+        defer
+        {
+            gate.signal()
+            pending.work.wait()
+        }
+
+        Swag.require(not expect traced.update(gpu), "a pending replacement withdrew the old proxy")
+        Swag.require(traced.errors[1] == 0.2 and traced.primitives[1].triangleCount == smallTriangles)
+    }
+
     Swag.require(expect traced.update(gpu))
 
     Swag.require(traced.left.count == 1 and

@@ -121,3 +121,40 @@ using Core
     discard expect batch.run(ref input, profile: ref profile, trace: ref trace)
     Swag.require(trace.decision.reason == .Unsupported)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let input = colorTableInput(.BGRA8)
+    var batch: ImageBatch
+    batch.gamma(2.2)
+    batch.crop(2, 1, 13, 9)
+    batch.applyKernel(.Sharpen3x3Strong)
+    batch.applyKernel(.SobelHorizontal3x3)
+    batch.contrast(0.35)
+    batch.resize(19, 11)
+    batch.invert()
+
+    var reference = input
+    reference.gamma(2.2)
+    reference.crop(2, 1, 13, 9)
+    reference.applyKernel(.Sharpen3x3Strong)
+    reference.applyKernel(.SobelHorizontal3x3)
+    reference.contrast(0.35)
+    reference.resize(19, 11)
+    reference.invert()
+    let histogram = reference.histogram()
+    let native = expect batch.runWithHistogram(ref input, placement: .Cpu)
+    Swag.require(Slice.equals(native.image.pixels.toSlice(), reference.pixels.toSlice()))
+    assertHistogramsMatch(ref native.histogram, ref histogram)
+
+    var trace: ImageBatchTrace
+    let settings = ImageHistogramOptions{}
+    let actual = expect batch.evaluateOnComputeDevice(ref input, device, ref settings, ref trace)
+    Swag.require(Slice.equals(actual.image.pixels.toSlice(), reference.pixels.toSlice()))
+    assertHistogramsMatch(ref actual.histogram, ref histogram)
+    Swag.require(trace.dispatches == 7 and trace.submissions == 1 and trace.waits == 1)
+    Swag.require(trace.pipelinesCreated == 4 and trace.pipelineReuses == 3)
+    Swag.require(trace.readbackBytes == actual.image.byteCount + #sizeof([ByteHistogramCounterCount] u32))
+}

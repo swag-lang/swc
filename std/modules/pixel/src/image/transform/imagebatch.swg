@@ -9,6 +9,7 @@ private enum ImageBatchOperation
     Gamma
     Contrast
     Invert
+    Convolve
 }
 
 private struct ImageBatchStep
@@ -17,14 +18,13 @@ private struct ImageBatchStep
     x, y, width, height: s32
     mode:               Image.ResizeMode
     level:              f32
+    kernel = Image.Kernel.GaussianBlur3x3Light
 }
 
 private struct ImageBatchPlan
 {
-    maps:       Array!{ImagePixelMap}
-    colorTable: [256] u8
-    hasColor:   bool
-    work:       Swag.ComputeWork
+    passes: Array!{ImageComputePass}
+    work:   Swag.ComputeWork
 }
 
 // Placement and work observed during a completed image batch.
@@ -97,6 +97,13 @@ public impl ImageBatch
         .steps.add({operation: .Invert})
     }
 
+    // Appends convolution at the current image size, using [[Pixel.Image.applyKernel]].
+    mtd applyKernel(kernel: Image.Kernel)
+        where ends .steps
+    {
+        .steps.add({operation: .Convolve, kernel: kernel})
+    }
+
     // Removes every step from the batch.
     mtd clear()
         where ends .steps
@@ -108,7 +115,7 @@ public impl ImageBatch
     //
     // Auto uses native execution unless a supplied profile predicts a faster GPU run. Work
     // units for the profile are visited pixels. Gpu requires a compatible hardware
-    // device. Crop and nearest resize accept packed images. GPU color adjustments require
+    // device. Crop and nearest resize accept packed images. GPU color adjustments and convolution require
     // straight RGBA8 or BGRA8.
     // The input is borrowed for this call and keeps its original pixels and metadata.
     // A supplied device is borrowed. Otherwise Gpu opens a device for the call.
@@ -187,6 +194,7 @@ impl ImageBatch
             case .Gamma:    image.gamma(step.level)
             case .Contrast: image.contrast(step.level)
             case .Invert:   image.invert()
+            case .Convolve: image.applyKernel(step.kernel)
             }
         }
 
@@ -247,6 +255,10 @@ impl ImageBatch
         var height = source.height
         var hasColor = false
         var hasMap = false
+        var hasKernel = false
+        var pendingColor = false
+        var table: [256] u8
+        var tableCount: u32
         var work: Swag.ComputeWork
         var slots: ImageMapSlots
         let inputBytes = source.byteCount
@@ -269,7 +281,7 @@ impl ImageBatch
                 if gpu
                 {
                     let origin = (height - bounds.y - bounds.height) * width + bounds.x
-                    plan.maps.add({width: bounds.width, height: bounds.height, origin: origin, rowStep: width})
+                    plan.passes.add({map: {width: bounds.width, height: bounds.height, origin: origin, rowStep: width}})
                 }
                 width  = bounds.width
                 height = bounds.height
@@ -286,7 +298,7 @@ impl ImageBatch
                         fail ImageProcessingError{Errors.mkString(Format.toString("GPU image batch resize % needs nearest sampling", index + 1))}
                     }
                     let map = try nearestPixelMapOf(width, height, source.bytesPerPixel, step.width, step.height)
-                    plan.maps.add(map)
+                    plan.passes.add({map: map})
                     width  = map.width
                     height = map.height
                 }
@@ -311,19 +323,40 @@ impl ImageBatch
                 }
                 if gpu
                 {
-                    let table = batchColorTable(step)
-                    if plan.hasColor
+                    let next = batchColorTable(step)
+                    if pendingColor
                     {
-                        for i in plan.colorTable.count
+                        for i in table.count
                         {
-                            plan.colorTable[i] = table[plan.colorTable[i]]
+                            table[i] = next[table[i]]
                         }
                     }
                     else
                     {
-                        plan.colorTable = table
-                        plan.hasColor   = true
+                        table = next
                     }
+                }
+                pendingColor = true
+
+            case .Convolve:
+                hasKernel = true
+                if pendingColor
+                {
+                    if gpu
+                    {
+                        plan.passes.add({kind: .ColorTable, table: table})
+                    }
+                    if estimate and work.gpuLegal
+                    {
+                        work.gpuUnits += cast(u64, width) * cast(u64, height)
+                        tableCount += 1
+                    }
+                    pendingColor = false
+                }
+                if gpu
+                {
+                    try checkByteKernel(step.kernel, width, height)
+                    plan.passes.add({kind: .Convolve, kernel: step.kernel})
                 }
             }
 
@@ -336,38 +369,65 @@ impl ImageBatch
                     work.gpuLegal = false
                     continue
                 }
-                work.nativeUnits += pixels
+                var visits = pixels
+                if step.operation == .Convolve
+                {
+                    if width > 8 * 65535 or height > 8 * 65535
+                    {
+                        work.gpuLegal = false
+                        continue
+                    }
+                    let weights = cast([..] const s32, step.kernel)
+                    visits *= weights.count - 2
+                    work.gpuUnits += visits
+                    slots.addOutput(pixels * source.bytesPerPixel)
+                }
                 if step.operation == .Crop or step.operation == .Resize
                 {
                     hasMap = true
                     work.gpuUnits += pixels
                     slots.addOutput(pixels * source.bytesPerPixel)
                 }
+                work.nativeUnits += visits
             }
         }
 
-        if gpu and (plan.hasColor or histogram)
+        if gpu and (hasColor or hasKernel or histogram)
         {
             try source.checkStraightByteColorFormat()
-            if width > 8 * 65535 or height > 8 * 65535
+            if (pendingColor or histogram) and (width > 8 * 65535 or height > 8 * 65535)
             {
                 fail ImageProcessingError{"Image batch color processing exceeds the compute extent"}
             }
+            if pendingColor
+            {
+                plan.passes.add({kind: .ColorTable, table: table})
+            }
         }
-
         if estimate and work.gpuLegal
         {
             let pixels = cast(u64, width) * cast(u64, height)
             work.downloadBytes = (pixels * source.bytesPerPixel + 3) & ~3_u64
-            if hasColor or histogram
+            if hasColor or hasKernel or histogram
             {
-                work.gpuLegal = (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8) and
-                                source.alphaMode == .Straight and width <= 8 * 65535 and height <= 8 * 65535
+                work.gpuLegal = (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8) and source.alphaMode == .Straight
+                if pendingColor or histogram
+                {
+                    work.gpuLegal = work.gpuLegal and width <= 8 * 65535 and height <= 8 * 65535
+                }
             }
-            if hasColor
+            if pendingColor
             {
                 work.gpuUnits += pixels
-                work.uploadBytes += 256
+                tableCount += 1
+            }
+            if tableCount != 0
+            {
+                work.uploadBytes += cast(u64, tableCount) * 256
+                work.pipelineMisses += 1
+            }
+            if hasKernel
+            {
                 work.pipelineMisses += 1
             }
             if histogram
@@ -386,8 +446,8 @@ impl ImageBatch
             plan.work = work
         }
 
-        // Every spatial GPU step selects one input pixel. A byte lookup can move after
-        // these steps while preserving the ordered, quantized output of each color operation.
+        // A byte lookup can move past a map that selects one pixel. A convolution combines
+        // neighbors, so it ends the current group of color adjustments.
         return #move plan
     }
 }
@@ -414,16 +474,7 @@ private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const I
                                    decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
                                    trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
 {
-    var result: ImageBatchReadback
-    if plan.hasColor
-    {
-        let table = plan.colorTable
-        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, ref table, options, trace != null)
-    }
-    else
-    {
-        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, null, options, trace != null)
-    }
+    var result = try source.executeImagePassesGpu(plan.passes.toSlice(), device, options, trace != null)
     if let report = trace
     {
         deref report = {requested: requested, decision: decision, deviceName: String.from(device.features().name),

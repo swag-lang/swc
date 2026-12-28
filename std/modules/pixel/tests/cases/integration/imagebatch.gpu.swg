@@ -11,6 +11,7 @@ func verifyVulkanImageBatch(hardware: bool) fail
     var batch: ImageBatch
     batch.gamma(0.35)
     batch.crop(2, 1, 12, 7)
+    batch.applyKernel(.Sharpen3x3Strong)
     batch.resize(19, 11)
     batch.invert()
     batch.gamma(2.2)
@@ -27,7 +28,7 @@ func verifyVulkanImageBatch(hardware: bool) fail
     {
         Swag.require(trace.requested == .Auto and trace.decision.reason == .GpuCost and not trace.deviceName.isEmpty())
     }
-    Swag.require(trace.decision.placement == .Gpu and trace.dispatches == 4 and trace.submissions == 1 and trace.waits == 1)
+    Swag.require(trace.decision.placement == .Gpu and trace.dispatches == 6 and trace.submissions == 1 and trace.waits == 1)
     let reference = try batch.runWithHistogram(ref input, options, .Cpu)
     Swag.require(actual.placement == .Gpu)
     Swag.require(actual.image.width == 19 and actual.image.height == 11)

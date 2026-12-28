@@ -117,6 +117,25 @@ private func byteKernelArgs(kernel: Image.Kernel, width, height: s32)->ByteKerne
     return push
 }
 
+internal func checkByteKernel(kernel: Image.Kernel, width, height: s32) fail
+{
+    if width > 8 * 65535 or height > 8 * 65535
+    {
+        fail ImageProcessingError{"GPU convolution exceeds the compute extent"}
+    }
+    discard try byteKernelArgs(kernel, width, height)
+}
+
+internal func recordByteKernelGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                  source, target: Gpu.Descriptor, kernel: Image.Kernel, width, height: s32) fail
+    where ends commands.commands
+{
+    var push = try byteKernelArgs(kernel, width, height)
+    push.source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(source)
+    push.target = try Gpu.Canvas.Elements!{u32}.fromDescriptor(target)
+    try compute.dispatch(commands, convolveByteImage, push, cast(u32, width), cast(u32, height))
+}
+
 public impl Image
 {
     // Convolves the image and returns the compute placement used.

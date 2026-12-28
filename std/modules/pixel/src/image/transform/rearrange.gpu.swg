@@ -172,6 +172,21 @@ private func recordImageMap(commands: *Gpu.CommandList, compute: *Gpu.ComputeCon
     try compute.dispatch(commands, rearrangeImageShader, push, gridWidth, gridHeight)
 }
 
+internal enum ImageComputePassKind
+{
+    Map
+    ColorTable
+    Convolve
+}
+
+internal struct ImageComputePass
+{
+    kind:   ImageComputePassKind
+    map:    ImagePixelMap
+    table:  [256] u8
+    kernel = Image.Kernel.GaussianBlur3x3Light
+}
+
 internal struct ImageBatchReadback
 {
     image:                       Image
@@ -199,7 +214,7 @@ impl Image
 
     internal mtd const rearrangedGpu(map: ImagePixelMap, device: Gpu.IDevice)->Image fail
     {
-        var result = try .rearrangedBatchGpu([map], device)
+        var result = try .executeImagePassesGpu([ImageComputePass{map: map}], device)
         return #move result.image
     }
 
@@ -207,33 +222,64 @@ impl Image
                                           colorTable: maybe *const ([256] u8) = null,
                                           histogramOptions: maybe *const ImageHistogramOptions = null, trace = false)->ImageBatchReadback fail
     {
+        var passes: Array!{ImageComputePass}
+        for ref map in maps
+        {
+            passes.add({map: deref map})
+        }
+        if let table = colorTable
+        {
+            passes.add({kind: .ColorTable, table: deref table})
+        }
+        return try .executeImagePassesGpu(passes.toSlice(), device, histogramOptions, trace)
+    }
+
+    internal mtd const executeImagePassesGpu(passes: [..] const ImageComputePass, device: Gpu.IDevice,
+                                            histogramOptions: maybe *const ImageHistogramOptions = null, trace = false)->ImageBatchReadback fail
+    {
         try .checkPixelMapCompute()
-        if colorTable or histogramOptions
+        if histogramOptions
         {
             try .checkStraightByteColorFormat()
-        }
-        if histogramOptions and Swag.isCancelled()
-        {
-            fail ImageProcessingError{"Image histogram was cancelled"}
+            if Swag.isCancelled()
+            {
+                fail ImageProcessingError{"Image histogram was cancelled"}
+            }
         }
 
         let bytes = .byteCount
         var slots: ImageMapSlots
         slots.setInput(bytes)
-        for map in maps
+        var width       = .width
+        var height      = .height
+        var outputBytes = bytes
+        for pass in passes
         {
-            if map.width <= 0 or map.height <= 0
+            switch pass.kind
             {
-                fail ImageProcessingError{"GPU image rearrangement needs a positive output extent"}
-            }
+            case .Map:
+                width  = pass.map.width
+                height = pass.map.height
+                if width <= 0 or height <= 0
+                {
+                    fail ImageProcessingError{"GPU image rearrangement needs a positive output extent"}
+                }
+                let pixels = cast(u64, width) * cast(u64, height)
+                if pixels > ImageMapStorageBytes / .bytesPerPixel
+                {
+                    fail ImageProcessingError{"Rearranged image exceeds the compute buffer limit"}
+                }
+                outputBytes = pixels * .bytesPerPixel
+                slots.addOutput(outputBytes)
 
-            let pixels = cast(u64, map.width) * cast(u64, map.height)
-            if pixels > ImageMapStorageBytes / .bytesPerPixel
-            {
-                fail ImageProcessingError{"Rearranged image exceeds the compute buffer limit"}
-            }
+            case .ColorTable:
+                try .checkStraightByteColorFormat()
 
-            slots.addOutput(pixels * .bytesPerPixel)
+            case .Convolve:
+                try .checkStraightByteColorFormat()
+                try checkByteKernel(pass.kernel, width, height)
+                slots.addOutput(outputBytes)
+            }
         }
 
         var boundBuffers: Array!{ImageComputeBuffer}
@@ -271,30 +317,41 @@ impl Image
         defer compute.close()
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
-        var latest      = input
-        var width       = .width
-        var height      = .height
-        var outputBytes = bytes
-        for map, index in maps
-        {
-            outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-            let target = (index & 1) != 0 ? input : alternate
-            tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
-            try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
-            latest = target
-            width  = map.width
-            height = map.height
-        }
-
+        var latest = input
+        var swapOnWrite = false
         var tableBytes: u64
-        if let table = colorTable
+        width       = .width
+        height      = .height
+        outputBytes = bytes
+        for ref pass in passes
         {
-            let data = Slice.asBytes(deref table)
-            let binding = try createImageComputeBuffer(device, data.count, data)
-            boundBuffers.add(binding)
-            tableBytes = data.count
-            tracker.transition(ref commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
-            try recordColorTableGpu(ref commands, ref compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
+            if pass.kind == .ColorTable
+            {
+                let data = Slice.asBytes(pass.table)
+                let binding = try createImageComputeBuffer(device, data.count, data)
+                boundBuffers.add(binding)
+                tableBytes += data.count
+                tracker.transition(ref commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
+                try recordColorTableGpu(ref commands, ref compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
+                continue
+            }
+
+            let target = swapOnWrite ? input : alternate
+            tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
+            if pass.kind == .Map
+            {
+                let map = pass.map
+                outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
+                try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
+                width  = map.width
+                height = map.height
+            }
+            else
+            {
+                try recordByteKernelGpu(ref commands, ref compute, latest.descriptor, target.descriptor, pass.kernel, width, height)
+            }
+            latest = target
+            swapOnWrite = not swapOnWrite
         }
 
         var histogram: ImageHistogram

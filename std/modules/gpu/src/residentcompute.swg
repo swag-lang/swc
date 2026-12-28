@@ -57,6 +57,13 @@ struct ResidentTransform!{S, T}
     }
 }
 
+private struct ResidentObservation
+{
+    source:       BufferHandle
+    sourceOffset: u64
+    output:       [..] u8
+}
+
 // Records a bounded sequence of named compute passes on a borrowed device.
 //
 // The passes share one graphics-queue command list. Declare all whole-buffer and
@@ -225,11 +232,11 @@ impl ResidentCompute
         }
     }
 
-    // Observes two distinct resident buffers through one combined readback and wait.
+    // Observes two typed outputs through one combined readback and wait.
     //
-    // Both buffers belong to this recorder and return to their resting read states.
-    // Each destination has the same element type and length as its buffer. Destinations
-    // must not overlap. An error leaves both unchanged.
+    // This overload reads two distinct buffers from this recorder and returns them to their
+    // resting read states. Each destination matches the element type and full length of its
+    // buffer. Destinations must be disjoint. An error leaves both unchanged.
     mtd observePair!{A, B}(first: ResidentBuffer!{A}, firstOutput: [..] A,
                           second: ResidentBuffer!{B}, secondOutput: [..] B) fail
         where waits
@@ -242,33 +249,25 @@ impl ResidentCompute
             fail Errors.BadParameterError{"A resident compute pair needs two distinct source buffers"}
         }
 
-        let leftBytes = Slice.asMutableBytes(firstOutput)
-        let rightBytes = Slice.asMutableBytes(secondOutput)
-        if observationOutputsOverlap(leftBytes, rightBytes)
-        {
-            fail Errors.BadParameterError{"The resident compute observation outputs overlap"}
-        }
-        if leftBytes.count > Swag.U64.Max - rightBytes.count
-        {
-            fail Errors.BadParameterError{"The resident compute pair exceeds the readback size limit"}
-        }
+        try .observePairOn(device, {left, 0, Slice.asMutableBytes(firstOutput)},
+                           {right, 0, Slice.asMutableBytes(secondOutput)})
+    }
 
-        let size = leftBytes.count + rightBytes.count
-        let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
-        defer device.destroyBuffer(readback)
-        .beginRecordingTrace(device)
-        .recordObservationCopy(left, 0, readback, 0, leftBytes.count)
-        .recordObservationCopy(right, 0, readback, leftBytes.count, rightBytes.count)
-
-        let returned = try .readObservation(device, readback, size)
-        let firstResult = returned[until leftBytes.count]
-        let secondResult = returned[leftBytes.count to]
-        Slice.copy(leftBytes, firstResult)
-        Slice.copy(rightBytes, secondResult)
-        if let report = .trace
-        {
-            report.advance(.Complete)
-        }
+    // Observes two typed ranges in one combined readback.
+    //
+    // Each starting position is an element index, and each destination supplies the range length.
+    // The source ranges can overlap within one resident buffer. The host destinations must be
+    // disjoint. An empty range at or before its buffer end adds no copy. When both ranges are
+    // empty, the call still retires pending passes. An error leaves both destinations unchanged.
+    mtd observePair!{A, B}(first: ResidentBuffer!{A}, firstElement: u64, firstOutput: [..] A,
+                          second: ResidentBuffer!{B}, secondElement: u64, secondOutput: [..] B) fail
+        where waits
+    {
+        let device = try .recordingDevice()
+        let left = try .residentRange(first, firstElement, firstOutput.count)
+        let right = try .residentRange(second, secondElement, secondOutput.count)
+        try .observePairOn(device, {left.handle, left.byteOffset, Slice.asMutableBytes(firstOutput)},
+                           {right.handle, right.byteOffset, Slice.asMutableBytes(secondOutput)})
     }
 
     // Adds a named pass with its complete resource declarations.
@@ -466,6 +465,67 @@ private impl ResidentCompute
         return {storage.handle, first * #sizeof(T)}
     }
 
+    mtd observePairOn(device: IDevice, left, right: ResidentObservation) fail
+        where waits
+    {
+        if observationOutputsOverlap(left.output, right.output)
+        {
+            fail Errors.BadParameterError{"The resident compute observation outputs overlap"}
+        }
+        let first = left.output.count
+        let second = right.output.count
+        if first > Swag.U64.Max - second
+        {
+            fail Errors.BadParameterError{"The resident compute pair exceeds the readback size limit"}
+        }
+
+        let size = first + second
+        if size == 0
+        {
+            discard try .submitOn(device)
+            try .wait()
+            return
+        }
+
+        let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+        defer device.destroyBuffer(readback)
+        .beginRecordingTrace(device)
+        if first and second and left.source == right.source
+        {
+            .tracker.transitionBufferToCopySource(ref .commands, left.source)
+            .commands.copyBuffer(left.source, left.sourceOffset, readback, 0, first)
+            .commands.copyBuffer(right.source, right.sourceOffset, readback, first, second)
+            .commands.barrier(Barrier.ofBuffer(left.source, .CopySource, .AnyRead))
+        }
+        else
+        {
+            if first
+            {
+                .recordObservationCopy(left.source, left.sourceOffset, readback, 0, first)
+            }
+            if second
+            {
+                .recordObservationCopy(right.source, right.sourceOffset, readback, first, second)
+            }
+        }
+
+        let returned = try .readObservation(device, readback, size)
+        let firstResult = returned[until first]
+        let secondResult = returned[first to]
+        if first
+        {
+            Slice.copy(left.output, firstResult)
+        }
+        if second
+        {
+            Slice.copy(right.output, secondResult)
+        }
+        if let report = .trace
+        {
+            report.advance(.Complete)
+        }
+    }
+
     mtd recordObservationCopy(source: BufferHandle, sourceOffset: u64, readback: BufferHandle, readbackOffset, size: u64)
     {
         .tracker.transitionBufferToCopySource(ref .commands, source)
@@ -565,6 +625,10 @@ private impl ResidentCompute
 // Compare byte spans without adding to their start addresses.
 private func observationOutputsOverlap(first, second: [..] const u8)->bool
 {
+    if not first.count or not second.count
+    {
+        return false
+    }
     let left = cast(u64, first.buffer)
     let right = cast(u64, second.buffer)
     return left <= right ? right - left < first.count : left - right < second.count

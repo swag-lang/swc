@@ -89,8 +89,10 @@ Premultiplied RGB reduction to gray uses CPU placement.
 [[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGB8, BGR8,
 RGBA8 and BGRA8 with native byte weights and rounding. Straight RGB16 and RGBA16 use native
 luminance and rounding on a device with strict float32 controls. Premultiplied RGBA8 and
-BGRA8 use the same controls for nonzero blends and match native sample codes. Straight Gray
-and GrayAlpha at either depth retain their existing pixels. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
+BGRA8 use the same controls for nonzero blends and match native sample codes. Straight RGBF32
+and RGBAF32 also match native values for finite color samples in [-1, 1]. Their nonzero blends
+require strict float32 controls and retain the original alpha bits. Straight Gray and GrayAlpha
+at either integer depth retain their existing pixels. [[Pixel.Image.convertAlphaTo]]
 and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
 with the native byte rounding. RGBA16 and GrayAlpha16 also support both directions with
 strict float32 controls. These conversions preserve the raw alpha code and the metadata.

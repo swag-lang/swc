@@ -73,6 +73,11 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
   122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
+- Validation: The pre-existing five Linux temporal references pass at 650b3dec3f with its
+  pinned 1200 compiler. On current Prism, turning off only the linear-light coverage blend
+  from std.prism.postprocess.042 in a scratch build restores all five images exactly.
+  The current CPU references keep the linear-light result: partial-coverage edges brighten
+  over the fixture's opaque black clear color, and every alpha value stays the same.
 - A lateral move leaves the sky stationary in screen space, even as the foreground
   uncovers it. The upscaler kept thin-feature locks on the empty background. The
   residuals also changed the exposure of the visible objects. Release that history
@@ -373,6 +378,10 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   live allocation from 257.19 to 166.89 MiB after the resize completes. The previous behavior
   used 293.45 MiB at that point, retaining both replaced 4K images. Recording tests hold two
   queues across four further frames and release only after both old tickets complete.
+- Progress: Vulkan collects completed native allocations before the graph creates the smaller
+  history. Under a 160 MiB heap budget the old behavior refused the first replacement image
+  with 146.56 MiB allocated. The completed 4K case now resizes to 2049×1153 with 56.27 MiB
+  allocated, and three repeated round trips leave both the allocation peak and denial count unchanged.
 - Evidence: At 3840×2160 one RGBA16F surface is 63.28 MiB. Logical DoF resources total 159.44 MiB
   and shutter resources 63.53 MiB before lifetime reuse. These sizes do not establish peak
   residency.

@@ -507,6 +507,14 @@ impl VulkanDevice
         Memory.delete(device)
     }
 
+    // Polls the queues and releases their completed native resources.
+    //
+    // Call on the submission thread to reclaim memory before allocating replacements.
+    mtd collectCompletedResources()
+    {
+        .collect(false)
+    }
+
     // Returns the counters of the device.
     mtd stats()->VulkanDeviceStats
     {

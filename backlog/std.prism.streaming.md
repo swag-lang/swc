@@ -985,22 +985,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   any request's bytes, cancellation or error result.
 - Related: std.assets.002
 
-### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
-
-- Tags: #bug #robustness #memory #rendering #3d #streaming
-- Evidence: when a cooked pack cannot be reopened,
-  `keepCookedLevels` marks the mesh packless and leaves its existing
-  GPU levels drawable. The budget planner can still evict its fine
-  levels. On returning near the mesh, packless demand is limited to
-  the remaining resident level and no reopen or recook is attempted.
-- Next: force a cooked mesh to retain its in-memory levels without
-  a readable pack. Apply budget pressure, then restore room at the
-  same near view. Protect unrecoverable levels or add a demand-
-  driven recook with bounded retries.
-- Done when: the mesh can regain its earlier detail after pressure
-  subsides, or the necessary levels are explicitly kept and charged.
-- Related: std.prism.streaming.010
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

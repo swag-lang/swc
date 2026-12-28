@@ -826,9 +826,9 @@ internal impl MeshStreaming
         streamed.reopen   = false
         streamed.packless = true
         streamed.stage    = .Resident
-        if not .onDemand
+        if not .onDemand or not streamed.file
         {
-            // Only a cook gives the levels back: what is resident stays until the next load.
+            // Recovery needs both permission to cook and a source that can be read again.
             streamed.awaitingClusters = false
             streamed.limitedCook      = true
         }
@@ -1232,10 +1232,9 @@ internal impl MeshStreaming
             if mesh.awaitingClusters or (unwrap .cache).canReopenPublication()
             {
                 mesh.awaitingClusters = false
-                mesh.limitedCook      = true
                 reportViewCook(.activity, .Meshes, .Unavailable)
-                let message = state == .CacheFull ? "Cook cache is full. Keeping the available mesh detail until the next load." :
-                                                   "Could not write the cooked mesh. Keeping the available mesh detail until the next load."
+                let message = state == .CacheFull ? "Cook cache is full. Keeping the resident mesh levels." :
+                                                   "Could not write the cooked mesh. Keeping the resident mesh levels."
                 reportViewMeshLoadFailure(.activity, mesh.profileName.toString(), message)
             }
 
@@ -1349,7 +1348,7 @@ internal impl MeshStreaming
     }
 
     // Keep an already drawable mesh when disk eviction removes the rest of its detail.
-    // Cooking it immediately can evict the other mesh that just took its place.
+    // Future demand can cook file-backed levels in memory without displacing another pack.
     mtd keepEvictedLevels(index: u32)->bool
     {
         let streamed = ref .meshes[index]
@@ -1362,11 +1361,10 @@ internal impl MeshStreaming
         }
 
         streamed.awaitingClusters = false
-        streamed.limitedCook      = true
         .keepCookedLevels(index)
         .retireLevelPack(streamed)
         reportViewCook(.activity, .Meshes, .Unavailable)
-        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels until the next load.")
+        reportViewMeshLoadFailure(.activity, streamed.profileName, "The cooked mesh was evicted. Keeping its resident levels.")
         return true
     }
 

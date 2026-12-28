@@ -170,7 +170,8 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 #test
 {
     var host: Testing.HeadlessHost
-    let window  = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true, 620, 340)
+    // The title and first paragraph must share page zero for this round trip.
+    let window  = framedViewerWindow(ref host, scopeTestFixturePath("epub/navigation.epub"), true, 620, 408)
     let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let session = ref window.instances[window.activeChoiceIndex]
     Swag.require(not panel.edges.mirrored)

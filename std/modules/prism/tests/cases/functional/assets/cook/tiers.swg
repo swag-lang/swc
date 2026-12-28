@@ -108,20 +108,29 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
         var inPlace: Cook.Cache
         inPlace.open({tiers: tiers[1 to], sharedTimeout: PatientTimeout, copyShared: false})
         Swag.check(inPlace.lookup(Baker, key).isHit() == (codec == .None))
+        let remote = inPlace.lookup(Baker, key, null, allowEncodedShared: true)
+        Swag.require(remote.isHit() and not inPlace.lookupUsesLocalFile(ref remote))
+        // A single request can span two compression blocks and can start anywhere.
+        let first = Cook.SharedBlockBytes - 17
+        var sample: [64] u8
+        var localFiles = Streaming.FileSource.create({threads: 1})
+        let files = inPlace.packFiles(remote.path, ref localFiles)
+        expect Cook.readPackRange(files, remote.path, first, sample)
+        Swag.check(sample == pack.toSlice()[first until first + sample.count])
     }
 
     let limited = directory.file("limited")
     let tiers: [2] Cook.Tier = [{path: limited}, {path: nas, access: .Read, shared: true}]
     var reader: Cook.Cache
     reader.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: pack.count - 1})
-    let oversized = reader.lookup(Baker, key)
-    Swag.check(not oversized.isHit())
+    let oversized = reader.lookup(Baker, key, null, allowEncodedShared: true)
+    Swag.check(oversized.isHit() and not reader.lookupUsesLocalFile(ref oversized))
     Swag.check(reader.stats().localCacheFull == 1 and not File.exists(Path.combine(limited, name)))
 
     var full: Cook.Cache
     full.open({tiers: tiers, sharedTimeout: PatientTimeout, localFreeSpaceReserve: Swag.U64.Max})
-    let uninstalled = full.lookup(Baker, key)
-    Swag.check(not uninstalled.isHit())
+    let uninstalled = full.lookup(Baker, key, null, allowEncodedShared: true)
+    Swag.check(uninstalled.isHit() and not full.lookupUsesLocalFile(ref uninstalled))
     Swag.check(full.stats().localCacheFull == 1 and not File.exists(Path.combine(limited, name)))
 }
 
@@ -139,9 +148,12 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
     writer.publish(cooker, key, pack.toSlice())
     writer.tiers[0].work.wait()
 
-    let hit = reader.lookup(cooker, key)
+    let hit = reader.lookup(cooker, key, null, allowEncodedShared: true)
     Swag.require(hit.tier == 0 and not reader.lookupUsesLocalFile(ref hit))
-    let bytes = expect File.readAllBytes(hit.path)
+    var bytes: Array!{u8}
+    bytes.resize(pack.count)
+    var localFiles = Streaming.FileSource.create({threads: 1})
+    expect Cook.readPackRange(reader.packFiles(hit.path, ref localFiles), hit.path, 0, bytes.toSlice())
     Swag.check(bytes.toSlice() == pack.toSlice())
 }
 
@@ -185,7 +197,9 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
     var limited: Cook.Cache
     limited.open({tiers: [{path: local}, {path: nas, access: .Read, shared: true}],
                   sharedTimeout: PatientTimeout, cookMemoryBudget: pack.count - 1})
-    Swag.check(not limited.lookup(Baker, key).isHit())
+    let remote = limited.lookup(Baker, key, null, allowEncodedShared: true)
+    Swag.check(remote.isHit() and not limited.lookupUsesLocalFile(ref remote))
+    Swag.check(limited.stats().cookMemoryPeak == 0)
     Swag.check(not File.exists(Path.combine(local, name)))
     let hit = reader.lookup(Baker, key)
     Swag.require(hit.tier == 1 and reader.lookupUsesLocalFile(ref hit))
@@ -489,4 +503,25 @@ func uncompressedCookPack(key: Cook.Key, payload: [..] const u8)->Array!{u8}
     let stats = cache.stats()
     Swag.require(stats.evicted == 1 and stats.localCacheFull == 1 and stats.localWriteFailures == 1)
     Swag.require(countCookFiles(directory.path.toString(), ".tmp") == 0)
+}
+
+// Closing the shared tier completes outstanding submissions with a failed read
+// and keeps caller-owned storage valid until the loader has collected them.
+#test
+{
+    let directory = CookDirectory.create("cook-close-range")
+    let nas = directory.file("nas")
+    let path = Path.combine(nas, "resource")
+    expect Directory.create(nas)
+    writeCookText(path, "result")
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: nas, shared: true, access: .Read}]})
+    let source: Streaming.ISource = cache.tiers[0]
+    cache.beginSharedClose()
+
+    var loader = Streaming.Loader.create()
+    let request = loader.request({source, resource: path, size: 6})
+    loader.waitFor(request)
+    Swag.require(loader.state(request) == .Failed)
+    loader.release(request)
 }

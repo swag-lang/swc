@@ -4,11 +4,11 @@
 struct TransparentFilterPush
 {
     clipToPrevious:     Columns4x4
-    source:             u32
-    destination:        u32
+    source:             Sampled
+    destination:        Texels!{.Rgba32F}
     previous:           u32     // Result of the previous frame, zero for none,
     previousPlacements: u32     // with the names of its placements.
-    placements:         u32     // Zero when no frame keeps the light of another.
+    placements:         Texels!{.Rg32F}     // Zero when no frame keeps the light of another.
     depthScale:         f32
     depthOffset:        f32
     reach:              f32
@@ -149,7 +149,7 @@ impl TransparentFilterPush
             result.ambient = now.sum / now.total
         }
 
-        if .placements == 0
+        if not .placements.exists()
         {
             if not isReflected
             {
@@ -234,7 +234,7 @@ impl TransparentFilterPush
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
 func filterTransparentVisibility(push: TransparentFilterPush)
 {
-    let source      = textureAt(push.source)
+    let source      = push.source.texture()
     let cell        = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
     let extent      = Swag.Gpu.extent(source, 0)
     let size: S32x2 = [extent.x / 2, extent.y]
@@ -277,9 +277,9 @@ func filterTransparentVisibility(push: TransparentFilterPush)
     let ndc         = 2 * (cast(F32x2, cell) + 0.5) / cast(F32x2, size) - 1
     let frontResult = push.withPast(ndc, size, front, ref frontSum)
     let rearResult  = push.withPast(ndc, size, rear, ref rearSum)
-    Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), cell, [encodeVisibility(frontResult, front.x < 0), front.y, encodeVisibility(rearResult, rear.x < 0), rear.y])
-    if push.placements != 0
+    Swag.Gpu.store(push.destination.image(), cell, [encodeVisibility(frontResult, front.x < 0), front.y, encodeVisibility(rearResult, rear.x < 0), rear.y])
+    if push.placements.exists()
     {
-        Swag.Gpu.store(imageAt!{.Rg32F}(push.placements), cell, [front.z, rear.z, 0, 0])
+        Swag.Gpu.store(push.placements.image(), cell, [front.z, rear.z, 0, 0])
     }
 }

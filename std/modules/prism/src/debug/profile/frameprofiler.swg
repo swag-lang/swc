@@ -223,7 +223,7 @@ impl FrameProfiler
             return clock()
         }
 
-        return monotonicTicksToNanoseconds(Time.monotonicTicks())
+        return Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks())
     }
 
     // Starts measuring a job of the open frame and returns its mark, to give to

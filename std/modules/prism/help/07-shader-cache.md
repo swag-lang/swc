@@ -1,7 +1,7 @@
 # Cook shaders
 
 [[Prism.ShaderCache]] treats a compiled shader as a cooked asset of [[Prism.Cook]]: it finds the
-SPIR-V of a [[Prism.Vulkan.Shader.Source]] in any tier, a local one, a baked set shipped read-only with a program, or
+SPIR-V of a [[Gpu.ShaderTextSource]] in any tier, a local one, a baked set shipped read-only with a program, or
 a shared one, and compiles it only when no tier holds it. The key is the text of the stage and the version of the code
 that `swc` generates for shaders. A cache opened with `compile` off finds what a build cooked and compiles nothing.
 

@@ -443,7 +443,7 @@ internal impl HtmlView
 
     mtd documentPoint(point: Math.Point)->Math.Point
     {
-        return .hasFixedViewport ? .fixedViewportTransform().inverse().transformPoint(point) : point
+        return .hasFixedViewport ? cast(Math.Point, .fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, point))) : point
     }
 
     // Enables one-page horizontal navigation for ordinary text flow.
@@ -475,8 +475,7 @@ internal impl HtmlView
             .horizontalPagination = true
             .paginationStatus     = .Ready
             .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
-            .scroll.horizontalScrollStep = viewport.x
-            .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+            .sizePageStrip()
             .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
             discard .showPage(.pageIndex)
             return .Ready
@@ -495,6 +494,15 @@ internal impl HtmlView
 
         .canvas.invalidate()
         return .Ready
+    }
+
+    // Hiding the flow scrollbar can widen the viewport. Using its old width
+    // shortens the strip by one scrollbar per page and clips the final pages.
+    mtd sizePageStrip()
+    {
+        let viewport = .viewportSize()
+        .scroll.horizontalScrollStep = viewport.x
+        .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
     }
 
     // Reports the page count when horizontal pagination is active.
@@ -919,7 +927,7 @@ internal impl HtmlView
                 {
                     .fixedResizePending = false
                     let center   = Math.Point{display.x * 0.5, display.y * 0.5}
-                    let mapped   = .fixedViewportTransform().transformPoint(.fixedResizeAnchor)
+                    let mapped   = .fixedViewportTransform().transformPoint(cast(Math.Vector2, .fixedResizeAnchor))
                     let position = .scroll.scrollPosition()
                     .scroll.setScrollPos(position.x + mapped.x - center.x,
                                          position.y + mapped.y - center.y)
@@ -951,9 +959,9 @@ internal impl HtmlView
                     .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
                 }
 
-                .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+                .sizePageStrip()
                 .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
-                .scroll.setScrollPos(cast(f32, .pageIndex) * viewport.x, 0)
+                discard .showPage(.pageIndex)
                 .canvas.invalidate()
                 return
             }
@@ -2429,7 +2437,7 @@ internal impl HtmlView
 
         let display = .viewportSize()
         let center  = Math.Point{display.x * 0.5, display.y * 0.5}
-        let anchor  = .fixedViewportTransform().inverse().transformPoint(center)
+        let anchor  = .fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, center))
         .fixedViewportZoom = next
         .placeDocument()
         let nextDisplay = .viewportSize()
@@ -2935,7 +2943,7 @@ internal impl IWnd for HtmlView
         if .hasFixedViewport and .fixedViewportZoom > 100 and .scroll != null
         {
             let display = .viewportSize()
-            .fixedResizeAnchor  = .fixedViewportTransform().inverse().transformPoint(Math.Point{display.x * 0.5, display.y * 0.5})
+            .fixedResizeAnchor  = cast(Math.Point, .fixedViewportTransform().inverse().transformPoint({display.x * 0.5, display.y * 0.5}))
             .fixedResizePending = true
         }
     }

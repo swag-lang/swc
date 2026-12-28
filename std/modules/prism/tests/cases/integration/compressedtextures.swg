@@ -34,7 +34,7 @@ func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Textur
     commands.endPass()
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
-    return expect gpu.readTexture({output})
+    return expect Prism.readTexture(gpu, {output})
 }
 
 // These helpers build local DDS inputs and compare uploaded blocks with Pixel's decoder.

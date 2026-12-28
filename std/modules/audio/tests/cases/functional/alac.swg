@@ -65,7 +65,7 @@ private func openAlac(item: AlacCase)->SoundFile fail
         {
             var outcome: Swag.Error
             let kept = bytes.count - bytes.count / divisor
-            discard catch decoder.decodePacket(samples.storage(), outputBytes, bytes.toSlice()[until kept]) into outcome
+            discard catch decoder.decodePacket(Slice.asMutableBytes(samples.toSlice()), bytes.toSlice()[until kept]) into outcome
             Swag.require(outcome.value() is InvalidFormatError)
         }
 
@@ -82,7 +82,7 @@ private func openAlac(item: AlacCase)->SoundFile fail
             }
 
             var outcome: Swag.Error
-            let written = catch decoder.decodePacket(samples.storage(), outputBytes, damaged.toSlice()) into outcome orelse 0
+            let written = catch decoder.decodePacket(Slice.asMutableBytes(samples.toSlice()), damaged.toSlice()) into outcome orelse 0
             Swag.require(written <= outputBytes)
         }
     }

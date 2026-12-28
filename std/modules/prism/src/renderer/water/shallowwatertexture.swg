@@ -53,7 +53,7 @@ internal impl ShallowWaterFrame
         {
             for x in x0 to x1
             {
-                let height = SoftGpu.Image.halfToFloat(cast(u32, .elevationTexels[(z * width + x) * 4]))
+                let height = Gpu.halfToFloat(.elevationTexels[(z * width + x) * 4])
                 low  = Math.min(low, height)
                 high = Math.max(high, height)
             }
@@ -280,5 +280,5 @@ impl ShallowWaterTexture
         return Swag.makeSlice(cast([*] const u8, texels.buffer), texels.count * #sizeof(u16))
     }
 
-    private func half(value: f32)->u16 => cast(u16, CpuTexel.floatToHalf(Math.clamp(value, -65504, 65504)))
+    private func half(value: f32)->u16 => cast(u16, Gpu.CpuTexel.floatToHalf(Math.clamp(value, -65504, 65504)))
 }

@@ -10,7 +10,7 @@ struct RayAccelerationCook
     bytes:    Array!{u8}
     save:     bool
     restored: bool
-    pending:  maybe *VulkanAccelerationRestore
+    pending:  maybe *Gpu.VulkanAccelerationRestore
 }
 
 impl RayAccelerationCook
@@ -22,7 +22,7 @@ impl RayAccelerationCook
     func geometryKey(device: *const VulkanDevice, source: *const Scene, scene: *const RayScene, fastBuild: bool)->Cook.Key
     {
         var key = Cook.KeyBuilder.create(Cooker)
-        key.add("device", cast([..] const u8, device.identity.toString()))
+        key.add("device", cast([..] const u8, device.features().identity))
         key.addNumber("fastBuild", cast(u64, fastBuild))
         key.add("vertices", sourceBytes(scene.vertices.toSlice()))
         key.add("triangles", sourceBytes(scene.triangles.toSlice()))
@@ -110,8 +110,8 @@ impl RayTracingScene
         let handles = .accelerationCookHandles()
         let bytes   = packet.toSlice()
         if bytes.count < 16 or
-           accelerationWord(bytes, 0) != RayAccelerationCook.placementKey(scene) or
-           accelerationWord(bytes, 8) != handles.count
+           Gpu.accelerationWord(bytes, 0) != RayAccelerationCook.placementKey(scene) or
+           Gpu.accelerationWord(bytes, 8) != handles.count
         {
             return false
         }
@@ -125,7 +125,7 @@ impl RayTracingScene
                 return false
             }
 
-            let size = accelerationWord(bytes, offset)
+            let size = Gpu.accelerationWord(bytes, offset)
             offset += 8
             if size > bytes.count - offset
             {
@@ -141,7 +141,7 @@ impl RayTracingScene
             return false
         }
 
-        .cook.pending = try device.beginAccelerationRestore(handles.toSlice(), blobs.toSlice(), activity)
+        .cook.pending = try device.beginAccelerationRestore(handles.toSlice(), blobs.toSlice(), viewPipelineObserver(activity))
         return true
     }
 
@@ -164,7 +164,7 @@ impl RayTracingScene
     }
 
     // Publishes only after a frame submitted the BLAS and TLAS that it actually used.
-    mtd publishAccelerationCook(device: *VulkanDevice, scene: *const RayScene) fail
+    mtd publishAccelerationCook(device: *VulkanDevice, scene: *const RayScene, cache: *Cook.Cache) fail
     {
         .cook.save = false
         if .placements.isEmpty() or .placements.count > FastBuildTriangleLimit
@@ -187,6 +187,7 @@ impl RayTracingScene
         let parts: [1] [..] const u8 = [packet.toSlice()]
         pack.add(cast(u32, CookedSection.Acceleration), RayAccelerationCook.Resource, parts)
         let content = pack.finish()
-        try Cook.writeReplacing(.cook.path.toString(), content.toSlice())
+        let name = Cook.Cache.fileName(RayAccelerationCook.Cooker, .cook.key)
+        discard cache.putLocal(name, content.toSlice())
     }
 }

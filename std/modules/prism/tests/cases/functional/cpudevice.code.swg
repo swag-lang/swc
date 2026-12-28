@@ -5,8 +5,8 @@ using Core, Core.Math
 // Opens a CPU device that compiles nothing and finds nothing in a tier.
 func openWithoutCompiler(cache: string)->*CpuDevice
 {
-    let result = expect CpuDevice.open({cacheDirectory: cache, bakedShaders: cache, compileShaders: false, checkShaders: true, meshShaders: true})
-    Swag.require(not result.shaders().canCompile())
+    let result = expect Prism.openCpuDevice({cacheDirectory: cache, bakedShaders: cache, compileShaders: false, checkShaders: true, meshShaders: true})
+    Swag.require(not shadersOf(result).canCompile())
     return result
 }
 

@@ -88,8 +88,9 @@ private func coverExtent(image: *const Image)->Math.Rectangle
         defer discard catch File.delete(path)
         var host: HeadlessHost
 
-        // The authored control needs room for its natural height, while the substitute fits a shorter viewport.
-        let window = framedViewerWindow(ref host, path, true, width: 1000, height: index == 0 ? 480 : 540)
+        // Keep the entire 240 x 360 authored image above the reserved page controls.
+        // The substitute still has to fit a shorter viewport.
+        let window = framedViewerWindow(ref host, path, true, width: 1000, height: index == 0 ? 480 : 608)
         let panel  = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
         let view   = unwrap panel.view
         let frame  = host.render(window)

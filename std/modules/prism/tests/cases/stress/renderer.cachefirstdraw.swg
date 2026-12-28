@@ -15,7 +15,7 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
         camera.pitch = Math.Angle.fromDegrees(30)
     }
 
-    let device = expect CpuDevice.openTest()
+    let device = expect Prism.openCpuDevice({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 64, height: 64})
@@ -50,7 +50,7 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
             let cooker    = texture ? TextureCook.cooker() : MeshCook.cooker()
             let path      = cache.localPath(cooker, key)
             let committed = File.exists(path)
-            let image     = expect gpu.readTarget(target)
+            let image     = expect Prism.readTarget(gpu, target)
             Swag.require(not key.isEmpty() and cache.stats().misses > 0)
             cache.waitPublications()
             let pack = expect File.readAllBytes(path)

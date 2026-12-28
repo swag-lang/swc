@@ -16,7 +16,7 @@ using Core
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
-    let device = expect CpuDevice.openTest()
+    let device = expect Prism.openCpuDevice({checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: 64, height: 64})
@@ -40,7 +40,7 @@ using Core
         if stats.drawnTriangles
         {
             let elapsed = watch.elapsedMicroseconds()
-            let image   = expect gpu.readTarget(target)
+            let image   = expect Prism.readTarget(gpu, target)
             let store   = unwrap renderer.cookCache
             store.waitPublications()
             let cache = store.stats()

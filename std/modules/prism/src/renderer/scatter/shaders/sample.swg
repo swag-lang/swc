@@ -9,8 +9,8 @@ struct ScatterSpan
 
 struct ScatterPush
 {
-    spans:       u32
-    samples:     u32
+    spans:       ConstElements!{ScatterSpan}
+    samples:     Elements!{U32x4}
     spanCount:   u32
     firstSample: u32
     sampleCount: u32
@@ -46,7 +46,7 @@ func sampleScatter(push: ScatterPush)
     }
 
     let index = push.firstSample + output
-    let spans = bufferAt!{ScatterSpan}(push.spans)
+    let spans = push.spans.items()
     var first = 0_u32
     var end   = push.spanCount
     while first < end
@@ -63,6 +63,6 @@ func sampleScatter(push: ScatterPush)
     }
 
     let origin  = first == 0 ? 0_u32 : spans[first - 1].end
-    let samples = writableAt!{U32x4}(push.samples)
+    let samples = push.samples.items()
     samples[output] = scatterSample(index - origin, spans[first].seed)
 }

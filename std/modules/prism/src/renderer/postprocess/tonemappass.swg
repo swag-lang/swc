@@ -48,7 +48,7 @@ func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberrati
 
     // At the sensor corner, (1 + coefficient)^-2 must equal 2^-stops.
     let stops       = Math.min(vignetteStops, 4)
-    let coefficient = CpuTexel.floatToHalf(Math.exp2(stops * 0.5) - 1)
+    let coefficient = Gpu.CpuTexel.floatToHalf(Math.exp2(stops * 0.5) - 1)
     return Math.make32(coefficient, optics)
 }
 

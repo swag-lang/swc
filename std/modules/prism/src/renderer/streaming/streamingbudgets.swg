@@ -30,17 +30,64 @@ impl StreamingBudgets
     // it goes back to the share, so that what streams in does not shrink the budgets that let it
     // in. An eighth of the budget stays free for render targets, transient resources and the
     // margin of the driver. The geometry takes a third of the rest, the images the other two,
-    // each rounded down to [[Prism.StreamingBudgets.Granule]] and never below its minimum. A
-    // device that cannot measure its memory reports its heap size as the budget.
+    // rounded down to [[Prism.StreamingBudgets.Granule]] when both preferred minimums fit.
+    // Below that threshold, the budgets still fit within the available share.
+    // With no device memory information, the preferred minimums serve as defaults.
     func fromDevice(memory: DeviceMemory, streamedBytes: u64)->StreamingBudgets
     {
-        let budget  = memory.localBudget()
-        let usage   = memory.localUsage()
-        let fixed   = usage - Math.min(usage, streamedBytes)
-        let reserve = budget / 8
-        let share   = budget > fixed + reserve ? budget - fixed - reserve : 0
-        let mesh    = share / 3
+        if not memory.heapCount
+        {
+            return {MinMesh, MinImage}
+        }
+
+        let share = streamingShare(memory, streamedBytes)
+        let mesh       = share / 3
+        if share < MinMesh + MinImage
+        {
+            return {mesh, share - mesh}
+        }
+
         return {Math.max(MinMesh, mesh - mesh % Granule), Math.max(MinImage, (share - mesh) - (share - mesh) % Granule)}
+    }
+
+    // Returns the bytes streaming may hold on a device of memory `memory`, as [[fromDevice]] shares them.
+    private func streamingShare(memory: DeviceMemory, streamedBytes: u64)->u64
+    {
+        let budget     = memory.localBudget()
+        let usage      = memory.localUsage()
+        let fixed      = usage - Math.min(usage, streamedBytes)
+        let afterFixed = budget - Math.min(budget, fixed)
+        return afterFixed - Math.min(afterFixed, budget / 8)
+    }
+
+    // Returns the budgets [[fromDevice]] gives when the caller set the geometry budget to `mesh` or the image budget to `image`,
+    // null for one that follows the device.
+    //
+    // The budget that was set holds. The other one takes at most what that leaves of the share, but never less than its preferred
+    // minimum, or than its usual part of a share too small for both minimums.
+    func beside(memory: DeviceMemory, streamedBytes: u64, mesh, image: maybe *const u64)->StreamingBudgets
+    {
+        func rest(share, taken, usual, floor: u64)->u64
+        {
+            let left = share - Math.min(share, taken)
+            return Math.min(usual, Math.max(left - left % Granule, floor))
+        }
+
+        var result = fromDevice(memory, streamedBytes)
+        if memory.heapCount
+        {
+            let share = streamingShare(memory, streamedBytes)
+            if mesh and not image
+            {
+                result.image = rest(share, deref mesh, result.image, MinImage)
+            }
+            else if image and not mesh
+            {
+                result.mesh = rest(share, deref image, result.mesh, MinMesh)
+            }
+        }
+
+        return result
     }
 
     // Returns `derived` where it moved enough from `me` to be worth following, `me` elsewhere.
@@ -147,17 +194,17 @@ internal impl Renderer
         }
 
         let streamed = .meshResidentBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
-        let derived  = StreamingBudgets.fromDevice(.deviceMemory, streamed)
+        let derived  = StreamingBudgets.beside(.deviceMemory, streamed, .meshBudgetSet ? ref .meshMemoryBudget : null, .imageBudgetSet ? ref .imageMemoryBudget : null)
         let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
         let followed = settle ? current.follow(derived) : derived
         if not .meshBudgetSet
         {
-            .meshMemoryBudget = followed.mesh
+            .meshMemoryBudget = Math.min(followed.mesh, derived.mesh)
         }
 
         if not .imageBudgetSet
         {
-            .imageMemoryBudget = followed.image
+            .imageMemoryBudget = Math.min(followed.image, derived.image)
         }
     }
 }

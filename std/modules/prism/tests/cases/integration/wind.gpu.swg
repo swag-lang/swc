@@ -116,11 +116,11 @@ func verifyLeafShadow(relight: bool)
                 expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
                 if index + 1 < frames
                 {
-                    discard expect gpu.readTarget(target)
+                    discard expect Prism.readTarget(gpu, target)
                 }
             }
 
-            let image  = expect gpu.readTarget(target)
+            let image  = expect Prism.readTarget(gpu, target)
             let shadow = windRed(image, projection, {side, -1, -1.5})
             let lit    = windRed(image, projection, {-side, -1, -1.5})
             let leaf   = windRed(image, projection, {side, 2, 0})

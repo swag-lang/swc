@@ -65,8 +65,8 @@ using Core, Pixel
     let link         = view.elementById("target")
     let rect         = view.layout.constBox(view.boxOfNode(link)).rect
     let center       = Math.Point{rect.horzCenter(), rect.vertCenter()}
-    let displayPoint = transform.transformPoint(center)
-    let sourcePoint  = view.documentPoint(displayPoint)
+    let displayPoint = transform.transformPoint(cast(Math.Vector2, center))
+    let sourcePoint  = view.documentPoint(cast(Math.Point, displayPoint))
     let hit          = view.painter().nodeAt(sourcePoint)
     Swag.require(view.linkAt(hit) == "#next")
 
@@ -94,7 +94,7 @@ using Core, Pixel
     Swag.require(screenMatch == expectedMatch)
 
     let displayCenter = Math.Point{display.width * 0.5, display.height * 0.5}
-    let zoomAnchor    = transform.inverse().transformPoint(displayCenter)
+    let zoomAnchor    = transform.inverse().transformPoint(cast(Math.Vector2, displayCenter))
     Swag.require(view.setFixedViewportZoom(200))
     Swag.require(view.fixedViewportZoomPercent() == 200 and view.scroll.needH and view.scroll.needV)
     let zoomed      = view.fixedViewportTransform()
@@ -105,8 +105,8 @@ using Core, Pixel
     Swag.require(Math.abs(zoomedAnchor.x - zoomDisplay.width * 0.5) < 0.01 and
                  Math.abs(zoomedAnchor.y - zoomDisplay.height * 0.5) < 0.01)
     view.scroll.setScrollPos(120, 80)
-    let zoomedPoint = view.fixedViewportTransform().transformPoint(center)
-    let zoomedHit   = view.painter().nodeAt(view.documentPoint(zoomedPoint))
+    let zoomedPoint = view.fixedViewportTransform().transformPoint(cast(Math.Vector2, center))
+    let zoomedHit   = view.painter().nodeAt(view.documentPoint(cast(Math.Point, zoomedPoint)))
     Swag.require(view.linkAt(zoomedHit) == "#next")
     Swag.require(view.searchMatchRect(ref screenMatch))
     Swag.require(view.scrollToNode(link, useScrollMargin: true))
@@ -182,13 +182,13 @@ using Core, Pixel
 
     let beforeDisplay  = view.scroll.view.paddedClientRect()
     let beforeCenter   = Math.Point{beforeDisplay.width * 0.5, beforeDisplay.height * 0.5}
-    let documentAnchor = view.fixedViewportTransform().inverse().transformPoint(beforeCenter)
+    let documentAnchor = view.fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, beforeCenter))
     view.resize(620, 380)
     view.applyLayout()
 
     let afterDisplay = view.scroll.view.paddedClientRect()
     let afterCenter  = Math.Point{afterDisplay.width * 0.5, afterDisplay.height * 0.5}
-    let afterAnchor  = view.fixedViewportTransform().inverse().transformPoint(afterCenter)
+    let afterAnchor  = view.fixedViewportTransform().inverse().transformPoint(cast(Math.Vector2, afterCenter))
     Swag.require(Math.abs(afterAnchor.x - documentAnchor.x) < 1 and
                  Math.abs(afterAnchor.y - documentAnchor.y) < 1,
                  Format.toString("anchor % -> %, scroll %", documentAnchor, afterAnchor, view.scroll.scrollPosition()))
@@ -258,8 +258,8 @@ using Core, Pixel
     }
 
     let box         = view.layout.constBox(view.boxOfNode(view.elementById("target"))).rect
-    let localPoint  = view.fixedViewportTransform().transformPoint(Math.Point{box.horzCenter(), box.vertCenter()})
-    var screenPoint = view.canvas.localToSurface(localPoint)
+    let localPoint  = view.fixedViewportTransform().transformPoint({box.horzCenter(), box.vertCenter()})
+    var screenPoint = view.canvas.localToSurface(cast(Math.Point, localPoint))
     view.surface!.surfaceToScreen(ref screenPoint)
     host.click(screenPoint)
     Swag.require(activated == "#next")

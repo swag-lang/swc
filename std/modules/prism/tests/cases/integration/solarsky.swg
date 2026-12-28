@@ -21,7 +21,7 @@ using Core, Core.Math
     let camera     = OrbitCamera{yaw: 180_deg, pitch: -70_deg}
     let background = Vector4{0, 0, 0, 1}
     expect renderer.render(ref world, camera, target, background)
-    let noon   = expect gpu.readTarget(target)
+    let noon   = expect Prism.readTarget(gpu, target)
     let center = noon.pixelColor(32, 32)
     let sky    = noon.pixelColor(12, 32)
     Swag.require(center.r < 240 or center.g < 240 or center.b < 240)
@@ -30,6 +30,6 @@ using Core, Core.Math
 
     renderer.settings.solarSky.hour = 17.5
     expect renderer.render(ref world, camera, target, background)
-    let evening = expect gpu.readTarget(target)
+    let evening = expect Prism.readTarget(gpu, target)
     Swag.require(evening.pixelColor(12, 32).argb != sky.argb)
 }

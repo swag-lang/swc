@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Enabling traced reflections must not expose the walls to the sky through the roof.
 #[Swag.TestTag("integration.renderer.vulkan.long")]
@@ -53,7 +53,7 @@ using Core, Core.Math, Prism.Vulkan
         }
 
         // The band above the panels sees indirect light in both views.
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         for y in 24_u32 to 30_u32
         {
             for x in 44_u32 to 84_u32

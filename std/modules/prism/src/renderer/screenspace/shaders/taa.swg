@@ -15,25 +15,25 @@ enum AntiAliasingFlags: u32
 // The push constants of the temporal anti-aliasing.
 struct AntiAliasingPush
 {
-    view:           u32     // Record of the view buffer.
-    color:          u32     // Resolved scene color of this frame.
-    depth:          u32     // Depth of the G-buffer.
-    motion:         u32     // Motion of the G-buffer: current minus previous texture coordinates, previous depth, reactive mask.
-    history:        u32     // Previous image of the history, sampled.
-    destination:    u32     // Current image of the history.
-    blend:          f32     // Weight of the current frame in a steady state.
-    clipGamma:      f32     // Deviations of the neighborhood the history may stay from its mean.
-    previousDepth:  u32     // Linear depth of the previous frame.
-    depthTolerance: f32     // Relative depth difference past which a moving pixel's history is dropped.
-    cut:            u32     // Camera cut flag of the frame, sampled, with `CutTested`.
-    opaque:         u32     // Copy of the scene color before the transparent pass, with `Reactive`.
-    reactive:       u32     // Previous reactive mask, sampled, with `PreviousReactive`.
-    reactiveOut:    u32     // Image of this frame's reactive mask, with `Reactive`.
+    view:           ConstElements!{ScreenView}     // Record of the view buffer.
+    color:          Sampled               // Resolved scene color of this frame.
+    depth:          Sampled               // Depth of the G-buffer.
+    motion:         Sampled               // Motion of the G-buffer: current minus previous texture coordinates, previous depth, reactive mask.
+    history:        Sampled               // Previous image of the history, sampled.
+    destination:    Texels!{.Rgba16F}     // Current image of the history.
+    blend:          f32                   // Weight of the current frame in a steady state.
+    clipGamma:      f32                   // Deviations of the neighborhood the history may stay from its mean.
+    previousDepth:  Sampled               // Linear depth of the previous frame.
+    depthTolerance: f32                   // Relative depth difference past which a moving pixel's history is dropped.
+    cut:            Sampled               // Camera cut flag of the frame, sampled, with `CutTested`.
+    opaque:         Sampled               // Copy of the scene color before the transparent pass, with `Reactive`.
+    reactive:       Sampled               // Previous reactive mask, sampled, with `PreviousReactive`.
+    reactiveOut:    Texels!{.R32F}        // Image of this frame's reactive mask, with `Reactive`.
     flags:          AntiAliasingFlags
-    response:       f32     // Gain from the change transparent surfaces make to the weight of the current frame.
-    samples:        u32     // Previous count of the frames the history holds and thin-feature lock, sampled, with `HistoryValid`.
-    samplesOut:     u32     // Image of this frame's count and lock.
-    lockDecay:      f32     // Lifetime a lock loses each frame: the inverse of the frames of the jitter sequence.
+    response:       f32         // Gain from the change transparent surfaces make to the weight of the current frame.
+    samples:        Sampled     // Previous count of the frames the history holds and thin-feature lock, sampled, with `HistoryValid`.
+    samplesOut:     Texels!{.Rgba16F}     // Image of this frame's count and lock.
+    lockDecay:      f32         // Lifetime a lock loses each frame: the inverse of the frames of the jitter sequence.
 }
 
 // Most frames the history of a pixel at rest averages: eight sequences of the jitter. A fixed weight would never settle on the
@@ -54,9 +54,9 @@ private func neighborOf(p: S32x2, index: s32, last: S32x2)->S32x2
 }
 
 // Reports whether the two neighbors of a texel along an axis show a surface.
-private func isGap(depth: u32, p, last, axis: S32x2)->bool
+private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
 {
-    return fetchTexel(depth, Swag.max(p - axis, 0)).x < 1 and fetchTexel(depth, Swag.min(p + axis, last)).x < 1
+    return depth.fetch(Swag.max(p - axis, 0)).x < 1 and depth.fetch(Swag.min(p + axis, last)).x < 1
 }
 
 // Resolves the sub-pixel jitter of the projection over frames, after lighting and before post-processing (Karis 2014, with the
@@ -101,17 +101,17 @@ func antiAlias(push: AntiAliasingPush)
 
     let last     = texels - 1
     let uv       = texelCenter(p, size)
-    let output   = imageAt!{.Rgba16F}(push.destination)
-    let counts   = imageAt!{.Rgba16F}(push.samplesOut)
+    let output   = push.destination.image()
+    let counts   = push.samplesOut.image()
     let isMasked = (push.flags & .Reactive) != .None
-    let isCut    = (push.flags & .CutTested) != .None and fetchTexel(push.cut, [0, 0]).x > 0.5
+    let isCut    = (push.flags & .CutTested) != .None and push.cut.fetch([0, 0]).x > 0.5
     let isValid  = (push.flags & .HistoryValid) != .None and not isCut
     var current: F32x4
     if not isValid
     {
         // Without history the jitter-corrected sample is final. Transparent draws still need to publish their mask for the next
         // frame.
-        current = sampleTexture(push.color, view.samplers.y, uv + view.jitter.xy * 0.5)
+        current = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
         if not isMasked
         {
             Swag.Gpu.store(output, p, current)
@@ -121,7 +121,7 @@ func antiAlias(push: AntiAliasingPush)
     }
 
     // The current neighborhood: its moments in YCoCg and coverage, and its bounds.
-    let centerDepth = fetchTexel(push.depth, p).x
+    let centerDepth = push.depth.fetch(p).x
     var m1, m2:   F32x4
     var low         = splat4(1e30)
     var high        = splat4(-1e30)
@@ -129,7 +129,7 @@ func antiAlias(push: AntiAliasingPush)
     var lumas:    [9] f32
     for i in 9_s32
     {
-        let color = fetchTexel(push.color, neighborOf(p, i, last))
+        let color = push.color.fetch(neighborOf(p, i, last))
         if i == 4 and isValid
         {
             current = color
@@ -168,7 +168,7 @@ func antiAlias(push: AntiAliasingPush)
     var surfaceReactive = 0.0_f32
     if centerDepth < 1
     {
-        let motionDepth = fetchTexel(push.motion, p)
+        let motionDepth = push.motion.fetch(p)
         motion          = motionDepth.xy
         expectedDepth   = Swag.exp2(motionDepth.z)
         surfaceReactive = motionDepth.w
@@ -203,7 +203,7 @@ func antiAlias(push: AntiAliasingPush)
     // lobes do not ring: a bilinear read would average up to four texels and soften every frame the history then keeps.
     if isValid and moving > 0
     {
-        let sharp = sampleCubicHistory(push.color, view.samplers.y, uv + view.jitter.xy * 0.5, size, 0.5 + 0.45 * detail)
+        let sharp = sampleCubicHistory(push.color, view.linear(), uv + view.jitter.xy * 0.5, size, 0.5 + 0.45 * detail)
         let bound = Swag.max(fromYCoCg(clamp(toYCoCg(sharp), low, high)), 0.0_f32)
         current = mix(current, bound, moving)
     }
@@ -224,11 +224,11 @@ func antiAlias(push: AntiAliasingPush)
         var opaqueSum: F32x4
         for i in 9_s32
         {
-            opaqueSum += fetchTexel(push.opaque, neighborOf(p, i, last))
+            opaqueSum += push.opaque.fetch(neighborOf(p, i, last))
         }
 
         reactive = clamp(transparencyChange(colorSum / 9, opaqueSum / 9) * push.response, 0.0_f32, 1.0_f32)
-        Swag.Gpu.store(imageAt!{.R32F}(push.reactiveOut), p, splat4(reactive))
+        Swag.Gpu.store(push.reactiveOut.image(), p, splat4(reactive))
     }
 
     // The resolved color history stays on the unjittered grid. Depth, written by the G-buffer, still lives on the previous
@@ -254,16 +254,16 @@ func antiAlias(push: AntiAliasingPush)
     if visible > 0.1
     {
         let mean         = m1 / 9
-        let previousSize = textureExtent(push.history)
+        let previousSize = push.history.extent()
         let isSameTexel  = Swag.vecAll(motion == 0) and Swag.vecAll(previousSize == texels)
         var history: F32x4
         if isSameTexel
         {
-            history = fetchTexel(push.history, p)
+            history = push.history.fetch(p)
         }
         else
         {
-            history = sampleCubicHistory(push.history, view.samplers.y, previous, cast(F32x2, previousSize), 0.5 + 0.25 * detail * visible)
+            history = sampleCubicHistory(push.history, view.linear(), previous, cast(F32x2, previousSize), 0.5 + 0.25 * detail * visible)
         }
 
         let exposure = view.exposure.z
@@ -277,7 +277,7 @@ func antiAlias(push: AntiAliasingPush)
         var wasShown = 0.0_f32
         if (push.flags & .PreviousReactive) != .None
         {
-            wasShown = sampleTexture(push.reactive, view.samplers.y, previous).x
+            wasShown = push.reactive.sample(view.linear(), previous).x
         }
 
         let shift = Swag.abs(reactive - wasShown)
@@ -290,7 +290,7 @@ func antiAlias(push: AntiAliasingPush)
         // within half a jitter sequence. A lock keeps only a history as bright or as dark as its feature and the neighborhood, not one
         // that shows what the feature passed by.
         let place        = Swag.min(Swag.max(cast(S32x2, previous * cast(F32x2, previousSize)), 0), previousSize - 1)
-        let previousLock = fetchTexel(push.samples, place)
+        let previousLock = push.samples.fetch(place)
         let lockedLuma   = previousLock.z * exposure
         let compressed   = compressLuma(lockedLuma)
         let isHeld       = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) and compressed <= compressLuma(lumaHigh) * SimilarRatio + 1e-3
@@ -358,7 +358,7 @@ func antiAlias(push: AntiAliasingPush)
 
         // The frames the history holds, of which a clipped history keeps the share the clipping left, so that its lowered confidence
         // persists over the next frames.
-        let previousSamples = Swag.max(sampleTexture(push.samples, view.samplers.y, previous).x, 1)
+        let previousSamples = Swag.max(push.samples.sample(view.linear(), previous).x, 1)
         samples = Swag.min(previousSamples / Swag.max(mix(worst, 1.0_f32, lock), 1) + 1, RestSamples)
 
         // Keep bright subpixel coverage proportional to its radiance at rest. On moving pixels luminance weighting limits flicker as

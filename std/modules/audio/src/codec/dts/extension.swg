@@ -3,6 +3,7 @@
 //! Not supported: Mixing several assets into one presentation, and a core frame inside an extension substream.
 //! Role: This file finds the parts of the sound that a DTS-HD access unit has beside its core frame.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core, Core.Errors

@@ -74,10 +74,9 @@ painter.fillCircle(132, 72, 48, Color.fromArgb(180, Argb.Tomato))
 painter.popState()
 ```
 
-[[Pixel.RenderCpu]] supports every mode. Before using an artistic mode with an
-unknown OpenGL context, query [[Pixel.RenderOgl.supportsAdvancedBlending]] after
-renderer initialization. `Min` and `Max` remain raw component equations; use
-`Darken` and `Lighten` for source-over artistic blending with partial alpha.
+[[Pixel.RenderCpu]] and [[Pixel.RenderGpu]] support every mode. `Min` and `Max`
+apply the component-wise equations. `Darken` and `Lighten` use source-over
+coverage with the corresponding artistic blend.
 
 Use [[Pixel.Painter.pushState]] and [[Pixel.Painter.popState]] around local changes
 to transforms, clipping, blending, interpolation, or quality. This keeps a

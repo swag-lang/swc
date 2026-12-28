@@ -26,7 +26,7 @@ struct ReflectionParameters
     minWeight:       f32       // Neighbor weight floor relative to the center sample.
 }
 
-func reflectionParameters(descriptor: u32)->ReflectionParameters => bufferAt!{ReflectionParameters}(descriptor)[0]
+func reflectionParameters(parameters: ConstElements!{ReflectionParameters})->ReflectionParameters => parameters[0]
 
 // A ray that the scene has to be asked for.
 struct ReflectionMiss

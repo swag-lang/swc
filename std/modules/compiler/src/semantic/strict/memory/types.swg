@@ -329,6 +329,7 @@ private struct TypeFinds
 {
     known: MarkTable     // By type: 1 once what it has is in `items`, and 2 when it can have anything
     items: MarkTable     // By type and type inside
+    blocks: MarkTable    // By type and type inside, when it comes as the elements of a block or of an array
 }
 
 impl TypeFinds
@@ -336,6 +337,7 @@ impl TypeFinds
     mtd clear()
     {
         .known.clear()
+        .blocks.clear()
         .items.clear()
     }
 }
@@ -491,6 +493,21 @@ impl MemoryTypes
     // Returns the same for what a value owns behind an address, the value itself left out.
     mtd ownsInside(type, item: TypeId)->bool
         where ends .waiting => .find(ref .content, type, item, true, false, false)
+
+    // Returns the same for several values of type `item` in a row, which is what a slice shows.
+    mtd ownsBlock(type, item: TypeId)->bool
+        where ends .waiting
+    {
+        if .isOpaque(type) or .isOpaque(item)
+        {
+            return true
+        }
+
+        discard .ownsInside(type, item)
+        let types = ref .program!.types
+        let first = types.plainOf(type)
+        return .content.known.find(first) == 2 or .content.blocks.contains(cast(u64, first) << 32 | types.plainOf(item))
+    }
 
     // Returns whether a value owns a block of whole numbers, in which trusted code can put any object.
     mtd ownsNumbers(type: TypeId)->bool
@@ -692,7 +709,7 @@ impl MemoryTypes
         if answer == Swag.U64.Max
         {
             .hasUnseen = false
-            answer = .search(ref finds.items, first, isContent, isAny, isOpen) ? 2_u64 : 1
+            answer = .search(ref finds.items, ref finds.blocks, first, isContent, isAny, isOpen) ? 2_u64 : 1
             if .hasUnseen
             {
                 finds.items.set(cast(u64, first) << 32 | UnseenPart, 1)
@@ -704,7 +721,7 @@ impl MemoryTypes
         return answer == 2 or finds.items.contains(cast(u64, first) << 32 | goal)
     }
 
-    private mtd search(items: *MarkTable, type: TypeId, isContent, isAny, isOpen: bool)->bool
+    private mtd search(items, blocks: *MarkTable, type: TypeId, isContent, isAny, isOpen: bool)->bool
     {
         let program = unwrap .program
         let types   = ref program.types
@@ -734,6 +751,11 @@ impl MemoryTypes
             switch record.kind
             {
             case .Array:
+                if step.isContent
+                {
+                    blocks.set(row | types.plainOf(record.element), 1)
+                }
+
                 .waiting.add({types.plainOf(record.element), step.isContent, step.isOwner})
 
             case .Struct, .Record:
@@ -772,7 +794,7 @@ impl MemoryTypes
                             items.set(row | types.plainOf(types.fields[i].type), 1)
                         }
 
-                        if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type, step.isOwner)
+                        if (isAny or use == .Owned or use == .Unknown) and .followBlock(blocks, row, types.fields[i].type, step.isOwner)
                         {
                             return true
                         }
@@ -783,7 +805,7 @@ impl MemoryTypes
                  .String, .Any, .Interface, .Variadic, .Closure:
 
                 // The place itself is the address: what a clause names, or an element of a block.
-                if (isAny or step.isOwner or step.type == type and isContent) and .follow(step.type)
+                if (isAny or step.isOwner or step.type == type and isContent) and .followBlock(blocks, row, step.type)
                 {
                     return true
                 }
@@ -794,6 +816,19 @@ impl MemoryTypes
         }
 
         return false
+    }
+
+    // Does the same as `follow`, and notes a type whose values come in a row.
+    private mtd followBlock(blocks: *MarkTable, row: u64, type: TypeId, isOwner = false)->bool
+    {
+        let types  = ref .program!.types
+        let target = .targetOf(type)
+        if not .isOpaque(target) and types.kindOf(types.plainOf(type)) != .Pointer
+        {
+            blocks.set(row | types.plainOf(target), 1)
+        }
+
+        return .follow(type, isOwner)
     }
 
     // Goes on with what an address of a type shows. Returns whether this can be anything.

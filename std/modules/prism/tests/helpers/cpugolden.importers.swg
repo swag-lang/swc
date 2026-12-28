@@ -36,7 +36,7 @@ impl GoldenRig
         let target = try .gpu.createTarget({width: width, height: height})
         defer .gpu.destroyTarget(target)
         try .renderer.render(world, camera, target, {0, 0, 0, 1}, overlays)
-        return try .gpu.readTarget(target)
+        return try Prism.readTarget(.gpu, target)
     }
 
     // Renders `world` twice, requires both frames equal and returns the first.

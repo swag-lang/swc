@@ -5,15 +5,15 @@
 struct CullPush
 {
     viewProjection: Columns4x4
-    viewport:       F32x4     // Width and height in pixels, view depth where segments are clipped, unused.
-    bounds:         u32       // Buffer descriptor of the block bounds.
-    ranges:         u32       // Buffer descriptor of the shape ranges.
-    args:           u32       // Buffer descriptor of the arguments written.
-    count:          u32       // Blocks.
-    first:          u32       // First argument written.
-    shapes:         u32       // Shape ranges.
-    styles:         u32       // Buffer descriptor of the block styles.
-    placement:      u32       // Block style entry where the rows of a batch's transform start, zero for none.
+    viewport:       F32x4                           // Width and height in pixels, view depth where segments are clipped, unused.
+    bounds:         ConstElements!{BlockBounds}     // Buffer descriptor of the block bounds.
+    ranges:         ConstElements!{ShapeRange}      // Buffer descriptor of the shape ranges.
+    args:           Elements!{DrawArguments}        // Buffer descriptor of the arguments written.
+    count:          u32                             // Blocks.
+    first:          u32                             // First argument written.
+    shapes:         u32                             // Shape ranges.
+    styles:         ConstElements!{F32x4}           // Buffer descriptor of the block styles.
+    placement:      u32                             // Block style entry where the rows of a batch's transform start, zero for none.
 }
 
 #assert(#sizeof(CullPush) == 112)
@@ -62,7 +62,7 @@ private func isOutside(push: *const CullPush, low, high: F32x3, margin: F32x2)->
     var place: Columns4x4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
     if push.placement != 0
     {
-        let rows = bufferAt!{F32x4}(push.styles)
+        let rows = push.styles.items()
         let x    = rows[push.placement]
         let y    = rows[push.placement + 1]
         let z    = rows[push.placement + 2]
@@ -108,7 +108,7 @@ func cull(push: CullPush)
         return
     }
 
-    let block = bufferAt!{BlockBounds}(push.bounds)[index]
+    let block = push.bounds[index]
     let kind  = block.kind & 255
 
     // As the upload writes them without culling.
@@ -118,7 +118,7 @@ func cull(push: CullPush)
     {
         if block.shape < push.shapes
         {
-            let shape  = bufferAt!{ShapeRange}(push.ranges)[block.shape]
+            let shape  = push.ranges[block.shape]
             let isWire = kind == KindWire
             args.vertices      = isWire ? shape.edgeCount * RecordVertices : shape.vertexCount
             args.instances     = block.used / 2
@@ -143,5 +143,5 @@ func cull(push: CullPush)
         args.instances = 0
     }
 
-    writableAt!{DrawArguments}(push.args)[push.first + index] = args
+    push.args[push.first + index] = args
 }

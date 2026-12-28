@@ -54,13 +54,14 @@ def replace_once(path, replacements):
 def instrument(tree):
     prism = tree / 'std/modules/prism'
     shutil.copyfile(HERE / 'prismcook.benchmark.swg', prism / 'tests/cases/functional/prismcook.benchmark.swg')
+    shutil.copyfile(HERE / 'prismcook.compaction.swg', prism / 'tests/cases/functional/prismcook.compaction.swg')
     (prism / 'src/renderer/cook/cookbenchclock.swg').write_text(CLOCK, encoding='utf-8')
     time = tree / 'std/modules/linux/src/time.swg'
     replace_once(time, [('const TIMER_ABSTIME', 'const CLOCK_PROCESS_CPUTIME_ID = 2_s32\nconst TIMER_ABSTIME')])
     cook = prism / 'src/renderer/cook/meshcook.swg'
     replace_once(cook, [
-        ('    let primitive = try file.decode(ranges.toSlice())',
-         '    let benchDecode = CookBenchClock.read()\n    let primitive = try file.decode(ranges.toSlice())\n'
+        ('    var primitive = try file.decode(ranges.toSlice())',
+         '    let benchDecode = CookBenchClock.read()\n    var primitive = try file.decode(ranges.toSlice())\n'
          '    benchDecode.report("decode")'),
         ('        return decodePagedMesh(context, ref primitive, cook, cache, publish)',
          '        cookBenchEvent("MeshPageCook.supports=true")\n'
@@ -104,11 +105,9 @@ def instrument(tree):
          '        let benchEncode = Prism.CookBenchClock.read()\n        var bytes  = writer.finishReserved'),
         ('        if bytes.isEmpty()',
          '        benchEncode.report("encode")\n        if bytes.isEmpty()'),
-        ('            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))',
+        ('            let committed = cache.putLocal(job.name.toString(), job.bytes.toSlice())',
          '            let benchWrite = Prism.CookBenchClock.read()\n'
-         '            job.publication.complete(cache.putLocal(job.name.toString(), job.bytes.toSlice()))'),
-        ('            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)',
-         '            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)\n'
+         '            let committed = cache.putLocal(job.name.toString(), job.bytes.toSlice())\n'
          '            benchWrite.report("writes")'),
     ])
     replace_once(cook, [
@@ -155,10 +154,10 @@ def main():
                     '--module', 'prism', '--test-file', 'prismcook.benchmark.swg', '--execution', 'native',
                     '--dry-run', '--compiler', str(compiler), '--output-dir', str(output)], cwd=repo, env=env, check=True)
     instrument(output / 'tree')
-    env.update(TMPDIR=str(output / 'temp'), SWAG_PATH=str(output / 'tree'), PRISM_COOK_BENCH_SOURCE='')
+    env.update(TMPDIR=str(output / 'temp'), SWAG_PATH=str(output / 'tree'), PRISM_COOK_BENCH_SOURCE='', PRISM_ADAPTIVE_DIRECTORY='')
     stage, = json.loads((output / 'plan.json').read_text(encoding='utf-8'))
     tests = [argument for path in args.test_file for argument in ('--test-file', path)]
-    subprocess.run([*stage['command'], *tests], cwd=output, env=env, check=True)
+    subprocess.run([*stage['command'], '--test-file', 'prismcook.compaction.swg', *tests], cwd=output, env=env, check=True)
 
 
 if __name__ == '__main__':

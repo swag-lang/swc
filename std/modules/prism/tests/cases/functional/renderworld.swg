@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Returns a mesh of one triangle in the XY plane per offset, each moved by its offset.
 func triangles(offsets: [..] const Vector3)->Mesh

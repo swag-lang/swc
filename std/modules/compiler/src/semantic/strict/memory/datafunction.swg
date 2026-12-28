@@ -54,7 +54,7 @@ private func effectOf(signature: *const StrictSignature)->string
 
     for ref fact in signature.found where fact.kind != .Result
     {
-        return fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : "keeps"
+        return fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : fact.kind == .Apart ? "apart from" : "keeps"
     }
 
     return ""

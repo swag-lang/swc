@@ -58,8 +58,8 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
 #test
 {
     var app: Application
-    let surface = expect app.createSurface(140, 140, 360, 240, .StandardWindow | .DirectPresentation | .TopMost)
-    let peer    = expect app.createSurface(240, 220, 160, 100, .DirectPresentation | .TopMost)
+    let surface = expect app.createSurface(140, 140, 360, 240, .StandardWindow | .NoShadow | .TopMost)
+    let peer    = expect app.createSurface(240, 220, 160, 100, .NoShadow | .TopMost)
     app.setAppearance(.Dark)
     surface.show()
     peer.show()
@@ -90,7 +90,7 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
     }
 }
 
-// On a WGL/D3D11 interop device, the compositor presents in GPU memory across paints and resizes.
+// The compositor presents the Vulkan image across partial paints and resizes.
 #[Swag.TestTag("integration.host.windows.composition")]
 #test
 {
@@ -100,7 +100,7 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
     let view    = Wnd.create!{CompositionView}(surface.wnd)
     surface.setView(view)
     surface.show()
-    Swag.require(surface.composition.hasPresented(), surface.composition.failure)
+    Swag.require(expect Testing.verifyNativePresentation(surface))
     let style = GetWindowLongPtrW(surface.win32Handle(), GWL_EXSTYLE)
     Swag.require(style & WS_EX_NOREDIRECTIONBITMAP)
     Swag.require(not (style & WS_EX_LAYERED))
@@ -115,8 +115,8 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
 
     surface.setPosition({140, 140, 456, 271})
     app.runFrame()
-    Swag.require(surface.composition.hasPresented(), surface.composition.failure)
-    Swag.require(surface.composition.width == 456 and surface.composition.height == 271)
+    Swag.require(expect Testing.verifyNativePresentation(surface))
+    Swag.require(surface.rc.width == 456 and surface.rc.height == 271)
     expectDesktopColor(ref app, view, {90, 22}, Argb.Green)
     expectDesktopColor(ref app, view, {90, 115}, Argb.Blue)
 }
@@ -138,6 +138,6 @@ func desktopFrameEdges(surface: *Surface)->[4] COLORREF
     overlay.setView(view)
     overlay.setOpacity(0.5)
     overlay.show()
-    Swag.require(overlay.composition.hasPresented(), overlay.composition.failure)
+    Swag.require(expect Testing.verifyNativePresentation(overlay))
     expectDesktopColor(ref app, view, {80, 22}, Color.fromRgb(128, 0, 127), channelTolerance: 2)
 }

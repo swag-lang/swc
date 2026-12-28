@@ -328,7 +328,7 @@ struct GpuCulling
     cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
     cutDeclared:        bool                                 // Whether the graph of the current frame declared the cut.
     shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
-    gate:               HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
+    gate:               ClusterGates                     // Whether each draw cut before draws clusters rather than its classic level.
     demanding:          HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
 
     // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
@@ -1090,7 +1090,7 @@ impl Renderer
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.caps
+        let features = device.features()
         if not supportsInstanceCulling(features)
         {
             return
@@ -1149,8 +1149,8 @@ impl Renderer
         return {active, .cullPrimitives.toSlice(), .cullMeshes.toSlice(), .cullRevision, clusters}
     }
 
-    // Decides which primitives of the uploaded scene the GPU culls and draws: those the opaque
-    // passes draw at full detail, without levels of detail.
+    // Decides which primitives keep a full-detail GPU instance bucket for this upload.
+    // Streamed primitives may replace their buffers with levels or cluster pages during a frame.
     mtd refreshCullEligibility()
         where ends .cullMeshes
         where ends .cullPrimitives
@@ -1161,9 +1161,16 @@ impl Renderer
         .cullMeshes.reserve(.meshFirst.count - 1)
         .cullRevision += 1
         .cullInstancePrimitives = 0
-        for gpu in .primitives
+        let streaming = .meshStreaming
+        for gpu, index in .primitives
         {
-            .cullPrimitives.add(gpu.indexCount != 0 and not gpu.levelCount and not .materials[gpu.material].transparent)
+            let streamed = streaming and
+                           index < streaming.byPrimitive.count and
+                           streaming.byPrimitive[index] != MeshStreaming.NotStreamed
+            .cullPrimitives.add(gpu.indexCount != 0 and
+                                not streamed and
+                                not gpu.levelCount and
+                                not .materials[gpu.material].transparent)
         }
 
         for mesh in .meshFirst.count - 1
@@ -1531,8 +1538,8 @@ impl Renderer
     // The second phase may finish cooking after the frustum pass is already in use.
     mtd adoptOcclusionPyramid(device: *VulkanDevice)
     {
-        if device.caps.storageTextures and
-           device.caps.sampledDepth and
+        if device.features().storageTextures and
+           device.features().sampledDepth and
            not .occlusionPyramidPipeline.isValid()
         {
             .occlusionPyramidPipeline = device.adoptCompute({shaders: OcclusionPyramidShaders,

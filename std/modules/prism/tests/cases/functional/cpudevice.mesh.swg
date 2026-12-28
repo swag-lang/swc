@@ -228,7 +228,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, pu
     record(ref commands)
     commands.endPass()
     discard try submitList(gpu, ref commands)
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Requires that a call failed with `error`, whose message holds `text`.

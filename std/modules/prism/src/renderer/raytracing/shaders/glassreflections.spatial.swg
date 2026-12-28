@@ -4,10 +4,10 @@
 // The push constants of [[filterGlassReflections]].
 struct GlassSpatialPush
 {
-    samples:     u32
-    placements:  u32
-    destination: u32
-    depth:       u32
+    samples:     Sampled
+    placements:  Sampled
+    destination: Texels!{.Rgba16F}
+    depth:       Texels!{.R32F}
 }
 
 // A workgroup and its one-cell halo. Empty placements need no radiance fetch.
@@ -24,13 +24,13 @@ private func loadPane(push: *const GlassSpatialPush, index: s32, size: S32x2)
         return
     }
 
-    let placement = fetchTexel(push.placements, pixel).x
+    let placement = push.placements.fetch(pixel).x
     if placement <= 0
     {
         return
     }
 
-    let tap = fetchTexel(push.samples, pixel)
+    let tap = push.samples.fetch(pixel)
     if tap.w >= 0
     {
         return
@@ -95,7 +95,7 @@ private func filterPane(inverseDepth: *f32)->F32x4
 func filterGlassReflections(push: GlassSpatialPush)
 {
     let cell  = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-    let size  = textureExtent(push.samples)
+    let size  = push.samples.extent()
     let index = cast(s32, Swag.Gpu.localInvocationIndex())
     loadPane(ref push, index, size)
     if index < 36
@@ -111,6 +111,6 @@ func filterGlassReflections(push: GlassSpatialPush)
 
     var inverseDepth = 0.0_f32
     let result       = filterPane(ref inverseDepth)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), cell, result)
-    Swag.Gpu.store(imageAt!{.R32F}(push.depth), cell, splat4(inverseDepth))
+    Swag.Gpu.store(push.destination.image(), cell, result)
+    Swag.Gpu.store(push.depth.image(), cell, splat4(inverseDepth))
 }

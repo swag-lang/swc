@@ -25,16 +25,18 @@ internal struct HeldViewWarning
 // budget at its limit does not make the warning flicker.
 internal struct ViewWarnings
 {
-    items:        Array!{HeldViewWarning}
-    revision:     u64     // Changes with `items`.
-    meshEvicted:  u64 = Swag.U64.Max     // Geometry levels evicted at the last check; none before the first.
-    cookLimited:  u64
+    items:          Array!{HeldViewWarning}
+    revision:       u64     // Changes with `items`.
+    meshEvicted:    u64 = Swag.U64.Max     // Geometry levels evicted at the last check; none before the first.
+    cookLimited:    u64
     textureLimited: u64
-    otherLimited: u64
-    cacheFull:    u64
-    cacheWrites:  u64
-    sharedWrites: u64
-    imageEvicted: u64 = Swag.U64.Max     // Image levels evicted at the last check; none before the first.
+    otherLimited:   u64
+    cacheFull:      u64
+    localPressure:  bool
+    sharedTimeouts: u64
+    cacheWrites:    u64
+    sharedWrites:   u64
+    imageEvicted:   u64 = Swag.U64.Max     // Image levels evicted at the last check; none before the first.
 }
 
 internal impl ViewWarnings
@@ -42,15 +44,17 @@ internal impl ViewWarnings
     // Milliseconds a warning stays after the last frame that exceeded its budget.
     const HoldMs = 1500_u64
 
-    const DeviceMemoryKey = "device-memory"
-    const GeometryKey     = "geometry-budget"
-    const ImageKey        = "image-budget"
-    const MeshCookKey     = "mesh-cook-budget"
-    const TextureCookKey  = "texture-cook-budget"
-    const CookCacheKey    = "cook-cache-space"
-    const CookWriteKey    = "cook-cache-write"
+    const DeviceMemoryKey    = "device-memory"
+    const GeometryKey        = "geometry-budget"
+    const ImageKey           = "image-budget"
+    const MeshCookKey        = "mesh-cook-budget"
+    const TextureCookKey     = "texture-cook-budget"
+    const CookCacheKey       = "cook-cache-space"
+    const CookWriteKey       = "cook-cache-write"
+    const SharedCookReadKey  = "shared-cook-cache-read"
     const SharedCookWriteKey = "shared-cook-cache-write"
-    const CookMemoryKey   = "cook-memory-budget"
+    const CookMemoryKey      = "cook-memory-budget"
+    const ShaderReloadKey    = "shader-reload"
 
     // Returns whether the warning `key` is shown.
     mtd const has(key: string)->bool
@@ -95,6 +99,23 @@ internal impl ViewWarnings
         }
     }
 
+    // Shows what the last save of a shader file needs from its author, `message` of [[Prism.ShaderReloadStatus]], until it is empty.
+    mtd checkShaders(message: string, now: u64)
+        where ends .items
+    {
+        if message.count
+        {
+            .raise(ShaderReloadKey, shortShaderMessage(message), .Error, now)
+            return
+        }
+
+        for index in reversed(.items.count) where .items[index].warning.key == ShaderReloadKey
+        {
+            .items.removeAtOrdered(index)
+            .revision += 1
+        }
+    }
+
     // Raises the warnings of the budgets `memory` exceeds at `now`, then lets the others expire.
     //
     // The device memory warns while the process uses more than its budget, and, once shown, until
@@ -128,27 +149,40 @@ internal impl ViewWarnings
         {
             .raise(MeshCookKey, "CPU memory budget limited mesh cooking", .Warning, now)
         }
+
         if evicting(ref .textureLimited, cook.textureCookLimited)
         {
             .raise(TextureCookKey, "CPU memory budget limited texture cooking", .Warning, now)
         }
+
         if evicting(ref .otherLimited, cook.otherCookLimited)
         {
             .raise(CookMemoryKey, "CPU memory budget limited asset cooking", .Warning, now)
         }
-        if evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
+
+        let full = evicting(ref .cacheFull, cook.localCacheFull + cook.textureCacheLimited)
+        if full or cook.localPressure and not .localPressure
         {
             .raise(CookCacheKey, "Cook cache is full. Some assets have temporary detail.", .Warning, now)
         }
+
+        .localPressure = cook.localPressure
         let writeErrors = cook.localWriteFailures - Math.min(cook.localWriteFailures, cook.localCacheFull)
         if evicting(ref .cacheWrites, writeErrors)
         {
             .raise(CookWriteKey, "Cook cache write failed. See the cooking log.", .Warning, now)
         }
-        if evicting(ref .sharedWrites, cook.sharedWriteFailures)
+
+        if evicting(ref .sharedTimeouts, cook.sharedTimeouts)
+        {
+            .raise(SharedCookReadKey, "The shared cook cache stopped responding.", .Warning, now)
+        }
+
+        if evicting(ref .sharedWrites, cook.sharedWriteFailures + cook.sharedWriteSkipped)
         {
             .raise(SharedCookWriteKey, "Could not publish results to the shared cook cache.", .Warning, now)
         }
+
         .expire(now)
     }
 
@@ -172,6 +206,27 @@ private func evicting(last: *u64, evicted: u64)->bool
     let result = deref last != Swag.U64.Max and evicted > deref last
     deref last = evicted
     return result
+}
+
+// Returns the first line of `message`, with the name of its file in place of the path, and how many other lines there are.
+internal func shortShaderMessage(message: string)->String
+{
+    let end   = Math.min(Utf8.indexOf(message, "\n"), message.count)
+    let first = message[0 until end]
+    let place = Math.min(Utf8.indexOf(first, ": "), first.count)
+    var start = 0_u64
+    for index in place where first[index] == '/'_u8 or first[index] == '\\'_u8
+    {
+        start = index + 1
+    }
+
+    var others = 0_u32
+    for letter in message where letter == '\n'_u8
+    {
+        others += 1
+    }
+
+    return others == 0 ? String.from(first[start until first.count]) : Format.toString("% (and % more)", first[start until first.count], others)
 }
 
 // Returns small allocations in bytes or kibibytes, and larger ones in mebibytes or gibibytes.

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 // Every input is a maintained GLB fixture, loaded through Prism's real importer and renderer.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -53,7 +53,7 @@ using Core, Prism.Vulkan
         var camera: Prism.OrbitCamera
         camera.fit(scene.bounds())
         expect renderer.render(ref world, camera, target, {0.025, 0.025, 0.03, 1})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
 
         let corner           = image.pixelColor(2, 2)
         let center           = image.pixelColor(224, 160)

@@ -89,7 +89,7 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
         return stats.drawable == textures and stats.complete == textures
     })
     discard requireVisibilityPath(ref renderer, false, visibility)
-    return expect device.readTarget(target)
+    return expect Prism.readTarget(device, target)
 }
 
 // Ground-level framing can keep the panoramic far plane and bring the near plane closer.

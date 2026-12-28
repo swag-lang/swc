@@ -4,8 +4,8 @@ This folder is the design contract of the GUI toolkit's controls, widgets, dialo
 themes, and of the three standard applications (Swag Scope, Swag Capture, Swag Vault). The
 examples under `examples/` are teaching programs, not Silence applications.
 Examples built on the GUI toolkit use its Swag-rendered caption, title and border. The direct
-Pixel and OpenGL examples still use low-level native windows; moving those renderers under the
-same Swag-drawn chrome is unresolved in [`design.silence.md`](../../../backlog/design.silence.md).
+Pixel examples own their native windows and present through Gpu. Their migration to Swag-drawn
+chrome is part of [`design.silence.md`](../../../backlog/design.silence.md).
 Examples with multiple pages or palettes keep their navigation and theme selector visible. GUI
 examples use Encre and Papier through the toolkit and may show menus, toolbars and other controls
 that the toolkit provides. Standalone scripts keep their title and border and follow this same

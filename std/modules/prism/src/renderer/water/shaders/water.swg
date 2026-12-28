@@ -31,21 +31,21 @@ struct WaterConstants
 
 struct WaterPush
 {
-    constants:          u32
-    scene:              u32
+    constants:          ConstElements!{WaterConstants}
+    scene:              Sampled
     depth:              u32
-    sampler:            u32
+    sampler:            SamplerSlot
     firstLevel:         u32
     lastLevel:          u32
-    environment:        u32
-    environmentSampler: u32
+    environment:        SampledCube
+    environmentSampler: SamplerSlot
     displacement:       [4] u32
-    repeatSampler:      u32
-    detailMap:          u32
-    simulation:         u32
+    repeatSampler:      SamplerSlot
+    detailMap:          Sampled
+    simulation:         Sampled
     gridCells:          u32
-    velocity:           u32
-    waterlineMask:      u32
+    velocity:           Sampled
+    waterlineMask:      Sampled
 }
 
 struct WaterVertex
@@ -85,13 +85,13 @@ private impl WaterConstants
         }
 
         // Interpolate the solver's front in the same offshore/span basis as the foam source.
-        let station = (lateral + 1) * 4
-        let index   = Swag.min(cast(s32, station), 7)
-        let blend   = smoothstep(0.0, 1.0, station - cast(f32, index))
-        let profile = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
-        let height  = .breaker.w * (1 + profile.y)
+        let station  = (lateral + 1) * 4
+        let index    = Swag.min(cast(s32, station), 7)
+        let blend    = smoothstep(0.0, 1.0, station - cast(f32, index))
+        let profile  = mix(.breakerSections[index].xyz, .breakerSections[index + 1].xyz, blend)
+        let height   = .breaker.w * (1 + profile.y)
         let halfSpan = Swag.max(0.94, 3.05 * height)
-        let u       = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
+        let u        = (travel + profile.x) / halfSpan + 0.15 * lateral * lateral
         if Swag.abs(u) >= 1
         {
             return [0, 0, 0, 0]
@@ -171,7 +171,7 @@ private func waterGridVertex(push: WaterPush)->WaterVertex
 {
     let Cells       = cast(s32, push.gridCells)
     let Half        = Cells / 2
-    let body        = bufferAt!{WaterConstants}(push.constants)
+    let body        = push.constants.items()
     let id          = cast(s32, Swag.Gpu.vertexIndex())
     var grid: S32x2 = [id % (Cells + 1) - Half, id / (Cells + 1) - Half]
     let level       = push.firstLevel + Swag.Gpu.instanceIndex()
@@ -210,7 +210,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
     }
 
     let simulationUV        = (p + body.origin.xz - body.shallowDomain.xy) * body.shallowDomain.zw
-    let simulated           = push.simulation != 0 ? body.shallowWeight(simulationUV) : 0.0_f32
+    let simulated           = push.simulation.exists() ? body.shallowWeight(simulationUV) : 0.0_f32
     let analyticWeight      = 1 - simulated
     var displaced: F32x3    = [p.x, 0, p.y]
     var dx:        F32x3    = [1, 0, 0]
@@ -232,9 +232,9 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
 
             let uv     = coordinate / patch
             let image  = push.displacement[band]
-            let value  = sampleTexture(image, push.repeatSampler, uv)
-            let alongX = sampleTexture(image, push.repeatSampler, uv + cast(F32x2, [1.0 / 64, 0])).xyz
-            let alongZ = sampleTexture(image, push.repeatSampler, uv + cast(F32x2, [0, 1.0 / 64])).xyz
+            let value  = Sampled{image}.sample(push.repeatSampler, uv)
+            let alongX = Sampled{image}.sample(push.repeatSampler, uv + cast(F32x2, [1.0 / 64, 0])).xyz
+            let alongZ = Sampled{image}.sample(push.repeatSampler, uv + cast(F32x2, [0, 1.0 / 64])).xyz
             displaced += value.xyz * weight
             dx        += (alongX - value.xyz) * (weight / spacing)
             dz        += (alongZ - value.xyz) * (weight / spacing)
@@ -289,10 +289,10 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
 
     if simulated > 0
     {
-        let field = sampleTexture(push.simulation, push.sampler, simulationUV)
+        let field = push.simulation.sample(push.sampler, simulationUV)
         let texel = body.shallowTexel.xy
-        let east  = sampleTexture(push.simulation, push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
-        let north = sampleTexture(push.simulation, push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
+        let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
+        let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
         let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
         displaced.y += (field.x - body.origin.y) * simulated
         dx.y        += slope.x * simulated
@@ -326,16 +326,16 @@ private func invisibleWater(body: *const WaterConstants, p: F32x2, simulated, we
 #[Swag.Shader(.Fragment)]
 func paintWaterlineMask(vertex: WaterVertex, push: WaterPush)->F32x4
 {
-    let body      = bufferAt!{WaterConstants}(push.constants)
+    let body      = push.constants.items()
     var simulated = 0.0_f32
     var wetDepth  = 0.0_f32
-    if push.simulation != 0
+    if push.simulation.exists()
     {
         let uv = (vertex.coordinate + body.origin.xz - body.shallowDomain.xy) * body.shallowDomain.zw
         simulated = body.shallowWeight(uv)
         if simulated >= 0.85
         {
-            wetDepth = sampleTexture(push.simulation, push.sampler, uv).y
+            wetDepth = push.simulation.sample(push.sampler, uv).y
         }
     }
 
@@ -393,15 +393,15 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
 {
     let index       = Swag.Gpu.vertexIndex()
     let clip: F32x4 = [cast(f32, (index << 1) & 2) * 2 - 1, cast(f32, index & 2) * 2 - 1, 0, 1]
-    let body        = bufferAt!{WaterConstants}(push.constants)
+    let body        = push.constants.items()
     let eye         = body.eye.xz
     let at          = eye - body.origin.xz
     let uv          = (eye - body.shallowDomain.xy) * body.shallowDomain.zw
-    let simulated   = push.simulation != 0 ? body.shallowWeight(uv) : 0.0_f32
+    let simulated   = push.simulation.exists() ? body.shallowWeight(uv) : 0.0_f32
     var wet         = 1.0_f32
     if simulated > 0.5
     {
-        let water = sampleTexture(push.simulation, push.sampler, uv)
+        let water = push.simulation.sample(push.sampler, uv)
         wet = mix(1.0_f32, smoothstep(0.005, 0.022, water.y), smoothstep(0.5, 0.85, simulated))
     }
     else if body.shore.w > 0
@@ -409,7 +409,7 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
         wet = smoothstep(-0.14 - body.flow.w, 0.0, body.shoreDepth(at))
     }
 
-    if wet <= 0 and push.waterlineMask == 0
+    if wet <= 0 and not push.waterlineMask.exists()
     {
         return {[2, 2, 2, 1], [0, 0, 0, 0]}
     }
@@ -421,7 +421,7 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
     // using the elevation and normal to approximate the local waterline.
     let top   = waterVertexAt(body, push, at - (guess.world.xz - eye), pixel)
     let slope = clamp(-top.normal.xz / Swag.max(top.normal.y, 0.32), splat2(-0.75), splat2(0.75))
-    if body.eye.y > top.world.y and push.waterlineMask == 0
+    if body.eye.y > top.world.y and not push.waterlineMask.exists()
     {
         if body.viewport.z == 0
         {
@@ -449,24 +449,24 @@ func coverWaterMedium(push: WaterPush)->WaterMediumVertex
 #[Swag.Shader(.Fragment)]
 func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
 {
-    if vertex.surface.w <= 0 and push.waterlineMask == 0
+    if vertex.surface.w <= 0 and not push.waterlineMask.exists()
     {
         Swag.Gpu.discardFragment()
     }
 
-    let body   = bufferAt!{WaterConstants}(push.constants)
+    let body   = push.constants.items()
     let raster = Swag.Gpu.fragmentPosition()
     let uv     = raster.xy / body.viewport.xy
     let near   = body.toWorld(uv, 0)
     let ortho  = body.viewport.z != 0
     let ray    = normalize((ortho ? body.toWorld(uv, 1) : near) - (ortho ? near : body.eye.xyz))
     var mask: F32x2
-    if push.waterlineMask != 0
+    if push.waterlineMask.exists()
     {
-        mask = fetchTexel(push.waterlineMask, cast(S32x2, raster.xy)).xy
+        mask = push.waterlineMask.fetch(cast(S32x2, raster.xy)).xy
     }
 
-    let eye     = ortho or push.waterlineMask != 0 ? near : body.eye.xyz
+    let eye     = ortho or push.waterlineMask.exists() ? near : body.eye.xyz
     let top     = vertex.surface.x + Swag.vecDot(vertex.surface.yz, eye.xz - body.eye.xz)
     let gap     = top - eye.y
     let inside  = ortho ? gap >= 0 : vertex.surface.x >= body.eye.y
@@ -500,16 +500,16 @@ func paintWaterMedium(vertex: WaterMediumVertex, push: WaterPush)->F32x4
 
     // If a ray exits before reaching the opaque receiver, the surface draw
     // replaces this background at the actual depth of that exit.
-    let scene = sampleTexture(push.scene, push.sampler, uv).xyz
+    let scene = push.scene.sample(push.sampler, uv).xyz
     return [mix(scene, throughWater(body, scene, exit), stayed + entered), 1]
 }
 
 private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, origin: F32x3, raster: F32x4, lobe, direction: F32x3, roughness: f32, above: bool)->F32x3
 {
     var incoming = mix(body.ground.xyz, body.sky.xyz, smoothstep(-0.15, 0.7, lobe.y))
-    if push.environment != 0
+    if push.environment.exists()
     {
-        incoming = sampleCube(push.environment, push.environmentSampler, turn(body.environmentRotation, lobe), roughness * body.sky.w).xyz * body.sunlight.w
+        incoming = push.environment.sample(push.environmentSampler, turn(body.environmentRotation, lobe), roughness * body.sky.w).xyz * body.sunlight.w
     }
 
     if not above
@@ -616,7 +616,7 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
                                      (1 - smoothstep(0.72, 1, distance / reach)) *
                                      smoothstep(-0.20, 0.02, height) *
                                      (1 - smoothstep(0.15, 0.32, roughness)) * horizon
-                    var radiance = sampleTexture(push.scene, push.sampler, center).xyz
+                    var radiance = push.scene.sample(push.sampler, center).xyz
                     if not above
                     {
                         radiance = throughWater(body, radiance, distance)
@@ -640,7 +640,7 @@ private func reflectedWaterLight(body: *const WaterConstants, push: WaterPush, o
 #[Swag.Shader(.Fragment)]
 func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
 {
-    let body            = bufferAt!{WaterConstants}(push.constants)
+    let body            = push.constants.items()
     let raster          = Swag.Gpu.fragmentPosition()
     let uv              = raster.xy / body.viewport.xy
     let p               = vertex.coordinate
@@ -649,14 +649,14 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var field:    F32x4
     var simulated       = 0.0_f32
     var velocity: F32x2
-    if push.simulation != 0
+    if push.simulation.exists()
     {
         let flowUV = (worldCoordinate - body.shallowDomain.xy) * body.shallowDomain.zw
         simulated = body.shallowWeight(flowUV)
         if simulated > 0
         {
-            field    = sampleTexture(push.simulation, push.sampler, flowUV)
-            velocity = sampleTexture(push.velocity, push.sampler, flowUV).xy
+            field    = push.simulation.sample(push.sampler, flowUV)
+            velocity = push.velocity.sample(push.sampler, flowUV).xy
         }
     }
 
@@ -678,8 +678,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let secondUv       = rotated / 5.3 + body.wind.yx * (0.035 * body.eye.w)
     let lod            = Swag.max(Swag.log2(Swag.max(40 * footprint, 0.25)), 0.0_f32)
     let detail         = 1 - smoothstep(0.075, 0.68, footprint)
-    let micro          = sampleTexture(push.detailMap, push.repeatSampler, rippleUv, lod)
-    let rough          = sampleTexture(push.detailMap, push.repeatSampler, secondUv, Swag.max(lod - 0.65, 0.0_f32))
+    let micro          = push.detailMap.sample(push.repeatSampler, rippleUv, lod)
+    let rough          = push.detailMap.sample(push.repeatSampler, secondUv, Swag.max(lod - 0.65, 0.0_f32))
     var ripples        = (micro.xy * 2 - 1) * 0.21 + (rough.yx * 2 - 1) * 0.135
 
     // Two short backtraces in world space keep the phase continuous through bends.
@@ -697,8 +697,8 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let blend     = 1 - Swag.abs(2 * phase - 1)
         let travel    = velocity * (0.76 / 0.62)
         let strandLod = Swag.max(Swag.log2(Swag.max(footprint * 128.0 * 0.76, 0.25)), 0.0_f32)
-        let first     = sampleTexture(push.detailMap, push.repeatSampler, lanes - phase * travel, strandLod)
-        let second    = sampleTexture(push.detailMap, push.repeatSampler, lanes + cast(F32x2, [0.41, 0.29]) - alternate * travel, strandLod)
+        let first     = push.detailMap.sample(push.repeatSampler, lanes - phase * travel, strandLod)
+        let second    = push.detailMap.sample(push.repeatSampler, lanes + cast(F32x2, [0.41, 0.29]) - alternate * travel, strandLod)
         strands = mix(second, first, blend)
         let slope     = strands.xy * 2 - 1
         let stretched = slope - along * (0.78 * Swag.vecDot(slope, along))
@@ -734,7 +734,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
             let separation = vertex.world.y - bottom.y
             verticalDepth = above ? Swag.max(separation, 0.0_f32) : Swag.abs(separation)
             solidDistance = Swag.vecLength(bottom - vertex.world)
-            path          = Swag.min(solidDistance, path)
+            path = Swag.min(solidDistance, path)
             if fresnel < 0.999 and verticalDepth > 0.018
             {
                 let travel    = Swag.min(0.9 * verticalDepth / Swag.max(Swag.abs(direction.y), 0.15), 4.0)
@@ -776,12 +776,12 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     var refracted: F32x3
     if fresnel < 0.999
     {
-        refracted = sampleTexture(push.scene, push.sampler, uv).xyz
+        refracted = push.scene.sample(push.sampler, uv).xyz
         if sampleWeight > 0
         {
             // Blend the two validated samples. Interpolating their UVs instead
             // can drag the lookup across an unrelated foreground silhouette.
-            let shifted = sampleTexture(push.scene, push.sampler, sampleUv).xyz
+            let shifted = push.scene.sample(push.sampler, sampleUv).xyz
             refracted = mix(refracted, shifted, sampleWeight)
         }
     }
@@ -833,7 +833,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let downstream    = body.flow.xy / Swag.max(authoredSpeed, 0.01)
         let lateral       = cast(F32x2, [-downstream.y, downstream.x])
         let trail: F32x2  = [Swag.vecDot(advected, lateral) * 0.42, Swag.vecDot(advected, downstream) * 0.11]
-        let streaks       = authoredSpeed > 0.4 ? sampleTexture(push.detailMap, push.repeatSampler, trail, Swag.max(lod - 0.6, 0.0_f32)) : rough
+        let streaks       = authoredSpeed > 0.4 ? push.detailMap.sample(push.repeatSampler, trail, Swag.max(lod - 0.6, 0.0_f32)) : rough
         let current       = smoothstep(0.45, 2.4, authoredSpeed) * smoothstep(0.22, 0.58, streaks.w) *
                             (0.16 + 0.40 * contact) * (1 - smoothstep(0.14, 0.75, footprint))
 
@@ -852,6 +852,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
         let flecks        = smoothstep(0.56, 0.91, cellular + 0.31 * density + (grain - 0.50) * (0.12 + 0.46 * detail))
         let closeCoverage = mix(0.58 * flecks, 0.23 + 0.57 * flecks, packed)
         let coverage      = envelope * mix(0.075 + 0.25 * packed, closeCoverage, detail)
+
         // Open small gaps in the lip where its air coverage is thin.
         let pores       = smoothstep(0.28, 0.72, cellular * 0.77 + grain * 0.23)
         let breaking    = vertex.surf * mix(0.58_f32, 0.24 + 0.72 * pores, detail)
@@ -869,7 +870,7 @@ func paintWater(vertex: WaterVertex, push: WaterPush)->F32x4
     let filmDepth = Swag.max(verticalDepth, 0.20 * solidDistance)
     if above and filmDepth < 0.072
     {
-        lit = mix(sampleTexture(push.scene, push.sampler, uv).xyz, lit, smoothstep(0.0, mix(0.072_f32, 0.028_f32, simulated), filmDepth))
+        lit = mix(push.scene.sample(push.sampler, uv).xyz, lit, smoothstep(0.0, mix(0.072_f32, 0.028_f32, simulated), filmDepth))
     }
 
     return [lit, 1]

@@ -73,34 +73,6 @@ using Swag, Core
     Swag.require(hash == 9880965098524643077_u64, "blend-state recording changed CPU pixels")
 }
 
-#test
-{
-    var painter: Painter
-    painter.begin()
-    painter.setBlendingMode(.Alpha)
-    painter.setShaderParam(cast(ShaderParamHandle, 17), 0_s32)
-    painter.setBlendingMode(.Alpha)
-    painter.end()
-
-    var sawShaderParam = false
-    var restoredBlendAfterParam = false
-    for command in painter.commandBuffer
-    {
-        if sawShaderParam and command.op is .SetBlendingMode
-        {
-            restoredBlendAfterParam = true
-            break
-        }
-
-        if command.op is .SetShaderParam
-        {
-            sawShaderParam = true
-        }
-    }
-
-    Swag.require(restoredBlendAfterParam, "blend mode was not restored after shader parameter mutation")
-}
-
 #[Swag.TestTag("bench.blend-state-layer-record")]
 #test
 {

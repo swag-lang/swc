@@ -3,7 +3,7 @@
 
 struct AlphaClearPush
 {
-    layers: u32
+    layers: Elements!{u64}
     width:  u32
     left, top, right, bottom: u32
 }
@@ -17,7 +17,7 @@ func clearAlphaLayers(push: AlphaClearPush)
     let y  = at.y + push.top
     if x < push.right and y < push.bottom
     {
-        let layers = writableAt!{u64}(push.layers)
+        let layers = push.layers.items()
         let first  = (y * push.width + x) * 2
         layers[first]     = EmptyAlphaLayer
         layers[first + 1] = EmptyAlphaLayer

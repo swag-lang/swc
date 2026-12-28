@@ -61,8 +61,6 @@ func pushContextRestoresAfterBreak()->bool
             iterations += 1
             break
         }
-
-        return false
     }
 
     return iterations == 1 and Swag.getContext() == base and Swag.getContext().user0 == base.user0
@@ -83,8 +81,6 @@ func pushContextRestoresAfterReturn()->bool
 
         return true
     }
-
-    return false
 }
 
 #test

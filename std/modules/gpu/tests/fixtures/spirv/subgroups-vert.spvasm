@@ -1,0 +1,77 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 36
+
+               OpCapability Shader
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniformBallot
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %4 "main" %13 %20 %23
+               OpSource GLSL 460
+               OpSourceExtension "GL_KHR_shader_subgroup_arithmetic"
+               OpSourceExtension "GL_KHR_shader_subgroup_ballot"
+               OpSourceExtension "GL_KHR_shader_subgroup_basic"
+               OpName %4 "main"
+               OpName %11 "gl_PerVertex"
+               OpMemberName %11 0 "gl_Position"
+               OpMemberName %11 1 "gl_PointSize"
+               OpMemberName %11 2 "gl_ClipDistance"
+               OpMemberName %11 3 "gl_CullDistance"
+               OpName %13 ""
+               OpName %20 "gl_SubgroupSize"
+               OpName %23 "gl_SubgroupInvocationID"
+               OpDecorate %11 Block
+               OpMemberDecorate %11 0 BuiltIn Position
+               OpMemberDecorate %11 1 BuiltIn PointSize
+               OpMemberDecorate %11 2 BuiltIn ClipDistance
+               OpMemberDecorate %11 3 BuiltIn CullDistance
+               OpDecorate %20 RelaxedPrecision
+               OpDecorate %20 BuiltIn SubgroupSize
+               OpDecorate %21 RelaxedPrecision
+               OpDecorate %22 RelaxedPrecision
+               OpDecorate %23 RelaxedPrecision
+               OpDecorate %23 BuiltIn SubgroupLocalInvocationId
+               OpDecorate %24 RelaxedPrecision
+               OpDecorate %25 RelaxedPrecision
+               OpDecorate %31 RelaxedPrecision
+               OpDecorate %32 RelaxedPrecision
+               OpDecorate %33 RelaxedPrecision
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypeInt 32 0
+          %9 = OpConstant %8 1
+         %10 = OpTypeArray %6 %9
+         %11 = OpTypeStruct %7 %6 %10 %10
+         %12 = OpTypePointer Output %11
+         %13 = OpVariable %12 Output
+         %14 = OpTypeInt 32 1
+         %15 = OpConstant %14 0
+         %16 = OpConstant %6 3
+         %17 = OpConstant %8 3
+         %19 = OpTypePointer Input %8
+         %20 = OpVariable %19 Input
+         %23 = OpVariable %19 Input
+         %26 = OpTypeBool
+         %27 = OpConstantTrue %26
+         %28 = OpTypeVector %8 4
+         %30 = OpConstant %8 0
+         %34 = OpTypePointer Output %7
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %18 = OpGroupNonUniformFAdd %6 %17 Reduce %16
+         %21 = OpLoad %8 %20
+         %22 = OpConvertUToF %6 %21
+         %24 = OpLoad %8 %23
+         %25 = OpConvertUToF %6 %24
+         %29 = OpGroupNonUniformBallot %28 %17 %27
+         %31 = OpCompositeExtract %8 %29 0
+         %32 = OpConvertUToF %6 %31
+         %33 = OpCompositeConstruct %7 %18 %22 %25 %32
+         %35 = OpAccessChain %34 %13 %15
+               OpStore %35 %33
+               OpReturn
+               OpFunctionEnd

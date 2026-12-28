@@ -95,7 +95,7 @@ impl IWnd for SurfaceWnd
             {
                 // Native border presses are captured by USER32. A polled client press
                 // must never start a second resize through the retained view.
-                if .sizingBorder != .None and srfn.app.renderer.needsNativeWindow()
+                if .sizingBorder != .None and srfn.app.usesNativeWindows()
                 {
                     break
                 }
@@ -979,6 +979,7 @@ impl SurfaceWnd
 
         let srfn  = unwrap .surface
         let theme = srfn.app.theme
+
         // A window that is being destroyed loses its buttons and gets no new one.
         if not theme.initialized or .isPendingDestroy
         {

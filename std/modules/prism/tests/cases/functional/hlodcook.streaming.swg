@@ -868,3 +868,18 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     let result = expect scene.buildHlod(placements, ratio: 1, cook: options)
     Swag.require(result.primitives.count != 0 and cache.reserveCookMemory(Limit).hasValue())
 }
+
+// Cached blocks need less memory to restore than to prepare from their sources.
+#test
+{
+    let cache = cookDirectory()
+    defer catch Directory.delete(cache, true)
+    let scene = texturedSquares(1, {})
+    let placements: [1] StreamCellPlacement = [{0, Matrix4x4.createIdentity()}]
+    let cold = expect scene.buildHlod(placements, ratio: 1, cook: {directory: cache})
+    var stats: Cook.CacheStats
+    let restored = expect scene.buildHlod(placements, ratio: 1,
+                                          cook: {directory: cache, cookMemoryBudget: 256 * 1024}, cookStats: ref stats)
+    Swag.require(stats.localHits == 1 and stats.otherCookLimited == 0 and stats.published == 0)
+    Swag.check(restored.primitives[0].indices.toSlice() == cold.primitives[0].indices.toSlice())
+}

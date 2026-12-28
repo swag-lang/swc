@@ -28,8 +28,7 @@ impl Renderer
     // The picking pass uses output pixels and the unjittered camera. It draws the resident
     // surfaces, including deformation and alpha masks. Fully transparent fragments and overlays
     // do not pick. The readback waits for the GPU. Fails as [[Prism.Renderer.render]] does, or
-    // when the picking attachment or its readback fails. The device must implement
-    // [[Prism.ITargetTexelReadback]].
+    // when the picking attachment or its readback fails.
     mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
         => try .renderPickingPrepared(world, null, {camera: camera, target: target, settings: .settings, background: background, overlays: overlays})
 
@@ -67,19 +66,15 @@ impl Renderer
     // [[Prism.Renderer.renderPrepared]] runs them.
     internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false)->PickingBuffer fail
     {
-        if .device is ITargetTexelReadback as readback
-        {
-            let camera = request.camera
-            let desc   = try .device.targetDesc(request.target)
-            try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
-            let reading = .frameProfiler.beginWait("picking readback")
-            defer .frameProfiler.endJob(reading)
-            let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
-            return PickingBuffer{width: desc.width, height: desc.height, texels: try readback.readTargetTexels(.pickingTarget),
-                                 generations: world.generations, inverseViewProjection: projection.inverted()}
-        }
-
-        fail Errors.BadParameterError{"picking needs a device with target texel readback"}
+        let camera = request.camera
+        let desc   = try .device.targetDesc(request.target)
+        try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
+        let reading = .frameProfiler.beginWait("picking readback")
+        defer .frameProfiler.endJob(reading)
+        let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
+        var readback   = try .device.readTargetTexels(.pickingTarget)
+        return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
+                             generations: world.generations, inverseViewProjection: projection.inverted()}
     }
 
     // Renders just the tile containing an in-bounds output pixel. The tile origin is aligned to
@@ -190,12 +185,8 @@ impl Renderer
         pass.recordTarget(.pickingTarget, ref commands, recordEntry.index)
         let lists: [1] *const CommandList = [ref commands]
         discard try .device.submit(SubmitDesc{lists: lists})
-        if .device is ITargetTexelReadback as readback
-        {
-            return try readback.readTargetTexels(.pickingTarget)
-        }
-
-        fail Errors.BadParameterError{"picking needs a device with target texel readback"}
+        var readback = try .device.readTargetTexels(.pickingTarget)
+        return #move readback.bytes
     }
 
     // Waits for the frames of the renderer's own view still in flight, oldest first, and tells
@@ -460,7 +451,10 @@ internal impl Renderer
             .rayStructures.submitted()
             if let vulkan = .deferredPipelines where .rayStructures.cook.save
             {
-                catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene)
+                if let cache = .cookCache
+                {
+                    catch .rayStructures.publishAccelerationCook(vulkan, ref .rayScene, cache)
+                }
             }
         }
 

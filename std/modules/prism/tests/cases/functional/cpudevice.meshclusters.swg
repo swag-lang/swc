@@ -90,12 +90,12 @@ func clusterFrames(device: *CpuDevice, renderer: *Renderer, world: *const Render
     let before = device.stats().draws
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     deref draws = device.stats().draws - before
-    result.add(expect gpu.readTarget(target))
+    result.add(expect Prism.readTarget(gpu, target))
     if path.screenSpace
     {
         renderer.settings.screenSpace.debugView = .Normals
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        result.add(expect gpu.readTarget(target))
+        result.add(expect Prism.readTarget(gpu, target))
     }
 
     return result
@@ -115,7 +115,7 @@ func requireShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
     Swag.require(buckets > 0, "the GPU cuts no cluster of a caster")
     renderer.settings.shadows.enabled = false
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
-    let unshadowed = expect gpu.readTarget(target)
+    let unshadowed = expect Prism.readTarget(gpu, target)
     var shadowed   = 0_u32
     for y in cast(s32, lit.height)
     {

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 // Time the CPU BC7 mip chains of the gallery's embedded material textures.
 // Loading and hashing stay outside the timed interval. The hashes of this file

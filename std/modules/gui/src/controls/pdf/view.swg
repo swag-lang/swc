@@ -257,7 +257,6 @@ struct PdfView
     prepareReady:   u32     // Set by the worker when the page holds `preparingScale`; read atomically.
     prepareCancel:  u32     // Asks the worker to stop after the shape it is on; read atomically.
     preparing:      bool
-    raster:         PdfRasterJob
 
     // Publishes what the workers finish. It runs only while one of them owes the view a page.
     pollTimer: maybe *Timer
@@ -810,18 +809,6 @@ internal impl PdfView
         let kept     = .keptRange()
         let keepFrom = kept.first
         let keepTo   = kept.last
-        if .raster.page and (.raster.page.index < range.first or .raster.page.index > range.last)
-        {
-            if .raster.isDone()
-            {
-                .raster.clear()
-            }
-            else
-            {
-                .raster.cancel()
-            }
-        }
-
         for page in .cache.pages where page!.index < range.first or page.index > range.last
         {
             page.tiles         = {}
@@ -840,7 +827,7 @@ internal impl PdfView
         while true
         {
             .adoptPage()
-            .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget, .raster.page)
+            .cache.trim(.app().renderer, keepFrom, keepTo, ResidentPageLimit, ResidentPageBudget)
             if .cache.isLoading()
             {
                 break
@@ -1138,35 +1125,7 @@ internal impl PdfView
             }
 
             let overflows = box.width > viewport.x or box.height > viewport.y
-            var tiled     = devicePerPoint > 1 and overflows
-
-            #static if #os == Swag.TargetOs.Windows
-            {
-                // A large map can overflow the viewport even below one pixel per PDF point.
-                if overflows and
-                   captureSurface and
-                   painter.renderer().needsNativeWindow() and
-                   entry.page.items.count >= PdfRasterItemThreshold
-                {
-                    tiled = true
-                }
-
-                if .paintOnWorker(painter,
-                                  captureSurface,
-                                  entry,
-                                  box,
-                                  visibleBox,
-                                  scale,
-                                  wantedFlatten,
-                                  colors.line,
-                                  background,
-                                  tiled,
-                                  range.first == range.last)
-                {
-                    .paintPageOverlays(painter, index, entry, box, scale)
-                    continue
-                }
-            }
+            let tiled     = devicePerPoint > 1 and overflows
 
             // The page's curves are flattened for the scale it is shown at. Raising that is the
             // whole page's work, so the frame asks for what the page holds and lets a worker
@@ -1463,7 +1422,6 @@ impl IWnd for PdfView
         .cache.cancelLoad()
         .stopDocumentText()
         .closeRegionCopy()
-        .raster.stop()
         .stopPrepare()
         .stopZoomPreview()
         .cache.close(.app())
@@ -1514,23 +1472,7 @@ impl IWnd for PdfView
 
         .adoptPage()
 
-        if .raster.page and .raster.request.tiled
-        {
-            .invalidateRasterTiles()
-        }
-
-        if .raster.page and .raster.isDone()
-        {
-            .invalidate()
-        }
-        else
-        {
-            .raster.dispatch()
-        }
-
-        if not .preparing and
-           not .cache.isLoading() and
-           (not .raster.page or .raster.isDone())
+        if not .preparing and not .cache.isLoading()
         {
             .stopPollTimer()
         }
@@ -2199,7 +2141,7 @@ impl PdfView
     //
     // Pages are requested while painting and published by a later frame, so a tool that captures
     // the view paints and asks again until this answers true.
-    mtd const isSettled()->bool => not .cache.isLoading() and not .preparing and (not .raster.page or .raster.isDone())
+    mtd const isSettled()->bool => not .cache.isLoading() and not .preparing
 
     // Reports whether the page at `index` is decoded and held in memory, readable or not.
     mtd const isPageDecoded(index: u64)->bool => .cache.isResident(index)
@@ -2324,7 +2266,6 @@ impl PdfView
 
         .cache.cancelLoad()
         .closeRegionCopy()
-        .raster.stop()
         .stopPrepare()
         .stopPollTimer()
         .stopZoomPreview()

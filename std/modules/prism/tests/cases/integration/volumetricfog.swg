@@ -35,10 +35,10 @@ using Core, Core.Math
     defer gpu.destroyTarget(target)
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let fogged = expect gpu.readTarget(target)
+    let fogged = expect Prism.readTarget(gpu, target)
     renderer.settings.volumetricFog.enabled = false
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let clear = expect gpu.readTarget(target)
+    let clear = expect Prism.readTarget(gpu, target)
 
     var changed = false
     for y in 4 until 60 where not changed
@@ -118,7 +118,7 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights, slices: u32)->f32
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1)
     Swag.require(livePasses(ref renderer, "volumetric fog column reach") == (slices == 128 ? 1 : 0))
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
 
     var result: f32
     for y in 20 until 29
@@ -228,7 +228,7 @@ func foggyPane()->Scene
     let target = expect gpu.createTarget({width: 64, height: 48})
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     let pane  = image.pixelColor(32, 24)
     let sky   = image.pixelColor(2, 2)
     Swag.require(sky.r > 8 and Math.abs(cast(s32, sky.r) - cast(s32, sky.g)) < 4, "the fog does not grey the sky")
@@ -265,7 +265,7 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
     let target = try gpu.createTarget({width: 64, height: 48})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     return image.pixelColor(2, 2).g
 }
 
@@ -323,7 +323,7 @@ func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
     let target = try gpu.createTarget({width: 64, height: 48})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
 
     var result: f32
     for y in 20 until 29
@@ -397,7 +397,7 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     let target = try gpu.createTarget({width: 64, height: 48})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     return image.pixelColor(32, 24).r
 }
 
@@ -464,7 +464,7 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
-    let result   = expect gpu.readTexture({output})
+    let result   = expect Prism.readTexture(gpu, {output})
     let crossing = 1.0_f32 + 0.2 * (1 - Math.exp(-1.0_f32))
     requireTexel(result, 0, 0, {crossing, crossing, 1.2 * Math.exp(-1.0_f32), 1.2}, 0.00001)
 }

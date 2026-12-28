@@ -299,6 +299,7 @@ impl MemoryChecker
 
     private mtd reportOwnView(event: *const MemoryEvent, type: TypeId, offset, size: u64)
     {
+        .canAssume = .canAssume or .hasLost
         .report(.StrictErrEndedView, event.at, {"field", .fieldText(type, offset, size)}, {"what", String.from(.eventName(event))})
     }
 

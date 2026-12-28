@@ -10,12 +10,14 @@ enum FlatShape
     Between      // The second one reads a place between two others that each turn reads
     Named        // A variable that each turn writes is a part of the address
     Kept         // One way leaves what the turn wrote before the tests
+    Called       // The end of the loop gives the number to a function
     Outside      // It reads the place after them
     Before       // It reads a place before the first one
     Far          // The places are too far from each other
     Other        // It reads the same places from another address
     Moved        // The address changes between the reads
     Carried      // One way leaves the number of the turn before
+    Passed       // The same, and the end of the loop gives the number to a function
     Final        // The end of the loop reads the number
     Dividing     // One way divides
     Storing      // One way writes in memory
@@ -29,6 +31,13 @@ const FirstRefused = FlatShape.Outside
 func addChoices(module: *IrModule, shape: FlatShape)
 {
     const Count = 32
+
+    let isCalling = shape == .Called or shape == .Passed
+    if isCalling
+    {
+        var called = IrWriter.start(module, "called", .I8, [.I8])
+        called.ret(called.op(.Add, .I8, 0, called.integer(.I8, 3)))
+    }
 
     var b     = IrWriter.start(module, "main", .I64, [.I64, .I64, .I64, .I64])
     let place = b.op(.SlotAddress, .I64, b.slot(10000))
@@ -86,7 +95,7 @@ func addChoices(module: *IrModule, shape: FlatShape)
     var test = 0_u32
     switch shape
     {
-    case .Plain, .Kept, .Carried, .Final, .Dividing, .Storing, .Leaving: test = b.op(.LtU, .I8, before, b.integer(.I8, 2))
+    case .Plain, .Kept, .Called, .Carried, .Passed, .Final, .Dividing, .Storing, .Leaving: test = b.op(.LtU, .I8, before, b.integer(.I8, 2))
     case .Outside: test = b.op(.Ne, .I8, b.op(.Load, .I8, from, imm: 3), b.integer(.I8, 0))
     case .Moved:   test = b.op(.Ne, .I8, b.op(.Load, .I8, b.op(.Add, .I64, row, index), imm: 1), b.integer(.I8, 0))
     case .Other:   test = b.op(.Ne, .I8, b.op(.Load, .I8, b.op(.Add, .I64, first, index), imm: 1), b.integer(.I8, 0))
@@ -121,7 +130,7 @@ func addChoices(module: *IrModule, shape: FlatShape)
         b.store(.I8, first, before)
     }
 
-    if shape != .Kept and shape != .Carried
+    if shape != .Kept and shape != .Carried and shape != .Passed
     {
         b.copy(kind, before)
     }
@@ -129,7 +138,7 @@ func addChoices(module: *IrModule, shape: FlatShape)
     b.jump(last)
 
     b.begin(last)
-    b.store(.I8, b.op(.Add, .I64, place, index), kind, 100)
+    b.store(.I8, b.op(.Add, .I64, place, index), isCalling ? b.call(.Call, .I8, 0, [kind]) : kind, 100)
     b.copy(index, b.op(.Add, .I64, index, one))
     b.branch(b.op(.LtU, .I64, index, b.integer(.I64, Count)), loop, done)
 
@@ -170,15 +179,19 @@ func flatten(module: *IrModule, function: *IrFunction)->bool
         var module: IrModule
         addChoices(ref module, shape)
         let source = module
-        let isFlat = flatten(ref module, ref module.functions[0])
+        let main   = module.functions.count - 1
+        let isFlat = flatten(ref module, ref module.functions[main])
         Swag.require(isFlat == (shape < FirstRefused), Format.toString("%", shape).toString())
+
+        // A refused loop is as it was: its calls keep their arguments.
+        Swag.require(isFlat or module.functions[main].arguments == source.functions[main].arguments, Format.toString("%", shape).toString())
         Swag.require(checkModule(ref module, ref source), Format.toString("%", shape).toString())
         if isFlat
         {
             var count = 0_u32
-            for ref block, i in module.functions[0].blocks
+            for ref block, i in module.functions[main].blocks
             {
-                let last = module.functions[0].code[block.first + block.count - 1]
+                let last = module.functions[main].code[block.first + block.count - 1]
                 count += last.op == .Branch ? 1 : 0
                 Swag.require(last.op != .Branch or last.a == i or last.b == i)
             }

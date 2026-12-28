@@ -4,12 +4,12 @@
 // The push constants of the detection of a camera cut.
 struct CutPush
 {
-    view:           u32
-    depth:          u32     // Depth of the G-buffer.
-    motion:         u32     // Motion of the G-buffer: current minus previous texture coordinates.
-    previousDepth:  u32     // Linear depth of the previous frame, sampled.
-    destination:    u32     // Image of the cut flag: one texel, one for a cut.
-    depthTolerance: f32     // Relative depth difference past which a point misses.
+    view:           ConstElements!{ScreenView}
+    depth:          Sampled            // Depth of the G-buffer.
+    motion:         Sampled            // Motion of the G-buffer: current minus previous texture coordinates.
+    previousDepth:  Sampled            // Linear depth of the previous frame, sampled.
+    destination:    Texels!{.R32F}     // Image of the cut flag: one texel, one for a cut.
+    depthTolerance: f32                // Relative depth difference past which a point misses.
 }
 
 private const CutGrid = 16_s32
@@ -45,7 +45,7 @@ func detectCut(push: CutPush)
     let size   = view.viewport.xy
     let local  = cast(F32x2, Swag.Gpu.localInvocationId().xy)
     let p      = Swag.min(cast(S32x2, (local + 0.5) / cast(f32, CutGrid) * size), cast(S32x2, size) - 1)
-    let stored = fetchTexel(push.depth, p).x
+    let stored = push.depth.fetch(p).x
     if stored < 1
     {
         let uv   = texelCenter(p, size)
@@ -61,13 +61,13 @@ func detectCut(push: CutPush)
             let expected = view.previousClipDepth(clip)
             let previous = clip.xy / clip.w * 0.5 + 0.5
             let camera   = uv - view.jitter.xy * 0.5 - previous
-            let motion   = fetchTexel(push.motion, p).xyz
+            let motion   = push.motion.fetch(p).xyz
             let isStill  = Swag.vecLength((motion.xy - camera) * size) < 1 and
                            Swag.abs(Swag.exp2(motion.z) - expected) <= push.depthTolerance * expected
             let raster = view.previousRasterCoordinates(uv, camera, push.previousDepth)
             if isStill and Swag.vecAll(raster >= 0) and Swag.vecAll(raster < 1)
             {
-                countPoint(isDepthKept(push.previousDepth, view.samplers.x, raster, Swag.vecAll(Swag.abs(camera * size) < 0.5), expected, push.depthTolerance * expected))
+                countPoint(isDepthKept(push.previousDepth, view.nearest(), raster, Swag.vecAll(Swag.abs(camera * size) < 0.5), expected, push.depthTolerance * expected))
             }
         }
     }
@@ -77,7 +77,7 @@ func detectCut(push: CutPush)
     {
         let counted = CountedPoints
         let isCut   = counted >= MinimumCounted and MissedPoints * 2 > counted
-        Swag.Gpu.store(imageAt!{.R32F}(push.destination), [0, 0], splat4(isCut ? 1.0_f32 : 0.0_f32))
+        Swag.Gpu.store(push.destination.image(), [0, 0], splat4(isCut ? 1.0_f32 : 0.0_f32))
     }
 }
 
@@ -94,13 +94,13 @@ private func countPoint(isKept: bool)
 //
 // Jitter can put the nearest tap across a thin edge even when the camera is still. The footprint is tested for a motion
 // smaller than a pixel only.
-private func isDepthKept(texture, sampler: u32, at: F32x2, isSubpixel: bool, expected, tolerance: f32)->bool
+private func isDepthKept(depths: Sampled, sampler: SamplerSlot, at: F32x2, isSubpixel: bool, expected, tolerance: f32)->bool
 {
     if isSubpixel
     {
-        let depths = Swag.Gpu.gather(textureAt(texture), samplerAt(sampler), at)
-        return Swag.vecAny(Swag.abs(depths - expected) <= tolerance)
+        let near = Swag.Gpu.gather(depths.texture(), sampler.sampler(), at)
+        return Swag.vecAny(Swag.abs(near - expected) <= tolerance)
     }
 
-    return Swag.abs(sampleTexture(texture, sampler, at).x - expected) <= tolerance
+    return Swag.abs(depths.sample(sampler, at).x - expected) <= tolerance
 }

@@ -41,25 +41,25 @@
 // groups only when its mesh bounds the indices below each group. The views that these bounds do not settle descend their hidden groups.
 struct ClusterCutPush
 {
-    tables:          u32     // Descriptors of the hierarchies ([[ClusterMesh]]),
-    residency:       u32     // of the place and of the residency of their clusters,
-    views:           u32     // of the views of the frame ([[ClusterView]]),
-    outputs:         u32     // and of the cut buffer ([[CutHeader]]).
-    viewCount:       u32     // Views that the CPU wrote, before the seeded ones.
-    listBase:        u32     // Word of the cut buffer of the list of the drawn clusters,
-    listCapacity:    u32     // and pairs of a view and a cluster that it holds.
-    bucketTable:     u32     // Word of the views of the buckets.
-    resetWords:      u32     // Words that the reset clears.
-    meshRecords:     u32     // Word of the cut buffer of the arguments of the mesh tasks of each bucket.
-    occlusion:       u32     // `HidesClusters` when the draws have two phases, with `HidesGroups` when the traversal also hides groups.
-    visibility:      u32     // Descriptor of the visibility of the views.
-    visibilityTable: u32     // Word of the views of the first word of the visibility of each view that the CPU wrote.
-    stamp:           u32     // Of the visibility of the frame. The frame before has one less.
-    testBase:        u32     // Word of the cut buffer of the list of the clusters for the second phase,
-    testCapacity:    u32     // and clusters that it holds.
-    bucketCount:     u32     // Buckets of the first lists. The second lists follow.
-    pyramid:         u32     // Depth pyramid, for the second phase,
-    sampler:         u32     // and its sampler.
+    tables:          ConstElements!{u32}     // Descriptors of the hierarchies ([[ClusterMesh]]),
+    residency:       ConstElements!{u32}     // of the place and of the residency of their clusters,
+    views:           u32                     // of the views of the frame ([[ClusterView]]),
+    outputs:         Elements!{u32}          // and of the cut buffer ([[CutHeader]]).
+    viewCount:       u32                     // Views that the CPU wrote, before the seeded ones.
+    listBase:        u32                     // Word of the cut buffer of the list of the drawn clusters,
+    listCapacity:    u32                     // and pairs of a view and a cluster that it holds.
+    bucketTable:     u32                     // Word of the views of the buckets.
+    resetWords:      u32                     // Words that the reset clears.
+    meshRecords:     u32                     // Word of the cut buffer of the arguments of the mesh tasks of each bucket.
+    occlusion:       u32                     // `HidesClusters` when the draws have two phases, with `HidesGroups` when the traversal also hides groups.
+    visibility:      Elements!{u32}          // Descriptor of the visibility of the views.
+    visibilityTable: u32                     // Word of the views of the first word of the visibility of each view that the CPU wrote.
+    stamp:           u32                     // Of the visibility of the frame. The frame before has one less.
+    testBase:        u32                     // Word of the cut buffer of the list of the clusters for the second phase,
+    testCapacity:    u32                     // and clusters that it holds.
+    bucketCount:     u32                     // Buckets of the first lists. The second lists follow.
+    pyramid:         u32                     // Depth pyramid, for the second phase,
+    sampler:         u32                     // and its sampler.
     levels:          u32
     viewSize:        U32x2     // Pixels of the depth that the pyramid reduces,
     pyramidSize:     U32x2     // and texels of its first level.
@@ -470,20 +470,20 @@ private impl ClusterCutPush
 {
     mtd const isSecond()->bool => .step & SecondPhase != 0
 
-    mtd const header()->*CutHeader                                               => recordTo!{CutHeader}(writableAt!{u32}(.outputs), 0)
-    mtd const work()->*CutWork                                                   => recordTo!{CutWork}(writableAt!{u32}(.outputs), .seedBase)
+    mtd const header()->*CutHeader                                               => recordTo!{CutHeader}(.outputs.items(), 0)
+    mtd const work()->*CutWork                                                   => recordTo!{CutWork}(.outputs.items(), .seedBase)
     mtd const frame()->*const CutFrame                                           => recordAt!{CutFrame}(bufferAt!{u32}(.views), .frameTable)
     mtd const gateOf(view: *const ClusterView)->*const CutGate                   => recordAt!{CutGate}(bufferAt!{u32}(.views), view.gate)
-    mtd const groupOf(view: *const ClusterView, group: u32)->*const ClusterGroup => recordAt!{ClusterGroup}(bufferAt!{u32}(.tables), view.tables.groups + group * ClusterGroupWords)
-    mtd const clusterOf(view: *const ClusterView, cluster: u32)->*const Cluster  => recordAt!{Cluster}(bufferAt!{u32}(.tables), view.tables.clusters + cluster * ClusterWords)
+    mtd const groupOf(view: *const ClusterView, group: u32)->*const ClusterGroup => recordAt!{ClusterGroup}(.tables.items(), view.tables.groups + group * ClusterGroupWords)
+    mtd const clusterOf(view: *const ClusterView, cluster: u32)->*const Cluster  => recordAt!{Cluster}(.tables.items(), view.tables.clusters + cluster * ClusterWords)
     mtd const resolvedWord(view: u32)->u32                                       => .frame().resolved + view * ResolvedWords
-    mtd const resolvedOf(view: u32)->*ResolvedView                               => recordTo!{ResolvedView}(writableAt!{u32}(.outputs), .resolvedWord(view))
+    mtd const resolvedOf(view: u32)->*ResolvedView                               => recordTo!{ResolvedView}(.outputs.items(), .resolvedWord(view))
 
     // Returns the views to resolve: those of the CPU, then a view for each seed.
     mtd const countViews()->u32 => .viewCount + Swag.min(.work().seeds, .seedCapacity)
 
     // Returns a seed: its slot, its primitive with whether the instance mirrors it, and its view.
-    mtd const seedOf(seed: u32)->CutSeed => deref recordTo!{CutSeed}(writableAt!{u32}(.outputs), .seedBase + CutWorkWords + seed * 3)
+    mtd const seedOf(seed: u32)->CutSeed => deref recordTo!{CutSeed}(.outputs.items(), .seedBase + CutWorkWords + seed * 3)
 
     mtd const primitiveOf(seed: CutSeed)->*const CutPrimitive
     {
@@ -535,7 +535,7 @@ private impl ClusterCutPush
     // of the same cluster in the first list. `offset` is how far its caster moves away from the light.
     mtd const appendDraw(bucketIndex, indices, first, vertex, slot: u32, named = CutNone, offset = 0.0_f32)->u32
     {
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         let bucket  = recordAt!{CutBucket}(bufferAt!{u32}(.views), .bucketTable + bucketIndex * 4)
         let draw    = Swag.Gpu.atomicAdd(ref outputs[bucket.count], 1)
         if draw >= bucket.capacity
@@ -585,7 +585,7 @@ private struct ClusterDraw
 func resetCut(push: ClusterCutPush)
 {
     let word    = invocationIndex()
-    let outputs = writableAt!{u32}(push.outputs)
+    let outputs = push.outputs.items()
     let field   = word - #wrap push.seedBase
     if field < CutWorkWords
     {
@@ -609,8 +609,8 @@ func testClusters(push: ClusterCutPush)
         return
     }
 
-    let outputs = writableAt!{u32}(push.outputs)
-    let tables  = bufferAt!{u32}(push.tables)
+    let outputs = push.outputs.items()
+    let tables  = push.tables.items()
     let packed  = outputs[push.testBase + entry * 2]
     let number  = outputs[push.testBase + entry * 2 + 1]
     let word    = push.resolvedWord(packed & ~IsDrawn)
@@ -629,10 +629,10 @@ func testClusters(push: ClusterCutPush)
     }
 
     let bits = view.visibility + ClusterVisibilityHeader + number / 32
-    discard Swag.Gpu.atomicOr(ref writableAt!{u32}(push.visibility)[bits], 1_u32 << (number % 32))
+    discard Swag.Gpu.atomicOr(ref push.visibility[bits], 1_u32 << (number % 32))
     if packed & IsDrawn == 0
     {
-        let place = recordAt!{ClusterPlace}(bufferAt!{u32}(push.residency), mesh.placements + number * 2)
+        let place = recordAt!{ClusterPlace}(push.residency.items(), mesh.placements + number * 2)
         push.appendSecond(view.bucket + place.chunk, cluster.indices, place.corner, view.slot)
     }
 }
@@ -682,7 +682,7 @@ private impl ClusterCutPush
     // its hierarchy bounds the indices below each group.
     mtd const openMesh(view: *ClusterView)
     {
-        view.tables = deref recordAt!{ClusterMesh}(bufferAt!{u32}(.tables), view.mesh * ClusterMeshWords)
+        view.tables = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
         view.hides  = .occlusion & HidesGroups != 0 and
                       view.index >= .viewCount and
                       view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw and
@@ -693,8 +693,8 @@ private impl ClusterCutPush
     mtd const loadView(index: u32, view: *ClusterView)
     {
         let word   = .resolvedWord(index)
-        let record = recordTo!{ResolvedView}(writableAt!{u32}(.outputs), word)
-        .loadShared(writableAt!{u32}(.outputs), word, view)
+        let record = recordTo!{ResolvedView}(.outputs.items(), word)
+        .loadShared(.outputs.items(), word, view)
         view.index      = index
         view.visibility = record.visibility
         view.gate       = record.gate
@@ -708,7 +708,7 @@ private impl ClusterCutPush
     mtd const takeValues(seed: CutSeed, seeding: *const CutPrimitive, view: *ClusterView)->bool
     {
         let frame = .frame()
-        let words = bufferAt!{u32}(.tables)[seeding.mesh * ClusterMeshWords + 1] * 4
+        let words = .tables[seeding.mesh * ClusterMeshWords + 1] * 4
         view.values = 0
         if seed.view != 0
         {
@@ -855,7 +855,7 @@ private impl ClusterCutPush
     // Writes the record of a resolved view.
     mtd const storeView(view: *ClusterView)
     {
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         let word    = .resolvedWord(view.index)
         let record  = recordTo!{ResolvedView}(outputs, word)
         for i in 6_u32
@@ -933,7 +933,7 @@ private impl ClusterCutPush
     // that frame.
     mtd const hasHistory(view: *const ClusterView)->bool
     {
-        let visibility = writableAt!{u32}(.visibility)
+        let visibility = .visibility.items()
         return visibility[view.visibility] == view.slot and
                visibility[view.visibility + 1] == view.mesh and
                visibility[view.visibility + 2] + #wrap 1 == .stamp
@@ -943,7 +943,7 @@ private impl ClusterCutPush
     mtd const isReachHidden(view: *const ClusterView, group: u32)->bool
     {
         let record     = .groupOf(view, group)
-        let visibility = writableAt!{u32}(.visibility)
+        let visibility = .visibility.items()
         let word       = view.groupBitsOf(group)
         let bit        = 1_u32 << (group % 32)
         let isHidden   = .isBoxHidden({vectorOf(record.reachLow), vectorOf(record.reachHigh)}, view.model, view.windReach)
@@ -968,7 +968,7 @@ private impl ClusterCutPush
     {
         if not .isSecond()
         {
-            return .hasHistory(view) and writableAt!{u32}(.visibility)[view.groupBitsOf(group)] & (1_u32 << (group % 32)) != 0
+            return .hasHistory(view) and .visibility[view.groupBitsOf(group)] & (1_u32 << (group % 32)) != 0
         }
 
         let isHidden = .isReachHidden(view, group)
@@ -1013,7 +1013,7 @@ private impl ClusterCutPush
         let lower    = view.error * Swag.max(farthest * (1 + ReachMargin), 0.0001) / pixels * (1 + ReachMargin)
 
         // The indices of the last breakpoint at most `upper`, and of the first one at least `lower`.
-        let bounds = recordAt!{ClusterBounds}(bufferAt!{u32}(.tables), view.tables.bounds + group * ClusterBoundWords)
+        let bounds = recordAt!{ClusterBounds}(.tables.items(), view.tables.bounds + group * ClusterBoundWords)
         let points = bounds.points
         var most   = bounds.leaves
         for point in points
@@ -1058,13 +1058,13 @@ private impl ClusterCutPush
         discard Swag.Gpu.atomicMax(ref record.low, least)
     }
 
-    mtd const valueOf(view: *const ClusterView, group: u32)->u32 => writableAt!{u32}(.outputs)[view.values + group]
+    mtd const valueOf(view: *const ClusterView, group: u32)->u32 => .outputs[view.values + group]
 
     // Tells whether the resident cut refines a group.
-    mtd const keeps(view: *const ClusterView, group: u32)->bool => writableAt!{u32}(.outputs)[view.residentOf(group)] != 0
+    mtd const keeps(view: *const ClusterView, group: u32)->bool => .outputs[view.residentOf(group)] != 0
 
     // Tells whether the traversal of the frame visited a group. The groups below a hidden one can have no visit.
-    mtd const isVisited(view: *const ClusterView, group: u32)->bool => writableAt!{u32}(.outputs)[view.stampOf(group)] == .cutStamp
+    mtd const isVisited(view: *const ClusterView, group: u32)->bool => .outputs[view.stampOf(group)] == .cutStamp
 
     // Queues a group with its marks.
     mtd const enqueue(view, entry: u32)
@@ -1073,7 +1073,7 @@ private impl ClusterCutPush
         let frame = .frame()
         if at < frame.queueSize
         {
-            let outputs = writableAt!{u32}(.outputs)
+            let outputs = .outputs.items()
             outputs[frame.queue + at * 2]     = view
             outputs[frame.queue + at * 2 + 1] = entry
         }
@@ -1082,7 +1082,7 @@ private impl ClusterCutPush
     // Visits a group once in the frame. The invocation that takes it measures it, adds it to the list of its view, and queues it.
     mtd const visit(view: *const ClusterView, group: u32)
     {
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         if Swag.Gpu.atomicExchange(ref outputs[view.stampOf(group)], .cutStamp) == .cutStamp
         {
             return
@@ -1126,7 +1126,7 @@ private impl ClusterCutPush
     mtd const canStay(view: *const ClusterView, group: u32)->bool
     {
         let record  = .groupOf(view, group)
-        let tables  = bufferAt!{u32}(.tables)
+        let tables  = .tables.items()
         let parents = view.tables.parents + record.firstParent
         for i in record.parentCount
         {
@@ -1140,7 +1140,7 @@ private impl ClusterCutPush
         let resident = view.tables.placements + view.tables.clusterCount * 2
         for child in record.firstChild until record.firstChild + record.childCount
         {
-            if bufferAt!{u32}(.residency)[resident + child] != 0
+            if .residency[resident + child] != 0
             {
                 continue
             }
@@ -1191,7 +1191,7 @@ private impl ClusterCutPush
             return CutNone
         }
 
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         let queue   = .frame().queue
         .loadView(outputs[queue + at * 2], view)
         return outputs[queue + at * 2 + 1]
@@ -1230,7 +1230,7 @@ private impl ClusterCutPush
         .openMesh(ref view)
         let root     = view.tables.groupCount - 1
         let isHidden = view.hides and .leaves(ref view, root)
-        let outputs  = writableAt!{u32}(.outputs)
+        let outputs  = .outputs.items()
         if isHidden and view.gate != CutNone
         {
             .boundHidden(ref view, root)
@@ -1328,8 +1328,8 @@ private impl ClusterCutPush
         let parents = view.tables.parents + record.firstParent
         for i in record.parentCount
         {
-            let above = bufferAt!{u32}(.tables)[parents + i]
-            discard Swag.Gpu.atomicMax(ref writableAt!{u32}(.outputs)[view.values + above], value)
+            let above = .tables[parents + i]
+            discard Swag.Gpu.atomicMax(ref .outputs[view.values + above], value)
         }
     }
 
@@ -1344,7 +1344,7 @@ private impl ClusterCutPush
             return
         }
 
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         let group   = entry & GroupMask
         let isRoot  = group == view.tables.groupCount - 1
         if isRoot
@@ -1367,7 +1367,7 @@ private impl ClusterCutPush
         let group = entry & GroupMask
         if .keeps(ref view, group) and not .canStay(ref view, group)
         {
-            writableAt!{u32}(.outputs)[view.residentOf(group)] = 0
+            .outputs[view.residentOf(group)] = 0
             .work().removed = 1
         }
     }
@@ -1388,7 +1388,7 @@ private impl ClusterCutPush
             return
         }
 
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         let place   = Swag.Gpu.localInvocationId().x
         let visited = .resolvedOf(index).visited
         var hasMore = true
@@ -1423,7 +1423,7 @@ private impl ClusterCutPush
     // Reserves draws in a run of buckets, and tells whether they fit. `asked` keeps the most draws that the run was asked for, room or not.
     mtd const reserveRun(run, count, room: u32, asked: *u32)->bool
     {
-        let outputs = writableAt!{u32}(.outputs)
+        let outputs = .outputs.items()
         var taken   = Swag.Gpu.atomicAdd(ref outputs[run], 0)
         while true
         {
@@ -1461,7 +1461,7 @@ private impl ClusterCutPush
         return [.frame().cameraRuns + gate.ordinal * 2 + mirrored, .primitiveOf(seed).classic[mirrored]]
     }
 
-    mtd const feedbackOf(gate: *const CutGate)->*CutFeedback => recordTo!{CutFeedback}(writableAt!{u32}(.outputs), gate.feedback)
+    mtd const feedbackOf(gate: *const CutGate)->*CutFeedback => recordTo!{CutFeedback}(.outputs.items(), gate.feedback)
 
     // Reserves room for one more cluster of a gated view that keeps its clusters.
     mtd const reserveRoom(view: *const ClusterView)->bool
@@ -1474,7 +1474,7 @@ private impl ClusterCutPush
     // Raises the demand of a cluster to the value of its group.
     mtd const demandCluster(view: *const ClusterView, cluster: u32, value: f32)
     {
-        discard Swag.Gpu.atomicMax(ref writableAt!{u32}(.outputs)[view.demand + cluster], cast #bit (u32, Swag.min(value, RootPriority)))
+        discard Swag.Gpu.atomicMax(ref .outputs[view.demand + cluster], cast #bit (u32, Swag.min(value, RootPriority)))
     }
 
     // Lists the children of a refined group: those that the view needs, as [[Prism.MeshClusterDag.demand]], then those that its cuts draw.
@@ -1491,7 +1491,7 @@ private impl ClusterCutPush
             return
         }
 
-        let outputs  = writableAt!{u32}(.outputs)
+        let outputs  = .outputs.items()
         let group    = entry & GroupMask
         let value    = cast #bit (f32, outputs[view.values + group])
         let hasGate  = view.gate != CutNone
@@ -1535,7 +1535,7 @@ private impl ClusterCutPush
         }
 
         // The visibility is that of the frame before when its words name the same instance and mesh.
-        let visibility = writableAt!{u32}(.visibility)
+        let visibility = .visibility.items()
         let occludes   = .occlusion != 0 and view.flags & (CutView.Draw | CutView.Shadow) == CutView.Draw
         let isKnown    = occludes and .hasHistory(ref view)
         let resolved   = .resolvedOf(view.index)
@@ -1591,7 +1591,7 @@ private impl ClusterCutPush
                 continue
             }
 
-            let place = recordAt!{ClusterPlace}(bufferAt!{u32}(.residency), view.tables.placements + child * 2)
+            let place = recordAt!{ClusterPlace}(.residency.items(), view.tables.placements + child * 2)
             let chunk = place.chunk
             if chunk == CutNone
             {
@@ -1685,7 +1685,7 @@ private impl ClusterCutPush
             return
         }
 
-        let visibility = writableAt!{u32}(.visibility)
+        let visibility = .visibility.items()
         let group      = entry & GroupMask
         if .valueOf(ref view, group) != 0
         {

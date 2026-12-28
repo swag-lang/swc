@@ -150,7 +150,7 @@ private func runTiles(scene: *const TileScene, pass: u32, hasTexels, hasBuckets:
     let groups: [3] u32 = pass == 1 ? [TileScene.Across, TileScene.Down, 1] : [4, 1, 1]
     trial.run!{Shading.VisibilityTilePush}(VisibilityTiles.desc(pass).shaders, push, func(push: *Shading.VisibilityTilePush, tables: [..] const u32)
     {
-        push.texels    = push.texels != 0 ? tables[1] : 0
+        push.texels    = push.texels.exists() ? tables[1] : 0
         push.chunks    = tables[2]
         push.draws     = tables[3]
         push.culled    = tables[4]

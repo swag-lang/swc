@@ -1,0 +1,135 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 92
+
+               OpCapability Shader
+               OpCapability InterpolationFunction
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %11 %27 %29 %43 %49 %61
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %9 "Push"
+               OpMemberName %9 0 "mode"
+               OpMemberName %9 1 "which"
+               OpMemberName %9 2 "offset"
+               OpName %11 ""
+               OpName %27 "color"
+               OpName %29 "smoothValue"
+               OpName %43 "linearValue"
+               OpName %49 "flatValue"
+               OpName %61 "centroidValue"
+               OpDecorate %9 Block
+               OpMemberDecorate %9 0 Offset 0
+               OpMemberDecorate %9 1 Offset 4
+               OpMemberDecorate %9 2 Offset 8
+               OpDecorate %27 Location 0
+               OpDecorate %29 Location 0
+               OpDecorate %43 NoPerspective
+               OpDecorate %43 Location 1
+               OpDecorate %49 Flat
+               OpDecorate %49 Location 2
+               OpDecorate %61 Centroid
+               OpDecorate %61 Location 3
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 1
+          %7 = OpTypeFloat 32
+          %8 = OpTypeVector %7 2
+          %9 = OpTypeStruct %6 %6 %8
+         %10 = OpTypePointer PushConstant %9
+         %11 = OpVariable %10 PushConstant
+         %12 = OpConstant %6 0
+         %13 = OpTypePointer PushConstant %6
+         %25 = OpTypeVector %7 4
+         %26 = OpTypePointer Output %25
+         %27 = OpVariable %26 Output
+         %28 = OpTypePointer Input %25
+         %29 = OpVariable %28 Input
+         %32 = OpConstant %6 1
+         %37 = OpConstant %6 2
+         %38 = OpTypePointer PushConstant %8
+         %43 = OpVariable %28 Input
+         %48 = OpTypePointer Input %7
+         %49 = OpVariable %48 Input
+         %56 = OpConstant %7 0
+         %57 = OpConstant %7 1
+         %60 = OpTypePointer Input %8
+         %61 = OpVariable %60 Input
+         %74 = OpTypeInt 32 0
+         %75 = OpConstant %74 1
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %14 = OpAccessChain %13 %11 %12
+         %15 = OpLoad %6 %14
+               OpSelectionMerge %24 None
+               OpSwitch %15 %23 0 %16 1 %17 2 %18 3 %19 4 %20 5 %21 6 %22
+         %23 = OpLabel
+         %89 = OpLoad %25 %29
+               OpStore %27 %89
+               OpBranch %24
+         %16 = OpLabel
+         %30 = OpExtInst %25 %1 InterpolateAtCentroid %29
+               OpStore %27 %30
+               OpBranch %24
+         %17 = OpLabel
+         %33 = OpAccessChain %13 %11 %32
+         %34 = OpLoad %6 %33
+         %35 = OpExtInst %25 %1 InterpolateAtSample %29 %34
+               OpStore %27 %35
+               OpBranch %24
+         %18 = OpLabel
+         %39 = OpAccessChain %38 %11 %37
+         %40 = OpLoad %8 %39
+         %41 = OpExtInst %25 %1 InterpolateAtOffset %29 %40
+               OpStore %27 %41
+               OpBranch %24
+         %19 = OpLabel
+         %44 = OpAccessChain %38 %11 %37
+         %45 = OpLoad %8 %44
+         %46 = OpExtInst %25 %1 InterpolateAtOffset %43 %45
+               OpStore %27 %46
+               OpBranch %24
+         %20 = OpLabel
+         %50 = OpAccessChain %38 %11 %37
+         %51 = OpLoad %8 %50
+         %52 = OpExtInst %7 %1 InterpolateAtOffset %49 %51
+         %53 = OpAccessChain %13 %11 %32
+         %54 = OpLoad %6 %53
+         %55 = OpExtInst %7 %1 InterpolateAtSample %49 %54
+         %58 = OpCompositeConstruct %25 %52 %55 %56 %57
+               OpStore %27 %58
+               OpBranch %24
+         %21 = OpLabel
+         %62 = OpAccessChain %38 %11 %37
+         %63 = OpLoad %8 %62
+         %64 = OpExtInst %8 %1 InterpolateAtOffset %61 %63
+         %65 = OpAccessChain %13 %11 %32
+         %66 = OpLoad %6 %65
+         %67 = OpExtInst %8 %1 InterpolateAtSample %61 %66
+         %68 = OpCompositeExtract %7 %64 0
+         %69 = OpCompositeExtract %7 %64 1
+         %70 = OpCompositeExtract %7 %67 0
+         %71 = OpCompositeExtract %7 %67 1
+         %72 = OpCompositeConstruct %25 %68 %69 %70 %71
+               OpStore %27 %72
+               OpBranch %24
+         %22 = OpLabel
+         %76 = OpAccessChain %48 %29 %75
+         %77 = OpAccessChain %38 %11 %37
+         %78 = OpLoad %8 %77
+         %79 = OpExtInst %7 %1 InterpolateAtOffset %76 %78
+         %80 = OpAccessChain %38 %11 %37
+         %81 = OpLoad %8 %80
+         %82 = OpExtInst %25 %1 InterpolateAtOffset %29 %81
+         %83 = OpVectorShuffle %8 %82 %82 0 1
+         %84 = OpDPdx %8 %83
+         %85 = OpCompositeExtract %7 %84 0
+         %86 = OpCompositeExtract %7 %84 1
+         %87 = OpCompositeConstruct %25 %79 %85 %86 %57
+               OpStore %27 %87
+               OpBranch %24
+         %24 = OpLabel
+               OpReturn
+               OpFunctionEnd

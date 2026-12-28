@@ -3,6 +3,7 @@
 //! Not supported: DSD sound, files older than version 4, and the correction file `.wvc` of a hybrid file, whose sound is then the lossy one.
 //! Role: This file walks the block headers and builds the packet index used for streamed decoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace WavPack
 #global internal
 

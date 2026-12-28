@@ -2798,7 +2798,7 @@ private impl Writer
         if .mediaSize != size
         {
             .mediaBox.clear()
-            appendPdfPoint(ref .mediaBox, size, "]")
+            appendPdfPoint(ref .mediaBox, cast(Vector2, size), "]")
             .mediaSize = size
         }
 

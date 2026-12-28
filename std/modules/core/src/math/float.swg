@@ -54,6 +54,12 @@ alias ConstF64 = Const!{f64}
     // A `factor` of 0 gives `x` and 1 gives `y`. It is not clamped, so other values extrapolate.
     func lerp(x, y, factor: f32)->f32
     {
+        // The branches below keep the ends exact. On a graphics device they cost more than the interpolation.
+        #static if #arch == Swag.TargetArch.SpirV
+        {
+            return x + factor * (y - x)
+        }
+
         if factor == 0
         {
             return x

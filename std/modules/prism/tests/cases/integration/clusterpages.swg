@@ -246,7 +246,7 @@ func drawWorld(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pris
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Returns the frame of the synchronous upload of `scene`.

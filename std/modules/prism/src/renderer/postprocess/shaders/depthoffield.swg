@@ -7,9 +7,9 @@ struct DepthOfFieldPush
     size:          S32x4     // Output and half-resolution sizes.
     optics:        F32x4     // Radius at infinity, inverse-depth scale, projection Z and W.
     mapping:       F32x4     // Render size and jitter in UV.
-    color:         u32
+    color:         Sampled
     depth:         u32
-    linearSampler: u32
+    linearSampler: SamplerSlot
     samples:       u32
     nearColor:     u32
     farColor:      u32
@@ -17,7 +17,7 @@ struct DepthOfFieldPush
     tiles:         u32
     nearBlur:      u32
     farBlur:       u32
-    outputColor:   u32
+    outputColor:   Texels!{.Rgba16F}
     fullCircles:   u32
     wideNearColor: u32
     wideNearGuide: u32
@@ -195,7 +195,7 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
             let radius = defocusCircle!{Multisampled}(ref push, at)
             fullRadius[i] = radius
             let weight = smoothstep(0.35, 1.1, -radius)
-            let source = Swag.min(fetchTexel(push.color, at), 65504)
+            let source = Swag.min(push.color.fetch(at), 65504)
             foreground += source * weight
             background += source * (1 - weight)
             coverage   += weight
@@ -468,11 +468,11 @@ func composeDefocus(push: DepthOfFieldPush)
         return
     }
 
-    var base       = Swag.min(fetchTexel(push.color, cell), 65504)
+    var base       = Swag.min(push.color.fetch(cell), 65504)
     let fullRadius = fetchTexel(push.fullCircles, cell / 2)
     let circle     = fullRadius[(cell.x & 1) + (cell.y & 1) * 2]
     let halfAt     = (cast(F32x2, cell) + 0.5) * 0.5
-    let foreground = sampleTexture(push.nearBlur, push.linearSampler, halfAt / cast(F32x2, push.size.zw))
+    let foreground = Sampled{push.nearBlur}.sample(push.linearSampler, halfAt / cast(F32x2, push.size.zw))
     let blur       = smoothstep(0.35, 1.1, Swag.abs(circle))
     if blur > 0
     {
@@ -514,5 +514,5 @@ func composeDefocus(push: DepthOfFieldPush)
     }
 
     let result = foreground + base * (1 - clamp(foreground.w, 0.0_f32, 1.0_f32))
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.outputColor), cell, result)
+    Swag.Gpu.store(push.outputColor.image(), cell, result)
 }

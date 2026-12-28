@@ -28,15 +28,10 @@ func buildIdentity()->String => Format.toString("swc %.%.%", #swcversion, #swcre
 // Returns the payload of resource `name` of section `section` in the pack file `path`, empty when
 // there is no such file, or when it is not a pack, was written by another cooker, under another
 // key, without that resource, or is damaged.
-func readCookedResource(path: string, cooker: Cook.Cooker, key: Cook.Key, section: CookedSection, name: string)->Array!{u8}
+func readCookedResource(path: string, cooker: Cook.Cooker, key: Cook.Key, section: CookedSection, name: string, cache: maybe *Cook.Cache = null, limit = Swag.U64.Max)->Array!{u8}
 {
     var result: Array!{u8}
-    if not File.exists(path)
-    {
-        return result
-    }
-
-    let index = catch Streaming.Pack.Index.load(path)
+    let index = catch parseCookedIndex(path, cache)
     {
         return result
     }
@@ -45,13 +40,24 @@ func readCookedResource(path: string, cooker: Cook.Cooker, key: Cook.Key, sectio
     if index.producer != cooker.producer() or
        index.key != key.value64() or
        resource == Streaming.Pack.NoResource or
-       index.resourceKind(resource) != cast(u32, section)
+       index.resourceKind(resource) != cast(u32, section) or index.resourceSize(resource) > limit
     {
         return result
     }
 
     var files = Streaming.FileSource.create({threads: 1})
     var source: Streaming.Pack.Source
-    source.open(index, path, ref files)
+    let backing: Streaming.ISource = cache ? cache.packFiles(path, ref files) : ref files
+    source.open(index, path, backing)
     return catch source.readResource(name) orelse Array!{u8}{}
+}
+
+func parseCookedIndex(path: string, cache: maybe *Cook.Cache)->Streaming.Pack.Index fail
+{
+    if cache
+    {
+        let prefix = try cache.readPackPrefix(path)
+        return try Streaming.Pack.Index.parse(prefix.toSlice())
+    }
+    return try Streaming.Pack.Index.load(path)
 }

@@ -176,3 +176,19 @@ func expectNear(actual, expected: f32)
                                                         {1, 0, 0},
                                                         {0, 1, 0}).intersects)
 }
+
+// The signed distances are negative inside the shapes, and two shapes can melt into one.
+#test
+{
+    let ball = Math.Geometry.Sphere3{{1, 0, 0}, 2}
+    expectNear(ball.signedDistanceTo({5, 0, 0}), 2)
+    expectNear(ball.signedDistanceTo({1, 0.5, 0}), -1.5)
+
+    let box = Math.Geometry.Bounds3{{-1, -1, -1}, {1, 2, 1}}
+    expectNear(box.signedDistanceTo({4, 6, 0}), 5)
+    expectNear(box.signedDistanceTo({0, 1.75, 0}), -0.25)
+    expectNear(box.signedDistanceTo({0, 0, -3}), 2)
+
+    expectNear(Math.smoothMin(1, 3, 0.5), 1)
+    expectNear(Math.smoothMin(1, 1, 0.5), 0.875)
+}

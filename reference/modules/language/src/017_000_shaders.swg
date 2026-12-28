@@ -65,6 +65,43 @@ processor.
 }
 
 /**
+A place in a table is only a number. Give it a structure of its own, which costs nothing on the
+device: the compiler then knows what each constant names, and 'opIndexPtr' gives an element. The
+shader writes the elements, though its constants stay read-only.
+*/
+
+struct Cells!{T}
+{
+    index: u32
+}
+
+impl Cells
+{
+    #[Swag.Inline]
+    mtd const opIndexPtr(at: u32)->*T => Swag.Gpu.buffer!{T}(0, 2, .index) + at
+}
+
+struct Particle
+{
+    place, speed: #simd [4] f32
+}
+
+struct MovePush
+{
+    particles: Cells!{Particle}
+    delta:     f32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func moveParticles(push: MovePush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    push.particles[index].place += push.particles[index].speed * push.delta
+}
+
+/**
+[[Prism.Canvas]] has such structures for its images and its buffers.
+
 # Textures And Images
 
 A texture, a sampler and an image are named as a buffer is. 'Swag.Gpu.sampleLevel' reads a
@@ -488,4 +525,8 @@ Mistakes such as an index out of range are not detected on a device.
 
 'swc sema --shaders-dir' and 'swc build --shaders-dir' write the module of each shader in a
 directory, for the tools of Vulkan, and '--shader-stats' shows what each one costs.
+
+'swc sema --shader <name>' compiles one shader alone, without checking the rest of the program, and writes a
+line that describes it. [[Prism.Canvas]] draws with it while a script runs: save the file, and the image
+takes the new shader.
 */

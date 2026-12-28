@@ -3,6 +3,7 @@
 //! Not supported: Several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
 //! Role: This file reads multiplex elements, the configuration they carry, and the access unit inside them.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

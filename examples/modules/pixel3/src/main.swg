@@ -20,10 +20,9 @@ struct SceneLayout
 }
 
 var g_Window:      Env.Window
-var g_Renderer:    Pixel.RenderOgl
+var g_WindowRenderer: PixelExample.WindowRenderer
 late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
-var g_RC:          Pixel.RenderContext
 var g_NeedsPaint = true
 
 late var g_TypeFace:   *const Pixel.TypeFace
@@ -33,17 +32,17 @@ late var g_TitleFont:  *Pixel.Font
 func loadFonts() fail
 {
     g_TypeFace   = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
-    g_HeaderFont = g_Renderer.fonts.createFont(g_TypeFace, 15)
-    g_TitleFont  = g_Renderer.fonts.createFont(g_TypeFace, 30)
+    g_HeaderFont = g_Render.fontCache().createFont(g_TypeFace, 15)
+    g_TitleFont  = g_Render.fontCache().createFont(g_TypeFace, 30)
 }
 
 // The three fonts for a given size (all cached after the first call).
 func fontsFor(size: u32)->{ bmp, msdf, auto: *Pixel.Font }
 {
     var result: #returntype
-    result.bmp  = g_Renderer.fonts.createFont(g_TypeFace, size, .Bitmap)
-    result.msdf = g_Renderer.fonts.createFont(g_TypeFace, size, .Msdf)
-    result.auto = g_Renderer.fonts.createFont(g_TypeFace, size, .Auto)
+    result.bmp  = g_Render.fontCache().createFont(g_TypeFace, size, .Bitmap)
+    result.msdf = g_Render.fontCache().createFont(g_TypeFace, size, .Msdf)
+    result.auto = g_Render.fontCache().createFont(g_TypeFace, size, .Auto)
     return result
 }
 
@@ -103,26 +102,31 @@ func drawScene(painter: *Pixel.Painter, layout: SceneLayout)
     painter.popClippingRect()
 }
 
-func display() fail
+func display()->bool fail
 {
+    if not (try g_WindowRenderer.begin())
+    {
+        return true
+    }
+
+    defer g_WindowRenderer.end()
     // The render context is physical device pixels; the fit is computed in logical
     // units, and the painter maps them to device pixels on scaled displays.
     let scale         = g_Painter.contentScale()
-    let logicalWidth  = cast(s32, Math.round(g_RC.width / scale))
-    let logicalHeight = cast(s32, Math.round(g_RC.height / scale))
+    let logicalWidth  = cast(s32, Math.round(g_WindowRenderer.width / scale))
+    let logicalHeight = cast(s32, Math.round(g_WindowRenderer.height / scale))
     let layout        = computeSceneLayout(logicalWidth, logicalHeight)
-    g_Render.begin(g_RC)
     g_Painter.begin()
     drawScene(ref g_Painter, layout)
     g_Painter.end()
     try g_Painter.render()
-    g_Render.end()
+    return try g_WindowRenderer.present()
 }
 
 func onResize(window: *Env.Window, width, height: s32)
 {
-    g_RC.width  = width
-    g_RC.height = height
+    g_WindowRenderer.width  = width
+    g_WindowRenderer.height = height
     g_Painter.setContentScale(window.dpiScale())
     g_NeedsPaint = true
 }
@@ -141,14 +145,11 @@ func onPaint(_: *Env.Window)
         height: H})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = ref g_Renderer
+    try g_WindowRenderer.open(ref g_Window)
+    defer g_WindowRenderer.close()
+    g_Render  = g_WindowRenderer.renderer()
     g_Painter = Pixel.Painter.create(g_Render)
-    g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(ref g_RC)
-    g_Render.setCurrentContext(g_RC)
-    g_Render.init()
 
-    // RenderOgl.init clears font caches, so create Pixel fonts after it.
     try loadFonts()
 
     g_Window.callbacks.onResize = ref onResize
@@ -162,8 +163,7 @@ func onPaint(_: *Env.Window)
     {
         if g_NeedsPaint or smoke
         {
-            g_NeedsPaint = false
-            try display()
+            g_NeedsPaint = not (try display())
         }
         else
         {

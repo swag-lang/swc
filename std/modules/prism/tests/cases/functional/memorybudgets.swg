@@ -39,7 +39,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     let shared = StreamingBudgets.fromDevice(localMemory(24 * GiB, 4 * GiB, 0), 0)
     let full   = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 4 * GiB), 0)
     Swag.require(shared.mesh == small.mesh and shared.image == small.image)
-    Swag.require(full.mesh == StreamingBudgets.MinMesh and full.image == StreamingBudgets.MinImage)
+    Swag.require(full.mesh == 0 and full.image == 0)
 }
 
 // A budget moves only when the device gives it a sixteenth more or less.
@@ -89,7 +89,7 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
 // The CPU device reports one local heap of the size it is given, and counts its resources in it.
 #test
 {
-    let device = expect CpuDevice.open({heapSize: 2 * GiB, checkShaders: true})
+    let device = expect Prism.openCpuDevice({heapSize: 2 * GiB, checkShaders: true})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let before       = gpu.memoryStatus()
@@ -227,26 +227,29 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(hud.warningCount() == 0 and hud.lineCount(.TopRight) == 4)
 }
 
-// A device too small, or without device-local memory, or already over its budget, gives the
-// floors; above them, the budgets stay within the share and in granules, the images twice the
-// geometry.
+// Even below the preferred minimums or after allocations from other users, both
+// streaming budgets fit in the measured share.
 #test
 {
     for size in [0_u64, 1 * MiB, 64 * MiB, 192 * MiB]
     {
         let budgets = StreamingBudgets.fromDevice(localMemory(size, size, 0), 0)
-        Swag.require(budgets.mesh == StreamingBudgets.MinMesh and budgets.image == StreamingBudgets.MinImage)
+        let share   = size - size / 8
+        Swag.require(budgets.mesh == share / 3 and budgets.image == share - share / 3)
     }
 
     // Only a heap of the host: nothing local to share.
     var host = DeviceMemory{heapCount: 1, measured: true}
     host.heaps[0] = {size: 16 * GiB, budget: 12 * GiB, usage: 0}
     let hostOnly = StreamingBudgets.fromDevice(host, 0)
-    Swag.require(hostOnly.mesh == StreamingBudgets.MinMesh and hostOnly.image == StreamingBudgets.MinImage)
+    Swag.require(hostOnly.mesh == 0 and hostOnly.image == 0)
+
+    let underPressure = StreamingBudgets.fromDevice(localMemory(128 * MiB, 96 * MiB, 64 * MiB), 0)
+    Swag.require(underPressure.mesh + underPressure.image == 20 * MiB)
 
     // Used past its budget, by other resources or by more than what streams: no wrap-around.
     let over = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 6 * GiB), 0)
-    Swag.require(over.mesh == StreamingBudgets.MinMesh and over.image == StreamingBudgets.MinImage)
+    Swag.require(over.mesh == 0 and over.image == 0)
     let streamedPast = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 1 * GiB), 3 * GiB)
     let empty        = StreamingBudgets.fromDevice(localMemory(4 * GiB, 4 * GiB, 0), 0)
     Swag.require(streamedPast.mesh == empty.mesh and streamedPast.image == empty.image)
@@ -315,6 +318,24 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     renderer.useDeviceMemoryBudgets()
     report = renderer.memoryReport()
     Swag.require(report.meshBudget == derived.mesh and report.imageBudget == derived.image)
+
+    // One set above its usual part leaves the other the rest of the share, and never less than its minimum.
+    for manual in [768 * MiB, 4 * GiB]
+    {
+        let left = 1624 * MiB - Math.min(1624 * MiB, manual)
+        renderer.setMeshMemoryBudget(manual)
+        renderer.followDeviceMemory()
+        report = renderer.memoryReport()
+        Swag.require(report.meshBudget == manual and report.imageBudget == Math.max(left - left % StreamingBudgets.Granule, StreamingBudgets.MinImage))
+        renderer.useDeviceMemoryBudgets()
+
+        renderer.setImageMemoryBudget(manual + 512 * MiB)
+        renderer.followDeviceMemory()
+        report = renderer.memoryReport()
+        let rest = 1624 * MiB - Math.min(1624 * MiB, manual + 512 * MiB)
+        Swag.require(report.imageBudget == manual + 512 * MiB and report.meshBudget == Math.max(rest - rest % StreamingBudgets.Granule, StreamingBudgets.MinMesh))
+        renderer.useDeviceMemoryBudgets()
+    }
 
     // A budget set alone holds; the other one keeps following the device.
     renderer.setMeshMemoryBudget(100 * MiB)
@@ -439,17 +460,34 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     }
 }
 
+// The HUD shows the first mistake of a watched shader file, by the name of the file, until a save corrects it.
+#test
+{
+    var hud:    DebugDraw.Hud
+    var state:  ViewHudState
+    let memory: RendererMemory
+    state.updateWarnings(ref hud, memory, 1000, shaders: "/src/shaders/fog.swg:22:12: error: unknown symbol 'depht'\n/src/shaders/sky.swg:4:1: error: x")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].severity == .Error)
+    Swag.require(hud.warnings[0].text == "fog.swg:22:12: error: unknown symbol 'depht' (and 1 more)", hud.warnings[0].text)
+    state.updateWarnings(ref hud, memory, 1001, shaders: "C:\\src\\fog.swg:1:2: a/b")
+    Swag.require(hud.warningCount() == 1 and hud.warnings[0].text == "fog.swg:1:2: a/b", hud.warnings[0].text)
+    state.updateWarnings(ref hud, memory, 1002)
+    Swag.require(hud.warningCount() == 0)
+}
+
 // Cook pressure shares the top-right warning panel with device memory and
 // expires once the scene stops recording new refusals.
 #test
 {
-    var hud: DebugDraw.Hud
+    var hud:   DebugDraw.Hud
     var state: ViewHudState
     let memory = RendererMemory{device: localMemory(8 * GiB, 4 * GiB, 5 * GiB)}
     let cooks  = Cook.CacheStats{meshCookLimited: 1, localWriteFailures: 1, localCacheFull: 1, sharedWriteFailures: 1}
     state.updateWarnings(ref hud, memory, 1000, cooks)
-    Swag.require(hud.warningCount() == 4 and state.budgets.has(ViewWarnings.DeviceMemoryKey) and
-                 state.budgets.has(ViewWarnings.CookCacheKey) and state.budgets.has(ViewWarnings.MeshCookKey) and
+    Swag.require(hud.warningCount() == 4 and
+                 state.budgets.has(ViewWarnings.DeviceMemoryKey) and
+                 state.budgets.has(ViewWarnings.CookCacheKey) and
+                 state.budgets.has(ViewWarnings.MeshCookKey) and
                  state.budgets.has(ViewWarnings.SharedCookWriteKey))
     state.updateWarnings(ref hud, memory, 1000 + ViewWarnings.HoldMs, cooks)
     Swag.require(hud.warningCount() == 1 and hud.warnings[0].key == ViewWarnings.DeviceMemoryKey)

@@ -8,7 +8,7 @@ using Core, Core.Math, Core.Math.Geometry
 // adapter rounds them as the CPU does, a GPU need not.
 func exactMath(device: *const VulkanDevice)->bool
 {
-    return device.softwareAdapter and not #run Swag.compiler().getBuildCfg()!.backend.math.fma
+    return device.usesSoftwareAdapter() and not #run Swag.compiler().getBuildCfg()!.backend.math.fma
 }
 
 // The cut on the GPU equals the CPU's cut for every view ([[compareClusterCuts]]).

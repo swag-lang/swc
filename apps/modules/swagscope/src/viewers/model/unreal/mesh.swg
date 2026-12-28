@@ -10,12 +10,14 @@ private struct MeshDescription
 {
     positions: Array!{Vector3}
     normals:   Array!{Vector3}
+    colors:    Array!{Vector4}
     uv:        Array!{Array!{Vector2}}
     vertices:  Array!{u32}
     triangles: Array!{u32}
     groups:    Array!{u32}
     slotNames: Array!{String}
     active:    Array!{u8}
+    polygons:  Array!{u32}
 }
 
 struct StaticMaterialSlot
@@ -27,9 +29,10 @@ struct StaticMaterialSlot
 
 struct ImportedMesh
 {
-    mesh:      Prism.Mesh
-    slots:     Array!{u32}
-    materials: Array!{StaticMaterialSlot}
+    mesh:       Prism.Mesh
+    slots:      Array!{u32}
+    materials:  Array!{StaticMaterialSlot}
+    lightmapUv: s32 = -1
 }
 
 private struct MeshPart
@@ -43,8 +46,24 @@ func readMesh(package: *const Package, objectIndex: u64)->ImportedMesh fail
     let source = package.exports[objectIndex]
     if package.version == 0
     {
-        var description = try readLegacyMesh(package, source)
-        return try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        var settings = LightmapLayoutSettings{coordinate: -1}
+        if package.renderingVersion == RenderingVersion426
+        {
+            catch
+            {
+                settings = try readLightmapLayoutSettings(package, source)
+            }
+            {
+                // Keep the geometry usable when optional lighting metadata is malformed.
+            }
+        }
+
+        let generated   = settings.generate and settings.coordinate >= 0 and settings.coordinate <= 3
+        var description = try readLegacyMesh(package, source, generated)
+        let lightmapUv  = description.prepareLightmapUv(settings)
+        var imported    = try description.toMesh(package.name(source.nameIndex), try readStaticMaterialSlots(package, source))
+        imported.lightmapUv = lightmapUv
+        return #move imported
     }
 
     for payload in package.exports where payload.outer == cast(s32, objectIndex + 1) and
@@ -94,6 +113,74 @@ private func readMeshDescription(bytes: [..] const u8)->MeshDescription fail
 
 private impl MeshDescription
 {
+    mtd prepareLightmapUv(settings: LightmapLayoutSettings)->s32
+    {
+        let coordinate = settings.coordinate
+        if coordinate < 0 or coordinate > 3
+        {
+            return -1
+        }
+
+        let channel  = cast(u32, coordinate)
+        let channels = cast(u32, .uv.count)
+        if not settings.generate or settings.destination < 0
+        {
+            return channel < channels ? coordinate : -1
+        }
+
+        // The editor appends a missing destination channel after the source channels.
+        let destination = Math.min(cast(u32, settings.destination), channels)
+        if destination != channel
+        {
+            return channel < channels ? coordinate : -1
+        }
+
+        if not channels or settings.source < 0
+        {
+            return -1
+        }
+
+        let source = cast(u32, settings.source) < channels ? cast(u32, settings.source) : 0
+        let layout = singleChartTriangleOrder(.triangles.toSlice(), .polygons.toSlice())
+        var packed = repackSingleLightmapChart({
+            positions: .positions.toSlice(), vertices: .vertices.toSlice(),
+            triangles: layout.toSlice(), coordinates: .uv[source].toSlice()},
+                                               settings)
+        if packed.isEmpty()
+        {
+            if settings.lods != 1 or settings.savedDensity <= 0
+            {
+                return -1
+            }
+
+            let ordered = lightmapPolygonTriangles(.triangles.toSlice(), .polygons.toSlice())
+            var input   = LightmapChartInput{positions: .positions.toSlice(), vertices: .vertices.toSlice(), triangles: ordered.toSlice(),
+                                             coordinates: .uv[source].toSlice()}
+            packed = repackLightmapIslands(input, .normals.toSlice(), settings)
+            input.triangles = .triangles.toSlice()
+            if not verifyLightmapDensity(input, .groups.toSlice(), packed.toSlice(), settings)
+            {
+                return -1
+            }
+        }
+
+        if packed.isEmpty()
+        {
+            return -1
+        }
+
+        if channel == channels
+        {
+            .uv.add(#move packed)
+        }
+        else
+        {
+            .uv[channel] = #move packed
+        }
+
+        return coordinate
+    }
+
     mtd readAttributes(reader: *Archive, element: string, modern: bool) fail
     {
         discard try reader.count(MaximumMeshElements)     // Owning element count.
@@ -172,14 +259,45 @@ private impl MeshDescription
                     {
                         for size
                         {
-                            .positions.add(try readMeshVector(ref source, 0.01))
+                            .positions.add(try readMeshVector(ref source))
                         }
                     }
                     else if element == "VertexInstances" and name == "Normal" and kind == 1 and extent == 1
                     {
                         for size
                         {
-                            .normals.add(try readMeshVector(ref source, 1))
+                            .normals.add(try readMeshVector(ref source))
+                        }
+                    }
+                    else if element == "VertexInstances" and name == "Color" and kind == 0 and extent == 1
+                    {
+                        for i in size
+                        {
+                            let color = Vector4{try source.float32(), try source.float32(), try source.float32(), try source.float32()}
+                            if not Math.isFinite(color.x) or
+                               not Math.isFinite(color.y) or
+                               not Math.isFinite(color.z) or
+                               not Math.isFinite(color.w)
+                            {
+                                fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
+                            }
+
+                            if .colors.isEmpty()
+                            {
+                                if color == Vector4{1, 1, 1, 1}
+                                {
+                                    continue
+                                }
+
+                                .colors.reserve(size)
+                                .colors.resize(i)
+                                for ref prior in .colors
+                                {
+                                    deref prior = {1, 1, 1, 1}
+                                }
+                            }
+
+                            .colors.add(color)
                         }
                     }
                     else if element == "VertexInstances" and
@@ -236,6 +354,7 @@ private impl MeshDescription
            not count or
            .triangles.count % 3 or
            (not .normals.isEmpty() and .normals.count != .vertices.count) or
+           (not .colors.isEmpty() and .colors.count != .vertices.count) or
            (not .groups.isEmpty() and .groups.count != count)
         {
             fail InvalidFormatError{"Incomplete Unreal static mesh geometry."}
@@ -288,10 +407,15 @@ private impl MeshDescription
                 if not part.vertices.contains(index)
                 {
                     part.vertices[index] = cast(u32, part.primitive.positions.count)
-                    part.primitive.positions.add(.positions[.vertices[index]])
+                    part.primitive.positions.add(prismMeshVector(.positions[.vertices[index]], 0.01))
                     if not .normals.isEmpty()
                     {
-                        part.primitive.normals.add(.normals[index])
+                        part.primitive.normals.add(prismMeshVector(.normals[index], 1))
+                    }
+
+                    if not .colors.isEmpty()
+                    {
+                        part.primitive.colors.add(.colors[index])
                     }
 
                     for coordinates, channel in .uv
@@ -376,7 +500,7 @@ private func readStaticMaterialSlots(package: *const Package, object: ObjectExpo
     return #move result
 }
 
-private func readMeshVector(reader: *Archive, scale: f32)->Vector3 fail
+private func readMeshVector(reader: *Archive)->Vector3 fail
 {
     let x = try reader.float32()
     let y = try reader.float32()
@@ -386,11 +510,16 @@ private func readMeshVector(reader: *Archive, scale: f32)->Vector3 fail
         fail InvalidFormatError{"An Unreal mesh has a non-finite vertex attribute."}
     }
 
-    // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
-    return {x * scale, z * scale, y * scale}
+    return {x, y, z}
 }
 
-private func readLegacyMesh(package: *const Package, object: ObjectExport)->MeshDescription fail
+private func prismMeshVector(value: Vector3, scale: f32)->Vector3
+{
+    // Unreal is Z-up in centimeters. Prism is Y-up and uses meters here.
+    return {value.x * scale, value.z * scale, value.y * scale}
+}
+
+private func readLegacyMesh(package: *const Package, object: ObjectExport, lightmapLayout: bool)->MeshDescription fail
 {
     var reader = try package.objectData(object)
     try package.skipObjectProperties(ref reader)
@@ -411,24 +540,25 @@ private func readLegacyMesh(package: *const Package, object: ObjectExport)->Mesh
     }
 
     let bytes = try readLegacyPayload(package, ref reader)
-    return try readLegacyDescription(bytes.toSlice())
+    return try readLegacyDescription(bytes.toSlice(), lightmapLayout)
 }
 
-private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
+private func readLegacyDescription(bytes: [..] const u8, lightmapLayout: bool)->MeshDescription fail
 {
     var reader = Archive{bytes: bytes}
     var result: MeshDescription
-    discard try readLegacyBits(ref reader)     // Vertices.
-    let instanceCount = try readLegacyBits(ref reader)
+    discard try readLegacyElementCount(ref reader)     // Vertices.
+    let instanceCount = try readLegacyElementCount(ref reader)
     for instanceCount
     {
         result.vertices.add(try reader.number!{u32}())
     }
 
-    let edgeCount = try readLegacyBits(ref reader)
+    // Edges are skipped. The sparse array stores an endpoint pair only for each live slot.
+    let edgeCount = try readLegacyElementCount(ref reader, allowSparse: true)
     try reader.skip(cast(u64, edgeCount) * 8)
     var groups: Array!{u32}
-    let polygons = try readLegacyBits(ref reader)
+    let polygons = try readLegacyElementCount(ref reader)
     for polygons
     {
         let triangles = try reader.count(MaximumMeshElements)
@@ -436,7 +566,7 @@ private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
         groups.add(try reader.number!{u32}())
     }
 
-    discard try readLegacyBits(ref reader)     // Polygon groups.
+    discard try readLegacyElementCount(ref reader)     // Polygon groups.
     try result.readAttributes(ref reader, "Vertices", modern: false)
     try result.readAttributes(ref reader, "VertexInstances", modern: false)
     for 2
@@ -446,7 +576,7 @@ private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
 
     try result.readAttributes(ref reader, "PolygonGroups", modern: false)
 
-    let triangles = try readLegacyBits(ref reader)
+    let triangles = try readLegacyElementCount(ref reader)
     for triangles
     {
         for 3
@@ -461,19 +591,29 @@ private func readLegacyDescription(bytes: [..] const u8)->MeshDescription fail
         }
 
         result.groups.add(groups[polygon])
+        if lightmapLayout
+        {
+            result.polygons.add(polygon)
+        }
     }
 
     return #move result
 }
 
-private func readLegacyBits(reader: *Archive)->u32 fail
+private func readLegacyElementCount(reader: *Archive, allowSparse: bool = false)->u32 fail
 {
     let count = try reader.count(MaximumMeshElements)
     let bits  = try reader.read(((cast(u64, count) + 31) / 32) * 4)
+    var live  = count
     for index in count where not (bits[index / 8] & (1_u8 << (index % 8)))
     {
-        fail UnsupportedFormatError{"Sparse legacy Unreal mesh descriptions are unsupported."}
+        if not allowSparse
+        {
+            fail UnsupportedFormatError{"Sparse legacy Unreal mesh descriptions are unsupported."}
+        }
+
+        live -= 1
     }
 
-    return count
+    return live
 }

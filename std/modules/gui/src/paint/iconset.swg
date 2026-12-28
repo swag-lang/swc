@@ -113,10 +113,7 @@ impl IconAtlas
     // atlas drop. A caller uploads it into its own renderer rather than holding on to the borrow.
     //
     // Common stock sizes decode their lossless embedded PNG; other sheets are rasterized on the
-    // processor, whatever renderer the application draws with. A window builds its controls before
-    // it is first shown, and an OpenGL window whose context did offscreen rasterization while still
-    // hidden could come up with none of its frames ever reaching the compositor: a taskbar entry
-    // and no window, on a display chained through a DisplayLink adapter.
+    // processor, whatever renderer the application draws with.
     internal mtd image(cell: s32)->*Image
     {
         Sync.scopedLock(ref .lock)
@@ -287,17 +284,6 @@ impl IconSet
         .updateList(list, key, .scale)
         .lists.add(key, list)
         return list
-    }
-
-    // Uploads again every frame list whose texture a reset of the graphics device took with it.
-    //
-    // Lists keep their address, so icons created earlier come back without being requested again.
-    mtd restoreLostTextures()
-    {
-        for key, value in .lists where not value.texture.isValid()
-        {
-            .updateList(value, key, .scale)
-        }
     }
 
     private mtd updateList(list: *ImageList, size: s32, scale: f32)

@@ -3,6 +3,8 @@
 //! Not supported: Layer I, free-format streams, and the CRC the frame header may carry.
 //! Role: This file owns the normative tables of ISO/IEC 11172-3 and 13818-3, and the derived decoding trees a test proves equivalent to them.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: CC0-1.0 and Unlicence
 // @ORIGIN: minimp3, https://github.com/lieff/minimp3 and PDMP3, https://github.com/technosaurus/PDMP3
 // @MODIFIED: The normative tables of ISO/IEC 11172-3 were recovered from the packed decoding

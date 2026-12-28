@@ -1,0 +1,729 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 288
+
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %5 "main" %22 %25 %39 %53 %283
+               OpExecutionMode %5 LocalSize 1 1 1
+          %1 = OpString "rayquery-faults.comp"
+               OpSource GLSL 460 %1 "#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Runs one misuse of a ray query, or with `guarded` the correct code beside it. The ray looks along
+// z at a triangle at a distance of 2 that is not opaque, or at a box from 2 to 3.
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer Input
+{
+    uint  which;
+    uint  flags;
+    float value;
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer Output { float result; };
+layout(set = 0, binding = 2) uniform accelerationStructureEXT scene;
+
+layout(push_constant) uniform Push { uint guarded; };
+
+rayQueryEXT query;
+
+void begin(uint rayFlags, float tMin, vec3 direction, float tMax)
+{
+    rayQueryInitializeEXT(query, scene, rayFlags, 0xFF, vec3(0), tMin, direction, tMax);
+}
+
+void main()
+{
+    bool  guard = guarded != 0;
+    vec3  z     = vec3(0, 0, 1);
+    float unset;
+    float t     = 0;
+
+    switch (which)
+    {
+    case 0:     // Before its initialization.
+        if (guard)
+            begin(0, 0, z, 10);
+        t = rayQueryProceedEXT(query) ? 1 : 0;
+        break;
+
+    case 1:     // Confirms before the first step.
+        begin(0, 0, z, 10);
+        if (guard)
+            rayQueryProceedEXT(query);
+        rayQueryConfirmIntersectionEXT(query);
+        break;
+
+    case 2:     // Generates a hit at `value`; the guard is a value in the ray.
+        begin(0, 1, z, 10);
+        rayQueryProceedEXT(query);
+        rayQueryGenerateIntersectionEXT(query, guard ? 2.0 : value);
+        break;
+
+    case 3:     // Reads the committed hit without its type.
+        begin(0, 0, z, 10);
+        while (rayQueryProceedEXT(query))
+            if (guard)
+                rayQueryConfirmIntersectionEXT(query);
+        t = rayQueryGetIntersectionTEXT(query, true);
+        break;
+
+    case 4:     // Reads a candidate after the traversal.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard)
+            rayQueryProceedEXT(query);
+        t = float(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+        break;
+
+    case 5:     // Reads what a candidate box does not have.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+            t = rayQueryGetIntersectionBarycentricsEXT(query, false).x;
+        break;
+
+    case 6:     // The same, for its distance.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT)
+            t = rayQueryGetIntersectionTEXT(query, false);
+        break;
+
+    case 7:     // Asks a triangle whether it is an opaque box.
+        begin(0, 0, z, 10);
+        rayQueryProceedEXT(query);
+        if (!guard || rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT)
+            t = rayQueryGetIntersectionCandidateAABBOpaqueEXT(query) ? 1 : 0;
+        break;
+
+    case 8:     // A direction with `value`.
+        begin(0, 0, vec3(0, 0, guard ? 1.0 : value), 10);
+        break;
+
+    case 9:     // An interval that starts at `value`.
+        begin(0, guard ? 0.0 : value, z, 10);
+        break;
+
+    case 10:    // Flags that exclude each other.
+        begin(guard ? 0 : flags, 0, z, 10);
+        break;
+
+    case 11:    // An end that was never set.
+        if (guard)
+            unset = 10;
+        begin(0, 0, z, unset);
+        break;
+
+    case 12:    // An address that names no structure.
+        rayQueryInitializeEXT(query, accelerationStructureEXT(uvec2(guard ? 1 : 2, 0)), 0, 0xFF, vec3(0), 0, z, 10);
+        t = rayQueryProceedEXT(query) ? 1 : 0;
+        break;
+    }
+
+    result = t;
+}
+"
+               OpSourceExtension "GL_EXT_buffer_reference"
+               OpSourceExtension "GL_EXT_buffer_reference_uvec2"
+               OpSourceExtension "GL_EXT_ray_query"
+               OpName %5 "main"
+               OpName %18 "begin(u1;f1;vf3;f1;"
+               OpName %14 "rayFlags"
+               OpName %15 "tMin"
+               OpName %16 "direction"
+               OpName %17 "tMax"
+               OpName %22 "query"
+               OpName %25 "scene"
+               OpName %36 "guard"
+               OpName %37 "Push"
+               OpMemberName %37 0 "guarded"
+               OpName %39 ""
+               OpName %47 "z"
+               OpName %50 "t"
+               OpName %51 "Input"
+               OpMemberName %51 0 "which"
+               OpMemberName %51 1 "flags"
+               OpMemberName %51 2 "value"
+               OpName %53 ""
+               OpName %75 "param"
+               OpName %76 "param"
+               OpName %77 "param"
+               OpName %79 "param"
+               OpName %86 "param"
+               OpName %87 "param"
+               OpName %88 "param"
+               OpName %90 "param"
+               OpName %97 "param"
+               OpName %98 "param"
+               OpName %99 "param"
+               OpName %101 "param"
+               OpName %116 "param"
+               OpName %117 "param"
+               OpName %118 "param"
+               OpName %120 "param"
+               OpName %134 "param"
+               OpName %135 "param"
+               OpName %136 "param"
+               OpName %138 "param"
+               OpName %150 "param"
+               OpName %151 "param"
+               OpName %152 "param"
+               OpName %154 "param"
+               OpName %171 "param"
+               OpName %172 "param"
+               OpName %173 "param"
+               OpName %175 "param"
+               OpName %190 "param"
+               OpName %191 "param"
+               OpName %192 "param"
+               OpName %194 "param"
+               OpName %221 "param"
+               OpName %222 "param"
+               OpName %223 "param"
+               OpName %224 "param"
+               OpName %234 "param"
+               OpName %235 "param"
+               OpName %237 "param"
+               OpName %239 "param"
+               OpName %249 "param"
+               OpName %251 "param"
+               OpName %252 "param"
+               OpName %254 "param"
+               OpName %260 "unset"
+               OpName %261 "param"
+               OpName %262 "param"
+               OpName %263 "param"
+               OpName %265 "param"
+               OpName %281 "Output"
+               OpMemberName %281 0 "result"
+               OpName %283 ""
+               OpModuleProcessed "client vulkan100"
+               OpModuleProcessed "target-env spirv1.6"
+               OpModuleProcessed "target-env vulkan1.3"
+               OpModuleProcessed "entry-point main"
+               OpDecorate %25 Binding 2
+               OpDecorate %25 DescriptorSet 0
+               OpDecorate %37 Block
+               OpMemberDecorate %37 0 Offset 0
+               OpDecorate %51 Block
+               OpMemberDecorate %51 0 NonWritable
+               OpMemberDecorate %51 0 Offset 0
+               OpMemberDecorate %51 1 NonWritable
+               OpMemberDecorate %51 1 Offset 4
+               OpMemberDecorate %51 2 NonWritable
+               OpMemberDecorate %51 2 Offset 8
+               OpDecorate %53 NonWritable
+               OpDecorate %53 Binding 0
+               OpDecorate %53 DescriptorSet 0
+               OpDecorate %281 Block
+               OpMemberDecorate %281 0 NonReadable
+               OpMemberDecorate %281 0 Offset 0
+               OpDecorate %283 NonReadable
+               OpDecorate %283 Binding 1
+               OpDecorate %283 DescriptorSet 0
+          %3 = OpTypeVoid
+          %4 = OpTypeFunction %3
+          %7 = OpTypeInt 32 0
+          %8 = OpTypePointer Function %7
+          %9 = OpTypeFloat 32
+         %10 = OpTypePointer Function %9
+         %11 = OpTypeVector %9 3
+         %12 = OpTypePointer Function %11
+         %13 = OpTypeFunction %3 %8 %10 %12 %10
+         %20 = OpTypeRayQueryKHR
+         %21 = OpTypePointer Private %20
+         %22 = OpVariable %21 Private
+         %23 = OpTypeAccelerationStructureKHR
+         %24 = OpTypePointer UniformConstant %23
+         %25 = OpVariable %24 UniformConstant
+         %28 = OpConstant %7 255
+         %29 = OpConstant %9 0
+         %30 = OpConstantComposite %11 %29 %29 %29
+         %34 = OpTypeBool
+         %35 = OpTypePointer Function %34
+         %37 = OpTypeStruct %7
+         %38 = OpTypePointer PushConstant %37
+         %39 = OpVariable %38 PushConstant
+         %40 = OpTypeInt 32 1
+         %41 = OpConstant %40 0
+         %42 = OpTypePointer PushConstant %7
+         %45 = OpConstant %7 0
+         %48 = OpConstant %9 1
+         %49 = OpConstantComposite %11 %29 %29 %48
+         %51 = OpTypeStruct %7 %7 %9
+         %52 = OpTypePointer StorageBuffer %51
+         %53 = OpVariable %52 StorageBuffer
+         %54 = OpTypePointer StorageBuffer %7
+         %74 = OpConstant %9 10
+         %82 = OpConstant %40 1
+        %108 = OpConstant %9 2
+        %110 = OpConstant %40 2
+        %111 = OpTypePointer StorageBuffer %9
+        %131 = OpConstantTrue %34
+        %146 = OpConstantFalse %34
+        %167 = OpTypeVector %9 2
+        %203 = OpConstant %7 1
+        %272 = OpTypeVector %7 2
+        %281 = OpTypeStruct %9
+        %282 = OpTypePointer StorageBuffer %281
+        %283 = OpVariable %282 StorageBuffer
+        %286 = OpTypeVector %7 3
+        %287 = OpConstantComposite %286 %203 %203 %203
+               OpLine %1 28 11
+          %5 = OpFunction %3 None %4
+          %6 = OpLabel
+         %36 = OpVariable %35 Function
+         %47 = OpVariable %12 Function
+         %50 = OpVariable %10 Function
+         %75 = OpVariable %8 Function
+         %76 = OpVariable %10 Function
+         %77 = OpVariable %12 Function
+         %79 = OpVariable %10 Function
+         %86 = OpVariable %8 Function
+         %87 = OpVariable %10 Function
+         %88 = OpVariable %12 Function
+         %90 = OpVariable %10 Function
+         %97 = OpVariable %8 Function
+         %98 = OpVariable %10 Function
+         %99 = OpVariable %12 Function
+        %101 = OpVariable %10 Function
+        %105 = OpVariable %10 Function
+        %116 = OpVariable %8 Function
+        %117 = OpVariable %10 Function
+        %118 = OpVariable %12 Function
+        %120 = OpVariable %10 Function
+        %134 = OpVariable %8 Function
+        %135 = OpVariable %10 Function
+        %136 = OpVariable %12 Function
+        %138 = OpVariable %10 Function
+        %150 = OpVariable %8 Function
+        %151 = OpVariable %10 Function
+        %152 = OpVariable %12 Function
+        %154 = OpVariable %10 Function
+        %171 = OpVariable %8 Function
+        %172 = OpVariable %10 Function
+        %173 = OpVariable %12 Function
+        %175 = OpVariable %10 Function
+        %190 = OpVariable %8 Function
+        %191 = OpVariable %10 Function
+        %192 = OpVariable %12 Function
+        %194 = OpVariable %10 Function
+        %213 = OpVariable %10 Function
+        %221 = OpVariable %8 Function
+        %222 = OpVariable %10 Function
+        %223 = OpVariable %12 Function
+        %224 = OpVariable %10 Function
+        %228 = OpVariable %10 Function
+        %234 = OpVariable %8 Function
+        %235 = OpVariable %10 Function
+        %237 = OpVariable %12 Function
+        %239 = OpVariable %10 Function
+        %243 = OpVariable %8 Function
+        %249 = OpVariable %8 Function
+        %251 = OpVariable %10 Function
+        %252 = OpVariable %12 Function
+        %254 = OpVariable %10 Function
+        %260 = OpVariable %10 Function
+        %261 = OpVariable %8 Function
+        %262 = OpVariable %10 Function
+        %263 = OpVariable %12 Function
+        %265 = OpVariable %10 Function
+               OpLine %1 30 0
+         %43 = OpAccessChain %42 %39 %41
+         %44 = OpLoad %7 %43
+         %46 = OpINotEqual %34 %44 %45
+               OpStore %36 %46
+               OpLine %1 31 0
+               OpStore %47 %49
+               OpLine %1 33 0
+               OpStore %50 %29
+               OpLine %1 35 0
+         %55 = OpAccessChain %54 %53 %41
+         %56 = OpLoad %7 %55
+               OpSelectionMerge %70 None
+               OpSwitch %56 %70 0 %57 1 %58 2 %59 3 %60 4 %61 5 %62 6 %63 7 %64 8 %65 9 %66 10 %67 11 %68 12 %69
+         %57 = OpLabel
+               OpLine %1 38 0
+         %71 = OpLoad %34 %36
+               OpSelectionMerge %73 None
+               OpBranchConditional %71 %72 %73
+         %72 = OpLabel
+               OpLine %1 39 0
+               OpStore %75 %45
+               OpStore %76 %29
+         %78 = OpLoad %11 %47
+               OpStore %77 %78
+               OpStore %79 %74
+         %80 = OpFunctionCall %3 %18 %75 %76 %77 %79
+               OpBranch %73
+         %73 = OpLabel
+               OpLine %1 40 0
+         %81 = OpRayQueryProceedKHR %34 %22
+         %83 = OpSelect %40 %81 %82 %41
+         %84 = OpConvertSToF %9 %83
+               OpStore %50 %84
+               OpLine %1 41 0
+               OpBranch %70
+         %58 = OpLabel
+               OpLine %1 44 0
+               OpStore %86 %45
+               OpStore %87 %29
+         %89 = OpLoad %11 %47
+               OpStore %88 %89
+               OpStore %90 %74
+         %91 = OpFunctionCall %3 %18 %86 %87 %88 %90
+               OpLine %1 45 0
+         %92 = OpLoad %34 %36
+               OpSelectionMerge %94 None
+               OpBranchConditional %92 %93 %94
+         %93 = OpLabel
+               OpLine %1 46 0
+         %95 = OpRayQueryProceedKHR %34 %22
+               OpBranch %94
+         %94 = OpLabel
+               OpLine %1 47 0
+               OpRayQueryConfirmIntersectionKHR %22
+               OpLine %1 48 0
+               OpBranch %70
+         %59 = OpLabel
+               OpLine %1 51 0
+               OpStore %97 %45
+               OpStore %98 %48
+        %100 = OpLoad %11 %47
+               OpStore %99 %100
+               OpStore %101 %74
+        %102 = OpFunctionCall %3 %18 %97 %98 %99 %101
+               OpLine %1 52 0
+        %103 = OpRayQueryProceedKHR %34 %22
+               OpLine %1 53 0
+        %104 = OpLoad %34 %36
+               OpSelectionMerge %107 None
+               OpBranchConditional %104 %106 %109
+        %106 = OpLabel
+               OpLine %1 53 0
+               OpStore %105 %108
+               OpBranch %107
+        %109 = OpLabel
+               OpLine %1 53 0
+        %112 = OpAccessChain %111 %53 %110
+        %113 = OpLoad %9 %112
+               OpStore %105 %113
+               OpBranch %107
+        %107 = OpLabel
+               OpLine %1 53 0
+        %114 = OpLoad %9 %105
+               OpRayQueryGenerateIntersectionKHR %22 %114
+               OpLine %1 54 0
+               OpBranch %70
+         %60 = OpLabel
+               OpLine %1 57 0
+               OpStore %116 %45
+               OpStore %117 %29
+        %119 = OpLoad %11 %47
+               OpStore %118 %119
+               OpStore %120 %74
+        %121 = OpFunctionCall %3 %18 %116 %117 %118 %120
+               OpBranch %122
+        %122 = OpLabel
+               OpLine %1 58 0
+               OpLoopMerge %124 %125 None
+               OpBranch %126
+        %126 = OpLabel
+               OpLine %1 58 0
+        %127 = OpRayQueryProceedKHR %34 %22
+               OpBranchConditional %127 %123 %124
+        %123 = OpLabel
+               OpLine %1 59 0
+        %128 = OpLoad %34 %36
+               OpSelectionMerge %130 None
+               OpBranchConditional %128 %129 %130
+        %129 = OpLabel
+               OpLine %1 60 0
+               OpRayQueryConfirmIntersectionKHR %22
+               OpBranch %130
+        %130 = OpLabel
+               OpBranch %125
+        %125 = OpLabel
+               OpBranch %122
+        %124 = OpLabel
+               OpLine %1 61 0
+        %132 = OpRayQueryGetIntersectionTKHR %9 %22 %82
+               OpStore %50 %132
+               OpLine %1 62 0
+               OpBranch %70
+         %61 = OpLabel
+               OpLine %1 65 0
+               OpStore %134 %45
+               OpStore %135 %29
+        %137 = OpLoad %11 %47
+               OpStore %136 %137
+               OpStore %138 %74
+        %139 = OpFunctionCall %3 %18 %134 %135 %136 %138
+               OpLine %1 66 0
+        %140 = OpRayQueryProceedKHR %34 %22
+               OpLine %1 67 0
+        %141 = OpLoad %34 %36
+        %142 = OpLogicalNot %34 %141
+               OpSelectionMerge %144 None
+               OpBranchConditional %142 %143 %144
+        %143 = OpLabel
+               OpLine %1 68 0
+        %145 = OpRayQueryProceedKHR %34 %22
+               OpBranch %144
+        %144 = OpLabel
+               OpLine %1 69 0
+        %147 = OpRayQueryGetIntersectionPrimitiveIndexKHR %40 %22 %41
+        %148 = OpConvertSToF %9 %147
+               OpStore %50 %148
+               OpLine %1 70 0
+               OpBranch %70
+         %62 = OpLabel
+               OpLine %1 73 0
+               OpStore %150 %45
+               OpStore %151 %29
+        %153 = OpLoad %11 %47
+               OpStore %152 %153
+               OpStore %154 %74
+        %155 = OpFunctionCall %3 %18 %150 %151 %152 %154
+               OpLine %1 74 0
+        %156 = OpRayQueryProceedKHR %34 %22
+               OpLine %1 75 0
+        %157 = OpLoad %34 %36
+        %158 = OpLogicalNot %34 %157
+        %159 = OpLogicalNot %34 %158
+               OpSelectionMerge %161 None
+               OpBranchConditional %159 %160 %161
+        %160 = OpLabel
+               OpLine %1 75 0
+        %162 = OpRayQueryGetIntersectionTypeKHR %7 %22 %41
+        %163 = OpIEqual %34 %162 %45
+               OpBranch %161
+        %161 = OpLabel
+        %164 = OpPhi %34 %158 %62 %163 %160
+               OpLine %1 75 0
+               OpSelectionMerge %166 None
+               OpBranchConditional %164 %165 %166
+        %165 = OpLabel
+               OpLine %1 76 0
+        %168 = OpRayQueryGetIntersectionBarycentricsKHR %167 %22 %41
+        %169 = OpCompositeExtract %9 %168 0
+               OpStore %50 %169
+               OpBranch %166
+        %166 = OpLabel
+               OpLine %1 77 0
+               OpBranch %70
+         %63 = OpLabel
+               OpLine %1 80 0
+               OpStore %171 %45
+               OpStore %172 %29
+        %174 = OpLoad %11 %47
+               OpStore %173 %174
+               OpStore %175 %74
+        %176 = OpFunctionCall %3 %18 %171 %172 %173 %175
+               OpLine %1 81 0
+        %177 = OpRayQueryProceedKHR %34 %22
+               OpLine %1 82 0
+        %178 = OpLoad %34 %36
+        %179 = OpLogicalNot %34 %178
+        %180 = OpLogicalNot %34 %179
+               OpSelectionMerge %182 None
+               OpBranchConditional %180 %181 %182
+        %181 = OpLabel
+               OpLine %1 82 0
+        %183 = OpRayQueryGetIntersectionTypeKHR %7 %22 %41
+        %184 = OpIEqual %34 %183 %45
+               OpBranch %182
+        %182 = OpLabel
+        %185 = OpPhi %34 %179 %63 %184 %181
+               OpLine %1 82 0
+               OpSelectionMerge %187 None
+               OpBranchConditional %185 %186 %187
+        %186 = OpLabel
+               OpLine %1 83 0
+        %188 = OpRayQueryGetIntersectionTKHR %9 %22 %41
+               OpStore %50 %188
+               OpBranch %187
+        %187 = OpLabel
+               OpLine %1 84 0
+               OpBranch %70
+         %64 = OpLabel
+               OpLine %1 87 0
+               OpStore %190 %45
+               OpStore %191 %29
+        %193 = OpLoad %11 %47
+               OpStore %192 %193
+               OpStore %194 %74
+        %195 = OpFunctionCall %3 %18 %190 %191 %192 %194
+               OpLine %1 88 0
+        %196 = OpRayQueryProceedKHR %34 %22
+               OpLine %1 89 0
+        %197 = OpLoad %34 %36
+        %198 = OpLogicalNot %34 %197
+        %199 = OpLogicalNot %34 %198
+               OpSelectionMerge %201 None
+               OpBranchConditional %199 %200 %201
+        %200 = OpLabel
+               OpLine %1 89 0
+        %202 = OpRayQueryGetIntersectionTypeKHR %7 %22 %41
+        %204 = OpIEqual %34 %202 %203
+               OpBranch %201
+        %201 = OpLabel
+        %205 = OpPhi %34 %198 %64 %204 %200
+               OpLine %1 89 0
+               OpSelectionMerge %207 None
+               OpBranchConditional %205 %206 %207
+        %206 = OpLabel
+               OpLine %1 90 0
+        %208 = OpRayQueryGetIntersectionCandidateAABBOpaqueKHR %34 %22
+        %209 = OpSelect %40 %208 %82 %41
+        %210 = OpConvertSToF %9 %209
+               OpStore %50 %210
+               OpBranch %207
+        %207 = OpLabel
+               OpLine %1 91 0
+               OpBranch %70
+         %65 = OpLabel
+               OpLine %1 94 0
+        %212 = OpLoad %34 %36
+               OpSelectionMerge %215 None
+               OpBranchConditional %212 %214 %216
+        %214 = OpLabel
+               OpLine %1 94 0
+               OpStore %213 %48
+               OpBranch %215
+        %216 = OpLabel
+               OpLine %1 94 0
+        %217 = OpAccessChain %111 %53 %110
+        %218 = OpLoad %9 %217
+               OpStore %213 %218
+               OpBranch %215
+        %215 = OpLabel
+               OpLine %1 94 0
+        %219 = OpLoad %9 %213
+        %220 = OpCompositeConstruct %11 %29 %29 %219
+               OpStore %221 %45
+               OpStore %222 %29
+               OpStore %223 %220
+               OpStore %224 %74
+        %225 = OpFunctionCall %3 %18 %221 %222 %223 %224
+               OpLine %1 95 0
+               OpBranch %70
+         %66 = OpLabel
+               OpLine %1 98 0
+        %227 = OpLoad %34 %36
+               OpSelectionMerge %230 None
+               OpBranchConditional %227 %229 %231
+        %229 = OpLabel
+               OpLine %1 98 0
+               OpStore %228 %29
+               OpBranch %230
+        %231 = OpLabel
+               OpLine %1 98 0
+        %232 = OpAccessChain %111 %53 %110
+        %233 = OpLoad %9 %232
+               OpStore %228 %233
+               OpBranch %230
+        %230 = OpLabel
+               OpLine %1 98 0
+               OpStore %234 %45
+        %236 = OpLoad %9 %228
+               OpStore %235 %236
+        %238 = OpLoad %11 %47
+               OpStore %237 %238
+               OpStore %239 %74
+        %240 = OpFunctionCall %3 %18 %234 %235 %237 %239
+               OpLine %1 99 0
+               OpBranch %70
+         %67 = OpLabel
+               OpLine %1 102 0
+        %242 = OpLoad %34 %36
+               OpSelectionMerge %245 None
+               OpBranchConditional %242 %244 %246
+        %244 = OpLabel
+               OpLine %1 102 0
+               OpStore %243 %45
+               OpBranch %245
+        %246 = OpLabel
+               OpLine %1 102 0
+        %247 = OpAccessChain %54 %53 %82
+        %248 = OpLoad %7 %247
+               OpStore %243 %248
+               OpBranch %245
+        %245 = OpLabel
+               OpLine %1 102 0
+        %250 = OpLoad %7 %243
+               OpStore %249 %250
+               OpStore %251 %29
+        %253 = OpLoad %11 %47
+               OpStore %252 %253
+               OpStore %254 %74
+        %255 = OpFunctionCall %3 %18 %249 %251 %252 %254
+               OpLine %1 103 0
+               OpBranch %70
+         %68 = OpLabel
+               OpLine %1 106 0
+        %257 = OpLoad %34 %36
+               OpSelectionMerge %259 None
+               OpBranchConditional %257 %258 %259
+        %258 = OpLabel
+               OpLine %1 107 0
+               OpStore %260 %74
+               OpBranch %259
+        %259 = OpLabel
+               OpLine %1 108 0
+               OpStore %261 %45
+               OpStore %262 %29
+        %264 = OpLoad %11 %47
+               OpStore %263 %264
+        %266 = OpLoad %9 %260
+               OpStore %265 %266
+        %267 = OpFunctionCall %3 %18 %261 %262 %263 %265
+               OpLine %1 109 0
+               OpBranch %70
+         %69 = OpLabel
+               OpLine %1 112 0
+        %269 = OpLoad %34 %36
+        %270 = OpSelect %40 %269 %82 %110
+        %271 = OpBitcast %7 %270
+        %273 = OpCompositeConstruct %272 %271 %45
+        %274 = OpConvertUToAccelerationStructureKHR %23 %273
+        %275 = OpLoad %11 %47
+               OpRayQueryInitializeKHR %22 %274 %45 %28 %30 %29 %275 %74
+               OpLine %1 113 0
+        %276 = OpRayQueryProceedKHR %34 %22
+        %277 = OpSelect %40 %276 %82 %41
+        %278 = OpConvertSToF %9 %277
+               OpStore %50 %278
+               OpLine %1 114 0
+               OpBranch %70
+         %70 = OpLabel
+               OpLine %1 117 0
+        %284 = OpLoad %9 %50
+        %285 = OpAccessChain %111 %283 %41
+               OpStore %285 %284
+               OpLine %1 118 0
+               OpReturn
+               OpFunctionEnd
+               OpLine %1 23 65
+         %18 = OpFunction %3 None %13
+         %14 = OpFunctionParameter %8
+         %15 = OpFunctionParameter %10
+         %16 = OpFunctionParameter %12
+         %17 = OpFunctionParameter %10
+         %19 = OpLabel
+               OpLine %1 25 0
+         %26 = OpLoad %23 %25
+         %27 = OpLoad %7 %14
+         %31 = OpLoad %9 %15
+         %32 = OpLoad %11 %16
+         %33 = OpLoad %9 %17
+               OpRayQueryInitializeKHR %22 %26 %27 %28 %30 %31 %32 %33
+               OpLine %1 26 0
+               OpReturn
+               OpFunctionEnd

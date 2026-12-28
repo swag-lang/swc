@@ -22,27 +22,6 @@ private enum ImageUsage
     Normal
 }
 
-func projectAsset(root, asset: string)->String fail
-{
-    if not Utf8.startsWith(asset, "/Game/")
-    {
-        fail UnsupportedFormatError{"The Unreal asset is outside the project's /Game mount."}
-    }
-
-    let relative = asset[6 to]
-    for part in Tokenize.split(relative, "/", removeEmpty: false) where part == ".." or part == "." or not part.count
-    {
-        fail InvalidFormatError{"Invalid Unreal asset path."}
-    }
-
-    if Utf8.contains(relative, '\\'_u8) or Utf8.contains(relative, ':'_u8)
-    {
-        fail InvalidFormatError{"Invalid Unreal asset path."}
-    }
-
-    return Path.combine(root, Format.toString("%.uasset", relative))
-}
-
 impl MaterialLibrary
 {
     mtd material(scene: *Prism.Scene, root: string, package: *const Package, reference: s32)->u32
@@ -99,7 +78,7 @@ impl MaterialLibrary
     {
         let input    = try readSurface(root, package, object)
         var material = Prism.Material{name: String.from(package.name(object.nameIndex)), metallic: 0, roughness: 0.5,
-                                      alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
+                                      vertexColorChannels: .None, alphaMode: input.alphaMode, alphaCutoff: input.cutoff, doubleSided: input.doubleSided, unlit: input.unlit}
         var approximate = input.approximate
         let albedo      = ref input.values[cast(u32, SurfaceInput.BaseColor)]
         let normal      = ref input.values[cast(u32, SurfaceInput.Normal)]
@@ -108,6 +87,18 @@ impl MaterialLibrary
         let mask        = ref input.values[cast(u32, SurfaceInput.OpacityMask)]
         let coverage    = material.alphaMode == .Mask and mask.present ? mask : opacity
         let ao          = ref input.values[cast(u32, SurfaceInput.Occlusion)]
+        if albedo.vertexColor
+        {
+            if albedo.singleChannel
+            {
+                approximate = true
+            }
+            else
+            {
+                material.vertexColorChannels |= .Rgb
+            }
+        }
+
         if albedo.present
         {
             material.baseColor = {albedo.factor.x, albedo.factor.y, albedo.factor.z, 1}
@@ -128,6 +119,18 @@ impl MaterialLibrary
 
         if material.alphaMode != .Opaque and coverage.present
         {
+            if coverage.vertexColor
+            {
+                if coverage.singleChannel and coverage.channel == 3
+                {
+                    material.vertexColorChannels |= .Alpha
+                }
+                else
+                {
+                    approximate = true
+                }
+            }
+
             material.baseColor.w = Math.saturate(channelFactor(coverage))
             material.setTexture(.Opacity, try .redChannel(scene, root, coverage))
         }
@@ -178,6 +181,19 @@ impl MaterialLibrary
         }
 
         var key = Format.toString("%#%", value.texture, cast(u32, usage))
+        var first, second: Prism.TextureRef
+        if not value.blend.isEmpty()
+        {
+            first  = .texture(scene, root, ref value.blend[0], usage)
+            second = .texture(scene, root, ref value.blend[1], usage)
+            if not first.isPresent() and not second.isPresent()
+            {
+                return {}
+            }
+
+            key = Format.toString("blend%:%/%/%/%", first.texture, second.texture, textureFactorsKey(value.blend[0].factor), textureFactorsKey(value.blend[1].factor), textureFactorsKey(value.blendWeight))
+        }
+
         if usage == .Color and value.singleChannel
         {
             key += Format.toString("/channel%", value.channel)
@@ -202,15 +218,28 @@ impl MaterialLibrary
         var index = Prism.NoTexture
         catch
         {
-            let path    = try projectAsset(root, value.texture)
-            let package = try Package.load(path)
-            for object in package.exports where package.className(object) == "Texture2D"
+            if value.blend.isEmpty()
             {
-                var texture = try readTexture(ref package, object)
-                limitTextureSize(ref texture.image, .sideLimit)
-                prepareTexture(ref texture, usage, value)
-                index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
-                break
+                let path    = try projectAsset(root, value.texture)
+                let package = try Package.load(path)
+                for object in package.exports where package.className(object) == "Texture2D"
+                {
+                    var texture = try readTexture(ref package, object)
+                    limitTextureSize(ref texture.image, .sideLimit)
+                    prepareTexture(ref texture, usage, value)
+                    index = try .recordTexture(scene, #move texture.image, package.name(object.nameIndex))
+                    break
+                }
+            }
+            else
+            {
+                var texture = SourceTexture{image: blendColorImages(scene, first, second, value), srgb: true}
+                if not value.operations.isEmpty() or value.singleChannel
+                {
+                    prepareTexture(ref texture, usage, value)
+                }
+
+                index = try .recordTexture(scene, #move texture.image, value.texture)
             }
         }
 
@@ -427,13 +456,70 @@ private func channelFactor(value: *const SurfaceValue)->f32
 
 private func sameTextureCoordinates(a, b: *const Prism.TextureRef)->bool
 {
-    return a.texCoord == b.texCoord and
-           a.transform.offset.x == b.transform.offset.x and
-           a.transform.offset.y == b.transform.offset.y and
-           a.transform.scale.x == b.transform.scale.x and
-           a.transform.scale.y == b.transform.scale.y and
-           a.transform.rotation.radians == b.transform.rotation.radians and
-           a.transform.skew == b.transform.skew
+    return a.texCoord == b.texCoord and sameTextureTransform(a.transform, b.transform)
+}
+
+func sameTextureTransform(a, b: Prism.TextureTransform)->bool
+{
+    return a.offset == b.offset and
+           a.scale == b.scale and
+           a.rotation.radians == b.rotation.radians and
+           a.skew == b.skew
+}
+
+private func textureFactorsKey(factors: Vector4)->String
+{
+    return Format.toString("%,%,%,%", cast #bit (u32, factors.x), cast #bit (u32, factors.y), cast #bit (u32, factors.z), cast #bit (u32, factors.w))
+}
+
+func blendColorImages(scene: *const Prism.Scene, first, second: Prism.TextureRef, value: *const SurfaceValue)->Pixel.Image
+{
+    let firstImage  = first.isPresent() ? ref scene.images[scene.imageOf(first)] : null
+    let secondImage = second.isPresent() ? ref scene.images[scene.imageOf(second)] : null
+    let width       = Math.max(firstImage ? firstImage.width : 1, secondImage ? secondImage.width : 1)
+    let height      = Math.max(firstImage ? firstImage.height : 1, secondImage ? secondImage.height : 1)
+    let firstTint   = value.blend[0].factor
+    let secondTint  = value.blend[1].factor
+    var linear: [256] f32
+    for code in linear.count
+    {
+        linear[code] = Pixel.Color{r: cast(u8, code)}.toLinear().x
+    }
+
+    var image = Pixel.Image.create(width, height, .RGBA8)
+    for y in cast(u64, height)
+    {
+        for x in cast(u64, width)
+        {
+            let at = (y * cast(u64, width) + x) * 4
+            var a, b: Vector4
+            if firstImage
+            {
+                a = sampleColor(firstImage, x, y, width, height, linear) * firstTint
+            }
+
+            if secondImage
+            {
+                b = sampleColor(secondImage, x, y, width, height, linear) * secondTint
+            }
+
+            let result = firstImage and secondImage ? a + (b - a) * value.blendWeight : firstImage ? a : b
+            image.pixels[at]     = Pixel.linearToSrgbByte(Math.saturate(result.x))
+            image.pixels[at + 1] = Pixel.linearToSrgbByte(Math.saturate(result.y))
+            image.pixels[at + 2] = Pixel.linearToSrgbByte(Math.saturate(result.z))
+            image.pixels[at + 3] = 255
+        }
+    }
+
+    return #move image
+}
+
+private func sampleColor(image: *const Pixel.Image, x, y: u64, width, height: s32, linear: [..] const f32)->Vector4
+{
+    let sx = x * cast(u64, image.width) / cast(u64, width)
+    let sy = y * cast(u64, image.height) / cast(u64, height)
+    let at = (sy * cast(u64, image.width) + sx) * 4
+    return {linear[image.pixels[at]], linear[image.pixels[at + 1]], linear[image.pixels[at + 2]], 1}
 }
 
 private func sampleChannel(image: *const Pixel.Image, x, y: u64, width, height: s32, channel: u32)->u8

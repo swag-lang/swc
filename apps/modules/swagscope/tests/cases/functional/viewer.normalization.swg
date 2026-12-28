@@ -14,8 +14,8 @@ using Core, Gui, Viewers
     Swag.require(not pdf.previousButton.isEnabled() and pdf.nextButton.isEnabled())
     Swag.require(window.viewerBar.isLocallyVisible())
 
-    // The page controls float over the foot of the document rather than under it.
-    Swag.require(window.documentPanel.margin.w == 0 and window.documentArea().contains(window.viewerBar.position))
+    // Page controls cannot cover the bottom of the last page.
+    Swag.require(window.documentArea().bottom() <= window.viewerBar.position.y)
     Swag.require(pdf.zoomLabel.surfaceRect().y >= window.readingLine.surfaceRect().y)
     window.showSearch()
     host.keyPress(.PageDown, .Control)

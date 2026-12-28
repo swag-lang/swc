@@ -4,27 +4,27 @@
 // The push constants of [[accumulateSignal]] and [[accumulateGather]].
 struct TemporalPush
 {
-    view:                u32       // Record of the view buffer.
-    depth:               u32       // Depth of the G-buffer.
-    normals:             u32       // Normals of the G-buffer.
-    motion:              u32       // Motion of the G-buffer: current minus previous texture coordinates.
-    current:             u32       // Signal of this frame, sampled.
-    guide:               u32       // Guide of the signal's resolution.
-    history:             u32       // Previous image of the history, sampled.
-    previousDepth:       u32       // Linear depth of the previous frame, sampled.
-    destination:         u32       // Current image of the history.
-    previousLength:      u32       // State of the previous history.
-    historyLengthOutput: u32       // Image of the state of the current history, described at [[HistoryState]].
-    scale:               u32       // Full-resolution texels per signal texel along each axis: 1 or 2.
-    signalSize:          U32x2     // Texels of the signal.
-    hitDistance:         u32       // Mean world-space distance to the signal's accepted hits, or zero.
-    cut:                 u32       // Camera cut flag of the frame, sampled, with `TemporalCutTested`.
-    flags:               u32       // `TemporalHistoryValid` and `TemporalCutTested`.
-    blend:               f32       // Weight of the current signal in a steady state.
-    depthTolerance:      f32       // Relative depth difference past which the history is dropped.
-    clipGamma:           f32       // Deviations of the neighborhood the history may stay from its mean.
-    probeAge:            u32       // Frames since the cascades were initialized.
-    editAge:             u32       // Frames since the last edit of the lighting, the largest value while it is animated.
+    view:                ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:               Sampled     // Depth of the G-buffer.
+    normals:             Sampled     // Normals of the G-buffer.
+    motion:              Sampled     // Motion of the G-buffer: current minus previous texture coordinates.
+    current:             Sampled     // Signal of this frame, sampled.
+    guide:               Sampled     // Guide of the signal's resolution.
+    history:             Sampled     // Previous image of the history, sampled.
+    previousDepth:       Sampled     // Linear depth of the previous frame, sampled.
+    destination:         Texels!{.Rgba16F}     // Current image of the history.
+    previousLength:      Sampled     // State of the previous history.
+    historyLengthOutput: u32         // Image of the state of the current history, described at [[HistoryState]].
+    scale:               u32         // Full-resolution texels per signal texel along each axis: 1 or 2.
+    signalSize:          U32x2       // Texels of the signal.
+    hitDistance:         Sampled     // Mean world-space distance to the signal's accepted hits, or zero.
+    cut:                 Sampled     // Camera cut flag of the frame, sampled, with `TemporalCutTested`.
+    flags:               u32         // `TemporalHistoryValid` and `TemporalCutTested`.
+    blend:               f32         // Weight of the current signal in a steady state.
+    depthTolerance:      f32         // Relative depth difference past which the history is dropped.
+    clipGamma:           f32         // Deviations of the neighborhood the history may stay from its mean.
+    probeAge:            u32         // Frames since the cascades were initialized.
+    editAge:             u32         // Frames since the last edit of the lighting, the largest value while it is animated.
 }
 
 const TemporalHistoryValid = 1_u32     // The previous image holds the last frame's result.
@@ -150,14 +150,14 @@ private struct SurfaceHistory
 // Drop bilinear taps across depth boundaries before interpolating radiance or coverage.
 private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, uv: F32x2, depth: f32)->SurfaceHistory
 {
-    let errors    = Swag.abs(Swag.Gpu.gather(textureAt(push.previousDepth), samplerAt(view.samplers.x), uv).wzxy - depth)
+    let errors    = Swag.abs(Swag.Gpu.gather(push.previousDepth.texture(), view.nearest().sampler(), uv).wzxy - depth)
     let tolerance = push.depthTolerance * view.reach(depth)
     if Swag.vecAll(errors <= tolerance)
     {
-        return {sampleTexture(push.history, view.samplers.y, uv), sampleTexture(push.previousLength, view.samplers.y, uv), 1}
+        return {push.history.sample(view.linear(), uv), push.previousLength.sample(view.linear(), uv), 1}
     }
 
-    let size     = textureExtent(push.previousDepth)
+    let size     = push.previousDepth.extent()
     let position = uv * cast(F32x2, size) - 0.5
     let base     = cast(S32x2, Swag.floor(position))
     let f        = fraction(position)
@@ -174,8 +174,8 @@ private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, 
         let weight        = tent.x * tent.y
         let tap           = Swag.min(Swag.max(base + offset, 0), size - 1)
         result.support += weight
-        result.value   += fetchTexel(push.history, tap) * weight
-        result.state   += fetchTexel(push.previousLength, tap) * weight
+        result.value   += push.history.fetch(tap) * weight
+        result.state   += push.previousLength.fetch(tap) * weight
     }
 
     let share = 1 / Swag.max(result.support, 1e-5)
@@ -266,7 +266,7 @@ private func gatherNeighborhood(push: *const TemporalPush, view: *const ScreenVi
     let p          = cast(F32x2, pixel) + 0.5
     let across     = view.isOrthographic() ? splat2(0) : (p * view.viewport.zw * 2 - 1 - view.jitter.xy) / view.projection.xy
     let footprint  = Swag.max(Swag.abs(texelScale.y) * view.spread(center.depth), 1e-6)
-    let motion     = fetchTexel(push.motion, pixel).xyz
+    let motion     = push.motion.fetch(pixel).xyz
     let travel     = motion.xy * view.viewport.xy
     let moving     = smoothstep(0.35, 1.8, Swag.vecLength(travel))
     let taps       = gatherTaps(push, view, cell, p, travel, value.w, Swag.abs(normal.z), moving)
@@ -301,7 +301,7 @@ private func gatherNeighborhood(push: *const TemporalPush, view: *const ScreenVi
         let shift   = across * away + cast(F32x2, at) * texelScale * view.spread(other.depth)
         let plane   = Swag.abs(Swag.vecDot(normal, cast(F32x3, [shift.x, shift.y, -away]))) / footprint
         let support = smoothstep(0.8, 0.99, Swag.vecDot(center.normal, other.normal)) * (1 - smoothstep(0.25, 1, plane))
-        let light   = fetchTexel(push.current, q)
+        let light   = push.current.fetch(q)
         let share   = taps.weight * support
         supportSum += share
         sum        += light.xyz * (share * light.w)
@@ -350,14 +350,14 @@ private func historyConfidence(push: *const TemporalPush, view: *const ScreenVie
         return 0
     }
 
-    let previous = cast(S32x2, uv * cast(F32x2, textureExtent(push.previousDepth)))
+    let previous = cast(S32x2, uv * cast(F32x2, push.previousDepth.extent()))
     let expected = Swag.exp2(motion.z)
-    if Swag.abs(fetchTexel(push.previousDepth, previous).x - expected) >= Swag.min(push.depthTolerance, 0.02) * expected
+    if Swag.abs(push.previousDepth.fetch(previous).x - expected) >= Swag.min(push.depthTolerance, 0.02) * expected
     {
         return 0
     }
 
-    return smoothstep(3, 14, fetchTexel(push.previousLength, previous).x)
+    return smoothstep(3, 14, push.previousLength.fetch(previous).x)
 }
 
 // Returns the light of a receiver that has just entered the view.
@@ -384,7 +384,7 @@ private func enteringGather(push: *const TemporalPush, view: *const ScreenView, 
     }
 
     // In perspective reciprocal depth is affine along a projected plane. Extrapolate the two depths back to step zero.
-    let z: F32x2 = [sampleTexture(push.previousDepth, view.samplers.y, q).x, sampleTexture(push.previousDepth, view.samplers.y, r).x]
+    let z: F32x2 = [push.previousDepth.sample(view.linear(), q).x, push.previousDepth.sample(view.linear(), r).x]
     if Swag.min(z.x, z.y) <= 0
     {
         return current
@@ -395,11 +395,11 @@ private func enteringGather(push: *const TemporalPush, view: *const ScreenView, 
     let error    = Swag.abs(Swag.vecDot(relative - 1, cast(F32x2, [start + 1, -start])))
     let plane    = 1 - smoothstep(0.002, 0.01, error)
     let reach    = smoothstep(1, 2, speed) * (1 - smoothstep(24, 48, speed))
-    var prior    = sampleTexture(push.history, view.samplers.y, q)
+    var prior    = push.history.sample(view.linear(), q)
     if isTurning and plane > 0
     {
-        let farther  = sampleTexture(push.history, view.samplers.y, r)
-        let middle   = sampleTexture(push.history, view.samplers.y, 0.5 * (q + r))
+        let farther  = push.history.sample(view.linear(), r)
+        let middle   = push.history.sample(view.linear(), 0.5 * (q + r))
         let coverage = Swag.min(prior.w, Swag.min(middle.w, farther.w))
         prior = mix(prior, 0.25 * (prior + farther) + 0.5 * middle, coverage)
     }
@@ -450,7 +450,7 @@ private func loadTile!{Signal: TemporalSignal}(push: *const TemporalPush, view: 
         let slot      = i
         i += lanes
         let cell  = Swag.min(Swag.max(tile.first + at, 0), last)
-        var value = fetchTexel(push.current, cell)
+        var value = push.current.fetch(cell)
         if Signal == .Reflections
         {
             // A negative coverage marks a surface whose reflection is not traced. It is no miss: its neighbors must not lose coverage
@@ -484,7 +484,7 @@ private func loadTile!{Signal: TemporalSignal}(push: *const TemporalPush, view: 
 
         if Signal == .Reflections or Signal == .Diffuse
         {
-            tileHits!{Signal}()[slot] = fetchTexel(push.hitDistance, cell).x
+            tileHits!{Signal}()[slot] = push.hitDistance.fetch(cell).x
         }
     }
 }
@@ -886,8 +886,8 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
         return
     }
 
-    let destination = imageAt!{.Rgba16F}(push.destination)
-    let stored      = fetchTexel(push.depth, p).x
+    let destination = push.destination.image()
+    let stored      = push.depth.fetch(p).x
     if stored >= 1 or (Signal == .Reflections and IsTileTraced == 0)
     {
         Swag.Gpu.store(destination, p, [0, 0, 0, IsColor ? 0.0_f32 : 1.0_f32])
@@ -897,7 +897,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
 
     let depth   = view.linearDepth(stored)
     let surface = readGBuffer(push.normals, p)
-    let motion  = fetchTexel(push.motion, p).xyz
+    let motion  = push.motion.fetch(p).xyz
     let speed   = Swag.vecLength(motion.xy * size)
     let uv      = texelCenter(p, size)
     var clip    = 1.0_f32
@@ -934,7 +934,7 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
 
     // Reproject and test the history.
     let previous = view.previousRasterCoordinates(uv, motion.xy, push.previousDepth)
-    let isCut    = (push.flags & TemporalCutTested) != 0 and fetchTexel(push.cut, [0, 0]).x > 0.5
+    let isCut    = (push.flags & TemporalCutTested) != 0 and push.cut.fetch([0, 0]).x > 0.5
     let isValid  = (push.flags & TemporalHistoryValid) != 0 and not isCut
     var length   = isSampled ? 1.0_f32 : 0.0_f32
     if Signal == .Gather

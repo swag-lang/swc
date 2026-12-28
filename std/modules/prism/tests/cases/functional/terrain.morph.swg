@@ -14,13 +14,13 @@ func morphTestSurface(x, z: f64)->TerrainSample fail
 
 func morphTestVertices(device: *CpuDevice, buffer: BufferHandle)->[..] const Vertex
 {
-    let bytes = (expect device.buffer(buffer)).data.toSlice()
+    let bytes = (expect device.bufferBytes(buffer))
     return Swag.makeSlice(cast([*] const Vertex, bytes.buffer), MorphTestCount)
 }
 
 func morphTestPaint(device: *CpuDevice, buffer: BufferHandle)->[..] const Vector4
 {
-    let bytes = (expect device.buffer(buffer)).data.toSlice()
+    let bytes = (expect device.bufferBytes(buffer))
     return Swag.makeSlice(cast([*] const Vector4, bytes.buffer), MorphTestCount)
 }
 

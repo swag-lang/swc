@@ -10,11 +10,11 @@ using Core, Core.Math
     defer closeTestDevice(device)
     let gpu:  IDevice = device
     let data: [4] u8  = [2, 4, 6, 8]
-    device.captureTransfers = true
+    device.setTransferCapture(true)
     let buffer = expect gpu.createBuffer({size: data.count, usage: .Storage}, data)
     defer gpu.destroyBuffer(buffer)
-    device.captureTransfers = false
-    let sequence = device.streamSequence
+    device.setTransferCapture(false)
+    let sequence = device.latestTransferSequence()
     Swag.require(sequence > 0 and not device.streamDone(sequence))
     device.sealStreamBatch()
 
@@ -45,13 +45,13 @@ using Core, Core.Math
 
         Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements))
         let prepared = unwrap image.preparation
-        prepared.work.wait()
+        prepared.waitForPreparation()
         Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements))
-        prepared.work.wait()
-        Swag.require(prepared.stage == .Views)
+        prepared.waitForPreparation()
+        Swag.require(prepared.needsViews())
 
-        device.captureTransfers = true
-        defer device.captureTransfers = false
+        device.setTransferCapture(true)
+        defer device.setTransferCapture(false)
         var uploads: Array!{BufferHandle}
         defer
         {
@@ -94,8 +94,8 @@ using Core, Core.Math
     {
         scope
         {
-            device.captureTransfers = true
-            defer device.captureTransfers = false
+            device.setTransferCapture(true)
+            defer device.setTransferCapture(false)
             expect pending.writeSnapshot(device, published, values, kept, appendOnly)
         }
 

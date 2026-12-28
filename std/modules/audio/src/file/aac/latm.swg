@@ -3,6 +3,7 @@
 //! Not supported: Error-protected and unsynchronized streams, and writing LATM.
 //! Role: This file finds the elements of a synchronized stream and builds the streamed packet sound of a file.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 

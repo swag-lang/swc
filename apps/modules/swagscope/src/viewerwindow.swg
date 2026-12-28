@@ -79,6 +79,7 @@ struct ViewerWindow
         searchGroup:             *Wnd
         searchNavigation:        *Wnd
         searchBox:               *EditBox
+        searchTarget:            *Label
         searchCountLabel:        *Label
         searchPrevious:          *IconButton
         searchNext:              *IconButton
@@ -158,6 +159,7 @@ struct ViewerWindow
     fileRegex:               FileRegexSearch
     searchQuery:             String
     searchToolTip:           String
+    searchPlaceholder:       String
     searchError:             String
     searchCarry:             String
     searchCarryBase:         u64
@@ -293,8 +295,8 @@ struct ViewerWindow
     fullScreenRestoreFlags:    SurfaceFlags
     pdfPresentation:           PdfPresentation
 
-    // The viewer's commands float over the foot of the document while the pointer moves, and
-    // leave once it rests; the search floats at the top while it is asked for.
+    // Playback and full-screen overlays follow pointer activity. Document controls
+    // stay in their own row, and Find takes a row above the document.
     viewerBarShown:   bool
     lensBytes:        Array!{u8}     // The open file as the lens searches it, read on its first question.
     lensBytesFile:    String         // The file `lensBytes` holds.
@@ -541,6 +543,11 @@ impl IWnd for ViewerWindow
 
         ViewerWindow.fitDocumentPanes(.mainSplitter, .clientRect().width)
         .placeInformation()
+        if .shortSearch() and .compactInformation()
+        {
+            .closeInformation()
+        }
+
         .updateDocumentInsets()
         .layoutFloatingParts()
     }
@@ -1385,13 +1392,24 @@ impl ViewerWindow
         .layoutViewerBar()
     }
 
-    // Whether the viewer's commands may leave the stage. Every viewer floats them over its
-    // document; only a held transport stays on it.
+    // Document commands get their own row. Playback transports keep their native
+    // overlay and idle behaviour, as does a full-screen presentation.
+    mtd reservesViewerBar()->bool => not .fullScreen and .currentView != null and
+                                     not (.currentView is Viewers.Film.Panel) and
+                                     not (.currentView is Viewers.Sound.Panel) and
+                                     not (.currentView is Viewers.Picture.Panel)
+
+    // Whether the viewer's commands may leave the stage.
     mtd concealsViewerBar()->bool => .fullScreen or .usesTimedViewerBar()
 
     // Whether the viewer's commands leave once the pointer rests, like a video player's.
     mtd usesTimedViewerBar()->bool
     {
+        if .currentCommands and .reservesViewerBar()
+        {
+            return false
+        }
+
         // Nothing stands behind a sound's transport: a single view keeps it on the stage.
         if .currentView is Viewers.Sound.Panel
         {
@@ -1493,7 +1511,8 @@ impl ViewerWindow
     {
         let commands = visibleViewerCommands(.currentCommands)
         let compact  = .compactVideoCell()
-        let visible  = commands != null and (not .concealsViewerBar() or .viewerBarShown)
+        let visible  = commands != null and not .compactInformation() and not .shortSearch() and
+                       (not .concealsViewerBar() or .viewerBarShown)
         .showViewerOverlay(.viewerBar, visible, animate: commands != null)
         .refreshPaneBar()
         defer
@@ -1511,13 +1530,14 @@ impl ViewerWindow
 
         let metrics = .themeMetrics()
         let area    = .documentArea()
-        let inset   = compact ? metrics.miniBar_Distance : metrics.floating_Inset
+        let inset   = compact or .reservesViewerBar() and area.width < 400 ? metrics.miniBar_Distance : metrics.floating_Inset
         let pad     = .viewerBar.padding
         let room    = Math.max(area.width - 2 * inset - pad.x - pad.z, 0)
         let wanted  = commands.preferredSize.x > 0 ? commands.preferredSize.x : room
         let width   = Math.min(wanted, room)
         let height  = commands.position.height + pad.y + pad.w
-        let bottom  = area.bottom() + .documentPanel.margin.w - (.readingLine.isLocallyVisible() ? metrics.miniBar_Distance : inset)
+        let gap     = .readingLine.isLocallyVisible() or .reservesViewerBar() ? metrics.miniBar_Distance : inset
+        let bottom  = area.bottom() + .documentPanel.margin.w - gap
         .viewerBar.setPosition(Math.Rectangle{Math.round(area.horzCenter() - (width + pad.x + pad.z) * 0.5), bottom - height, width + pad.x + pad.z, height}, computeLayout: false)
         commands.dockStyle = .None
         commands.setPosition(Math.Rectangle{pad.x, pad.y, width, commands.position.height}, computeLayout: false)
@@ -1566,6 +1586,12 @@ impl ViewerWindow
         return null
     }
 
+    private mtd shortSearch()->bool => .searchBar != null and .searchBar.isLocallyVisible() and not .sharedFind() and .clientRect().height < 280
+
+    // A short cell can otherwise leave only the title of the floating sheet visible.
+    private mtd compactInformation()->bool => .infoSheet != null and not .infoSheet.docked and
+                                              .infoSheet.isLocallyVisible() and .clientRect().height < 360
+
     // Aligns the query with the active viewer's header or the document's right edge.
     mtd layoutSearchBar()
     {
@@ -1577,7 +1603,7 @@ impl ViewerWindow
 
         if .infoSheet.docked
         {
-            .setInformationMargins(.fullScreen ? 0 : .stripInset(), 0)
+            .setInformationMargins(.fullScreen or .sharedInformation() ? 0 : .stripInset(), 0)
         }
 
         let floats       = not .infoSheet.docked
@@ -1586,11 +1612,21 @@ impl ViewerWindow
         let strip        = .stripInset()
         let sheetTop     = Math.max(sheetArea.y, strip) + sheetMetrics.floating_Inset
         let workBottom   = visibleViewerCommands(.currentCommands) ? Math.min(sheetArea.bottom(), .viewerBar.position.y) : sheetArea.bottom()
-        let sheetBottom  = Math.max(.clientRect().bottom() - workBottom, 0)
-        let sheetBase    = sheetTop - Math.max(sheetMetrics.floating_Inset, .stripInset())
+        let compactSheet = .compactInformation()
+        let foot         = compactSheet ? sheetArea.bottom() + .documentPanel.margin.w : workBottom
+        let trim         = compactSheet ? sheetMetrics.floating_Inset - SearchGroupSpacing : 0
+        let sheetBottom  = Math.max(.clientRect().bottom() - foot, 0) - trim
+        let sheetBase    = sheetTop - trim - Math.max(sheetMetrics.floating_Inset, strip)
         if .isExploring()
         {
             .searchBar.hide()
+            if .workspace and .searchBar.parent == .workspace
+            {
+                .searchBar.setParent(me)
+                .searchBar.owner = null
+                .workspace.layoutScene()
+            }
+
             .explorer!.layoutTools()
             let header      = .explorer.header.surfaceRect()
             let toolsBottom = .surfaceToLocal(Math.Point{header.x, header.bottom()}).y
@@ -1604,7 +1640,9 @@ impl ViewerWindow
         }
 
         let comparison = .searchShown ? .lineComparison() : null
-        let parent     = comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
+        let shared     = .sharedFind()
+        let wasShared  = .workspace and .searchBar.parent == .workspace
+        let parent     = shared ? cast(*Wnd, unwrap .workspace) : comparison ? cast(*Wnd, comparison) : cast(*Wnd, me)
         if .searchBar.parent != parent
         {
             .searchBar.setParent(parent)
@@ -1626,6 +1664,11 @@ impl ViewerWindow
             .searchGroup.setPosition({origin.x, origin.y, slot.width, slot.height}, computeLayout: false)
             .searchGroup.show(traceSearch.isVisible())
             .searchGroup.bringToFront()
+            if floats and .infoSheet.isLocallyVisible()
+            {
+                .infoSheet.bringToFront()
+            }
+
             .arrangeSearchControls(slot.width, slot.height, rowY: 0, compact: false, inlineTrace: true)
             return
         }
@@ -1634,12 +1677,10 @@ impl ViewerWindow
         .searchGroup.show()
 
         let metrics          = .themeMetrics()
-        let inset            = metrics.floating_Inset
+        let inset            = shared or sheetArea.width < 560 or .shortSearch() ? SearchGroupSpacing : metrics.floating_Inset
         let height           = themeActionButtonSize(metrics)
-        var area             = comparison ? comparison.captionArea(.workspace!.scene()!.active) : sheetArea
+        var area             = shared ? .workspace!.clientRect() : comparison ? comparison.captionArea(.workspace!.scene()!.active) : sheetArea
         let pad              = .searchBar.padding
-        let fullWidth        = Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
-        let compact          = fullWidth - pad.x - pad.z < 400
         var sheetBelowSearch = false
         if not comparison and floats and .infoSheet.isLocallyVisible()
         {
@@ -1651,15 +1692,31 @@ impl ViewerWindow
             }
         }
 
-        let width         = Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
-        let innerWidth    = Math.max(width - pad.x - pad.z, 0)
-        let top           = (comparison ? area.bottom() : strip) + inset * 0.5
+        // The tab already identifies the file in a single view. Only a grid needs a target.
+        let width         = Math.min(shared ? 620_f32 : 600_f32, Math.max(area.width - 2 * inset, 0))
+        var targetWidth   = 0.0_f32
+        if shared
+        {
+            let path = .logicalFile()
+            let name = Path.fileName(path) orelse path
+            let text = Painter.measureString(name, unwrap .searchTarget.font().regular).width
+            targetWidth = Math.min(Math.ceil(text) + 20, Math.min(144.0, Math.max(0, width - 360)))
+            .searchTarget.setText(name)
+            .searchTarget.toolTip = path
+        }
+
+        let innerWidth    = Math.max(width - pad.x - pad.z - targetWidth, 0)
+        // Decide after removing the sheet and gutters. Prefer one row in a short grid cell.
+        let compact       = innerWidth < 256 or innerWidth < 264 and .clientRect().height >= 360
+        let top           = (shared ? .workspace!.stripInset() : comparison ? area.bottom() : strip) + inset * 0.5
         let rowY          = compact ? height + SearchGroupSpacing : 0
         let contentHeight = height + rowY
         let inlineResults = .searchResults.isLocallyVisible() and not .searchResults.projected
         let resultGap     = inlineResults ? metrics.panel_GutterSize : 0
         let available     = Math.max(0, area.bottom() - top - contentHeight - 2 * inset)
-        let resultHeight  = inlineResults ? .searchResults.heightFor(available) : 0
+        // The match list scrolls. Leave room for the grid and the inspector below it.
+        let resultRoom    = shared ? Math.min(available, Math.floor(area.height / 3)) : available
+        let resultHeight  = inlineResults ? .searchResults.heightFor(resultRoom) : 0
         let totalHeight   = contentHeight + resultGap + resultHeight + pad.y + pad.w
         let resized       = .searchBar.position.height != totalHeight
         let sheetInset    = Math.max(sheetBase, sheetBelowSearch and .searchBar.isLocallyVisible() ? totalHeight + inset : 0)
@@ -1668,11 +1725,20 @@ impl ViewerWindow
             .setInformationMargins(sheetInset, sheetBottom)
         }
 
-        .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
-        .searchGroup.setPosition({pad.x, pad.y, innerWidth, contentHeight}, computeLayout: false)
+        // The shared row spans the whole window, including any inspector. Its
+        // centre stays put as focus changes or the inspector opens and closes.
+        let left = comparison ? area.right() - inset - width : Math.round(area.horzCenter() - width * 0.5)
+        .searchBar.setPosition({left, top, width, totalHeight}, computeLayout: false)
+        .searchTarget.show(targetWidth > 0)
+        if targetWidth > 0
+        {
+            .searchTarget.setPosition({pad.x, pad.y, Math.max(0, targetWidth - 12), height}, computeLayout: false)
+        }
+
+        .searchGroup.setPosition({pad.x + targetWidth, pad.y, innerWidth, contentHeight}, computeLayout: false)
         if inlineResults
         {
-            .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth, resultHeight})
+            .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth + targetWidth, resultHeight})
         }
         else if .searchResults.projected
         {
@@ -1680,6 +1746,11 @@ impl ViewerWindow
         }
 
         .arrangeSearchControls(innerWidth, height, rowY, compact)
+        if shared != wasShared or shared and resized
+        {
+            .workspace!.layoutScene()
+        }
+
         if .searchBar.isLocallyVisible()
         {
             .searchBar.bringToFront()
@@ -1713,9 +1784,11 @@ impl ViewerWindow
         if showNavigation
         {
             let countText = .searchCountLabel.text()
-            var count     = Math.max(SearchCountWidth,
-                                     Painter.measureString(countText, unwrap .searchCountLabel.font().regular).width + SearchGroupSpacing)
-            if inlineTrace and (not countText.count or width < count + navigationWidth + metrics.inspector_LabelWidth)
+            let measured  = Painter.measureString(countText, unwrap .searchCountLabel.font().regular).width + SearchGroupSpacing
+            let fieldRoom = compact ? 0.0 : 112.0
+            let countRoom = right - navigationWidth - 2 * SearchGroupSpacing - fieldRoom
+            var count     = Math.min(countRoom, Math.max(SearchCountWidth, measured))
+            if count < Math.max(measured, 28) or inlineTrace and (not countText.count or width < count + navigationWidth + metrics.inspector_LabelWidth)
             {
                 count = 0
             }
@@ -1739,6 +1812,16 @@ impl ViewerWindow
 
         let fieldWidth = compact ? width - height - SearchGroupSpacing : right - (inlineTrace ? 0 : SearchGroupSpacing)
         .searchBox.setPosition({0, 0, Math.max(fieldWidth, 0), height})
+        let hint        = .searchPlaceholder.toString()
+        let shortHint   = .searchFilterMode ? appStrings().ui_FilterMode : appStrings().ui_SearchMode
+        let available   = fieldWidth - height - 12
+        let font        = unwrap .searchBox.font().regular
+        let fits        = Painter.measureString(hint, font).width <= available
+        let placeholder = fits ? hint : Painter.measureString(shortHint, font).width <= available ? shortHint : ""
+        if .searchBox.name.text != placeholder
+        {
+            .searchBox.setPlaceholder(placeholder)
+        }
     }
 
     mtd canPresentPdf(view: *Wnd)->bool

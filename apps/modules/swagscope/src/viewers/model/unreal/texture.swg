@@ -23,7 +23,7 @@ private struct TextureSource
     hasBlocks:     bool
 }
 
-func readTexture(package: *const Package, object: ObjectExport)->SourceTexture fail
+func readTexture(package: *const Package, object: ObjectExport, maximumPixels = MaximumTexturePixels)->SourceTexture fail
 {
     var result: SourceTexture
     var source: TextureSource
@@ -43,7 +43,7 @@ func readTexture(package: *const Package, object: ObjectExport)->SourceTexture f
 
     if not source.width or
        not source.height or
-       cast(u64, source.width) * source.height > MaximumTexturePixels or
+       cast(u64, source.width) * source.height > maximumPixels or
        source.layers > 1 or
        source.slices > 1 or
        source.hasBlocks
@@ -62,8 +62,9 @@ func readTexture(package: *const Package, object: ObjectExport)->SourceTexture f
         fail UnsupportedFormatError{"The Unreal texture has no editor source pixels."}
     }
 
-    let payload = package.version ? try readEditorPayload(package, ref reader, MaximumTextureBytes) :
-                  try readLegacyPayload(package, ref reader, MaximumTextureBytes)
+    let limit   = Math.min(MaximumTextureBytes, maximumPixels * 8)
+    let payload = package.version ? try readEditorPayload(package, ref reader, limit) :
+                  try readLegacyPayload(package, ref reader, limit)
     result.image = try decodeTextureSource(ref source, payload.toSlice())
     return #move result
 }
@@ -97,7 +98,7 @@ private func decodeTextureSource(source: *const TextureSource, bytes: [..] const
     let jpeg = bytes.count >= 2 and bytes[0] == 0xFF and bytes[1] == 0xD8
     if png or jpeg
     {
-        let options = Pixel.DecodeOptions{maxPixels: MaximumTexturePixels, decodeMetadata: false}
+        let options = Pixel.DecodeOptions{maxPixels: cast(u64, source.width) * source.height, decodeMetadata: false}
         var image   = try Pixel.Image.decode(bytes, options)
         if image.width != source.width or image.height != source.height
         {

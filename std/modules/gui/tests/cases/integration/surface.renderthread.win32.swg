@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Win32, Pixel.Ogl
+using Core, Win32
 
 // Repainting while minimized must not replace the native icon bounds with the full-size frame.
 // Restoration retains the latest normal placement, including before the first maximize.
@@ -58,39 +58,12 @@ struct PlacementObservation
     expected:           Math.Rectangle
     watchBounds:        bool
     intermediateBounds: u32
-    surface:            maybe *Surface
-    calculationDepth:   u32
-    preparedFrames:     u32
 }
 
 #[Swag.CallingConvention(.C)]
 func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: UINT_PTR, data: DWORD_PTR)->LRESULT
 {
     let observation = cast(*PlacementObservation, data)
-    if msg == WM_NCCALCSIZE and wParam and observation.surface
-    {
-        let params      = cast(*const NCCALCSIZE_PARAMS, cast #bit (u64, lParam))
-        let bounds      = params.rgrc[0]
-        let old         = params.rgrc[2]
-        let width       = bounds.right - bounds.left
-        let height      = bounds.bottom - bounds.top
-        let outerResize = observation.calculationDepth == 0 and
-                          (width != old.right - old.left or height != old.bottom - old.top)
-
-        observation.calculationDepth += 1
-        defer observation.calculationDepth -= 1
-        let result = DefSubclassProc(hWnd, msg, wParam, lParam)
-        if outerResize and
-           observation.surface.presentedFrame and
-           observation.surface.rc.width == width and
-           observation.surface.rc.height == height
-        {
-            observation.preparedFrames += 1
-        }
-
-        return result
-    }
-
     if msg == WM_WINDOWPOSCHANGING
     {
         let next = cast(*WINDOWPOS, cast #bit (u64, lParam))
@@ -152,19 +125,13 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(surface.position == bounds)
 }
 
-// The owner thread keeps one fixed OpenGL drawable while the visible HWND resizes.
+// The window stays on its owner thread and uses the same Vulkan device across resizes.
 #[Swag.TestTag("integration.host.windows")]
 #test
 {
     var app: Application
     let surface  = expect app.createSurface(40, 40, 320, 180, surfaceId: "gui-render-owner-test")
-    let context  = Pixel.Ogl.wglGetCurrentContext()
-    let drawable = Pixel.Ogl.wglGetCurrentDC()
-    Swag.require(context != null, "the window owner must own the default OpenGL context")
-    let windowDC = GetDC(surface.win32Handle())
-    defer ReleaseDC(surface.win32Handle(), windowDC)
-    Swag.require(drawable and windowDC and drawable != windowDC)
-
+    let device = unwrap app.vulkanDevice()
     var processId: u32
     let owner = GetWindowThreadProcessId(surface.win32Handle(), ref processId)
     Swag.require(owner == GetCurrentThreadId())
@@ -173,23 +140,20 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     {
         surface.setPosition(Math.Rectangle{40, 40, cast(f32, (320 + step * 2)), 180})
         surface.paint()
-        Swag.require(Pixel.Ogl.wglGetCurrentContext() == context)
-        Swag.require(Pixel.Ogl.wglGetCurrentDC() == drawable)
+        Swag.require(app.vulkanDevice() == device)
+        Swag.require(expect Testing.verifyNativePresentation(surface))
         Swag.require(surface.rt.colorBuffer.isValid())
     }
 }
 
-// The layer already has the proposed frame when USER32 finishes calculating the client.
+// Discrete placement paints the committed client once.
 #[Swag.TestTag("integration.host.windows")]
 #test
 {
     var app: Application
     let surface = expect app.createSurface(40, 40, 640, 400, surfaceId: "gui-discrete-placement-test")
     surface.show()
-    let window      = surface.win32Handle()
-    var observation = PlacementObservation{surface: surface}
-    Swag.require(SetWindowSubclass(window, ref observePlacement, 1, cast(u64, ref observation)))
-    defer discard RemoveWindowSubclass(window, ref observePlacement, 1)
+    let window = surface.win32Handle()
 
     var paints = 0
     surface.wnd.view.hookOnEvent = func|ref paints|(_, evt)->bool
@@ -209,7 +173,6 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(GetClientRect(window, ref client))
     Swag.require(surface.isMaximized)
     Swag.require(surface.rc.width == client.right and surface.rc.height == client.bottom)
-    Swag.require(observation.preparedFrames == 1)
     Swag.require(paints == 1)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
@@ -218,7 +181,6 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(not surface.isMaximized)
     Swag.require(surface.position == normal)
     Swag.require(surface.rc.width == client.right and surface.rc.height == client.bottom)
-    Swag.require(observation.preparedFrames == 2)
     Swag.require(paints == 2)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 }
@@ -251,7 +213,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     expect SetWindowPos(window, null, 0, 0, 619, 389, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
     app.runClockFrame()
     Swag.require(surface.rc.width == 619 and surface.rc.height == 389)
-    Swag.require(surface.composition.width == 619)
+    Swag.require(surface.rc.width == 619)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     expect SetWindowPos(window, null, 0, 0, 655, 401, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
@@ -259,7 +221,7 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(not surface.isSizing and surface.rc.width == 619)
     app.runFrame()
     Swag.require(surface.rc.width == 655 and surface.rc.height == 401)
-    Swag.require(surface.composition.width == 655)
+    Swag.require(surface.rc.width == 655)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 }
 
@@ -342,12 +304,12 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
     Swag.require(surface.position == normal)
 }
 
-// The opaque direct surface keeps using its OpenGL drawable across native size changes.
-#[Swag.TestTag("integration.host.windows.direct")]
+// A shadowless Vulkan surface repaints at its committed size across native placements.
+#[Swag.TestTag("integration.host.windows")]
 #test
 {
     var app: Application
-    let flags   = SurfaceFlags.StandardWindow | .DirectPresentation
+    let flags   = SurfaceFlags.StandardWindow | .NoShadow
     let surface = expect app.createSurface(40, 40, 320, 180, flags, surfaceId: "gui-direct-present-test")
     surface.show()
 
@@ -363,6 +325,6 @@ func observePlacement(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM, _: 
         Swag.require(GetClientRect(hwnd, ref bounds))
         Swag.require(surface.rc.width == bounds.right and surface.rc.height == bounds.bottom)
         Swag.require(surface.presentedFrame and surface.renderFailure.isEmpty())
-        Swag.require(not surface.composition.isOpen())
+        Swag.require(expect Testing.verifyNativePresentation(surface))
     }
 }

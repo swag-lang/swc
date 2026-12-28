@@ -62,9 +62,9 @@ const WideStage   = #run fillStage(64)
 // error.
 #test
 {
-    let source = Vulkan.Shader.Source{text: NarrowStage, stage: .Compute}
+    let source = Gpu.Vulkan.Shader.Source{text: NarrowStage, stage: .Compute}
     let words  = expect compileStage(source.text)
-    let stage  = expect Vulkan.Shader.Reflection.parse(words.toSlice())
+    let stage  = expect Gpu.Vulkan.Shader.Reflection.parse(words.toSlice())
     Swag.require(stage.workgroupSize[0] == 32 and stage.bindings.count == 1)
     Swag.require(stage.bindings[0].set == 1 and
                  stage.bindings[0].binding == 3 and
@@ -110,7 +110,7 @@ func writeShaderFile(directory: string, name: string, text: string)
     let directory = emptyTestDirectory("shared")
     defer discard catch Directory.delete(directory, recurse: true)
     let shared = Path.combine(directory, "shared")
-    let source = Vulkan.Shader.Source{text: NarrowStage, stage: .Compute}
+    let source = Gpu.Vulkan.Shader.Source{text: NarrowStage, stage: .Compute}
 
     var toolchain: String
     scope
@@ -121,6 +121,9 @@ func writeShaderFile(directory: string, name: string, text: string)
         first.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}})
         discard expect first.load(source)
         Swag.require(first.stats().compiled == 1)
+
+        // Observe publication before shutdown starts the shared I/O grace period.
+        first.cookCache().tiers[1].work.wait()
         toolchain = first.toolchain()
     }
 
@@ -143,5 +146,5 @@ func writeShaderFile(directory: string, name: string, text: string)
     third.open({cook: {tiers: tiers, sharedTimeout: PatientTimeout}, compile: false})
     Swag.require(not third.canCompile() and third.toolchain() == toolchain)
     let words = expect third.load(source)
-    Swag.require(words[0] == Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)
+    Swag.require(words[0] == Gpu.Vulkan.Shader.SpirvMagic and third.stats().compiled == 0)
 }

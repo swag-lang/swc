@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 // Speakers of the DTS-HD masks, table 6-22.

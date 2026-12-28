@@ -2568,24 +2568,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the same scene at night keeps its garlands.
 - Related: std.prism.gi.023
 
-### std.prism.gi.046 — Keep probe atlas dimensions within device limits
-
-- Tags: #bug #robustness #gpu #3d
-- Evidence: `ProbeVolume.atlasTiles` uses X times Y as the atlas column
-  count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
-  than the default 2,048, but its 18-texel visibility tiles require an
-  atlas 17,280 pixels wide. `GlobalIllumination.prepare` checks the Vulkan
-  dimension limit only while considering extra scrolled slots. The irradiance
-  atlas now uses 38 texels per tile row for irradiance, direct history, local
-  reflection and sky. With 8 × 8 × 60 probes, four cascades and no extra
-  slots, irradiance needs 9,120 rows while visibility needs 4,320.
-- Next: pack linear probe IDs within both device dimensions and use the same
-  tile addressing for allocation and shader lookup. Test anisotropic grids,
-  both atlas layouts and the last tile against 4K, 8K and 16K limits.
-- Done when: grids that fit the device's dimensions and budget allocate
-  and address all probes, including irradiance history and scrolled slots.
-- Related: std.prism.gi.001, std.prism.gi.031
-
 ### std.prism.gi.047 — Preserve settled probe data when changing the ray budget
 
 - Tags: #bug #optim #gpu #3d
@@ -2895,40 +2877,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   in one cell and nearby samples on each sheet still reuse it.
 - Related: std.prism.gi.034, std.prism.gi.099
 
-### std.prism.gi.127 — Keep zero-coverage emissive triangles out of light proposals
-
-- Tags: #bug #optim #rendering #3d
-- Evidence: the proposal table scores emissive triangles
-  by nominal power, area and sidedness. A quad with constant
-  zero alpha can therefore receive 100 shares against one
-  share for a visible emitter of the same area, although
-  shader evaluation rejects the transparent quad's light.
-- Next: compare identical receivers with and without a
-  zero-coverage emissive quad. Measure the accepted proposal
-  count and noise. Give known invisible emission zero weight
-  while retaining support for regions with unknown coverage.
-- Done when: adding an invisible emitter does not consume
-  the visible lights' proposal budget, and partially covered
-  emitters remain sampleable.
-- Related: std.prism.gi.045
-
-### std.prism.gi.128 — Respect emissive texture addressing in light proposal weights
-
-- Tags: #bug #rendering #3d
-- Evidence: the CPU power estimate always wraps emissive
-  UVs and reads a nearest texel. Rays sample the authored
-  texture sampler. A clamp-to-edge panel mapped to U=2.1 can
-  emit the white right edge while the proposal estimate reads
-  black near the left edge and uses its one-percent floor.
-- Next: compare two equal-power panels, one using that map
-  and one with constant white emission. Compare weights with
-  clamp, repeat and mirrored repeat and use the relevant
-  sampling rules when estimating power.
-- Done when: equal emitted power produces comparable weights
-  and clamped or mirrored coordinates no longer skew the
-  proposal budget away from the visible emitter.
-- Related: std.prism.gi.127
-
 ### std.prism.gi.129 — Reproject glossy glass using its sampled reflection plane
 
 - Tags: #bug #rendering #3d
@@ -2995,7 +2943,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   as a reflected-emission control.
 - Done when: a remote emitter leaves the short visibility
   stable and reachable emission still appears in the metal.
-- Related: std.prism.gi.127, std.prism.materials.001
+- Related: std.prism.materials.001
 
 ### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
 
@@ -3344,13 +3292,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the test passes on this GPU in ten runs, with the same bounds.
 - Related: std.prism.gi.150
 
-### std.prism.gi.156 — Bind baked irradiance to individual mesh placements
+### std.prism.gi.156 — Preserve directionality in imported baked irradiance
 
 - Tags: #feature #rendering #3d #import
-- Evidence: the original Treatment Station demo supplies lightmap atlases with per-placement
-  UV regions. Prism’s scene has direct lights and dynamic diffuse GI, but no per-placement
-  irradiance binding for an importer to attach those atlases to.
-- Next: define an indirect irradiance binding with its UV set and atlas transform. Check the
-  combination with dynamic direct light in raster and traced shading.
-- Done when: two placements of the same mesh can use separate regions of a shared lightmap
-  and keep their authored indirect lighting when a dynamic light moves.
+- Evidence: Treatment Station binds ten directional atlases to 1,068 placements, including
+  12 recovered single-chart placements and 889 recovered multi-chart placements. Overview
+  increases from 31 to 69 placements with lightmaps. The UE4.26 replay matches the reference
+  on 107,052 triangle corners after render-vertex UV conversion. The importer also checks
+  the UV density stored in the mesh package before binding a regenerated multi-chart set.
+- Next: verify the 139 remaining placements whose aggregate density includes generated LODs
+  with absent mesh buffers. Resolve the three placements that lack matching editor mesh
+  sources. Verify the directional response against the world-space normal.
+- Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
+  in raster and traced views when its normal varies.

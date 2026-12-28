@@ -133,25 +133,41 @@ Swag Scope opens editor Unreal packages directly in the Prism model viewer. Keep
 
 - Open a `.umap` to see the static meshes placed in the map. Scope also reads static mesh
   components in the matching `__ExternalActors__` directory when present.
+- The map reader also places Landscape heightmap patches, serialized instanced meshes including
+  foliage, decal projections and water surfaces. Bounded water uses horizontal static planes from
+  water Blueprints. An Unreal Water Body Ocean supplies a camera-centered ocean at its elevation.
 - Open a static-mesh `.uasset` to inspect that mesh on its own.
 - Open a `.uproject` to see its sole map or, for a project with no map, see its static meshes
   arranged side by side. For a project with several maps, open the desired `.umap` file.
 
-Use the model viewer's free camera to look around and move through the scene. The native reader
-handles versioned UE4.26 / UE4.27 mesh descriptions and tested UE5 editor package layouts. Scope
-assigns materials by mesh slot, applies placed component overrides and follows inherited material
-parameters and static switches. It reads local texture source pixels and evaluates supported graph
+The model viewer opens maps in the free camera. Select a perspective or orthographic camera in the
+camera controls to use its authored placement and field of view or orthographic size.
+
+The native reader handles versioned UE4.25 through UE4.27 editor packages and tested UE5 editor
+package layouts.
+The reader handles unused edge slots in legacy mesh descriptions. Scope assigns materials by mesh
+slot, applies placed component overrides and follows inherited material parameters and static switches.
+It reads local texture source pixels and evaluates supported graph
 operations, including color curves, arithmetic, contrast and normal flattening, for Prism’s base
 color, normal, metallic, roughness, occlusion, emission and opacity inputs. Scope reduces texture
 resolution to fit the preview memory budget. The information bar reports unresolved references
-and materials that required approximation.
+and materials that required approximation. An approximated material retains the inputs the reader
+can translate and uses representative values where it cannot preserve the original graph.
 
 Scope reads directional, point, spot and rectangle lights, including Blueprint component defaults
 and visibility. It maps skylight intensity, height fog and unbound exposure settings to Prism.
 When the map supplies a skylight and a sun, the daylight panorama follows the imported sun
-direction and uses serialized sky colors where available. Blueprint scripts, built lighting atlases, reflection captures, custom shaders,
-world-dependent material layers, terrain, foliage instances and cooked archives are outside the
-current coverage. The reader resolves `/Game/` assets under `Content`.
+direction and uses serialized sky colors where available. The heightmap path uses the landscape's
+base material when available. Painted terrain layers, terrain holes, vegetation generated at
+runtime, water splines, built lighting atlases, reflection captures, custom shaders, Blueprint
+execution and cooked packages are outside the current coverage. Open the versioned editor map.
+
+The reader resolves `/Game/` under the project's `Content`, and a named project plugin under
+`Plugins/<Name>/Content` when that folder has `<Name>.uplugin`. Set
+`SWAGSCOPE_UNREAL_ENGINE_CONTENT` to an available `Engine/Content` directory to read `/Engine/`
+packages. When the original package is absent, Scope can show a generic cube, plane or template
+floor at the authored placement. The information bar counts these substitutions separately from
+unresolved mesh references.
 
 Uncompressed and LZ4 UE5 editor payloads work with the Swag Scope executable alone. For Oodle
 payloads, Scope calls a native Oodle-compatible library in the same process. A build distributed
@@ -698,14 +714,16 @@ Folder, Playback and Application, each with its current state and keys, Theme an
 submenus; the fine-grained and contextual commands stay in the lens. The readings of the
 open file are in the information sheet (`I`) and, faint, on the line at the foot of the document;
 the viewer's controls share a persistent, centered panel in a reserved area above that line.
-Search (`Ctrl+F`) opens a padded floating card above the content. Its subtle surface ground
-groups a generous query field with the result count, previous/next, options and Close (`Esc`).
-At narrow widths, navigation moves below the query while Close stays beside it.
-The information sheet stands to the right of the document, which keeps the rest of the width. Its
-edge can be dragged, and the sheet stays open from one document to the next until `I` closes it. It
-takes a light tint from the kind of file. In full screen, or in a window too narrow for it, the
-sheet floats over the document and `Esc` closes it. The analysis of the hexadecimal viewer uses the
-same place, so opening either one closes the other.
+Search (`Ctrl+F`) opens centered above the document. In a tiled scene one row above the grid names the
+active file. Selecting another searchable pane moves the controls to that file and recalls
+its own query. `Esc` closes the field. The explorer filter, Trace navigation and comparison
+search stay with their respective views.
+
+Information (`I`) follows the active pane in a single inspector on the right. It stands beside
+the whole grid when every column has room for its file header. Otherwise it covers the right
+edge until dismissed with `Esc`, `I` or Close. Search and Information can stay open together.
+A single document keeps its adjustable side panel and uses a floating sheet in full screen
+or a narrow window. Hexadecimal analysis shares that document's side panel.
 The viewer's outline or inspector can stand beside the document when requested. Recent files,
 neighboring files and folder history are available in the lens (`Ctrl+Space`, then `/`);
 the home keeps recent files and explored folders at hand.
@@ -913,6 +931,10 @@ Run the optional viewer control sweep with a Vulkan device or software driver:
 `python tools/tool.py apps test swagscope -bc release --test-tag integration.controls --run-timeout 900`.
 It opens each registered fixture in single, side-by-side and grid layouts at 780 and 1440 pixels,
 checks pointer targets and opens menus. Window close is intercepted to keep the test host alive.
+
+Run `python tools/tool.py apps test swagscope -bc release --test-tag integration.panes --run-timeout 900`
+to check document clearance, Information and Find in the same three layouts. The test resizes each
+viewer through 600, 780, 900, 1440 and 1920 pixels and checks the live control bounds.
 
 Realistic user journeys follow the shared plan in
 [`docs/testing/application-scenarios.md`](../../../docs/testing/application-scenarios.md): one named plan and

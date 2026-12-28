@@ -30,7 +30,7 @@ using Core, Core.Math
     commands.endPass()
     discard expect submitList(gpu, ref commands)
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     Swag.require(image.width == 32 and image.height == 32)
     Swag.require(image.pixelColor(4, 28).argb == Pixel.Argb.Red)
     Swag.require(image.pixelColor(28, 4).argb == Pixel.Argb.Blue)

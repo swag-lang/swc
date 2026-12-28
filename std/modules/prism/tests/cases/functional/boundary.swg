@@ -1,23 +1,9 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core
 
 // Identifiers that backend implementations may name: graphics APIs and their platform glue.
-const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]
-
-// Returns whether `relative` is backend implementation code: a device backend or its selector.
-func mayNameGraphicsApi(relative: string)->bool
-{
-    var path = String.from(relative)
-    path.replace("\\", "/")
-    if path == "device/selection.swg"
-    {
-        return true
-    }
-
-    // The files directly under the device folder are its portable contract.
-    return Utf8.startsWith(path, "device/") and Utf8.contains(path["device/".count to], "/")
-}
+const GraphicsApiNames: [2] string = ["Vulkan", "D3D12"]
 
 // Returns whether the bytes of `source` from `start` to `end` spell `name`.
 func spells(source: string, start, end: u64, name: string)->bool
@@ -83,37 +69,27 @@ func graphicsApiNamed(source: string)->string
 // contains one.
 #test
 {
-    Swag.require(graphicsApiNamed("using Core, Ogl\nfunc f() {}") == "Ogl")
-    Swag.require(graphicsApiNamed("let x = Vulkan.createInstance()") == "Vulkan")
+    Swag.require(graphicsApiNamed("using Core, D3D12\nfunc f() {}") == "D3D12")
+    Swag.require(graphicsApiNamed("let x = Gpu.Vulkan.createInstance()") == "Vulkan")
     Swag.require(graphicsApiNamed("let device: VulkanDevice") == "")
     Swag.require(graphicsApiNamed("// Vulkan holds it in a descriptor set.\nlet x = 1") == "")
-    Swag.require(graphicsApiNamed("let x = 1 // Ogl\nusing Vulkan") == "Vulkan")
+    Swag.require(graphicsApiNamed("let x = 1 // D3D12\nusing Vulkan") == "Vulkan")
     Swag.require(graphicsApiNamed("") == "")
-    Swag.require(mayNameGraphicsApi("device/vulkan/device.swg"))
-    Swag.require(mayNameGraphicsApi("device/selection.swg"))
-    Swag.require(mayNameGraphicsApi("device\\selection.swg"))
-    Swag.require(not mayNameGraphicsApi("view/view.swg"))
-    Swag.require(not mayNameGraphicsApi("device/device.swg"))
-    Swag.require(not mayNameGraphicsApi("renderer/renderer.swg"))
 }
 
-// Only backend implementation code may name a graphics API; portable renderer code may not.
+// Prism uses only the portable GPU contract in its renderer sources.
 #test
 {
     let testRoot   = testSourceRoot()
     let sourceRoot = Path.combine(unwrap Path.directoryName(testRoot), "src")
-    var files      = expect Directory.enumerateFiles(sourceRoot, ".swg", recurse: true)
+    Swag.require(not Directory.exists(Path.combine(sourceRoot, "device")))
+    var files = expect Directory.enumerateFiles(sourceRoot, ".swg", recurse: true)
     Swag.require(files.count > 10)
     for file in files
     {
         let relative = cast(string, Swag.makeSlice(file.fullName.buffer + sourceRoot.count + 1, file.fullName.count - sourceRoot.count - 1))
-        if mayNameGraphicsApi(relative)
-        {
-            continue
-        }
-
-        let source = expect File.readAllText(file.fullName)
-        let named  = graphicsApiNamed(source)
-        Swag.require(named == "", Format.toString("% names the graphics API % outside the device layer", relative, named))
+        let source   = expect File.readAllText(file.fullName)
+        let named    = graphicsApiNamed(source)
+        Swag.require(named == "", Format.toString("% names the graphics API % in Prism", relative, named))
     }
 }

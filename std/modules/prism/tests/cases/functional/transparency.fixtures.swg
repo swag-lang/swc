@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 // Repository-owned transparency scenes retain their material, texture, and light contracts.
 #test

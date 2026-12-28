@@ -3,7 +3,7 @@
 Paint handlers receive a [[Gui.PaintEvent]] whose [[Gui.PaintContext]] connects
 the current Pixel painter and renderer. Drawing uses the same logical-pixel
 coordinate system as the window. [[Gui.Application.renderer]] is a
-[[Pixel.IRenderer]], so the same paint path can target OpenGL in a native
+[[Pixel.IRenderer]], so the same paint path can target Vulkan in a native
 application, [[Pixel.RenderCpu]] in deterministic tests, or another renderer
 selected through [[Gui.Application.setRenderer]].
 
@@ -110,7 +110,7 @@ panel.invalidate()
 
 [[Pixel.BackdropBlur.DualKawase]] uses a downsampling and reconstruction pyramid for broad
 defocus. [[Pixel.BackdropBlur.Gaussian]] provides a normalized separable filter for smaller
-extents. Both run through the CPU and OpenGL renderers. Optional tint and opacity controls
+extents. Both run through the CPU and Vulkan renderers. Optional tint and opacity controls
 compose a material without changing the foreground's colors.
 
 The lens uses the shared [[Gui.ThemeMetrics.lens_BlurRadius]] and
@@ -141,6 +141,6 @@ by its windows or callbacks before the host so that it stays alive during teardo
 ```
 
 Use structural and event assertions for behavior, command goldens for emitted
-paint operations, and PNG goldens for the final composition. A small OpenGL
+paint operations, and PNG goldens for the final composition. A Vulkan
 integration suite remains necessary for context, shader compiler, and driver
 coverage.

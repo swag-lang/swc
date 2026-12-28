@@ -3,6 +3,8 @@
 //! Not supported: Nothing else of the format lives here.
 //! Role: This file owns the tables of the CELT decoder that are stated by the reference implementation rather than computed.
 //
+#global #[Swag.StrictSafety]
+
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: libopus 1.5.2 celt/modes.c, static_modes_float.h, quant_bands.c, rate.c, bands.c, celt.c, celt.h, https://github.com/xiph/opus/tree/v1.5.2
 // @MODIFIED: The numeric tables were transcribed into typed Swag arrays; no decoder code is reproduced.

@@ -52,10 +52,10 @@ using Core, Core.Math
         views[0].waterTime = 0
         expect renderer.renderViews(ref world, views)
         Swag.require(livePasses(ref renderer, "water camera medium") == 1)
-        let first = expect gpu.readTarget(target)
+        let first = expect Prism.readTarget(gpu, target)
         views[0].waterTime = 1.65
         expect renderer.renderViews(ref world, views)
-        let later = expect gpu.readTarget(target)
+        let later = expect Prism.readTarget(gpu, target)
 
         for y in 8 until Height - 8
         {

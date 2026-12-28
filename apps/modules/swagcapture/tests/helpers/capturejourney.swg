@@ -33,6 +33,9 @@ impl CaptureJourney
 {
     mtd setup()
     {
+        // A headless fixture may have lent its renderer and style to the global app.
+        Swag.drop(ref g_App, 1)
+        Swag.init(ref g_App, 1)
         .app             = ref g_App
         .savedKeepRatio  = g_KeepRatio
         .savedResizeMode = g_ResizeMode
@@ -48,6 +51,7 @@ impl CaptureJourney
         .app.setAppIcon(expect Image.decode(".png", AppIcon))
         registerAppStrings(ref .app.resources)
         .surface = expect .app.createSurface(40, 40, 1100, 760, surfaceId: "capture-testJourney")
+        Swag.require(.app.vulkanDevice() != null and .app.renderer is Pixel.RenderGpu)
         .surface.setTitle(ProductName)
         .main    = MainWnd.create(.surface.wnd)
         .started = true

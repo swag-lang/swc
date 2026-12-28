@@ -15,7 +15,7 @@ measures below that name the GLSL compiler of Prism were made while both languag
 4. **One way to SPIR-V.** A program can ship the words of a shader that it knows when it is built. Prism compiles the
    others while it runs, with the same compiler: see [Cooking](#cooking).
 5. **The code of a real shader compiler.** A shader written in Swag is never slower than the same one written in GLSL,
-   on a GPU or on `Prism.SoftGpu`. This is a condition to replace a shader, not a hope: see
+   on a GPU or on `Gpu.SoftGpu`. This is a condition to replace a shader, not a hope: see
    [Performance](#performance).
 6. **The same pictures**, within the tolerance of the goldens.
 
@@ -28,7 +28,7 @@ It does not aim at other targets than Vulkan in the first version.
 | GLSL sources of Prism | 136 files, 27,333 lines | Written again in Swag, then removed |
 | GLSL compiler of Prism | 27,161 lines, of which about 9,300 optimized and wrote SPIR-V | Removed |
 | Reflection, layout, remap and cook around it | about 1,060 lines, with a public API | The reflection and the layout stay, the rest is removed |
-| GLSL 3.30 sources of Pixel | 15 files, 966 lines | Replaced by [One GPU layer](../../../backlog/design.gpu.md) |
+| GLSL 3.30 sources of Pixel | 15 files, 966 lines | Replaced by [One GPU layer](../gpu/README.md) |
 
 The GLSL had about 440 conditions of the preprocessor, and 60 structures of push constants that were often written twice, in Swag and
 in GLSL, where nothing checked that the two agreed. A material permutation is a 64-bit `ShaderKey` found when a model is
@@ -233,7 +233,7 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 | Vectors and GPU plan | `std/modules/compiler/src/ir` | Types, which passes run, traits of the new operations |
 | SPIR-V backend | `std/modules/compiler/src/backend/spirv` | Addresses, control flow, types, writer |
 | Compiler of texts | `std/modules/compiler/src/driver/shadertext.swg` | `Driver.ShaderText`: a shader from its sources, its name and its generic arguments, in the process that asks |
-| Cooker of Swag shaders | `swagshader.swg` and `vulkan/stagecompiler.swg` in `std/modules/prism/src/device`, with `ShaderCache` | From the text of a stage to SPIR-V, through the module `compiler` |
+| Cooker of Swag shaders | `std/modules/prism/src/swagshader.swg` and `src/renderer/cook/stagecompiler.swg`, with `ShaderCache` | From the text of a stage to SPIR-V, through the module `compiler` |
 
 ### Device program
 
@@ -612,7 +612,7 @@ Each shader had two references, compiled from its GLSL version: the compiler of 
 | Time to cook a shader | In the program, once warm | None: see [the cost](#the-cost-of-a-cook), which a cook pays once |
 | Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
 
-**The GPU decides.** The time on `Prism.SoftGpu` is recorded beside these values and rejects nothing: no change that
+**The GPU decides.** The time on `Gpu.SoftGpu` is recorded beside these values and rejects nothing: no change that
 makes a GPU slower is made for it. SoftGpu runs one instruction after the other, so a module with other instructions can
 cost it more, and it is SoftGpu that is then improved.
 
@@ -620,7 +620,7 @@ A shader is not tuned by hand to hide a defect of the compiler. A change of the 
 against the words that the same shader had before it. The statistics of RADV are not kept in the repository yet, so no
 test does this comparison: it is made by hand.
 
-`Prism.SoftGpu` runs the new modules without a change, and its checks of undefined operations test the backend for
+`Gpu.SoftGpu` runs the new modules without a change, and its checks of undefined operations test the backend for
 free. Later, `CpuDevice` can run a shader as x64 code, since it is the same source. The lanes of a quad and the
 barriers of a workgroup have to advance together, so this is a project of its own.
 
@@ -629,6 +629,11 @@ barriers of a workgroup have to advance together, so this is a project of its ow
 - `swc build` and `swc sema` compile the shaders of a program with it. Errors are those of any Swag source.
 - `--shaders-dir DIR`, for `swc sema` and `swc build`, writes one `.spv` for each entry point, for `spirv-val`,
   RenderDoc and the shader statistics of Mesa.
+- `--shader NAME`, for `swc sema`, compiles one entry point alone: nothing else of the program is checked, so the
+  twenty shaders of an example take a fraction of a second. Its generic arguments follow, as `trace:4,1`. The line
+  `[swag.shader]` tells its stage, its workgroup, the sizes of its constants and the structures that the program fills for
+  it. `Gui.Canvas` uses it to change the shaders of a script that runs: it follows the file of the script, though not
+  the files that it takes with `#load`.
 - `--shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
   were taken apart and the variables added for the control flow. A line of the source goes with each, so that the
   cause is found.
@@ -678,6 +683,24 @@ there does not have to be tested for each pixel. `vertexpages.swg` holds one con
 device whose buffer descriptors are short. The shaders of the others lost a third of their instructions, in the driver of
 AMD, when the traced passes stopped testing it at each vertex.
 
+### Resources with a type
+
+**The type of a push constant says what its descriptor is.** `shaders/common.swg` declares one structure of a single number for
+each kind, so the block keeps its size and the module its instructions.
+
+| Type | Resource | In the shader |
+|---|---|---|
+| `Sampled`, `SampledCube`, `SampledVolume` | An image that is read | `push.color.fetch(at)`, `push.color.sample(push.sampler, uv)` |
+| `Texels!{.Rgba16F}`, `VolumeTexels!{.Rgba16F}` | An image that is written, with its format | `push.output.image()` |
+| `SamplerSlot` | A sampler | Given to `sample` |
+| `ConstElements!{T}`, `Elements!{T}` | A buffer of `T`, read or written | `push.cells[index]` |
+
+- The descriptor zero is no resource, which `exists()` tells.
+- A sampler given in place of an image, a buffer of another structure or an image of another format is an error of the build.
+- A screen pass binds its resources by field, and `ScreenDispatch.bind` checks that the kind of each is the one that the field has.
+- A number stays a `u32` where one field serves several kinds, and in the records packed by four numbers. The shader then
+  names the kind where it reads: `Sampled{push.pass.z}`.
+
 ### Reading memory
 
 An access costs more than a few computations, on every GPU. Where the descriptor differs between the invocations, the
@@ -710,8 +733,8 @@ A stage in Swag is one text: a line that names the function and the bits of its 
 
 ### Reload
 
-With `VulkanDeviceOptions.shaderSources`, or `SWAG_PRISM_SHADER_SOURCES`, a device draws with the shader files of a folder as
-soon as they are saved. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
+`VulkanDevice.watchShaders` makes a device draw with the shader files of a folder as soon as they are saved. It is a command of the
+view, `prism.view.shaderReload.start`, given while the program runs: no option, no variable and no restart. A stage is already a text cut into named files, compiled on a lane, so a reload only makes this text again
 and gives it to a lane.
 
 - **The text finds the file.** The names in a stage are not always those on the disk. The file is the one whose text, once
@@ -723,8 +746,8 @@ and gives it to a lane.
   pointed out.
 - **No tier gets the result.** The words found in a tier are used, such as when an edit is undone, but those of an edit stay in
   the process.
-- **It costs nothing when it is off.** The device then has a null pointer, tested once per submission and once per pipeline
-  created or destroyed.
+- **The device always knows its files.** One that has the compiler keeps the texts of the files of its pipelines, each once, so
+  that it can follow a folder at any time. One that only reads baked shaders keeps nothing.
 
 ### The cost of a cook
 
@@ -750,7 +773,7 @@ Each phase leaves `master` working.
 | 2. Port (done) | Prism | The compiler in Prism, then the shaders in Swag beside the GLSL: compute first, then graphics, then materials with every `ShaderKey` | Every pipeline draws the same picture in both languages, and passes the rule |
 | 3. Switch (done, but for the kept statistics) | Prism | Swag becomes the only language. The GLSL, its compiler, its tests and the preludes go | Prism has no other shader language |
 
-Pixel follows with its own plan, [One GPU layer](../../../backlog/design.gpu.md): it leaves OpenGL, and its shaders become Swag
+Pixel follows with its own plan, [One GPU layer](../gpu/README.md): it leaves OpenGL, and its shaders become Swag
 functions. Nothing here depends on it.
 
 A codec that reads the shaders of other languages, as Prism reads images and scenes, was a part of this design. It is

@@ -3,8 +3,8 @@
 
 struct CookPush
 {
-    source:      u32
-    destination: u32
+    source:      ConstElements!{u32}
+    destination: Elements!{u32}
     width:       u32
     height:      u32
 }
@@ -67,7 +67,7 @@ func fitBlock(push: CookPush)
         return
     }
 
-    let pixels         = bufferAt!{u32}(push.source)
+    let pixels         = push.source.items()
     var texels:  [16] S32x4
     var minimum: S32x4 = [255, 255, 255, 255]
     var maximum: S32x4 = [0, 0, 0, 0]
@@ -161,7 +161,7 @@ func fitBlock(push: CookPush)
         block.put(indices[i], 4)
     }
 
-    let blocks = writableAt!{u32}(push.destination)
+    let blocks = push.destination.items()
     let start  = (at.y * grid.x + at.x) * 4
     for i in 4_u32
     {

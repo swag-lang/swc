@@ -35,7 +35,6 @@ The root holds `tool.py` alone, the one entry point. Everything else is in a fol
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
 | `std/prism/` | Bake Prism shaders, fit lighting tables, and record and read a profile of a frame (`profile/`). |
 | `std/math/` | Generate the tables and the test vectors of the runtime math functions, and compare them with MPFR and the C library. |
-| `std/ogl/` | Generate the OpenGL extension entry points of Pixel from their signature list. |
 | `std/vulkan/` | Generate the Vulkan bindings of Prism from the pinned Khronos registry. |
 
 Benchmarks, their fixtures and their measurement reports live in [bench/](../bench/README.md), and the scripts that show
@@ -187,7 +186,7 @@ use Xvfb/Openbox/Picom as described below.
 ## Cloud and sandbox sessions
 
 A sandboxed Linux session (cloud agent, container, VM) runs the same commands as any Linux host.
-One-time prerequisite: `libegl1` for the GUI and renderer stages (`apt-get install -y libegl1`).
+The native GUI and renderer stages use `libvulkan1`, a Vulkan 1.3 driver, and the Khronos validation layer.
 
 ```sh
 python3 tools/tool.py swc
@@ -206,9 +205,8 @@ fail under the JIT by design.
 
 ## Graphical tests on Linux
 
-The OpenGL integration tests need an X11 display, libEGL.so.1, libGL.so.1,
-EGL_EXT_platform_xcb and OpenGL 3.3 compatibility support. They pass with Xvfb and Mesa software
-rendering; physical GPU coverage is separate. Core, TrueType and Pixel (with its OpenGL bindings) build on Linux.
+The Linux native window tests run on an isolated X11 server with a Vulkan 1.3 driver. Xvfb and
+lavapipe provide the server and driver for cloud tests. Offscreen Vulkan tests do not need a display.
 GUI integration runs under Xvfb/Openbox with a compositor. Capture, Scope and Vault pass native graphical smokes;
 complete application workflows and physical desktop/GPU validation remain.
 
@@ -543,7 +541,7 @@ python tools/tool.py tests integrations -bc release
 | `functional` (default) | Compiler suites and workspace tests, including `stress` cases. Goldens and opt-in integrations have dedicated passes. |
 | `goldens` | Every `golden` case, with exact CPU references in Release. |
 | `smoke` | Bounded startup of the examples and applications, of the example scripts run as `swc script.swgs`, and of their executables on Windows. |
-| `integrations` | OpenGL, Vulkan (on Windows with the Vulkan SDK), native host tests, application journeys and desktop input. |
+| `integrations` | Vulkan (on Windows with the Vulkan SDK), native host tests, application journeys and desktop input. |
 
 On Linux, use `python3 tools/tool.py tests` with the same pass and options. `--keep-going` continues
 independent stages after a failure. The tagged passes `goldens` and `integrations` always
@@ -594,7 +592,7 @@ The compatibility alias `fast` selects `functional`. The legacy `full` suite add
 for `std` and `apps`. Use `--test-tag stress` with a workspace launcher to focus its scale cases.
 
 `HeadlessHost` always uses `RenderCpu`. This also applies to direct compiler invocations.
-Native application scenarios and dedicated OpenGL integrations create their own graphics
+Native application scenarios and dedicated Vulkan integrations create their own graphics
 contexts through the code under test.
 
 Two campaigns own what the screen looks like, and they do not overlap.
@@ -610,7 +608,7 @@ python tools/tool.py coverage --configuration release --suite goldens
 python tools/tool.py coverage --configuration release --suite goldens --workspace std --module gui --test-file menu.swg
 ```
 
-**Parity compares the renderers.** Tests tagged `integration.renderer.opengl` draw one scene with
+**Parity compares the renderers.** The image comparisons tagged `integration.renderer.vulkan` draw one scene with
 `RenderCpu` and with the GPU renderer and compare the two images through
 `Pixel.Testing.assertRenderersAgree`. That comparison accepts what separates one graphics device
 from another: three levels on every channel anywhere, for rounding in blending, and 35% of the
@@ -623,7 +621,7 @@ right, and the scene that showed it stays as its regression test.
 
 ```text
 python tools/tool.py coverage --configuration release --suite parity
-python tools/tool.py coverage --configuration release --suite parity --workspace std --module pixel --test-file sampling.ogl.swg
+python tools/tool.py coverage --configuration release --suite parity --workspace std --module pixel --test-file sampling.gpu.swg
 ```
 
 Keep test surfaces proportional to the assertion. Decoder and cache tests should use compact

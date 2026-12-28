@@ -103,7 +103,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let image = try gpu.readTarget(target)
+    let image = try Prism.readTarget(gpu, target)
     if shadowed
     {
         Swag.require(shadowReadsHistory(ref renderer))
@@ -112,7 +112,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         renderer.settings.shadows.traced.distance = 0.25
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         Swag.require(not shadowReadsHistory(ref renderer))
-        let open  = try gpu.readTarget(target)
+        let open  = try Prism.readTarget(gpu, target)
         let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
         let umbra = Vector3{camera.target.x - 0.3, 0, 0}
         Swag.require(groundSample(open, viewProjection, umbra).red > groundSample(image, viewProjection, umbra).red + 0.1)
@@ -259,26 +259,21 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.render(ref world, camera, target, clear)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     Swag.require(livePasses(ref renderer, "shadow") != 0)
     GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, renderer.rayStructures.isBuilt())
     device.waitForShaderCooks()
-    var probe: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "probetrace.comp" and job.built
-    {
-        probe = job
-        break
-    }
+    let probe = Gpu.Diagnostics.findBuiltCompute(device, "probetrace.comp")
 
-    let pending = unwrap probe
+    let pending = probe
     renderer.settings.shadows.traced.enabled     = true
     renderer.settings.globalIllumination.enabled = true
     scope
     {
-        pending.built = false
-        defer pending.built = true
+        Gpu.Diagnostics.setComputeBuilt(device, pending, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, pending, true)
         expect renderer.render(ref world, camera, target, clear)
         Swag.require(not renderer.viewPreparation.traces)
         Swag.require(livePasses(ref renderer, "shadow") != 0)
@@ -286,23 +281,18 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     // Queue the shadow without letting a fast worker publish it in this call.
-    let lanes = device.pipelineLaneLimit
-    device.pipelineLaneLimit = 0
+    let lanes = device.pipelineConcurrency()
+    device.setPipelineConcurrency(0)
     Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, renderer.rayScene.traceMaterials, device)))
-    device.pipelineLaneLimit = lanes
+    device.setPipelineConcurrency(lanes)
     device.waitForShaderCooks()
-    var shadow: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "tracedshadow.comp" and job.built
-    {
-        shadow = job
-        break
-    }
+    let shadow = Gpu.Diagnostics.findBuiltCompute(device, "tracedshadow.comp")
 
-    let filter = unwrap shadow
+    let filter = shadow
     scope
     {
-        filter.built = false
-        defer filter.built = true
+        Gpu.Diagnostics.setComputeBuilt(device, filter, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, filter, true)
         let before = device.stats()
         renderer.deviceThread = ref executor
         let prepare   = func||(_: Threading.TaskJob) fail {}
@@ -364,7 +354,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.render(ref world, camera, target, {})
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     var slot = PipelineCache.Missing
@@ -376,7 +366,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
 
     Swag.require(slot != PipelineCache.Missing)
     let pipeline = renderer.pipelines.handle(slot)
-    let baseline = expect gpu.readTarget(target)
+    let baseline = expect Prism.readTarget(gpu, target)
     Swag.require(baseline.pixelColor(32, 32).r > 60)
     let before = device.stats()
 
@@ -385,13 +375,13 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     renderer.settings.shadows.slopeBias = 0
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.pipelines.handle(slot).id == pipeline.id)
-    let biased = expect gpu.readTarget(target)
+    let biased = expect Prism.readTarget(gpu, target)
     Swag.require(biased.pixelColor(32, 32).r < baseline.pixelColor(32, 32).r / 2)
 
     renderer.settings.shadows = defaults
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.pipelines.handle(slot).id == pipeline.id)
-    let restored = expect gpu.readTarget(target)
+    let restored = expect Prism.readTarget(gpu, target)
     Swag.require(restored.pixels.toSlice() == baseline.pixels.toSlice())
     let after = device.stats()
     Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
@@ -409,13 +399,13 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
-    Swag.require((expect gpu.readTarget(target)).pixels.toSlice() == baseline.pixels.toSlice())
-    Swag.require((expect gpu.readTarget(other)).pixels.toSlice() == biased.pixels.toSlice())
+    Swag.require((expect Prism.readTarget(gpu, target)).pixels.toSlice() == baseline.pixels.toSlice())
+    Swag.require((expect Prism.readTarget(gpu, other)).pixels.toSlice() == biased.pixels.toSlice())
     swap(ref views[0].settings.shadows, ref views[1].settings.shadows)
     expect renderer.renderViews(ref world, views)
-    Swag.require((expect gpu.readTarget(target)).pixels.toSlice() == biased.pixels.toSlice())
-    Swag.require((expect gpu.readTarget(other)).pixels.toSlice() == baseline.pixels.toSlice())
+    Swag.require((expect Prism.readTarget(gpu, target)).pixels.toSlice() == biased.pixels.toSlice())
+    Swag.require((expect Prism.readTarget(gpu, other)).pixels.toSlice() == baseline.pixels.toSlice())
 }

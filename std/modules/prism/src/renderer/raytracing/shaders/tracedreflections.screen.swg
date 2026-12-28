@@ -4,17 +4,17 @@
 // The push constants of [[traceScreenReflections]].
 struct ReflectionScreenPush
 {
-    view:          u32
-    parameters:    u32
-    depth:         u32
-    normals:       u32
-    hzb:           u32
-    lit:           u32
-    previousDepth: u32
-    motion:        u32
-    cut:           u32
-    rays:          u32
-    radiance:      u32
+    view:          ConstElements!{ScreenView}
+    parameters:    ConstElements!{ReflectionParameters}
+    depth:         Sampled
+    normals:       Sampled
+    hzb:           Sampled
+    lit:           Sampled
+    previousDepth: Sampled
+    motion:        Sampled
+    cut:           Sampled
+    rays:          Texels!{.Rgba32F}
+    radiance:      Texels!{.Rgba16F}
     misses:        u32
 }
 
@@ -31,7 +31,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
 {
     let reach  = view.reach(depth)
     let ray    = view.projectRay(position + normal * (0.002 * reach), direction, Swag.min(parameters.distance, parameters.screenDistance))
-    let levels = cast(s32, Swag.Gpu.levelCount(textureAt(push.hzb)))
+    let levels = cast(s32, Swag.Gpu.levelCount(push.hzb.texture()))
     let hit    = traceHierarchicalDepth(view, {push.hzb, push.depth, push.normals, levels}, ray, direction, parameters.screenThickness, cast(s32, parameters.iterations))
     if not hit.hit or hit.storedDepth >= 1
     {
@@ -44,7 +44,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
         return false
     }
 
-    let motion = fetchTexel(push.motion, hit.texel)
+    let motion = push.motion.fetch(hit.texel)
     let uv     = view.previousRasterCoordinates(hit.position.xy, motion.xy, push.previousDepth)
     if Swag.vecAny(uv < 0) or Swag.vecAny(uv >= 1)
     {
@@ -52,7 +52,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
     }
 
     let expected = Swag.exp2(motion.z)
-    let previous = sampleTexture(push.previousDepth, view.samplers.x, uv).x
+    let previous = push.previousDepth.sample(view.nearest(), uv).x
     if expected <= 0 or Swag.abs(previous - expected) > 0.005 * expected
     {
         return false
@@ -66,11 +66,11 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
 
     // The lit copy carries the luminance of view textures through the bilinear footprint. A changing display cannot reuse a long
     // history.
-    let lit        = sampleTexture(push.lit, view.samplers.y, uv)
+    let lit        = push.lit.sample(view.linear(), uv)
     let light      = Swag.min(lit.xyz / Swag.max(view.exposure.y, 1e-8), ReflectionHalfMax)
     let isChanging = motion.w > 0 or lit.w > 0.2 * Swag.vecDot(lit.xyz, Luminance)
-    Swag.Gpu.store(imageAt!{.Rgba32F}(push.rays), cell, [point.x, point.y, point.z, 1])
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.radiance), cell, [light.x, light.y, light.z, isChanging ? 0.0_f32 : 1.0_f32])
+    Swag.Gpu.store(push.rays.image(), cell, [point.x, point.y, point.z, 1])
+    Swag.Gpu.store(push.radiance.image(), cell, [light.x, light.y, light.z, isChanging ? 0.0_f32 : 1.0_f32])
     return true
 }
 
@@ -93,10 +93,10 @@ func traceScreenReflections(push: ReflectionScreenPush)
     {
         let view         = screenView(push.view)
         let p            = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
-        let d            = fetchTexel(push.depth, p).x
+        let d            = push.depth.fetch(p).x
         let surface      = readGBuffer(push.normals, p)
         let hasWorldRay  = surface.roughness <= parameters.maxRoughness
-        let hasScreenRay = push.lit != 0 and surface.roughness <= parameters.screenRoughness
+        let hasScreenRay = push.lit.exists() and surface.roughness <= parameters.screenRoughness
         var isAccepted   = false
         if d < 1 and (hasWorldRay or hasScreenRay)
         {
@@ -108,7 +108,7 @@ func traceScreenReflections(push: ReflectionScreenPush)
             isMiss = isAbove and hasWorldRay
             if isAbove and hasScreenRay
             {
-                if fetchTexel(push.cut, [0, 0]).x <= 0.5
+                if push.cut.fetch([0, 0]).x <= 0.5
                 {
                     isAccepted = traceScreenReflection(ref push, ref parameters, ref view, cell, position, n, direction, view.linearDepth(d))
                 }
@@ -119,8 +119,8 @@ func traceScreenReflections(push: ReflectionScreenPush)
 
         if not isAccepted and not isMiss
         {
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.rays), cell, [0, 0, 0, -1])
-            Swag.Gpu.store(imageAt!{.Rgba16F}(push.radiance), cell, splat4(0))
+            Swag.Gpu.store(push.rays.image(), cell, [0, 0, 0, -1])
+            Swag.Gpu.store(push.radiance.image(), cell, splat4(0))
         }
     }
 

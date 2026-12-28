@@ -13,15 +13,15 @@
 
 struct VisibilityRasterPush
 {
-    frameRecord:     u32     // Descriptors of the frame record,
-    drawTable:       u32     // of the draw records,
-    draws:           u32     // of the draws of the visibility pass,
-    chunks:          u32     // of the draw position of each chunk,
-    work:            u32     // of the chunks that the software rasterization classifies,
-    texels:          u32     // of the 64-bit visibility buffer,
-    tail:            u32     // and of the hardware tail.
-    target:          u32     // Visibility texture of the visibility pass, for the merge.
-    depth:           u32     // Its depth.
+    frameRecord:     ConstElements!{FrameConstants}     // Descriptors of the frame record,
+    drawTable:       ConstElements!{DrawConstants}      // of the draw records,
+    draws:           u32                                // of the draws of the visibility pass,
+    chunks:          ConstElements!{u32}                // of the draw position of each chunk,
+    work:            ConstElements!{u32}                // of the chunks that the software rasterization classifies,
+    texels:          u32                                // of the 64-bit visibility buffer,
+    tail:            Elements!{u32}                     // and of the hardware tail.
+    target:          u32                                // Visibility texture of the visibility pass, for the merge.
+    depth:           Sampled                            // Its depth.
     width:           u32
     height:          u32
     workCount:       u32     // Chunks in `work`.
@@ -33,7 +33,7 @@ struct VisibilityRasterPush
     buckets:         u32     // Bucket records.
     tailCapacity:    u32     // Triangles that the hardware tail holds, after which the first group of each bucket follows.
     bucketDispatch:  u32     // Whether the dispatch rasterizes the first lists of the buckets (1) or their second ones (2).
-    materialTable:   u32     // Descriptors of the material records, whose alpha the masked draws test,
+    materialTable:   ConstElements!{MaterialConstants}     // Descriptors of the material records, whose alpha the masked draws test,
     counters:        u32     // and of the counters of the rasterization, zero for none.
     countedMaterial: u32 = 0xFFFFFFFF     // Material to count, or all materials when set to the maximum.
 }
@@ -76,7 +76,7 @@ private func countRaster(entry, kind, counter, value: u32)
 private func startBuckets(push: *const VisibilityRasterPush)
 {
     let isSecond = push.bucketDispatch == 2
-    let tail     = writableAt!{u32}(push.tail)
+    let tail     = push.tail.items()
     let opaque   = push.startsOf(0)
     let masked   = push.startsOf(1)
     let flag     = isSecond ? VisibilityDraw.Second : VisibilityDraw.Software
@@ -133,7 +133,7 @@ func clearRaster(push: VisibilityRasterPush)
     let isSecond = push.bucketDispatch == 2
     if pixel == 0
     {
-        let tail = writableAt!{u32}(push.tail)
+        let tail = push.tail.items()
         for word in VisibilityTailHeader
         {
             tail[word] = word % 4 == 1 ? 1_u32 : 0
@@ -199,7 +199,7 @@ func mergeRaster(push: VisibilityRasterPush)
         payload  = visibilityPayload(chunk, triangle, drawn.x & 1 != 0)
     }
 
-    let depth  = cast #bit (u32, fetchTexel(push.depth, at).x)
+    let depth  = cast #bit (u32, push.depth.fetch(at).x)
     let texel  = ref writableAt!{U32x2}(push.texels)[pixel.y * push.width + pixel.x]
     let stored = deref texel
     if depth < stored.y or (depth == stored.y and payload < stored.x)
@@ -354,8 +354,8 @@ private func classify(push: *const VisibilityRasterPush, work: *const RasterWork
     }
 
     let draw  = ref work.draw
-    let place = bufferAt!{DrawConstants}(push.drawTable)[work.entry.instance]
-    let frame = frameAt(push.frameRecord)
+    let place = push.drawTable[work.entry.instance]
+    let frame = ref push.frameRecord[0]
     let wind  = frame.wind
     let local = draw.cornersOf(work.entry.firstIndex, triangle)
     var places: [3] F32x3
@@ -639,10 +639,10 @@ private func fillOpaque(push: *const VisibilityRasterPush, triangle: *const Rast
 // The alpha is the one that the visibility pass tests: these draws have one set of coordinates and no color of vertices.
 private func fillMasked(push: *const VisibilityRasterPush, work: *const RasterWork, triangle: *const RasterTriangle, index, payload: u32)->u32
 {
-    let material = ref bufferAt!{MaterialConstants}(push.materialTable)[work.draw.material]
+    let material = ref push.materialTable[work.draw.material]
     let edges    = RasterEdges.of(triangle)
     let plane    = MaskPlane.of(push, work, triangle, index)
-    let finer    = Swag.exp2(frameAt(push.frameRecord).viewport.w)
+    let finer    = Swag.exp2(push.frameRecord[0].viewport.w)
     let alpha    = material.baseColor.w
     let cutoff   = material.dielectric.z
     let first    = triangle.first
@@ -697,7 +697,7 @@ private func fillMasked(push: *const VisibilityRasterPush, work: *const RasterWo
 // Appends a triangle of a chunk to the draw of its kind in the hardware tail.
 private func appendTail(push: *const VisibilityRasterPush, kind, chunk, triangle: u32)
 {
-    let tail  = writableAt!{u32}(push.tail)
+    let tail  = push.tail.items()
     let place = Swag.Gpu.atomicAdd(ref tail[kind * 4], 3) / 3
     let entry = kind == 0 ? place : push.tailCapacity - 1 - place
     tail[VisibilityTailHeader + entry] = chunk * VisibilityChunkTriangles + triangle
@@ -708,7 +708,7 @@ private func appendTail(push: *const VisibilityRasterPush, kind, chunk, triangle
 private func appendMeshTail(push: *const VisibilityRasterPush, work: *const RasterWork)
 {
     let bucket   = ref work.draw
-    let tail     = writableAt!{u32}(push.tail)
+    let tail     = push.tail.items()
     let culled   = bufferAt!{u32}(push.culled)
     let list     = bucket.meshTailList(push.tailCapacity, push.buckets)
     let place    = Swag.Gpu.atomicAdd(ref tail[list + VisibilityDraw.MeshTailCount], 1)
@@ -748,7 +748,7 @@ private func placeGroup(push: *const VisibilityRasterPush, kind: u32)->{group, c
         return {groupIndex(push.rowGroups), push.workCount}
     }
 
-    return {groupIndex(bufferAt!{u32}(push.dispatch)[kind * 4]), writableAt!{u32}(push.tail)[push.startsOf(kind) + push.buckets]}
+    return {groupIndex(bufferAt!{u32}(push.dispatch)[kind * 4]), push.tail[push.startsOf(kind) + push.buckets]}
 }
 
 // Finds the chunk of a CPU draw, or the instance or the cluster of a bucket, that a group rasterizes.
@@ -756,14 +756,14 @@ private func findWork(push: *const VisibilityRasterPush, kind, group: u32)->Rast
 {
     if push.bucketDispatch == 0
     {
-        let chunk = bufferAt!{u32}(push.work)[group]
-        let draw  = deref push.draw(bufferAt!{u32}(push.chunks)[chunk])
+        let chunk = push.work[group]
+        let draw  = deref push.draw(push.chunks[chunk])
         return {draw, {draw.instance, draw.firstIndex, draw.triangles}, chunk, (chunk - draw.firstChunk) * VisibilityChunkTriangles, 1, 0}
     }
 
     // The buckets share the groups of the dispatch, in their order.
     let starts = push.startsOf(kind)
-    let tail   = writableAt!{u32}(push.tail)
+    let tail   = push.tail.items()
     var low    = 0_u32
     var high   = push.buckets - 1
     while low < high

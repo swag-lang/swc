@@ -590,7 +590,7 @@ private impl Panel
         if .steps.showSteps(.document.pageStarts.count > 1)
         {
             .commands.preferredSize.x = CommandWidth - (.pageLabel.isLocallyVisible() ? 0 : Viewer.pageControlWidth(.themeMetrics()))
-            .sampleEdit.margin.x      = .pageLabel.isLocallyVisible() or .faceButton.isLocallyVisible() ? 16 : 0
+            .fitCommandBar()
             .services.chromeChanged(me)
         }
 
@@ -1093,6 +1093,18 @@ impl Panel
         return result
     }
 
+    // Share a small row with the editable sample, including when a collection
+    // needs a face selector. Restore the full controls when the pane grows.
+    private mtd fitCommandBar()
+    {
+        let compact = .commands.position.width < 400
+        let faces   = .faceButton.isLocallyVisible()
+        let pages   = .pageLabel.isLocallyVisible()
+        .faceButton.resize(compact ? 64 : 128, .faceButton.position.height, computeLayout: false)
+        .pageLabel.resize(compact ? 56 : Viewer.PageReadoutWidth, .pageLabel.position.height, computeLayout: false)
+        .sampleEdit.margin.x = faces or pages ? (compact ? 6 : 16) : 0
+    }
+
     // Creates the sample field and the character-page controls in the command group.
     private mtd createCommandBar()
     {
@@ -1131,7 +1143,6 @@ impl Panel
         with .sampleEdit = EditBox.create(.commands, .sampleDefault, {0, 0, 260, 36}, flags: .ClearButton | .ReleaseFocusOnEnterOrEscape)
         {
             .dockStyle = .Center
-            .margin.x  = 16
             .setMaximumLength(128)
             .setPlaceholder(texts().ui_SamplePlaceholder)
             .sigTextChanged += func|view = me|(_)
@@ -1141,6 +1152,16 @@ impl Panel
                     view.document.invalidate()
                 }
             }
+        }
+
+        .commands.hookOnEvent = func|view = me|(_, evt)->bool
+        {
+            if evt is ResizeEvent
+            {
+                view.fitCommandBar()
+            }
+
+            return false
         }
     }
 }

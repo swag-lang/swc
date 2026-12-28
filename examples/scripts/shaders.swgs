@@ -6,39 +6,28 @@ chooses the scene, and `swc examples/scripts/shaders.swgs fluid` starts with one
 
 A shader is written in Swag, next to the code that uses it. It shares its structures, its constants and its
 functions with the rest of the script, and the compiler checks everything together. `Swag.shaderOf` gives the
-compiled shader, and [[Prism.Canvas]] opens the window and draws with it.
+compiled shader, and [[Gui.Canvas]] opens the window and draws with it.
+
+Change a shader and save this file while it runs: the image takes it at once, and goes on from where it is.
 */
 
 #import("gui", location: "swag@std")
-#import("prism", location: "swag@std")
+#import("gpu", location: "swag@std")
 
-using Core, Core.Math, Gui, Prism, Prism.Canvas
+using Core, Core.Math, Core.Math.Simd, Gui, Gpu, Gpu.Canvas, Pixel
 
 /**
 ## What the scenes share
 */
 
 // Returns a smooth random value of space, from 0 to 1.
-func noise(at: F32x3)->f32
-{
-    let cell = Swag.floor(at)
-    let part = at - cell
-    let soft = part * part * (3 - part * 2)
-    let x    = cast(u32, cast(s32, cell.x) + 65536)
-    let y    = cast(u32, cast(s32, cell.y) + 65536)
-    let z    = cast(u32, cast(s32, cell.z) + 65536)
-    let a    = mix(noiseOf([x, y, z]), noiseOf([x + 1, y, z]), soft.x)
-    let b    = mix(noiseOf([x, y + 1, z]), noiseOf([x + 1, y + 1, z]), soft.x)
-    let c    = mix(noiseOf([x, y, z + 1]), noiseOf([x + 1, y, z + 1]), soft.x)
-    let d    = mix(noiseOf([x, y + 1, z + 1]), noiseOf([x + 1, y + 1, z + 1]), soft.x)
-    return mix(mix(a, b, soft.y), mix(c, d, soft.y), soft.z)
-}
+func noise(at: F32x3)->f32 => Noise.value(at) * 0.5 + 0.5
 
 // An image that a shader cannot read and write at once: it reads the first, writes the second, and they change places.
 struct DoubleImage
 {
-    now:  Canvas.Image
-    next: Canvas.Image
+    now:  Gpu.Canvas.Image!{.Rgba16F}
+    next: Gpu.Canvas.Image!{.Rgba16F}
 }
 
 impl DoubleImage
@@ -75,15 +64,14 @@ namespace Ocean
 
     struct SeaPush
     {
-        frame: Frame
-        eye:   F32x4     // Place of the camera.
-        look:  F32x4     // Sine and cosine of the heading, then of the pitch.
+        frame:  Frame
+        camera: Camera3
     }
 
     // Returns the height of the sea at a place, from 0 to 1, as the sum of `octaves` waves that push each other.
     func swell(at: F32x2, time: f32, octaves: u32)->f32
     {
-        var place     = at * 0.19_f32
+        var place     = at * 0.19
         var heading   = 0.0_f32
         var frequency = 1.0_f32
         var speed     = 1.4_f32
@@ -92,10 +80,10 @@ namespace Ocean
         var total     = 0.0_f32
         for octaves
         {
-            let along: F32x2 = [Swag.sin(heading), Swag.cos(heading)]
-            let phase        = Swag.vecDot(along, place) * frequency + time * speed
-            let crest        = Swag.exp(Swag.sin(phase) - 1)
-            place     -= along * (crest * Swag.cos(phase) * weight * 0.38_f32)
+            let along: F32x2 = [sin(heading), cos(heading)]
+            let phase        = dot(along, place) * frequency + time * speed
+            let crest        = exp(sin(phase) - 1)
+            place     -= along * (crest * cos(phase) * weight * 0.38)
             height    += crest * weight
             total     += weight
             weight    *= 0.82
@@ -112,103 +100,97 @@ namespace Ocean
     // Returns the light that comes from a direction of the sky.
     func sky(ray: F32x3, time: f32, hasClouds: bool)->F32x3
     {
-        let rise        = Swag.max(ray.y, 0.0_f32)
-        let toSun       = Swag.max(Swag.vecDot(ray, Sun), 0.0_f32)
+        let rise        = max(ray.y, 0.0)
+        let toSun       = max(dot(ray, Sun), 0.0)
         let low:  F32x3 = [0.8, 0.26, 0.1]
         let high: F32x3 = [0.02, 0.055, 0.2]
         let glow: F32x3 = [1.0, 0.45, 0.16]
-        var light       = mix(low * (0.35_f32 + 0.65_f32 * toSun * toSun), high, 1 - Swag.exp(-rise * 5))
-        light += glow * (Swag.pow(toSun, 24) * 0.8_f32 + Swag.pow(toSun, 380) * 3)
+        var light       = lerp(low * (0.35 + 0.65 * toSun * toSun), high, 1 - exp(-rise * 5))
+        light += glow * (pow(toSun, 24) * 0.8 + pow(toSun, 380) * 3)
         if hasClouds and ray.y > 0.02
         {
-            var at     = vec2(ray.x, ray.z) * (3 / (ray.y + 0.12_f32)) + vec2(time * 0.05_f32, time * 0.02_f32)
+            var at     = vec2(ray.x, ray.z) * (3 / (ray.y + 0.12)) + vec2(time * 0.05, time * 0.02)
             var cover  = 0.0_f32
             var weight = 0.5_f32
             for 5
             {
                 cover  += noise([at.x, at.y, 0]) * weight
-                at     = [at.x * 1.6_f32 + at.y * 1.2_f32, at.y * 1.6_f32 - at.x * 1.2_f32]
+                at     = [at.x * 1.6 + at.y * 1.2, at.y * 1.6 - at.x * 1.2]
                 weight *= 0.5
             }
 
             let mass        = smoothstep(0.48, 0.85, cover) * smoothstep(0.02, 0.2, ray.y)
             let lit:  F32x3 = [1.25, 0.55, 0.32]
             let dark: F32x3 = [0.16, 0.13, 0.2]
-            light = mix(light, mix(dark, lit, (1 - mass) * (0.3_f32 + 0.7_f32 * toSun)), mass * 0.85_f32)
+            light = lerp(light, lerp(dark, lit, (1 - mass) * (0.3 + 0.7 * toSun)), mass * 0.85)
         }
 
         return light + vec3(16, 9, 4) * smoothstep(0.99955, 0.9998, toSun)
     }
 
     #[Swag.Shader(.Fragment)]
-    func sea(push: SeaPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func sea(push: SeaPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
-        let time          = push.frame.time
-        let p             = push.frame.place(at.uv)
-        let turn          = push.look
-        let front         = Swag.vecNormalized(vec3(p.x, p.y, 1.7))
-        let tilted: F32x3 = [front.x, front.y * turn.w + front.z * turn.z, front.z * turn.w - front.y * turn.z]
-        let ray:    F32x3 = [tilted.x * turn.y + tilted.z * turn.x, tilted.y, tilted.z * turn.y - tilted.x * turn.x]
+        let time = push.frame.time
+        let ray  = push.camera.directionAt(push.frame.place(at.uv))
         if ray.y >= -0.001
         {
-            return exposed(sky(ray, time, true))
+            return displayColor(sky(ray, time, true))
         }
 
         // The water is between the planes `y = Depth` and `y = 0`: go from one to the other until the ray is under a wave.
-        let eye    = push.eye.xyz
+        let eye    = push.camera.position
         let bottom = -eye.y / ray.y
-        var far    = Swag.max((Depth - eye.y) / ray.y, 0.0_f32)
+        var far    = max((Depth - eye.y) / ray.y, 0.0)
         for 48
         {
             let above = eye.y + ray.y * far - swell([eye.x + ray.x * far, eye.z + ray.z * far], time, 10) * Depth
-            if above < 0.004_f32 * far or far > bottom
+            if above < 0.004 * far or far > bottom
             {
                 break
             }
 
-            far += above * 0.8_f32 / (1 + Swag.abs(ray.y) * 0.2_f32)
+            far += above * 0.8 / (1 + abs(ray.y) * 0.2)
         }
 
         let hit: F32x2 = [eye.x + ray.x * far, eye.z + ray.z * far]
-        let gap        = 0.01_f32 + far * 0.0015_f32
+        let gap        = 0.01 + far * 0.0015
         let here       = swell(hit, time, 30)
         let right      = swell([hit.x + gap, hit.y], time, 30)
         let forward    = swell([hit.x, hit.y + gap], time, 30)
-        var normal     = Swag.vecNormalized(vec3((here - right) * Depth, gap, (here - forward) * Depth))
-        normal = Swag.vecNormalized(mix(normal, vec3(0, 1, 0), 0.75_f32 * Swag.min(Swag.sqrt(far * 0.004_f32), 1.0_f32)))
+        var normal     = normalized(vec3((here - right) * Depth, gap, (here - forward) * Depth))
+        normal = normalized(lerp(normal, vec3(0, 1, 0), 0.75 * min(sqrt(far * 0.004), 1.0)))
 
         // Water shows the sky more at a grazing angle, and its own color where a wave is thin.
-        let facing   = Swag.min(Swag.max(-Swag.vecDot(normal, ray), 0.0_f32), 1.0_f32)
-        let shine    = 0.04_f32 + 0.96_f32 * Swag.pow(1 - facing, 5)
-        var mirrored = ray - normal * (2 * Swag.vecDot(ray, normal))
-        mirrored = [mirrored.x, Swag.abs(mirrored.y), mirrored.z]
+        let facing   = saturate(-dot(normal, ray))
+        let shine    = 0.04 + 0.96 * pow(1 - facing, 5)
+        var mirrored = ray - normal * (2 * dot(ray, normal))
+        mirrored = [mirrored.x, abs(mirrored.y), mirrored.z]
         let through: F32x3 = [0.006, 0.05, 0.07]
-        let toSun = Swag.max(Swag.vecDot(ray, Sun), 0.0_f32)
-        let body  = through * (0.25_f32 + here * 1.3_f32 * (0.4_f32 + toSun))
+        let toSun = max(dot(ray, Sun), 0.0)
+        let body  = through * (0.25 + here * 1.3 * (0.4 + toSun))
         let light = sky(mirrored, time, true) * shine + body
-        let haze  = 1 - Swag.exp(-far * 0.0035_f32)
-        return exposed(mix(light, sky(Swag.vecNormalized(vec3(ray.x, 0.01, ray.z)), time, false), haze))
+        let haze  = 1 - exp(-far * 0.0035)
+        return displayColor(lerp(light, sky(normalized(vec3(ray.x, 0.01, ray.z)), time, false), haze))
     }
 
-    var g_Heading: f32
-    var g_Pitch:   f32 = -0.04
+    var g_Yaw   = ConstF32.Pi
+    var g_Pitch = -0.04_f32
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
-        g_Heading -= move.x * 0.6
-        g_Pitch   = clamp(g_Pitch - move.y * 0.4, -0.7_f32, 0.5)
+        g_Yaw   += move.x * 0.6
+        g_Pitch = clamp(g_Pitch - move.y * 0.4, -0.7, 0.5)
 
         // The processor asks the function of the shader where the water is under the camera.
-        let float = swell([0, 0], frame.time, 6)
-        let ahead = swell([sin(g_Heading) * 6, cos(g_Heading) * 6], frame.time, 6)
+        let float = swell(0, frame.time, 6)
+        let ahead = swell([-sin(g_Yaw) * 6, -cos(g_Yaw) * 6], frame.time, 6)
         let pitch = g_Pitch + (ahead - float) * 0.12
         canvas.draw({fragment: Swag.shaderOf(sea)},
-                    SeaPush{frame: frame,
-                            eye: [0, Depth * float + 1.1, 0, 0],
-                            look: [sin(g_Heading), cos(g_Heading), sin(pitch), cos(pitch)]})
+                    SeaPush{frame: frame, camera: Camera3.createLook([0, Depth * float + 1.1, 0], g_Yaw, pitch, 61_deg)})
     }
 }
 
@@ -223,9 +205,8 @@ namespace Hole
 {
     struct HolePush
     {
-        frame: Frame
-        look:  F32x4     // Sine and cosine of the heading, then of the height of the camera.
-        zoom:  F32x4     // Distance of the camera, in radii of the hole.
+        frame:  Frame
+        camera: Camera3     // Its distances count in radii of the hole.
     }
 
     const InnerDisc = 2.6_f32
@@ -238,106 +219,102 @@ namespace Hole
         var scale        = 60.0_f32
         for 3
         {
-            let at        = ray * scale
-            let cell      = Swag.floor(at)
-            let id: U32x3 = [cast(u32, cast(s32, cell.x) + 4096), cast(u32, cast(s32, cell.y) + 4096), cast(u32, cast(s32, cell.z) + 4096)]
-            let chance    = noiseOf(id)
+            let at     = ray * scale
+            let cell   = floor(at)
+            let id     = cast(U32x3, cast(S32x3, cell) + 4096)
+            let chance = Noise.random(id.x, id.y, id.z)
             if chance > 0.965
             {
-                let away  = Swag.vecLength(at - cell - 0.5_f32)
-                let power = (chance - 0.965_f32) * 28
-                let hue   = noiseOf([id.x, id.y, id.z + 77])
-                light += mix(vec3(1.0, 0.72, 0.5), vec3(0.6, 0.78, 1.0), hue) * (power * power * 2.5_f32 * smoothstep(0.2, 0.0, away))
+                let away  = length(at - cell - 0.5)
+                let power = (chance - 0.965) * 28
+                let hue   = Noise.random(id.x, id.y, id.z + 77)
+                light += lerp(vec3(1.0, 0.72, 0.5), vec3(0.6, 0.78, 1.0), hue) * (power * power * 2.5 * smoothstep(0.2, 0.0, away))
             }
 
             scale *= 1.9
         }
 
         // A band of dust and faint stars across the sky.
-        let band = Swag.exp(-Swag.abs(ray.y * 0.8_f32 + ray.x * 0.55_f32) * 4.5_f32)
-        let dust = noise(ray * 4) * 0.6_f32 + noise(ray * 11) * 0.3_f32 + noise(ray * 27) * 0.15_f32
-        return light + mix(vec3(0.05, 0.03, 0.09), vec3(0.2, 0.13, 0.1), dust) * (band * dust * dust * 0.8_f32)
+        let band = exp(-abs(ray.y * 0.8 + ray.x * 0.55) * 4.5)
+        let dust = noise(ray * 4) * 0.6 + noise(ray * 11) * 0.3 + noise(ray * 27) * 0.15
+        return light + lerp(vec3(0.05, 0.03, 0.09), vec3(0.2, 0.13, 0.1), dust) * (band * dust * dust * 0.8)
     }
 
     // Returns the light of the disc where a ray crosses it, and how much of the light behind it stops.
     func disc(at, ray: F32x3, time: f32)->F32x4
     {
-        let radius = Swag.vecLength(at)
+        let radius = length(at)
         if radius < InnerDisc or radius > OuterDisc
         {
             return [0, 0, 0, 0]
         }
 
         // The gas turns faster near the hole. Two turning patterns replace each other before they wind up.
-        let speed = 2.4_f32 / Swag.pow(radius, 1.5)
+        let speed = 2.4 / pow(radius, 1.5)
         var gas   = 0.0_f32
         for phase in 2_u32
         {
-            let age    = fraction(time * 0.05_f32 + cast(f32, phase) * 0.5_f32)
+            let age    = fract(time * 0.05 + cast(f32, phase) * 0.5)
             let angle  = age * 20 * speed
-            let sine   = Swag.sin(angle)
-            let cosine = Swag.cos(angle)
+            let sine   = sin(angle)
+            let cosine = cos(angle)
             let turned = vec2(at.x * cosine + at.z * sine, at.z * cosine - at.x * sine) / radius
-            let grain  = noise([turned.x * 3, turned.y * 3, radius * 3.2_f32 + cast(f32, phase) * 9]) * 0.65_f32 +
-                         noise([turned.x * 9, turned.y * 9, radius * 9]) * 0.35_f32
-            gas += grain * (1 - Swag.abs(age * 2 - 1))
+            let grain  = noise([turned.x * 3, turned.y * 3, radius * 3.2 + cast(f32, phase) * 9]) * 0.65 +
+                         noise([turned.x * 9, turned.y * 9, radius * 9]) * 0.35
+            gas += grain * (1 - abs(age * 2 - 1))
         }
 
-        let inside = smoothstep(InnerDisc, InnerDisc + 0.7_f32, radius)
-        let edge   = 1 - smoothstep(OuterDisc * 0.45_f32, OuterDisc, radius)
-        let dense  = Swag.min(gas * gas * 3.2_f32, 1.0_f32) * inside * edge
+        let inside = smoothstep(InnerDisc, InnerDisc + 0.7, radius)
+        let edge   = 1 - smoothstep(OuterDisc * 0.45, OuterDisc, radius)
+        let dense  = min(gas * gas * 3.2, 1.0) * inside * edge
 
         // Gas that comes towards the eye is brighter and bluer.
-        let motion = vec3(at.z, 0, -at.x) * (Swag.sqrt(0.5_f32 / (radius - 1)) / radius)
-        let shift  = Swag.sqrt(1 - 1 / radius) / (1 + Swag.vecDot(motion, ray))
-        let heat   = Swag.pow(InnerDisc / radius, 0.75) * shift
-        let color  = mix(vec3(1.0, 0.17, 0.02), vec3(1.0, 0.75, 0.45), smoothstep(0.25, 1.1, heat)) + vec3(0.1, 0.25, 0.7) * smoothstep(0.9, 1.7, heat)
+        let motion = vec3(at.z, 0, -at.x) * (sqrt(0.5 / (radius - 1)) / radius)
+        let shift  = sqrt(1 - 1 / radius) / (1 + dot(motion, ray))
+        let heat   = pow(InnerDisc / radius, 0.75) * shift
+        let color  = lerp(vec3(1.0, 0.17, 0.02), vec3(1.0, 0.75, 0.45), smoothstep(0.25, 1.1, heat)) + vec3(0.1, 0.25, 0.7) * smoothstep(0.9, 1.7, heat)
         let light  = color * (dense * heat * heat * shift * shift * 7)
-        return [light.x, light.y, light.z, dense * 0.92_f32]
+        return [light, dense * 0.92]
     }
 
     #[Swag.Shader(.Fragment)]
-    func hole(push: HolePush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func hole(push: HolePush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
-        let time   = push.frame.time
-        let p      = push.frame.place(at.uv)
-        let turn   = push.look
-        let front  = Swag.vecNormalized(vec3(p.x, p.y, 1.9))
-        let tilted = vec3(front.x, front.y * turn.w - front.z * turn.z, front.z * turn.w + front.y * turn.z)
-        var ray    = vec3(tilted.x * turn.y + tilted.z * turn.x, tilted.y, tilted.z * turn.y - tilted.x * turn.x)
-        let away   = vec3(-turn.x * turn.w, turn.z, -turn.y * turn.w)
-        var place  = away * push.zoom.x
+        let time  = push.frame.time
+        let start = push.camera.position.length()
+        var ray   = push.camera.directionAt(push.frame.place(at.uv))
+        var place = push.camera.position
 
         // What bends the ray keeps its spin around the hole.
-        let spin    = Swag.vecCross(place, ray)
-        let bend    = Swag.vecDot(spin, spin) * 1.5_f32
+        let spin    = cross(place, ray)
+        let bend    = dot(spin, spin) * 1.5
         var light   = vec3(0, 0, 0)
         var clear   = 1.0_f32
         var closest = 100.0_f32
         var isLost  = false
         for 260
         {
-            let distance = Swag.vecLength(place)
-            closest = Swag.min(closest, distance)
+            let distance = length(place)
+            closest = min(closest, distance)
             if distance < 1.0
             {
                 isLost = true
                 break
             }
 
-            if (distance > push.zoom.x + 2 and Swag.vecDot(place, ray) > 0) or clear < 0.02
+            if (distance > start + 2 and dot(place, ray) > 0) or clear < 0.02
             {
                 break
             }
 
-            let step   = Swag.min(Swag.max((distance - 0.9_f32) * 0.11_f32, 0.03_f32), 0.9_f32)
+            let step   = min(max((distance - 0.9) * 0.11, 0.03), 0.9)
             let square = distance * distance
             ray -= place * (bend * step / (square * square * distance))
             let next = place + ray * step
             if place.y * next.y < 0
             {
                 let part = place.y / (place.y - next.y)
-                let gas  = disc(place + (next - place) * part, Swag.vecNormalized(ray), time)
+                let gas  = disc(place + (next - place) * part, normalized(ray), time)
                 light += gas.xyz * clear
                 clear *= 1 - gas.w
             }
@@ -347,30 +324,27 @@ namespace Hole
 
         if not isLost
         {
-            light += stars(Swag.vecNormalized(ray)) * (clear * clear)
+            light += stars(normalized(ray)) * (clear * clear)
         }
 
         // The light that turns around the hole draws a thin ring.
-        light += vec3(1.0, 0.6, 0.3) * (Swag.exp(-Swag.abs(closest - 1.5_f32) * 14) * 0.05_f32)
-        return exposed(light)
+        light += vec3(1.0, 0.6, 0.3) * (exp(-abs(closest - 1.5) * 14) * 0.05)
+        return displayColor(light)
     }
 
-    var g_Heading = 0.6_f32
-    var g_Height  = 0.2_f32
+    var g_Yaw   = 0.6_f32
+    var g_Pitch = 0.2_f32
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
-        g_Heading += move.x * 1.2
-        g_Height  = clamp(g_Height - move.y * 0.8, -1.4_f32, 1.4)
-        let heading  = g_Heading + frame.time * 0.03
-        let distance = clamp(17 * exp(-frame.pointer.w * 0.1), 4.0_f32, 60)
+        g_Yaw   -= move.x * 1.2
+        g_Pitch = clamp(g_Pitch - move.y * 0.8, -1.4, 1.4)
+        let distance = clamp(17 * exp(-frame.pointer.w * 0.1), 4.0, 60)
         canvas.draw({fragment: Swag.shaderOf(hole)},
-                    HolePush{frame: frame,
-                             look: [sin(heading), cos(heading), sin(g_Height), cos(g_Height)],
-                             zoom: [distance, 0, 0, 0]})
+                    HolePush{frame: frame, camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.03, g_Pitch, 55.5_deg)})
     }
 }
 
@@ -387,15 +361,34 @@ namespace Fluid
     const InkHeight  = 1080_u32     // Rows of the ink.
     const Rounds     = 24_u32       // Steps of the pressure; more is closer to a real fluid.
 
+    // One step of the flow, which reads two images cell by cell.
     struct FlowPush
     {
         frame:  Frame
         width:  u32     // Cells written.
         height: u32
-        source: u32     // Images read, then the one written.
-        other:  u32
-        target: u32
+        source: ConstTexels!{.Rgba16F}
+        other:  ConstTexels!{.Rgba16F}
+        target: Texels!{.Rgba16F}
+    }
+
+    struct CarryPush
+    {
+        frame:  Frame
+        width:  u32     // Cells written.
+        height: u32
+        source: Sampled
+        speeds: Sampled
+        target: Texels!{.Rgba16F}
         keep:   f32     // Part of the value that stays after an image.
+    }
+
+    struct ShowPush
+    {
+        frame:  Frame
+        width:  u32
+        height: u32
+        ink:    Sampled
     }
 
     struct InkPush
@@ -405,18 +398,15 @@ namespace Fluid
         amount: F32x4     // Speed or color added.
         width:  u32
         height: u32
-        target: u32
+        target: Texels!{.Rgba16F}
     }
-
-    func load(image: u32, at: S32x2)->F32x4        => Swag.Gpu.load(Canvas.texels!{.Rgba16F}(image), at)
-    func save(image: u32, at: S32x2, value: F32x4) => Swag.Gpu.store(Canvas.texels!{.Rgba16F}(image), at, value)
 
     // Returns the cell of an invocation, held in the grid.
     func cellOf(width, height: u32, x: s32 = 0, y: s32 = 0)->S32x2
     {
         let at = Swag.Gpu.globalInvocationId()
-        return [Swag.min(Swag.max(cast(s32, at.x) + x, 0), cast(s32, width) - 1),
-                Swag.min(Swag.max(cast(s32, at.y) + y, 0), cast(s32, height) - 1)]
+        return [min(max(cast(s32, at.x) + x, 0), cast(s32, width) - 1),
+                min(max(cast(s32, at.y) + y, 0), cast(s32, height) - 1)]
     }
 
     func isOutside(width, height: u32)->bool
@@ -427,7 +417,7 @@ namespace Fluid
 
     // Moves an image with the flow: each cell takes the value that the flow brings to it.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func carry(push: FlowPush)
+    func carry(push: CarryPush)
     {
         if isOutside(push.width, push.height)
         {
@@ -435,10 +425,10 @@ namespace Fluid
         }
 
         let at    = cellOf(push.width, push.height)
-        let uv    = vec2((cast(f32, at.x) + 0.5_f32) / cast(f32, push.width), (cast(f32, at.y) + 0.5_f32) / cast(f32, push.height))
-        let speed = Canvas.sample(push.other, push.frame.smooth, uv)
+        let uv    = vec2((cast(f32, at.x) + 0.5) / cast(f32, push.width), (cast(f32, at.y) + 0.5) / cast(f32, push.height))
+        let speed = push.speeds.sample(push.frame.smooth, uv)
         let from  = vec2(uv.x - speed.x * push.frame.delta * push.frame.height / push.frame.width, uv.y - speed.y * push.frame.delta)
-        save(push.target, at, Canvas.sample(push.source, push.frame.smooth, from) * push.keep)
+        push.target.store(at, push.source.sample(push.frame.smooth, from) * push.keep)
     }
 
     // Adds a soft round push of speed or ink.
@@ -452,10 +442,10 @@ namespace Fluid
 
         let at    = cellOf(push.width, push.height)
         let away  = vec2(cast(f32, at.x) - push.place.x, cast(f32, at.y) - push.place.y) / push.place.z
-        let force = Swag.exp(-Swag.vecDot(away, away))
+        let force = exp(-dot(away, away))
         if force > 0.001
         {
-            save(push.target, at, load(push.target, at) + push.amount * force)
+            push.target.store(at, push.target.load(at) + push.amount * force)
         }
     }
 
@@ -463,11 +453,11 @@ namespace Fluid
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func turning(push: FlowPush)
     {
-        let right = load(push.source, cellOf(push.width, push.height, x: 1))
-        let left  = load(push.source, cellOf(push.width, push.height, x: -1))
-        let up    = load(push.source, cellOf(push.width, push.height, y: 1))
-        let down  = load(push.source, cellOf(push.width, push.height, y: -1))
-        save(push.target, cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
+        let right = push.source.load(cellOf(push.width, push.height, x: 1))
+        let left  = push.source.load(cellOf(push.width, push.height, x: -1))
+        let up    = push.source.load(cellOf(push.width, push.height, y: 1))
+        let down  = push.source.load(cellOf(push.width, push.height, y: -1))
+        push.target.store(cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
     }
 
     // Pushes the fluid around the whirls, then measures how much each cell gains or loses.
@@ -475,92 +465,91 @@ namespace Fluid
     func whirl(push: FlowPush)
     {
         let at    = cellOf(push.width, push.height)
-        let right = load(push.other, cellOf(push.width, push.height, x: 1)).x
-        let left  = load(push.other, cellOf(push.width, push.height, x: -1)).x
-        let up    = load(push.other, cellOf(push.width, push.height, y: 1)).x
-        let down  = load(push.other, cellOf(push.width, push.height, y: -1)).x
-        let here  = load(push.other, at).x
-        let slope = vec2(Swag.abs(right) - Swag.abs(left), Swag.abs(up) - Swag.abs(down))
-        let along = slope / (Swag.vecLength(slope) + 0.001_f32)
+        let right = push.other.load(cellOf(push.width, push.height, x: 1)).x
+        let left  = push.other.load(cellOf(push.width, push.height, x: -1)).x
+        let up    = push.other.load(cellOf(push.width, push.height, y: 1)).x
+        let down  = push.other.load(cellOf(push.width, push.height, y: -1)).x
+        let here  = push.other.load(at).x
+        let slope = vec2(abs(right) - abs(left), abs(up) - abs(down))
+        let along = slope / (length(slope) + 0.001)
         let force = vec2(along.y, -along.x) * (here * 5 * push.frame.delta)
-        let speed = load(push.source, at)
-        save(push.target, at, [speed.x + force.x, speed.y + force.y, 0, 0])
+        let speed = push.source.load(at)
+        push.target.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
     }
 
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func gain(push: FlowPush)
     {
-        let right = load(push.source, cellOf(push.width, push.height, x: 1))
-        let left  = load(push.source, cellOf(push.width, push.height, x: -1))
-        let up    = load(push.source, cellOf(push.width, push.height, y: 1))
-        let down  = load(push.source, cellOf(push.width, push.height, y: -1))
-        save(push.target, cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5_f32, 0, 0, 0])
+        let right = push.source.load(cellOf(push.width, push.height, x: 1))
+        let left  = push.source.load(cellOf(push.width, push.height, x: -1))
+        let up    = push.source.load(cellOf(push.width, push.height, y: 1))
+        let down  = push.source.load(cellOf(push.width, push.height, y: -1))
+        push.target.store(cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0])
     }
 
     // Brings the pressure closer to the one that cancels these gains.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func press(push: FlowPush)
     {
-        let right = load(push.source, cellOf(push.width, push.height, x: 1)).x
-        let left  = load(push.source, cellOf(push.width, push.height, x: -1)).x
-        let up    = load(push.source, cellOf(push.width, push.height, y: 1)).x
-        let down  = load(push.source, cellOf(push.width, push.height, y: -1)).x
+        let right = push.source.load(cellOf(push.width, push.height, x: 1)).x
+        let left  = push.source.load(cellOf(push.width, push.height, x: -1)).x
+        let up    = push.source.load(cellOf(push.width, push.height, y: 1)).x
+        let down  = push.source.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
-        save(push.target, at, [(right + left + up + down - load(push.other, at).x) * 0.25_f32, 0, 0, 0])
+        push.target.store(at, [(right + left + up + down - push.other.load(at).x) * 0.25, 0, 0, 0])
     }
 
     // Removes the slope of the pressure from the speed.
     #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
     func settle(push: FlowPush)
     {
-        let right = load(push.other, cellOf(push.width, push.height, x: 1)).x
-        let left  = load(push.other, cellOf(push.width, push.height, x: -1)).x
-        let up    = load(push.other, cellOf(push.width, push.height, y: 1)).x
-        let down  = load(push.other, cellOf(push.width, push.height, y: -1)).x
+        let right = push.other.load(cellOf(push.width, push.height, x: 1)).x
+        let left  = push.other.load(cellOf(push.width, push.height, x: -1)).x
+        let up    = push.other.load(cellOf(push.width, push.height, y: 1)).x
+        let down  = push.other.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
-        let speed = load(push.source, at)
-        save(push.target, at, [speed.x - (right - left) * 0.5_f32, speed.y - (up - down) * 0.5_f32, 0, 0])
+        let speed = push.source.load(at)
+        push.target.store(at, [speed.x - (right - left) * 0.5, speed.y - (up - down) * 0.5, 0, 0])
     }
 
     // Shows the ink as a wet surface: its thickness gives the slope that a light catches.
     #[Swag.Shader(.Fragment)]
-    func show(push: FlowPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: ShowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
-        let step   = vec2(1.5_f32 / cast(f32, push.width), 1.5_f32 / cast(f32, push.height))
-        let ink    = Canvas.sample(push.source, push.frame.smooth, at.uv).xyz
-        let right  = Canvas.sample(push.source, push.frame.smooth, [at.uv.x + step.x, at.uv.y]).xyz
-        let left   = Canvas.sample(push.source, push.frame.smooth, [at.uv.x - step.x, at.uv.y]).xyz
-        let up     = Canvas.sample(push.source, push.frame.smooth, [at.uv.x, at.uv.y + step.y]).xyz
-        let down   = Canvas.sample(push.source, push.frame.smooth, [at.uv.x, at.uv.y - step.y]).xyz
-        let normal = Swag.vecNormalized(vec3(Swag.vecLength(left) - Swag.vecLength(right), Swag.vecLength(down) - Swag.vecLength(up), 0.35))
-        let light  = Swag.max(Swag.vecDot(normal, vec3(-0.45, 0.6, 0.66)), 0.0_f32)
-        let shine  = Swag.pow(light, 40) * Swag.min(Swag.vecLength(ink), 1.0_f32)
-        return exposed(ink * (0.35_f32 + light * 0.9_f32) + shine * 0.5_f32 + vec3(0.004, 0.005, 0.009))
+        let step   = vec2(1.5 / cast(f32, push.width), 1.5 / cast(f32, push.height))
+        let ink    = push.ink.sample(push.frame.smooth, at.uv).xyz
+        let right  = push.ink.sample(push.frame.smooth, [at.uv.x + step.x, at.uv.y]).xyz
+        let left   = push.ink.sample(push.frame.smooth, [at.uv.x - step.x, at.uv.y]).xyz
+        let up     = push.ink.sample(push.frame.smooth, [at.uv.x, at.uv.y + step.y]).xyz
+        let down   = push.ink.sample(push.frame.smooth, [at.uv.x, at.uv.y - step.y]).xyz
+        let normal = normalized(vec3(length(left) - length(right), length(down) - length(up), 0.35))
+        let light  = max(dot(normal, vec3(-0.45, 0.6, 0.66)), 0.0)
+        let shine  = pow(light, 40) * min(length(ink), 1.0)
+        return displayColor(ink * (0.35 + light * 0.9) + shine * 0.5 + vec3(0.004, 0.005, 0.009))
     }
 
     var g_Speed:    DoubleImage
     var g_Pressure: DoubleImage
     var g_Ink:      DoubleImage
-    var g_Whirl:    Canvas.Image
-    var g_Gain:     Canvas.Image
+    var g_Whirl:    Gpu.Canvas.Image!{.Rgba16F}
+    var g_Gain:     Gpu.Canvas.Image!{.Rgba16F}
     var g_Last:     F32x2
 
     // Returns a color of the rainbow, as light.
-    func hue(at: f32)->Vector4
+    func hue(at: f32)->F32x3
     {
         let turn = at * ConstF32.TwoPi
-        return {pow(0.5 + 0.5 * cos(turn), 2.5), pow(0.5 + 0.5 * cos(turn - 2.1), 2.5), pow(0.5 + 0.5 * cos(turn - 4.2), 2.5), 0}
+        return pow(vec3(cos(turn), cos(turn - 2.1), cos(turn - 4.2)) * 0.5 + 0.5, 2.5)
     }
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         var frame = canvas.frame
-        frame.delta = clamp(frame.delta, 0.004_f32, 0.033)
-        let aspect    = frame.width / frame.height
-        let width     = cast(u32, cast(f32, FlowHeight) * aspect)
-        let inkWidth  = cast(u32, cast(f32, InkHeight) * aspect)
-        let stepSpeed = FlowPush{frame: frame, width: width, height: FlowHeight, keep: 1}
+        frame.delta = clamp(frame.delta, 0.004, 0.033)
+        let aspect   = frame.width / frame.height
+        let width    = cast(u32, cast(f32, FlowHeight) * aspect)
+        let inkWidth = cast(u32, cast(f32, InkHeight) * aspect)
 
         discard canvas.fitImage(ref g_Speed.now, width, FlowHeight)
         discard canvas.fitImage(ref g_Speed.next, width, FlowHeight)
@@ -572,7 +561,7 @@ namespace Fluid
         discard canvas.fitImage(ref g_Ink.next, inkWidth, InkHeight)
 
         // The speeds count in heights of the window per second: a speed of one goes up the window in one second.
-        func addSplash(canvas: *Canvas.Context, frame: Frame, u, v, speedX, speedY, radius: f32, color: Vector4) fail
+        func addSplash(canvas: *Gpu.Canvas.Context, frame: Frame, u, v, speedX, speedY, radius: f32, color: F32x3) fail
         {
             let speeds = g_Speed.now
             let inks   = g_Ink.now
@@ -580,14 +569,14 @@ namespace Fluid
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, speeds.width), v * cast(f32, speeds.height), radius * cast(f32, speeds.height), 0],
                                         amount: [speedX, speedY, 0, 0],
-                                        width: speeds.width, height: speeds.height, target: speeds.stored},
+                                        width: speeds.width, height: speeds.height, target: speeds.texels},
                                 speeds.width,
                                 speeds.height)
             try canvas.dispatch(Swag.shaderOf(splash),
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, inks.width), v * cast(f32, inks.height), radius * cast(f32, inks.height), 0],
-                                        amount: [color.x, color.y, color.z, 0],
-                                        width: inks.width, height: inks.height, target: inks.stored},
+                                        amount: [color, 0],
+                                        width: inks.width, height: inks.height, target: inks.texels},
                                 inks.width,
                                 inks.height)
         }
@@ -611,51 +600,53 @@ namespace Fluid
         g_Last = pointer
 
         // The fluid carries its own speed.
-        var push = stepSpeed
-        push.source = g_Speed.now.sampled
-        push.other  = g_Speed.now.sampled
-        push.target = g_Speed.next.stored
-        push.keep   = 0.998
-        canvas.dispatch(Swag.shaderOf(carry), push, width, FlowHeight)
+        canvas.dispatch(Swag.shaderOf(carry),
+                        CarryPush{frame: frame, width: width, height: FlowHeight,
+                                  source: g_Speed.now.sampled, speeds: g_Speed.now.sampled, target: g_Speed.next.texels,
+                                  keep: 0.998},
+                        width,
+                        FlowHeight)
         g_Speed.swap()
 
         // Whirls that the grid would smooth away get their strength back.
-        push.source = g_Speed.now.stored
-        push.target = g_Whirl.stored
+        var push = FlowPush{frame: frame, width: width, height: FlowHeight}
+        push.source = g_Speed.now.constTexels
+        push.target = g_Whirl.texels
         canvas.dispatch(Swag.shaderOf(turning), push, width, FlowHeight)
-        push.other  = g_Whirl.stored
-        push.target = g_Speed.next.stored
+        push.other  = g_Whirl.constTexels
+        push.target = g_Speed.next.texels
         canvas.dispatch(Swag.shaderOf(whirl), push, width, FlowHeight)
         g_Speed.swap()
 
         // The pressure keeps the amount of fluid of each cell. It starts from the one of the previous image.
-        push.source = g_Speed.now.stored
-        push.target = g_Gain.stored
+        push.source = g_Speed.now.constTexels
+        push.target = g_Gain.texels
         canvas.dispatch(Swag.shaderOf(gain), push, width, FlowHeight)
-        push.other = g_Gain.stored
+        push.other = g_Gain.constTexels
         for Rounds
         {
-            push.source = g_Pressure.now.stored
-            push.target = g_Pressure.next.stored
+            push.source = g_Pressure.now.constTexels
+            push.target = g_Pressure.next.texels
             canvas.dispatch(Swag.shaderOf(press), push, width, FlowHeight)
             g_Pressure.swap()
         }
 
-        push.source = g_Speed.now.stored
-        push.other  = g_Pressure.now.stored
-        push.target = g_Speed.next.stored
+        push.source = g_Speed.now.constTexels
+        push.other  = g_Pressure.now.constTexels
+        push.target = g_Speed.next.texels
         canvas.dispatch(Swag.shaderOf(settle), push, width, FlowHeight)
         g_Speed.swap()
 
         // The fluid carries the ink, which fades slowly.
-        push = {frame: frame, width: inkWidth, height: InkHeight,
-                source: g_Ink.now.sampled, other: g_Speed.now.sampled, target: g_Ink.next.stored,
-                keep: exp(-frame.delta * 0.28)}
-        canvas.dispatch(Swag.shaderOf(carry), push, inkWidth, InkHeight)
+        canvas.dispatch(Swag.shaderOf(carry),
+                        CarryPush{frame: frame, width: inkWidth, height: InkHeight,
+                                  source: g_Ink.now.sampled, speeds: g_Speed.now.sampled, target: g_Ink.next.texels,
+                                  keep: exp(-frame.delta * 0.28)},
+                        inkWidth,
+                        InkHeight)
         g_Ink.swap()
-
-        push.source = g_Ink.now.sampled
-        canvas.draw({fragment: Swag.shaderOf(show)}, push)
+        canvas.draw({fragment: Swag.shaderOf(show)},
+                    ShowPush{frame: frame, width: inkWidth, height: InkHeight, ink: g_Ink.now.sampled})
     }
 }
 
@@ -684,13 +675,18 @@ namespace Galaxies
         frame:   Frame
         centers: [2] F32x4     // Place of each centre, then its mass.
         drift:   F32x4         // Speed of the first galaxy at the start; the other one has the opposite.
-        stars:   u32           // Buffer of the stars.
-        light:   u32           // Buffer of the light of each pixel, in three numbers.
-        heading: f32
-        height:  f32
+        stars:   Elements!{Star}
     }
 
-    func random(star, which: u32)->f32 => noiseOf([star, which, 12])
+    struct LightPush
+    {
+        frame:  Frame
+        camera: Camera3
+        stars:  Elements!{Star}
+        light:  Elements!{u32}     // Light of each pixel, in three numbers.
+    }
+
+    func random(star, which: u32)->f32 => Noise.random(star, which, 12)
 
     // Puts the stars of each galaxy in circles around its centre, in a disc that leans.
     #[Swag.Shader(.Compute), Swag.Workgroup(64)]
@@ -704,24 +700,24 @@ namespace Galaxies
 
         let isFirst = (index & 1) == 0
         let center  = push.centers[index & 1]
-        let radius  = 0.1_f32 - Swag.log(1 - random(index, 0) * 0.985_f32) * 1.15_f32
+        let radius  = 0.1 - log(1 - random(index, 0) * 0.985) * 1.15
 
         // Most stars are near one of two arms that turn with the distance.
-        let spread = (random(index, 1) + random(index, 6) + random(index, 7) - 1.5_f32) * 1.5_f32
-        let arm    = cast(f32, (index >> 1) & 1) * 3.1415927_f32
-        let angle  = arm - Swag.log(radius + 0.15_f32) * 2.4_f32 + (random(index, 8) < 0.3 ? spread * 4 : spread)
-        let sine   = Swag.sin(angle)
-        let cosine = Swag.cos(angle)
-        let thick  = (random(index, 2) + random(index, 3) - 1) * (0.1_f32 + 0.5_f32 * Swag.exp(-radius * 2))
-        let square = radius * radius + 0.16_f32
-        let pace   = Swag.sqrt(center.w * radius * radius / (square * Swag.sqrt(square)))
+        let spread = (random(index, 1) + random(index, 6) + random(index, 7) - 1.5) * 1.5
+        let arm    = cast(f32, (index >> 1) & 1) * 3.1415927
+        let angle  = arm - log(radius + 0.15) * 2.4 + (random(index, 8) < 0.3 ? spread * 4 : spread)
+        let sine   = sin(angle)
+        let cosine = cos(angle)
+        let thick  = (random(index, 2) + random(index, 3) - 1) * (0.1 + 0.5 * exp(-radius * 2))
+        let square = radius * radius + 0.16
+        let pace   = sqrt(center.w * radius * radius / (square * sqrt(square)))
         let lean   = isFirst ? 0.35_f32 : -1.0
-        let low    = Swag.sin(lean)
-        let flat   = Swag.cos(lean)
+        let low    = sin(lean)
+        let flat   = cos(lean)
         let place  = center.xyz + vec3(radius * cosine * flat - thick * low, radius * cosine * low + thick * flat, radius * sine)
-        let speed  = vec3(-sine * pace * flat, -sine * pace * low, cosine * pace) + push.drift.xyz * (isFirst ? 1.0_f32 : -1)
-        let warm   = Swag.exp(-radius * 1.1_f32) + (random(index, 4) - 0.5_f32) * 0.35_f32
-        Canvas.elements!{Star}(push.stars)[index] = {[place.x, place.y, place.z, warm], [speed.x, speed.y, speed.z, 0]}
+        let speed  = vec3(-sine * pace * flat, -sine * pace * low, cosine * pace) + push.drift.xyz * (isFirst ? 1.0 : -1)
+        let warm   = exp(-radius * 1.1) + (random(index, 4) - 0.5) * 0.35
+        push.stars[index] = {[place, warm], [speed, 0]}
     }
 
     // Moves each star in the pull of the two centres.
@@ -734,34 +730,34 @@ namespace Galaxies
             return
         }
 
-        let star  = ref Canvas.elements!{Star}(push.stars)[index]
+        let star  = ref push.stars[index]
         var place = star.place.xyz
         var speed = star.speed.xyz
         for side in 2_u32
         {
             let toward = push.centers[side].xyz - place
-            let square = Swag.vecDot(toward, toward) + 0.16_f32
-            speed += toward * (push.centers[side].w * push.frame.delta / (square * Swag.sqrt(square)))
+            let square = dot(toward, toward) + 0.16
+            speed += toward * (push.centers[side].w * push.frame.delta / (square * sqrt(square)))
         }
 
         place      += speed * push.frame.delta
-        star.place = [place.x, place.y, place.z, star.place.w]
-        star.speed = [speed.x, speed.y, speed.z, 0]
+        star.place = [place, star.place.w]
+        star.speed = [speed, 0]
     }
 
     #[Swag.Shader(.Compute), Swag.Workgroup(256)]
-    func darken(push: StarPush)
+    func darken(push: LightPush)
     {
         let index = Swag.Gpu.globalInvocationId().x
         if index < cast(u32, push.frame.width) * cast(u32, push.frame.height) * 3
         {
-            Canvas.elements!{u32}(push.light)[index] = 0
+            push.light[index] = 0
         }
     }
 
     // Adds the light of each star to the pixel that it covers.
     #[Swag.Shader(.Compute), Swag.Workgroup(64)]
-    func shine(push: StarPush)
+    func shine(push: LightPush)
     {
         let index = Swag.Gpu.globalInvocationId().x
         if index >= Stars
@@ -769,100 +765,92 @@ namespace Galaxies
             return
         }
 
-        let star   = Canvas.constElements!{Star}(push.stars)[index].place
-        let sine   = Swag.sin(push.heading)
-        let cosine = Swag.cos(push.heading)
-        let turned = vec3(star.x * cosine - star.z * sine, star.y, star.x * sine + star.z * cosine)
-        let up     = Swag.sin(push.height)
-        let along  = Swag.cos(push.height)
-        let depth  = turned.z * along - turned.y * up + 10 * Swag.exp(-push.frame.pointer.w * 0.1_f32)
-        let scale  = push.frame.height / Swag.max(depth, 0.1_f32)
-        let x      = push.frame.width * 0.5_f32 + turned.x * scale
-        let y      = push.frame.height * 0.5_f32 + (turned.y * along + turned.z * up) * scale
-        if depth < 0.5 or x < 0 or y < 0 or x >= push.frame.width or y >= push.frame.height
+        let star   = push.stars[index].place
+        let seen   = push.camera.project(star.xyz)
+        let width  = push.frame.width
+        let height = push.frame.height
+        let x      = (width + seen.x * height) * 0.5
+        let y      = (height + seen.y * height) * 0.5
+        if seen.z < 0.5 or x < 0 or y < 0 or x >= width or y >= height
         {
             return
         }
 
         // A larger window spreads the same stars over more pixels, so each star gives more.
-        let warm  = Swag.min(Swag.max(star.w, 0.0_f32), 1.0_f32)
+        let warm  = saturate(star.w)
         let rare  = random(index, 5)
-        let gas   = rare > 0.93 and warm < 0.4 ? vec3(1.2, 0.3, 0.55) : mix(vec3(0.16, 0.36, 1.0), vec3(1.0, 0.55, 0.22), warm)
-        let color = gas * (rare > 0.9985 ? 18.0_f32 : 0.75)
-        let power = color * (LightScale * push.frame.height * push.frame.height / 518400 * 0.12_f32)
-        let light = Canvas.elements!{u32}(push.light)
-        let pixel = (cast(u32, y) * cast(u32, push.frame.width) + cast(u32, x)) * 3
-        discard Swag.Gpu.atomicAdd(ref light[pixel], cast(u32, power.x))
-        discard Swag.Gpu.atomicAdd(ref light[pixel + 1], cast(u32, power.y))
-        discard Swag.Gpu.atomicAdd(ref light[pixel + 2], cast(u32, power.z))
+        let gas   = rare > 0.93 and warm < 0.4 ? vec3(1.2, 0.3, 0.55) : lerp(vec3(0.16, 0.36, 1.0), vec3(1.0, 0.55, 0.22), warm)
+        let color = gas * (rare > 0.9985 ? 18.0 : 0.75)
+        let power = color * (LightScale * height * height / 518400 * 0.12)
+        let pixel = (cast(u32, y) * cast(u32, width) + cast(u32, x)) * 3
+        discard Swag.Gpu.atomicAdd(ref push.light[pixel], cast(u32, power.x))
+        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 1], cast(u32, power.y))
+        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 2], cast(u32, power.z))
+    }
+
+    struct GlowPush
+    {
+        frame: Frame
+        light: ConstElements!{u32}
     }
 
     // Shows the light, with a soft glow around what is bright.
     #[Swag.Shader(.Fragment)]
-    func show(push: StarPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: GlowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let width  = cast(s32, push.frame.width)
         let height = cast(s32, push.frame.height)
         let x      = cast(s32, at.uv.x * push.frame.width)
         let y      = cast(s32, at.uv.y * push.frame.height)
-        let light  = Canvas.constElements!{u32}(push.light)
         var sum    = vec3(0, 0, 0)
         for row in 7
         {
             for column in 7
             {
                 let away   = vec2(cast(f32, column) - 3, cast(f32, row) - 3)
-                let weight = row == 3 and column == 3 ? 0.55_f32 : 0.035_f32 * Swag.exp(-Swag.vecDot(away, away) * 0.16_f32)
-                let px     = Swag.min(Swag.max(x + column - 3, 0), width - 1)
-                let py     = Swag.min(Swag.max(y + row - 3, 0), height - 1)
+                let weight = row == 3 and column == 3 ? 0.55 : 0.035 * exp(-dot(away, away) * 0.16)
+                let px     = min(max(x + column - 3, 0), width - 1)
+                let py     = min(max(y + row - 3, 0), height - 1)
                 let pixel  = cast(u32, py * width + px) * 3
-                sum += vec3(cast(f32, light[pixel]), cast(f32, light[pixel + 1]), cast(f32, light[pixel + 2])) * weight
+                sum += vec3(cast(f32, push.light[pixel]), cast(f32, push.light[pixel + 1]), cast(f32, push.light[pixel + 2])) * weight
             }
         }
 
         // The centre has thousands of times the light of the arms: compress it without losing the color.
         sum /= LightScale
-        let bright = Swag.max(sum.x, Swag.max(sum.y, sum.z)) + 0.0001_f32
-        let folded = Swag.log(1 + bright * bright * 14) * 0.19_f32
-        return exposed(sum * (folded / bright) + vec3(0.0012, 0.0016, 0.004))
+        let bright = max(sum.x, max(sum.y, sum.z)) + 0.0001
+        let folded = log(1 + bright * bright * 14) * 0.19
+        return displayColor(sum * (folded / bright) + vec3(0.0012, 0.0016, 0.004))
     }
 
-    var g_Stars:   Canvas.Buffer
-    var g_Light:   Canvas.Buffer
-    var g_Centers: [2] Vector3
-    var g_Speeds:  [2] Vector3
-    var g_Age     = Restart
-    var g_Heading = 0.4_f32
-    var g_Height  = 0.65_f32
+    var g_Stars:   Gpu.Canvas.Buffer!{Star}
+    var g_Light:   Gpu.Canvas.Buffer!{u32}
+    var g_Centers: [2] F32x3
+    var g_Speeds:  [2] F32x3
+    var g_Age   = Restart
+    var g_Yaw   = 0.4_f32
+    var g_Pitch = 0.65_f32
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         var frame = canvas.frame
-        frame.delta = clamp(frame.delta, 0.002_f32, 0.033) * 1.1
+        frame.delta = clamp(frame.delta, 0.002, 0.033) * 1.1
         let move = dragOf(frame)
-        g_Heading += move.x * 1.2
-        g_Height  = clamp(g_Height - move.y * 0.8, -1.5_f32, 1.5)
-
-        if g_Stars.size == 0
-        {
-            g_Stars = canvas.createBuffer(Stars * #sizeof(Star))
-        }
+        g_Yaw   -= move.x * 1.2
+        g_Pitch = clamp(g_Pitch - move.y * 0.8, -1.5, 1.5)
 
         let pixels = cast(u32, frame.width) * cast(u32, frame.height)
-        if g_Light.size != cast(u64, pixels) * 12
-        {
-            canvas.destroyBuffer(ref g_Light)
-            g_Light = canvas.createBuffer(cast(u64, pixels) * 12)
-        }
+        discard canvas.fitBuffer(ref g_Stars, Stars)
+        discard canvas.fitBuffer(ref g_Light, pixels * 3)
 
         const Masses: [2] f32 = [1.6, 1.0]
         let isNew = g_Age >= Restart
         if isNew
         {
             g_Age     = 0
-            g_Centers = [{-4.5, 0, -1.6}, {4.5, 0, 1.6}]
-            g_Speeds  = [{0.36, 0, 0}, {-0.36, 0, 0}]
+            g_Centers = [[-4.5, 0, -1.6], [4.5, 0, 1.6]]
+            g_Speeds  = [[0.36, 0, 0], [-0.36, 0, 0]]
         }
 
         // The processor moves the two centres. The matter around them slows them down when they cross.
@@ -877,17 +865,19 @@ namespace Galaxies
         g_Centers[1] += g_Speeds[1] * frame.delta
 
         let push = StarPush{frame: frame,
-                            centers: [[g_Centers[0].x, g_Centers[0].y, g_Centers[0].z, Masses[0]],
-                                      [g_Centers[1].x, g_Centers[1].y, g_Centers[1].z, Masses[1]]],
-                            drift: [g_Speeds[0].x, g_Speeds[0].y, g_Speeds[0].z, 0],
-                            stars: g_Stars.index,
-                            light: g_Light.index,
-                            heading: g_Heading + frame.time * 0.04,
-                            height: g_Height}
+                            centers: [vec4(g_Centers[0], Masses[0]), vec4(g_Centers[1], Masses[1])],
+                            drift: vec4(g_Speeds[0], 0),
+                            stars: g_Stars.elements}
         canvas.dispatch(isNew ? Swag.shaderOf(birth) : Swag.shaderOf(fall), push, Stars)
-        canvas.dispatch(Swag.shaderOf(darken), push, pixels * 3)
-        canvas.dispatch(Swag.shaderOf(shine), push, Stars)
-        canvas.draw({fragment: Swag.shaderOf(show)}, push)
+
+        let distance = 10 * exp(-frame.pointer.w * 0.1)
+        let shown    = LightPush{frame: frame,
+                                 camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.04, g_Pitch, 53_deg),
+                                 stars: g_Stars.elements,
+                                 light: g_Light.elements}
+        canvas.dispatch(Swag.shaderOf(darken), shown, pixels * 3)
+        canvas.dispatch(Swag.shaderOf(shine), shown, Stars)
+        canvas.draw({fragment: Swag.shaderOf(show)}, GlowPush{frame: frame, light: g_Light.constElements})
     }
 }
 
@@ -906,9 +896,16 @@ namespace Coral
     {
         frame:  Frame
         width:  u32
-        source: u32
-        target: u32
+        source: ConstTexels!{.Rgba16F}
+        target: Texels!{.Rgba16F}
         isNew:  u32
+    }
+
+    struct ReliefPush
+    {
+        frame: Frame
+        width: u32
+        grid:  Sampled
     }
 
     // Returns the amounts of the two substances in a cell; the grid goes around.
@@ -916,7 +913,7 @@ namespace Coral
     {
         let width = cast(s32, push.width)
         let rows  = cast(s32, Rows)
-        return Swag.Gpu.load(Canvas.texels!{.Rgba16F}(push.source), [(x + width) % width, (y + rows) % rows])
+        return push.source.load([(x + width) % width, (y + rows) % rows])
     }
 
     // Two substances spread and react. The second one eats the first, and the recipe changes with the place.
@@ -929,67 +926,66 @@ namespace Coral
             return
         }
 
-        let x      = cast(s32, cell.x)
-        let y      = cast(s32, cell.y)
-        let target = Canvas.texels!{.Rgba16F}(push.target)
+        let x = cast(s32, cell.x)
+        let y = cast(s32, cell.y)
         if push.isNew != 0
         {
-            let seed = noiseOf([cell.x / 9, cell.y / 9, 5]) > 0.985
-            Swag.Gpu.store(target, [x, y], [1, seed ? 1.0_f32 : 0, 0, 0])
+            let seed = Noise.random(cell.x / 9, cell.y / 9, 5) > 0.985
+            push.target.store([x, y], [1, seed ? 1.0 : 0, 0, 0])
             return
         }
 
         let here  = load(push, x, y)
         let cross = load(push, x - 1, y) + load(push, x + 1, y) + load(push, x, y - 1) + load(push, x, y + 1)
         let sides = load(push, x - 1, y - 1) + load(push, x + 1, y - 1) + load(push, x - 1, y + 1) + load(push, x + 1, y + 1)
-        let blur  = cross * 0.2_f32 + sides * 0.05_f32 - here
-        let zone  = noise([cast(f32, x) * 0.007_f32, cast(f32, y) * 0.007_f32, push.frame.time * 0.02_f32])
-        let feed  = mix(0.030_f32, 0.056, zone)
-        let kill  = mix(0.0585_f32, 0.0628, zone)
+        let blur  = cross * 0.2 + sides * 0.05 - here
+        let zone  = noise([cast(f32, x) * 0.007, cast(f32, y) * 0.007, push.frame.time * 0.02])
+        let feed  = lerp(0.030_f32, 0.056, zone)
+        let kill  = lerp(0.0585_f32, 0.0628, zone)
         let meet  = here.x * here.y * here.y
         var next  = vec2(here.x + blur.x - meet + feed * (1 - here.x),
-                         here.y + blur.y * 0.5_f32 + meet - (feed + kill) * here.y)
+                         here.y + blur.y * 0.5 + meet - (feed + kill) * here.y)
 
         // The pointer drops the second substance.
         let pointer = push.frame.pointer
         let ratio   = cast(f32, Rows) / push.frame.height
         let away    = vec2(cast(f32, x) - pointer.x * ratio, cast(f32, y) - pointer.y * ratio)
-        if pointer.z != 0 and Swag.vecDot(away, away) < 60
+        if pointer.z != 0 and dot(away, away) < 60
         {
             next = [next.x, 0.9]
         }
 
-        let old = here.z * 0.997_f32 + next.y * 0.003_f32
-        Swag.Gpu.store(target, [x, y], [Swag.min(Swag.max(next.x, 0.0_f32), 1.0_f32), Swag.min(Swag.max(next.y, 0.0_f32), 1.0_f32), old, 0])
+        let old = here.z * 0.997 + next.y * 0.003
+        push.target.store([x, y], [saturate(next.x), saturate(next.y), old, 0])
     }
 
-    func depthAt(push: CoralPush, u, v: f32)->f32 => smoothstep(0.02, 0.42, Canvas.sample(push.source, push.frame.tiled, [u, v]).y)
+    func depthAt(push: ReliefPush, u, v: f32)->f32 => smoothstep(0.02, 0.42, push.grid.sample(push.frame.tiled, [u, v]).y)
 
     // Shows the second substance as a relief under two lights.
     #[Swag.Shader(.Fragment)]
-    func show(push: CoralPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: ReliefPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
-        let stepX  = 0.8_f32 / cast(f32, push.width)
-        let stepY  = 0.8_f32 / cast(f32, Rows)
+        let stepX  = 0.8 / cast(f32, push.width)
+        let stepY  = 0.8 / cast(f32, Rows)
         let here   = depthAt(push, at.uv.x, at.uv.y)
         let slopeX = depthAt(push, at.uv.x - stepX, at.uv.y) - depthAt(push, at.uv.x + stepX, at.uv.y)
         let slopeY = depthAt(push, at.uv.x, at.uv.y - stepY) - depthAt(push, at.uv.x, at.uv.y + stepY)
-        let normal = Swag.vecNormalized(vec3(slopeX, slopeY, 0.34))
-        let warm   = Swag.max(Swag.vecDot(normal, vec3(-0.53, 0.62, 0.58)), 0.0_f32)
-        let cold   = Swag.max(Swag.vecDot(normal, vec3(0.78, -0.45, 0.43)), 0.0_f32)
-        let shine  = Swag.pow(Swag.max(Swag.vecDot(normal, vec3(-0.3, 0.35, 0.887)), 0.0_f32), 60)
-        let age    = smoothstep(0.05, 0.3, Canvas.sample(push.source, push.frame.tiled, at.uv).z)
-        let flesh  = mix(vec3(0.9, 0.12, 0.09), vec3(1.0, 0.45, 0.16), age)
+        let normal = normalized(vec3(slopeX, slopeY, 0.34))
+        let warm   = max(dot(normal, vec3(-0.53, 0.62, 0.58)), 0.0)
+        let cold   = max(dot(normal, vec3(0.78, -0.45, 0.43)), 0.0)
+        let shine  = pow(max(dot(normal, vec3(-0.3, 0.35, 0.887)), 0.0), 60)
+        let age    = smoothstep(0.05, 0.3, push.grid.sample(push.frame.tiled, at.uv).z)
+        let flesh  = lerp(vec3(0.9, 0.12, 0.09), vec3(1.0, 0.45, 0.16), age)
         let ground = vec3(0.008, 0.035, 0.06)
-        let color  = mix(ground, flesh, here)
-        let light  = color * (warm * 1.25_f32 + 0.06_f32) + color * vec3(0.12, 0.3, 0.75) * (cold * 0.9_f32) + vec3(1, 0.85, 0.7) * (shine * here * 0.45_f32)
-        return exposed(light * (0.35_f32 + 0.65_f32 * here))
+        let color  = lerp(ground, flesh, here)
+        let light  = color * (warm * 1.25 + 0.06) + color * vec3(0.12, 0.3, 0.75) * (cold * 0.9) + vec3(1, 0.85, 0.7) * (shine * here * 0.45)
+        return displayColor(light * (0.35 + 0.65 * here))
     }
 
     var g_Grid: DoubleImage
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let width = cast(u32, cast(f32, Rows) * frame.width / frame.height)
@@ -1002,15 +998,14 @@ namespace Coral
 
         for Steps
         {
-            push.source = g_Grid.now.stored
-            push.target = g_Grid.next.stored
+            push.source = g_Grid.now.constTexels
+            push.target = g_Grid.next.texels
             canvas.dispatch(Swag.shaderOf(react), push, width, Rows)
             g_Grid.swap()
             push.isNew = 0
         }
 
-        push.source = g_Grid.now.sampled
-        canvas.draw({fragment: Swag.shaderOf(show)}, push)
+        canvas.draw({fragment: Swag.shaderOf(show)}, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
     }
 }
 
@@ -1045,12 +1040,18 @@ namespace Glass
     struct GlassPush
     {
         frame:  Frame
-        look:   F32x4     // Sine and cosine of the heading, then of the height of the camera.
-        balls:  u32
+        camera: Camera3
+        balls:  ConstElements!{Ball}
         count:  u32
-        image:  u32     // Sum of the light of every image since the camera moved.
+        image:  Texels!{.Rgba32F}     // Sum of the light of every image since the camera moved.
         images: u32     // Images in this sum.
-        away:   f32     // Distance of the camera.
+        focus:  f32     // Distance where the image is sharp.
+    }
+
+    struct SumPush
+    {
+        frame: Frame
+        image: Sampled
     }
 
     struct Hit
@@ -1074,45 +1075,44 @@ namespace Glass
         mtd roll()->f32
         {
             .drawn += 1
-            return noiseOf([.cell.x, .cell.y, .cell.z * 64 + .drawn])
+            return Noise.random(.cell.x, .cell.y, .cell.z * 64 + .drawn)
         }
 
         // Returns a direction with an equal chance for each.
         mtd direction()->F32x3
         {
             let height = .roll() * 2 - 1
-            let angle  = .roll() * 6.2831853_f32
-            let radius = Swag.sqrt(Swag.max(1 - height * height, 0.0_f32))
-            return [radius * Swag.cos(angle), radius * Swag.sin(angle), height]
+            let angle  = .roll() * 6.2831853
+            let radius = sqrt(max(1 - height * height, 0.0))
+            return [radius * cos(angle), radius * sin(angle), height]
         }
     }
 
     // Returns the light of the sky: a warm window high on one side and a cold one on the other.
     func sky(ray: F32x3)->F32x3
     {
-        let warm = smoothstep(0.86, 0.93, Swag.vecDot(ray, vec3(0.55, 0.72, 0.42)))
-        let cold = smoothstep(0.88, 0.97, Swag.vecDot(ray, vec3(-0.75, 0.35, -0.56)))
-        let up   = Swag.max(ray.y, 0.0_f32)
-        return mix(vec3(0.05, 0.045, 0.06), vec3(0.04, 0.07, 0.15), up) + vec3(9.5, 6.6, 4.0) * warm + vec3(0.32, 0.75, 1.5) * cold
+        let warm = smoothstep(0.86, 0.93, dot(ray, vec3(0.55, 0.72, 0.42)))
+        let cold = smoothstep(0.88, 0.97, dot(ray, vec3(-0.75, 0.35, -0.56)))
+        let up   = max(ray.y, 0.0)
+        return lerp(vec3(0.05, 0.045, 0.06), vec3(0.04, 0.07, 0.15), up) + vec3(9.5, 6.6, 4.0) * warm + vec3(0.32, 0.75, 1.5) * cold
     }
 
     // Returns the first surface that a ray meets, with a negative distance when there is none.
     func meet(push: GlassPush, from, ray: F32x3)->Hit
     {
-        let balls = Canvas.constElements!{Ball}(push.balls)
         var best  = 1.0e9_f32
         var found = push.count + 1
         for index in push.count
         {
-            let ball   = balls[index].place
+            let ball   = push.balls[index].place
             let toward = ball.xyz - from
-            let middle = Swag.vecDot(toward, ray)
+            let middle = dot(toward, ray)
             let rest   = toward - ray * middle
-            let half   = ball.w * ball.w - Swag.vecDot(rest, rest)
+            let half   = ball.w * ball.w - dot(rest, rest)
             if half > 0
             {
-                let root = Swag.sqrt(half)
-                let far  = middle - root > 0.0005_f32 ? middle - root : middle + root
+                let root = sqrt(half)
+                let far  = middle - root > 0.0005 ? middle - root : middle + root
                 if far > 0.0005 and far < best
                 {
                     best  = far
@@ -1122,13 +1122,13 @@ namespace Glass
         }
 
         // The ground is a polished floor of dark tiles.
-        let floor = ray.y < -0.0001 ? -from.y / ray.y : -1.0_f32
-        if floor > 0.0005 and floor < best
+        let ground = ray.y < -0.0001 ? -from.y / ray.y : -1.0_f32
+        if ground > 0.0005 and ground < best
         {
-            let spot  = from + ray * floor
-            let tile  = (cast(s32, Swag.floor(spot.x * 1.25_f32)) + cast(s32, Swag.floor(spot.z * 1.25_f32))) & 1
-            let shade = tile == 0 ? 0.09_f32 : 0.5
-            return {floor, [0, 1, 0], [shade, shade * 0.95_f32, shade * 0.88_f32], tile == 0 ? 0.03_f32 : 0.4, .Metal}
+            let spot       = from + ray * ground
+            let tile       = (cast(s32, floor(spot.x * 1.25)) + cast(s32, floor(spot.z * 1.25))) & 1
+            let shade: f32 = tile == 0 ? 0.09 : 0.5
+            return {ground, [0, 1, 0], [shade, shade * 0.95, shade * 0.88], tile == 0 ? 0.03 : 0.4, .Metal}
         }
 
         if found > push.count
@@ -1136,7 +1136,7 @@ namespace Glass
             return {-1, [0, 1, 0], [0, 0, 0], 0, .Matte}
         }
 
-        let ball = balls[found]
+        let ball = push.balls[found]
         return {best, (from + ray * best - ball.place.xyz) / ball.place.w, ball.color.xyz, ball.color.w, ball.kind}
     }
 
@@ -1152,19 +1152,15 @@ namespace Glass
 
         var dice = Dice{cell: [cell.x, cell.y, push.images]}
         let uv   = vec2((cast(f32, cell.x) + dice.roll()) / push.frame.width, (cast(f32, cell.y) + dice.roll()) / push.frame.height)
-        let p    = push.frame.place(uv)
-        let turn = push.look
 
-        // The camera turns around the scene and its lens blurs what is out of focus.
-        let front = vec3(-turn.x * turn.w, -turn.z, -turn.y * turn.w)
-        let right = vec3(-turn.y, 0, turn.x)
-        let above = Swag.vecCross(front, right)
-        let angle = dice.roll() * 6.2831853_f32
-        let lens  = Swag.sqrt(dice.roll()) * 0.035_f32
-        let shift = right * (lens * Swag.cos(angle)) + above * (lens * Swag.sin(angle))
-        let ahead = front * 2.6_f32 + right * p.x + above * p.y
-        var from  = vec3(0, 0.75, 0) - front * push.away + shift
-        var ray   = Swag.vecNormalized(ahead * (push.away * 0.93_f32 / 2.6_f32) - shift)
+        // The lens blurs what is out of focus: its points all send their ray to the same place of the sharp distance.
+        let camera = push.camera
+        let ahead  = camera.directionAt(push.frame.place(uv))
+        let sharp  = ahead * (push.focus / dot(ahead, camera.forward))
+        let spread = rotated([sqrt(dice.roll()) * 0.035, 0], dice.roll() * ConstF32.TwoPi)
+        let shift  = camera.right * spread.x + camera.up * spread.y
+        var from   = camera.position + shift
+        var ray    = normalized(sharp - shift)
 
         var light = vec3(0, 0, 0)
         var part  = vec3(1, 1, 1)
@@ -1186,70 +1182,68 @@ namespace Glass
 
             case .Matte:
                 part *= hit.color
-                ray  = Swag.vecNormalized(hit.normal + dice.direction() * 0.999_f32)
+                ray  = normalized(hit.normal + dice.direction() * 0.999)
 
             case .Metal:
-                let facing = Swag.min(Swag.abs(Swag.vecDot(ray, hit.normal)), 1.0_f32)
-                part *= hit.color + (1 - hit.color) * Swag.pow(1 - facing, 5)
-                let mirrored = ray - hit.normal * (2 * Swag.vecDot(ray, hit.normal))
-                ray = Swag.vecNormalized(mirrored + dice.direction() * (hit.rough * 0.98_f32))
+                let facing = min(abs(dot(ray, hit.normal)), 1.0)
+                part *= hit.color + (1 - hit.color) * pow(1 - facing, 5)
+                let mirrored = ray - hit.normal * (2 * dot(ray, hit.normal))
+                ray = normalized(mirrored + dice.direction() * (hit.rough * 0.98))
 
             case .Glass:
 
                 // The light bends, or bounces with the chance that glass gives it.
-                let isInside = Swag.vecDot(ray, hit.normal) > 0
+                let isInside = dot(ray, hit.normal) > 0
                 let normal   = isInside ? -hit.normal : hit.normal
                 let ratio    = isInside ? 1.5_f32 : 1 / 1.5_f32
-                let facing   = Swag.min(-Swag.vecDot(ray, normal), 1.0_f32)
+                let facing   = min(-dot(ray, normal), 1.0)
                 let rest     = 1 - ratio * ratio * (1 - facing * facing)
                 let least    = 0.04_f32
-                let edge     = isInside ? Swag.sqrt(Swag.max(rest, 0.0_f32)) : facing
-                let chance   = rest <= 0 ? 1.0_f32 : least + (1 - least) * Swag.pow(1 - edge, 5)
+                let edge     = isInside ? sqrt(max(rest, 0.0)) : facing
+                let chance   = rest <= 0 ? 1.0 : least + (1 - least) * pow(1 - edge, 5)
                 if dice.roll() < chance
                 {
                     ray += normal * (2 * facing)
                 }
                 else
                 {
-                    ray = ray * ratio + normal * (ratio * facing - Swag.sqrt(rest))
+                    ray = ray * ratio + normal * (ratio * facing - sqrt(rest))
                 }
 
-                ray = Swag.vecNormalized(ray)
+                ray = normalized(ray)
                 if isInside
                 {
-                    part *= Swag.exp((hit.color - 1) * (hit.far * 1.6_f32))
+                    part *= exp((hit.color - 1) * (hit.far * 1.6))
                 }
             }
 
-            if Swag.max(part.x, Swag.max(part.y, part.z)) < 0.003
+            if max(part.x, max(part.y, part.z)) < 0.003
             {
                 break
             }
         }
 
         // One very bright path among dark ones would stay as a dot for a long time.
-        light = Swag.min(light, 12.0_f32)
-        let image       = Canvas.texels!{.Rgba32F}(push.image)
+        light = min(light, 12.0)
         let spot: S32x2 = [cast(s32, cell.x), cast(s32, cell.y)]
-        let sum         = push.images == 0 ? vec4(0, 0, 0, 0) : Swag.Gpu.load(image, spot)
-        Swag.Gpu.store(image, spot, sum + vec4(light.x, light.y, light.z, 1))
+        let sum         = push.images == 0 ? vec4(0, 0, 0, 0) : push.image.load(spot)
+        push.image.store(spot, sum + vec4(light.x, light.y, light.z, 1))
     }
 
     #[Swag.Shader(.Fragment)]
-    func show(push: GlassPush, #[Swag.StageInput] at: Canvas.Point)->F32x4
+    func show(push: SumPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
-        let sum = Canvas.sample(push.image, push.frame.nearest, at.uv)
-        return exposed(sum.xyz / Swag.max(sum.w, 1.0_f32))
+        let sum = push.image.sample(push.frame.nearest, at.uv)
+        return displayColor(sum.xyz / max(sum.w, 1.0))
     }
 
-    var g_Balls:  Canvas.Buffer
+    var g_Balls:  Gpu.Canvas.Buffer!{Ball}
     var g_Count:  u32
-    var g_Sum:    Canvas.Image
+    var g_Sum:    Gpu.Canvas.Image!{.Rgba32F}
     var g_Images: u32
-    var g_Look:   F32x4
-    var g_Away:   f32
-    var g_Heading = 0.65_f32
-    var g_Height  = 0.2_f32
+    var g_Camera: Camera3
+    var g_Yaw   = 0.65_f32
+    var g_Pitch = 0.2_f32
 
     // Builds the scene: three large balls, and small ones where there is room.
     func buildScene()->Array!{Ball}
@@ -1260,9 +1254,9 @@ namespace Glass
         result.add({[1.95, 0.7, -0.8, 0.7], [0.75, 0.1, 0.08, 0.3], .Matte})
         for index in 700_u32
         {
-            let radius  = 0.1 + 0.2 * noiseOf([index, 0, 3]) * noiseOf([index, 1, 3])
-            let angle   = noiseOf([index, 2, 3]) * ConstF32.TwoPi
-            let away    = 0.9 + 3.6 * noiseOf([index, 3, 3])
+            let radius  = 0.1 + 0.2 * Noise.random(index, 0, 3) * Noise.random(index, 1, 3)
+            let angle   = Noise.random(index, 2, 3) * ConstF32.TwoPi
+            let away    = 0.9 + 3.6 * Noise.random(index, 3, 3)
             let x       = cos(angle) * away
             let z       = sin(angle) * away
             var hasRoom = true
@@ -1277,24 +1271,24 @@ namespace Glass
                 continue
             }
 
-            let kind        = noiseOf([index, 4, 3])
-            let hue         = Fluid.hue(noiseOf([index, 5, 3]))
+            let kind        = Noise.random(index, 4, 3)
+            let hue         = Fluid.hue(Noise.random(index, 5, 3))
             let ball: F32x4 = [x, radius, z, radius]
             if kind < 0.35
             {
-                result.add({ball, [0.35 + hue.x * 0.65, 0.35 + hue.y * 0.65, 0.35 + hue.z * 0.65, 0], .Glass})
+                result.add({ball, [hue * 0.65 + 0.35, 0], .Glass})
             }
             else if kind < 0.65
             {
-                result.add({ball, [0.55 + hue.x * 0.4, 0.55 + hue.y * 0.4, 0.55 + hue.z * 0.4, 0.12], .Metal})
+                result.add({ball, [hue * 0.4 + 0.55, 0.12], .Metal})
             }
             else if kind < 0.9
             {
-                result.add({ball, [0.08 + hue.x * 0.75, 0.08 + hue.y * 0.75, 0.08 + hue.z * 0.75, 0], .Matte})
+                result.add({ball, [hue * 0.75 + 0.08, 0], .Matte})
             }
             else
             {
-                result.add({ball, [2 + hue.x * 9, 2 + hue.y * 9, 2 + hue.z * 9, 0], .Lamp})
+                result.add({ball, [hue * 9 + 2, 0], .Lamp})
             }
         }
 
@@ -1302,37 +1296,33 @@ namespace Glass
     }
 
     #[Swag.Propagate]
-    func draw(canvas: *Canvas.Context) fail
+    func draw(canvas: *Gpu.Canvas.Context) fail
     {
         let frame = canvas.frame
         let move  = dragOf(frame)
-        g_Heading -= move.x * 1.2
-        g_Height  = clamp(g_Height - move.y * 0.8, 0.02_f32, 1.4)
-        if g_Balls.size == 0
+        g_Yaw   -= move.x * 1.2
+        g_Pitch = clamp(g_Pitch - move.y * 0.8, 0.02, 1.4)
+        if g_Balls.count == 0
         {
             let balls = buildScene()
-            let bytes = Swag.makeSlice(cast(*const u8, balls.storage()), balls.count * #sizeof(Ball))
-            g_Balls = canvas.createBuffer(bytes.count, bytes)
+            g_Balls = canvas.createBuffer!{Ball}(balls.count, balls.toSlice())
             g_Count = cast(u32, balls.count)
         }
 
         // The image gets cleaner as long as nothing moves.
-        let look: F32x4 = [sin(g_Heading), cos(g_Heading), sin(g_Height), cos(g_Height)]
-        let away        = clamp(8.5 * exp(-frame.pointer.w * 0.1), 3.0_f32, 30)
-        if canvas.fitImage(ref g_Sum, cast(u32, frame.width), cast(u32, frame.height), .Rgba32Float) or
-           not Swag.vecAll(look == g_Look) or
-           away != g_Away
+        let away   = clamp(8.5 * exp(-frame.pointer.w * 0.1), 3.0, 30)
+        let camera = Camera3.createOrbit([0, 0.75, 0], away, g_Yaw, g_Pitch, 42_deg)
+        if canvas.fitImage(ref g_Sum, cast(u32, frame.width), cast(u32, frame.height)) or
+           camera != g_Camera
         {
             g_Images = 0
         }
 
-        g_Look = look
-        g_Away = away
-        var push = GlassPush{frame: frame, look: look, balls: g_Balls.index, count: g_Count, image: g_Sum.stored, images: g_Images, away: away}
+        g_Camera = camera
+        let push = GlassPush{frame: frame, camera: camera, balls: g_Balls.constElements, count: g_Count, image: g_Sum.texels, images: g_Images, focus: away * 0.93}
         canvas.dispatch(Swag.shaderOf(trace), push, g_Sum.width, g_Sum.height)
-        g_Images   += 1
-        push.image = g_Sum.sampled
-        canvas.draw({fragment: Swag.shaderOf(show)}, push)
+        g_Images += 1
+        canvas.draw({fragment: Swag.shaderOf(show)}, SumPush{frame: frame, image: g_Sum.sampled})
     }
 }
 
@@ -1343,14 +1333,14 @@ namespace Glass
 struct Scene
 {
     name:  string
-    draw:  func(canvas: *Canvas.Context) fail
-    hints: [..] const Canvas.Hint
+    draw:  func(canvas: *Gpu.Canvas.Context) fail
+    hints: [..] const Gui.Canvas.Hint
 }
 
-const LookHints: [..] const Canvas.Hint = [{"Drag", "look around"}]
-const TurnHints: [..] const Canvas.Hint = [{"Drag", "turn"}, {"Wheel", "come closer"}]
-const PushHints: [..] const Canvas.Hint = [{"Drag", "push the fluid"}]
-const SeedHints: [..] const Canvas.Hint = [{"Drag", "plant"}]
+const LookHints: [..] const Gui.Canvas.Hint = [{"Drag", "look around"}]
+const TurnHints: [..] const Gui.Canvas.Hint = [{"Drag", "turn"}, {"Wheel", "come closer"}]
+const PushHints: [..] const Gui.Canvas.Hint = [{"Drag", "push the fluid"}]
+const SeedHints: [..] const Gui.Canvas.Hint = [{"Drag", "plant"}]
 
 const Scenes: [6] Scene = [{"Ocean", ref Ocean.draw, LookHints},
                            {"Black Hole", ref Hole.draw, TurnHints},
@@ -1361,7 +1351,7 @@ const Scenes: [6] Scene = [{"Ocean", ref Ocean.draw, LookHints},
 
 var g_Scene:     u32
 var g_Buttons:   Array!{*PushButton}
-late var g_View: *Canvas.View
+late var g_View: *Gui.Canvas.View
 late var g_Bar:  *MiniBar
 
 // Shows a scene and marks its button.
@@ -1421,9 +1411,20 @@ func onViewEvent(view: *Wnd, evt: IEvent)->bool
 #main
 {
     var app: Gui.Application
-    let surface = expect app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
+    var startup: maybe *Surface
+    catch
+    {
+        try app.useVulkan()
+        startup = try app.createSurface(100, 100, 1280, 720, hook: ref onEvent)
+    } as error
+    {
+        Gui.reportStartupError("Shaders", error)
+        Env.exit(1)
+    }
+
+    let surface = unwrap startup
     surface.setTitle("Shaders")
-    g_View = Canvas.View.create(surface.view(), func(canvas: *Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
+    g_View = Gui.Canvas.View.create(surface.view(), func(canvas: *Gpu.Canvas.Context) fail { try Scenes[g_Scene].draw(canvas) })
     g_View.dockStyle   = .Center
     g_View.hookOnEvent = ref onViewEvent
     g_View.offerFullScreen()

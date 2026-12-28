@@ -1,0 +1,73 @@
+; SPIR-V 1.6
+; Generator word: 0x00070000
+; ID bound: 39
+
+               OpCapability Shader
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %2 "main" %4 %6 %7 %8 %9
+               OpExecutionMode %2 OriginUpperLeft
+               OpSource GLSL 460
+               OpSourceExtension "GL_EXT_mesh_shader"
+               OpName %2 "main"
+               OpName %4 "result"
+               OpName %6 "gl_PrimitiveID"
+               OpName %7 "tag"
+               OpName %10 "Face"
+               OpMemberName %10 0 "tint"
+               OpMemberName %10 1 "weight"
+               OpName %8 "face"
+               OpName %9 "color"
+               OpDecorate %4 Location 0
+               OpDecorate %6 BuiltIn PrimitiveId
+               OpDecorate %6 Flat
+               OpDecorate %7 Flat
+               OpDecorate %7 Location 6
+               OpDecorate %7 PerPrimitiveEXT
+               OpDecorate %10 Block
+               OpMemberDecorate %10 0 PerPrimitiveEXT
+               OpMemberDecorate %10 1 PerPrimitiveEXT
+               OpDecorate %8 Location 7
+               OpDecorate %9 Location 0
+         %11 = OpTypeVoid
+          %3 = OpTypeFunction %11
+         %12 = OpTypeFloat 32
+         %15 = OpTypeVector %12 4
+         %16 = OpTypePointer Output %15
+          %4 = OpVariable %16 Output
+         %17 = OpTypeInt 32 1
+         %18 = OpTypePointer Input %17
+          %6 = OpVariable %18 Input
+         %19 = OpTypeInt 32 0
+         %20 = OpTypeVector %19 2
+         %24 = OpTypePointer Input %20
+          %7 = OpVariable %24 Input
+         %25 = OpConstant %19 0
+         %26 = OpTypePointer Input %19
+         %27 = OpTypeVector %12 3
+         %10 = OpTypeStruct %27 %12
+         %28 = OpTypePointer Input %10
+          %8 = OpVariable %28 Input
+         %29 = OpConstant %17 0
+         %30 = OpConstant %19 1
+         %33 = OpTypePointer Input %12
+         %37 = OpConstant %17 1
+         %38 = OpTypePointer Input %15
+          %9 = OpVariable %38 Input
+          %2 = OpFunction %11 None %3
+          %5 = OpLabel
+         %13 = OpLoad %17 %6
+         %14 = OpConvertSToF %12 %13
+         %21 = OpAccessChain %26 %7 %25
+         %22 = OpLoad %19 %21
+         %23 = OpConvertUToF %12 %22
+         %31 = OpAccessChain %33 %8 %29 %30
+         %32 = OpLoad %12 %31
+         %34 = OpAccessChain %33 %8 %37
+         %35 = OpLoad %12 %34
+         %36 = OpCompositeConstruct %15 %14 %23 %32 %35
+               OpStore %4 %36
+               OpReturn
+               OpFunctionEnd

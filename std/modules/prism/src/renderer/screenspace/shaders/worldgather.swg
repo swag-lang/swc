@@ -151,7 +151,7 @@ func worldGatherPrior(entries: [*] const WorldGatherEntry, clock: WorldGatherClo
 // The push constants of [[publishGather]].
 struct WorldGatherPush
 {
-    atlas:       u32
+    atlas:       Sampled
     cache:       u32
     frame:       u32
     lightingAge: u32
@@ -164,7 +164,7 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
     // stationary view.
     let entries     = Swag.Gpu.coherentBuffer!{WorldGatherEntry}(TableSet, BufferTable, push.cache)
     let clock       = WorldGatherClock{push.frame, push.lightingAge}
-    let lod         = worldGatherLod(fetchTexel(push.atlas, atlasRow(probe, GatherRowReceiver)).z)
+    let lod         = worldGatherLod(push.atlas.fetch(atlasRow(probe, GatherRowReceiver)).z)
     let phase       = (push.frame + #wrap cast(u32, probe.x + probe.y)) & 1
     let level       = cast(s32, Swag.floor(lod)) + (fraction(lod) > (phase == 0 ? 0.25_f32 : 0.75_f32) ? 1_s32 : 0_s32)
     let inverseCell = Swag.exp2(-cast(f32, level)) / WorldGatherCell
@@ -204,7 +204,7 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
 
         for sector in 8_s32
         {
-            var light = fetchTexel(push.atlas, atlasRow(probe, GatherRowSectors + sector))
+            var light = push.atlas.fetch(atlasRow(probe, GatherRowSectors + sector))
             if count > 0
             {
                 light = mix(light, entry.radiance[sector], count / (count + 1))
@@ -229,9 +229,9 @@ private func storeObservation(push: *const WorldGatherPush, probe: S32x2, positi
 func publishGather(push: WorldGatherPush)
 {
     let probe    = atlasCell(cast(S32x2, Swag.Gpu.workgroupId().xy), Swag.Gpu.localInvocationId().x)
-    let receiver = fetchTexel(push.atlas, probe)
+    let receiver = push.atlas.fetch(probe)
     if receiver.w > 0
     {
-        storeObservation(ref push, probe, receiver.xyz, fetchTexel(push.atlas, atlasRow(probe, GatherRowSurface)).xyz)
+        storeObservation(ref push, probe, receiver.xyz, push.atlas.fetch(atlasRow(probe, GatherRowSurface)).xyz)
     }
 }

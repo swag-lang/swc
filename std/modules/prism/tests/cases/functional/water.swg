@@ -5,6 +5,17 @@ using Core, Core.Math
 const WaterWidth  = 72_u32
 const WaterHeight = 48_u32
 
+#test
+{
+    var scene: Scene
+    scene.waterSurfaces.add({center: {7, -3}, halfSize: {2, 4}, elevation: 1.5})
+    scene.waterSurfaces.add({geometry: .Ocean, elevation: -1})
+    let summary = SceneSummary.of(ref scene)
+    Swag.require(summary.counts.waterSurfaces == 2)
+    Swag.require(summary.bounds.min == Vector3{5, 1.5, -7})
+    Swag.require(summary.bounds.max == Vector3{9, 1.5, 1})
+}
+
 func waterTestBeach()->Scene
 {
     var floor = primitiveOf(0)
@@ -43,7 +54,7 @@ func waterTestFrames()->[9] Pixel.Image
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water scene capture") == 0)
     Swag.require(livePasses(ref renderer, "water surface") == 0)
-    result[0] = expect gpu.readTarget(target)
+    result[0] = expect Prism.readTarget(gpu, target)
 
     var bodies: [1] WaterSurface = [{halfSize: {8, 8}, current: {1.5, 0.2}, waveHeight: 0.22, wavelength: 7,
                                      shore: {slope: 0.15, offshore: {0, 1}, runup: 0.19}}]
@@ -51,11 +62,11 @@ func waterTestFrames()->[9] Pixel.Image
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water scene capture") == 1)
     Swag.require(livePasses(ref renderer, "water surface") == 1)
-    result[1] = expect gpu.readTarget(target)
+    result[1] = expect Prism.readTarget(gpu, target)
 
     views[0].waterTime = 1.65
     expect renderer.renderViews(ref world, views)
-    result[2] = expect gpu.readTarget(target)
+    result[2] = expect Prism.readTarget(gpu, target)
 
     bodies[0].geometry        = .Ocean
     views[0].settings.samples = 4
@@ -63,7 +74,7 @@ func waterTestFrames()->[9] Pixel.Image
     Swag.require(renderer.water.capture[1].isValid())
     Swag.require(livePasses(ref renderer, "water FFT rows") == 1 and livePasses(ref renderer, "water FFT columns") == 1)
     Swag.require(livePasses(ref renderer, "water surface") == 1)
-    result[3] = expect gpu.readTarget(target)
+    result[3] = expect Prism.readTarget(gpu, target)
 
     var bed: [24 * 24] f32
     for ref elevation, i in bed
@@ -82,26 +93,26 @@ func waterTestFrames()->[9] Pixel.Image
     expect renderer.renderViews(ref world, views)
     Swag.require(renderer.water.shallowIndices.isValid())
     Swag.require(livePasses(ref renderer, "water surface") == 1)
-    result[4] = expect gpu.readTarget(target)
+    result[4] = expect Prism.readTarget(gpu, target)
 
     bodies[0].breaker = {center: {1.4, 3.6}, halfWidth: 2.2, elevation: 0.05, height: 0.7, speed: 1.24, plunge: 0.87}
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water surface") == 1)
-    result[5] = expect gpu.readTarget(target)
+    result[5] = expect Prism.readTarget(gpu, target)
 
     var calm = expect ShallowWater.create(desc, bed)
     expect texture.update(ref calm)
     bodies[0] = {halfSize: {3, 3}, simulation: texture.surface(), waveHeight: 0, foam: 0}
     expect renderer.renderViews(ref world, views)
-    result[6]      = expect gpu.readTarget(target)
+    result[6]      = expect Prism.readTarget(gpu, target)
     bodies[0].foam = 2.5
     expect renderer.renderViews(ref world, views)
-    result[7] = expect gpu.readTarget(target)
+    result[7] = expect Prism.readTarget(gpu, target)
 
     bodies[0].turbidity     = 3.4
     bodies[0].turbidityTint = {0.31, 0.47, 0.16}
     expect renderer.renderViews(ref world, views)
-    result[8] = expect gpu.readTarget(target)
+    result[8] = expect Prism.readTarget(gpu, target)
     return result
 }
 
@@ -132,7 +143,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     var views:  [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
     var result: #returntype
     expect renderer.renderViews(ref world, views)
-    result[0] = expect gpu.readTarget(target)
+    result[0] = expect Prism.readTarget(gpu, target)
 
     var bed: [20 * 20] f32
     for ref height in bed
@@ -148,7 +159,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     views[0].wetnessFields = fields
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water surface") == 0)
-    result[1] = expect gpu.readTarget(target)
+    result[1] = expect Prism.readTarget(gpu, target)
 
     for ref cell in simulation.cells
     {
@@ -157,12 +168,12 @@ func waterWetnessFrames()->[4] Pixel.Image
 
     expect texture.update(ref simulation)
     expect renderer.renderViews(ref world, views)
-    result[2] = expect gpu.readTarget(target)
+    result[2] = expect Prism.readTarget(gpu, target)
 
     expect simulation.advance(6)
     expect texture.update(ref simulation)
     expect renderer.renderViews(ref world, views)
-    result[3] = expect gpu.readTarget(target)
+    result[3] = expect Prism.readTarget(gpu, target)
     return result
 }
 
@@ -255,10 +266,10 @@ func waterWetnessFrames()->[4] Pixel.Image
     var views:  [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target,
                                      settings: cpuRenderSettings(), waterBodies: bodies}]
     expect renderer.renderViews(ref world, views)
-    let first = expect gpu.readTarget(target)
+    let first = expect Prism.readTarget(gpu, target)
     views[0].waterTime = 1.65
     expect renderer.renderViews(ref world, views)
-    let later = expect gpu.readTarget(target)
+    let later = expect Prism.readTarget(gpu, target)
     for y in WaterHeight
     {
         for x in WaterWidth
@@ -318,12 +329,12 @@ func waterWetnessFrames()->[4] Pixel.Image
     var views: [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target,
                                     settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
     expect renderer.renderViews(ref world, views)
-    let dry = expect gpu.readTarget(target)
+    let dry = expect Prism.readTarget(gpu, target)
     Swag.require(livePasses(ref renderer, "water camera medium") == 0)
 
     views[0].waterBodies = body
     expect renderer.renderViews(ref world, views)
-    let wet = expect gpu.readTarget(target)
+    let wet = expect Prism.readTarget(gpu, target)
     Swag.require(livePasses(ref renderer, "water camera medium") == 1)
     var reached = 0_u32
     for y in WaterHeight / 2 until WaterHeight
@@ -370,13 +381,13 @@ func waterWetnessFrames()->[4] Pixel.Image
     views[0].camera      = {target: {0, 0.008, 0.2}, distance: 4.8, nearClip: 0.060, sceneRadius: 16}
     views[0].waterBodies = []
     expect renderer.renderViews(ref world, views)
-    let bare = expect gpu.readTarget(target)
+    let bare = expect Prism.readTarget(gpu, target)
     var flat = body
     flat[0].reflectionDistance = 0
     flat[0].rippleStrength     = 0
     views[0].waterBodies       = flat
     expect renderer.renderViews(ref world, views)
-    let split = expect gpu.readTarget(target)
+    let split = expect Prism.readTarget(gpu, target)
     Swag.require(livePasses(ref renderer, "water camera medium") == 1)
     Swag.require(livePasses(ref renderer, "waterline mask") == 1)
     var air, underwater = 0_u32
@@ -397,7 +408,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     views[0].camera.target.y = 0.032
     views[0].camera.nearClip = 0.24
     expect renderer.renderViews(ref world, views)
-    let fartherNear = expect gpu.readTarget(target)
+    let fartherNear = expect Prism.readTarget(gpu, target)
     air        = 0
     underwater = 0
     for y in WaterHeight / 4

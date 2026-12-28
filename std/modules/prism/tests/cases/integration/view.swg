@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Returns a scene of one triangle facing the default camera, filling the middle of a frame.
 func triangleScene()->Prism.Scene
@@ -252,7 +252,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 {
     // The local Vulkan SDK may omit the optional Khronos validation layer. This long-run test
     // checks bounded descriptor reuse directly and does not rely on validation messages.
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = expect Prism.openVulkanDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
 
@@ -472,161 +472,4 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         Memory.delete(row)
         Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
     }
-}
-
-// Exercises buffer reuse and resize through real Vulkan and OpenGL contexts. The readback is
-// an assertion on what OpenGL drew, after the frame has already crossed APIs on the GPU.
-#[Swag.TestTag("integration.renderer.vulkan.sharing")]
-#test
-{
-    let view = expect View.open(sharedFrames: true, shaderFallbacks: false)
-    defer View.close(view)
-    view.setRenderSettings(frameEqualitySettings())
-    var scene = triangleScene()
-    var camera: OrbitCamera
-    camera.fit(scene.bounds())
-    view.setScene(#move scene)
-
-    var window = expect Env.createWindow({identifier: "prism-sharing-test", title: "Prism sharing test", width: 64, height: 48})
-    expect window.showOffScreen()
-    var renderer: Pixel.RenderOgl
-    let gpu:      Pixel.IRenderer = ref renderer
-    var context = expect gpu.createContext(window.nativeRenderHandle(), 64, 48)
-    defer gpu.deleteContext(ref context)
-    gpu.setCurrentContext(context)
-    gpu.init()
-    var shown = gpu.createRenderTarget(64, 48)
-    defer gpu.deleteRenderTarget(ref shown)
-    var textures:  [View.SharedFrameSlots] Pixel.Texture
-    var displayed: u32
-    var held:      u32
-    defer
-    {
-        if displayed
-        {
-            expect gpu.releaseExternalImage(textures[displayed - 1])
-        }
-
-        if held
-        {
-            expect gpu.releaseExternalImage(textures[held - 1])
-        }
-
-        for ref texture in textures
-        {
-            gpu.removeTexture(texture)
-        }
-    }
-
-    var imports = 0_u32
-    for index in 10
-    {
-        let width  = index < 4 ? 64_u32 : 48_u32
-        let color  = index % 2 ? Vector4{1, 0, 0, 1} : Vector4{0, 0, 1, 1}
-        let serial = view.request(camera, width, 48, color)
-        var frame:    SharedViewFrame
-        var unshared: bool
-        Threading.waitUntil("the view publishes a shared frame", func|view, ref frame, ref unshared|()->bool
-        {
-            frame = view.takeSharedFrame()
-            if frame.slot
-            {
-                return true
-            }
-
-            let failure = view.frameFailure()
-            Swag.require(failure.isEmpty(), failure)
-            unshared = view.takeFrame().width != 0
-            return unshared
-        })
-
-        if unshared
-        {
-            Console.printf("Vulkan external images unavailable\n")
-            Swag.require(Env.variable("SWAG_TEST_REQUIRE_GPU_SHARING") != "1")
-            return
-        }
-
-        Swag.require(frame.slot and frame.slot != displayed and frame.slot != held and frame.serial == serial)
-        let texture = ref textures[frame.slot - 1]
-        if frame.image.memoryHandle
-        {
-            gpu.removeTexture(texture)
-            catch
-            {
-                deref texture = try gpu.importExternalImage(frame.image)
-            } as error
-            {
-                Console.printf("%\n", Errors.message(error))
-                Swag.require(Env.variable("SWAG_TEST_REQUIRE_GPU_SHARING") != "1")
-                return
-            }
-
-            imports += 1
-        }
-
-        expect gpu.acquireExternalImage(deref texture, hold: true)
-        if index == 8
-        {
-            // Hold a ready replacement while OpenGL still owns the displayed image.
-            // The final request must use a third slot without reclaiming either.
-            held = frame.slot
-            continue
-        }
-
-        if held
-        {
-            expect gpu.releaseExternalImage(textures[held - 1])
-            view.releaseSharedFrame(held)
-            held = 0
-        }
-
-        if displayed
-        {
-            expect gpu.releaseExternalImage(textures[displayed - 1])
-            view.releaseSharedFrame(displayed)
-        }
-
-        displayed = frame.slot
-
-        // Repaint twice while the image remains held. The upper and lower parts of the
-        // triangle differ, so this also detects a flipped exchange.
-        for 2
-        {
-            var painter = Pixel.Painter.create(gpu)
-            painter.begin()
-            painter.bindRenderTarget(ref shown)
-            painter.setColorMaskFull()
-            painter.clear(Pixel.Argb.Black)
-            painter.drawTexture(0, 0, 64, 48, deref texture)
-            painter.unbindRenderTarget()
-            painter.end()
-            expect gpu.draw(ref painter)
-            let image      = gpu.readRenderTarget(ref shown, 0, 0, 64, 48)
-            let background = index % 2 ? Pixel.Argb.Red : Pixel.Argb.Blue
-            let corner     = image.pixelColor(1, 1)
-            Swag.require(corner.argb == background, Format.toString("shared frame %: corner % % % %", index, corner.r, corner.g, corner.b, corner.a))
-            Swag.require(image.pixelColor(32, 24).argb != background)
-            var upper, lower: u32
-            for y in 24
-            {
-                for x in 64
-                {
-                    if image.pixelColor(x, y).argb != background
-                    {
-                        upper += 1
-                    }
-
-                    if image.pixelColor(x, y + 24).argb != background
-                    {
-                        lower += 1
-                    }
-                }
-            }
-
-            Swag.require(upper > 0 and lower > upper)
-        }
-    }
-
-    Swag.require(imports == 5)
 }

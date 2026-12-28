@@ -174,7 +174,7 @@ impl ViewCommands
     const CookStats = Commands.Spec{
         name: "prism.view.cookStats",
         title: "Cook Statistics",
-        description: "Read shader, pipeline, environment, mesh and texture preparation counts, including BC1 and BC5 cooks."}
+        description: "Read scene preparation counts and cook-cache activity, including local compaction and restoration."}
 
     // Reads an owned [[Prism.FrameTimings]] snapshot for the last measured frame.
     const Timings = Commands.Spec{
@@ -220,6 +220,20 @@ impl ViewCommands
         description: "Read which shader files the device watches, the pipelines it reloaded, and the messages of the compiler for the last save.",
         argumentHelp: "Pass rescan: true to read the files now, for a folder whose changes the system does not report.",
         argumentType: ShaderReloadArguments}
+
+    // Draws with the shader files of Prism as soon as they are saved, as [[Prism.View.watchShaders]] does.
+    const StartShaderReload = Commands.Spec{
+        name: "prism.view.shaderReload.start",
+        title: "Follow Shader Files",
+        description: "Draw with the shader files of Prism as soon as they are saved, without a build or a restart. A mistake is shown over the image, which keeps the former shaders.",
+        argumentHelp: "Omit arguments to follow the sources that the program was built from, or pass folder: with the folder of the module, such as std/modules/prism.",
+        argumentType: StartShaderReloadArguments}
+
+    // Stops to follow the shader files, as [[Prism.View.unwatchShaders]] does.
+    const StopShaderReload = Commands.Spec{
+        name: "prism.view.shaderReload.stop",
+        title: "Stop Following Shader Files",
+        description: "Stop following the shader files. The view keeps the shaders that it has."}
 
     // Changes whether the view captures per-pass pipeline counters on future frames.
     const SetPipelineStatistics = Commands.Spec{
@@ -356,6 +370,21 @@ impl ViewCommands
                         try receive(status)
                     }
                 }},
+            {spec: StartShaderReload, invoke: func|provider = me|(_, arguments, receive) fail
+                {
+                    var input: StartShaderReloadArguments
+                    discard try Commands.parse(ref input, arguments)
+                    try provider.view.watchShaders(input.folder)
+                    if receive
+                    {
+                        try receive(provider.view.shaderReload())
+                    }
+                }},
+            {spec: StopShaderReload, invoke: func|provider = me|(name, arguments, _) fail
+                {
+                    try requireNoArguments(name, arguments)
+                    provider.view.unwatchShaders()
+                }},
             {spec: SetPipelineStatistics, invoke: func|provider = me|(_, arguments, receive) fail
                 {
                     var input: PipelineStatisticsArguments
@@ -484,6 +513,15 @@ struct ShaderReloadArguments
     public
     {
         rescan: bool     // Reads the watched files now, without waiting for the system to report a change.
+    }
+}
+
+// Arguments of [[Prism.ViewCommands.StartShaderReload]].
+struct StartShaderReloadArguments
+{
+    public
+    {
+        folder: String     // Folder of the module Prism, or empty for the one that the program was built from.
     }
 }
 

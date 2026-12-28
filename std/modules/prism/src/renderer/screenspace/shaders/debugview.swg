@@ -4,12 +4,12 @@
 // The push constants of the pass that shows a result of the screen-space lighting.
 struct DebugViewPush
 {
-    source:   u32       // Texture shown.
-    mode:     u32       // [[Prism.ScreenSpaceDebugView]], less one.
-    nearest:  u32       // Nearest clamped sampler.
-    exposure: f32       // Exposure scale of light shown, for the lighting results.
-    size:     F32x2     // Texels of the full-resolution images.
-    range:    f32       // Texture units of motion shown at full intensity.
+    source:   Sampled         // Texture shown.
+    mode:     u32             // [[Prism.ScreenSpaceDebugView]], less one.
+    nearest:  SamplerSlot     // Nearest clamped sampler.
+    exposure: f32             // Exposure scale of light shown, for the lighting results.
+    size:     F32x2           // Texels of the full-resolution images.
+    range:    f32             // Texture units of motion shown at full intensity.
 }
 
 // Shows one input or result of the screen-space lighting in place of the frame, as display values written without tone mapping or
@@ -17,7 +17,7 @@ struct DebugViewPush
 #[Swag.Shader(.Fragment)]
 func showScreenSignal(push: DebugViewPush)->F32x4
 {
-    let texel = sampleTexture(push.source, push.nearest, Swag.Gpu.fragmentPosition().xy / push.size)
+    let texel = push.source.sample(push.nearest, Swag.Gpu.fragmentPosition().xy / push.size)
     var shown: F32x3
     switch push.mode
     {

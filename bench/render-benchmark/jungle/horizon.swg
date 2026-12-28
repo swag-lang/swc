@@ -384,7 +384,7 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
         try renderer.render(world, camera, target, Background)
     }
 
-    let image = try device.readTarget(target)
+    let image = try Prism.readTarget(device, target)
     try image.save(Format.toString("%-junction.png", output))
     Console.printf("junction cells=% placements=% horizon_nodes=%\n", children.count, placements, cut.visible.count - 1)
 }
@@ -517,7 +517,7 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
             number += 1
         }
 
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         try image.save(Format.toString("%-%.png", output, name))
         Console.printf("view_end name=% eye_y=% distance=% cells=%\n", name, camera.position().y, camera.distance, cut.covered)
     }

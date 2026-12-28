@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Pixel, Prism.Vulkan
+using Core, Core.Math, Pixel, Gpu.Vulkan
 
 func motionLuminance(color: Color)->f32
 {
@@ -59,12 +59,12 @@ func motionLuminance(color: Color)->f32
 
         if frame >= StoppedFrame and frame < StoppedFrame + SettlingFrames
         {
-            settling.add(expect gpu.readTarget(target))
+            settling.add(expect Prism.readTarget(gpu, target))
         }
 
         if frame >= TotalFrames - ReferenceCount
         {
-            let image = expect gpu.readTarget(target)
+            let image = expect Prism.readTarget(gpu, target)
             for y in WallRows
             {
                 for x in Width
@@ -238,33 +238,33 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
         if pins and (frame == 7 or frame == 14)
         {
-            pinViews[frame == 7 ? 0 : 1] = expect gpu.readTarget(target)
+            pinViews[frame == 7 ? 0 : 1] = expect Prism.readTarget(gpu, target)
         }
 
         // Measure the two consecutive views of the same wall. A single
         // random probe packet can raise the contrast for one frame.
         if wall and frame == 22
         {
-            let first = expect gpu.readTarget(target)
+            let first = expect Prism.readTarget(gpu, target)
             firstContrast = wallContrast(ref first, name)
         }
     }
 
-    let moving = expect gpu.readTarget(target)
+    let moving = expect Prism.readTarget(gpu, target)
     for 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let stopped = expect gpu.readTarget(target)
+    let stopped = expect Prism.readTarget(gpu, target)
     for 71
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let previous = expect gpu.readTarget(target)
+    let previous = expect Prism.readTarget(gpu, target)
     expect renderer.render(ref world, camera, target, {})
-    let settled = expect gpu.readTarget(target)
+    let settled = expect Prism.readTarget(gpu, target)
     if pins
     {
         // A hot cache cell can contaminate a settled view while the last
@@ -284,7 +284,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
                 continue
             }
 
-            let reference = expect gpu.readTarget(target)
+            let reference = expect Prism.readTarget(gpu, target)
             var error: f32
             for y in Height
             {

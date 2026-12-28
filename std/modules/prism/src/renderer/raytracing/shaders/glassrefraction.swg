@@ -5,9 +5,9 @@
 struct GlassRefractionPush
 {
     scene:       TraceScene
-    destination: u32
-    depth:       u32     // Of the opaque surfaces, zero for none.
-    pane:        u32     // Depth of the foremost glass, zero for none.
+    destination: Texels!{.Rgba16F}
+    depth:       Sampled     // Of the opaque surfaces, zero for none.
+    pane:        Sampled     // Depth of the foremost glass, zero for none.
     sampler:     u32
     size:        U32x2     // Of the image of the camera.
     origin:      u32       // First pixel of the destination, X in the low half.
@@ -126,7 +126,7 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
 func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
 {
     let local       = Swag.Gpu.globalInvocationId().xy
-    let destination = imageAt!{.Rgba16F}(push.destination)
+    let destination = push.destination.image()
     if Swag.vecAny(local >= cast(U32x2, Swag.Gpu.extent(destination)))
     {
         return
@@ -136,9 +136,9 @@ func traceGlassRefraction!{Mode: TraceMode}(push: GlassRefractionPush)
     let start:  U32x2 = [push.origin & 0xFFFF, push.origin >> 16]
     let pixel         = start + local
     let at            = cast(S32x2, pixel)
-    let paneDepth     = push.pane == 0 ? 1.0_f32 : fetchTexel(push.pane, at).x
-    let candidate     = push.pane == 0 ? push.nearest : paneDepth
-    let opaque        = push.depth == 0 ? 1.0_f32 : fetchTexel(push.depth, at).x
+    let paneDepth     = not push.pane.exists() ? 1.0_f32 : push.pane.fetch(at).x
+    let candidate     = not push.pane.exists() ? push.nearest : paneDepth
+    let opaque        = not push.depth.exists() ? 1.0_f32 : push.depth.fetch(at).x
     var result: F32x4
     if candidate < 1 and candidate <= opaque + 1e-6
     {

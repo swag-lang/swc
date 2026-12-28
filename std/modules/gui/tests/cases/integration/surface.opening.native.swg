@@ -57,8 +57,7 @@ using Core, Pixel
     app.runFrame()
     Swag.require(view.children.isEmpty() and not overlay.isDirty)
 
-    // The main window does not paint while hidden, and yet OpenGL keeps a drawable for the
-    // textures created once the overlay is gone.
+    // The shared renderer still accepts textures after closing the overlay while the main window is hidden.
     overlay.destroy()
     app.runFrame()
     var texture = app.renderer.addImage(Image.create(16, 16, .BGRA8))

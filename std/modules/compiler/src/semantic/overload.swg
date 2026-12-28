@@ -245,6 +245,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
             return callFunctions(body, first, second, site, true)
         }
 
+        site.fillsLanes = true
         return takesArguments(body, site, fitting[0])
                ? callFunction(body, fitting[0], site)
                : rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
@@ -353,6 +354,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
         }
     }
 
+    if best == NoValue and not site.fillsLanes and hasVector(body, site)
+    {
+        site.fillsLanes = true
+        return callFunctions(body, first, second, site, true)
+    }
+
     if best == NoValue
     {
         return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
@@ -382,6 +389,16 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     }
 
     return callFunction(body, best, site)
+}
+
+private func hasVector(body: *Body, site: *const CallSite)->bool
+{
+    for ref argument in site.arguments where argument.isEvaluated and argument.value.isValue() and isVector(body.program, argument.value.type)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Returns whether no function can take an argument after the first one more directly than `function` does.

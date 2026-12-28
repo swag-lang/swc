@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // How a frame of the visibility buffer is drawn.
 enum RasterMode
@@ -115,7 +115,7 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
             expect renderer.render(world, camera, target, background)
         }
 
-        let result = expect gpu.readTarget(target)
+        let result = expect Prism.readTarget(gpu, target)
         let output = testCapturePath(path)
         expect result.save(output.toString())
         return result
@@ -346,7 +346,7 @@ func denseScene()->Prism.Scene
         var world: RenderWorld
         world.extract(ref scene)
         expect renderer.render(ref world, camera, target, clear)
-        let image  = expect gpu.readTarget(target)
+        let image  = expect Prism.readTarget(gpu, target)
         let counts = expect renderer.visibilityRaster.readCounters(gpu)
         Swag.require(counts.opaque.computeTriangles == 1 and counts.opaque.computePixels > 0,
                      Format.toString("collinear fixture %, % triangles and % pixels rasterized",

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Importing and exporting give back every block they allocate, however often they run. A process
 // that opens documents all day would grow otherwise.

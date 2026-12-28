@@ -111,6 +111,15 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
                 streaming.deliver(header)
             }
 
+            if availability == .MissingAtRead
+            {
+                // An evicted pack may have been replaced by another asset under
+                // disk pressure. Keep its resident cut for this activation.
+                Swag.require(mesh.packless and mesh.limitedCook and not mesh.request.isValid())
+                Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount and cache.stats().published == published)
+                continue
+            }
+
             Swag.require(mesh.packless and mesh.request.isValid())
             Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount)
             streaming.loader.waitFor(mesh.request)

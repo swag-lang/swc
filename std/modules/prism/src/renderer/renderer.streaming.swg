@@ -8,7 +8,7 @@ impl Renderer
     //
     // Call on the thread that owns the renderer, between render calls. A separate simulation
     // thread may continue publishing world updates through [[Prism.WorldHandoff]]. The call
-    // uses available deliveries and submits their transfers asynchronously on Vulkan. When
+    // uses available deliveries and submits their transfers asynchronously on Gpu.Vulkan. When
     // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
     // value is true while streaming still needs service. Callers may service it again without
     // requesting a new image. An unfinished frame keeps ownership of its render state.
@@ -38,13 +38,12 @@ impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if not vulkan.streamBatches.isEmpty() or
-               not vulkan.imagePreparations.isEmpty()
+            if vulkan.hasTransferWork()
             {
                 return false
             }
 
-            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
+            if vulkan.hasRetiringProxyWork()
             {
                 return false
             }
@@ -189,9 +188,12 @@ internal impl Renderer
         result.draws = jobs.device(func|renderer, profiler, world, request, frame, picking, prepared|(_) fail
         {
             prepared.opaqueSunOnly = false
-            if renderer.lighting and not request.settings.neutralLighting and
-               request.settings.shadows.enabled and not request.settings.shadows.virtual.enabled and
-               not request.settings.solarSky.enabled and world.lightCount() == 1
+            if renderer.lighting and
+               not request.settings.neutralLighting and
+               request.settings.shadows.enabled and
+               not request.settings.shadows.virtual.enabled and
+               not request.settings.solarSky.enabled and
+               world.lightCount() == 1
             {
                 for ref light in world.lights.records where light.live
                 {
@@ -551,23 +553,22 @@ internal impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if not vulkan.streamBatches.isEmpty() or
-               not vulkan.imagePreparations.isEmpty()
+            if vulkan.hasTransferWork()
             {
                 return true
             }
 
             // An optional warmup never keeps an otherwise settled scene streaming.
-            for recording in vulkan.retiredProxyRecordings where not recording.warmOnly
+            if vulkan.hasRetiringProxyWork()
             {
                 return true
             }
         }
 
-        let scheduler = .streamScheduler
-        if not scheduler
+        // Without a scheduler, a step plans and publishes at once: what a step left unchanged stays so until something changes.
+        if not .streamScheduler and .hasStreamingDemand() and .streamingState() != .settledStreaming
         {
-            return .hasStreamingDemand()
+            return true
         }
 
         if let images = .imageStreaming
@@ -591,7 +592,10 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or meshes.pendingPacks or meshes.pendingCooks or not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or
+               meshes.pendingPacks or
+               meshes.pendingCooks or
+               not meshes.ready.isEmpty()
             {
                 return true
             }
@@ -609,11 +613,50 @@ internal impl Renderer
         return false
     }
 
+    // Returns a number for what a plan reads and what it decides: the demand, the priorities, the budgets, and the levels held
+    // and wanted. It is never zero.
+    mtd streamingState()->u64
+    {
+        func add(state: u64, value: u64)->u64 => ((state ^ value) * #wrap 0x9E37_79B9_7F4A_7C15) ^ (state >> 29)
+        func bits(value: f32)->u64 => cast(u64, cast #bit(u32, value))
+        var state = add(.imageMemoryBudget, .meshMemoryBudget)
+        if let images = .imageStreaming
+        {
+            state = add(state, images.active.items.count)
+            for index in images.active.items
+            {
+                let image = ref images.images[index]
+                state = add(state, cast(u64, index) << 32 | cast(u64, image.stage) << 16 | image.handoffRefs)
+                state = add(state, cast(u64, image.resident) << 32 | image.target)
+                state = add(state, bits(image.priority) << 32 | bits(image.demand))
+                state = add(state, bits(image.coverage) << 32 | image.whole.index)
+            }
+        }
+
+        if let meshes = .meshStreaming
+        {
+            state = add(state, meshes.active.items.count)
+            for index in meshes.active.items
+            {
+                let mesh = ref meshes.meshes[index]
+                state = add(state, cast(u64, index) << 32 | cast(u64, mesh.stage) << 16 | mesh.handoffRefs)
+                state = add(state, cast(u64, mesh.resident) << 32 | mesh.target)
+                state = add(state, cast(u64, mesh.needed) << 32 | mesh.keep)
+                state = add(state, bits(mesh.priority) << 32 | bits(mesh.scale))
+                state = add(state, bits(mesh.shadow) << 32 | bits(mesh.coverage))
+                state = add(state, cast(u64, mesh.proxy) << 32 | mesh.request.index << 1 | cast(u64, mesh.whole))
+            }
+        }
+
+        return state | 1
+    }
+
     // Called outside the frame graph. This step may use the device but never joins a plan.
     // On a View the device executor also owns presentation, so serialize just this bounded
     // device step with it before building the next graph.
     mtd advanceStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, onlyPending = false)->bool fail
     {
+        .cookCache?.maintainLocalPressure()
         if let executor = .deviceThread
         {
             var publishing: Swag.Work
@@ -649,15 +692,24 @@ internal impl Renderer
             }
         }
 
+        if .streamScheduler
+        {
         try .publishStreaming(profiler, viewDemandOnly)
         return true
+        }
+
+        let before = .streamingState()
+        .settledStreaming = 0
+        try .publishStreaming(profiler, viewDemandOnly)
+        .settledStreaming = .streamingState() == before ? before : 0
+        return .streamingNeedsService()
     }
 
     mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
-        if let device = .deferredPipelines where supportsInstanceCulling(device.caps)
+        if let device = .deferredPipelines where supportsInstanceCulling(device.features())
         {
             .adoptInstanceCullPipelines(device)
             if .meshStreaming and .clusterCutFeatures() and not .clusterTables.ready()
@@ -670,12 +722,12 @@ internal impl Renderer
             }
         }
 
-        if let vulkan = .deferredPipelines where not vulkan.accelerationWarmupBottoms and
+        if let vulkan = .deferredPipelines where not vulkan.hasWarmedBottomStructures() and
                                                  .meshStreaming and
                                                  .rayStructures.isBuilt() and
                                                  (.firstPresentation?.isRaised() orelse false)
         {
-            catch vulkan.prepareStreamedProxyWarmup(.rayStructures.preferFastBuild, .profileCapture)
+            catch vulkan.prepareStreamedProxyWarmup(.rayStructures.preferFastBuild, deviceProfile(.profileCapture))
         }
 
         if let scheduler = .streamScheduler
@@ -702,17 +754,17 @@ internal impl Renderer
             let reclaim = profiler.beginJob("stream reclaim", streaming)
             device.beginStreamingUploads()
             profiler.endJob(reclaim)
-            device.captureTransfers = .streamScheduler != null
+            device.setTransferCapture(.streamScheduler != null)
             defer
             {
-                device.captureTransfers = false
+                device.setTransferCapture(false)
                 device.sealStreamBatch()
                 device.endStreamingUploads()
             }
 
             let pump = profiler.beginJob("stream pump", streaming)
             defer profiler.endJob(pump)
-            try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.options.memoryBudget != 0, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
+            try .admitStreaming(.imageStreaming, .meshStreaming, capped: device.hasMemoryBudget(), viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
         }
         else
         {

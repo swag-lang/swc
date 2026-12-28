@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // The offset every variant of the test cube ends up at.
 const CubeOffset = Vector3{1.5, 0.5, 0}
@@ -46,7 +46,7 @@ func renderFixed(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Image fai
     let target = try gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Returns the largest channel difference between two images of the same size, and the number
@@ -196,7 +196,7 @@ func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
         instance.players[0].time = cast(f32, frame) * 0.4
         instance.evaluate(ref world)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        images[frame] = expect gpu.readTarget(target)
+        images[frame] = expect Prism.readTarget(gpu, target)
     }
 
     let result = compare(images[0], images[1])
@@ -428,12 +428,12 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     {
         expect renderer.renderViews(ref world, views)
         Swag.require(renderer.deformation.palettes.count != 0)
-        let shared = compare(expect gpu.readTarget(first), expect gpu.readTarget(second))
+        let shared = compare(expect Prism.readTarget(gpu, first), expect Prism.readTarget(gpu, second))
         Swag.require(shared.covered > 100 and shared.difference == 0, "the second view draws other joints")
     }
 
-    let batched = expect gpu.readTarget(second)
+    let batched = expect Prism.readTarget(gpu, second)
     expect renderer.render(ref world, camera, first, {0, 0, 0, 1})
-    let alone = compare(batched, expect gpu.readTarget(first))
+    let alone = compare(batched, expect Prism.readTarget(gpu, first))
     Swag.require(alone.covered > 100 and alone.difference <= 2, "a shared pose differs from an uploaded one")
 }

@@ -1,0 +1,46 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 28
+
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %8 %18
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %8 "v"
+               OpName %18 "color"
+               OpDecorate %8 Location 0
+               OpDecorate %18 Location 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypePointer Input %6
+          %8 = OpVariable %7 Input
+         %10 = OpConstant %6 0
+         %11 = OpTypeBool
+         %16 = OpTypeVector %6 4
+         %17 = OpTypePointer Output %16
+         %18 = OpVariable %17 Output
+         %24 = OpConstant %6 2
+         %26 = OpConstant %6 1
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %9 = OpLoad %6 %8
+         %12 = OpFOrdLessThan %11 %9 %10
+               OpSelectionMerge %14 None
+               OpBranchConditional %12 %13 %14
+         %13 = OpLabel
+               OpTerminateInvocation
+         %14 = OpLabel
+         %19 = OpLoad %6 %8
+         %20 = OpDPdx %6 %19
+         %21 = OpLoad %6 %8
+         %22 = OpDPdy %6 %21
+         %23 = OpLoad %6 %8
+         %25 = OpFMul %6 %23 %24
+         %27 = OpCompositeConstruct %16 %20 %22 %25 %26
+               OpStore %18 %27
+               OpReturn
+               OpFunctionEnd

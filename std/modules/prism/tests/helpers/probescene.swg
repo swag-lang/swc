@@ -71,7 +71,7 @@ impl ProbeScene
             var texel: Shading.U32x4
             for lane in 4_u64 where i % 2 == 0 or lane < 2
             {
-                texel[lane] = SoftGpu.Image.packHalf2x16({random.nextF32(-0.3, 0.3), random.nextF32(0.4, 1)})
+                texel[lane] = Gpu.SoftGpu.Image.packHalf2x16({random.nextF32(-0.3, 0.3), random.nextF32(0.4, 1)})
             }
 
             texel.w = i % 2 == 0 ? texel.w : cast #bit (u32, random.nextF32(-1, 1))

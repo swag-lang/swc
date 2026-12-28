@@ -337,3 +337,19 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   Another process that holds the new file for a moment would lose the shared copy or the local one.
 - Next: read the counters that the test now prints when it fails.
 - Done when: the cause is known, and the test passes in every full pass.
+
+### std.prism.validation.017 — Add Unreal editor maps to scene import coverage
+
+- Tags: #test #conformance #rendering #3d
+- Evidence: Action Roguelike's GameplayLevel shows only the supported rocks, TestLevel's recent
+  revision can place 206 meshes after its local dependencies are present, and Obstacle Assault's
+  Lvl_ThirdPerson and Lvl_Platforming exercise distinct World Partition layouts and Oodle payloads.
+  Action Roguelike's AnimPerfTests has 24 skeletal components and produces no static scene.
+- Next: pin package revisions and dependency lists for these cases, an engine-primitives-only map
+  and an unavailable asset. Check authored and imported placement counts, diagnostic reasons, a
+  representative displayed image and a displayed camera change through the native Scope reader.
+  Use fixtures with redistribution permission. Exercise the missing-decoder case independently
+  of the run with a compatible native decoder.
+- Done when: the import suite detects when a map loses an actor sidecar, terrain patch, material
+  or camera frame, and the checks run with the editor packages in their original layout.
+- Related: std.prism.import.001, app.scope.model.015, app.scope.model.016.

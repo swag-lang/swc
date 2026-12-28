@@ -1,0 +1,185 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 94
+
+               OpCapability Shader
+               OpCapability Float64
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %5 "main" %14 %88
+               OpExecutionMode %5 LocalSize 1 1 1
+          %1 = OpString "double-faults.comp"
+               OpSource GLSL 460 %1 "#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// Undefined operations on 64-bit floats, each chosen by a push constant.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 1) buffer Out { double r[]; } outb;
+layout(push_constant) uniform Push { uint which; float x; } push;
+void main()
+{
+    double x = double(push.x), unset, v = 0.0lf;
+    if (push.x == 77.0) unset = 1.0lf;
+    switch (push.which)
+    {
+    case 0u: v = sqrt(x); break;
+    case 1u: v = double(int(x)); break;
+    case 2u: v = unset + x; break;
+    case 3u: v = clamp(x, 1.0lf, 0.5lf * x); break;
+    case 4u: if (unset > x) v = 1.0lf; break;
+    case 5u: v = determinant(inverse(dmat2(x, 1.0lf, 4.0lf, 2.0lf))); break;
+    case 6u: v = dvec2(unset, x).y; break;
+    }
+    outb.r[0] = v;
+}
+"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"
+               OpName %5 "main"
+               OpName %9 "x"
+               OpName %12 "Push"
+               OpMemberName %12 0 "which"
+               OpMemberName %12 1 "x"
+               OpName %14 "push"
+               OpName %21 "v"
+               OpName %30 "unset"
+               OpName %86 "Out"
+               OpMemberName %86 0 "r"
+               OpName %88 "outb"
+               OpModuleProcessed "client vulkan100"
+               OpModuleProcessed "target-env spirv1.6"
+               OpModuleProcessed "target-env vulkan1.3"
+               OpModuleProcessed "entry-point main"
+               OpDecorate %12 Block
+               OpMemberDecorate %12 0 Offset 0
+               OpMemberDecorate %12 1 Offset 4
+               OpDecorate %85 ArrayStride 8
+               OpDecorate %86 Block
+               OpMemberDecorate %86 0 Offset 0
+               OpDecorate %88 Binding 1
+               OpDecorate %88 DescriptorSet 0
+          %3 = OpTypeVoid
+          %4 = OpTypeFunction %3
+          %7 = OpTypeFloat 64
+          %8 = OpTypePointer Function %7
+         %10 = OpTypeInt 32 0
+         %11 = OpTypeFloat 32
+         %12 = OpTypeStruct %10 %11
+         %13 = OpTypePointer PushConstant %12
+         %14 = OpVariable %13 PushConstant
+         %15 = OpTypeInt 32 1
+         %16 = OpConstant %15 1
+         %17 = OpTypePointer PushConstant %11
+         %22 = OpConstant %7 0
+         %25 = OpConstant %11 77
+         %26 = OpTypeBool
+         %31 = OpConstant %7 1
+         %32 = OpConstant %15 0
+         %33 = OpTypePointer PushConstant %10
+         %56 = OpConstant %7 0.5
+         %68 = OpConstant %7 4
+         %69 = OpConstant %7 2
+         %70 = OpTypeVector %7 2
+         %71 = OpTypeMatrix %70 2
+         %81 = OpConstant %10 1
+         %85 = OpTypeRuntimeArray %7
+         %86 = OpTypeStruct %85
+         %87 = OpTypePointer StorageBuffer %86
+         %88 = OpVariable %87 StorageBuffer
+         %90 = OpTypePointer StorageBuffer %7
+         %92 = OpTypeVector %10 3
+         %93 = OpConstantComposite %92 %81 %81 %81
+               OpLine %1 7 11
+          %5 = OpFunction %3 None %4
+          %6 = OpLabel
+          %9 = OpVariable %8 Function
+         %21 = OpVariable %8 Function
+         %30 = OpVariable %8 Function
+               OpLine %1 9 0
+         %18 = OpAccessChain %17 %14 %16
+         %19 = OpLoad %11 %18
+         %20 = OpFConvert %7 %19
+               OpStore %9 %20
+               OpStore %21 %22
+               OpLine %1 10 0
+         %23 = OpAccessChain %17 %14 %16
+         %24 = OpLoad %11 %23
+         %27 = OpFOrdEqual %26 %24 %25
+               OpSelectionMerge %29 None
+               OpBranchConditional %27 %28 %29
+         %28 = OpLabel
+               OpLine %1 10 0
+               OpStore %30 %31
+               OpBranch %29
+         %29 = OpLabel
+               OpLine %1 11 0
+         %34 = OpAccessChain %33 %14 %32
+         %35 = OpLoad %10 %34
+               OpSelectionMerge %43 None
+               OpSwitch %35 %43 0 %36 1 %37 2 %38 3 %39 4 %40 5 %41 6 %42
+         %36 = OpLabel
+               OpLine %1 13 0
+         %44 = OpLoad %7 %9
+         %45 = OpExtInst %7 %2 Sqrt %44
+               OpStore %21 %45
+               OpBranch %43
+         %37 = OpLabel
+               OpLine %1 14 0
+         %47 = OpLoad %7 %9
+         %48 = OpConvertFToS %15 %47
+         %49 = OpConvertSToF %7 %48
+               OpStore %21 %49
+               OpBranch %43
+         %38 = OpLabel
+               OpLine %1 15 0
+         %51 = OpLoad %7 %30
+         %52 = OpLoad %7 %9
+         %53 = OpFAdd %7 %51 %52
+               OpStore %21 %53
+               OpBranch %43
+         %39 = OpLabel
+               OpLine %1 16 0
+         %55 = OpLoad %7 %9
+         %57 = OpLoad %7 %9
+         %58 = OpFMul %7 %56 %57
+         %59 = OpExtInst %7 %2 FClamp %55 %31 %58
+               OpStore %21 %59
+               OpBranch %43
+         %40 = OpLabel
+               OpLine %1 17 0
+         %61 = OpLoad %7 %30
+         %62 = OpLoad %7 %9
+         %63 = OpFOrdGreaterThan %26 %61 %62
+               OpSelectionMerge %65 None
+               OpBranchConditional %63 %64 %65
+         %64 = OpLabel
+               OpLine %1 17 0
+               OpStore %21 %31
+               OpBranch %65
+         %65 = OpLabel
+               OpLine %1 17 0
+               OpBranch %43
+         %41 = OpLabel
+               OpLine %1 18 0
+         %67 = OpLoad %7 %9
+         %72 = OpCompositeConstruct %70 %67 %31
+         %73 = OpCompositeConstruct %70 %68 %69
+         %74 = OpCompositeConstruct %71 %72 %73
+         %75 = OpExtInst %71 %2 MatrixInverse %74
+         %76 = OpExtInst %7 %2 Determinant %75
+               OpStore %21 %76
+               OpBranch %43
+         %42 = OpLabel
+               OpLine %1 19 0
+         %78 = OpLoad %7 %30
+         %79 = OpLoad %7 %9
+         %80 = OpCompositeConstruct %70 %78 %79
+         %82 = OpCompositeExtract %7 %80 1
+               OpStore %21 %82
+               OpBranch %43
+         %43 = OpLabel
+               OpLine %1 21 0
+         %89 = OpLoad %7 %21
+         %91 = OpAccessChain %90 %88 %32 %32
+               OpStore %91 %89
+               OpLine %1 22 0
+               OpReturn
+               OpFunctionEnd

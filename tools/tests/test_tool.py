@@ -119,13 +119,17 @@ class ToolTests(unittest.TestCase):
             self.invoke(['coverage', '--suite', 'goldens', '--configuration', 'devmode'])
 
     def test_coverage_parity_discovers_render_tests(self):
-        case = self.root / 'std/modules/pixel/tests/cases/integration/parity.ogl.swg'
+        case = self.root / 'std/modules/pixel/tests/cases/integration/parity.gpu.swg'
         case.parent.mkdir(parents=True)
-        case.write_text('#[Swag.TestTag("integration.renderer.opengl")]\n#test {}\n')
+        case.write_text('#[Swag.TestTag("integration.renderer.vulkan")]\n#test {}\n')
+        engine = self.root / 'std/modules/prism/tests/cases/integration/scene.swg'
+        engine.parent.mkdir(parents=True)
+        engine.write_text(case.read_text())
         self.invoke(['coverage', '--suite', 'parity'], windows=True)
         stage, = self.stages
         self.assertEqual(stage.name, 'std-pixel')
-        self.assertIn('integration.renderer.opengl', stage.command)
+        self.assertIn('integration.renderer.vulkan', stage.command)
+        self.assertEqual(self.environment['SWAG_PRISM_VALIDATION'], '1')
 
     def test_documentation_and_script_entry_points(self):
         self.invoke(['docs', 'dm', '-bc', 'release'], windows=True)
@@ -219,7 +223,7 @@ class ToolTests(unittest.TestCase):
 
     def test_integrations_default_and_explicit_tags_are_host_specific(self):
         fixtures = (
-            ('std', 'pixel', 'parity.swg', 'integration.renderer.opengl'),
+            ('std', 'pixel', 'parity.swg', 'integration.renderer.vulkan'),
             ('std', 'pixel', 'fonts.swg', 'integration.fonts'),
             ('std', 'gui', 'host.win32.swg', 'integration.host.windows'),
             ('std', 'gui', 'host.linux.swg', 'integration.host.linux'),
@@ -236,10 +240,14 @@ class ToolTests(unittest.TestCase):
                                 '#[Swag.TestTag("integration.filesystem.fuse")]\n#test {}\n', encoding='utf-8')
 
         for windows in (False, True):
-            self.invoke(['tests', 'integrations'], windows=windows)
+            with patch.dict(os.environ, {'VULKAN_SDK': ''}):
+                self.invoke(['tests', 'integrations'], windows=windows)
             tags = {stage.name: list(tool.option_values(stage.command, ('--test-tag',))) for stage in self.stages}
             self.assertEqual(tags['std-gui'], ['integration.host.windows' if windows else 'integration.host.linux'])
-            self.assertEqual(tags['std-pixel'], ['integration.renderer.opengl'])
+            if windows:
+                self.assertNotIn('std-pixel', tags)
+            else:
+                self.assertEqual(tags['std-pixel'], ['integration.renderer.vulkan'])
             self.assertEqual(tags['apps-scope'], ['integration.application.journey', 'integration.desktop.input'])
             self.assertEqual('apps-vault' in tags, windows)
             self.assertTrue(self.keep_going)

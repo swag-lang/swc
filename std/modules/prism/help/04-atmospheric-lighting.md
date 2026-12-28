@@ -1,4 +1,6 @@
-# Atmospheric lighting
+# Light the scene
+
+## Atmospheric lighting
 
 `RenderSettings.solarSky` supplies atmospheric dome illumination and one direct solar source. It
 is enabled by default with the terrestrial profile at local noon. The procedural sun lights scene
@@ -16,3 +18,68 @@ renderer.settings.solarSky.hour = 17.5
 atmospheric turbidity. The sun color tints its direct illumination. Directional scene lights are
 additional direct sources; their `Light.color` sets each source's linear RGB color. Prism keeps
 the four brightest directional sources for raster lighting, shadows, and global illumination.
+
+Set [[Prism.VolumetricFogSettings.inscattering]] to use [[Prism.FogInscattering]] colors in
+the fog. The ambient color appears with the opacity of the medium. The directional color
+appears when the ray travels past its start distance and approaches the direction of the
+brightest directional light. Both colors apply to opaque and blended surfaces and to the sky.
+
+## Attach an irradiance atlas
+
+Add one [[Prism.BakedIrradiance]] for each mapping from mesh UVs to the atlas. Assign its index to
+[[Prism.Node.bakedIrradiance]]. Two nodes may place the same mesh and read different regions of the
+same atlas texture. Supply the chosen UV set on every primitive of the mesh. Use a separate node
+when a placement needs its own region.
+
+```swag
+let binding = cast(u32, scene.bakedIrradiance.count)
+scene.bakedIrradiance.add({map: {texture: atlas, texCoord: 1,
+                                transform: {scale: {0.5, 0.5}, offset: {0.5, 0}}}})
+scene.nodes[placement].bakedIrradiance = binding
+```
+
+Store indirect irradiance in the atlas. A resident atlas supplies the diffuse indirect term, and
+punctual lights still illuminate and cast shadows on its receivers. Leave padding in the atlas
+around each UV island for the levels used at a distance. An [[Prism.ImageFile]] can supply the
+atlas through the renderer's image streaming budget. A placement uses the scene's dynamic
+indirect diffuse lighting until its atlas has a resident level.
+
+A [[Prism.BakedIrradianceDirection]] can point at a second texture with linear directional
+coefficients in the same UV layout. Decode the texel with the declared scale and offset.
+Its RGB and alpha supply the world-space normal coefficients and the constant term of the
+irradiance multiplier. When that texture streams, Prism uses the diffuse atlas on its own
+until the coefficient map becomes resident.
+
+Set [[Prism.BakedIrradiance.shadowMap]] to bind a [[Prism.BakedShadowMap]] on the same UV set.
+The shadow map can have its own atlas transform and can stream independently of the lightmap.
+Each linear signed-distance channel attenuates only the light with the matching
+[[Prism.Light.bakedShadowKey]]. Dynamic shadows still apply. If the atlas has no resident
+level, the light uses its dynamic visibility alone.
+
+Set [[Prism.Scene.bakedLightVolume]] for a level with an authored irradiance field. Prism
+reads the three-band harmonics of the brick holding a receiver and evaluates diffuse lighting
+for its world-space normal. A resident surface lightmap takes precedence. Outside the volume,
+the ordinary dynamic indirect lighting applies. The volume uses bounded resident 3D textures
+and shares them among all receivers.
+
+## Place reflection captures
+
+Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] and reference it
+from a [[Prism.ReflectionCapture]] in [[Prism.Scene.reflectionCaptures]]. Set its world-space
+box, or set a sphere with a positive radius and its own center. Both use a separate optical center
+and orientation. The renderer projects the reflection against the volume's boundary, reads a
+mip by surface roughness, and blends the two strongest captures near an overlap. Screen and
+scene reflections keep the coverage of their hits.
+
+The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The renderer
+uploads the cube once for all its captures, uses the baked roughness levels directly, and
+releases the GPU copy with the scene. The capture sampler reads no cubemap outside an active
+volume. A cube in a format the device cannot sample leaves the normal environment fallback.
+
+## Supply a material reflection map
+
+Assign a texture to [[Prism.TextureSlot.Reflection]]. The material reads it by the reflected world
+space direction, with the same panorama axes as the environment. [[Prism.Material.reflectionSphereMap]]
+selects the mirror-ball projection. [[Prism.Material.reflectionStrength]] controls how much of the
+material's reflected environment comes from the map. The material still shades direct light and
+uses its roughness when reading the reflection image.

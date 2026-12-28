@@ -283,6 +283,7 @@ private impl ClauseCheck
 
         for ref fact in signature.found where not .isHandedOver(info, signature, fact) and
                                               not .isKeptWhole(info, signature, fact) and
+                                              fact.kind != .Apart and
                                               not .isSaidAround(info, signature, fact) and
                                               (fact.kind != .Result or not .isResultSaid(function, fact))
         {
@@ -291,6 +292,11 @@ private impl ClauseCheck
             {
                 .add(function, function, text)
             }
+        }
+
+        for ref fact in signature.found where fact.kind == .Apart
+        {
+            .addApart(function, fact)
         }
 
         // The calls through an interface follow the clauses of its method.
@@ -316,6 +322,45 @@ private impl ClauseCheck
         {
             let known = .knownOf(info, fact)
             .addMethod(function, method, ref known)
+        }
+    }
+
+    // Adds a clause `apart from` for each part of a parameter that a function ends, when its body needs another parameter to be apart from it.
+    mtd addApart(function: u32, need: *const StrictFact)
+    {
+        let info      = ref .program.functions[function]
+        let signature = .signatures.of(function)
+        var texts: Array!{String}
+        for ref clause in signature.clauses where clause.kind == .Ends
+        {
+            let fact = StrictFact{kind: .Ends, place: placeOf(.program, info, ref .program.clausePlaces[clause.firstPlace])}
+            .addEndText(info, ref fact, need.place.index, ref texts)
+        }
+
+        for ref fact in signature.found where fact.kind == .Ends
+        {
+            .addEndText(info, fact, need.place.index, ref texts)
+        }
+
+        for ref text in texts
+        {
+            text.append(" apart from ")
+            text.append(.nameOf(info, need.source.index))
+            .add(function, function, text)
+        }
+    }
+
+    // Adds the name of a part that ends, when it is one of a parameter.
+    mtd addEndText(info: *const FunctionInfo, fact: *const StrictFact, param: u32, texts: *Array!{String})
+        where ends texts
+    {
+        var text: String
+        if fact.place.root == .Param and
+           fact.place.index == param and
+           .writePlace(info, ref fact.place, ref text, true) and
+           not texts.contains(text)
+        {
+            texts.add(text)
         }
     }
 

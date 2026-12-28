@@ -114,7 +114,7 @@ impl RayVertexStorage
                 indices.add({cast #bit (f32, descriptor.index), 0, 0, 0})
             }
 
-            if device is VulkanDevice as vulkan where vulkan.captureTransfers
+            if device is VulkanDevice as vulkan where vulkan.capturesTransfers()
             {
                 let bytes = Swag.makeSlice(cast([*] const u8, unwrap indices.buffer), indices.count * #sizeof(Vector4))
                 try replacement.table.replace(device, indices.count, try vulkan.keepStreamPayload(bytes))

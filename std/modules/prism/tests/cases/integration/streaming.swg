@@ -10,7 +10,7 @@ func drawFrame(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Draws frames of the uploaded `scene` until `done` holds of the streaming counters, and returns
@@ -28,7 +28,7 @@ func drawUntil(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pris
     }
 
     Threading.waitUntil("the streamed images arrive", draw)
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Returns the largest channel distance between the center pixel of `image` and `color`.
@@ -67,18 +67,17 @@ struct ImagePlanGate
     var loader  = Prism.Streaming.Loader.create({submitOnWorker: true})
     let request = loader.request({source: ref source, resource: "payload", size: 4})
     loader.waitFor(request)
-    let held = loader.retainReady(request)
-    Swag.require(held.isValid())
 
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    device.captureTransfers = true
+    device.setTransferCapture(true)
     let first = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
     defer gpu.destroyBuffer(first)
-    let firstBatch = unwrap device.streamDraft
-    firstBatch.reads.add({loader: ref loader, request: held})
-    let sequence = firstBatch.sequence
+    expect Prism.keepStreamRead(device, ref loader, request)
+    loader.release(request)
+    Swag.require(loader.stats().ready == 1, "the submitted transfer did not retain the delivery")
+    let sequence = device.transferSequence()
     device.sealStreamBatch()
 
     var entered = Sync.Event.create()
@@ -114,16 +113,16 @@ struct ImagePlanGate
     }
 
     collected(device, sequence)
-    Swag.require(device.streamReleased.count == 1)
+    Swag.require(device.completedTransferRecordings() == 1)
     let second = expect gpu.createBuffer({size: 4, usage: .Storage}, "next")
     defer gpu.destroyBuffer(second)
-    let nextSequence = device.streamDraft.sequence
+    let nextSequence = device.transferSequence()
     device.sealStreamBatch()
     collected(device, nextSequence)
     release.signal()
     worker.wait()
     device.drainStreamTransfers()
-    loader.release(request)
+    Swag.require(loader.stats().ready == 0, "the retired transfer still holds its delivery")
 }
 
 // Streaming can admit, copy and publish a texture before the first draw of its scene.
@@ -177,7 +176,7 @@ struct ImagePlanGate
     })
 
     Swag.require(renderer.imageStreamingStats().complete == 1)
-    Swag.require(device.streamSequence != 0 and device.streamDone(device.streamSequence))
+    Swag.require(device.latestTransferSequence() != 0 and device.streamDone(device.latestTransferSequence()))
 }
 
 // A KTX2 texture streamed by level is drawn with a neutral texel, then with its tail, whose
@@ -236,20 +235,14 @@ struct ImagePlanGate
     // while the first replacement has a ticket but no commands ready for the graphics queue.
     if not Swag.jit()
     {
-        if not device.streamExecutor.isStarted()
-        {
-            device.streamExecutor.start()
-        }
-
         var gate: ImagePlanGate
         gate.release.init()
         var blocker: Swag.Work
         let waiting = ref gate
-        blocker.submit(func|waiting|()
+        Gpu.Diagnostics.submitTransferWork(device, ref blocker, func|waiting|()
         {
             waiting.release.wait()
-        },
-                       executor: ref device.streamExecutor)
+        })
         defer
         {
             gate.release.signal()
@@ -350,7 +343,7 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
     let texture = renderer.colorTextures[image]
     for level in LevelsFileLevels - first
     {
-        let read = expect gpu.readTexture({texture, level})
+        let read = expect Prism.readTexture(gpu, {texture, level})
         Swag.require(read.width == cast(s32, LevelsFileSide >> (first + level)))
         let color = levelColor(first + level, tint)
         requireTexel(read, 0, 0, {color[0] / 255.0, color[1] / 255.0, color[2] / 255.0, 1}, 0.002)
@@ -392,20 +385,20 @@ func requireLevels(gpu: Prism.IDevice, renderer: *Prism.Renderer, image, first, 
     var camera: Prism.OrbitCamera
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 0)) <= 2)
     requireLevels(gpu, ref renderer, 0, 0, 0)
     requireLevels(gpu, ref renderer, 1, 1, 1)
 
     camera.fit(squareBounds(1))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 1).stage == .Complete)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 1)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 1)) <= 2)
     Swag.require(renderer.imageStreamingStats().evicted == 1)
     requireLevels(gpu, ref renderer, 0, 1, 0)
     requireLevels(gpu, ref renderer, 1, 0, 1)
 
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Prism.Renderer)->bool => streamed(renderer, 0).stage == .Complete)
-    Swag.require(centerDistance(expect gpu.readTarget(target), levelColor(0, 0)) <= 2)
+    Swag.require(centerDistance(expect Prism.readTarget(gpu, target), levelColor(0, 0)) <= 2)
     Swag.require(renderer.imageStreamingStats().evicted == 2)
     requireLevels(gpu, ref renderer, 0, 0, 0)
     requireLevels(gpu, ref renderer, 1, 1, 1)
@@ -605,8 +598,8 @@ func streamedSquare(path: string)->Prism.Scene
     discard drawFrame(gpu, ref reference, ref uploaded, target)
     for level in 9_u32
     {
-        let actual   = expect gpu.readTexture({renderer.colorTextures[0], level})
-        let expected = expect gpu.readTexture({reference.colorTextures[0], level})
+        let actual   = expect Prism.readTexture(gpu, {renderer.colorTextures[0], level})
+        let expected = expect Prism.readTexture(gpu, {reference.colorTextures[0], level})
         Swag.require(actual.width == Math.max(300 >> level, 1) and
                      actual.width == expected.width and
                      actual.height == expected.height)

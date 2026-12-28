@@ -11,13 +11,12 @@ const PreviewCaptionGap    = 8.0
 const PreviewCaptionHeight = 36.0
 
 var g_Window:      Env.Window
-var g_Renderer:    Pixel.RenderOgl
+var g_WindowRenderer: PixelExample.WindowRenderer
 late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
-var g_RC:          Pixel.RenderContext
 var g_Keyboard:    Input.Keyboard
 
-late var g_TypeFace:     *Pixel.TypeFace
+late var g_TypeFace:     *const Pixel.TypeFace
 late var g_TitleFont:    *Pixel.Font
 late var g_OutlineFont:  *Pixel.Font
 late var g_SubTitleFont: *Pixel.Font
@@ -33,11 +32,11 @@ var g_Page: s32
 func loadFonts() fail
 {
     g_TypeFace     = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
-    g_TitleFont    = g_Renderer.fonts.createFont(g_TypeFace, 34)
-    g_OutlineFont  = g_Renderer.fonts.createFont(g_TypeFace, 84)
-    g_SubTitleFont = g_Renderer.fonts.createFont(g_TypeFace, 18)
-    g_LabelFont    = g_Renderer.fonts.createFont(g_TypeFace, 16)
-    g_HelpFont     = g_Renderer.fonts.createFont(g_TypeFace, 14)
+    g_TitleFont    = g_Render.fontCache().createFont(g_TypeFace, 34)
+    g_OutlineFont  = g_Render.fontCache().createFont(g_TypeFace, 84)
+    g_SubTitleFont = g_Render.fontCache().createFont(g_TypeFace, 18)
+    g_LabelFont    = g_Render.fontCache().createFont(g_TypeFace, 16)
+    g_HelpFont     = g_Render.fontCache().createFont(g_TypeFace, 14)
 }
 
 func buildFillBrushImage()->Image
@@ -382,22 +381,27 @@ func drawScene(painter: *Pixel.Painter)
     drawFooter(painter)
 }
 
-func display() fail
+func display()->bool fail
 {
-    g_Render.begin(g_RC)
+    if not (try g_WindowRenderer.begin())
+    {
+        return true
+    }
+
+    defer g_WindowRenderer.end()
     g_Painter.begin()
     drawScene(ref g_Painter)
     g_Painter.end()
     try g_Painter.render()
-    g_Render.end()
+    return try g_WindowRenderer.present()
 }
 
 func onResize(window: *Env.Window, width, height: s32)
 {
     // The client size is physical device pixels; the scene keeps drawing in logical
     // W x H units, so the painter maps them to device pixels on scaled displays.
-    g_RC.width  = width
-    g_RC.height = height
+    g_WindowRenderer.width  = width
+    g_WindowRenderer.height = height
     g_Painter.setContentScale(window.dpiScale())
     g_NeedsPaint = true
 }
@@ -449,12 +453,10 @@ func updateShortcuts()
                                      flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = ref g_Renderer
+    try g_WindowRenderer.open(ref g_Window)
+    defer g_WindowRenderer.close()
+    g_Render  = g_WindowRenderer.renderer()
     g_Painter = Pixel.Painter.create(g_Render)
-    g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(ref g_RC)
-    g_Render.setCurrentContext(g_RC)
-    g_Render.init()
 
     try loadFonts()
     loadBrushTextures()
@@ -477,11 +479,10 @@ func updateShortcuts()
         updateShortcuts()
         if g_NeedsPaint
         {
-            try display()
-            g_NeedsPaint = false
+            g_NeedsPaint = not (try display())
         }
 
-        if smoke and g_Page + 1 < MaxPages
+        if smoke and not g_NeedsPaint and g_Page + 1 < MaxPages
         {
             changePage(1)
         }

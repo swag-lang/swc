@@ -1962,7 +1962,7 @@ public impl Painter
         .resetTextureFont()
 
         .startOverlapMode(pen)
-        if not segmentClip.isEmpty() and not (segmentClip.contains(path.minBounds) and segmentClip.contains(path.maxBounds))
+        if not segmentClip.isEmpty() and not (segmentClip.contains(cast(Point, path.minBounds)) and segmentClip.contains(cast(Point, path.maxBounds)))
         {
             cxt.segmentClip = segmentClip
         }

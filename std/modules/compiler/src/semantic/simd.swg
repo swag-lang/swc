@@ -160,8 +160,36 @@ func planVector(program: *Program, value: Operand, target: TypeId, context: Cast
         }
     }
 
-    let isScalar = TypeTable.isNumeric(source.kind) or source.kind == .Bool
-    return refuse(isScalar and context.role == .Explicit ? .SemaErrSimdScalarCast : .SemaErrCannotCast)
+    // A number fills the lanes, but it does not choose the function that would take it so.
+    let isFilled = isVector(program, target) and
+                   TypeTable.isNumeric(source.kind) and
+                   not context.isTrial and
+                   planCast(program, value, result.element, context).step != .Fail
+    return isFilled ? plan(.Fill) : refuse()
+}
+
+// Converts a number to the type of the lanes of a vector, and writes it in each of them.
+func fillVector(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let shape = shapeOf(body, target)
+    let lane  = body.detach(convert(body, value, shape.lane, node, context))
+    if lane.isError()
+    {
+        return lane
+    }
+
+    body.locate(node)
+    if lane.kind == .Constant
+    {
+        return fillLanes(body, shape, lane)
+    }
+
+    if usesLanes(body, shape, node)
+    {
+        return fillDeviceLanes(body, shape, lane)
+    }
+
+    return shape.isSmall ? fillLanes(body, shape, lane) : vectorAt(shape.type, splat(body, shape, lane))
 }
 
 // Returns whether the fields of a struct are the lanes of a vector, in the same places.

@@ -46,9 +46,9 @@ impl GlassReflectionLights
 
         if not boxes.isEmpty()
         {
-            var nodes: Array!{BvhNode}
+            var nodes: Array!{Gpu.BvhNode}
             var order: Array!{u32}
-            discard buildBvh(boxes.toSlice(), 0, ref nodes, ref order)
+            discard Gpu.buildBvh(boxes.toSlice(), 0, ref nodes, ref order)
 
             // Header, three texels per node, then the original local light indices in leaf order.
             let firstIndex = 1 + nodes.count * 3
@@ -225,7 +225,7 @@ impl GlassReflectionPass
         }
 
         graph.write(pass, .output)
-        if .constants.view
+        if .constants.view.exists()
         {
             .motion = graph.createTexture("glass reflection motion", {width: .extent[0], height: .extent[1], format: .Rgba32Float, mipmaps: false, storage: true})
             graph.write(pass, .motion)

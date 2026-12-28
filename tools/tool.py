@@ -264,7 +264,7 @@ def default_integration_tags(windows):
     # under lavapipe, Windows hosts when the Vulkan SDK, which holds the layer, is installed: a GPU
     # with several queues shows defects that lavapipe hides. The long tests are explicit on lavapipe.
     vulkan = (VULKAN_TAG,) if not windows else (VULKAN_TAG, LONG_VULKAN_TAG) if os.environ.get('VULKAN_SDK') else ()
-    return ('integration.renderer.opengl', *vulkan, f'integration.host.{host}',
+    return (*vulkan, f'integration.host.{host}',
             'integration.application.journey', 'integration.desktop.input')
 
 
@@ -366,11 +366,15 @@ def coverage_stages(compiler, source_root, options, *, devmode, windows):
         return test_pass_stages(compiler, source_root, 'goldens', flags, devmode=devmode, windows=windows)
     workspaces = ('std', 'apps') if args.workspace == 'all' else (args.workspace,)
     if suite in ('goldens', 'parity'):
-        tag = 'golden' if suite == 'goldens' else 'integration.renderer.opengl'
+        tag = 'golden' if suite == 'goldens' else VULKAN_TAG
+        # The default parity pass compares the 2D renderer and its GUI integrations.
+        # The generic Vulkan tag also covers device and 3D engine integration tests.
+        parity_modules = {'pixel', 'gui'}
         owners = ([(args.workspace, args.module)] if args.module else
                   [(workspace, module) for workspace, module, tags in
                    tagged_modules(source_root, windows=windows, files=args.test_file)
-                   if workspace in workspaces and tag in tags])
+                   if workspace in workspaces and tag in tags and
+                   (suite != 'parity' or (workspace == 'std' and module in parity_modules))])
         if not owners:
             raise ValueError(f'no tests tagged {tag!r} match the selected workspaces and files')
         return [module_stage(compiler, source_root, workspace, 'test', module, [*flags, '--test-tag', tag])
@@ -565,6 +569,8 @@ def main(arguments=None):
     if tool == 'coverage':
         stages = coverage_stages(compiler, source_root, arguments, devmode=devmode, windows=windows)
         # A nonzero coverage result records any failed owner while still running its peers.
+        if any(VULKAN_TAG in stage.command for stage in stages):
+            environment = vulkan_environment(environment)
         environment.setdefault('SWAG_RUNTIME_THREADS', runtime_workers(stages[0].command if stages else ()))
         return int(bool(execute(stages, environment, keep_going=True)))
     if tool == 'build':
@@ -596,6 +602,8 @@ def main(arguments=None):
             raise ValueError('running an application needs its name')
         stages = [module_stage(compiler, source_root, tool, action, module, arguments)]
     if action == 'test':
+        if test_pass == 'integrations' and any(VULKAN_TAG in stage.command or LONG_VULKAN_TAG in stage.command for stage in stages):
+            environment = vulkan_environment(environment)
         environment.setdefault('SWAG_RUNTIME_THREADS', runtime_workers(arguments))
     if windows and tool == 'apps' and action == 'run':
         package_vault(source_root, module, arguments, before_run=True)

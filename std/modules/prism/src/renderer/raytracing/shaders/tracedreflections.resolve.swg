@@ -4,13 +4,13 @@
 // The push constants of [[resolveTracedReflections]].
 struct TracedReflectionResolvePush
 {
-    view:        u32     // Record of the view buffer.
-    guide:       u32     // Guide of the rays' resolution.
-    parameters:  u32     // Parameters of the traced reflections.
-    rays:        u32     // Rays of the trace, sampled.
-    radiance:    u32     // Light of the rays, sampled.
-    destination: u32     // Image of the result, at the resolution of the rays.
-    hitDistance: u32     // Image of the weighted mean distance to the chosen hits.
+    view:        ConstElements!{ScreenView}     // Record of the view buffer.
+    guide:       Sampled               // Guide of the rays' resolution.
+    parameters:  ConstElements!{ReflectionParameters}     // Parameters of the traced reflections.
+    rays:        Sampled               // Rays of the trace, sampled.
+    radiance:    Sampled               // Light of the rays, sampled.
+    destination: Texels!{.Rgba16F}     // Image of the result, at the resolution of the rays.
+    hitDistance: Texels!{.R32F}        // Image of the weighted mean distance to the chosen hits.
 }
 
 // How many times the mean luminance of the other rays the brightest ray may reach.
@@ -65,15 +65,15 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
     let parameters  = reflectionParameters(push.parameters)
     let at          = Swag.Gpu.globalInvocationId().xy
     let cell        = cast(S32x2, at)
-    let destination = imageAt!{.Rgba16F}(push.destination)
-    let distances   = imageAt!{.R32F}(push.hitDistance)
+    let destination = push.destination.image()
+    let distances   = push.hitDistance.image()
     if Swag.vecAny(at >= parameters.raySize)
     {
         return
     }
 
     let surface   = readGuide(push.guide, cell)
-    let isSkipped = fetchTexel(push.rays, cell).w < -1.5
+    let isSkipped = push.rays.fetch(cell).w < -1.5
     if surface.depth <= 0 or
        surface.roughness > Swag.max(parameters.maxRoughness, parameters.screenRoughness) or
        isSkipped
@@ -129,7 +129,7 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
         }
 
         visited[index >> 5] |= bit
-        let ray = fetchTexel(push.rays, other)
+        let ray = push.rays.fetch(other)
         if ray.w < 0
         {
             continue
@@ -192,7 +192,7 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
             weight *= mix(1.0_f32, Swag.min(distribution * (Pi * alpha * alpha), 1), broad)
         }
 
-        let radiance = fetchTexel(push.radiance, other)
+        let radiance = push.radiance.fetch(other)
         var kept     = WeightedRay{radiance.xyz, similarity * weight, isHit ? Swag.vecLength(ray.xyz - position) : parameters.distance}
         reactiveWeight += (1 - radiance.w) * kept.weight
         var luminance = Swag.vecDot(radiance.xyz, Luminance)

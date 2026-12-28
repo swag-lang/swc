@@ -42,6 +42,7 @@ internal struct RenderLight
     live:            bool        // Whether the slot holds a light.
     scatteringScale: f32 = 1
     indirectScale:   f32 = 1
+    bakedShadowKey:  u32
 }
 
 internal impl RenderLight
@@ -58,6 +59,7 @@ internal impl RenderLight
         result.radiance        = light.color * Math.max(light.intensity, 0)
         result.scatteringScale = Math.max(light.scatteringScale, 0)
         result.indirectScale   = Math.max(light.indirectScale, 0)
+        result.bakedShadowKey  = light.bakedShadowKey <= 0xFF_FFFF ? light.bakedShadowKey : 0
         result.twoSided        = light.twoSided
         result.live            = true
 

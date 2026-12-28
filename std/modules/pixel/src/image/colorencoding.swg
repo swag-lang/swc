@@ -6,7 +6,7 @@ using Swag, Core
 private const SrgbSteps = 16384
 
 // Encodes one linear component with the sRGB curve. Values outside [0, 1] follow the ends of the curve.
-internal func linearToSrgb(value: f32)->f32
+public func linearToSrgb(value: f32)->f32
 {
     if value <= 0.0031308
     {
@@ -15,6 +15,35 @@ internal func linearToSrgb(value: f32)->f32
 
     return 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
 }
+
+// Encodes the linear components of a color with the sRGB curve. Values outside [0, 1] follow the ends of the curve.
+//
+// Like the other functions on packed colors, it can be called in a shader.
+public func linearToSrgb(light: Math.Simd.F32x3)->Math.Simd.F32x3
+{
+    let curve = Swag.pow(Swag.max(light, 0.0_f32), 1 / 2.4_f32) * 1.055 - 0.055
+    return Swag.vecSelect(light <= 0.0031308, light * 12.92, curve)
+}
+
+// Returns the linear components of a color encoded with the sRGB curve.
+public func srgbToLinear(color: Math.Simd.F32x3)->Math.Simd.F32x3
+{
+    let curve = Swag.pow(Swag.max((color + 0.055) / 1.055, 0.0_f32), 2.4_f32)
+    return Swag.vecSelect(color <= 0.04045, color / 12.92, curve)
+}
+
+// Folds linear light of any strength into the range 0 to 1, as film does: dark values keep their contrast, and bright
+// ones approach white slowly. The result is still linear.
+//
+// This is the filmic curve that Krzysztof Narkowicz fitted to the reference tone mapping of ACES.
+public func toneMapFilmic(light: Math.Simd.F32x3)->Math.Simd.F32x3
+{
+    let x = Swag.max(light, 0.0_f32)
+    return Swag.min(x * (x * 2.51 + 0.03) / (x * (x * 2.43 + 0.59) + 0.14), 1.0_f32)
+}
+
+// Returns the opaque color to show for linear light of any strength: [[Pixel.toneMapFilmic]], then the sRGB curve.
+public func displayColor(light: Math.Simd.F32x3)->Math.Simd.F32x4 => [linearToSrgb(toneMapFilmic(light)), 1]
 
 #[Swag.Compiler]
 private func buildSrgbBytes()->[SrgbSteps + 1] u8

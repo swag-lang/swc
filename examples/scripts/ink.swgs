@@ -152,10 +152,10 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
                 counter      += 1
             }
 
-            if drops.isEmpty() or lastPos.distanceTo(mousePos) > 1
+            if drops.isEmpty() or lastPos.distanceTo(cast(Vector2, mousePos)) > 1
             {
                 addInk(mousePos.x, mousePos.y, 25, currentColor)
-                lastPos = mousePos
+                lastPos = cast(Vector2, mousePos)
             }
             else
             {

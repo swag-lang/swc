@@ -25,10 +25,13 @@ func clipNamed(scene: *const Scene, name: string)->u32
 }
 
 // Blender 5.3 puts a pose bone and an independently animated marker in different slots of one
-// action. Its separate shape action shares the skinned mesh and keeps a distinct timeline.
+// action. Its separate shape action shares the skinned mesh and keeps a distinct timeline. The
+// ribbon's normal map uses a mirrored quad and a rotated chart, with frames checked in Blender.
 #test
 {
-    let scene = expect Scene.load(testFixturePath("rigged-action-5.3.blend"))
+    let path  = testFixturePath("rigged-action-5.3.blend")
+    let scene = expect Scene.load(path, {maxVertices: 13})
+    requireError(try Scene.load(path, {maxVertices: 12}), Errors.OverflowError)
     let ribbon = nodeNamed(ref scene, "Skinned ribbon")
     let marker = nodeNamed(ref scene, "Animated marker")
     let tip = nodeNamed(ref scene, "Tip \"hinge\"")
@@ -45,10 +48,29 @@ func clipNamed(scene: *const Scene, name: string)->u32
     Swag.require(skin.skeleton == nodeNamed(ref scene, "Animated armature"))
     let part = ref scene.meshes[scene.nodes[ribbon].mesh].primitives[0]
     Swag.require(part.targets.count == 1 and part.influences.count == 1)
+    Swag.require(scene.materials[part.material].texture(.Normal).isPresent())
+    Swag.require(part.triangleCount() == 4 and part.positions.count == 10 and part.tangents.count == 10)
+    let frames: [4] Vector4 = [{1, 0, 0, 1}, {-1, 0, 0, -1}, {0, 0, 1, 1}, {0, 0, 1, 1}]
+    for frame, triangle in frames
+    {
+        for corner in 3
+        {
+            let vertex = part.indices[triangle * 3 + corner]
+            Swag.require(part.tangents[vertex].isEqualEpsilon(frame, 1e-5))
+        }
+    }
+
     let influence = ref part.influences[0]
+    Swag.require(influence.joints.count == 4 * part.positions.count and
+                 influence.weights.count == part.positions.count and
+                 part.targets[0].positions.count == part.positions.count)
     for point, index in part.positions
     {
         let weights = influence.weights[index]
+        let offset  = part.targets[0].positions[index]
+        let widen   = point.z == 2 ? (point.x > 0 ? 0.2 : -0.2) : 0
+        let bulge   = point.z == 1 and point.x > 0 ? 0.125 : 0
+        Swag.require(offset.isEqualEpsilon({widen, bulge, 0}, 1e-5))
         if point.z == 1
         {
             Swag.require(weights.x == 0.5 and weights.y == 0.5)
@@ -64,7 +86,8 @@ func clipNamed(scene: *const Scene, name: string)->u32
     }
 
     let baked = ref scene.animations[shape]
-    Swag.require(baked.channels.count == 1 and baked.channels[0].target == ribbon and
+    Swag.require(baked.channels.count == 1 and
+                 baked.channels[0].target == ribbon and
                  baked.channels[0].path == .Weights)
     let values = ref baked.samplers[baked.channels[0].sampler]
     Swag.require(values.components == 1 and values.values[0] == 0 and values.values.back() == 1)
@@ -114,4 +137,34 @@ func clipNamed(scene: *const Scene, name: string)->u32
     instance.players[0].time = 1
     instance.evaluateNodes()
     Swag.require(instance.nodeWorld(marker).transformPoint({}).isEqualEpsilon({1.25, 1.75, -0.5}, 1e-4))
+}
+
+// Sampled from Blender 5.3 at frames 1, 13 and 25. One object attaches to a
+// bone tail. The camera attaches in relative mode and animates its own offset.
+#test
+{
+    let scene  = expect Scene.load(testFixturePath("bone-parent-5.3.blend"))
+    let prop   = nodeNamed(ref scene, "Rigid prop")
+    let camera = nodeNamed(ref scene, "Attached camera")
+    Swag.require(scene.nodes[prop].mesh != NoMesh and scene.nodes[camera].camera != NoCamera)
+    Swag.require(scene.triangleCount() == 1 and scene.ignoredExtensions.isEmpty())
+
+    let rig      = AnimationRig.create(ref scene)
+    var instance = AnimationInstance.create(ref rig)
+    instance.players.add({clip: clipNamed(ref scene, "Bone quarter turn"), looping: false})
+    instance.players.add({clip: clipNamed(ref scene, "Camera slide"), looping: false})
+    let expectedProp:   [3] Vector3 = [{2, 5.25, -2}, {0.1161165, 5.2980971, -2}, {-1.25, 4, -2}]
+    let expectedAxis:   [3] Vector3 = [{3, 5.25, -2}, {0.8232233, 6.0052037, -2}, {-1.25, 5, -2}]
+    let expectedCamera: [3] Vector3 = [{2, 3, -2.35}, {2.2928932, 2.2928932, -2.85}, {3, 2, -3.35}]
+    for sample in 3
+    {
+        let time = cast(f32, sample) * 0.5
+        instance.players[0].time = time
+        instance.players[1].time = time
+        instance.evaluateNodes()
+        let propWorld = instance.nodeWorld(prop)
+        Swag.require(propWorld.transformPoint({}).isEqualEpsilon(expectedProp[sample], 1e-4))
+        Swag.require(propWorld.transformPoint(Vector3.UnitX).isEqualEpsilon(expectedAxis[sample], 1e-4))
+        Swag.require(instance.nodeWorld(camera).transformPoint({}).isEqualEpsilon(expectedCamera[sample], 1e-4))
+    }
 }

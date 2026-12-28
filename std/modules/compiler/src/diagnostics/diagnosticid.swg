@@ -182,7 +182,6 @@ enum DiagnosticId: u16
     SemaErrSimdLaneCount
     SemaErrSimdLaneRepeated
     SemaErrSimdOperator
-    SemaErrSimdScalarCast
     SemaErrForeignSimdType
     SemaErrBitCastInvalidType
     SemaErrInvalidEnumType
@@ -855,7 +854,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSimdLaneCount,                        "sema_err_simd_lane_count",                          .Error,   "'{requested-type}' needs {value} lane values, found {count}"},
     {.SemaErrSimdLaneRepeated,                     "sema_err_simd_lane_repeated",                       .Error,   "cannot assign to '{value}', because it names a lane more than once; [help] name each lane once on the left of an assignment"},
     {.SemaErrSimdOperator,                         "sema_err_simd_operator",                            .Error,   "'{type}' does not support operator '{tok}' on its lanes"},
-    {.SemaErrSimdScalarCast,                       "sema_err_simd_scalar_cast",                         .Error,   "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar"},
     {.SemaErrForeignSimdType,                      "sema_err_foreign_simd_type",                        .Error,   "a foreign function with a C calling convention does not accept the simd type '{type}'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"},
     {.SemaErrBitCastInvalidType,                   "sema_err_bit_cast_invalid_type",                    .Error,   "cannot bit-cast from '{type}' to '{requested-type}'; bit casts accept numeric scalar pairs or a SIMD vector paired with an equally sized vector or typed array"},
     {.SemaErrInvalidEnumType,                      "sema_err_invalid_enum_type",                        .Error,   "type '{type}' cannot be used as an enum underlying type; [help] choose a supported scalar underlying type"},
@@ -1330,6 +1328,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
     {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{sym}' can show storage that '{what}' ended, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or read the value before '{what}'"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "this view can show storage that '{what}' ended, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or read the value before '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{field}' still shows storage that '{what}' ended when the function ends or calls another one; [help] give '{field}' another value before"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
@@ -1360,6 +1360,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}', or 'where result keeps {value}' when the result is new"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "the new object shows the one that '{what}' returns, and no clause can say what this one shows; [help] let the new object own it"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                           .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "'{value}' needs an argument '{sym}' that leads to nothing it ends; [help] give another object, or say 'apart from' in the signature of this function"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this argument can show what '{value}' ends, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or copy the argument before the call"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "this field cannot show what '{field}' ends through another field of the object; [help] copy the value"},

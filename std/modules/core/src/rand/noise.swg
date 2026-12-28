@@ -248,3 +248,26 @@ public func value(x, y, z: f32, seed: s32 = 1337)->f32
 
     return Math.clamp(Math.lerp(yf0, yf1, zs), -1.0, 1.0)
 }
+
+// Returns Perlin noise at a point of the plane for `seed`, in the range -1 to 1.
+public func perlin(at: Math.Simd.F32x2, seed: s32 = 1337)->f32 => perlin(at.x, at.y, seed)
+
+// Returns Perlin noise at a point of space for `seed`, in the range -1 to 1.
+public func perlin(at: Math.Simd.F32x3, seed: s32 = 1337)->f32 => perlin(at.x, at.y, at.z, seed)
+
+// Returns value noise at a point of the plane for `seed`, in the range -1 to 1.
+public func value(at: Math.Simd.F32x2, seed: s32 = 1337)->f32 => value(at.x, at.y, seed)
+
+// Returns value noise at a point of space for `seed`, in the range -1 to 1.
+public func value(at: Math.Simd.F32x3, seed: s32 = 1337)->f32 => value(at.x, at.y, at.z, seed)
+
+// Returns a number of the range 0 to 1 that looks random and only depends on the three numbers.
+//
+// Unlike a generator it keeps no state, so many threads, or the invocations of a shader, can each ask for their own.
+public func random(x: u32, y = 0_u32, z = 0_u32)->f32
+{
+    var h = (x * #wrap 0x9E3779B1_u32) ^ (y * #wrap 0x85EBCA77_u32) ^ (z * #wrap 0xC2B2AE3D_u32)
+    h = (h ^ (h >> 15)) * #wrap 0x2C1B3C6D_u32
+    h = (h ^ (h >> 12)) * #wrap 0x297A2D39_u32
+    return cast(f32, (h ^ (h >> 15)) >> 8) * (1 / 16777215.0)
+}

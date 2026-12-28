@@ -44,6 +44,8 @@ impl MeshMaterialBindings
 
         return .faces[face]
     }
+
+    mtd const hasAssignment()->bool => .fallback != NoMaterial or not .faces.isEmpty()
 }
 
 // Maya stores material values on shader nodes and assignments on shading-engine connections.
@@ -106,9 +108,15 @@ impl MaterialGraph
             return result
         }
 
-        result.resize(document.shapes.count)
-        for ref connection in .connections where isMeshConnection(connection.source.attribute)
+        result.resize(document.nodes.count)
+        for ref connection in .connections
         {
+            let plug = meshObjectPlug(connection.source.attribute)
+            if not plug.valid
+            {
+                continue
+            }
+
             let group = .find(connection.destination.node)
             if group == Missing or .shaders[group].kind != .Group
             {
@@ -122,7 +130,13 @@ impl MaterialGraph
                 continue
             }
 
-            let node = document.findNode(connection.source.node)
+            let path = connection.source.node
+            var node = document.findPlacement(path)
+            if node != Missing and plug.instance != Missing and Utf8.indexOf(path, '|') == Swag.U64.Max
+            {
+                node = document.dag.at(node, plug.instance)
+            }
+
             if node == Missing
             {
                 continue
@@ -134,15 +148,14 @@ impl MaterialGraph
                 continue
             }
 
-            let material       = resolver.indices[shader]
-            let componentGroup = objectGroup(connection.source.attribute)
-            if componentGroup != Missing
+            let material = resolver.indices[shader]
+            if plug.group != Missing
             {
-                try assignFaces(ref document.shapes[shape], ref result[shape], componentGroup, material)
+                try assignFaces(ref document.shapes[shape], ref result[node], objectGroupKey(plug), material)
             }
             else
             {
-                result[shape].fallback = material
+                result[node].fallback = material
             }
         }
 
@@ -150,14 +163,7 @@ impl MaterialGraph
     }
 }
 
-private func isMeshConnection(plug: string)->bool
-    => plug == "iog" or
-       plug == "iog[0]" or
-       plug == "instObjGroups" or
-       plug == "instObjGroups[0]" or
-       objectGroup(plug) != Missing
-
-private func assignFaces(shape: *const Shape, binding: *MeshMaterialBindings, group, material: u32) fail
+private func assignFaces(shape: *const Shape, binding: *MeshMaterialBindings, group: u64, material: u32) fail
 {
     if shape.faceCount == 0 or shape.intermediate
     {

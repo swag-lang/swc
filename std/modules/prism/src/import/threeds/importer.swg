@@ -8,7 +8,7 @@ Imports 3D Studio scenes, the built-in [[Prism.ISceneImporter]] for `.3ds` files
 
 The importer reads the meshes, with their smoothing groups and texture coordinates; the materials,
 with their colors, highlights, transparency and glow, and the maps next to the file for color, opacity,
-relief, highlights, shininess and glow, the second texture being drawn over the first; omni and spot lights; cameras; and the keyframes. A mesh that the
+relief, highlights, shininess, glow and spherical reflections, the second texture being drawn over the first; omni and spot lights; cameras; and the keyframes. A mesh that the
 keyframer places starts from its pivot, under the object that carries it. One it does not place
 stays where the file has it.
 
@@ -17,8 +17,8 @@ targets that cameras and lights look at become one clip, thirty frames per secon
 sampled at every frame. Rotations turn evenly from one key to the next. Without the clip, the scene
 is as at its first frame, while the vertices of the file are as at the frame it was saved on.
 
-[[Prism.Scene.ignoredExtensions]] names what the scene cannot hold: reflection maps, which are images of
-the surroundings, the masks of the maps, a second texture placed apart from the first, and morph
+[[Prism.Scene.ignoredExtensions]] names what the scene cannot hold: automatic reflection maps,
+the masks of the maps, a second texture placed apart from the first, and morph
 animation.
 
 A root node takes the scene from Z up to Y up. The format states no unit, so sizes are those of the

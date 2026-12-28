@@ -21,6 +21,7 @@ impl ScopeJourney
         .app.setAppIcon(expect Image.decode(".png", AppIcon))
         .app.setStatePath(Path.combine(.root, "settings.scc"))
         registerAppStrings(ref .app.resources)
+        expect .app.useVulkan(services: Prism.windowDeviceServices())
         .surface = expect .app.createSurface(40, 40, 1100, 790, surfaceId: "scope-test-journey")
 
         // Native clicks and full-window pixel readback need the entire surface on the desktop.

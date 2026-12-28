@@ -174,7 +174,7 @@
             discard -c
             discard a == c
             let e: #simd [4] s32 = [1, 2, 3]
-            let g = cast(#simd [4] s32, 5)
+            let g = cast(#simd [4] s32, true)
             let h: #simd [2] bool = [true, false]
             }
             #main { }
@@ -189,7 +189,7 @@
             7:11 sema_err_compare_operand_type: cannot compare '#simd [4] s32' with '#simd [4] u32' using '=='
             7:9 sema_note_operand_has_type: operand has type '#simd [4] s32'
             8:24 sema_err_simd_lane_count: '#simd [4] s32' needs 4 lane values, found 3
-            9:9 sema_err_simd_scalar_cast: cannot cast from 'integer' to '#simd [4] s32', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar
+            9:9 sema_err_cannot_cast: cannot cast from 'bool' to '#simd [4] s32'
             10:8 sema_err_simd_element_type: a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found 'bool'
             """
     expectMessages(source, expected)
@@ -257,4 +257,152 @@
             }
             """
     expectOutput(source, "2 2 2 -506 -506 893")
+}
+
+// A number fills the lanes of a vector where one is expected, and an array literal beside a vector has the type of it.
+#test
+{
+    let source =
+        """
+            alias F32x2 = #simd [2] f32
+            alias F32x3 = #simd [3] f32
+            alias F32x4 = #simd [4] f32
+            alias U8x32 = #simd [32] u8
+            struct Light
+            {
+             color: F32x3; power: F32x4 = 2; }
+            func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
+            func gray(x: f32)->F32x3 => x
+            func one(v: F32x3)->f32 => v.x + v.y + v.z
+            func pick(_: F32x3)->string => "vector"
+            func pick(_: f32)->string => "number"
+            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n"); }
+            #main
+            {
+                let a: F32x3 = [1, 2, 2]
+                var x = 3_f32
+                let half: F32x3 = 0.5
+                let run: F32x4 = x
+                let bytes: U8x32 = 7
+                const K: F32x4 = 0.25
+                show(half); Swag.print(run.w, bytes[31], K.w, "\\n")
+                show(a + [1, 1, 1]); show([x, 1, 1] - a); show(a * [x, x + 1, 0.5]); show([1, 1, 1] - a * 2)
+                var b = a; b = 0; show(b); b = x; show(b); b *= [1, 2, 3]; show(b)
+                let v: F32x3 = [1, 2, 3] + 2_f32
+                show(v)
+                show(clamp(a, 0, 1.5)); show(clamp(1.5, a, 2)); show(gray(x)); Swag.print(one(2), pick(1), pick(a), "\\n")
+                let l = Light{color: 1}; show(l.color); Swag.print(l.power.z, "\\n")
+                let both: [2] F32x3 = [0, 1]; show(both[1]); let many: [3] F32x2 = 4; Swag.print(many[2].y, "\\n")
+                show(x > 2 ? a : 0); show(x > 2 ? [1, 2, 3] : a)
+                show(cast(F32x3, x)); show((a + [1, 1, 1]) * [2, 2, 2])
+            }
+            """
+    let expected =
+        """
+            0.50000000 0.50000000 0.50000000
+            3.070.25000000
+            2.0 3.0 3.0
+            2.0 -1.0 -1.0
+            3.0 8.0 1.0
+            -1.0 -3.0 -3.0
+            0.0 0.0 0.0
+            3.0 3.0 3.0
+            3.0 6.0 9.0
+            3.0 4.0 5.0
+            1.0 1.50000000 1.50000000
+            1.50000000 2.0 2.0
+            3.0 3.0 3.0
+            6.0numbervector
+            1.0 1.0 1.0
+            2.0
+            1.0 1.0 1.0
+            4.0
+            1.0 2.0 2.0
+            1.0 2.0 3.0
+            3.0 3.0 3.0
+            4.0 6.0 6.0
+
+            """
+    expectOutput(source, expected)
+}
+
+// A number only fills the lanes of a parameter when no function takes the arguments as they are.
+#test
+{
+    let source =
+        """
+            alias F32x3 = #simd [3] f32
+            alias F32x4 = #simd [4] f32
+            func max!{T}(x, y: T)->T => Swag.max(x, y)
+            func max(x, y: f32)->f32 => Swag.max(x, y)
+            func max!{T}(x, y, z: T)->T => Swag.max(Swag.max(x, y), z)
+            func lerp(x, y, factor: f32)->f32 => x + (y - x) * factor
+            func lerp(x, y: F32x3, factor: f32)->F32x3 => x + (y - x) * factor
+            func lerp(x, y, factor: F32x4)->F32x4 => x + (y - x) * factor
+            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n"); }
+            #main
+            {
+                let a: F32x3 = [1, -2, 2]
+                let q: F32x4 = [1, -2, 2, 0]
+                show(max(a, 0)); show(max(1.5, a)); Swag.print(max(1, 2), max(1_f32, 2.5), "\\n"); show(max(a, 0, 1))
+                show(lerp(a, 0, 0.5)); show(lerp(a, [1, 1, 1], 0.5)); Swag.print(lerp(q, 0, 0.5).z, lerp(1, 2, 0.5), "\\n")
+            }
+            """
+    let expected =
+        """
+            1.0 0.0 2.0
+            1.50000000 1.50000000 2.0
+            22.50000000
+            1.0 1.0 2.0
+            0.50000000 -1.0 1.0
+            1.0 -0.50000000 1.50000000
+            1.01.50000000
+
+            """
+    expectOutput(source, expected)
+}
+
+// What a literal beside a vector holds is checked as what a vector is made from.
+#test
+{
+    let source =
+        """
+            alias F32x3 = #simd [3] f32
+            #main
+            {
+                let a: F32x3 = [1, 2, 2]
+                discard a + [1, 1]
+                discard a + [1, "x", 1]
+                let b: F32x3 = 1_f64
+                let c: #simd [4] s32 = 0.5
+                discard (b, c)
+            }
+            """
+    let expected =
+        """
+            5:17 sema_err_simd_lane_count: '#simd [3] f32' needs 3 lane values, found 2
+            6:21 sema_err_cannot_cast: cannot cast from 'string' to 'f32'
+            7:20 sema_err_cannot_cast: 'b' needs '#simd [3] f32', but its initial value has type 'f64'
+            7:20 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+            8:28 sema_err_cannot_cast: 'c' needs '#simd [4] s32', but its initial value has type 'float'
+            8:28 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+            """
+    expectMessages(source, expected)
+}
+
+// The number of elements of a literal tells apart two functions that take vectors.
+#test
+{
+    let source =
+        """
+            func lanes(_: #simd [2] f32)->s32 => 2
+            func lanes(_: #simd [3] f32)->s32 => 3
+            #main { Swag.print(lanes([1, 2]), " ", lanes([1, 2, 3]), "\\n") }
+            """
+    let expected =
+        """
+            2 3
+
+            """
+    expectOutput(source, expected)
 }

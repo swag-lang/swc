@@ -1063,17 +1063,16 @@
     expectOutput(source, "true128 true12s64")
 }
 
-// A struct becomes another one with the same types at the same places.
+// A cast makes a struct from another one with the same types at the same places, whatever their names.
 #test
 {
     let source =
         """
             struct A { x, y: f32 }
             struct B { x, y: f32 }
-            struct C { x: f32, y: f64 }
             struct D { a, b: f32 }
             func f(b: B)->f32 => b.x
-            #main { let a = A{1, 2}; Swag.print(f(a)); let b: B = a; Swag.print(b.y) }
+            #main { let a = A{1, 2}; Swag.print(f(cast(B, a))); let d = cast(D, a); Swag.print(d.b) }
             """
     expectOutput(source, "1.02.0")
 }

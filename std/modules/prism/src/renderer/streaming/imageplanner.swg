@@ -44,7 +44,7 @@ struct ImagePlanner
     drops:          Array!{u32}
     uploads:        Array!{StreamingUpload}
     baseReady:      bool
-    cancelled:      Array!{*VulkanImagePreparation}
+    cancelled:      Array!{*Gpu.VulkanImagePreparation}
     stats:          ImageStreamingStats
     nextStats:      ImageStreamingStats
 }
@@ -131,7 +131,7 @@ impl ImageStreaming
     {
         for job in planner.cancelled
         {
-            job.cancelled = true
+            job.cancel()
         }
 
         planner.cancelled.clear()

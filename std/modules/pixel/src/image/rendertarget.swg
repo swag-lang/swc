@@ -1,6 +1,14 @@
 #global #[Swag.StrictSafety]
 #global public
 
+#[Swag.Strict]
+alias RenderTargetHandle = u64     // Opaque renderer framebuffer identifier.
+const InvalidRenderTargetHandle: RenderTargetHandle = cast(RenderTargetHandle, 0)     // Sentinel that identifies no framebuffer.
+
+#[Swag.Strict]
+alias RenderTargetSurfaceHandle = u64     // Opaque renderer depth/stencil-surface identifier.
+const InvalidRenderTargetSurfaceHandle: RenderTargetSurfaceHandle = cast(RenderTargetSurfaceHandle, 0)     // Sentinel that identifies no surface.
+
 // Identifies an off-screen color target and its optional depth/stencil surface.
 //
 // Handles are owned by the renderer that created the target. A `RenderTarget`

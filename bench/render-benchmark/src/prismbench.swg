@@ -551,7 +551,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     watch.start()
 
     deref stage = "device"
-    let vulkan = try Prism.VulkanDevice.open({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
+    let vulkan = try Prism.openVulkanDevice({validation: Env.variable("SWAG_PRISM_VALIDATION") == "1",
                                               cacheDirectory: options.shaderCache, bakedShaders: options.bakedShaders,
                                               compileShaders: options.compileShaders})
     let device: Prism.IDevice = vulkan
@@ -730,7 +730,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         try renderer.render(world, camera, target, background)
     }
 
-    image = try device.readTarget(target)
+    image = try Prism.readTarget(device, target)
 
     deref stage = "level change"
     let pop = try measureLevelChange(device, ref renderer, world, camera, target, background, options)
@@ -1094,7 +1094,7 @@ func applyLightingEnvironment(renderer: *Prism.Renderer, options: Options) fail
 func renderFrame(device: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, background: Vector4)->Pixel.Image fail
 {
     try renderer.render(world, camera, target, background)
-    return try device.readTarget(target)
+    return try Prism.readTarget(device, target)
 }
 
 // Measures one scene under the lighting rig of `options`, through the renderer rather than a

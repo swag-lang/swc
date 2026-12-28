@@ -215,3 +215,17 @@ func narrowLimitTakes(p: *NarrowLimitNode) { discard p }
         narrowLimitTakes(p)     // swc-expected-error {{sema_err_cannot_cast}}
     }
 }
+
+struct CastTriple
+{
+    a, b, c: u8
+}
+
+// Larger elements could leave some bytes out: the count of a slice is only known when the program runs.
+#test
+{
+    let bytes:   [..] const u8         = [1, 2, 3, 4]
+    let triples: [..] const CastTriple = [{1, 2, 3}, {4, 5, 6}]
+    discard cast([..] const u32, bytes)       // swc-expected-error {{sema_err_cannot_cast}}
+    discard cast([..] const u16, triples)     // swc-expected-error {{sema_err_cannot_cast}}
+}

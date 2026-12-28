@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // At one cell inside the fine grid, the receiving floor still gets half its
 // irradiance from the next cascade. The coarser grids keep their existing reach.
@@ -213,7 +213,7 @@ using Core, Core.Math, Prism.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
 
     func meanRed(image: Pixel.Image, x0, x1, y0, y1: u32)->f32
     {
@@ -245,7 +245,7 @@ using Core, Core.Math, Prism.Vulkan
         expect renderer.render(ref world, camera, detail, {})
     }
 
-    let closeView = expect gpu.readTarget(detail)
+    let closeView = expect Prism.readTarget(gpu, detail)
     let seam      = meanRed(closeView, 303, 360, 173, 174)
     let wall      = meanRed(closeView, 303, 360, 165, 170)
     Swag.check(seam > wall * 0.35, Format.toString("Courtyard wall above the floor: seam %, wall %", seam, wall))
@@ -290,14 +290,14 @@ using Core, Core.Math, Prism.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let moving = expect gpu.readTarget(target)
+    let moving = expect Prism.readTarget(gpu, target)
 
     for 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let settled = expect gpu.readTarget(target)
+    let settled = expect Prism.readTarget(gpu, target)
 
     // A settled image still moves a little: the same wait without any change gives the noise.
     for 49
@@ -305,14 +305,14 @@ using Core, Core.Math, Prism.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let later = expect gpu.readTarget(target)
+    let later = expect Prism.readTarget(gpu, target)
     renderer.settings.tracedReflections.enabled = false
     for 49
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let cached = expect gpu.readTarget(target)
+    let cached = expect Prism.readTarget(gpu, target)
 
     // The patch lies on the floor, away from moving silhouettes and the contact
     // shadows of the columns. It gets its broad reflections from the probes.

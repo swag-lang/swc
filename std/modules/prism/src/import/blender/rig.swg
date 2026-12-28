@@ -9,11 +9,23 @@ private const DeformEnvelopes    = 2_u64
 private const PreserveVolume     = 4_u64
 private const BoneConnected      = 1_u64 << 4
 private const BoneNoDeform       = 1_u64 << 12
+private const BoneRelativeParent = 1_u64 << 23
 
 struct RigJoint
 {
     node:        u32
     inverseRest: Matrix4x4
+    length:      f32
+    relative:    bool
+}
+
+impl RigJoint
+{
+    // Prism's bone node transforms from the pose head. An ordinary Blender
+    // attachment starts further along its Y axis. A relative attachment uses
+    // the deformation from rest instead of the pose transform alone.
+    mtd const attachment(factor: f32)->Matrix4x4
+        => .relative ? .inverseRest : Matrix4x4.createTranslation({0, .length * factor, 0})
 }
 
 struct RigPose
@@ -30,6 +42,7 @@ struct ArmatureRig
     joints: Array!{RigJoint}
     groups: HashTable!{String, u32}
     poses:  Array!{RigPose}
+    private bones: HashTable!{String, u32}
 }
 
 impl ArmatureRig
@@ -142,7 +155,9 @@ impl ArmatureRig
                 .groups.add(name, cast(u32, .joints.count))
             }
 
-            .joints.add({nodeIndex, inverseRest})
+            let length = try document.floatIf(bone, "length", 0)
+            .bones.add(name, cast(u32, .joints.count))
+            .joints.add({nodeIndex, inverseRest, length, (flags & BoneRelativeParent) != 0})
             scene.nodes.add(#move node)
             scene.nodes[item.parent].children.add(nodeIndex)
             let next  = try document.pointerIf(bone, "next")
@@ -154,6 +169,17 @@ impl ArmatureRig
                 try checkImportCancellation("Blender")
             }
         }
+    }
+
+    mtd const findBone(name: string)->maybe *const RigJoint
+        where result from .joints
+    {
+        if let found = .bones.tryFind(String.from(name))
+        {
+            return ref .joints[found.value]
+        }
+
+        return null
     }
 
     mtd const skin(scene: *const Scene, worlds: [..] const Matrix4x4, meshNode: u32, ownJoint: bool)->Skin fail
@@ -208,7 +234,17 @@ impl Document
             let modifier = try .record(block, type)
             let base = type == "ModifierData" ? modifier : try .embedded(modifier, try .field(modifier, "modifier"))
             link = try .pointerIf(base, "next")
-            if type != "ArmatureModifierData" or not ((try .numberIf(base, "mode")) & 1)
+            if not ((try .numberIf(base, "mode")) & 1)
+            {
+                continue
+            }
+
+            if type == "NodesModifierData" or type == "ParticleSystemModifierData"
+            {
+                scene.noteIgnored("Blender evaluated geometry and instances")
+            }
+
+            if type != "ArmatureModifierData"
             {
                 continue
             }

@@ -44,6 +44,11 @@ Size the retained cell set so that its coarse data fits, including overlap durin
 On Vulkan, [[Prism.VulkanDeviceStats.retiringBytes]] reports the bytes still held by released
 resources that are awaiting GPU completion.
 
+A deferred glTF mesh with uncompressed static triangles can use temporary coarse
+geometry when the cooking budget cannot hold either complete cook. The cache keeps
+the full result's key available for a later load. Check
+[[Prism.Cook.CacheStats.meshCookLimited]] to count these fallbacks.
+
 ## Predict a corridor on a large grid
 
 For a regular terrain grid, keep absolute cell coordinates separate from local render
@@ -170,23 +175,43 @@ Use [[Prism.CookOptions.sharedAccess]] to configure a read-only or write-only cl
 through [[Prism.Renderer.cookStats]] to check that the share is serving results and accepting
 publications. A slow or unreachable share can time out and Prism can cook locally. Once the
 cache has seen a remote mount, it rejects reads and writes to the local directory exposed by
-an unmount. When copying a hit, [[Prism.CookOptions.sharedTimeout]] includes downloading and
-verifying the pack. Processes exchange pack data through one reusable block of shared memory.
+an unmount. [[Prism.CookOptions.sharedTimeout]] bounds waiting for a shared operation
+to make progress. Processes exchange pack data through one reusable block of shared memory.
 
 Set [[Prism.CookOptions.sharedCompression]] to `.Lz4` or `.Zstd` to compress new shared
 packs. Each pack records its codec, so changing the writer setting keeps previous packs
 readable. The default `.None` also lets older Prism clients read new publications.
-Use clients that support the chosen codec on a shared tier with compression enabled.
-Prism decodes and verifies compressed packs before publishing the standard pack to the
-local tier. A compressed pack counts as a miss if copying is disabled or the local copy
-cannot fit. Local pack layouts and their direct streaming reads use the standard pack format.
-The optional texture mip zero also uses the standard pack format on the share so Prism can
-stream it by range even when the local tier has no room for it.
+Use clients that support indexed shared packs when publishing compressed results.
+Prism reads existing compressed packs and uses a block offset table in new publications.
+A pack can serve ranges on the share when no local copy fits. When copying, Prism checks
+that it can admit the download and verifies it before publishing the local standard pack.
+Local standard packs keep their direct streaming reads. The optional texture mip zero
+has its own pack and can also stream from the share.
 
-Native applications run shared cache operations in a separate process. Closing the cache gives
-outstanding shared work a short grace period, then requests cancellation. A local record tracks
+Native applications run shared cache operations and page reads in a separate process.
+Closing the cache cancels reads and gives outstanding publications a short grace period. A local record tracks
 each temporary publication, so opening the same cache or contacting the share again can remove
 the unfinished file. An active publisher keeps ownership of its own temporary file.
+
+### Reclaim space in a local cook cache
+
+Enable [[Prism.CookOptions.adaptiveLocal]] to let Prism compact cold local packs when
+space runs short. The option is off by default. A verified shared pack, or a pack
+just published by this cache, can make its local copy a preferred eviction candidate.
+The confirmation expires and is cleared when the tier times out.
+
+Cold packs without a confirmed shared copy can be compacted one at a time into independent
+Zstandard chunks. The compact file uses a separate path. Active pack readers hold a lease
+while consuming their ranges. A conversion reserves CPU memory and enough free space for
+the new file, and the original stays available until a replacement is published.
+When the disk lacks staging space, eviction remains available for idle packs.
+
+A lookup can use the compact pack directly by decoding the ranges it needs. It restores
+the standard pack when there is enough room to finish the write and leave extra headroom.
+The fixed quota leaves a separate margin for restoring a pack, so making a copy readable
+does not immediately trigger another conversion. Check [[Prism.Cook.CacheStats.compactedBytes]],
+[[Prism.Cook.CacheStats.sharedBackedEvicted]] and [[Prism.Cook.CacheStats.promoted]] in
+`prism.view.cookStats` or [[Prism.Renderer.cookStats]] to observe this behavior.
 
 ### Cook HLOD blocks incrementally
 

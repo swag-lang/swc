@@ -3,6 +3,7 @@
 //! Not supported: Cues, chapters, attachments, and tags, which the video module reads.
 //! Role: This file walks a segment down to its blocks. The video module indexes pictures, sound and subtitles through it, so the types are public and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Matroska
 #global public
 

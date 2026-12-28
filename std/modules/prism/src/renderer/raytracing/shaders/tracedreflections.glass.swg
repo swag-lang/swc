@@ -5,17 +5,17 @@
 struct GlassTracePush
 {
     scene:        TraceScene
-    destination:  u32
+    destination:  Texels!{.Rgba16F}
     reach:        f32
     maxRoughness: f32
     high:         u32       // End of the rays that the glass covers, X in the low half.
     size:         U32x2     // Of the whole grid.
     probeVolume:  u32       // Zero for none.
     low:          u32       // Their start. The image starts at the workgroup that holds it.
-    lamps:        u32       // The hierarchy of the lights with a place, zero for none.
+    lamps:        ConstElements!{F32x4}     // The hierarchy of the lights with a place, zero for none.
     frame:        u32
-    view:         u32
-    motion:       u32     // The image of the motion and of the name of the reflected surface, zero for none.
+    view:         ConstElements!{ScreenView}
+    motion:       Texels!{.Rgba32F}     // The image of the motion and of the name of the reflected surface, zero for none.
 }
 
 private struct PendingLamps
@@ -64,12 +64,12 @@ private struct NearLamps
 private func nearLamps(push: *const GlassTracePush, surface: *const TraceSurface)->NearLamps
 {
     var result: NearLamps
-    if push.lamps == 0
+    if not push.lamps.exists()
     {
         return result
     }
 
-    let tree       = LampTree{bufferAt!{F32x4}(push.lamps)}
+    let tree       = LampTree{push.lamps.items()}
     let list       = cast #bit (u32, tree.texels[0].x)
     let directions = push.scene.frame().counts.z
     let position   = surface.position
@@ -257,7 +257,7 @@ private func traceGlass!{Mode: TraceMode}(push: *const GlassTracePush, cell: U32
     }
 
     let isGlossy    = receiver.roughness > GlossyRoughness
-    let isMoving    = isGlossy and push.motion != 0
+    let isMoving    = isGlossy and push.motion.exists()
     let name        = isMoving ? push.scene.placementName(glass.instance, not receiver.isFront) : 0.0_f32
     let depth       = encodeGuideDepth(frame.viewDepth(receiver.position))
     let p           = receiver.position
@@ -386,9 +386,9 @@ func traceGlassReflections!{Mode: TraceMode}(push: GlassTracePush)
         result = traceGlass!{Mode}(ref push, cell)
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), cast(S32x2, local), result.light)
-    if push.motion != 0
+    Swag.Gpu.store(push.destination.image(), cast(S32x2, local), result.light)
+    if push.motion.exists()
     {
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.motion), cast(S32x2, local), result.motion)
+        Swag.Gpu.store(push.motion.image(), cast(S32x2, local), result.motion)
     }
 }

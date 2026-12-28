@@ -86,8 +86,8 @@ impl ColorLut
                     fail Errors.InvalidFormatError{"a color LUT sample must fit a finite half float"}
                 }
 
-                result.texels.add([CpuTexel.floatToHalf(rgb.x), CpuTexel.floatToHalf(rgb.y),
-                                   CpuTexel.floatToHalf(rgb.z), CpuTexel.floatToHalf(1)])
+                result.texels.add([Gpu.CpuTexel.floatToHalf(rgb.x), Gpu.CpuTexel.floatToHalf(rgb.y),
+                                   Gpu.CpuTexel.floatToHalf(rgb.z), Gpu.CpuTexel.floatToHalf(1)])
             }
 
             if word(ref rest).count != 0

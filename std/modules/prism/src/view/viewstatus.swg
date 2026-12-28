@@ -50,17 +50,7 @@ struct ViewCookStats
         accelerationRestored: bool              // Whether the initial static ray structures came from the local cook cache.
         bc1:                  u32               // Successful image cooks that selected BC1, excluding cache hits.
         bc5:                  u32               // Successful image cooks that selected BC5, excluding cache hits.
-    }
-}
-
-// A rendered GPU image handed from a [[Prism.View]] to its presenter.
-struct SharedViewFrame
-{
-    public
-    {
-        slot:   u32     // Slot identifier, or zero when no frame is available.
-        image:  Pixel.ExternalImage     // New import handles, empty when the slot retains its image.
-        serial: u64     // Request serial of this image and its picking pose.
+        cache:                Cook.CacheStats   // Cook-cache counters from the last published frame.
     }
 }
 
@@ -84,6 +74,7 @@ private struct ViewPipelineWork
 
 internal struct ViewActivityLog
 {
+    cache: Cook.CacheStats
     mutex:                Swag.Mutex
     pending:              ViewActivity
     hud:                  maybe *DebugDraw.Hud     // Where the cooking is logged, while `logs` is set.
@@ -212,7 +203,7 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
     => reportViewCookProblem(log, .Meshes, name, message)
 
-internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string)
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever)
 {
     if not log
     {
@@ -223,7 +214,7 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
-        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, lifetime)
     }
 }
 
@@ -241,6 +232,34 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 
     count.cooked = cooked
     log.showCooks()
+}
+
+impl Gpu.IPipelineObserver for ViewActivityLog
+{
+    mtd impl begin(name: string, queued: bool)->u64 => beginViewPipeline(me, name, queued)
+
+    mtd impl finish(ticket: u64, succeeded: bool)
+    {
+        endViewPipeline(me, ticket, succeeded)
+    }
+
+    mtd impl queue(event: Gpu.PipelineQueueEvent)
+    {
+        reportViewCook(me, .Pipelines, event == .Queued ? .Queued : .Dropped)
+    }
+}
+
+// Routes device progress to the view's pipeline counters and work list.
+internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe Gpu.IPipelineObserver
+    where result keeps log
+{
+    if let observed = log
+    {
+        let observer: Gpu.IPipelineObserver = observed
+        return observer
+    }
+
+    return null
 }
 
 // Records the native pipeline work separately from the shader-source cache counter.

@@ -16,7 +16,7 @@ resources
   probe rays buffer 8388608 bytes Storage, imported
   probe schedule buffer 26720 bytes Storage | Indirect | CopySource, imported
   probe hits buffer 12582928 bytes Storage | Indirect, imported
-  probe constants buffer 288 bytes Storage, imported
+  probe constants buffer 304 bytes Storage, imported
   instance culling input buffer 4096 bytes Storage, imported
   culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
   instance visibility buffer 6148 bytes Storage, imported

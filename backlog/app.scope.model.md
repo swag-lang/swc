@@ -50,13 +50,16 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Tags: #feature #ui #3d
 - Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
   triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
-  answer automation, but the viewer shows no node tree, selection or material facts.
+  answer automation. The viewer lacks a node tree, selection and material facts.
+  The scene summary drops the importer notices that describe material and geometry fallbacks.
 - Next: add a node tree with selection synchronized to the view, and facts for the file and the
   selection: node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
-  formats, bounds and units, and the glTF extensions used or ignored.
+  formats, bounds, units, and the notices issued by the selected importer. Keep notices
+  available through the scene inspection command and the viewer.
 - Done when: selecting a node in the tree or the view highlights it in both, its facts can be
-  copied, and the counts match the importer on every fixture.
-- Related: app.scope.model.001, app.scope.viewers.006
+  copied, the counts match the importer on every fixture, and partial imports expose the
+  notice for the omitted feature while keeping the model usable.
+- Related: app.scope.model.001, app.scope.viewers.006, std.prism.import.001
 
 ### app.scope.model.004 — Show inspection display modes
 
@@ -215,3 +218,41 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   a row passed.
 - Next: the requirement now names the state that failed; read it on the next failure.
 - Done when: the failure has a cause, fixed in the view or in the test.
+
+### app.scope.model.015 — Resolve and report Unreal editor package dependencies
+
+- Tags: #feature #conformance #3d
+- Evidence: Scope resolves `/Game/`, an explicitly supplied `/Engine/` content directory and
+  named project plugin folders. Generic cubes, planes and template floors keep an engine-only
+  blockout viewable when the packages are absent. The viewer reports the standard substitutes
+  separately from unresolved references. Lvl_ObstacleAssault still needs the separately acquired
+  Lower Sector Modular pack, and Lvl_ThirdPerson needs its actor packages and the native decoder.
+  [Obstacle Assault package notes](https://github.com/Prasham-Desai/ObstacleAssault/blob/2446f986095ca1e571365ee6d36bceb9d55e6bed/README.md#-required-fab-marketplace-assets)
+- Next: carry unresolved package paths, decoder requirements and incompatible package versions
+  into the viewer's import report. Check plugin descriptors in nested folders when a real fixture
+  needs one. Keep supported placements visible alongside the diagnostics.
+- Done when: a missing pack names its unresolved mount and an absent Oodle decoder identifies
+  the required capability. A partial scene remains navigable and identifies its substitutions.
+- Related: std.prism.import.001, std.prism.validation.017.
+
+### app.scope.model.016 — Extend coverage of Unreal terrain, foliage and authored surfaces
+
+- Tags: #feature #conformance #3d
+- Evidence: Scope sends Landscape heights to Prism as indexed patches, groups serialized static
+  and foliage instances by their component, projects decals and sends horizontal water planes and
+  ocean components to the existing water renderer. Action Roguelike exercises Landscape components
+  and decals; Treatment Station supplies Blueprint decal defaults and water planes. A controlled
+  editor package exercises placed foliage instances. The tested game maps have no serialized
+  foliage placements suitable for establishing real-project foliage coverage.
+- Next: use two authored landscape paint layers and a terrain hole to extend the heightmap import.
+  Find an editor map with painted foliage instances and verify its saved transforms. Treat
+  runtime-generated grass and procedural placement as separate inputs. Exercise the outcomes in
+  the repeatable importer corpus (std.prism.validation.017).
+- Next: resolve authored decal fade and water material parameters, and evaluate whether supported
+  spline water can preserve its shoreline through Prism's existing water geometry. Route skeletal
+  meshes or reference poses into the existing skinning path. Action Roguelike's AnimPerfTests has
+  24 skeletal components and produces no scene today.
+- Done when: each supported source component keeps the authored placement, required render
+  inputs and coverage in the view, and remaining omissions are reported by type.
+- Related: std.prism.025, std.prism.import.001, std.prism.geometry.002, std.prism.materials.005,
+  std.prism.materials.009, std.prism.materials.022, std.prism.validation.017.

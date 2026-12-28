@@ -56,10 +56,10 @@ impl VulkanBc7Encoder
         let outputSize = TextureFormat.Bc7.byteCount(width, height)
         let groupsX    = (columns + WorkgroupSize - 1) / WorkgroupSize
         let groupsY    = (rows + WorkgroupSize - 1) / WorkgroupSize
-        if image.pixels.count > device.limits.maxStorageBufferRange or
-           outputSize > device.limits.maxStorageBufferRange or
-           groupsX > device.limits.maxComputeWorkGroupCount[0] or
-           groupsY > device.limits.maxComputeWorkGroupCount[1]
+        if image.pixels.count > device.features().maxStorageBufferBytes or
+           outputSize > device.features().maxStorageBufferBytes or
+           groupsX > device.maxDispatchGroups()[0] or
+           groupsY > device.maxDispatchGroups()[1]
         {
             return {}
         }
@@ -70,7 +70,7 @@ impl VulkanBc7Encoder
     private mtd open() fail
     {
         let directory = Path.combine(defaultCacheDirectory(), "texture-cook-vulkan")
-        let device    = try VulkanDevice.open({cacheDirectory: directory, validation: .validation, shaderFallbacks: false})
+        let device    = try openVulkanDevice({cacheDirectory: directory, validation: .validation, shaderFallbacks: false})
         defer #fail VulkanDevice.close(device)
         let gpu: IDevice = device
         let pipeline     = try gpu.createComputePipeline({shaders: Shaders, pushConstantBytes: cast(u32, #sizeof(Shading.CookPush))})

@@ -167,3 +167,42 @@ func readCastValue!{T}(value: *T)->s32
     let castResult6 = cast(maybe ICastLabel, absent)
     Swag.require(castResult6 == null)
 }
+
+#test
+{
+    let values: [2] const any = [10_s32, 20_s32]
+    let one: const any = values[0]
+    Swag.require(values[0] is s32)
+    var fromArray, fromLocal: s32
+    if values[0] is s32 as number
+    {
+        fromArray = deref number
+    }
+
+    if one is s32 as number
+    {
+        fromLocal = deref number
+    }
+
+    Swag.require(fromArray == 10 and fromLocal == 10)
+
+    let slice: [..] const any = values
+    var fromSlice: s32
+    if slice[1] is s32 as number
+    {
+        fromSlice = deref number
+    }
+
+    Swag.require(fromSlice == 20)
+
+    var sum: s32
+    for value in values
+    {
+        if value is s32 as number
+        {
+            sum += deref number
+        }
+    }
+
+    Swag.require(sum == 30)
+}

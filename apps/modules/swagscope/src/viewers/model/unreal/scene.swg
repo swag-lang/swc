@@ -8,6 +8,8 @@ const EditorPackages = Prism.SceneFormat{name: "Unreal editor packages", extensi
 private const MaximumSceneNodes     = 65536_u64
 private const MaximumSceneVertices  = 3_000_000_u64
 private const MaximumSceneInstances = 1_000_000_u32
+private const MaximumSceneLevels    = 256_u32
+private const MaximumLevelDepth     = 16_u32
 
 struct OpenedScene
 {
@@ -17,13 +19,15 @@ struct OpenedScene
     missingMaterials:     u32
     approximateMaterials: u32
     skyIntensity:         f32 = -1
+    report:               ImportReport
 }
 
 private struct SceneReader
 {
     result:          OpenedScene
-    root:            String
+    mounts:          ProjectMounts
     loaded:          HashTable!{String, s32}
+    blueprintMeshes: HashTable!{String, BlueprintMesh}
     variants:        HashTable!{String, u32}
     materialLibrary: MaterialLibrary
     lighting:        LightingReader
@@ -31,14 +35,29 @@ private struct SceneReader
     meshSlots:       Array!{Array!{u32}}
     lightmapUvSets:  Array!{s32}
     unresolved:      HashSet!{String}
+    mapStack:        Array!{String}
+    mapsLoaded:      u32
     vertices:        u64
     instances:       u32
     galleryX:        f32
     lastAssetError:  String
 }
 
+#[Swag.EnumFlags]
+enum ComponentProperty: u8
+{
+    None        = 0
+    Mesh        = 1 << 0
+    Materials   = 1 << 1
+    Translation = 1 << 2
+    Rotation    = 1 << 3
+    Scale       = 1 << 4
+    Visibility  = 1 << 5
+}
+
 struct Component
 {
+    written:     ComponentProperty
     mesh:        s32
     parent:      s32
     translation: Vector3
@@ -48,13 +67,46 @@ struct Component
     overrides:   Array!{s32}
 }
 
+impl Component
+{
+    mtd inheritPlacement(template: *const Component)
+    {
+        if not (.written & .Translation)
+        {
+            .translation = template.translation
+        }
+
+        if not (.written & .Rotation)
+        {
+            .rotation = template.rotation
+        }
+
+        if not (.written & .Scale)
+        {
+            .scale = template.scale
+        }
+
+        if not (.written & .Visibility)
+        {
+            .visible = template.visible
+        }
+    }
+}
+
+private struct BlueprintMesh
+{
+    placement:         Component
+    mesh:              u32 = Prism.NoMesh
+    meshWithMaterials: u32 = Prism.NoMesh
+}
+
 // Opens the editor scene or mesh without starting any process.
 func load(fileName: string)->OpenedScene fail
 {
     let path      = try Path.absolute(fileName)
     let folder    = Path.directoryName(path) orelse "."
     let extension = Path.lowercaseExtension(path)
-    var reader    = SceneReader{root: findContentRoot(folder)}
+    var reader    = SceneReader{mounts: try ProjectMounts.open(folder, extension == ".uproject")}
     if extension != ".uasset"
     {
         reader.materialLibrary.sideLimit = 2048
@@ -70,12 +122,6 @@ func load(fileName: string)->OpenedScene fail
     }
     else
     {
-        let content = Path.combine(folder, "Content")
-        if Directory.exists(content)
-        {
-            reader.root = content
-        }
-
         try reader.addProject()
     }
 
@@ -94,6 +140,8 @@ func load(fileName: string)->OpenedScene fail
     reader.result.missing              = cast(u32, reader.unresolved.count)
     reader.result.missingMaterials     = cast(u32, reader.materialLibrary.missing.count)
     reader.result.approximateMaterials = cast(u32, reader.materialLibrary.incomplete.count)
+    reader.result.report.file          = String.from(Path.fileName(path) orelse path)
+    reader.result.report.finish(#move reader.materialLibrary.report)
     reader.result.skyIntensity         = reader.lighting.skyIntensity
     if reader.result.skyIntensity > 0
     {
@@ -104,33 +152,11 @@ func load(fileName: string)->OpenedScene fail
     return #move reader.result
 }
 
-private func findContentRoot(folder: string)->String
-{
-    var current = String.from(folder)
-    while not current.isEmpty()
-    {
-        if Latin1.compare(Path.fileName(current) orelse "", "Content", ignoreCase: true) == 0
-        {
-            return #move current
-        }
-
-        let parent = Path.directoryName(current) orelse ""
-        if not parent.count or parent == current
-        {
-            break
-        }
-
-        current = String.from(parent)
-    }
-
-    return String.from(folder)
-}
-
 private impl SceneReader
 {
     mtd addProject() fail
     {
-        let maps = try Directory.enumerate(.root, {matchExtension: ".umap", recurse: true, wantDirectories: false})
+        let maps = try Directory.enumerate(.mounts.game, {matchExtension: ".umap", recurse: true, wantDirectories: false})
         if maps.count == 1
         {
             try .addMap(maps[0].fullName)
@@ -142,7 +168,7 @@ private impl SceneReader
             fail UnsupportedFormatError{"This Unreal project has several maps. Open the desired .umap file."}
         }
 
-        let files = try Directory.enumerate(.root, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
+        let files = try Directory.enumerate(.mounts.game, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
         for file in files
         {
             try checkCancellation()
@@ -156,7 +182,8 @@ private impl SceneReader
     mtd addAsset(path: string, gallery: bool) fail
     {
         var package = try Package.load(path)
-        for object, index in package.exports where package.className(object) == "StaticMesh"
+        for object, index in package.exports where package.className(object) == "StaticMesh" or
+                                                   package.className(object) == "SkeletalMesh"
         {
             let meshIndex = try .addMesh(ref package, index)
             var node      = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: meshIndex}
@@ -172,21 +199,151 @@ private impl SceneReader
         }
     }
 
-    mtd addMap(path: string) fail
+    mtd addMap(path: string, parent = -1_s32, transform = Transform3.Identity) fail
     {
-        let package = try Package.load(path)
-        .lighting.extendedExposure = extendedExposure(.root, package.version != 0)
-        try .addComponents(ref package)
+        try checkCancellation()
+        if .mapStack.count >= MaximumLevelDepth or .mapsLoaded >= MaximumSceneLevels
+        {
+            fail OverflowError{"The Unreal preview reached its sublevel limit."}
+        }
 
+        for active in .mapStack where Path.equals(active.toString(), path)
+        {
+            fail InvalidFormatError{"Cyclic Unreal sublevel reference."}
+        }
+
+        .mapStack.add(String.from(path))
+        defer .mapStack.removeBack()
+        .mapsLoaded += 1
+
+        var levels: Array!{MapLevel}
+        var rootNode = parent
+        scope
+        {
+            let package = try Package.load(path)
+            if .mapStack.count == 1
+            {
+                .lighting.extendedExposure = extendedExposure(.mounts.game, package.version != 0)
+            }
+            else
+            {
+                rootNode = try .addLevelNode(path, parent, transform)
+            }
+
+            try .addComponents(ref package, rootNode, ref levels)
+        }
+
+        try .addExternalActors(path, rootNode, ref levels)
+        for level in levels
+        {
+            try checkCancellation()
+            catch
+            {
+                let file = try projectAsset(ref .mounts, level.asset, extension: "umap")
+                try .addMap(file, level.parent, level.transform)
+            } as error
+            {
+                try checkCancellation()
+                let issue = Format.toString("Unreal sublevel %", level.asset)
+                .result.scene.ignoredExtensions.add(issue)
+                .lastAssetError = Format.toString("%: %", issue, Errors.message(error))
+                .result.report.add(level.asset, .Sublevel, .Unavailable, Errors.message(error))
+            }
+        }
+    }
+
+    mtd addLevelNode(path: string, parent: s32, transform: Transform3)->s32 fail
+    {
+        if .result.scene.nodes.count >= MaximumSceneNodes
+        {
+            fail OverflowError{"Unreal scene exceeds the preview node limit."}
+        }
+
+        let index = cast(u32, .result.scene.nodes.count)
+        var node = Prism.Node{name: String.from(Path.fileNameWithoutExtension(path) orelse path),
+                              translation: transform.position, rotation: transform.rotation,
+                              scale: transform.scale}
+        .result.scene.nodes.add(#move node)
+        if parent < 0
+        {
+            .result.scene.roots.add(index)
+        }
+        else
+        {
+            .result.scene.nodes[cast(u64, parent)].children.add(index)
+        }
+
+        return cast(s32, index)
+    }
+
+    mtd collectMapLevels(package: *const Package, nodeIndices: *Array!{s32}, rootNode: s32, levels: *Array!{MapLevel}) fail
+    {
+        var softPaths: Array!{String}
+        var pathsRead = false
+        for object in package.exports where not (object.flags & 0x30)
+        {
+            let kind = package.className(object)
+            if kind != "LevelInstance" and not isStreamingLevel(kind)
+            {
+                continue
+            }
+
+            try checkCancellation()
+            if levels.count >= MaximumSceneLevels
+            {
+                .result.report.add(package.path, .Sublevel, .Unavailable, "The Unreal preview reached its sublevel limit.")
+                return
+            }
+
+            catch
+            {
+                if not pathsRead
+                {
+                    pathsRead = true
+                    softPaths = try package.readSoftPackagePaths()
+                }
+
+                var level = try readMapLevel(package, object, softPaths.toSlice())
+                if isContentReference(level.asset)
+                {
+                    level.parent = rootNode
+                    if kind == "LevelInstance"
+                    {
+                        let placement = try package.objectReference(object, "RootComponent")
+                        if placement <= 0 or cast(u64, placement) > package.exports.count
+                        {
+                            fail UnsupportedFormatError{"The Unreal level instance has no local root component."}
+                        }
+
+                        // The component can be attached to another local actor. A sublevel
+                        // of this instance inherits that hierarchy just like other components.
+                        level.parent = try .addComponent(package, nodeIndices, cast(u64, placement - 1), rootNode, 0)
+                    }
+
+                    levels.add(#move level)
+                }
+            } as error
+            {
+                try checkCancellation()
+                let name = package.name(object.nameIndex)
+                .result.report.add(name, .Sublevel, .Unavailable, Errors.message(error))
+                .lastAssetError = String.from(Errors.message(error))
+            }
+        }
+    }
+
+    mtd addExternalActors(path: string, rootNode: s32, levels: *Array!{MapLevel}) fail
+    {
         // World Partition and One File Per Actor put each actor in an editor package.
-        let prefix = .root.toString()
+        let content = findContentRoot(Path.directoryName(path) orelse ".")
+        let prefix  = content.toString()
         if path.count > prefix.count + 1 and
            Utf8.startsWith(path, prefix) and
            Path.isDirectorySeparator(path[prefix.count])
         {
             let relative = path[prefix.count + 1 to]
             let stem     = relative[until relative.count - 5]
-            let actors   = Path.combine(Path.combine(.root, "__ExternalActors__"), stem)
+            let actors   = Path.combine(Path.combine(content, "__ExternalActors__"), stem)
             if Directory.exists(actors)
             {
                 let files = try Directory.enumerate(actors, {matchExtension: ".uasset", recurse: true, wantDirectories: false})
@@ -196,18 +353,20 @@ private impl SceneReader
                     catch
                     {
                         let actor = try Package.load(file.fullName)
-                        try .addComponents(ref actor)
+                        try .addComponents(ref actor, rootNode, levels)
                     } as error
                     {
+                        try checkCancellation()
                         .lastAssetError = String.from(Errors.message(error))
                         .unresolved.add(file.fullName)
+                        .result.report.add(file.fullName, .ExternalActor, .Unavailable, .lastAssetError)
                     }
                 }
             }
         }
     }
 
-    mtd addComponents(package: *const Package) fail
+    mtd addComponents(package: *const Package, rootNode: s32, levels: *Array!{MapLevel}) fail
     {
         var nodeIndices: Array!{s32}
         nodeIndices.resize(package.exports.count)
@@ -217,14 +376,24 @@ private impl SceneReader
         {
             try checkCancellation()
             let kind = package.className(object)
-            if kind == "StaticMeshComponent" or lightComponentKind(kind) != .None
+            if kind == "StaticMeshComponent" or kind == "SkeletalMeshComponent" or lightComponentKind(kind) != .None
             {
-                let node = try .addComponent(package, ref nodeIndices, index, 0)
-                if kind == "StaticMeshComponent" and isWaterPlane(package, object)
+                let node = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
+                let mesh = .result.scene.nodes[cast(u64, node)].mesh
+                if kind == "StaticMeshComponent" and mesh != Prism.NoMesh
                 {
-                    catch .placeWaterPlane(package, object, cast(u32, node)) as error
+                    let rendered = ref .result.scene.meshes[mesh]
+                    if isWaterPlane(package, object)
                     {
-                        .lastAssetError = String.from(Errors.message(error))
+                        .surfaces.addWater(cast(u32, node), rendered.bounds(), false)
+                    }
+                    else if usesWaterMaterial(ref .result.scene, rendered)
+                    {
+                        let reference = catch package.objectReference(object, "StaticMesh") orelse 0
+                        if package.importPath(reference) == "/Engine/BasicShapes/Plane"
+                        {
+                            .surfaces.addWater(cast(u32, node), rendered.bounds(), false, requireAligned: true)
+                        }
                     }
                 }
             }
@@ -233,7 +402,7 @@ private impl SceneReader
                 catch
                 {
                     var camera = try readMapCamera(package, object)
-                    let node   = try .addComponent(package, ref nodeIndices, index, 0)
+                    let node   = try .addComponent(package, ref nodeIndices, index, rootNode, 0)
                     if .result.scene.nodes.count < MaximumSceneNodes
                     {
                         attachMapCamera(ref .result.scene, cast(u32, node), #move camera)
@@ -258,21 +427,25 @@ private impl SceneReader
             {
                 catch
                 {
-                    let node = cast(u32, try .addComponent(package, ref nodeIndices, index, 0))
+                    let node = cast(u32, try .addComponent(package, ref nodeIndices, index, rootNode, 0))
                     try .placeMapComponent(package, object, kind, node, ref landscape)
                 } as error
                 {
+                    try checkCancellation()
                     .lastAssetError = String.from(Errors.message(error))
                     .result.scene.skippedPrimitives += 1
+                    .result.report.add(package.name(object.nameIndex), .Component, .Unavailable, .lastAssetError)
                 }
             }
         }
 
-        catch readMapBuiltLighting(ref .result.scene, .root, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice(), ref .lighting.bakedLights) as error
+        catch readMapBuiltLighting(ref .result.scene, ref .mounts, package, nodeIndices.toSlice(), .lightmapUvSets.toSlice(), ref .lighting.bakedLights) as error
         {
             try checkCancellation()
             .lastAssetError = String.from(Errors.message(error))
         }
+
+        try .collectMapLevels(package, ref nodeIndices, rootNode, levels)
     }
 
     mtd placeMapComponent(package: *const Package, object: ObjectExport, kind: string, node: u32, landscape: *LandscapeReader) fail
@@ -280,9 +453,22 @@ private impl SceneReader
         switch kind
         {
         case "LandscapeComponent":
-            let material = .materialLibrary.material(ref .result.scene, .root, package, try landscapeMaterialReference(package, object))
-            var mesh     = try landscape.readMesh(package, object, .root, material)
-            .result.scene.nodes[node].mesh = try .recordMesh(#move mesh, [0_u32])
+            let reference = try landscapeMaterialReference(package, object)
+            let material  = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
+            var surface   = try landscape.readMesh(package, object, ref .mounts, material, reference, ref .materialLibrary, ref .result.scene)
+            .result.scene.nodes[node].mesh = try .recordMesh(#move surface.mesh, [0_u32])
+            if not surface.collisionReason.isEmpty()
+            {
+                let name = Format.toString("% [%] in %", package.name(object.nameIndex), node, Path.fileName(package.path) orelse package.path)
+                let detail = Format.toString("Used the editor collision heights. %", surface.collisionReason)
+                .result.report.add(name, .Component, .CollisionGeometry, detail)
+            }
+
+            if not surface.paintReason.isEmpty()
+            {
+                let name = Format.toString("% [%] in %", package.name(object.nameIndex), node, Path.fileName(package.path) orelse "")
+                .result.report.add(name, .Component, .Approximate, surface.paintReason)
+            }
 
         case "DecalComponent":
             try .placeDecal(package, object, node)
@@ -319,14 +505,14 @@ private impl SceneReader
         {
             catch
             {
-                let blueprint = try Package.load(try projectAsset(.root, path))
+                let blueprint = try Package.load(try projectAsset(ref .mounts, path))
                 let template  = blueprintComponent(ref blueprint, package.name(object.nameIndex), "DecalComponent")
                 if template >= 0
                 {
                     let defaults = blueprint.exports[cast(u64, template)]
                     try readComponent(ref blueprint, defaults, ref placement)
                     try readDecal(ref blueprint, defaults, ref source)
-                    material = .materialLibrary.material(ref .result.scene, .root, ref blueprint, source.material)
+                    material = .materialLibrary.material(ref .result.scene, ref .mounts, ref blueprint, source.material)
                     source.materialSet = false
                 }
             }
@@ -335,7 +521,7 @@ private impl SceneReader
         try readDecal(package, object, ref source)
         if source.materialSet
         {
-            material = .materialLibrary.material(ref .result.scene, .root, package, source.material)
+            material = .materialLibrary.material(ref .result.scene, ref .mounts, package, source.material)
         }
 
         if material != Prism.NoMaterial
@@ -354,30 +540,8 @@ private impl SceneReader
         }
     }
 
-    mtd placeWaterPlane(package: *const Package, object: ObjectExport, node: u32) fail
-    {
-        var mesh = .result.scene.nodes[node].mesh
-        if mesh == Prism.NoMesh
-        {
-            let blueprint = try Package.load(try projectAsset(.root, blueprintPath(package, object)))
-            let template  = blueprintComponent(ref blueprint, package.name(object.nameIndex), "StaticMeshComponent")
-            if template < 0
-            {
-                return
-            }
-
-            let reference = try blueprint.objectReference(blueprint.exports[cast(u64, template)], "StaticMesh")
-            mesh = try .componentMesh(ref blueprint, reference)
-        }
-
-        if mesh != Prism.NoMesh
-        {
-            .result.scene.nodes[node].mesh = mesh
-            .surfaces.addWater(node, .result.scene.meshes[mesh].bounds(), false)
-        }
-    }
-
-    mtd addComponent(package: *const Package, nodeIndices: *Array!{s32}, index: u64, depth: u32)->s32 fail
+    mtd addComponent(package: *const Package, nodeIndices: *Array!{s32}, index: u64,
+                     rootNode: s32, depth: u32)->s32 fail
     {
         if index >= package.exports.count or
            depth >= 128 or
@@ -400,12 +564,13 @@ private impl SceneReader
         nodeIndices[index] = -2
         defer #fail nodeIndices[index] = -1
         let object    = package.exports[index]
-        let kind      = lightComponentKind(package.className(object))
+        let className = package.className(object)
+        let kind      = lightComponentKind(className)
         var source    = LightSource{}
         var component = Component{}
         if kind != .None
         {
-            source    = try .lighting.readLight(.root, package, object, kind)
+            source    = try .lighting.readLight(ref .mounts, package, object, kind)
             component = source.component
         }
         else
@@ -413,8 +578,10 @@ private impl SceneReader
             try readComponent(package, object, ref component)
         }
 
-        let parent = component.parent > 0 ? try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), depth + 1) : -1
-        let mesh   = try .applyOverrides(package, try .componentMesh(package, component.mesh), component.overrides.toSlice())
+        let parent = component.parent > 0 ?
+                     try .addComponent(package, nodeIndices, cast(u64, component.parent - 1), rootNode, depth + 1) :
+                     rootNode
+        let mesh   = try .placedMesh(package, object, className, ref component)
         var node   = Prism.Node{name: String.from(package.name(object.nameIndex)), mesh: mesh, visible: component.visible,
                                 translation: component.translation, rotation: unrealRotation(component.rotation), scale: component.scale}
         let nodeIndex = cast(u32, .result.scene.nodes.count)
@@ -437,7 +604,73 @@ private impl SceneReader
         return cast(s32, nodeIndex)
     }
 
-    mtd componentMesh(package: *const Package, reference: s32)->u32 fail
+    mtd placedMesh(package: *const Package, object: ObjectExport, className: string, component: *Component)->u32 fail
+    {
+        if className != "StaticMeshComponent" or component.written & .Mesh
+        {
+            let mesh = try .componentMesh(package, component.mesh, skeletal: className == "SkeletalMeshComponent")
+            return try .applyOverrides(package, mesh, component.overrides.toSlice())
+        }
+
+        let template = try .blueprintMesh(package, object)
+        component.inheritPlacement(ref template.placement)
+        if component.written & .Materials
+        {
+            return try .applyOverrides(package, template.mesh, component.overrides.toSlice())
+        }
+
+        return template.meshWithMaterials
+    }
+
+    mtd blueprintMesh(package: *const Package, object: ObjectExport)->BlueprintMesh fail
+    {
+        let path = blueprintPath(package, object)
+        if path.isEmpty()
+        {
+            return {}
+        }
+
+        let name = package.name(object.nameIndex)
+        let key  = Format.toString("%:%", path, name)
+        if let cached = .blueprintMeshes.tryFind(key)
+        {
+            return cached.value
+        }
+
+        var result: BlueprintMesh
+        catch
+        {
+            let file = try projectAsset(ref .mounts, path)
+            if not File.exists(file)
+            {
+                fail UnsupportedFormatError{"The local Unreal Blueprint package is missing."}
+            }
+
+            let blueprint = try Package.load(file)
+            let index     = blueprintComponent(ref blueprint, name, "StaticMeshComponent")
+            if index >= 0
+            {
+                var template: Component
+                try readComponent(ref blueprint, blueprint.exports[cast(u64, index)], ref template)
+                result.placement = {translation: template.translation, rotation: template.rotation,
+                                    scale: template.scale, visible: template.visible}
+                // Mesh and slot references belong to the Blueprint, while attachments belong to the map.
+                result.mesh              = try .componentMesh(ref blueprint, template.mesh)
+                result.meshWithMaterials = try .applyOverrides(ref blueprint, result.mesh, template.overrides.toSlice())
+            }
+        } as error
+        {
+            try checkCancellation()
+            .result.report.add(key, .Blueprint, .Unavailable, Errors.message(error))
+            .lastAssetError = String.from(Errors.message(error))
+            result.meshWithMaterials = result.mesh
+        }
+
+        .blueprintMeshes[key] = result
+        return #move result
+    }
+
+    mtd componentMesh(package: *const Package, reference: s32, skeletal = false)->u32 fail
     {
         if reference == 0
         {
@@ -461,13 +694,14 @@ private impl SceneReader
             return cached.value < 0 ? Prism.NoMesh : cast(u32, cached.value)
         }
 
-        var path: String
+        var path:    String
+        var problem: String
         catch
         {
-            path = try projectAsset(.root, key)
+            path = try projectAsset(ref .mounts, key)
         } as error
         {
-            .lastAssetError = String.from(Errors.message(error))
+            problem = String.from(Errors.message(error))
         }
 
         var meshIndex: s32 = -1
@@ -476,14 +710,21 @@ private impl SceneReader
             catch
             {
                 let asset = try Package.load(path)
-                for object, index in asset.exports where asset.className(object) == "StaticMesh"
+                let expected = skeletal ? "SkeletalMesh" : "StaticMesh"
+                for object, index in asset.exports where asset.className(object) == expected
                 {
-                    meshIndex = cast(s32, try .addMesh(ref asset, index))
+                    meshIndex = cast(s32, try .addMesh(ref asset, index, key))
                     break
+                }
+
+                if meshIndex < 0
+                {
+                    problem = Format.toString("The Unreal package has no % export.", expected)
                 }
             } as error
             {
-                .lastAssetError = String.from(Errors.message(error))
+                try checkCancellation()
+                problem = String.from(Errors.message(error))
             }
         }
         else
@@ -493,10 +734,11 @@ private impl SceneReader
             {
                 meshIndex = cast(s32, try .recordMesh(#move substitute, [0_u32]))
                 .result.substituteMeshes += 1
+                .result.report.add(key, .Mesh, .StockGeometry, "Used the Scope stock shape because the engine package is unavailable.")
             }
             else if not path.isEmpty()
             {
-                .lastAssetError = Format.toString("Unreal mesh package is missing for %.", key)
+                problem = String.from("The local Unreal mesh package is missing.")
             }
         }
 
@@ -504,6 +746,8 @@ private impl SceneReader
         if meshIndex < 0
         {
             .unresolved.add(key)
+            .result.report.add(key, .Mesh, .Unavailable, problem)
+            .lastAssetError = Format.toString("%: %", key, problem)
             return Prism.NoMesh
         }
 
@@ -526,7 +770,7 @@ private impl SceneReader
         {
             let slot          = slots[index]
             let reference     = slot < references.count ? references[slot] : 0_s32
-            let overrideIndex = .materialLibrary.material(ref .result.scene, .root, package, reference)
+            let overrideIndex = .materialLibrary.material(ref .result.scene, ref .mounts, package, reference)
             let material      = overrideIndex != Prism.NoMaterial ? overrideIndex : primitive.material
             changed = changed or material != primitive.material
             materials.add(material)
@@ -554,7 +798,7 @@ private impl SceneReader
         return index
     }
 
-    mtd addMesh(package: *const Package, index: u64)->u32 fail
+    mtd addMesh(package: *const Package, index: u64, asset = "")->u32 fail
     {
         var imported = try readMesh(package, index)
         for ref primitive, part in imported.mesh.primitives
@@ -562,11 +806,31 @@ private impl SceneReader
             let slot = imported.slots[part]
             if slot < imported.materials.count
             {
-                primitive.material = .materialLibrary.material(ref .result.scene, .root, package, imported.materials[slot].reference)
+                primitive.material = .materialLibrary.material(ref .result.scene, ref .mounts, package, imported.materials[slot].reference)
             }
         }
 
-        return try .recordMesh(#move imported.mesh, imported.slots.toSlice(), imported.lightmapUv)
+        let mesh = try .recordMesh(#move imported.mesh, imported.slots.toSlice(), imported.lightmapUv)
+        let key = asset.count ? asset : package.path.toString()
+        switch imported.geometry
+        {
+        case .OriginalFbx:
+            .result.substituteMeshes += 1
+            let detail = Format.toString("Used the original FBX matched against Unreal's recorded checksum. %", imported.geometryReason)
+            .result.report.add(key, .Mesh, .SourceGeometry, detail)
+
+        case .Collision:
+            .result.substituteMeshes += 1
+            let detail = Format.toString("Previewed the saved collision shapes. %", imported.geometryReason)
+            .result.report.add(key, .Mesh, .CollisionGeometry, detail)
+
+        case .ReferencePose:
+            .result.report.add(key, .Mesh, .ReferencePose, "Read the skeletal editor mesh in its saved reference pose.")
+
+        default: break
+        }
+
+        return mesh
     }
 
     mtd recordMesh(mesh: #move Prism.Mesh, slots: [..] const u32, lightmapUv: s32 = -1)->u32 fail
@@ -603,10 +867,12 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         var value = Archive{bytes: property.data}
         switch package.name(property.nameIndex)
         {
-        case "StaticMesh":
+        case "StaticMesh", "SkeletalMesh", "SkinnedAsset":
             result.mesh = try value.number!{s32}()
+            result.written |= .Mesh
 
         case "OverrideMaterials":
+            result.written |= .Materials
             let count = try value.count(4096)
             result.overrides.clear()
             for count
@@ -620,16 +886,20 @@ func readComponent(package: *const Package, object: ObjectExport, result: *Compo
         case "RelativeLocation":
             let v = try readVector(ref value)
             result.translation = {v.x * 0.01, v.z * 0.01, v.y * 0.01}
+            result.written    |= .Translation
 
         case "RelativeRotation":
             result.rotation = try readVector(ref value)
+            result.written |= .Rotation
 
         case "RelativeScale3D":
             let v = try readVector(ref value)
-            result.scale = {v.x, v.z, v.y}
+            result.scale    = {v.x, v.z, v.y}
+            result.written |= .Scale
 
         case "bVisible":
-            result.visible = property.truth
+            result.visible  = property.truth
+            result.written |= .Visibility
 
         default:
             break

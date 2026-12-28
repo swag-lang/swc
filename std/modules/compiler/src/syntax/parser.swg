@@ -58,7 +58,7 @@ private enum Context: u8
     CallArgument  = 0x02     // Inside the arguments of a call
     Attribute     = 0x04     // Inside an attribute
     Capture       = 0x08     // Inside a capture list
-    VarType       = 0x10     // Inside the written type of a variable
+    WrittenType   = 0x10     // Inside the written type of a declaration
     UsingMember   = 0x20     // Inside a `using` field
     FunctionParam = 0x40     // Inside a function parameter
     Namespace     = 0x80     // Inside a namespace
@@ -324,6 +324,12 @@ private impl SyntaxParser
 
         case .ParserErrInterfaceMethodMustUseMtd:
             .diagnostics.edit(length, "mtd")
+
+        case .ParserErrReturnTypeNeedsArrow:
+            .diagnostics.edit(length, length == 0 ? "-> " : "->")
+
+        case .ParserErrSpacedPostfix where start != .items[token].start:
+            .diagnostics.edit(length, "")
 
         case .ParserErrVarStruct, .ParserErrDuplicatedModifier where not .kindAt(token).isModifier():
             let next = .items[token + 1].start
@@ -1034,10 +1040,10 @@ private impl SyntaxParser
     {
         let start    = .index
         let fallback = .parseExpression()
-        switch .tree.kindOf(fallback)
+        let kind = .tree.kindOf(fallback)
+        if .isComparisonNode(fallback) or kind == .LogicalExpr or kind == .ConditionalExpr
         {
-        case .RelationalExpr, .IsTypeExpr, .LogicalExpr, .ConditionalExpr: .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
-        default: break
+            .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
         }
 
         return fallback
@@ -1111,6 +1117,7 @@ private impl SyntaxParser
             if isTest
             {
                 .addLink()
+                let negation = .acceptToken(.KwdNot)
 
                 // A leading dot names a case of a tagged union.
                 var target: NodeId
@@ -1128,6 +1135,12 @@ private impl SyntaxParser
                 }
 
                 left = .add(.IsTypeExpr, token, left, target)
+                if negation != NoToken
+                {
+                    .addLink()
+                    left = .add(.UnaryExpr, negation, left)
+                }
+
                 continue
             }
 
@@ -1214,7 +1227,8 @@ private impl SyntaxParser
     mtd const isComparisonNode(node: NodeId)->bool
     {
         let kind = .tree.kindOf(node)
-        return kind == .RelationalExpr or kind == .IsTypeExpr
+        return kind == .RelationalExpr or kind == .IsTypeExpr or
+               (kind == .UnaryExpr and .tree.kindOf(.tree.slot(node, 0)) == .IsTypeExpr)
     }
 
     mtd const isArithmeticNode(node: NodeId)->bool => .tree.kindOf(node) == .BinaryExpr and binaryPrecedence(.kindAt(.tree.nodes[node].token)) >= ArithmeticPrecedence
@@ -1222,7 +1236,7 @@ private impl SyntaxParser
     // Refuses `not` as the left operand of `operator`: `not a == b` compares `not a`.
     mtd checkNotOperand(operand: NodeId, start, operator: TokenId)
     {
-        if .tree.kindOf(operand) == .UnaryExpr and .kindAt(.tree.nodes[operand].token) == .KwdNot
+        if .tree.kindOf(operand) == .UnaryExpr and .kindAt(.tree.nodes[operand].token) == .KwdNot and not .isComparisonNode(operand)
         {
             .errorOperand(.ParserErrNotBeforeOperator, start, operator - 1, operator)
         }
@@ -1338,12 +1352,18 @@ private impl SyntaxParser
                 switch .kind
                 {
                 case .SymBang:
+                    let isGeneric = .nextIs(.SymLeftCurly)
                     if .spaced()
                     {
-                        break to chain
+                        if .startsLine() or not isGeneric
+                        {
+                            break to chain
+                        }
+
+                        .reportSpacedPostfix()
                     }
 
-                    if .nextIs(.SymLeftCurly)
+                    if isGeneric
                     {
                         node = .parseGenericSuffix(node)
                         continue
@@ -1373,6 +1393,13 @@ private impl SyntaxParser
 
                     let isOptional = .kind == .SymQuestionDot
                     let token      = .consume()
+                    if not isOptional and .kindAt(.tree.nodes[node].token) == .NumberInteger and
+                       (.atEnd() or .atOuterClosing() or .kind == .SymComma or .kind == .SymSemiColon)
+                    {
+                        .error(.ParserErrNumericDotNeedsMember, token)
+                        break to chain
+                    }
+
                     if isOptional and optional == NoToken
                     {
                         optional = token
@@ -1391,7 +1418,12 @@ private impl SyntaxParser
                 case .SymLeftParen:
                     if .blankBefore()
                     {
-                        break to chain
+                        if .startsLine()
+                        {
+                            break to chain
+                        }
+
+                        .reportSpacedPostfix()
                     }
 
                     node = .parseCall(node)
@@ -1414,13 +1446,27 @@ private impl SyntaxParser
         return optional != NoToken ? .add(.OptionalChainExpr, optional, node) : node
     }
 
+    // A space or tab can be removed, but a comment in the gap needs a manual edit.
+    mtd reportSpacedPostfix()
+    {
+        let previous = .index - 1
+        let start = .items[previous].start + .tokens.lengthOf(previous)
+        let length = .items[.index].start - start
+        for byte in .source.slice(start, length) where byte != ' ' and byte != '\t'
+        {
+            .error(.ParserErrSpacedPostfix, .index)
+            return
+        }
+
+        .errorAt(.ParserErrSpacedPostfix, .index, start, length, {})
+    }
+
     mtd parsePrimary()->NodeId
     {
         switch .kind
         {
         case .Identifier:
-            let start = .index
-            return .parseNullableSuffix(start, .parseGenericName())
+            return .parseGenericName()
 
         case .KwdMe, .CompilerUniq0, .CompilerUniq1, .CompilerUniq2, .CompilerUniq3, .CompilerUniq4,
              .CompilerUniq5, .CompilerUniq6, .CompilerUniq7, .CompilerUniq8, .CompilerUniq9:
@@ -1520,10 +1566,15 @@ private impl SyntaxParser
     mtd parseRange()->NodeId
     {
         let low = .kind == .KwdTo or .kind == .KwdUntil ? 0_u32 : .parseExpression()
-        if .kind == .KwdTo or .kind == .KwdUntil
+        if .kind == .KwdTo or .kind == .KwdUntil or .kind == .SymDotDot
         {
             let flags = .kind == .KwdTo ? NodeFlag.RangeInclusive : 0_u8
             let token = .consume()
+            if .kindAt(token) == .SymDotDot
+            {
+                .error(.ParserErrRangeSpelling, token)
+            }
+
             return .add(.RangeExpr, token, low, .parseExpression(), flags)
         }
 
@@ -2347,7 +2398,7 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -2375,6 +2426,15 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Types
 
+    // A type in a declaration cannot take an initializer glued after it.
+    mtd parseWrittenType()->NodeId
+    {
+        let saved = .context
+        .context |= .WrittenType
+        defer .context = saved
+        return .parseType()
+    }
+
     mtd parseType()->NodeId
     {
         switch .kind
@@ -2401,7 +2461,7 @@ private impl SyntaxParser
     // Returns whether a `{` glued to a type initializes a value of that type.
     mtd const atGluedInitializer()->bool
     {
-        return .kind == .SymLeftCurly and (.context & .VarType) == .Zero and not .blankBefore()
+        return .kind == .SymLeftCurly and (.context & .WrittenType) == .Zero and not .blankBefore()
     }
 
     mtd acceptConst()->TokenId
@@ -2688,7 +2748,7 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaTypeParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -2729,7 +2789,7 @@ private impl SyntaxParser
         return .parseNullableSuffix(start, .parsePostfix())
     }
 
-    // Reads the retired `T?`, reported with the exact edit. A spaced `?` is the conditional operator.
+    // Recovers the retired `T?` in a type position and suggests the `maybe` prefix.
     mtd parseNullableSuffix(start: TokenId, type: NodeId)->NodeId
     {
         if .kind != .SymQuestion or .blankBefore()
@@ -3279,7 +3339,7 @@ private impl SyntaxParser
             .forwardTrigger = true
         }
 
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .parseFunctionReturnType()
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -3302,6 +3362,33 @@ private impl SyntaxParser
         .forwardIsMove = isMove
         .forwardCount  = count
         return .tree.addWide(.FunctionDecl, token, flags, 0, name, cast(u32, intrinsic), generics, params, returnType, constraints, body)
+    }
+
+    mtd parseFunctionReturnType()->NodeId
+    {
+        if .accept(.SymMinusGreater)
+        {
+            return .parseWrittenType()
+        }
+
+        if .startsLine()
+        {
+            return 0
+        }
+
+        if .kind == .SymColon
+        {
+            .error(.ParserErrReturnTypeNeedsArrow, .consume())
+            return .parseWrittenType()
+        }
+
+        if .kind.isType()
+        {
+            .errorAt(.ParserErrReturnTypeNeedsArrow, .index, .items[.index].start, 0, {})
+            return .parseWrittenType()
+        }
+
+        return 0
     }
 
     mtd parseFunctionParams()->NodeId
@@ -4010,11 +4097,8 @@ private impl SyntaxParser
             var copies = 0_u8
             if .accept(.SymColon)
             {
-                let context = .context
-                let seen    = .forwardSeen
-                .context |= .VarType
-                type     = .parseType()
-                .context = context
+                let seen = .forwardSeen
+                type = .parseWrittenType()
                 if .forwardSeen and not seen and not .forwardMove
                 {
                     copies = NodeFlag.VarForwardCopy

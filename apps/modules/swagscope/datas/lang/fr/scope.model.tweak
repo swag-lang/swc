@@ -57,6 +57,7 @@ ui_ViewSettingsReset Réglages de la vue réinitialisés.
 ui_Degrees        %°
 cmd_SelectCamera     Sélectionner la caméra
 cmd_ReadCameras      Lister les caméras
+cmd_UnrealReport     Rapport d’import Unreal
 ui_Camera            Caméra
 ui_FreeCamera        Caméra libre
 ui_CameraNumber      Caméra %

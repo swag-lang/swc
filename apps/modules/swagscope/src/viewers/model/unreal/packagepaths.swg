@@ -3,6 +3,157 @@
 
 using Core, Core.Errors
 
+struct ProjectMounts
+{
+    game:            String
+    pluginDirectory: String
+    plugins:         HashTable!{String, String}
+    scanned:         bool
+}
+
+impl ProjectMounts
+{
+    func open(folder: string, project: bool)->ProjectMounts fail
+    {
+        var result: ProjectMounts
+        if project
+        {
+            let content = Path.combine(folder, "Content")
+            result.game = Directory.exists(content) ? content : String.from(folder)
+            result.pluginDirectory = Path.combine(folder, "Plugins")
+            return #move result
+        }
+
+        result.game = findContentRoot(folder)
+        if not isContentDirectory(result.game)
+        {
+            return #move result
+        }
+
+        let parent = Path.directoryName(result.game) orelse "."
+        result.pluginDirectory = Path.combine(parent, "Plugins")
+        let descriptors = catch Directory.enumerate(parent, {wantDirectories: false, matchExtension: ".uplugin"})
+        {
+            return #move result
+        }
+
+        if not descriptors.isEmpty()
+        {
+            for descriptor in descriptors
+            {
+                let name = Path.fileNameWithoutExtension(descriptor.fullName) orelse ""
+                result.plugins[String.from(name)] = result.game
+            }
+
+            var ancestor = String.from(parent)
+            while not ancestor.isEmpty()
+            {
+                try checkCancellation()
+                let next = Path.directoryName(ancestor) orelse ""
+                if next == ancestor
+                {
+                    break
+                }
+
+                if Latin1.compare(Path.fileName(ancestor) orelse "", "Plugins", ignoreCase: true) == 0
+                {
+                    let projectContent = Path.combine(next, "Content")
+                    let projects       = catch Directory.enumerate(next, {wantDirectories: false, matchExtension: ".uproject"}) orelse Array!{File.FileInfo}{}
+                    if not projects.isEmpty() or Directory.exists(projectContent)
+                    {
+                        result.game = #move projectContent
+                        result.pluginDirectory = #move ancestor
+                        break
+                    }
+                }
+
+                ancestor = String.from(next)
+            }
+        }
+
+        return #move result
+    }
+
+    mtd readPlugins() fail
+    {
+        if .scanned
+        {
+            return
+        }
+
+        .scanned = true
+        if .pluginDirectory.isEmpty() or not Directory.exists(.pluginDirectory)
+        {
+            return
+        }
+
+        var pending: Array!{String}
+        pending.add(.pluginDirectory)
+        while not pending.isEmpty()
+        {
+            try checkCancellation()
+            let directory = pending.popBack()
+            let entries = catch Directory.enumerate(directory, {skipAttributes: .Hidden | .ReparsePoint}) { continue; }
+            var found = false
+            for entry in entries where not entry.isDirectory() and Path.hasExtension(entry.fullName, ".uplugin")
+            {
+                found = true
+                let content = Path.combine(directory, "Content")
+                if Directory.exists(content)
+                {
+                    let name = Path.fileNameWithoutExtension(entry.fullName) orelse ""
+                    if let prior = .plugins.tryFind(name)
+                    {
+                        if not Path.equals(prior.value, content)
+                        {
+                            prior.value.clear()
+                        }
+                    }
+                    else
+                    {
+                        .plugins[String.from(name)] = #move content
+                    }
+                }
+            }
+
+            if not found
+            {
+                for entry in entries where entry.isDirectory()
+                {
+                    pending.add(entry.fullName)
+                }
+            }
+        }
+    }
+}
+
+func findContentRoot(folder: string)->String
+{
+    var current = String.from(folder)
+    while not current.isEmpty()
+    {
+        if isContentDirectory(current)
+        {
+            return #move current
+        }
+
+        let parent = Path.directoryName(current) orelse ""
+        if not parent.count or parent == current
+        {
+            break
+        }
+
+        current = String.from(parent)
+    }
+
+    return String.from(folder)
+}
+
+private func isContentDirectory(path: string)->bool
+{
+    return Latin1.compare(Path.fileName(path) orelse "", "Content", ignoreCase: true) == 0
+}
+
 // Identifies references which can name editor packages in a content mount.
 func isContentReference(path: string)->bool
 {
@@ -11,7 +162,7 @@ func isContentReference(path: string)->bool
 }
 
 // Maps a long package name to the project's Content or to a local content mount.
-func projectAsset(root, asset: string)->String fail
+func projectAsset(mounts: *ProjectMounts, asset: string, extension = "uasset")->String fail
 {
     let separator = Utf8.indexOf(asset, '/'_rune, 1)
     if not isContentReference(asset) or separator == Swag.U64.Max or separator <= 1 or separator + 1 == asset.count
@@ -39,10 +190,10 @@ func projectAsset(root, asset: string)->String fail
         }
     }
 
-    let file = Format.toString("%.uasset", relative)
+    let file = Format.toString("%.%", relative, extension)
     switch mount
     {
-    case "Game": return Path.combine(root, file)
+    case "Game": return Path.combine(mounts.game, file)
     case "Engine":
         let engine = Env.variable("SWAGSCOPE_UNREAL_ENGINE_CONTENT")
         if not engine.isEmpty()
@@ -50,14 +201,24 @@ func projectAsset(root, asset: string)->String fail
             return Path.combine(try Path.absolute(engine), file)
         }
     default:
-        if Latin1.compare(Path.fileName(root) orelse "", "Content", ignoreCase: true) == 0
+        if not mounts.pluginDirectory.isEmpty()
         {
-            let parent = Path.directoryName(root) orelse "."
-            let plugin = Path.combine(parent, "Plugins", mount)
+            let plugin = Path.combine(mounts.pluginDirectory, mount)
             if File.exists(Path.combine(plugin, Format.toString("%.uplugin", mount)))
             {
                 return Path.combine(plugin, "Content", file)
             }
+        }
+
+        try mounts.readPlugins()
+        if let location = mounts.plugins.tryFind(mount)
+        {
+            if location.value.isEmpty()
+            {
+                fail InvalidFormatError{Errors.mkString(Format.toString("More than one local Unreal plugin provides the /% content mount.", mount))}
+            }
+
+            return Path.combine(location.value, file)
         }
     }
 

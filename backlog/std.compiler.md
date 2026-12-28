@@ -882,13 +882,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.105 — Name the fix for the habits of other languages
 
 - Tags: #feature #robustness #language #compiler #tooling
-- Evidence: `expected ';' to separate statements` is all that is said for `f (1)`, `S !{s32}`, `S<s32>`,
-  `x := 3`, `a as s32`, `func f(x: s32): s32` and `func f() s32`. Others cascade or name an unrelated
-  token: `i++`, `for i in 0..10`, `a[1:2]`, `orelse return`, `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`,
-  `func f(const x: s32)`, `E::A`, and `/*` inside a comment, such as in `path/*.swg`, which only reports an
-  unclosed comment.
-- Next: give each one its message and its edit, and consume the foreign token so that nothing follows.
-  Start with `->`, the blank before a postfix, and `to` or `until`.
+- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>`, `x := 3`
+  and `a as s32`. Others cascade or name an unrelated token: `i++`, `a[1:2]`, `orelse return`,
+  `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`, `func f(const x: s32)`, `E::A`, and `/*` inside a
+  comment, such as in `path/*.swg`, which only reports an unclosed comment.
+- Next: report the foreign spelling, recover at its logical end, and offer an edit when the repair is unique.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
 
 ### std.compiler.108 — Format long lines in linear time
@@ -1035,15 +1033,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   while the program of the script runs.
 - Done when: Ctrl+C and `SIGTERM` end a running script with a window.
 
-### std.compiler.124 — Keep `const` on the elements of an array of `const any`
-
-- Tags: #bug #language #compiler
-- Evidence: with `let values: [2] const any = [10_s32, 20_s32]`, the test `values[0] is s32` holds, but
-  `if values[0] is s32 as number` does not: it asks for a view that can be written, which a literal refuses. The same
-  value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
-- Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
-- Done when: the three forms agree, and a test holds them.
-
 ### std.compiler.126 — Let the borrow check judge what a call does, not how its body is cut
 
 - Tags: #bug #safety #compiler
@@ -1056,24 +1045,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   last step of the migration (design.safety.004).
 - Done when: the strict checker replaces it, or both cases have the right answer whatever the shape of the callee.
 - Related: design.safety.004, design.safety.008
-
-### std.compiler.127 — The formatter leaves the comments of a struct out of line
-
-- Tags: #bug #format
-- Evidence: `tool.py format` on `f4f42ef77a` (release 0.1.1202): in `Voice` of `std/modules/audio/src/voice.swg` the trailing comments of the
-  fields lose their common column around a field that carries an attribute. A second pass changes nothing.
-- Next: reduce to a struct with one attributed field and see how `src/format/align.swg` cuts the run of lines.
-- Done when: the trailing comments of one block of fields stay in one column, with an attribute on one of them.
-
-### std.compiler.128 — Keep the names of a program out of the runtime
-
-- Tags: #bug #compiler #semantic
-- Evidence: on 2026-12-27, release 0.1.1202, a script that declares `struct Pair` and calls `Swag.atan` on an `f64` is refused by `sema`: `math:725:23: ambiguous
-  name 'Pair': a 'using' lends 'Swag.math.__Math.Pair', and 'Pair' is declared around this code`. The same happens to a script that
-  imports Prism, without a call of its own. Another name for the structure avoids it.
-- Analysis: the runtime sees the global names of the program that it joins, so any declaration of a program can break a name that the runtime takes from a `using`.
-- Next: make the lookup of a runtime source stop at the runtime.
-- Done when: the script compiles, and a test declares a structure with the name of one of the runtime.
 
 ### std.compiler.131 — Unify shader declarations and intrinsics under Swag.Shader
 

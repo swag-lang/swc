@@ -1,11 +1,38 @@
 #global private
 
-using Core, Core.Math, Viewers.Model.Unreal
+using Core, Core.Math, Gui, Viewers.Model.Unreal
+
+#test
+{
+    let root = Testing.tempFilePath("scope-unreal-mounts-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(Path.combine(root, "Example.uproject"), "{}")
+
+    let plugins = Path.combine(root, "Plugins")
+    let first   = Path.combine(plugins, "GameFeatures", "Example")
+    let second  = Path.combine(plugins, "Marketplace", "Shared")
+    let game    = Path.combine(root, "Content")
+    expect Directory.create(Path.combine(game, "Meshes"), recurse: true)
+    expect Directory.create(Path.combine(first, "Content", "Maps"), recurse: true)
+    expect Directory.create(Path.combine(second, "Content", "Materials"), recurse: true)
+    discard expect File.writeAllText(Path.combine(first, "Example.uplugin"), "{}")
+    discard expect File.writeAllText(Path.combine(second, "Shared.uplugin"), "{}")
+
+    var mounts = expect ProjectMounts.open(Path.combine(first, "Content", "Maps"), project: false)
+    let ownMap = expect projectAsset(ref mounts, "/Example/Maps/Room", extension: "umap")
+    let mesh   = expect projectAsset(ref mounts, "/Game/Meshes/Chair")
+    let paint  = expect projectAsset(ref mounts, "/Shared/Materials/Paint")
+    Swag.require(ownMap == Path.combine(first, "Content", "Maps", "Room.umap"))
+    Swag.require(mesh == Path.combine(game, "Meshes", "Chair.uasset"))
+    Swag.require(paint == Path.combine(second, "Content", "Materials", "Paint.uasset"))
+}
 
 #test
 {
     let root = Path.combine("ExampleProject", "Content")
-    let asset = expect projectAsset(root, "/Game/Geometry/Block")
+    var mounts = ProjectMounts{game: root}
+    let asset = expect projectAsset(ref mounts, "/Game/Geometry/Block")
     Swag.require(asset == Path.combine(root, "Geometry", "Block.uasset"))
 
     for path in ["/Game/", "/Game/../Sidecar", "/Game/.. /Sidecar", "/Game//Sidecar",
@@ -14,7 +41,7 @@ using Core, Core.Math, Viewers.Model.Unreal
         var rejected = false
         catch
         {
-            discard try projectAsset(root, path)
+            discard try projectAsset(ref mounts, path)
         }
         {
             rejected = true
@@ -39,17 +66,22 @@ using Core, Core.Math, Viewers.Model.Unreal
     Swag.require(stockMesh("/Engine/EngineSky/SM_SkySphere").primitives.isEmpty())
 }
 
-func editorPackageWithMeshImport(version: u32)->Array!{u8}
+func editorPackageWithMeshImport(version: u32, ue5Version = 0_u32)->Array!{u8}
 {
     const names = ["/Engine/BasicShapes/Cube", "Cube"]
     var bytes: Array!{u8}
-    for field in [PackageSignature, 0xFFFF_FFF9_u32, 864, version]
+    for field in [PackageSignature, ue5Version ? 0xFFFF_FFF8_u32 : 0xFFFF_FFF9_u32, 864, version]
     {
         bytes.addLittleEndian(field)
     }
 
+    if ue5Version
+    {
+        bytes.addLittleEndian(ue5Version)
+    }
+
     // Licensee and custom versions, header size, folder name and package flags.
-    bytes.resize(36)
+    bytes.resize(bytes.count + 20)
     bytes.addLittleEndian(cast(u32, names.count))
     let nameOffset = bytes.count
     bytes.resize(bytes.count + 16)     // Name offset, localization ID and gatherable text.
@@ -58,13 +90,17 @@ func editorPackageWithMeshImport(version: u32)->Array!{u8}
     let importOffset = bytes.count
     bytes.resize(bytes.count + 4)
     bytes.resize(bytes.count + 20)     // Dependency and reference table offsets.
-    bytes.resize(bytes.count + 32)     // Package and persistent GUIDs.
-    if version < 520
+    bytes.resize(bytes.count + 16)     // Package GUID.
+    if version >= 518
     {
-        // UE 4.25 writes an additional owner GUID.
-        for value in [31_u32, 41, 59, 26]
+        bytes.resize(bytes.count + 16)     // Persistent GUID.
+        if version < 520
         {
-            bytes.addLittleEndian(value)
+            // UE 4.25 writes an additional owner GUID.
+            for value in [31_u32, 41, 59, 26]
+            {
+                bytes.addLittleEndian(value)
+            }
         }
     }
 
@@ -92,6 +128,11 @@ func editorPackageWithMeshImport(version: u32)->Array!{u8}
         {
             bytes.addLittleEndian(0_u64)     // Non-outer package name.
         }
+
+        if ue5Version >= 1003
+        {
+            bytes.addLittleEndian(0_u32)     // Optional import flag.
+        }
     }
 
     return #move bytes
@@ -99,7 +140,14 @@ func editorPackageWithMeshImport(version: u32)->Array!{u8}
 
 #test
 {
-    for version in [522_u32, 520, 519, 518]
+    let package = expect Package.decode(editorPackageWithMeshImport(522, ue5Version: 1003))
+    Swag.require(package.version == 1003 and package.bulkStart == 4096)
+    Swag.require(package.importPath(-2) == "/Engine/BasicShapes/Cube")
+}
+
+#test
+{
+    for version in [522_u32, 520, 519, 518, 517, 516]
     {
         let package = expect Package.decode(editorPackageWithMeshImport(version))
         Swag.require(package.bulkStart == 4096)
@@ -160,4 +208,28 @@ func editorPackageWithMeshImport(version: u32)->Array!{u8}
     Swag.require(mesh.mesh.primitives.count == 1)
     Swag.require(mesh.mesh.primitives[0].triangleCount() == 1)
     Swag.require(mesh.mesh.bounds().max == Vector3{1, 0, 1})
+}
+
+#test
+{
+    // Wide images use independent horizontal strips. The final single-pixel strip has
+    // only one row band, while the two wider strips restart their predictors at row 64.
+    const Stride = 1025 * 4_u64
+    const Height = 128_u32
+    const Rightmost = 1024 * 4_u64
+    var source, target: Array!{u8}
+    source.resize(Stride * Height)
+    target.resize(Stride * Height)
+    source[0] = 250
+    source[Stride] = 10
+    source[Stride * 64] = 31
+    source[Stride * 65] = 3
+    source[Rightmost] = 18
+    source[Stride * 64 + Rightmost] = 20
+    copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height, delta: true)
+    Swag.require(target[Stride * 127] == 250 and target[Stride * 126] == 4)
+    Swag.require(target[Stride * 63] == 31 and target[Stride * 62] == 34)
+    Swag.require(target[Stride * 63 + Rightmost] == 38)
+    copyUnrealTextureRows(source.toSlice(), target.toSlice(), Stride, Height, delta: false)
+    Swag.require(target[Stride * 126] == 10 and target[Stride * 63 + Rightmost] == 20)
 }

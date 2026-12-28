@@ -578,6 +578,7 @@ private struct LoadedModel
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    unrealReport:               Unreal.ImportReport
     unrealSkyIntensity:         f32 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure = {scale: 0}
@@ -719,6 +720,7 @@ struct ModelView
     substituteUnrealMeshes:     u32
     missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
+    unrealReport:               Unreal.ImportReport
     unrealSkyIntensity:         f32                 = -1
     unrealFog:                  bool
     unrealFixedExposure:        Prism.Exposure      = {scale: 0}
@@ -949,6 +951,7 @@ impl ModelView
         .substituteUnrealMeshes     = model.substituteUnrealMeshes
         .missingUnrealMaterials     = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
+        .unrealReport               = #move model.unrealReport
         .unrealSkyIntensity         = model.unrealSkyIntensity
         .unrealFog                  = model.unrealFog
         .unrealFixedExposure        = model.unrealFixedExposure
@@ -2817,6 +2820,7 @@ private func loadModel(fileName: string)->LoadedModel fail
         result.substituteUnrealMeshes     = unreal.substituteMeshes
         result.missingUnrealMaterials     = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
+        result.unrealReport               = #move unreal.report
         result.unrealSkyIntensity         = unreal.skyIntensity
         result.unrealFog                  = result.scene.fog.density > 0
         let meter = result.scene.metering
@@ -2833,6 +2837,7 @@ private func loadModel(fileName: string)->LoadedModel fail
     result.importedAt    = Time.monotonicTicks()
     result.summary       = Prism.SceneSummary.of(ref result.scene)
     result.triangleCount = result.scene.triangleCount()
+    result.unrealReport.placedTriangles = result.triangleCount
     result.sunlight      = directionalIlluminance(ref result.scene)
     let debug = Memory.new!{Prism.DebugDraw.Overlay}()
     result.debug = debug

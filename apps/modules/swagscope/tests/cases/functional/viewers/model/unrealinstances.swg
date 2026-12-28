@@ -2,15 +2,41 @@
 
 using Core, Core.Math, Viewers.Model.Unreal
 
-func foliageComponentPayload(wide: bool)->Package
+func foliageComponentPayload(wide: bool, modern: bool)->Package
 {
-    var result: Package
+    var result = Package{editorVersion: 40}
+    if modern
+    {
+        result.fortniteVersion = 170
+        result.fortniteRelease = 12
+    }
     result.names.add(String.from("None"))
     var stream = ByteStream.openWrite(ref result.data)
     stream.writeLittleEndian(0_u64)     // None property tag.
     stream.writeLittleEndian(0_u32)     // UObject GUID flag.
-    stream.writeLittleEndian(0_u32)     // Static mesh LODs.
+    if modern
+    {
+        stream.writeLittleEndian(0_u32)     // No native construction-script property overrides.
+        stream.writeLittleEndian(2_u32)     // Two LOD records with unused lightmap GUIDs.
+        for 2
+        {
+            stream.writeLittleEndian(0_u16)
+            stream.writeLittleEndian(0_u64)
+            stream.writeLittleEndian(0_u64)
+            stream.writeLittleEndian(0_u8)
+            stream.writeLittleEndian(0_u32)
+        }
+        stream.writeLittleEndian(0_u32)     // Mesh paint texture is editor-only.
+    }
+    else
+    {
+        stream.writeLittleEndian(0_u32)     // Static mesh LODs.
+    }
     stream.writeLittleEndian(0_u32)     // Cooked flag.
+    if modern
+    {
+        stream.writeLittleEndian(1_u32)     // Local instance matrices are serialized.
+    }
     stream.writeLittleEndian(wide ? 128_u32 : 64_u32)
     stream.writeLittleEndian(2_u32)
     let rows = [0.0_f64, 2, 0, 0, -3, 0, 0, 0, 0, 0, 4, 0, 125, -825, 450, 1]
@@ -38,7 +64,7 @@ func foliageComponentPayload(wide: bool)->Package
 {
     for wide in [false, true]
     {
-        let package   = foliageComponentPayload(wide)
+        let package   = foliageComponentPayload(wide, modern: wide)
         let instances = expect readMeshInstances(ref package, {size: package.data.count}, 2)
         Swag.require(instances.count == 2)
         let authored = instances[0]

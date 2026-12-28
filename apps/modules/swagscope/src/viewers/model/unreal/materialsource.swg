@@ -149,11 +149,11 @@ func readSkyGradient(package: *const Package, object: ObjectExport)->SkyGradient
 }
 
 // Converts the authored PBR inputs and inherited material-instance parameters.
-func readSurface(root: string, package: *const Package, object: ObjectExport)->SurfaceSource fail
+func readSurface(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->SurfaceSource fail
 {
     var parameters: MaterialParameters
     var settings:   SurfaceSettings
-    var result = try readSurfaceObject(root, package, object, ref parameters, ref settings, 0)
+    var result = try readSurfaceObject(mounts, package, object, ref parameters, ref settings, 0)
     result.alphaMode   = settings.alphaMode
     result.cutoff      = settings.cutoff
     result.doubleSided = settings.doubleSided
@@ -161,7 +161,7 @@ func readSurface(root: string, package: *const Package, object: ObjectExport)->S
     return #move result
 }
 
-private func readSurfaceObject(root: string, package: *const Package, object: ObjectExport, parameters: *MaterialParameters, settings: *SurfaceSettings, depth: u32)->SurfaceSource fail
+private func readSurfaceObject(mounts: *ProjectMounts, package: *const Package, object: ObjectExport, parameters: *MaterialParameters, settings: *SurfaceSettings, depth: u32, landscape: maybe *HashTable!{String, SurfaceSource} = null)->SurfaceSource fail
 {
     if depth >= 16
     {
@@ -202,16 +202,16 @@ private func readSurfaceObject(root: string, package: *const Package, object: Ob
 
         if parent > 0 and cast(u64, parent) <= package.exports.count
         {
-            return try readSurfaceObject(root, package, package.exports[cast(u64, parent - 1)], parameters, settings, depth + 1)
+            return try readSurfaceObject(mounts, package, package.exports[cast(u64, parent - 1)], parameters, settings, depth + 1, landscape)
         }
 
         let parentPath = package.importPath(parent)
         if isContentReference(parentPath)
         {
-            let loaded = catch Package.load(try projectAsset(root, parentPath)) { return fallbackSurface(parameters); }
+            let loaded = catch Package.load(try projectAsset(mounts, parentPath)) { return fallbackSurface(parameters); }
             for item in loaded.exports where isSurfaceClass(loaded.className(item))
             {
-                return try readSurfaceObject(root, ref loaded, item, parameters, settings, depth + 1)
+                return try readSurfaceObject(mounts, ref loaded, item, parameters, settings, depth + 1, landscape)
             }
         }
 
@@ -221,6 +221,19 @@ private func readSurfaceObject(root: string, package: *const Package, object: Ob
     if name != "Material"
     {
         fail UnsupportedFormatError{"Unsupported Unreal material asset class."}
+    }
+
+    if landscape
+    {
+        try readLandscapeLayers(mounts, package, ref reader, parameters, landscape)
+        for editor in package.exports where landscape.isEmpty() and package.className(editor) == "MaterialEditorOnlyData"
+        {
+            var properties = try package.objectData(editor)
+            try package.beginObjectProperties(ref properties)
+            try readLandscapeLayers(mounts, package, ref properties, parameters, landscape)
+        }
+
+        return {}
     }
 
     var result: SurfaceSource
@@ -251,6 +264,260 @@ private func readSurfaceObject(root: string, package: *const Package, object: Ob
     }
 
     return #move result
+}
+
+// Landscape material attributes are reduced to the PBR inputs of each named paint layer.
+func readLandscapeSurfaces(mounts: *ProjectMounts, package: *const Package, object: ObjectExport)->HashTable!{String, SurfaceSource} fail
+{
+    var result: HashTable!{String, SurfaceSource}
+    var parameters: MaterialParameters
+    var settings: SurfaceSettings
+    discard try readSurfaceObject(mounts, package, object, ref parameters, ref settings, 0, ref result)
+    return #move result
+}
+
+private func readLandscapeLayers(mounts: *ProjectMounts, package: *const Package, reader: *Archive, parameters: *MaterialParameters, layers: *HashTable!{String, SurfaceSource}) fail
+{
+    var property: Property
+    var links: [..] const u8 = []
+    while try package.readProperty(reader, ref property)
+    {
+        let name = package.name(property.nameIndex)
+        if name == "BaseColor" or name == "MaterialAttributes"
+        {
+            let blend = try landscapeBlendInputs(package, property.data, 0)
+            if blend.count
+            {
+                links = blend
+                break
+            }
+        }
+    }
+
+    if not links.count
+    {
+        return
+    }
+
+    var array = Archive{bytes: links}
+    let count = try package.beginStructArray(ref array, 256)
+    for count
+    {
+        try checkCancellation()
+        var name: String
+        var input: [..] const u8 = []
+        while try package.readProperty(ref array, ref property)
+        {
+            var value = Archive{bytes: property.data}
+            switch package.name(property.nameIndex)
+            {
+            case "LayerName":  name  = try package.readNumberedName(ref value)
+            case "LayerInput": input = property.data
+            default: break
+            }
+        }
+
+        if name.isEmpty() or not input.count
+        {
+            continue
+        }
+
+        var surface: SurfaceSource
+        let names = ["BaseColor", "Normal", "Roughness", "Metallic"]
+        let slots = [SurfaceInput.BaseColor, .Normal, .Roughness, .Metallic]
+        for field, index in names
+        {
+            let slot = slots[index]
+            var steps = 0_u32
+            let value = catch readLandscapeSignal(mounts, package, input, field, slot, parameters, 0, ref steps)
+            {
+                try checkCancellation()
+                continue
+            }
+
+            surface.approximate = surface.approximate or value.approximate
+            surface.values[index] = #move value
+        }
+
+        if surface.values[cast(u32, SurfaceInput.BaseColor)].present
+        {
+            layers[String.toLower(name, .Unicode)] = #move surface
+        }
+    }
+}
+
+private func landscapeBlendInputs(package: *const Package, input: [..] const u8, depth: u32)->[..] const u8 fail
+{
+    if depth >= 16
+    {
+        return []
+    }
+
+    let index = landscapeExpression(package, input)
+    if not index
+    {
+        return []
+    }
+
+    let object = package.exports[index - 1]
+    switch package.className(object)
+    {
+    case "MaterialExpressionLandscapeLayerBlend":
+        return try landscapeExpressionProperty(package, object, "Layers")
+    case "MaterialExpressionBreakMaterialAttributes":
+        let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
+        return try landscapeBlendInputs(package, source, depth + 1)
+    default: return []
+    }
+}
+
+private func readLandscapeSignal(mounts: *ProjectMounts, package: *const Package, input: [..] const u8, field: string,
+                                 slot: SurfaceInput, parameters: *MaterialParameters, depth: u32, steps: *u32)->SurfaceValue fail
+{
+    let index = landscapeExpression(package, input)
+    if not index or depth >= 16 or deref steps >= 256
+    {
+        return {}
+    }
+
+    deref steps += 1
+    let object = package.exports[index - 1]
+    let kind = package.className(object)
+    switch kind
+    {
+    case "MaterialExpressionMakeMaterialAttributes":
+        let source = try landscapeExpressionProperty(package, object, field)
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+
+    case "MaterialExpressionBreakMaterialAttributes":
+        let source = try landscapeExpressionProperty(package, object, "MaterialAttributes")
+        return try readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+
+    case "MaterialExpressionMaterialFunctionCall":
+        let path = package.importPath(try package.objectReference(object, "MaterialFunction"))
+        if isContentReference(path) and not Utf8.startsWith(path, "/Engine/")
+        {
+            let function = try Package.load(try projectAsset(mounts, path))
+            let output = input.count >= 8 ? Math.readLittleEndian!{u32}(input, 4) : 0_u32
+            let outputId = try landscapeFunctionOutputId(package, object, output)
+            var unnamed: [..] const u8 = []
+            var count = 0_u32
+            for item in function.exports where function.className(item) == "MaterialExpressionFunctionOutput"
+            {
+                count += 1
+                let id = try landscapeExpressionProperty(ref function, item, "Id")
+                let source = try landscapeExpressionProperty(ref function, item, "A")
+                if outputId.count == 16 and id.count == 16 and Memory.compare(outputId.buffer, id.buffer, 16) == 0
+                {
+                    return try readLandscapeSignal(mounts, ref function, source, field, slot, parameters, depth + 1, steps)
+                }
+
+                unnamed = source
+            }
+
+            if not output and count == 1
+            {
+                return try readLandscapeSignal(mounts, ref function, unnamed, field, slot, parameters, depth + 1, steps)
+            }
+        }
+
+    default: break
+    }
+
+    parameters.blendColor = slot == .BaseColor
+    var signal: SurfaceValue
+    catch
+    {
+        signal = try readSignal(package, input, parameters, depth, steps)
+    }
+    {
+        try checkCancellation()
+    }
+    if (not signal.present or signal.texture.isEmpty()) and kind == "MaterialExpressionLinearInterpolate"
+    {
+        // Keep the first authored textured branch when a procedural blend is unavailable.
+        for arm in ["A", "B"]
+        {
+            let source = try landscapeExpressionProperty(package, object, arm)
+            let branch = catch readLandscapeSignal(mounts, package, source, field, slot, parameters, depth + 1, steps)
+            {
+                try checkCancellation()
+                continue
+            }
+            if branch.present
+            {
+                signal = #move branch
+                signal.approximate = true
+                if not signal.texture.isEmpty()
+                {
+                    break
+                }
+            }
+        }
+    }
+
+    return #move signal
+}
+
+private func landscapeFunctionOutputId(package: *const Package, object: ObjectExport, index: u32)->[..] const u8 fail
+{
+    let outputs = try landscapeExpressionProperty(package, object, "FunctionOutputs")
+    if not outputs.count
+    {
+        return []
+    }
+
+    var reader = Archive{bytes: outputs}
+    let count = try package.beginStructArray(ref reader, 64)
+    if index >= count
+    {
+        return []
+    }
+
+    // Unreal stores the call's connector order separately from the function export order.
+    for ordinal in index + 1
+    {
+        var property: Property
+        while try package.readProperty(ref reader, ref property)
+        {
+            if ordinal == index and package.name(property.nameIndex) == "ExpressionOutputId"
+            {
+                return property.data
+            }
+        }
+    }
+
+    return []
+}
+
+private func landscapeExpression(package: *const Package, input: [..] const u8)->u32
+{
+    if input.count >= 4
+    {
+        let reference = Math.readLittleEndian!{s32}(input, 0)
+        if reference > 0 and cast(u64, reference) <= package.exports.count
+        {
+            return cast(u32, reference)
+        }
+    }
+
+    return 0
+}
+
+private func landscapeExpressionProperty(package: *const Package, object: ObjectExport, name: string)->[..] const u8 fail
+{
+    var reader = try package.objectData(object)
+    try package.beginObjectProperties(ref reader)
+    var property: Property
+    while try package.readProperty(ref reader, ref property)
+    {
+        if package.name(property.nameIndex) == name
+        {
+            return property.data
+        }
+    }
+
+    return []
 }
 
 private func addDefaultSamples(package: *const Package, parameters: *MaterialParameters) fail
@@ -1291,11 +1558,13 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
     let item     = package.exports[cast(u64, index - 1)]
     let kind     = package.className(item)
     let multiply = kind == "MaterialExpressionMultiply"
+    let divide   = kind == "MaterialExpressionDivide"
     let subtract = kind == "MaterialExpressionSubtract"
     let reroute  = kind == "MaterialExpressionReroute" or
                    kind == "MaterialExpressionNamedRerouteDeclaration" or
                    kind == "MaterialExpressionNamedRerouteUsage"
     if not multiply and
+       not divide and
        not subtract and
        not reroute and
        kind != "MaterialExpressionAdd" and
@@ -1310,7 +1579,7 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
     var a, b, input, functionInputs: [..] const u8 = []
     var functionRef: s32
     var constantA = 0_f32
-    var constantB = multiply ? 1_f32 : 0_f32
+    var constantB = multiply or divide ? 1_f32 : 0_f32
     var exact     = true
     var property  = Property{}
     while try package.readProperty(ref source, ref property)
@@ -1388,8 +1657,18 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
        right.texture.isEmpty() and
        (try readTextureCoordinates(package, a, parameters, result, depth + 1, steps))
     {
-        let value = Vector2{right.factor.x, right.factor.y}
-        if multiply
+        var value = Vector2{right.factor.x, right.factor.y}
+        if divide
+        {
+            if Math.abs(value.x) < 1e-5 or Math.abs(value.y) < 1e-5
+            {
+                return false
+            }
+
+            value = {1 / value.x, 1 / value.y}
+        }
+
+        if multiply or divide
         {
             if result.transform.rotation.radians != 0 and value.x != value.y
             {
@@ -1405,6 +1684,11 @@ private func readTextureCoordinates(package: *const Package, bytes: [..] const u
         }
 
         return true
+    }
+
+    if divide
+    {
+        return false
     }
 
     let left = try readOperand(package, a, constantA, parameters, depth + 1, steps)

@@ -1056,21 +1056,19 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.008 — Project wave caustics onto submerged surfaces
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the water scene capture projects opaque receivers toward the refracting patch
-  using scene depth, cached shallow-water curvature and filtered capillary derivatives.
-  The directional shadow is evaluated at that patch. Dry cells, submerged bed ridges and
-  turbidity limit the contribution. The surface and the underwater camera share the captured
-  radiance. The half-resolution projection concentrates light at converging rays and resolves
-  it with opaque depth to preserve receiver boundaries. Direct light uses the body's extinction.
-  A functional capture covers an underwater receiver, an offscreen shadow caster and increased
-  turbidity. The Tern Inlet preview has matched surface and underwater shots and a continuous dive.
-- Timing: at 800×450 with four samples on Lavapipe, projection plus scene capture took a median
-  36.1 → 13.4 ms looking down from above and 30.6 → 11.3 ms from below, over 24 timed frames per shot.
-- Next: measure the capture on a hardware GPU. Account for submerged blockers outside the
-  simulation bed, and evaluate a separate irradiance contribution for receiver materials.
-- Done when: caustics follow moving slopes and respect flooded geometry, shadows and
-  attenuation in clear and turbid water, within a measured budget in the beach close-up.
-- Related: std.prism.materials.020, std.prism.032
+- Next: replay Tern Inlet caustics, caustic-shelf and caustic-dive with a submerged
+  blocker independent of the bed, rough and emissive receivers and a moving sun.
+  Compare direct irradiance at the receiver with the current gain on captured colour.
+  Isolate capillary slopes, cached shallow curvature and long spectral waves.
+- Evidence: [project](../std/modules/prism/src/renderer/water/shaders/watercapture.swg)
+  checks the bed at mid-path and the shadow at the source. It has no FFT displacement
+  input. Half-resolution projection plus capture took 13.4 ms above and 11.3 ms below
+  water on lavapipe at 800 × 450 with four samples. Hardware cost remains open.
+- Done when: measure integrated direct light and depth-edge leakage against a reference
+  above and below water. Calm flat water produces no focusing, blockers suppress the
+  affected light, emission stays unchanged and turbidity reduces contrast. Report GPU
+  p95 for projection and capture separately.
+- Related: std.prism.materials.020, std.prism.materials.037, std.prism.032
 
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
@@ -1086,12 +1084,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   wind placement. Its paired lavapipe replay without shadows counted up to 7.39 million camera
   triangles and reserved 274 MiB after bounding the raster tail. Measure how this transfers
   to imported vegetation without authored distant geometry and to hardware with shadows.
-- Next: author independent vertex and joint weights for stiffer trunks and finer branch
-  attachment, connect strand drag, and measure animated shadows, traced proxies and allocator
-  pressure from wider forest views on hardware.
+- Next: compare identical trees under steady wind in [windvertex](../std/modules/prism/src/renderer/shaders/windvertex.swg).
+  Local vertex phase is shared across copies. Test stable per-plant phase and independent
+  vertex and joint weights for wood, leaves and fronds. Keep branch attachments continuous,
+  connect strand drag and reduce distant flutter by projected size. Replay a level switch
+  and origin shift with motion vectors, raster shadows and reflections from rest-pose rays.
+  Measure animated shadow cost, traced proxy error and allocator pressure on hardware.
 - Done when: a forest scene with dense ground cover moves in the wind without temporal smearing,
   shadows and indirect light follow the motion, and the GPU work scales with the visible cut.
-- Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002
+- Related: std.prism.geometry.001, std.prism.025, std.prism.geometry.002, std.prism.materials.023, std.prism.validation.019
 
 ### std.prism.materials.010 — Extend materials with custom shader code
 
@@ -1259,73 +1260,329 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.018 — Resolve the crest and foam of a plunging breaker
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the Tern Inlet solve fits the position, height and turning phase along
-  the crest. The folded surface and the impact use the same local sections. Impact
-  foam follows the water flux into the backwash. Converging currents generate foam
-  even at stagnation. Partly overtopped steps aerate the incoming side according to
-  the fraction of the water column that the obstacle blocks. The matched Alder Run
-  and Tern Inlet replays retain the same depths and velocities.
-- Next: compare the lip shape and foam coverage against beach reference footage.
-  Replay rapids and obstacles at several grid resolutions and measure the solve
-  on a physical GPU.
-- Done when: a beach sequence shows an irregular plunging lip and advected foam
-  in retreating water, and the river contact shot keeps new aeration around rapids
-  and obstacles.
-- Related: std.prism.materials.006, std.prism.materials.020
+- Next: track the nine [breaker sections](../std/modules/prism/src/renderer/water/waterbreaker.swg)
+  against calibrated beach footage. Replay breaker, spray-detail and backwash for 72
+  frames at 24 Hz, with and without spray at identical forcing. Repeat Alder Run
+  river-contact with a dry bank, a partly submerged step and opposing currents at
+  three grid spacings. Time the solve, crest fit, injection, particles and transparency.
+- Evidence: the fitted fold shares its impact line with foam and spray. The depth-averaged
+  solver transports the resulting foam but cannot resolve an overturning air pocket.
+- Done when: report crest speed, lip height, impact time, droplet landing and foam coverage
+  through reflux against declared tolerances. Preserve depth and momentum with spray toggled.
+  Verify aeration at obstacles and stagnation, clear parallel bank flow and residual wetness
+  near 37% after eight seconds without renewed contact on Tern Inlet.
+- Related: std.prism.materials.006, std.prism.materials.020, std.prism.materials.035,
+  std.prism.geometry.103, std.prism.validation.023
 
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the Tern Inlet waterline replay passes the rocks, submerges and resurfaces.
-  The grazing trace filters its direction, verifies depth crossings in world space and
-  fades to the environment at disocclusions near the screen edge. Refraction blends
-  validated radiance samples. An underwater camera attenuates opaque receivers even
-  where they hide the surface. The surface shades the camera-to-interface segment.
-  The split replay and pixel test exercise sky and submerged terrain in one frame.
-  The displaced mesh classifies crossings before the near plane with multisample
-  coverage. After the near plane, the real surface depth ends the background medium.
-- Next: match the reflection sources when nearby objects leave the viewport. Evaluate
-  temporal reuse with water velocities, exercise water seen through glass, and compare
-  the local surface approximation against a reference in steep waves.
-- Done when: the moving waterline and shallow foreground keep continuous reflections,
-  refraction and extinction as the camera moves past the rocks and through the surface.
-- Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020
+- Next: move a thin post out of frame in grazing, submerge and resurface in waterline
+  and waterline-split, then add a bridge behind the camera and foreground glass.
+  Compare hierarchical depth tracing and reprojection using surface velocity with
+  disocclusion rejection. Use a planar reflection for a calm lake and a traced
+  reference for steep waves. Check the near-plane crossing mask with MSAA off and on.
+- Evidence: [paintWater](../std/modules/prism/src/renderer/water/shaders/water.swg)
+  uses an opaque capture, eight reflection steps with three crossing refinements and
+  an environment fallback. The refracted search projects a candidate up to 4 m away.
+- Done when: bound temporal radiance error, reflected feature drift and invalid history
+  at screen exits, depth edges and lens crossings against the reference. Verify continuous
+  extinction of submerged foreground objects and record cost with reflections disabled.
+- Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020,
+  std.prism.materials.028, std.prism.materials.029, std.prism.validation.024
 
 ### std.prism.materials.020 — Measure water quality and frame cost on matched views
 
 - Tags: #optim #test #validate #gpu #rendering #3d
-- Next: record fixed-camera ocean, beach, backwash, river contact and immersion views from
-  the fixtures. On one physical GPU, record the median and 95th-percentile frame times with
-  fixed resolution, lighting and wave forcing. Compare the same decor and camera paths in
-  a reference renderer. Include the shallow solver and upload separately from GPU waves,
-  reflections, caustics and surface time.
-- Done when: the captures and measurement commands reproduce both the comparison and the
-  frame budget, including the cost and footprint of the simulated patch at each resolution.
-- Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019
+- Next: separate timed animation from image readback in the [water preview](../bench/render-benchmark/water/water-preview.swgs).
+  Keep a held-state comparison for individual passes. Start with the altitude, interface
+  normal and orthographic probes and the native closed basin. Replay ocean, beach,
+  backwash, river contact, lake and immersion with matching camera, state, forcing,
+  exposure and lighting in Prism and a reference renderer.
+- Evidence: some timings include target readback or repeat a held crest. The logical
+  output of HDR capture, depth and half-resolution caustics totals 102.83 MiB at 4K
+  before reads, multisampling and the crossing mask.
+- Done when: publish reproducible commands, adapter, driver, settings and at least three
+  cold and warm runs at 1080p and 4K on integrated and discrete GPUs, MSAA 1× and 4×.
+  Report CPU/GPU p50/p95/p99, frame time, waits and memory. Separate solve, packing,
+  upload, FFT, capture, caustics, surface, medium and spray. Compare matching views with
+  reflection, spray and caustics toggled independently. Report the water share of the
+  whole-frame budget and keep software timing separate.
+- Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019,
+  std.prism.materials.021, std.prism.materials.027, std.prism.materials.037,
+  std.prism.validation.023, std.prism.validation.024
 
 ### std.prism.materials.021 — Scale the shoreline solve with active water
 
-- Tags: #optim #gpu #rendering #3d
-- Evidence: uniform CPU grids can spend substeps and upload bandwidth on ground outside
-  the active wave and river reach. The open-water spectrum blends into the solved region.
-- Next: profile grid sizes on Tern Inlet. Compare compact active patches and GPU execution
-  against the current conservative solve. Use the same incoming wave to check depth,
-  momentum, wetting and foam near a boundary.
-- Done when: a larger coastline stays within a measured per-frame budget and retains the
-  mass balance, runup and downstream foam of the reference grid at its active boundaries.
-- Related: std.prism.materials.018, std.prism.materials.020
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: profile [ShallowWater.step](../std/modules/prism/src/renderer/water/shallowwater.swg)
+  on the 166 × 170 Tern Inlet grid and 512², 1,024² and 2,048² domains at 5%, 25%
+  and 100% active coverage. Count CFL substeps, faces, wetness and curvature work.
+  Compare compact tiles with a halo against the dense CPU baseline. Share one flux
+  across each tile face and wake neighbours ahead of advancing fronts.
+- Evidence: the global speed bound controls every cell. At fixed area, halving spacing
+  can multiply face work by eight when the Courant limit dominates.
+- Done when: measure scaling with active area and total extent separately. A pulse,
+  diagonal flood and draining front cross tile corners without seams, lost water or
+  stale wetness. Match the dense reference for mass, momentum, runup and downstream
+  foam within recorded tolerances and report cost including activation and retirement.
+- Related: std.prism.materials.018, std.prism.materials.020, std.prism.materials.030,
+  std.prism.materials.039, std.prism.validation.023
 
 ### std.prism.materials.022 — Preserve authored optics and motion for imported water
 
-- Tags: #feature #api #gpu #rendering #3d #import
+- Tags: #feature #conformance #gpu #rendering #api #3d
 - Evidence: `Scene.waterSurfaces` reaches `RenderView.waterBodies` through `Prism.View`.
   Scope opens Treatment Station with two bounded surfaces placed from the serialized Blueprint
-  planes. Those surfaces use Prism's optics and waves; the Unreal material does not yet supply
+  planes. Prism supplies their optics and waves. The Unreal material has yet to supply
   the optical coefficients or the authored motion.
 - Next: check which water coefficients Unreal serializes for an editor material and define their
   mapping to `WaterSurface`, beginning with tint, extinction, ripples and flow on the two pools.
-  Keep each surface's bounds and motion independent, and verify with the captured scene and with
-  a small controlled pair of water surfaces.
+  Compare imported and explicitly authored pairs with different absorption, turbidity,
+  ripple strength and current. Record units, defaults and unsupported parameters. Verify
+  the captured scene and the small pair with reversed declaration order.
 - Done when: the two imported surfaces retain their own recognizable optical properties and
-  motion across view changes.
-- Related: app.scope.model.016, std.prism.materials.010, std.prism.materials.019, std.prism.gi.007.
+  motion across view changes. Confirm bounds, flow direction and per-body fallbacks
+  when one pool lacks an optical parameter.
+- Related: app.scope.model.016, std.prism.materials.010, std.prism.materials.019,
+  std.prism.gi.007, std.prism.materials.038
+
+### std.prism.materials.023 — Preserve leaf coverage and shading across imported foliage levels
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: add an imported alpha-tested crown without authored distant meshes alongside the
+  jungle fixture's opaque two-sided leaves. Film a slow dolly and a grazing sun with wind
+  off, then on. Compare automatic levels, authored proxies and full geometry at equal
+  projected crown area. Sweep mip levels independently of geometric detail.
+- Done when: the replay flags regressions against recorded per-distance tolerances for
+  silhouette overlap, backlit transmission, shadow coverage and temporal flicker.
+  Report shaded fragments per covered pixel and GPU time for camera and shadow passes.
+  Use the failing band to choose between coverage-preserving mips and geometry changes.
+- Related: std.prism.materials.009, std.prism.geometry.003, std.prism.validation.019
+
+### std.prism.materials.024 — Preserve painted terrain features across mesh levels
+
+- Tags: #feature #test #rendering #3d #streaming
+- Next: paint a triangular weight stripe parallel to Z on a flat two-layer tile, 2 m wide
+  with peak one at X = 16 or 17 m. Sweep grid steps 1, 2, 4 and 8 m. Compare a per-node
+  paint error with independently streamed, area-filtered weight maps with shared borders.
+  Keep vertex weights as fallback. Repeat on oblique riverbanks and slope-driven paint.
+- Evidence: at 2 m spacing the stripe integral doubles or vanishes by phase with zero
+  elevation error. A Python model of [flightSample](../bench/render-benchmark/terrain/flight.swg)
+  found 14.79% dominant-layer changes at 8 m versus 1 m before shading. Recheck natively
+  using 4,096 integer XZ pairs from Python Random(91), drawing X in [0,1024) then Z in
+  [0,2048), and the cooked triangle diagonal. These are uniform forced levels.
+- Done when: both stripe phases remain visible at 80 m depth, 1080p and 60° vertical FOV.
+  Bound integrated weight loss and temporal drift against the finest reference at equal
+  budgets. Check raster, traced lighting and scatter masks across page misses and rebases.
+- Related: std.prism.geometry.002, std.prism.materials.025, std.prism.validation.021
+
+### std.prism.materials.025 — Reduce the cost of triplanar terrain shading
+
+- Tags: #optim #gpu #rendering #3d
+- Next: collect active axis and layer histograms, sampled mips and GPU time per covered
+  pixel in [terrainPlane](../std/modules/prism/src/renderer/shaders/material.swg). Separate
+  flat ground, cliffs and four-way blends. Compare a dominant-layer path and cached
+  distant materials, including cache update traffic and the cost of abrupt turns.
+- Evidence: three projections, four painted layers and three bound maps allow up to 36
+  texture samples per shading point. Zero weights and weak axes already skip work.
+- Done when: retain only paths with a measured GPU benefit at matched coverage, normal
+  variance and roughness. Verify macro variation, texture phase at negative origins,
+  height blending and agreement with traced shading across mip changes.
+- Related: std.prism.materials.024, std.prism.validation.020, std.prism.validation.021
+
+### std.prism.materials.026 — Check terrain relief after late height-map arrivals
+
+- Tags: #test #investigate #gpu #rendering #3d #streaming
+- Next: delay the metallic-roughness map carrying height while the colour map is ready.
+  Keep a visible patch stationary through fallback, coarse mip and fine mip arrival.
+  Compare its height cache and shadow depth with a preloaded run at the same final mip.
+- Evidence: terrainReady accepts secondary texture fallbacks. TerrainPatch.record builds
+  the height cache before the patch becomes visible. Verify the invalidation path.
+- Done when: cold and warm runs converge without camera motion or patch eviction. If
+  stale, refresh on the relevant binding or mip revision, blend the new heights and
+  verify no repeated dispatch at stable residency. Cover cancellation and reload.
+- Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021
+
+### std.prism.materials.027 — Preserve small simulated waves at high elevations
+
+- Tags: #bug #test #gpu #rendering #3d
+- Next: pass 1,024 phases of a ±0.10 m sine through [writeTexels](../std/modules/prism/src/renderer/water/shallowwatertexture.swg)
+  at levels 0, 100, ±500, ±1,000 and ±2,000 m. Read back heights and slopes. Store
+  residual heights relative to an explicit grid datum and reconstruct consistently in
+  the surface, CPU elevation range, caustics and wetness. Vary the body's nominal level
+  independently and include dry neighbours.
+- Evidence: a Python f32-to-binary16 probe of absolute elevation gives five values at
+  100 m and one at 500 m. Subtracting the datum after sampling loses the wave.
+- Done when: keep RMS height error below 1 mm for this probe, preserve crest-to-trough
+  height and match the sea-level crossing sequence, wet marks and shading after translation.
+- Related: std.prism.materials.008, std.prism.materials.020, std.prism.materials.029
+
+### std.prism.materials.028 — Match water normals to the blended shoreline position
+
+- Tags: #bug #test #gpu #rendering #3d
+- Next: join two constant levels 25 cm apart across the 2.2 m shallowWeight band.
+  Disable ripples, swell and breakers. Compare the tangents in waterVertexAt with
+  finite differences of the final displaced position. Include the displacement
+  difference times the blend gradient for all components, including horizontal chop.
+- Evidence: over 30 cm centred in the band, the analytic surface tilts 9.62° while
+  both component slopes are zero. The current weighted slope misses this contribution.
+- Done when: the flat probe agrees within 1° away from corners. Sweep all four edges,
+  corners, reversed currents and ring changes with moving waves and check for finite
+  normals and continuous reflected highlights against the displaced mesh.
+- Related: std.prism.materials.019, std.prism.materials.033
+
+### std.prism.materials.029 — Use parallel optical paths for orthographic immersion
+
+- Tags: #bug #test #gpu #rendering #3d
+- Next: look vertically up from 2 m below a flat surface with a 0.1 m near plane,
+  extinction 0.35 per metre and uniform background. Isolate direct transmission.
+  Compare paintWaterMedium and the underside in paintWater. Use the per-pixel near
+  origin for orthographic rays independently of the perspective crossing mask.
+- Evidence: viewport.z selects orthographic projection and viewport.w marks the mask.
+  The latter alone selects the underside origin. The formula gives 49.66% at centre
+  and 15.19% at a 5 m offset, versus 51.43% along each parallel 1.9 m segment.
+- Done when: transmission stays within one percentage point of the reference across
+  the plane and remains continuous at an opaque foreground edge. Preserve perspective
+  crossings and total internal reflection with and without multisampling.
+- Related: std.prism.materials.019, std.prism.validation.024
+
+### std.prism.materials.030 — Reduce numerical damping of shallow waves
+
+- Tags: #optim #test #3d
+- Next: use the standing wave in std.prism.validation.023 to compare the current
+  hydrostatic local Lax–Friedrichs flux with limited MUSCL reconstruction, SSP-RK2
+  time integration and a positivity-preserving HLL variant. Isolate each change at
+  equal resolution and at equal runtime. Retain robust treatment of nearly dry faces.
+- Evidence: at 30 cm spacing the Python closed-basin model retains 56.92% of the
+  initial mode after one period despite negligible mass drift and no friction.
+- Done when: reduce amplitude error at matched cost without increasing phase error,
+  losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
+  open-boundary fluxes and foam transport on the native suite before switching defaults.
+- Related: std.prism.validation.023, std.prism.materials.021, std.prism.materials.031
+
+### std.prism.materials.031 — Decouple the shallow solve from render cadence
+
+- Tags: #design #test #3d
+- Next: call ShallowWater.advance for identical physical durations at 24, 60 and
+  120 Hz, then with jitter and a long frame. Compare the current truncated final
+  substep with a physics accumulator respecting the CFL bound and interpolated display.
+  Define how sample time, boundary forcing, wet marks, spray and foam follow the clock.
+- Evidence: after three periods at 32 cells per wavelength the Python probe retains
+  19.18% at 24 Hz and 16.99% at 120 Hz. Both use the same initial conditions.
+- Done when: identical forcing yields matching physical states at shared physics times
+  within documented precision. Bound display lag and catch-up work, account for elapsed
+  time and check that impact particles are emitted exactly once per event.
+- Related: std.prism.validation.023, std.prism.materials.018, std.prism.materials.034
+
+### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
+
+- Tags: #feature #test #gpu #rendering #3d
+- Next: measure significant wave height, peak period, directional spread, slope variance
+  and spatial autocorrelation of the [FFT bands](../std/modules/prism/src/renderer/water/shaders/waterspectrum.swg).
+  Compare deep and finite-depth targets such as JONSWAP and TMA. Test projected footprint
+  filtering and transfer lost slope variance to normals and roughness. Include Gerstner fallback.
+- Evidence: Tern Inlet uses three 64² domains of 100, 25 and 6.25 m. Along a grid axis
+  the largest band fades from 44 to 104 m independently of focal length and resolution.
+- Done when: report spectral errors and repetition at fixed wind and seed. Bound highlight
+  drift, shimmer and energy loss through ring changes, zoom, low grazing and aerial views
+  against a dense reference. Record GPU cost per band and the effect of sharing FFTs across
+  views with identical time and parameters.
+- Related: std.prism.materials.020, std.prism.materials.033, std.prism.materials.035
+
+### std.prism.materials.033 — Couple incident ocean waves to coastal flow
+
+- Tags: #feature #test #3d
+- Next: send one known wave into a constant-depth coastal strip. Record incident,
+  reflected and transmitted height, discharge and phase at gauges across the overlap.
+  Compare independent boundary forcing with a spectral relaxation band and an absorbing
+  outlet. Repeat on a slope with a current and an irregular sea.
+- Evidence: Tern Inlet combines a nominal 2.83 s deep-water period, 4.25 s analytic
+  shore period and 3.65 s southern forcing. The 2.2 m visual blend imposes no flux match.
+- Done when: lower spurious reflection and phase discontinuity against the independent
+  baseline, close the volume balance including sources and outlets, and preserve authored
+  river flow. Document the range where the depth-averaged approximation is valid.
+- Related: std.prism.materials.028, std.prism.materials.032, std.prism.validation.023
+
+### std.prism.materials.034 — Keep water phases continuous over long sessions and rebases
+
+- Tags: #bug #test #gpu #rendering #3d
+- Next: sample 61 instants one sixtieth of a second apart starting at 0, 86,400,
+  262,144 and 604,800 seconds. Compare FFT phase, advected ripple UVs and inlet forcing
+  with reduced double-precision phases. Preserve continuity per frequency and along
+  negative world coordinates when shifting the grid origin.
+- Evidence: the public time is f64. The absolute f32 time in WaterPass.of leaves only
+  17 distinct samples after seven days. The inlet sweep also narrows unwrapped phases.
+- Done when: phase increments track the double reference across day and wrap boundaries
+  without repeated or skipped motion at 60 Hz. A rebase leaves the same world point at
+  the same phase in the geometry, foam, capillary maps and caustics.
+- Related: std.prism.materials.031, std.prism.materials.032
+
+### std.prism.materials.035 — Retain and advect offshore whitecaps
+
+- Tags: #feature #memory #gpu #rendering #3d
+- Next: compare instantaneous crest compression with foam history advected by current
+  and surface motion per spectral band. Seed from compression, decay in physical time
+  and test the transition into transported shallow foam without double injection.
+- Done when: a crest leaves a drifting trail with measurable lifetime and no visible
+  reset at ring snaps or rebases. Check calm decay, current reversal, camera cuts and
+  independent views. Record history bytes, GPU time and coverage against matched footage.
+- Related: std.prism.materials.018, std.prism.materials.032, std.prism.materials.034
+
+### std.prism.materials.036 — Preserve extinction over long clear-water paths
+
+- Tags: #bug #test #rendering #3d
+- Next: compare waterOptics with Beer–Lambert on known receiver distances below,
+  at and above 80 m. Separate the missing-depth fallback from a measured path.
+  Compare an extinction-based cutoff with direct evaluation for finite paths.
+- Evidence: the 80 m cap gives 44.93% direct transmission over 200 m at 0.01 per
+  metre versus 13.53% analytically. Test clear water alongside the default coefficients.
+- Done when: known finite paths match the per-channel reference to one percentage
+  point, including camera immersion. Define the sky and absent-depth cases explicitly
+  and keep scattering finite at zero extinction.
+- Related: std.prism.validation.024, std.prism.materials.029
+
+### std.prism.materials.037 — Bound water capture and caustic work by visible bodies
+
+- Tags: #optim #gpu #rendering #3d
+- Next: sweep 1, 8, 9, 32 and 128 bounded surfaces on and off screen. Count accepted
+  bodies, coverage, receiver tests and capture time. Test conservative bounds covering
+  waves, folds, immersion and refracting sources outside the viewport. Compare screen
+  tile lists with the full loop in lightReceivers. Skip capture when no pass needs it.
+- Evidence: simulated bodies bypass initial frustum rejection. The eight inline entries
+  change storage only. At 4K, 32 eligible bodies allow up to 66.36 million receiver-body
+  tests before rejection at half resolution per axis.
+- Done when: match the full reference through edge crossings, submerged views and overlapping
+  bounds. Show zero unnecessary captures in the empty case and a GPU p95 reduction for
+  sparse views. Record list construction time and peak memory.
+- Related: std.prism.materials.008, std.prism.materials.020, std.prism.materials.038
+
+### std.prism.materials.038 — Select the correct medium where water bodies overlap
+
+- Tags: #design #test #rendering #3d
+- Next: move between adjacent pools, an estuary and vertically overlapping surfaces
+  with contrasting turbidity. Reverse declaration order, include equal nominal levels
+  and place dry simulation cells over a wet body. Compare the selected camera medium,
+  crossing mask and strongest caustic projection with the actual wet intervals.
+- Evidence: the camera pass retains one eligible body by nominal elevation. Caustics
+  choose the largest absolute focus independently.
+- Done when: document ownership at ties and intersections. Equivalent scenes give the
+  same wet mask, extinction and receiver lighting in either order without double
+  attenuation or a dry body hiding the correct medium.
+- Related: std.prism.materials.019, std.prism.materials.022, std.prism.materials.037
+
+### std.prism.materials.039 — Keep large shallow-water fields resident on the GPU
+
+- Tags: #optim #memory #gpu #3d
+- Next: separate flux, wetness, curvature, half conversion, upload and waits in
+  [ShallowWaterTexture.update](../std/modules/prism/src/renderer/water/shallowwatertexture.swg).
+  Compare dirty tile uploads with a resident compute solve. Define bounded queries
+  for gameplay, immersion range and breaker tracking, and preserve the CPU fallback.
+- Evidence: two RGBA16F textures plus optional wetness cost 16 or 24 bytes per cell
+  per full update. At 1,024² with wetness that is 24 MiB per update or 1,440 MiB/s
+  at 60 Hz, excluding driver copies.
+- Done when: compare end-to-end p95, transfer volume, peak memory and query latency
+  against the dense CPU and active tile paths. Avoid full-field readback per frame.
+  Match depth, discharge, foam and wetness within recorded numerical tolerances through
+  tile changes and delayed GPU completion.
+- Related: std.prism.materials.021, std.prism.validation.023, std.prism.materials.027

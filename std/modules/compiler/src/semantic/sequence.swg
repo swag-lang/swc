@@ -351,7 +351,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return offset
     }
 
-    let element    = record.kind == .String ? Native.U8 : record.element
+    let element    = sequenceElement(body, record)
     let size       = strideOf(body, element, node)
     let isPointer  = record.kind == .BlockPointer
     let isKnown    = offset.kind == .Constant
@@ -462,6 +462,19 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     let result  = Operand.place(element, builder.markElement(builder.compute(.Add, .I64, start, distance), room, size), isApart ? 0 : base.bits, flags)
     body.lastElement = {result.first, number, 0, room, size}
     return result
+}
+
+// A read-only sequence of boxed values also lends read-only views of their payloads.
+func sequenceElement(body: *Body, record: TypeRecord)->TypeId
+{
+    if record.kind == .String
+    {
+        return Native.U8
+    }
+
+    return record.flags & .Const and body.kindOf(record.element) == .Any
+           ? body.program.types.withFlags(record.element, .Const)
+           : record.element
 }
 
 // Returns the number of elements that bounds the addresses of the elements of `value`, or zero when none does.

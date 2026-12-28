@@ -95,8 +95,9 @@ time, you can use '#assert' to verify their values during compilation.
 /**
 # Floating-Point Values
 
-Floating-point literals use standard C-style notation. This makes them familiar and
-easy to read for developers coming from C or C++ backgrounds.
+A decimal point in a numeric literal needs a digit immediately after it. Write
+`1.0` and `2.0e3` for values with a decimal point. A dot followed by a name
+starts member access, as in `1.limit(2)`.
 */
 #test
 {
@@ -116,6 +117,10 @@ easy to read for developers coming from C or C++ backgrounds.
 
     let e = -1e-1
     Swag.require(e == -0.1)
+
+    func limit(value, ceiling: s32)->s32 => value < ceiling ? value : ceiling
+    Swag.require(1.limit(2) == 1)
+    Swag.require(2.0e3 == 2000.0)
 }
 
 /**

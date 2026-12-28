@@ -113,6 +113,14 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         Swag.require(Slice.equals(result.image.pixels.toSlice(), reference.image.pixels.toSlice()))
         Swag.require(Slice.equals(original.pixels.toSlice(), Input))
 
+        batch.clear()
+        batch.invert()
+        let tiled = expect batch.runTiled(ref original, 268, profile: ref profile, trace: ref trace)
+        Swag.require(tiled.placement == .Cpu and trace.decision.reason == .GpuFailed)
+        Swag.require(trace.fallbackError.value() is Gpu.VulkanStartupError and trace.tileCount == 0)
+        Swag.require(Slice.equals(tiled.image.pixels.toSlice(), Expected))
+        Swag.require(Slice.equals(original.pixels.toSlice(), Input))
+
         var image = Image.create(2, 1, .RGBA8, Input)
         var failure: Swag.Error
         discard catch image.invert(.Gpu) into failure

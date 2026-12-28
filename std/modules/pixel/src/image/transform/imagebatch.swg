@@ -46,7 +46,9 @@ public struct ImageBatchTrace
         waits:              u64
         pipelinesCreated:   u64
         pipelineReuses:     u64
-        deviceMemoryBytes:  u64     // Live device heap usage immediately before submit, including borrowed allocations.
+        tileCount:          u32     // Completed readbacks in a tiled run, including before an Auto retry.
+        peakTileBufferBytes: u64    // Table plus reusable upload, storage and readback buffer capacities.
+        deviceMemoryBytes:  u64     // Peak observed live heap usage before submit, including borrowed allocations.
     }
 }
 
@@ -129,6 +131,92 @@ public impl ImageBatch
     {
         var result = try .evaluate(source, placement, device, null, profile, trace)
         return {#move result.image, result.placement}
+    }
+
+    // Runs a batch with a bounded set of GPU buffers. The returned image owns
+    // all its pixels. The borrowed source remains unchanged even on failure.
+    //
+    // GPU tiles support a nonempty sequence of gamma, contrast and invert on
+    // straight RGBA8 or BGRA8. The budget covers a 256-byte table and three
+    // reusable buffers of equal size, with a minimum of 268 bytes. It excludes
+    // the host images, pipeline and driver allocations. CPU accepts any ordinary
+    // batch. Auto retries the entire sequence natively if the GPU run fails.
+    mtd const runTiled(source: *const Image, budgetBytes: u64, placement = Swag.ComputePlacement.Auto,
+                       device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
+                       trace: maybe *ImageBatchTrace = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
+        where waits
+        where ends trace
+    {
+        if placement != .Cpu and device
+        {
+            let backend: Gpu.IDevice = device
+            return try .evaluateTiled(source, budgetBytes, placement, backend, profile, trace, device.hasHardwareCompute())
+        }
+
+        return try .evaluateTiled(source, budgetBytes, placement, null, profile, trace)
+    }
+
+    // Tests can supply a software device and interrupt execution after a
+    // readback, while the partially written result is still private.
+    internal mtd const evaluateTiled(source: *const Image, budgetBytes: u64, placement: Swag.ComputePlacement,
+                                     device: maybe Gpu.IDevice, profile: maybe *const Swag.ComputeProfile = null,
+                                     trace: maybe *ImageBatchTrace = null, compatible = true,
+                                     progress: maybe func||(u32) fail = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
+        where waits
+        where ends trace
+    {
+        if trace
+        {
+            deref trace = {}
+        }
+        discard try .preflight(source, false, false)
+        let layout = imageTileLayout(source.byteCount, budgetBytes, device)
+        var legal = compatible and layout.count != 0 and not .steps.isEmpty() and source.alphaMode == .Straight and
+                    (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8)
+        for step in .steps
+        {
+            if step.operation != .Gamma and step.operation != .Contrast and step.operation != .Invert
+            {
+                legal = false
+                break
+            }
+        }
+        if placement == .Gpu and not legal
+        {
+            fail ImageProcessingError{"Tiled GPU batches require straight RGBA8 or BGRA8, only gamma, contrast or invert, and at least 268 buffer bytes on a compatible device"}
+        }
+
+        var decision = imageTileDecision(placement, profile, source.byteCount, .steps.count, layout, legal, device != null)
+        var failure: Swag.Error
+        var stats: ImageTileStats
+        if decision.placement == .Gpu
+        {
+            var table: [256] u8
+            for step, i in .steps
+            {
+                appendBatchColor(ref table, step, i != 0)
+            }
+            var image = #move catch executeImageTiles(source, layout, ref table, device, ref stats, trace != null, progress) into failure orelse Image{}
+            if failure.isEmpty()
+            {
+                if trace
+                {
+                    deref trace = stats.report(placement, decision)
+                }
+                return {#move image, .Gpu}
+            }
+            if placement == .Gpu or Swag.isCancelled()
+            {
+                try failure.raise()
+            }
+            decision.placement = .Cpu
+            decision.reason = .GpuFailed
+        }
+        if trace
+        {
+            deref trace = stats.report(placement, decision, ref failure)
+        }
+        return {.executeNative(source), .Cpu}
     }
 
     // Runs two independent batches from one source and returns two owned images.
@@ -445,18 +533,7 @@ impl ImageBatch
                 }
                 if gpu
                 {
-                    let next = batchColorTable(step)
-                    if pendingColor
-                    {
-                        for i in table.count
-                        {
-                            table[i] = next[table[i]]
-                        }
-                    }
-                    else
-                    {
-                        table = next
-                    }
+                    appendBatchColor(ref table, step, pendingColor)
                 }
                 pendingColor = true
 
@@ -591,6 +668,22 @@ impl ImageBatch
     }
 }
 
+private func appendBatchColor(table: *([256] u8), step: ImageBatchStep, pending: bool)
+{
+    let next = batchColorTable(step)
+    if pending
+    {
+        for i in 256
+        {
+            (deref table)[i] = next[(deref table)[i]]
+        }
+    }
+    else
+    {
+        deref table = next
+    }
+}
+
 private func batchColorTable(step: ImageBatchStep)->[256] u8
 {
     switch step.operation
@@ -668,4 +761,21 @@ private func executeImageBatchPairPlans(first, second: *const ImageBatchPlan, so
                         pipelineReuses: result.computeStats.pipelineReuses, deviceMemoryBytes: result.deviceMemoryBytes}
     }
     return {#move result.first, #move result.second, .Gpu}
+}
+
+impl ImageTileStats
+{
+    mtd const report(requested: Swag.ComputePlacement, decision: Swag.ComputeDecision, failure: maybe *Swag.Error = null)->ImageBatchTrace
+    {
+        var result = ImageBatchTrace{requested: requested, decision: decision, deviceName: .name,
+                       tileCount: .tiles, imageUploads: .uploads, uploadBytes: .uploaded, readbackBytes: .downloaded,
+                       dispatches: .dispatches, barriers: .barriers, copies: .copies, submissions: .submitted,
+                       waits: .waited, pipelinesCreated: .pipelines, pipelineReuses: .reuses,
+                       deviceMemoryBytes: .memory, peakTileBufferBytes: .peak}
+        if failure
+        {
+            result.fallbackError = #move deref failure
+        }
+        return #move result
+    }
 }

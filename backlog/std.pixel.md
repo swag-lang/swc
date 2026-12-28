@@ -738,6 +738,10 @@ ships; history lives in Git, not here.
 - An explicit `ImageBatch.runPair` now records two branches from one immutable upload, reuses their
   alternate image slots and publishes both results after a single submit, readback and wait. CPU,
   software Vulkan and a no-driver Auto retry validate the shared-source contract.
+- `ImageBatch.runTiled` bounds upload, storage, readback and table bytes for straight RGBA8/BGRA8
+  gamma, contrast and invert chains. Its trace counts actual work per tile. Auto can discard
+  privately completed stripes after device failure and run against the original source. Next
+  extend tiled scheduling to neighboring filters with explicit halo requirements.
 - Track host and device versions, borrowed textures, row pitch, dirty regions and last use. A host read
   waits only for the required output. A host write invalidates stale device regions. Reuse compatible
   textures across painter and image processing on the same device. Do not require a render target for

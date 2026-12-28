@@ -396,7 +396,7 @@ private func recordPairOutput(commands: *Gpu.CommandList, tracker: *Gpu.ComputeR
     commands.barrier(Gpu.Barrier.ofBuffer(source, .CopySource, .AnyRead))
 }
 
-private func observeImageCommands(device: Gpu.IDevice, commands: *const Gpu.CommandList, trace: bool)
+internal func observeImageCommands(device: Gpu.IDevice, commands: *const Gpu.CommandList, trace: bool)
     ->struct { barriers, copies, memory: u64 }
 {
     var result: #returntype

@@ -154,6 +154,13 @@ batch.gamma(2.2)
 let result = try batch.runWithHistogram(ref image)
 ```
 
+Use `batch.runTiled(ref image, budgetBytes: 64 * 1024, placement: .Gpu)` for a local
+sequence of gamma, contrast and inversion on straight RGBA8 or BGRA8. It applies the composed
+table with the same three reusable upload, storage and readback buffers per tile. The budget counts
+these buffers and the lookup table. The returned host image is published after all tiles complete.
+Auto with a profile includes each tile submission in its estimate and can restart from the source
+on CPU after a GPU failure. The trace reports tile count and peak requested tile buffer bytes.
+
 The headless `pixel-compute.swgs` example runs this sequence with an explicit placement
 policy and checks it against native processing. Run it in Auto or require compatible hardware.
 

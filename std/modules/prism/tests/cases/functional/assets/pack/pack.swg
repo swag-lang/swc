@@ -142,6 +142,94 @@ func parses(bytes: [..] const u8)->bool
     Swag.require(whole.toSlice() == expected(pack.ranges.toSlice(), 0, 70_005).toSlice())
 }
 
+// Records the staging buffers submitted by pack sources with identical stored spans.
+struct PackSpanSource
+{
+    memory:       Streaming.MemorySource
+    destinations: HashSet!{u64}
+    capacity:     u64
+}
+
+impl Streaming.ISource for PackSpanSource
+{
+    mtd impl decompresses(_: Streaming.Codec)->bool => false
+
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
+    {
+        for read in reads
+        {
+            discard .destinations.add(cast(u64, read.destination.buffer))
+            .capacity = read.destination.count
+        }
+
+        let source: Streaming.ISource = ref .memory
+        source.submit(reads, completions)
+    }
+}
+
+// Mounts remain live as the caller visits each one. An idle mount releases its hold on
+// the read buffer so that the next mount can reuse it, including on the way back.
+#test
+{
+    const Mounts = 100
+    const Burst  = 512 * 1024
+    let bytes = testBytes(Burst, 23, true)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    let parts: [1] [..] const u8 = [bytes.toSlice()]
+    writer.addRaw(BufferKind, "buffer", parts, [], 1)
+    let stored = writer.finish()
+    let index  = expect Streaming.Pack.Index.parse(stored.toSlice())
+    var storage: PackSpanSource
+    storage.memory.add("pack", stored.toSlice())
+    var packs: [Mounts] Streaming.Pack.Source
+    for ref pack in packs
+    {
+        pack.openBorrowed(ref index, "pack", ref storage)
+        let loaded = expect pack.readResource("buffer")
+        Swag.require(loaded.toSlice() == bytes.toSlice())
+    }
+
+    let revisited = expect packs[0].readResource("buffer")
+    Swag.require(revisited.toSlice() == bytes.toSlice())
+    Console.printf("pack staging after % mounts: % distinct read buffers, % bytes each\n", Mounts, storage.destinations.count, storage.capacity)
+    Swag.require(storage.destinations.count == 1, "idle pack sources held separate staging buffers")
+}
+
+// Cancelling a read leaves its block with the source until the inner read completes.
+#test
+{
+    let pack  = testPack()
+    let index = expect Streaming.Pack.Index.parse(pack.bytes.toSlice())
+    let range = index.part(index.find("texture"), 4)
+    var first, second: FakeSource
+    first.add("first", cast(string, pack.bytes.toSlice()))
+    second.add("second", cast(string, pack.bytes.toSlice()))
+    var a, b: Streaming.Pack.Source
+    a.openBorrowed(ref index, "first", ref first)
+    b.openBorrowed(ref index, "second", ref second)
+    var loader = Streaming.Loader.create({manual: true})
+    let cancelled = loader.request({source: ref a, resource: "texture", offset: range.offset, size: range.size})
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(first.heldCount() == 1)
+    loader.release(cancelled)
+
+    let kept = loader.request({source: ref b, resource: "texture", offset: range.offset, size: range.size})
+    loader.pump(ref delivered)
+    Swag.require(second.heldCount() == 1)
+    Swag.require(first.held[0].read.destination.buffer != second.held[0].read.destination.buffer,
+                 "a read reused the block of an outstanding cancellation")
+    second.flush()
+    loader.waitFor(kept)
+    Swag.require(loader.state(kept) == .Ready and loader.data(kept) == pack.levels[4].toSlice())
+
+    first.flush()
+    loader.waitFor(cancelled)
+    Swag.require(loader.state(cancelled) == .Released)
+    loader.release(kept)
+    Swag.require(a.isIdle() and b.isIdle())
+}
+
 // Two consumers can send the first reads to the same pack concurrently. Each loader
 // must get its own completion once, including when the inner source finishes inline.
 #test

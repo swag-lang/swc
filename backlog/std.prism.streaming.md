@@ -1110,25 +1110,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   any request's bytes, cancellation or error result.
 - Related: std.assets.002
 
-### std.prism.streaming.027 — Bound idle staging memory across mounted packs
-
-- Tags: #optim #memory #archive #3d #streaming
-- Evidence: `Pack.Source.giveStaging` trims free blocks against each
-  source's historical peak. Mounted sources survive until the
-  renderer's catalog is released, so sequential visits can keep
-  several inactive packs' previous staging allocations. A hundred
-  idle sources that each retain 8 MiB can hold 800 MiB of CPU memory.
-- Next: measure staging memory across a region walk and revisit.
-  Compare sharing arenas among mounts with trimming inactive
-  arenas against a common ceiling.
-  Visit 100 packs with an 8 MiB burst each, then keep one active. Sample in-use,
-  free and returned bytes per source after each transition. Repeat with outstanding
-  read leases and measure cold faults and p99 latency when returning to the first pack.
-- Done when: idle staging remains bounded by the shared policy and
-  revisiting a pack still delivers the same data within a measured
-  latency budget.
-- Related: std.prism.streaming.001, std.prism.streaming.026
-
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
 - Tags: #bug #robustness #memory #rendering #3d #streaming
@@ -1192,7 +1173,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   stays busy, including a pause between selection and submission.
 - Done when: each retired pack is reclaimed after its own work
   drains and stays alive across delayed submission.
-- Related: std.prism.streaming.003, std.prism.streaming.027
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
 
@@ -1210,7 +1191,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: measured peak staging includes concurrent compressed
   inputs and destinations, with the budget exceeded only for
   documented progress cases.
-- Related: std.prism.streaming.001, std.prism.streaming.027
+- Related: std.prism.streaming.001
 
 ### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
 
@@ -2298,7 +2279,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   oversized request. Report private committed bytes, RSS or PSS, page faults and admission
   wait p99 under pressure. Release one consumer mid-decode and verify no deadlock, double
   charge or growth across three identical load and unload cycles.
-- Related: std.prism.streaming.027, std.prism.streaming.040, std.prism.streaming.161
+- Related: std.prism.streaming.040, std.prism.streaming.161
 
 ### std.prism.streaming.171 — Measure Vulkan fragmentation under Prism allocation churn
 

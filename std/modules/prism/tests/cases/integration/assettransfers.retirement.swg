@@ -49,6 +49,36 @@ func finishService(renderer: *Renderer)
     Swag.require(reused.index == entry.index)
 }
 
+// Cache maintenance keeps service available after all submitted uploads have completed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Burst = 24 * 1024 * 1024_u64
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let buffer = expect device.createStreamDestination({size: Burst, usage: .Storage})
+    defer gpu.destroyBuffer(buffer)
+    var data: Array!{u8}
+    data.resize(Burst)
+    device.setTransferCapture(true)
+    expect gpu.writeBuffer(buffer, 0, data.toSlice())
+    device.setTransferCapture(false)
+    let sequence = device.latestTransferSequence()
+    device.sealStreamBatch()
+    Threading.waitUntil("the burst retires outside a rendered frame", func|device, sequence|()->bool
+    {
+        device.collectStreamTransfers()
+        return device.streamDone(sequence) and not device.completedTransferRecordings()
+    })
+
+    let before = device.stats().usedBytes
+    Swag.require(renderer.isStreamingSettled() and device.hasPendingStagingTrim())
+    finishService(ref renderer)
+    Swag.require(not device.hasPendingStagingTrim() and device.stats().usedBytes + Burst <= before)
+}
+
 // The last completed transfer remains pending service until its callback and host storage retire.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

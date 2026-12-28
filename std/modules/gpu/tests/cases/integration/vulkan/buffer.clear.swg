@@ -56,3 +56,40 @@ func checkDeviceBuffer(device: *VulkanDevice, initial: [..] const u8, streamed: 
     expect checkDeviceBuffer(device, Initial, true)
     Swag.require(device.stats().validationMessages == 0)
 }
+
+// A streaming owner keeps charging a destroyed buffer while a recorded copy can still use it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1"})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    var release = Sync.Event.create()
+    var worker: Swag.Work
+    Diagnostics.submitTransferWork(device, ref worker, func|ref release|() { release.wait() })
+    defer
+    {
+        release.signal()
+        worker.wait()
+        device.drainStreamTransfers()
+    }
+
+    device.setTransferCapture(true)
+    let buffer = expect gpu.createBuffer({size: 4, usage: .Storage}, "data")
+    device.setTransferCapture(false)
+    let sequence = device.latestTransferSequence()
+    device.sealStreamBatch()
+    device.destroyTrackedBuffer(buffer)
+    expect device.beginStreamingUploads()
+    device.endStreamingUploads()
+    Swag.require(not device.streamDone(sequence) and device.bufferAwaitingRetirement(buffer))
+    Swag.require(device.stats().retiringBytes >= 4)
+
+    release.signal()
+    worker.wait()
+    device.drainStreamTransfers()
+    expect device.beginStreamingUploads()
+    device.endStreamingUploads()
+    Swag.require(device.streamDone(sequence) and not device.bufferAwaitingRetirement(buffer))
+    Swag.require(not device.stats().retiringBytes and not device.stats().validationMessages)
+}

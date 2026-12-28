@@ -926,35 +926,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   while the next demand sample is still being measured.
 - Related: std.prism.streaming.001, std.prism.141
 
-### std.prism.streaming.010 — Account for committed memory in the cluster page pool
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: a full-size `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
-  The mesh residency budget counts page payloads.
-  A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
-  while contributing only 4 KiB to the budget.
-- Fixed: a failed first write now releases its empty chunk. Under a 32 MiB
-  Vulkan device budget, the failed chunk held 8,388,624 bytes before the fix.
-  After GPU retirement it now holds zero, and another buffer of the same size fits.
-- Measured: `Renderer.memoryReport` exposes occupied page bytes and live buffer
-  allocations separately. On Lavapipe, one 4 KiB page in each of 100 chunks
-  kept 838,862,400 bytes of buffer allocations for 409,600 bytes of pages,
-  including four guard words per chunk. Vulkan held 1 GiB across its allocator
-  blocks at that point. Filling a free run committed no new buffer, and a
-  relocation replay copied all 400 KiB into one additional 8 MiB chunk before
-  releasing the old ones.
-- Fixed: new chunks are sized against the geometry ceiling, charging existing
-  live chunks and Vulkan buffer requirements. Free runs remain reusable when
-  no additional commitment fits. A 1,664-byte root now uses 1,680 bytes under
-  a 1,680-byte allowance, down from 8,388,624 bytes before the change.
-- Next: use commitments for classic refinement admission and reclaim sparse
-  chunks that survive a lower ceiling. Check the temporary duplicate and the
-  last readers when changing live page references.
-- Done when: the budget reflects actual allocations, failed placements
-  leave no empty allocations, and residency still preserves fallback
-  geometry under the existing mandatory-tail rules.
-- Related: std.prism.geometry.001, std.prism.streaming.001
-
 ### std.prism.streaming.018 — Measure separate residency for color and data uses
 
 - Tags: #optim #rendering #image #3d #streaming
@@ -1137,22 +1108,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   admission slots for detail.
 - Related: std.prism.streaming.050
 
-### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
-
-- Tags: #bug #optim #memory #image #3d #streaming
-- Evidence: the renderer suppresses every planned image raise
-  while any image drop is incomplete. An independent 1 MiB
-  texture tail may already be prepared with 2 MiB of current
-  logical room and enough GPU memory. It still waits for the
-  drop that a larger raise needs.
-- Next: hold the unrelated drop's preparation or transfer
-  ticket and let the small texture use the room available
-  before the drop completes. Keep admission of the larger
-  raise tied to the bytes actually reclaimed.
-- Done when: the small texture becomes resident during the
-  pending drop, and both the logical and GPU budgets hold.
-- Related: std.prism.streaming.066
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Tags: #optim #3d #streaming
@@ -1169,28 +1124,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: attaching a small batch adds work proportional to
   the new catalog rows and actual slot changes, and later handoffs
   render the new meshes with matching bounds.
-
-### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
-
-- Tags: #optim #memory #gpu #3d #streaming
-- Evidence: Vulkan keeps the upload blocks added by each
-  streaming burst. Fence completion makes them reusable but
-  schedules no trim. With an explicit memory cap a later
-  denial can free a completed block. Without a cap, an idle
-  burst's high watermark can stay allocated and compete for
-  shared memory on an integrated GPU.
-- Next: stream a large temporary asset, retire it and service
-  transfers until its fence completes. Measure retained staging
-  while rendering a small stable set. Trim idle blocks above
-  a bounded cache while continuing to reuse active sizes.
-  Compare capped and uncapped devices with all four transfer batches occupied.
-  After the burst run a small stable scene and then service without draws. Record
-  bytes reusable versus still fenced, host-visible heap pressure, trim latency and
-  reallocation cost on the next burst on both shared and dedicated memory.
-- Done when: staging shrinks after the burst without freeing
-  blocks still referenced by transfers or reallocating on
-  every steady-state upload.
-- Related: std.prism.streaming.027
 
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 

@@ -1446,6 +1446,134 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
     checkMappedAdmission(device, 132, 2)
 }
 
+// A ready small tail can publish while an unrelated drop is still preparing its replacement.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    const KiB = 1024_u64
+    const DeviceCap = 256 * 1024 * KiB
+    var files = documentFiles()
+    let original = writeLevelsFile(0)
+    let larger   = writeLevelsFile(1)
+    defer catch File.delete(original.toString())
+    defer catch File.delete(larger.toString())
+    var pixels = Pixel.Image.create(16, 16, .RGBA8)
+    pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let encoded = expect pixels.encode("small.ktx2")
+    let smaller = files.write("small.ktx2", unwrap encoded.toSlice())
+    var scene = texturedSquares(3, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    addImageFile(ref scene, original)
+    addImageFile(ref scene, larger)
+    addImageFile(ref scene, smaller)
+
+    let device = openTestDevice({validation: true, memoryBudget: DeviceCap})
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.settings.shadows.enabled = false
+    expect renderer.upload(ref scene)
+    renderer.setImageStreamingActive(0, true)
+    let images = unwrap renderer.imageStreaming
+    let planner = unwrap images.planner
+    let old = ref images.images[0]
+    let large = ref images.images[1]
+    let small = ref images.images[2]
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, renderer.imageMemoryBudget,
+                  func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+    renderer.finishFrames()
+
+    images.invalidatePlan()
+    const FreeBytes = 4 * KiB
+    let budget = old.residentBytes + FreeBytes
+    renderer.setImageMemoryBudget(budget)
+    renderer.setImageStreamingActive(1, true)
+    renderer.setImageStreamingActive(2, true)
+
+    func delivery(image: *const StreamedImage)->Streaming.Request
+    {
+        if image.stage == .Whole
+        {
+            return image.whole
+        }
+
+        return image.stage == .Levels and image.tailFirst < image.requests.count ? image.requests[image.tailFirst] : Streaming.Request{}
+    }
+
+    Threading.waitUntil("both incoming tails have decoded bytes", func|images, budget, large, small|()->bool
+    {
+        images.prepareReads(budget)
+        return images.loader.state(delivery(large)) == .Ready and images.loader.state(delivery(small)) == .Ready
+    })
+
+    for image in [large, small]
+    {
+        let head = readLevelsHeader(images.loader.data(delivery(image)))
+        let desc = TextureDesc{width: head.width, height: head.height, format: head.format, levels: head.levels}
+        var replacements: [2] ImageReplacement
+        Swag.require(not expect images.prepareReplacement(image, image.tailFirst, false, desc, head.normalZ, ref replacements))
+        let prepared = unwrap image.preparation
+        prepared.waitForPreparation()
+        Swag.require(not expect images.prepareReplacement(image, image.tailFirst, false, desc, head.normalZ, ref replacements))
+        prepared.waitForPreparation()
+        Swag.require(prepared.needsViews())
+    }
+
+    var gate = Sync.Event.create()
+    var worker: Swag.Work
+    Gpu.Diagnostics.submitImageWork(device, ref worker, func|ref gate|() { gate.wait() })
+    defer
+    {
+        gate.signal()
+        worker.wait()
+    }
+
+    var passes = 0_u32
+    for _ in 32 where not small.residentBytes
+    {
+        discard expect renderer.serviceStreaming()
+        planner.work.wait()
+        if small.transfer.sequence
+        {
+            let sequence = small.transfer.sequence
+            Threading.waitUntil("the independent transfer completes", func|device, sequence|()->bool
+            {
+                device.collectStreamTransfers()
+                return device.streamDone(sequence)
+            })
+        }
+
+        passes += 1
+    }
+
+    Console.printf("independent texture tail: drop pending %, small bytes %, large bytes %, service passes %\n",
+                   images.dropsPending, small.residentBytes, large.residentBytes, passes)
+    Swag.require(images.dropsPending and old.preparation and old.preparation.isPending())
+    Swag.require(old.resident == 0 and small.residentBytes > 0 and not large.residentBytes)
+    Swag.require(images.residentBytes <= budget)
+    let texels = expect Prism.readTexture(gpu, {renderer.colorTextures[2]})
+    requireTexel(texels, 0, 0, {1, 0, 0, 1}, 0.002)
+    gate.signal()
+    worker.wait()
+    Threading.waitUntil("the larger image publishes after the drop", func|renderer = ref renderer, large|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return large.residentBytes != 0
+    })
+    Swag.require(old.resident >= old.tailFirst and small.residentBytes > 0 and images.residentBytes <= budget)
+    Swag.require(device.stats().peakAllocatedBytes <= DeviceCap)
+}
+
 // A whole image cannot monopolize the per-frame upload allowance while the
 // Vulkan heap has room for only the other image's authored tail.
 #[Swag.TestTag("integration.renderer.vulkan")]

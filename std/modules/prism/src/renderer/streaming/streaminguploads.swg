@@ -256,7 +256,7 @@ internal impl Renderer
             if upload.image
             {
                 let textures = unwrap images
-                if textures.dropsPending or not textures.canUpdateImages()
+                if not textures.canUpdateImages()
                 {
                     continue
                 }
@@ -268,21 +268,30 @@ internal impl Renderer
                 }
 
                 let image = ref textures.images[raise.image]
-                let changes = textures.changes
+                // Work that depends on a drop has to wait for the bytes to leave the resident set.
+                let other = textures.residentBytes - image.residentBytes
+                let room  = textures.dropsPending ? .imageMemoryBudget - Math.min(other, .imageMemoryBudget) : Swag.U64.Max
+                if (expired or baseOnly or raise.residentBytes > room) and upload.urgent and raise.partCount > 1
+                {
+                    raise.first     = image.tailFirst
+                    raise.partFirst += raise.partCount - 1
+                    raise.partCount = 1
+                    raise.uploadBytes   = raise.baseUploadBytes
+                    raise.residentBytes = raise.baseResidentBytes
+                }
+
+                if raise.residentBytes > room
+                {
+                    continue
+                }
+
+                let changes     = textures.changes
                 let preparation = image.preparation
                 let sequence    = image.transfer.sequence
                 attempted = true
                 if expired
                 {
                     .streamReserveNext = reserved + 1
-                }
-
-                if (expired or baseOnly) and upload.urgent and raise.partCount > 1
-                {
-                    raise.first     = textures.images[raise.image].tailFirst
-                    raise.partFirst += raise.partCount - 1
-                    raise.partCount = 1
-                    raise.uploadBytes = raise.baseUploadBytes
                 }
 
                 catch .raiseLevels(textures, raise, writing) as error

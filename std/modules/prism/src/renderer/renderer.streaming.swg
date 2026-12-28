@@ -806,7 +806,7 @@ internal impl Renderer
 
         if .device is VulkanDevice as vulkan
         {
-            if vulkan.hasTransferWork()
+            if vulkan.hasTransferWork() or vulkan.hasPendingStagingTrim()
             {
                 return true
             }
@@ -1032,6 +1032,7 @@ internal impl Renderer
             {
                 defer profiler.endJob(reclaim)
                 try device.beginStreamingUploads()
+                .clusterPages.collectRetired(device)
                 if let meshes = .meshStreaming
                 {
                     .collectRetiredMeshUploads(meshes, device)

@@ -109,6 +109,12 @@ impl ClusterPagePlace
     mtd const firstIndex()->u32 => (.words.first + ClusterPage.HeadWords) * 2
 }
 
+struct RetiredClusterChunk
+{
+    buffer: BufferHandle
+    bytes:  u64
+}
+
 // The packed pages of the cluster hierarchies of a renderer (std.prism.012, std.prism.099), as
 // the pack stores them ([[ClusterPage]]), in a few large storage buffers instead of one set per
 // page, so that the clusters of every page of one primitive draw from one indirect draw per chunk
@@ -127,6 +133,8 @@ struct ClusterPagePool
     chunks:         Array!{ClusterPageChunk}
     payloadBytes:   u64     // Placed pages, including pending transfers.
     committedBytes: u64     // Allocations of the live chunk buffers.
+    retired:        Array!{RetiredClusterChunk}
+    retiringBytes:  u64     // Released buffers that the device still holds for submitted work.
 }
 
 impl ClusterPagePool
@@ -144,6 +152,9 @@ impl ClusterPagePool
 
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
     #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))
+
+    // A nonempty pool needs space for at least one set of guard words beside the pages.
+    func payloadLimit(bytes: u64)->u64 => bytes - Math.min(bytes, cast(u64, SpareWords) * 4)
 
     // Writes the page with 16-bit indices. Existing free runs need no new allocation.
     // Returns NoChunk when a new buffer would exceed `room` bytes of additional commitment.
@@ -235,24 +246,60 @@ impl ClusterPagePool
         }
     }
 
-    // Releases every chunk.
+    mtd const totalCommittedBytes()->u64 => .committedBytes + .retiringBytes
+
+    mtd collectRetired(device: *VulkanDevice)
+    {
+        var kept = 0_u64
+        for chunk in .retired
+        {
+            if device.bufferAwaitingRetirement(chunk.buffer)
+            {
+                .retired[kept] = chunk
+                kept += 1
+            }
+            else
+            {
+                .retiringBytes -= chunk.bytes
+            }
+        }
+
+        .retired.resize(kept)
+    }
+
+    // Releases every chunk, keeping any allocations the GPU still holds charged until retirement.
     mtd releaseAll(device: IDevice)
         where ends .chunks
     {
-        for ref chunk in .chunks
+        for ref chunk in .chunks where chunk.words.isValid()
         {
-            chunk.release(device)
+            .releaseChunk(device, chunk)
         }
 
         .chunks.clear()
-        .payloadBytes   = 0
-        .committedBytes = 0
+        .payloadBytes = 0
     }
 
     private mtd releaseChunk(device: IDevice, chunk: *ClusterPageChunk)
     {
         .committedBytes -= chunk.bytes
-        chunk.release(device)
+        device.destroyDescriptor(chunk.storage)
+        if device is VulkanDevice as vulkan
+        {
+            vulkan.destroyTrackedBuffer(chunk.words)
+            .retired.add({chunk.words, chunk.bytes})
+            .retiringBytes += chunk.bytes
+        }
+        else
+        {
+            device.destroyBuffer(chunk.words)
+        }
+
+        chunk.storage = {}
+        chunk.words   = {}
+        chunk.runs.free.clear()
+        chunk.pages = 0
+        chunk.bytes = 0
     }
 
     // Creates a chunk, in the place of a released one when there is one, and returns its number.
@@ -295,12 +342,12 @@ impl ClusterPagePool
 
         // The shaders read the pages from storage; keep the guard words outside the run allocator.
         var chunk: ClusterPageChunk
-        defer #fail chunk.release(device)
-        chunk.words   = try device.createBuffer(desc, [])
+        chunk.words = try device.createBuffer(desc, [])
+        chunk.bytes = committed
+        .committedBytes += committed
+        defer #fail .releaseChunk(device, ref chunk)
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
         chunk.runs    = RunAllocator.create(cast(u32, desc.size / 4) - SpareWords)
-        chunk.bytes   = committed
-        .committedBytes += chunk.bytes
         if number == .chunks.count
         {
             .chunks.add(#move chunk)
@@ -311,19 +358,5 @@ impl ClusterPagePool
         }
 
         return number
-    }
-}
-
-impl ClusterPageChunk
-{
-    mtd release(device: IDevice)
-    {
-        device.destroyDescriptor(.storage)
-        device.destroyBuffer(.words)
-        .storage = {}
-        .words   = {}
-        .runs.free.clear()
-        .pages = 0
-        .bytes = 0
     }
 }

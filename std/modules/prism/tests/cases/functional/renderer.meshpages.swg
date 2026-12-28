@@ -922,8 +922,8 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
             expected[number] = cluster.resident
         }
 
-        // A budget short of what the view needs evicts its least needed clusters, never the
-        // children of the root, and the cut still draws.
+        // Shrinking below the old pool chunk keeps classic geometry drawable while the
+        // selected pages move to a smaller allocation.
         let settled = renderer.meshStreamingStats()
         var largest = 0_u64
         for cluster in dag.clusters where cluster.resident and cluster.group != dag.root()
@@ -932,12 +932,14 @@ func drawUntilFailed(renderer: *Renderer, world: *const RenderWorld, camera: Orb
         }
 
         let budget = close.memoryBudget
-        renderer.setMeshMemoryBudget(settled.residentBytes - largest)
+        let payload = settled.residentBytes - largest
+        renderer.setMeshMemoryBudget(payload + cast(u64, ClusterPagePool.SpareWords) * 4)
         expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(renderer.meshStreamingStats().drawnTriangles > 0)
+        drawMeshesUntil(ref renderer, ref world, near, target, ref cameraDrawsPage)
         let tight = renderer.meshStreamingStats()
-        Swag.require(tight.residentBytes <= settled.residentBytes - largest)
+        Swag.require(tight.residentBytes <= payload and renderer.meshCommittedBytes() <= renderer.meshMemoryBudget)
         Swag.require(tight.residentRegions < settled.residentRegions and tight.releasedRegions > settled.releasedRegions)
-        Swag.require(cameraDrawsPage(ref renderer), "the cut did not draw under a tight budget")
         for cluster in dag.clusters where cluster.group == dag.root()
         {
             Swag.require(cluster.resident, "a tight budget evicted a child of the root")

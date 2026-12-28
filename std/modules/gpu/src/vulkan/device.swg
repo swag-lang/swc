@@ -265,9 +265,12 @@ struct VulkanDevice
     streamBatches:          Array!{maybe *VulkanStreamBatch}
     streamReleased:         Array!{maybe *VulkanStreamBatch}
     streamChunks:           Array!{VulkanStreamChunk}
+    streamStagingBytes:     u64
+    streamStagingTrimAt:    u64
     streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
+    trackedRetirements:     HashSet!{u64}
     storageDescriptorViews: Array!{VulkanStorageDescriptorView}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
 
@@ -325,6 +328,9 @@ impl VulkanDevice
                not .imagePreparations.isEmpty() or not .imageRetirements.isEmpty() or
                .streamGarbage != 0
     }
+
+    // Reports whether cached transfer staging still needs an idle cleanup pass.
+    mtd const hasPendingStagingTrim()->bool => .streamStagingBytes > StreamStagingCacheBytes
 
     mtd const hasRetiringProxyWork()->bool
     {

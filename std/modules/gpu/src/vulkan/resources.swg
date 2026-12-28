@@ -319,6 +319,7 @@ struct VulkanGarbage
 {
     retirement:    VulkanRetirement
     afterStream:   u64
+    trackedBuffer: u64     // Optional buffer handle tracked by its owner until reclamation.
     buffer:        VkBuffer
     buffers:       Array!{VkBuffer}
     images:        Array!{VkImage}
@@ -811,6 +812,11 @@ impl VulkanDevice
         {
             .counters.retiringBytes -= allocation.size
             .memory.free(allocation)
+        }
+
+        if garbage.trackedBuffer
+        {
+            .trackedRetirements.remove(garbage.trackedBuffer)
         }
 
         if garbage.tableKind

@@ -1202,21 +1202,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and batches with recorded copies still complete in order.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
-
-- Tags: #bug #optim #memory #3d #streaming
-- Evidence: an unchunked delivery debits the frame's upload
-  budget before allocating geometry. If the first allocation
-  fails, admission retains the debit even though no data was
-  written. With 16 MiB of upload room, a rejected 12 MiB
-  delivery can defer a separate 6 MiB base that fits on the device.
-- Next: inject a budget refusal before the first copy and
-  attempt the fitting base on the same pass. Account for bytes
-  actually recorded, including an error after a partial write.
-- Done when: failed first allocations leave room for other
-  deliveries and recorded copies still count against the budget.
-- Related: std.prism.streaming.058
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming
@@ -1275,7 +1260,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: ready transfers can use the allowance left by a
   blocked delivery, and the first actual transfer can still
   exceed the allowance to make progress.
-- Related: std.prism.streaming.059
 
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
@@ -1470,43 +1454,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: obsolete feedback cannot raise demand after the
   discontinuity and valid feedback from the fixed view survives.
 
-### std.prism.streaming.090 — Charge the residency delta of a recooked texture
-
-- Tags: #bug #memory #image #3d #streaming
-- Evidence: when a cooked mip read fails, the texture can retain
-  its resident tail until a whole-image replacement is published.
-  The planner adds the full replacement size to the logical
-  budget even though the old tail leaves during the swap.
-  With a 2 MiB tail and 10 MiB of other textures, an 8 MiB
-  replacement should fit an 18 MiB logical budget but the plan
-  can evict 2 MiB from unrelated textures.
-- Next: reproduce the replacement with enough GPU memory for
-  both old and new allocations during the transfer. Admit the
-  net logical growth and keep the transient allocation check.
-- Next: Record simultaneously resident old and new allocations, staging and deferred destruction
-  by frame slot. Inject cancellation and device pressure during the swap. Check that rollback
-  restores both logical charges and physical availability without evicting valid unrelated mips.
-- Done when: the replacement publishes without evicting
-  unrelated detail when the resulting residency fits.
-- Related: std.prism.streaming.072
-
-### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
-
-- Tags: #bug #robustness #memory #image #3d #streaming
-- Evidence: repairing a pack after a fine mip read fails
-  clears the mip index. The whole cooked replacement then
-  becomes Complete without an index and is treated as fixed
-  residency. Later demand and budget changes cannot release
-  its fine mips during the same activation.
-- Next: fail a fine read after its tail is visible, complete
-  the recook and then move away or lower the budget. Reattach
-  the repaired mip index and matching residency after the
-  drawable replacement is published.
-- Done when: repair preserves the drawable base and the fine
-  mips can be dropped and requested again like those in a
-  warm pack.
-- Related: std.prism.streaming.090
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Tags: #bug #concurrency #gpu #rendering #3d #streaming
@@ -1560,7 +1507,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a fitting mesh advances across the boundary,
   other visible base meshes still get a turn and the hard
   cap remains enforced.
-- Related: std.prism.streaming.059
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
@@ -2110,7 +2056,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same
   timestamp. Verify tracing overhead and a return to the expected idle owners after teardown.
-- Related: std.prism.streaming.010, std.prism.streaming.090
+- Related: std.prism.streaming.010
 
 ### std.prism.streaming.168 — Derive pressure from the heap an upload can use
 
@@ -2217,7 +2163,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   files and respect read-only tiers. Verify bounded cancellation and successful retry
   with the current source, without delaying unrelated visible requests.
 - Related: std.prism.streaming.047, std.prism.streaming.061, std.prism.streaming.064,
-  std.prism.streaming.084, std.prism.streaming.091
+  std.prism.streaming.084
 
 ### std.prism.streaming.176 — Detect when even the active texture tails exceed the budget
 

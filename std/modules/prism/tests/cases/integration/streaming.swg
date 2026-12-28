@@ -1059,3 +1059,117 @@ impl Prism.Streaming.ISource for RetiringTextureRead
         Swag.require(lease.isOpen())
     }
 }
+
+// A repaired chain replaces its old tail within the logical budget. The tail stays drawable
+// during the recook and must not evict detail from a second image when the final sizes fit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let source = writeCookFile(directory, 512, 512)
+    let otherSource = writeLevelsFile()
+    defer catch File.delete(otherSource)
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, source)
+    addImageFile(ref scene, otherSource)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 512, height: 512})
+    defer gpu.destroyTarget(target)
+
+    var packPath: String
+    var repairedBytes = 0_u64
+    scope
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        expect renderer.upload(ref scene)
+        let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+        Threading.waitUntil("the cold texture cook settles", quiet)
+        let image = streamed(ref renderer, 0)
+        let cache = unwrap renderer.cookCache
+        cache.waitPublications()
+        packPath      = cache.localPath(TextureCook.cooker(), image.cook.key)
+        repairedBytes = image.residentBytes
+    }
+
+    // The main pack puts its largest separate mip (level one) in its last chunk.
+    var packed = expect File.readAllBytes(packPath)
+    let index = expect Streaming.Pack.Index.parse(packed.toSlice())
+    let resource = index.find(TextureCook.Resource)
+    let chunks = index.resourceChunks(resource)
+    let damaged = index.chunk(chunks.first + chunks.count - 1)
+    let mip = index.part(resource, index.partCount(resource) - 1)
+    Swag.require(damaged.start >= mip.offset and damaged.start < mip.offset + mip.size)
+    packed[damaged.fileOffset + damaged.storedSize / 2] ^= 1
+    discard expect File.writeAllBytes(packPath, packed.toSlice())
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {directory: directory, racyWindow: 0}})
+    renderer.settings.gpuCulling = false
+    expect renderer.upload(ref scene)
+    renderer.setImageStreamingActive(0, true)
+    renderer.setImageStreamingActive(1, true)
+    let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming(viewDemandOnly: true))
+    Threading.waitUntil("both texture tails are drawable", quiet)
+    let repair = streamed(ref renderer, 0)
+    let other  = streamed(ref renderer, 1)
+    Swag.require(repair.pack != null and repair.resident == repair.tailFirst and repair.tailFirst > 1)
+    // Verify the warmed pack's payload as the source would for a shared pack.
+    repair.pack.localCook = false
+    let tailBytes = repair.residentBytes
+    Swag.require(tailBytes > 0 and tailBytes < repairedBytes)
+
+    var camera: OrbitCamera
+    camera.fit(squareBounds(1))
+    expect renderer.render(ref world, camera, target, {})
+    renderer.finishFrames()
+    Threading.waitUntil("the unaffected image has all its mips", quiet)
+    Swag.require(other.resident == 0)
+    let keptBytes = other.residentBytes
+    renderer.setImageMemoryBudget(repairedBytes + keptBytes)
+    Threading.waitUntil("the exact logical budget settles with both images", quiet)
+    let before = renderer.imageStreamingStats()
+    Swag.require(other.residentBytes == keptBytes and repair.residentBytes == tailBytes)
+
+    camera.fit(squareBounds(0))
+    camera.distance *= 0.4
+    renderer.setImagePriority(0, 32)
+    expect renderer.render(ref world, camera, target, {})
+    renderer.finishFrames()
+    Threading.waitUntil("the damaged fine mip is repaired", quiet)
+    let images = unwrap renderer.imageStreaming
+    Swag.require(images.loader.stats().failed > 0,
+                 Format.toString("the damaged mip never failed: resident %, target %, repaired % bytes", repair.resident, repair.target, repair.residentBytes))
+    Swag.require(repair.residentBytes == repairedBytes and renderer.imageStreamingStats().failed == 0)
+    Swag.require(other.residentBytes == keptBytes and renderer.imageStreamingStats().evicted == before.evicted,
+                 "a replacement that fits evicted detail from the unaffected texture")
+    Swag.require(repair.pack != null and repair.levels.levelCount > 1 and renderer.memoryReport().imageFixed == 0,
+                 "the repaired image kept its full chain as fixed residency")
+    let failed = images.loader.stats().failed
+    expect renderer.render(ref world, camera, target, {})
+    let full = expect Prism.readTarget(gpu, target)
+    renderer.finishFrames()
+
+    renderer.setImageStreamingActive(1, false)
+    renderer.setImageMemoryBudget(tailBytes)
+    Threading.waitUntil("the repaired texture can evict its fine levels in the same activation", quiet)
+    Swag.require(repair.residentBytes == tailBytes and repair.resident == repair.tailFirst)
+
+    renderer.setImageMemoryBudget(repairedBytes)
+    Threading.waitUntil("the repaired pack supplies its evicted mips again", quiet)
+    Swag.require(repair.residentBytes == repairedBytes and repair.resident == 0)
+    Swag.require(images.loader.stats().failed == failed)
+    expect renderer.render(ref world, camera, target, {})
+    requireSameFrame(full, expect Prism.readTarget(gpu, target))
+    renderer.finishFrames()
+    Threading.waitUntil("the repaired texture settles after the last draw", quiet)
+    Swag.require(renderer.isStreamingSettled())
+}

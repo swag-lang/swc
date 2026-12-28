@@ -643,8 +643,9 @@ impl Renderer
     }
 
     // Creates the buffers of the vertex streams and the indices of `geometry`; further coordinate
-    // sets and colors go to a second stream, only when present.
-    internal mtd createGeometry(geometry: GeometryView, initialize = true)->GeometryBuffers fail
+    // sets and colors go to a second stream, only when present. `written` counts the initial
+    // data of each buffer whose creation succeeds.
+    internal mtd createGeometry(geometry: GeometryView, initialize = true, written: maybe *u64 = null)->GeometryBuffers fail
     {
         var result: #returntype
         defer #fail result.release(.device)
@@ -658,10 +659,24 @@ impl Renderer
         let storage     = .device.features().storageBuffers ? BufferUsage.Storage : BufferUsage.None
         let vertexUsage = BufferUsage.Vertex | storage
         result.vertices = try .device.createBuffer({size: Math.max(vertices.count, 4), usage: vertexUsage}, initialize ? vertices : [])
-        result.indices  = try .device.createBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, initialize ? indices : [])
+        if written and initialize
+        {
+            deref written += vertices.count
+        }
+
+        result.indices = try .device.createBuffer({size: Math.max(indices.count, 4), usage: BufferUsage.Index | storage}, initialize ? indices : [])
+        if written and initialize
+        {
+            deref written += indices.count
+        }
+
         if extras.count
         {
             result.extras = try .device.createBuffer({size: extras.count, usage: vertexUsage}, initialize ? extras : [])
+            if written and initialize
+            {
+                deref written += extras.count
+            }
         }
 
         result.bytes = vertices.count + extras.count + indices.count

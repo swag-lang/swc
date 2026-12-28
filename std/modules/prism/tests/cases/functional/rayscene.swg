@@ -112,9 +112,13 @@ using Core, Core.Math
     nodes.add(Gpu.BvhNode{})     // Another hierarchy before this one.
     let root = Gpu.buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
     Swag.require(root == 1)
+    requireHierarchyCoverage(boxes.toSlice(), nodes.toSlice(), order.toSlice(), root, 1000)
+}
 
+func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.BvhNode, order: [..] const u32, root, base: u32)
+{
     var seen: Array!{u32}
-    seen.resize(200)
+    seen.resize(boxes.count)
     var stack: Array!{u32}
     stack.add(root)
     while stack.count
@@ -124,7 +128,7 @@ using Core, Core.Math
         {
             for i in node.first until node.first + node.count
             {
-                let item = order[i - 1000]
+                let item = order[i - base]
                 seen[item] += 1
                 let box = boxes[item]
                 Swag.require(box.min.x >= node.lo.x and box.min.y >= node.lo.y and box.min.z >= node.lo.z)
@@ -334,6 +338,122 @@ using Core, Core.Math
     Swag.require(newGeometry != edited)
     expect renderer.upload(ref scene, [settings])
     Swag.require(renderer.rayScene.probePlacementHash() != newGeometry)
+}
+
+// Changing a transform inside identical bounds updates the traced instance without rebuilding
+// or uploading the top-level BVH. A later move outside the old bounds must update both.
+#test
+{
+    let scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    for i in 12
+    {
+        discard world.add(0, Matrix4x4.createTranslation({2 + 2 * cast(f32, i), 0, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let nodeBuffer = rays.tlasNodeArray.buffer
+    let instanceBuffer = rays.instanceArray.buffer
+    let root = rays.tlasNodes[0]
+    let before = device.bufferWrites.count
+    let revision = rays.instanceRevision
+    world.setTransform(moved, Matrix4x4.createScale({-1, 1, -1}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.instanceRevision != revision and Memory.bytesEqual(ref root, ref rays.tlasNodes[0]))
+    Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
+    var uploadedInstance = false
+    for write in device.bufferWrites[before until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id)
+        uploadedInstance = uploadedInstance or write.buffer == instanceBuffer.id
+    }
+
+    Swag.require(uploadedInstance)
+    for index, leaf in rays.instanceOrder where index == 0
+    {
+        Swag.require(rays.ordered[leaf].toWorld[0].x == -1)
+    }
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-30, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.tlasNodes[0].lo.x == -30.5)
+    let uploaded = device.contents[rays.tlasNodeArray.buffer.id - 1].toSlice()
+    let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+    Swag.require(uploaded.count >= size and Memory.compare(uploaded.buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+}
+
+// An isolated move refits the existing order. A move whose cost would stretch the hierarchy
+// substantially uses the same full build as a fresh ray scene.
+#test
+{
+    let scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    for i in 1 until 128
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let initialCost = rays.placementBuildCost
+    let order = rays.instanceOrder
+    let nodeBuffer = rays.tlasNodeArray.buffer
+    let beforeRefit = device.bufferWrites.count
+    Swag.require(initialCost > 0)
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-1, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost == initialCost and rays.tlasNodes[0].lo.x == -1.5)
+    Swag.require(Slice.equals(order.toSlice(), rays.instanceOrder.toSlice()))
+    requireHierarchyCoverage(rays.instanceBoxes.toSlice(), rays.tlasNodes.toSlice(), rays.instanceOrder.toSlice(), 0, 0)
+    Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
+    var refitBytes = 0_u64
+    for write in device.bufferWrites[beforeRefit until device.bufferWrites.count] where write.buffer == nodeBuffer.id
+    {
+        refitBytes += write.size
+    }
+
+    let bytes = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+    let refitted = device.contents[nodeBuffer.id - 1].toSlice()
+    Swag.require(refitBytes > 0 and refitBytes < bytes)
+    Swag.require(refitted.count >= bytes and Memory.compare(refitted.buffer, rays.tlasNodes.toSlice().buffer, bytes) == 0)
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-100000, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.placementBuildCost > initialCost and rays.tlasNodes[0].lo.x == -100000.5)
+    var nodes: Array!{Gpu.BvhNode}
+    var builtOrder: Array!{u32}
+    discard Gpu.buildBvh(rays.instanceBoxes.toSlice(), 0, ref nodes, ref builtOrder)
+    Swag.require(Slice.equals(builtOrder.toSlice(), rays.instanceOrder.toSlice()) and nodes.count == rays.tlasNodes.count)
+    let size = nodes.count * #sizeof(Gpu.BvhNode)
+    Swag.require(Memory.compare(nodes.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
 }
 
 // The raster grid and traced table select the same tinted sources across ties, solar replacement

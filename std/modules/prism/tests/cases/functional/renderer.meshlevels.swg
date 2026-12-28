@@ -318,7 +318,15 @@ func checkCookedLevels(subdivisions: u32)
     var camera = OrbitCamera{distance: 4, sceneRadius: 20}
     expect renderer.render(ref world, camera, target, {})
     Swag.require(streamedMesh(ref renderer, 0).whole and streaming.ready.count == 5)
-    Swag.require(streaming.ready[0].mesh == 1 and streaming.ready[1].mesh == 2)
+
+    // Put the off-screen mesh first regardless of the order the loader completes the reads.
+    for delivery, index in streaming.ready where delivery.mesh == 1
+    {
+        streaming.ready.swap(0, index)
+        break
+    }
+
+    Swag.require(streaming.ready[0].mesh == 1)
 
     let eye = camera.position()
     camera.yaw    = Angle.fromDegrees(180)
@@ -873,4 +881,58 @@ func checkCookedLevels(subdivisions: u32)
 
     Swag.require(detail.resident == 0 and not streaming.transfer.request.isValid())
     Swag.require(renderer.meshAdmissionBytes() == renderer.meshResidentBytes())
+}
+
+// A refused base should spend only its recorded copies and leave room for a smaller base.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let largePrimitive = spherePrimitive(4)
+    let smallPrimitive = spherePrimitive(2)
+    let largeStreams = GeometryStreams.build(ref largePrimitive)
+    let smallStreams = GeometryStreams.build(ref smallPrimitive)
+    let large = largeStreams.view(largePrimitive.indices.toSlice())
+    let small = smallStreams.view(smallPrimitive.indices.toSlice())
+    var largeBytes, smallBytes: Array!{u8}
+    encodeGeometry(ref largeBytes, geometryHead(ref largePrimitive, largeStreams), large)
+    encodeGeometry(ref smallBytes, geometryHead(ref smallPrimitive, smallStreams), small)
+    let vertexBytes = large.streams()[0].count
+    let indexBytes  = large.streams()[2].count
+    Swag.require(large.byteCount() >= MeshStreaming.MinUploadBytes and vertexBytes + small.byteCount() <= large.byteCount())
+    Swag.require(small.streams()[0].count < Math.min(vertexBytes, indexBytes) and small.streams()[2].count < indexBytes)
+
+    for deniedSize in [vertexBytes, indexBytes]
+    {
+        var device: RecordingDevice
+        var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+        renderer.setMeshUploadBudget(large.byteCount())
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let payloads  = [largeBytes.toSlice(), smallBytes.toSlice()]
+        for index in 2_u32
+        {
+            let mesh = ref streaming.meshes[index]
+            let data = payloads[index]
+            let load = streaming.loader.request({decode: func|data|(context: *Streaming.DecodeContext) { context.output.add(data) }})
+            streaming.active.add(index)
+            streaming.owners.add(load.id(), index)
+            mesh.request  = load
+            mesh.stage    = .Whole
+            mesh.seen     = true
+            mesh.coverage = index == 0 ? 1 : 0.1
+            streaming.loader.waitFor(load)
+        }
+
+        device.refusedBufferSize = deniedSize
+        device.bufferBudgetDenial = true
+        expect renderer.pumpStreaming(null, streaming, capped: true)
+        Swag.require(renderer.primitives[0].indexCount == 0 and not streaming.meshes[0].whole)
+        Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count and streaming.meshes[1].whole,
+                     "the refused base left no upload room for the smaller base")
+        let abandoned = deniedSize == indexBytes ? vertexBytes : 0_u64
+        Swag.require(streaming.bytes == abandoned + small.byteCount(), "the pass must count the copies it recorded")
+        Swag.require(renderer.meshResidentBytes() == small.byteCount())
+    }
 }

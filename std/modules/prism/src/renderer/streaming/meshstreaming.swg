@@ -3130,9 +3130,14 @@ internal impl Renderer
         var buffers: GeometryBuffers
         if not partial
         {
-            deref spent     += bytes
-            buffers         = try .createGeometry(view)
-            streaming.bytes += bytes
+            var written = 0_u64
+            defer
+            {
+                deref spent     += written
+                streaming.bytes += written
+            }
+
+            buffers = try .createGeometry(view, written: ref written)
         }
         else
         {

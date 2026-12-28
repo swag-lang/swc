@@ -141,9 +141,11 @@ internal impl ImageStreaming
                     // A failed shared source leaves the other copies free to try their own bytes.
                     let kind  = .loader.requestFailure(image.whole).kind
                     let retry = not image.retriedRead and (kind == .Read or kind == .OtherSource)
+                    let repairing = image.repairing
                     .stop(image)
                     if retry
                     {
+                        image.repairing = repairing
                         .requestWhole(image, retry: true)
                     }
                     else
@@ -152,7 +154,8 @@ internal impl ImageStreaming
                     }
                 }
 
-            case .Levels:
+            case .Levels, .Complete:
+                .advancePackRepair(image)
                 .advanceMip0(image)
 
             default:
@@ -196,6 +199,11 @@ internal impl ImageStreaming
     // Reports whether an image holds every level its plan gives it.
     mtd const isSettled(image: *const StreamedImage)->bool
     {
+        if image.repairing
+        {
+            return false
+        }
+
         switch image.stage
         {
         case .Complete, .Failed, .Dormant: return true
@@ -524,10 +532,9 @@ internal impl ImageStreaming
             }
         }
 
-        let kept   = .residentBytes - .evictable
-        let room   = memoryBudget > kept ? memoryBudget - kept : 0
-        var upload = 0_u64
-        var gpu    = 0_u64
+        var resident = .residentBytes
+        var upload   = 0_u64
+        var gpu      = 0_u64
         while not .ready.isEmpty()
         {
             let delivery = .ready.pop()
@@ -546,9 +553,16 @@ internal impl ImageStreaming
             }
 
             let tail = delivery.end == image.levels.levelCount
-            if not whole and not tail and gpu + bytes > room
+            let kept = resident - .evictable
+            if not whole and not tail and kept + gpu + bytes > memoryBudget
             {
                 continue
+            }
+
+            // A whole replacement uploads every level and frees the previous allocation on publication.
+            if whole
+            {
+                resident -= image.residentBytes
             }
 
             upload += incoming
@@ -601,7 +615,7 @@ internal impl ImageStreaming
             raise.partCount = cast(u32, .parts.count) - raise.partFirst
         }
 
-        let total = .residentBytes + gpu
+        let total = resident + gpu
         return total > memoryBudget ? total - memoryBudget : 0
     }
 

@@ -784,7 +784,9 @@ impl Cache
     {
         for tier in .tiers where tier.access != .Read
         {
-            return .writes.enqueue(me, fileName(cooker, key), writer, context)
+            var publication = .writes.enqueue(me, fileName(cooker, key), writer, context)
+            publication.key = key
+            return publication
         }
 
         return {}

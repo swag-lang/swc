@@ -645,4 +645,4 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   scaling. Use warmed A/B/B/A runs with at least 300 frames per leg and record p50/p95/p99 and
   motion residuals.
 - Related: std.prism.streaming.002, std.prism.streaming.037, std.prism.streaming.070,
-  std.prism.streaming.090, std.prism.streaming.163
+  std.prism.streaming.163

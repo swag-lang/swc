@@ -1062,22 +1062,15 @@ private func extend(tree: *const SyntaxTree, node: NodeId, first, last: *TokenId
 private func readWritten(program: *const Program, info: *const FunctionInfo, end: TokenId)->Array!{String}
 {
     var result: Array!{String}
-    let tokens = ref program.units[info.unit].syntax.tokens
-    let nodes  = program.treeOf(info.unit).childList(info.node, Slot.FunctionDecl.Constraints)
-    if nodes.count == 0
+    let tree  = program.treeOf(info.unit)
+    let nodes = tree.childList(info.node, Slot.FunctionDecl.Constraints)
+    for node, i in nodes where tree.kindOf(node) == .ClauseDecl
     {
-        return result
-    }
-
-    for i in program.treeOf(info.unit).node(info.node).token until end
-    {
-        if tokens.items[i].kind == .KwdWhere
+        let last = i + 1 < nodes.count ? tree.node(nodes[i + 1]).token : end
+        result.add("")
+        for token in tree.node(node).token + 1 until last
         {
-            result.add("")
-        }
-        else if not result.isEmpty()
-        {
-            result.backPtr().append(program.tokenText(info.unit, i))
+            result.backPtr().append(program.tokenText(info.unit, token))
         }
     }
 

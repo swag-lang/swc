@@ -86,7 +86,7 @@ impl StaticArray
     // Assigns a copy of `value` to the element at `index`.
     #[Inline]
     mtd opIndexSet(index: u64, value: T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps value
         where ends me
         where drops T
@@ -99,7 +99,7 @@ impl StaticArray
     //
     // `arr` can borrow from this array. Asserts if it holds more than `N` elements.
     mtd opSet(arr: [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps arr
         where ends me
         where drops T
@@ -354,7 +354,7 @@ impl StaticArray
     // The source is saved before shifting invalidates it. The pointer is not retained.
     // Asserts if the index exceeds the count or the array is full.
     mtd insertBorrowedAt(index: u64, value: *const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps value
         where ends me
         where drops T
@@ -427,7 +427,7 @@ impl StaticArray
     //
     // `values` can borrow from this array. Asserts if the array does not have enough capacity.
     mtd insertAt(index: u64, values: maybe [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps values
         where ends me
         where drops T
@@ -467,7 +467,7 @@ impl StaticArray
     //
     // Asserts if the array does not have enough capacity.
     mtd emplaceAt(index: u64, values: [..] T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps values
         where ends me
         where drops T
@@ -517,7 +517,7 @@ impl StaticArray
     //
     // `values` can be null or borrow from this array. Asserts if the array does not have enough capacity.
     mtd add(values: maybe [..] const T)
-        where Reflection.canCopy(T)
+        #when Reflection.canCopy(T)
         where me keeps values
         where ends me
         where drops T
@@ -671,7 +671,7 @@ impl StaticArray
     //
     // The sort is not stable. See [[Core.Slice.sort]].
     mtd sort()
-        where Reflection.canCompare(T)
+        #when Reflection.canCompare(T)
     {
         Slice.sort(.toSlice())
     }
@@ -680,7 +680,7 @@ impl StaticArray
     //
     // The sort is not stable.
     mtd sortReverse()
-        where Reflection.canCompare(T)
+        #when Reflection.canCompare(T)
     {
         Slice.sort(.toSlice(), descending: true)
     }

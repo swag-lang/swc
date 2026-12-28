@@ -294,7 +294,7 @@ impl HashTable
     // A later pair replaces the value of an earlier pair with the same key. Every pair is copied
     // in, so this only exists when both halves can be copied.
     mtd opSet(slice: [..] const { k: K, v: V })
-        where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
+        #when Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
         where me keeps slice
         where .table keeps slice
         where ends .table
@@ -374,7 +374,7 @@ impl HashTable
     //
     // The key and value are copied, so this only exists when both can be copied.
     mtd opIndexSet(key: K, val: V)
-        where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
+        #when Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
         where .table keeps key
         where me keeps val
         where ends .table
@@ -653,7 +653,7 @@ impl HashTable
     // Use [[Core.HashTable.addBorrowed]] when either input is borrowed from this table.
     #[Discardable]
     mtd add(key: K, value: #fwd V, updateValue = true)->*HashTableEntry
-        where Reflection.canCopy(#typeof(K))
+        #when Reflection.canCopy(#typeof(K))
         where result from .table
         where .table.key keeps key
         where .table.value keeps value
@@ -667,7 +667,7 @@ impl HashTable
 
     // Maps `key` to `value` as [[Core.HashTable.add]] does, and returns the index of the slot.
     private mtd insert(key: K, value: #fwd V, updateValue: bool)->u64
-        where Reflection.canCopy(#typeof(K))
+        #when Reflection.canCopy(#typeof(K))
         where .table.key keeps key
         where .table.value keeps value
         where ends .table
@@ -752,7 +752,7 @@ impl HashTable
     // neither pointer is retained. Updating an entry from its own value leaves it unchanged.
     #[Discardable]
     mtd addBorrowed(key: *const K, value: *const V, updateValue = true)->*HashTableEntry
-        where Reflection.canCopy(K) and Reflection.canCopy(V)
+        #when Reflection.canCopy(K) and Reflection.canCopy(V)
         where result from .table
         where .table keeps key
         where me keeps value
@@ -926,7 +926,7 @@ impl HashTable
     // paying a full lookup and then a full insert on every miss. Use [[Core.HashTable.findOrAddBorrowed]]
     // when the key is borrowed from this table.
     mtd findOrAdd(key: K)->*HashTableEntry
-        where Reflection.canCopy(#typeof(K))
+        #when Reflection.canCopy(#typeof(K))
         where result from .table
         where .table.key keeps key
         where ends .table
@@ -991,7 +991,7 @@ impl HashTable
     //
     // The key is saved before growth invalidates it. The pointer is not retained.
     mtd findOrAddBorrowed(key: *const K)->*HashTableEntry
-        where Reflection.canCopy(K)
+        #when Reflection.canCopy(K)
         where result from .table
         where .table.key keeps key
         where ends .table

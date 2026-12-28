@@ -350,6 +350,9 @@ private impl SyntaxParser
         case .ParserErrCaseBrace:
             .diagnostics.edit(length, ": scope")
 
+        case .ParserErrConstraintIntroducer:
+            .diagnostics.edit(length, "#when")
+
         case .ParserErrMemberSemicolon:
             .diagnostics.edit(length, ",")
 
@@ -3663,88 +3666,82 @@ private impl SyntaxParser
     mtd parseConstraints(isFunction = false)->u32
     {
         let mark = .scratch.count
-        while .kind == .KwdWhere or .kind == .CompilerWhen
+        while .kind == .CompilerWhen or .kind == .KwdWhere
         {
-            let explicitCondition = .kind == .CompilerWhen
-            let token = .consume()
+            let isClause = .kind == .KwdWhere
+            let token    = .consume()
+            if isClause and isFunction and .kind != .SymLeftCurly
+            {
+                .pushNode(.parseSignatureClause(token))
+                continue
+            }
+
+            if isClause
+            {
+                .error(.ParserErrConstraintIntroducer, token)
+            }
+
             if .kind == .SymLeftCurly
             {
                 .pushNode(.add(.ConstraintBlock, token, .parseList(.Statements, .SymLeftCurly)))
             }
-            else if not explicitCondition and isFunction and .startsClause()
-            {
-                .pushNode(.parseClause(token))
-            }
             else
             {
-                let subject = .parseExpression()
-                if not explicitCondition and isFunction and .isWord("keeps")
-                {
-                    let word = .consume()
-                    let kept = .scratch.count
-                    .pushNode(.parsePostfix())
-                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0))
-                }
-                else if not explicitCondition and isFunction and .isWord("apart")
-                {
-                    let word  = .consume()
-                    let named = .scratch.count
-                    .expectWord("from")
-                    .pushNode(.parsePostfix())
-                    while .accept(.SymComma)
-                    {
-                        .pushNode(.parsePostfix())
-                    }
-
-                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0))
-                }
-                else
-                {
-                    .pushNode(.add(.ConstraintExpr, token, subject))
-                }
+                .pushNode(.add(.ConstraintExpr, token, .parseExpression()))
             }
         }
 
         return .takeList(mark)
     }
 
-    // Returns whether the next token is `text`, a word that only means something in a clause.
+    // Returns whether the next token is a contextual word of a signature clause.
     mtd const isWord(text: string)->bool => .kind == .Identifier and not .startsLine() and .textOf(.index) == text
 
-    // Returns whether a clause of a signature comes, and not a condition.
-    //
-    // Its first word is an ordinary name anywhere else: what tells is that a name never comes right after another one, nor
-    // after a blank and a `.`, in an expression.
-    mtd const startsClause()->bool
+    // Reads the clause after 'where', including clauses whose subject comes before their verb.
+    mtd parseSignatureClause(token: TokenId)->NodeId
     {
-        if .kind != .Identifier or Slice.findLinear(ClauseWords, .textOf(.index)) == Swag.U64.Max
+        if .kind == .Identifier
         {
-            return false
+            let word = .textOf(.index)
+            if word == "result"
+            {
+                // A parameter named 'result' can also be the subject of an 'apart' or field clause.
+                if .nextIs(.Identifier) and .textOf(.index + 1) != "apart"
+                {
+                    return .parseClause(token)
+                }
+            }
+            else if Slice.findLinear(ClauseWords, word) != Swag.U64.Max
+            {
+                return .parseClause(token)
+            }
         }
 
-        // `waits` alone names nothing: what comes after it starts something else.
-        let next = ref .items[.index + 1]
-        if (next.flags & .EolBefore) != .Zero or
-           next.kind == .SymLeftCurly or
-           next.kind == .SymEqualGreater or
-           next.kind == .SymSemiColon or
-           next.kind == .KwdWhere
+        let subject = .parseExpression()
+        if .isWord("keeps")
         {
-            return .textOf(.index) == "waits"
+            let word = .consume()
+            let kept = .scratch.count
+            .pushNode(.parsePostfix())
+            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0)
         }
 
-        // `result apart from other` is about a parameter with this name.
-        if next.kind == .Identifier and .textOf(.index + 1) == "apart" and .textOf(.index + 2) == "from"
+        if .isWord("apart")
         {
-            return false
+            let word  = .consume()
+            let named = .scratch.count
+            .expectWord("from")
+            .pushNode(.parsePostfix())
+            while .accept(.SymComma)
+            {
+                .pushNode(.parsePostfix())
+            }
+
+            return .tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(named), 0)
         }
 
-        return next.kind == .Identifier or
-               next.kind == .KwdMe or
-               next.kind == .TypeAny or
-               next.kind == .KwdTls or
-               next.kind == .SymDot and
-               (next.flags & .BlankBefore) != .Zero
+        .error(.ParserErrConstraintIntroducer, token)
+        return .add(.ConstraintExpr, token, subject)
     }
 
     // Reads a clause from its first word, after the `where` that `token` is.

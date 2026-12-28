@@ -1,7 +1,7 @@
 #global private
 
 func ratio(value, by: u32)->u32
-    where by != 0 => value / by
+    #when by != 0 => value / by
 
 #test
 {
@@ -22,7 +22,7 @@ struct Value
 impl IValue for Value
 {
     mtd const at(index: u32)->u32
-        where index < .count => index
+        #when index < .count => index
 }
 
 #test
@@ -40,7 +40,7 @@ struct Owner
 impl Owner
 {
     mtd opDrop()     // swc-expected-error {{sema_err_function_condition_use}}
-        where .count != 0
+        #when .count != 0
     {
     }
 }

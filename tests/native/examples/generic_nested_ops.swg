@@ -17,7 +17,7 @@ struct Vec2!{T}
 impl Vec2
 {
     func opUnary!{op: Swag.Operator}(const me)->Vec2!{T}
-        where op == .Pos or op == .Neg
+        #when op == .Pos or op == .Neg
     {
         #static switch op
         {
@@ -31,7 +31,7 @@ impl Vec2
     }
 
     func opBinary!{op: Swag.Operator}(const me, other: Vec2!{T})->Vec2!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        #when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -51,7 +51,7 @@ impl Vec2
     }
 
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        #when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -90,14 +90,14 @@ impl Rect
 {
     // Unary -: reflect the rectangle through the origin
     func opUnary!{op: Swag.Operator}(const me)->Rect!{T}
-        where op == .Neg
+        #when op == .Neg
     {
         return {min: -me.max, max: -me.min}
     }
 
     // Rect + Vec2 = translate,  Rect + Rect = bounding union
     func opBinary!{op: Swag.Operator}(const me, offset: Vec2!{T})->Rect!{T}
-        where op == .Add or op == .Sub
+        #when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -112,7 +112,7 @@ impl Rect
 
     // Rect * scalar = scale from origin
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Rect!{T}
-        where op == .Mul or op == .Div
+        #when op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -149,14 +149,14 @@ impl Transform2D
 {
     // Unary -: negate position, keep scale
     func opUnary!{op: Swag.Operator}(const me)->Transform2D!{T}
-        where op == .Neg
+        #when op == .Neg
     {
         return {pos: -me.pos, scale: me.scale}
     }
 
     // Combine two transforms: add positions, multiply scales
     func opBinary!{op: Swag.Operator}(const me, other: Transform2D!{T})->Transform2D!{T}
-        where op == .Add or op == .Sub
+        #when op == .Add or op == .Sub
     {
         #static switch op
         {
@@ -171,7 +171,7 @@ impl Transform2D
 
     // Uniform scale: multiply both pos and scale by scalar
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Transform2D!{T}
-        where op == .Mul
+        #when op == .Mul
     {
         return {pos: me.pos * scalar, scale: me.scale * scalar}
     }

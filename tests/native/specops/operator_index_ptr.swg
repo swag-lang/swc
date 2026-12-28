@@ -76,7 +76,7 @@ impl FullContainer
     }
 
     mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: s32)
-        where op == .AddAssign
+        #when op == .AddAssign
     {
         g_AssignCalls  += 1
         .values[index] += value

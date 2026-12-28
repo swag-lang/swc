@@ -17,7 +17,7 @@ impl InlineBug10VisitBytes
 
     #[Macro]
     mtd const visitBytes!{ptr: bool}(stmt: #code(item: u8, index: u64))
-        where not ptr
+        #when not ptr
     {
         for ordinal in .count
         {

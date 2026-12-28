@@ -242,7 +242,7 @@ impl Struct
     // Binary operation. 'op' is the 'Swag.Operator' member the compiler asks for:
     // Add, Sub, Mul, Div, Mod, BitOr, BitAnd, BitXor, Shl, Shr
     func opBinary!{op: Swag.Operator}(me, other: OneType)->Struct
-        where op == .Add or op == .Sub
+        #when op == .Add or op == .Sub
     {
         #static switch op
         {

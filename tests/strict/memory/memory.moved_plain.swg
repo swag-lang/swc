@@ -109,8 +109,8 @@ struct Slot
 
 // Right: two elements change places, and the one that moved out is not read.
 func exchanges(values: [..] Slot, one, two: u64)
-    where one < values.count
-    where two < values.count
+    #when one < values.count
+    #when two < values.count
 {
     let first  = ref values[one]
     let second = ref values[two]
@@ -121,7 +121,7 @@ func exchanges(values: [..] Slot, one, two: u64)
 
 // Right: another element is read after one moved.
 func shifts(values: [..] Slot)
-    where values.count > 2
+    #when values.count > 2
 {
     let last = #relocate values[2]
     use(values[1].value)

@@ -2554,7 +2554,7 @@ impl Wnd
     // Starts at the parent, so the result never denotes this window. The borrow remains valid
     // until that ancestor is destroyed; reparenting changes which ancestor a later lookup finds.
     mtd ancestorByType!{T}()->maybe *T
-        where #type *T is *Wnd
+        #when #type *T is *Wnd
     {
         var ancestor = .parent
         while ancestor

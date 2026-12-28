@@ -96,7 +96,7 @@ func make64(high, low: u32)->u64 => (cast(u64, high) << 32) | low
 // ```
 #[ConstExpr, Inline]
 func byteAt!{T}(value: T, index: u64)->u8
-    where T == u8 or T == u16 or T == u32 or T == u64
+    #when T == u8 or T == u16 or T == u32 or T == u64
 {
     Debug.safetyBoundCheck(index < #sizeof(T), "byte index is out of range")
     return cast(u8, ((value >> (index * 8)) & 0xFF))

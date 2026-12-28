@@ -81,8 +81,7 @@ impl Renderer
 
         let view = streams.view(primitive.indices.toSlice())
         let images = .imageStreaming
-        let scales: [2] f32 = images and index < images.texelScales.count ? images.texelScales[index] :
-                              [coordinateScale(primitive, 0), coordinateScale(primitive, 1)]
+        let scales = images and index < images.texelScales.count ? images.texelScales[index] : coordinateScales(primitive)
         let head = geometryHead(view, gpu.center, scales)
         let eagerBytes = view.byteCount()
         let key = EagerMeshCook.key(view, head)

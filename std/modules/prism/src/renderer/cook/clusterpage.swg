@@ -547,6 +547,7 @@ namespace ClusterPage
     const ExtraFields    = 10_u32
     const ColorField     = Shading.ClusterPageView.ColorField
     const ExtraHeadWords = 4_u32 + ExtraFields
+    const HasExtraDensities = 1_u32
 
     #assert(#sizeof(Shading.ClusterPageExtraHead) == ExtraHeadWords * 4)
 
@@ -744,6 +745,13 @@ namespace ClusterPage
             low[2] = cast #bit (s32, lower.z)
         }
 
+        let scales = head.texelScales
+        let hasExtraDensities = scales[2] > 0 or scales[3] > 0
+        if hasExtraDensities
+        {
+            words.add([cast #bit(u32, scales[2]), cast #bit(u32, scales[3])])
+        }
+
         let page = ClusterPageHead{counts: cast(u32, count) | (cast(u32, triangles) << 16),
                                    layout: layout,
                                    vertexBits: vertexBitsOf(layout) | (NormalBits << 16) | (TangentBits << 24),
@@ -754,7 +762,8 @@ namespace ClusterPage
                                    vertexStart: vertexStart,
                                    extraStart: extraStart,
                                    words: cast(u32, words.count),
-                                   texelScales: head.texelScales}
+                                   texelScales: [scales[0], scales[1]],
+                                   flags: hasExtraDensities ? HasExtraDensities : 0}
         Memory.copy(words.storage(), ref page, #sizeof(ClusterPageHead))
         output.add(Swag.makeSlice(cast([*] const u8, words.storage()), words.count * 4))
     }
@@ -852,19 +861,20 @@ namespace ClusterPage
         let bits        = vertexBitsOf(result.layout)
         let exponent    = Shading.signedByte(result.exponents, 0)
         let texCoords   = Shading.signedByte(result.exponents, 8)
+        let densityWords = result.flags == HasExtraDensities ? 2_u32 : 0_u32
         if count > MaxVertices or
            (count > 256) != wide or
            result.words * 4 != data.count or
            result.indexStart != HeadWords or
            result.vertexStart != HeadWords + indexWords or
            result.extraStart != result.vertexStart + boundsWords + (count * bits + 31) / 32 or
-           result.words < result.extraStart or
+           result.words < cast(u64, result.extraStart) + densityWords or
            (result.vertexBits & 0xFFFF) != bits or
            (result.vertexBits >> 16) != (NormalBits | (TangentBits << 8)) or
            (result.exponents >> 16) != 0 or
            exponent < -126 or
            texCoords < -126 or
-           result.reserved != 0 or
+           result.flags & ~HasExtraDensities != 0 or
            (exact and result.layout & 0x7FFF != 0)
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
@@ -887,7 +897,17 @@ namespace ClusterPage
             try checkExactPositions(view, count)
         }
 
-        try checkExtras(view, result)
+        let payloadEnd = result.words - densityWords
+        try checkExtras(view, result, payloadEnd)
+        for word in payloadEnd until result.words
+        {
+            let density = cast #bit(f32, view.words[word])
+            if not Math.isFinite(density) or density < 0
+            {
+                fail Errors.InvalidFormatError{"a cluster page has invalid texture density"}
+            }
+        }
+
         for corner in triangles * 3
         {
             if view.vertexOf(cast(u32, corner)) >= count
@@ -930,14 +950,14 @@ namespace ClusterPage
     // Returns what the shaders read the page `data` with.
     func viewOf(data: [..] const u8)->Shading.ClusterPageView => {cast([*] const u32, data.buffer), 0}
 
-    // Checks that the second stream of the page `view` whose head is `page` is one [[encodeExtras]] writes, and that it ends the page.
-    private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead) fail
+    // Checks the size and layout of the second stream before any trailing density words.
+    private func checkExtras(view: Shading.ClusterPageView, page: ClusterPageHead, payloadEnd: u32) fail
     {
         let sets   = (page.layout >> ExtraSetShift) & 3
         let colors = (page.layout & Colors) != 0
         if not extraFloatsOf(sets, colors)
         {
-            if page.words != page.extraStart
+            if payloadEnd != page.extraStart
             {
                 fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
             }
@@ -945,7 +965,7 @@ namespace ClusterPage
             return
         }
 
-        if cast(u64, page.extraStart) + ExtraHeadWords > page.words
+        if cast(u64, page.extraStart) + ExtraHeadWords > payloadEnd
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid layout"}
         }
@@ -975,7 +995,7 @@ namespace ClusterPage
         let unused = (head.coordinateBits >> 30) | (head.setExponents >> 24)
         if sum != bits or
            unused != 0 or
-           page.words != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
+           payloadEnd != page.extraStart + ExtraHeadWords + (count * bits + 31) / 32
         {
             fail Errors.InvalidFormatError{"a cluster page holds an invalid second stream"}
         }
@@ -1048,6 +1068,13 @@ namespace ClusterPage
             }
         }
 
+        var scales: [4] f32 = [page.texelScales[0], page.texelScales[1], 0, 0]
+        if page.flags == HasExtraDensities
+        {
+            scales[2] = cast #bit(f32, view.words[page.words - 2])
+            scales[3] = cast #bit(f32, view.words[page.words - 1])
+        }
+
         result.head = StreamedGeometry{vertexCount: count,
                                        extraCount: count * extra,
                                        indexCount: result.indices.count,
@@ -1055,7 +1082,7 @@ namespace ClusterPage
                                        hasColors: (page.layout & Colors) != 0,
                                        flatNormals: (page.layout & FlatNormals) != 0,
                                        center: box.center(),
-                                       texelScales: page.texelScales}
+                                       texelScales: scales}
         return result
     }
 

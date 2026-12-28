@@ -223,6 +223,22 @@ Peak sampled device memory in use was 85.6 MiB before and 81.6 MiB after, with
 193 MiB reserved in both cases. The remaining peaks include rebuilding the CPU
 mirrors and rewriting the culling table when the world change log grows.
 
+A further four-pair replay kept the change log's retained serials when it grew,
+so the table could still read its short list of changes. Dense CPU mirrors
+reserved capacity on first use and filled new rows directly. The extra initial
+CPU capacity is capped at 16 MiB for draw records and 4 MiB for culling records
+per table. On the arrival where the log grew, median table time fell from
+50.99 ms to 2.29 ms.
+
+| Arrival (llvmpipe) | GPU prefix copy p50 / p95 | Retained log and CPU capacity p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 9.39 / 74.82 ms | 4.19 / 20.50 ms |
+| Write cull records | 0.08 / 11.89 ms | 0.06 / 0.40 ms |
+
+Both variants peaked at 193 MiB of reserved device memory. The software GPU
+instance culling pass still took 25.58 ms at the median in the second variant.
+The draw-table job and the GPU pass are timed separately.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

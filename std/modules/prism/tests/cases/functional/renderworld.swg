@@ -499,6 +499,19 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     }
 
     Swag.require(not world.changedSlots(cursor, ref slots))
+    let expired = cursor
+    cursor = world.changeCursor()
+    world.setTransform(added, Matrix4x4.createTranslation({3, 0, 0}))
+    var expected: Array!{u32}
+    expected.add(added.slot)
+    while world.slotCount() < 257
+    {
+        expected.add(world.add(0, Matrix4x4.createIdentity()).slot)
+    }
+
+    slots.clear()
+    Swag.require(world.changedSlots(cursor, ref slots) and Slice.equals(slots.toSlice(), expected.toSlice()))
+    Swag.require(not world.changedSlots(expired, ref slots))
     cursor = world.changeCursor()
     world.clear()
     Swag.require(not world.changedSlots(cursor, ref slots))

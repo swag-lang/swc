@@ -531,3 +531,92 @@ func checkLateVisibleBase(preparedBatches: u32)
 {
     checkLateVisibleBase(64)
 }
+
+// A GPU budget denial releases the staging of a large base, then freeing the device
+// allocation wakes its source load without rendering a frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB    = 1024 * 1024_u64
+    const Budget = 32 * MiB
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 6)
+    let asset = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let largePrimitive = ref asset.meshes[0].primitives[0]
+    let largeStreams   = GeometryStreams.build(largePrimitive)
+    let large          = largeStreams.view(largePrimitive.indices.toSlice())
+    Swag.require(large.streams()[0].count > MiB)
+
+    let sphere = icosphere(0)
+    var smallPrimitive = Primitive{positions: sphere.positions, normals: sphere.positions, indices: sphere.indices}
+    let smallStreams = GeometryStreams.build(ref smallPrimitive)
+    let small        = smallStreams.view(smallPrimitive.indices.toSlice())
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, geometryHead(ref smallPrimitive, smallStreams), small)
+    var source: Streaming.MemorySource
+    source.add("small", encoded.toSlice())
+
+    let device = openTestDevice({validation: true, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.setMeshUploadBudget(large.byteCount())
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    streaming.untimed = true
+    Swag.require(streaming.loader.isIdle())
+    streaming.loader.stop()
+    let stagingBudget = encoded.count * 2
+    streaming.loader = Streaming.Loader.create({stagingBudget: stagingBudget, submitOnWorker: true}, "Test Mesh Loader", decodeWorkers: 2)
+    streaming.active.add(0)
+    let blocked = ref streaming.meshes[0]
+    blocked.seen     = true
+    blocked.coverage = 1
+    streaming.loadWhole(0, false)
+    let original = blocked.request
+    streaming.loader.waitFor(original)
+    let held = streaming.loader.stats().stagingBytes
+    Swag.require(held > stagingBudget)
+
+    let free = device.availableMemory()
+    Swag.require(free > 4 * MiB)
+    let filler = expect gpu.createBuffer({size: free - MiB, usage: .Storage}, [])
+    let denials = device.stats().budgetDenials
+
+    let fitting = ref streaming.meshes[1]
+    let next = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
+    streaming.active.add(1)
+    streaming.owners.add(next.id(), 1)
+    fitting.request  = next
+    fitting.stage    = .Whole
+    fitting.seen     = true
+    fitting.coverage = 0.1
+    Swag.require(streaming.loader.state(next) == .Queued)
+
+    Threading.waitUntil("the GPU budget refuses the large mesh", func|renderer = ref renderer, device, denials|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return device.stats().budgetDenials > denials
+    })
+    Swag.require(streaming.loader.state(original) == .Released, "the refused mesh must yield its staging lease")
+
+    Threading.waitUntil("the smaller mesh streams behind the refused base", func|renderer = ref renderer, streaming, fitting, stagingBudget|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return fitting.whole and streaming.loader.stats().stagingBytes <= stagingBudget
+    })
+    Swag.require(not blocked.whole)
+    Console.printf("refused mesh: yielded % staging bytes, then published the smaller base under the same device limit\n", held)
+
+    gpu.destroyBuffer(filler)
+    Threading.waitUntil("retiring the buffer makes room for the original mesh", func|renderer = ref renderer, streaming, blocked|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return blocked.whole and streaming.loader.stats().stagingBytes == 0
+    })
+
+    Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
+    Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
+    Swag.require(device.stats().peakAllocatedBytes <= Budget)
+}

@@ -299,6 +299,15 @@ internal impl CasterDemand
     }
 }
 
+// A load released to free CPU staging while its destination cannot be allocated.
+internal struct MeshUploadRetry
+{
+    mesh:       u32
+    level:      u32
+    meshRoom:   u64
+    deviceRoom: u64
+}
+
 // One primitive of the scene the renderer streams.
 internal struct StreamedMesh
 {
@@ -330,6 +339,7 @@ internal struct StreamedMesh
     uploadBuffers:    GeometryBuffers
     uploadSequence:   u64
     uploadLevel:      u32
+    uploadRetry:      u32                              // One-based position in MeshStreaming.retryUploads.
     cookedDelivery:   Streaming.Request                // Cooked delivery whose levels already have a GPU range.
     publication:      Cook.Publication                 // Local cache write for that delivery.
     pack:             maybe *Streaming.Pack.Source     // The pack its levels are read from.
@@ -401,6 +411,8 @@ internal struct MeshStreaming
     active:          StreamingIndices
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
+    retryUploads:    Array!{MeshUploadRetry}
+    nextUploadRetry: u64
     transferDevice:  maybe IDevice
     transfer:        MeshTransfer     // A large delivery reserves its buffers across frames.
     baseTransfer:    MeshTransfer     // A visible base can continue while another delivery holds the first slot.
@@ -618,6 +630,8 @@ internal impl MeshStreaming
         .active.clear()
         .owners.clear()
         .ready.clear()
+        .retryUploads.clear()
+        .nextUploadRetry = 0
         .byPrimitive.clear()
         .clusterDemand.clear()
         .previousDemand.clear()
@@ -1082,6 +1096,25 @@ internal impl MeshStreaming
         }
     }
 
+    mtd clearUploadRetry(index: u32)
+    {
+        let streamed = ref .meshes[index]
+        let position = streamed.uploadRetry
+        if not position
+        {
+            return
+        }
+
+        let last = .retryUploads.popBack()
+        if position <= .retryUploads.count
+        {
+            .retryUploads[position - 1] = last
+            .meshes[last.mesh].uploadRetry = position
+        }
+
+        streamed.uploadRetry = 0
+    }
+
     // Releases every load of a primitive that is not resident. A queued delivery keeps its old
     // request handle and is skipped when the frame sees that the primitive no longer holds it.
     //
@@ -1108,6 +1141,7 @@ internal impl MeshStreaming
         where ends .loader
     {
         let streamed = ref .meshes[index]
+        .clearUploadRetry(index)
         .waitForCook(streamed, false)
         .forget(streamed.head)
         .forget(streamed.request)
@@ -1825,6 +1859,12 @@ internal impl MeshStreaming
         // The trace proxy may demand the original surface. Its finer cuts
         // belong to the demand pass, never to the header publication.
         let first = baseOnly and resident ? resident - 1 : Math.min(streamed.target, resident)
+        let retryLevel = streamed.uploadRetry ? .retryUploads[streamed.uploadRetry - 1].level : NoLevel
+        if streamed.uploadRetry and (retryLevel < first or retryLevel >= resident)
+        {
+            .clearUploadRetry(index)
+        }
+
         for level in first
         {
             let slot = ref streamed.levels[level]
@@ -1836,6 +1876,11 @@ internal impl MeshStreaming
         for offset in reversed(resident - first)
         {
             let level = first + cast(u32, offset)
+            if streamed.uploadRetry and level == retryLevel
+            {
+                break
+            }
+
             let slot  = ref streamed.levels[level]
             if slot.ready
             {
@@ -3361,10 +3406,97 @@ internal impl Renderer
         }
     }
 
+    mtd const meshUploadHeadroom()->u64
+    {
+        return .meshMemoryBudget - Math.min(.meshAdmissionBytes(), .meshMemoryBudget)
+    }
+
+    mtd const meshDeviceHeadroom()->u64
+    {
+        if .device is VulkanDevice as device
+        {
+            return device.availableMemory()
+        }
+
+        let budget = .deviceMemory.localBudget()
+        return budget - Math.min(.deviceMemory.localUsage(), budget)
+    }
+
+    // Let queued reads use the staging of a refused destination. The source or pack can replay
+    // this load when device or mesh headroom grows. Eager cook input cannot be reopened here.
+    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery)
+    {
+        let mesh = ref streaming.meshes[delivery.mesh]
+        if mesh.uploadRetry or
+           (delivery.level == MeshStreaming.Whole and (not mesh.file or mesh.eagerIndices)) or
+           not streaming.loader.holdsStalledReadStaging(delivery.request)
+        {
+            return
+        }
+
+        streaming.retryUploads.add({delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()})
+        mesh.uploadRetry = cast(u32, streaming.retryUploads.count)
+        streaming.forget(delivery.request)
+        if delivery.level == MeshStreaming.Whole
+        {
+            mesh.request = {}
+        }
+        else
+        {
+            let slot = ref mesh.levels[delivery.level]
+            slot.request = {}
+            slot.ready   = false
+        }
+    }
+
+    mtd retryBlockedMeshUploads(streaming: *MeshStreaming)
+    {
+        if streaming.retryUploads.isEmpty()
+        {
+            return
+        }
+
+        // A release can make a read eligible during the previous batch. Let that read take
+        // its place before a larger retry can consume the staging budget again.
+        let loads = streaming.loader.stats()
+        if loads.queued and not loads.reading and not loads.decoding
+        {
+            return
+        }
+
+        let meshRoom   = .meshUploadHeadroom()
+        let deviceRoom = .meshDeviceHeadroom()
+        for _ in Math.min(streaming.retryUploads.count, 16)
+        {
+            streaming.nextUploadRetry %= streaming.retryUploads.count
+            let retry = streaming.retryUploads[streaming.nextUploadRetry]
+            if meshRoom <= retry.meshRoom and deviceRoom <= retry.deviceRoom
+            {
+                streaming.nextUploadRetry += 1
+                continue
+            }
+
+            streaming.clearUploadRetry(retry.mesh)
+            let mesh = ref streaming.meshes[retry.mesh]
+            if retry.level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
+            {
+                streaming.loadWhole(retry.mesh, mesh.wholeCooking, retry: mesh.retriedRead)
+            }
+            else
+            {
+                streaming.updateLevels(retry.mesh)
+            }
+
+            // One return to the loader leaves headroom for independent work and gives it a new sample.
+            return
+        }
+    }
+
     // Collects ready mesh deliveries and drops levels outside the current plan.
     #[Swag.Discardable]
     mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)->bool
     {
+        .retryBlockedMeshUploads(streaming)
         let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
         if let planner = streaming.planner
         {

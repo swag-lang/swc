@@ -1609,25 +1609,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   starts while the proxy continues covering pending geometry.
 - Related: std.prism.streaming.050
 
-### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: decoded geometry stays charged to the mesh loader
-  until GPU publication. An oversized decoded mesh can fill
-  the staging budget by itself. If its base destination is
-  repeatedly refused before any copy can start, its ready
-  delivery is kept and even a small independent read can stay
-  queued with zero reads and decodes in flight.
-- Next: reduce the loader budget in a fixture and let a large
-  pending base finish decoding above that budget. Refuse only
-  that GPU allocation, then request a small fitting base.
-  Bound the bytes held by a blocked delivery and preserve a
-  way to retry it after the GPU budget changes.
-- Done when: the fitting mesh publishes without losing the
-  oversized mesh's recoverability, and retained CPU data is
-  reclaimed or remains within its budget.
-- Related: std.prism.streaming.099
-
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
 - Tags: #bug #concurrency #3d #streaming

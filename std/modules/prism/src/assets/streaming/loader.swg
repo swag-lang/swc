@@ -812,6 +812,22 @@ impl Loader
                not .delivery.isEmpty()
     }
 
+    // A refused upload can hold staging that would otherwise let an independent read start.
+    internal mtd holdsStalledReadStaging(request: Request)->bool
+    {
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        if not entry or entry.state != .Ready or not entry.charged or
+           .readQueue.isEmpty() or .readsInFlight or .decodesInFlight
+        {
+            return false
+        }
+
+        let room = .options.stagingBudget - Math.min(.statistics.stagingBytes, .options.stagingBudget)
+        return readStagingBytes(.readQueue[0]) > room and not .fittingRead(room)
+    }
+
     // Returns whether no load is queued, read or decoded.
     //
     // Every request is then ready, failed or released.

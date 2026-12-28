@@ -15,7 +15,8 @@ impl OpaqueDefaultScalar
     #[Swag.NoInline]
     mtd const isDefault()->bool => .succeeded and .count == 37
     #[Swag.NoInline]
-    mtd change() { .succeeded = false; .count = -1 }
+    mtd change() { .succeeded = false
+        .count = -1 }
 }
 
 #[Swag.Opaque]
@@ -44,7 +45,8 @@ impl OpaqueDefaultText
     }
 
     #[Swag.NoInline]
-    mtd change() { .text = "changed"; .suffix = 0 }
+    mtd change() { .text = "changed"
+        .suffix = 0 }
 }
 
 #[Swag.Opaque]
@@ -63,7 +65,9 @@ impl OpaqueDefaultNested
     #[Swag.NoInline]
     mtd const isDefault()->bool => .scalar.isDefault() and .texts[0].isDefault() and .texts[1].isDefault() and .tail == 0x12345678
     #[Swag.NoInline]
-    mtd change() { .scalar.change(); .texts[1].change(); .tail = 0 }
+    mtd change() { .scalar.change()
+        .texts[1].change()
+        .tail = 0 }
 }
 
 // This address must keep its identity in the provider, rather than point at a copied literal.
@@ -94,7 +98,8 @@ impl OpaqueDefaultPointerNested
     #[Swag.NoInline]
     mtd const isDefault()->bool => .values[0].isDefault() and .values[1].isDefault()
     #[Swag.NoInline]
-    mtd change() { .values[0].change(); .values[1].change() }
+    mtd change() { .values[0].change()
+        .values[1].change() }
 }
 
 #[Swag.Opaque]

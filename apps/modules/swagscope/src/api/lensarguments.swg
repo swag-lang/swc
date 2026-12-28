@@ -13,7 +13,7 @@ struct PositionOptions
 func positionArgument(arguments: [..] const string)->String
 {
     var options: PositionOptions
-    discard catch Commands.parse(ref options, arguments) { return {}; }
+    discard catch Commands.parse(ref options, arguments) { return {} }
     return #move options.position
 }
 

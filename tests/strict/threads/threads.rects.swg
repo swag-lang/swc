@@ -67,8 +67,8 @@ func givesTheRunTwice(pixels: [..] u32, places: [..] const Swag.Rect2) fail
     var runs  = rects.runs(2)
     let run   = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const run|() { fillsRun(run); })
-    group.spawn(func|const run|() { fillsRun(run); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const run|() { fillsRun(run) })
+    group.spawn(func|const run|() { fillsRun(run) })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -80,8 +80,8 @@ func takesFromTwoRuns(pixels: [..] u32, places: [..] const Swag.Rect2) fail
     let a     = runs.take()
     let b     = other.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const a|() { fillsRun(a); })
-    group.spawn(func|const b|() { fillsRun(b); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const a|() { fillsRun(a) })
+    group.spawn(func|const b|() { fillsRun(b) })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -91,7 +91,7 @@ func writesARectMeanwhile(pixels: [..] u32, places: [..] const Swag.Rect2) fail
     var runs  = rects.runs(2)
     let run   = runs.take()
     var group: Swag.TaskGroup
-    group.spawn(func|const run|() { fillsRun(run); })
+    group.spawn(func|const run|() { fillsRun(run) })
     let rect = rects[0]     // swc-expected-error {{strict_err_lent_storage}}
     fills(rect)             // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
@@ -135,7 +135,7 @@ func takesEach(pixels: [..] u32, places: [..] const Swag.Rect2) fail
     for 1 until runs.count()
     {
         let run = runs.take()
-        group.spawn(func|run|() { fillsRun(run); })
+        group.spawn(func|run|() { fillsRun(run) })
     }
 
     fillsRun(runs.take())

@@ -240,7 +240,8 @@ enum VariadicKind: u16
 
 #test
 {
-    func variadicAnyWithHead(a: rune, values: ...)->u64 { discard a; return values.count }
+    func variadicAnyWithHead(a: rune, values: ...)->u64 { discard a
+        return values.count }
     const V0 = #run variadicAnyWithHead('a', 'b', 'c')
     #assert(V0 == 2)
 }

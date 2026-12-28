@@ -411,7 +411,10 @@ impl Panel
     private mtd changeMix(arguments: [..] const string, isSolo: bool)
     {
         var options: TrackOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not .canPlay() or not options.track or options.track > .roll.document.tracks.count
         {
             return

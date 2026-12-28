@@ -406,7 +406,10 @@ internal func registerTable(type: typeinfo, current: *Swag.AtomicValue!{u64}, fi
         return
     }
 
-    let address = catch translatedValues(state.tables.backPtr(), state.resources, state.language.toString()) { return; }
+    let address = catch translatedValues(state.tables.backPtr(), state.resources, state.language.toString())
+    {
+        return
+    }
     current.store(address)
 }
 

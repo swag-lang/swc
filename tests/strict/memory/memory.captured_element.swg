@@ -15,7 +15,7 @@ private func each(count: u64, body: func||(u64))
 func fill(parts: *[4] Array!{u8})
     where ends parts
 {
-    each(4, func|parts|(index) { (deref parts)[index].clear(); })
+    each(4, func|parts|(index) { (deref parts)[index].clear() })
 }
 
 func other(given: *[4] Array!{u8})->u64
@@ -38,7 +38,7 @@ func inFunction()->u64
 {
     var parts: [4] Array!{u8}
     let bytes = parts[1].toSlice()
-    let clear = func|ref parts|(index: u64) { parts[index].clear(); }
+    let clear = func|ref parts|(index: u64) { parts[index].clear() }
     clear(1)
     return bytes.count     // swc-expected-error {{strict_err_ended_view}}
 }
@@ -48,6 +48,6 @@ func throughEach(parts: *[4] Array!{u8})->u64
     where ends parts
 {
     let bytes = (deref parts)[1].toSlice()
-    each(4, func|parts|(index) { (deref parts)[index].clear(); })
+    each(4, func|parts|(index) { (deref parts)[index].clear() })
     return bytes.count     // swc-expected-error {{strict_err_ended_view}}
 }

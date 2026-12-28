@@ -235,7 +235,7 @@ internal func initialPageSetup(document: *const Document)->PageSetup
         return {}
     }
 
-    let size = catch document.pages.pageSize(0) { return {}; }
+    let size = catch document.pages.pageSize(0) { return {} }
     if not Math.isFinite(size.x) or not Math.isFinite(size.y)
     {
         return {}

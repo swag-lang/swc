@@ -192,7 +192,10 @@ impl DocumentOutline
     mtd goToHeading(arguments: [..] const string)
     {
         var options: OutlineHeadingOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.target)
         {
             for heading in .headings where heading.sourceOffset == options.target

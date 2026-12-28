@@ -159,7 +159,7 @@ func waitForBlockedPipeThread(id: u64, operation: string)->bool
     var isBlocked = false
     Threading.waitUntil("the thread blocks in the pipe", func|ref path, operation, ref isBlocked|()->bool
     {
-        let channel = catch File.readAllText(path.toString()) { return true; }
+        let channel = catch File.readAllText(path.toString()) { return true }
         isBlocked = channel.contains(operation)
         return isBlocked
     })

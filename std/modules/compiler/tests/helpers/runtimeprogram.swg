@@ -99,7 +99,8 @@ private func bindSystem(interpreter: *Interpreter, module: *const IrModule, repo
 
         // The file of the arguments is read one byte at a time, then a signal stops a read.
         case "System.open":
-            interpreter.bindHost(cast(u32, i), func|report|(call) { report.readCount = 0; call.result = 7 })
+            interpreter.bindHost(cast(u32, i), func|report|(call) { report.readCount = 0
+                call.result = 7 })
 
         case "System.close":
             interpreter.bindHost(cast(u32, i), func(call) { Swag.require(call.arguments[0] == 7) })

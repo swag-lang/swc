@@ -966,7 +966,10 @@ impl ViewerWindow
         if results.prefix == .Line and number
         {
             let lineText = separator == Swag.U64.Max ? query : query[0 until separator]
-            let wanted   = catch StrConv.toU64(lineText) { return; }
+            let wanted   = catch StrConv.toU64(lineText)
+            {
+                return
+            }
             if not wanted or wanted > starts.count
             {
                 return
@@ -2348,8 +2351,8 @@ impl ViewerWindow
             let parts = Tokenize.split(argument, cast(u8, ':'), removeEmpty: false)
             if parts.count == 2
             {
-                let offset = catch StrConv.toU64(parts[0]) { return true; }
-                let length = catch StrConv.toU64(parts[1]) { return true; }
+                let offset = catch StrConv.toU64(parts[0]) { return true }
+                let length = catch StrConv.toU64(parts[1]) { return true }
                 .revealLensOffset(offset, length)
             }
 
@@ -3240,7 +3243,7 @@ impl ViewerWindow
            Commands.isNamed(#typeof(ArchiveEntryOptions), arguments[0])
         {
             var options: ArchiveEntryOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if .isExploring()
             {
                 .explorer!.runArchiveEntryAction(id, ref options)
@@ -3256,7 +3259,7 @@ impl ViewerWindow
            id == ViewerCommands.ShowInItsFolder
         {
             var options: PathOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if id != ViewerCommands.OpenPlace and options.path.isEmpty()
             {
                 return true
@@ -3268,7 +3271,7 @@ impl ViewerWindow
         if isPathMenuAction(id)
         {
             var options: PathOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             .runFileAction(id, options.path)
             return true
         }
@@ -3277,12 +3280,12 @@ impl ViewerWindow
         {
         case ViewerCommands.ToggleSection:
             var options: PlaceSectionOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             .togglePlaceSection(options.section)
 
         case ViewerCommands.MovePinTo:
             var options: PinPlaceOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if options.position
             {
                 discard .movePinnedFolder(options.path, options.position - 1)
@@ -3290,7 +3293,7 @@ impl ViewerWindow
 
         case ViewerCommands.OpenLink:
             var options: LinkOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if Env.isWebUrl(options.url)
             {
                 discard Env.openUrl(options.url)
@@ -3302,22 +3305,22 @@ impl ViewerWindow
 
         case ViewerCommands.SearchBelow:
             var options: QueryOptions
-            discard catch Commands.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false }
             return .runCommand(id, options.query)
 
         case ViewerCommands.RemoveCriterion:
             var options: CriterionOptions
-            discard catch Commands.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false }
             return .runCommand(id, options.criterion)
 
         case ViewerCommands.OpenViewerRecent:
             var options: PathOptions
-            discard catch Commands.parse(ref options, arguments) { return false; }
+            discard catch Commands.parse(ref options, arguments) { return false }
             return not options.path.isEmpty() and .runCommand(id, options.path)
 
         case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
             var options: PathOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if not options.path.isEmpty()
             {
                 discard .runCommand(id, options.path)
@@ -3325,12 +3328,12 @@ impl ViewerWindow
 
         case ViewerCommands.KeepViewerRecent:
             var options: RecentRetentionOptions
-            let parsed = catch Commands.parse(ref options, arguments) { return false; }
+            let parsed = catch Commands.parse(ref options, arguments) { return false }
             return parsed.isSet(ref options.enabled) and .runCommand(id, options.enabled ? "true" : "false")
 
         case ViewerCommands.ChooseViewer:
             var options: ViewerOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if not options.viewer.isEmpty()
             {
                 discard .runCommand(id, options.viewer)
@@ -3345,7 +3348,7 @@ impl ViewerWindow
 
         case ViewerCommands.RevealOffset:
             var options: OffsetOptions
-            let result = catch Commands.parse(ref options, arguments) { return true; }
+            let result = catch Commands.parse(ref options, arguments) { return true }
             if result.isSet(ref options.offset) and .acceptsViewCommands()
             {
                 .revealLensOffset(options.offset, options.length)
@@ -3353,7 +3356,7 @@ impl ViewerWindow
 
         case ViewerCommands.SearchMatch:
             var options: SearchMatchOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             if options.match and .canOpenSearchResults()
             {
                 .searchResults.revealMatch(options.match - 1)
@@ -3364,32 +3367,32 @@ impl ViewerWindow
 
         case ViewerSearchResults.ContextCommand:
             var options: SearchContextOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             .searchResults.setContextRadius(options.radius)
 
         case PaneCommands.SetKind:
             var options: PaneKindOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             return .workspace?.setPaneForm(me, options.kind) orelse false
 
         case PaneCommands.Add:
             var options: PaneAddOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             return .workspace?.addPane(options.side, options.kind) orelse false
 
         case PaneCommands.Follow:
             var options: PaneFollowOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             return .workspace?.followPane(me, options.source) orelse false
 
         case PaneCommands.Open:
             var options: PaneOpenOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             return .workspace?.openPane(options.path, options.placement) orelse false
 
         case TabCommands.Select, TabCommands.Close, TabCommands.CloseOthers:
             var options: TabOptions
-            discard catch Commands.parse(ref options, arguments) { return true; }
+            discard catch Commands.parse(ref options, arguments) { return true }
             let workspace = .workspace
             if workspace and options.tab and options.tab <= workspace.scenes.count
             {

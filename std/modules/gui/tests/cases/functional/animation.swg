@@ -526,7 +526,8 @@ func linearSecond()->AnimationOptions
                                                    AnimationChannel.from("test.borrow.point"),
                                                    ref point,
                                                    ref pointEnd,
-                                                   func|ref point, ref pointEnd|(_, value) { point = value; pointEnd = {} },
+                                                   func|ref point, ref pointEnd|(_, value) { point = value
+                                                       pointEnd = {} },
                                                    options)
 
     var vector    = Math.Vector4{1, 2, 3, 4}
@@ -535,7 +536,8 @@ func linearSecond()->AnimationOptions
                                                      AnimationChannel.from("test.borrow.vector"),
                                                      ref vector,
                                                      ref vectorEnd,
-                                                     func|ref vector, ref vectorEnd|(_, value) { vector = value; vectorEnd = {} },
+                                                     func|ref vector, ref vectorEnd|(_, value) { vector = value
+                                                         vectorEnd = {} },
                                                      options)
 
     var rect    = Math.Rectangle{1, 2, 3, 4}
@@ -544,7 +546,8 @@ func linearSecond()->AnimationOptions
                                                        AnimationChannel.from("test.borrow.rectangle"),
                                                        ref rect,
                                                        ref rectEnd,
-                                                       func|ref rect, ref rectEnd|(_, value) { rect = value; rectEnd = {} },
+                                                       func|ref rect, ref rectEnd|(_, value) { rect = value
+                                                           rectEnd = {} },
                                                        options)
 
     var color    = Color.fromArgb(Argb.Black)
@@ -553,7 +556,8 @@ func linearSecond()->AnimationOptions
                                                    AnimationChannel.from("test.borrow.color"),
                                                    ref color,
                                                    ref colorEnd,
-                                                   func|ref color, ref colorEnd|(_, value) { color = value; colorEnd = {} },
+                                                   func|ref color, ref colorEnd|(_, value) { color = value
+                                                       colorEnd = {} },
                                                    options)
 
     Swag.require(pointEnd == {} and vectorEnd == {} and rectEnd == {} and colorEnd == {})

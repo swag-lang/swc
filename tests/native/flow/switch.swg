@@ -325,7 +325,8 @@ alias StrictSwitchF32       = f32
     var hit = 0
     switch 1
     {
-    case 1: hit += 1; hit += 2
+    case 1: hit += 1
+    hit += 2
     default:
         hit = -1
         break
@@ -347,7 +348,8 @@ alias StrictSwitchF32       = f32
     case c == '<' and not garbage:
         garbage += 1
     case c == '{' and not garbage:
-        group += 1; score += group
+        group += 1
+        score += group
     case c == '}' and not garbage:
         group -= 1
     case garbage:

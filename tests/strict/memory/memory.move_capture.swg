@@ -13,7 +13,7 @@ func readAfterItsMove() fail
 {
     var item = Own!{Item}.create(Item{1})
     var group: Swag.TaskGroup
-    group.spawn(func|#move item|() { discard item.get().value; })
+    group.spawn(func|#move item|() { discard item.get().value })
     discard item.get().value     // swc-expected-error {{strict_err_moved_value}}
     try group.join()
 }
@@ -23,7 +23,7 @@ func shownAfterItsMove() fail
     var name = String.from("a")
     let text = name.toString()
     var group: Swag.TaskGroup
-    group.spawn(func|#move name|() { discard name.length; })
+    group.spawn(func|#move name|() { discard name.length })
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
     try group.join()
 }

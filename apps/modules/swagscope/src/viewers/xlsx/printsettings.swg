@@ -55,7 +55,7 @@ impl WorksheetPrintPaper
     {
         func read(value: string, side: *f32)->bool
         {
-            let inches = catch StrConv.toF64(value) { return false; }
+            let inches = catch StrConv.toF64(value) { return false }
             if not Math.isFinite(inches) or inches < 0 or inches > 14
             {
                 return false
@@ -141,15 +141,15 @@ private func readPrintTitleRows(source, sheet: string)->{first: u32, end: u32}
 
         let clause = Latin1.trim(source[first until index])
         first = index + 1
-        let reference = catch localPrintReference(clause, sheet) { return {0, 0}; }
+        let reference = catch localPrintReference(clause, sheet) { return {0, 0} }
         let colon     = Utf8.indexOf(reference, ':'_rune)
         if colon == Swag.U64.Max
         {
             return {0, 0}
         }
 
-        let start = catch printTitleEndpoint(reference[until colon]) { return {0, 0}; }
-        let last  = catch printTitleEndpoint(reference[colon + 1 to]) { return {0, 0}; }
+        let start = catch printTitleEndpoint(reference[until colon]) { return {0, 0} }
+        let last  = catch printTitleEndpoint(reference[colon + 1 to]) { return {0, 0} }
         if last.row != start.row or last.index < start.index or (start.row ? result.end != 0 : columns)
         {
             return {0, 0}
@@ -182,10 +182,10 @@ impl WorksheetPrintSettings
 
             if Utf8.compare(name.name, "_xlnm.Print_Area", .UnicodeNoCase) == 0
             {
-                let local     = catch localPrintReference(source, sheet) { continue; }
+                let local     = catch localPrintReference(source, sheet) { continue }
                 var reference = String.from(local)
                 reference.replace("$", "")
-                .area = catch conditionalRange(reference) { continue; }
+                .area = catch conditionalRange(reference) { continue }
             }
             else if Utf8.compare(name.name, "_xlnm.Print_Titles", .UnicodeNoCase) == 0
             {

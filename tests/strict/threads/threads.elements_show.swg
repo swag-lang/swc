@@ -16,30 +16,30 @@ struct Work
 
 impl Work
 {
-    mtd run() { .counter.count += 1; }
+    mtd run() { .counter.count += 1 }
     mtd const readCount()->u32
         where never writes => .counter.count
 
 }
 
-func add(work: *const Work) { work.counter.count += 1; }
+func add(work: *const Work) { work.counter.count += 1 }
 
 func addsDirectly(works: [..] Work)
     where lends works
 {
-    parallel for |works| index in works.count { works[index].counter.count += 1; }     // swc-expected-error {{strict_err_shared_write}}
+    parallel for |works| index in works.count { works[index].counter.count += 1 }     // swc-expected-error {{strict_err_shared_write}}
 }
 
 func addsInAMethod(works: [..] Work)
     where lends works
 {
-    parallel for |works| index in works.count { works[index].run(); }     // swc-expected-error {{strict_err_shared_write}}
+    parallel for |works| index in works.count { works[index].run() }     // swc-expected-error {{strict_err_shared_write}}
 }
 
 func addsBehindConst(works: [..] const Work)
     where lends works
 {
-    parallel for |works| index in works.count { add(ref works[index]); }     // swc-expected-error {{strict_err_shared_write}}
+    parallel for |works| index in works.count { add(ref works[index]) }     // swc-expected-error {{strict_err_shared_write}}
 }
 
 func addsInAPart(works: [..] Work)
@@ -49,7 +49,7 @@ func addsInAPart(works: [..] Work)
     parallel for |const parts| index in parts.count()
     {
         let part = parts[index]
-        for i in part.count { part[i].run(); }     // swc-expected-error {{strict_err_shared_write}}
+        for i in part.count { part[i].run() }     // swc-expected-error {{strict_err_shared_write}}
     }
 }
 
@@ -60,8 +60,8 @@ func addsInTwoTasks(works: [..] Work)
     let first  = ref works[0]
     let second = ref works[1]
     var group: Swag.TaskGroup
-    group.spawn(func|first|() { first.run(); })
-    group.spawn(func|second|() { second.run(); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|first|() { first.run() })
+    group.spawn(func|second|() { second.run() })     // swc-expected-error {{strict_err_shared_write}}
     group.wait()
 }
 
@@ -72,7 +72,7 @@ func addsBesideATask(works: [..] Work)
     let first  = ref works[0]
     let second = ref works[1]
     var group: Swag.TaskGroup
-    group.spawn(func|first|() { first.run(); })
+    group.spawn(func|first|() { first.run() })
     second.run()     // swc-expected-error {{strict_err_lent_storage}}
     group.wait()
 }
@@ -80,7 +80,7 @@ func addsBesideATask(works: [..] Work)
 func start(work: *const Work, group: *Swag.TaskGroup)
     where lends work to group
 {
-    group.spawn(func|work|() { work.counter.count += 1; })
+    group.spawn(func|work|() { work.counter.count += 1 })
 }
 
 func startsTwo(works: [..] const Work)
@@ -113,14 +113,14 @@ impl Owner
 func readsWhatTheyShow(works: [..] const Work)
     where lends works
 {
-    parallel for |works| index in works.count { discard works[index].readCount(); }
+    parallel for |works| index in works.count { discard works[index].readCount() }
 }
 
 func growsEach(owners: [..] Owner)
     where lends owners
     where ends owners
 {
-    parallel for |owners| index in owners.count { owners[index].grow(); }
+    parallel for |owners| index in owners.count { owners[index].grow() }
 }
 
 func countsInTwoTasks(owners: [..] Owner)
@@ -130,8 +130,8 @@ func countsInTwoTasks(owners: [..] Owner)
     let first  = ref owners[0]
     let second = ref owners[1]
     var group: Swag.TaskGroup
-    group.spawn(func|first|() { first.count += 1; })
-    group.spawn(func|second|() { second.count += 1; })
+    group.spawn(func|first|() { first.count += 1 })
+    group.spawn(func|second|() { second.count += 1 })
     group.wait()
 }
 
@@ -146,7 +146,7 @@ struct Rows
     work:   *const Work
 }
 
-func pack(rows: *const Rows) { rows.target[0] = rows.source[0]; }
+func pack(rows: *const Rows) { rows.target[0] = rows.source[0] }
 
 func packEach(source: [..] const u8, target: [..] u32, work: *const Work)
     where lends source
@@ -170,7 +170,7 @@ struct Plain
     target: [..] u32
 }
 
-func packPlain(plain: *const Plain) { plain.target[0] = plain.source[0]; }
+func packPlain(plain: *const Plain) { plain.target[0] = plain.source[0] }
 
 func packEachPlain(source: [..] const u8, target: [..] u32)
     where lends source

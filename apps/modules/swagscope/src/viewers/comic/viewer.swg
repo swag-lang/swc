@@ -644,7 +644,10 @@ private impl Panel
         if entries.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
-            let page  = catch StrConv.toU64(typed) { return; }
+            let page  = catch StrConv.toU64(typed)
+            {
+                return
+            }
             for c in typed where not Latin1.isDigit(c)
             {
                 return

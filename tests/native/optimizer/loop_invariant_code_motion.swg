@@ -128,7 +128,9 @@ func reduceFields(n: s32, p: *FieldParams)->s64
 
     // sum_{i<n} (i*a + b - c) = a*n*(n-1)/2 + (b-c)*n, with a=4,b=100,c=10,n=20
     var fp: FieldParams
-    fp.a = 4; fp.b = 100; fp.c = 10
+    fp.a = 4
+    fp.b = 100
+    fp.c = 10
     var expectReduce: s64 = 0
     for i in 0 until 20
     {

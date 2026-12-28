@@ -90,7 +90,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     var loader = Streaming.Loader.create({manual: true})
     let done   = ref released
     let desc   = Streaming.RequestDesc{source: ref source, resource: "texture", size: destination.count}
-    let first  = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    let first  = loader.requestInto(desc, destination, func|done|() { discard done.raise() })
     Swag.require(not loader.retainReady(first).isValid())
     discard pumped(ref loader)
     source.advance()
@@ -105,7 +105,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     Swag.require(released.isRaised())
     released.reset()
 
-    let cancelled = loader.requestInto(desc, destination, func|done|() { discard done.raise(); })
+    let cancelled = loader.requestInto(desc, destination, func|done|() { discard done.raise() })
     discard pumped(ref loader)
     loader.release(cancelled)
     Swag.require(not released.isRaised())

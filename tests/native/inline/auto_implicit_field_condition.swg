@@ -163,7 +163,8 @@ impl ProjectShape
     mtd const left()->s32       => .pos.x
     mtd const cell(i: u64)->u32 => .cells[i]
     mtd setLeft(value: s32) { .pos.x = value }
-    mtd const wholeY()->s32 { let point = .pos; return point.y }
+    mtd const wholeY()->s32 { let point = .pos
+        return point.y }
     mtd leftRef()->*s32 => ref .pos.x
     mtd const cellsHead()->[..] const u32 => .cells[0 until 2]
 }

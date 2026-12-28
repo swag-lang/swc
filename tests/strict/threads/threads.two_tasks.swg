@@ -8,8 +8,8 @@ func sameVariable() fail
 {
     var total = 0_u32
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
-    group.spawn(func|ref total|() { total += 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|ref total|() { total += 1 })
+    group.spawn(func|ref total|() { total += 1 })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -18,8 +18,8 @@ func readerAndWriter() fail
     var total = 0_u32
     let shown = ref total
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
-    group.spawn(func|shown|() { discard deref shown + 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|ref total|() { total += 1 })
+    group.spawn(func|shown|() { discard deref shown + 1 })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -29,7 +29,7 @@ func eachTurn() fail
     var group: Swag.TaskGroup
     for 2
     {
-        group.spawn(func|ref total|() { total += 1; })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|ref total|() { total += 1 })     // swc-expected-error {{strict_err_shared_write}}
     }
 
     try group.join()
@@ -46,8 +46,8 @@ func sameElement(values: *Array!{u32}) fail
     var group: Swag.TaskGroup
     let left  = ref values[0]
     let right = ref values[1]
-    group.spawn(func|left|() { deref left += 1; })
-    group.spawn(func|right|() { deref right += 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|left|() { deref left += 1 })
+    group.spawn(func|right|() { deref right += 1 })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -57,8 +57,8 @@ func twoVariables() fail
     var left  = 0_u32
     var right = 0_u32
     var group: Swag.TaskGroup
-    group.spawn(func|ref left|() { left += 1; })
-    group.spawn(func|ref right|() { right += 1; })
+    group.spawn(func|ref left|() { left += 1 })
+    group.spawn(func|ref right|() { right += 1 })
     try group.join()
 }
 
@@ -67,9 +67,9 @@ func oneAfterAnother() fail
 {
     var total = 0_u32
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
+    group.spawn(func|ref total|() { total += 1 })
     try group.join()
-    group.spawn(func|ref total|() { total += 1; })
+    group.spawn(func|ref total|() { total += 1 })
     try group.join()
 }
 
@@ -80,7 +80,7 @@ func atomic() fail
     var group: Swag.TaskGroup
     for 2
     {
-        group.spawn(func|ref total|() { total.add(1); })
+        group.spawn(func|ref total|() { total.add(1) })
     }
 
     discard total.load()
@@ -95,7 +95,7 @@ func readers() fail
     var group: Swag.TaskGroup
     for 2
     {
-        group.spawn(func|text|() { discard text.count; })
+        group.spawn(func|text|() { discard text.count })
     }
 
     try group.join()

@@ -730,7 +730,7 @@ internal impl SoundTags
             }
             else if withPicture and Utf8.compare(key, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0
             {
-                let picture = catch Base64.decode(value, TagSizeLimit) { continue; }
+                let picture = catch Base64.decode(value, TagSizeLimit) { continue }
                 discard .decodeFlacPicture(picture.toSlice())
             }
         }

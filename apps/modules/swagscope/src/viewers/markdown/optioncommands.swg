@@ -28,7 +28,10 @@ impl ZoomButton
     mtd applyReadingOptions(arguments: [..] const string)
     {
         var options: ReadingOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.zoom)
         {
             .applyZoom(options.zoom)

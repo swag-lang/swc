@@ -56,7 +56,7 @@ func decodeTexture(path: string, bytes: [..] const u8, options: ImportOptions)->
     let limits = Pixel.DecodeOptions{maxInputBytes: options.maxInputBytes,
                                      maxPixels: options.maxImagePixels,
                                      maxDecodedBytes: options.maxImageBytes}
-    result.image  = catch decodeTexels(name, bytes, limits) { return result; }
+    result.image  = catch decodeTexels(name, bytes, limits) { return result }
     result.blocks = Gltf.blockImage(bytes, options.textureCompression, limits)
     return result
 }
@@ -161,7 +161,7 @@ impl TexturesAhead
             // A file that cannot be read fails again when a material asks for it.
             .isTried[index] = true
             var job = Job{path: .paths[index], index: index}
-            job.bytes = catch source.readAhead(job.path) { continue; }
+            job.bytes = catch source.readAhead(job.path) { continue }
             size      += job.bytes.count
             jobs.add(#move job)
         }
@@ -183,7 +183,10 @@ impl TexturesAhead
             })
         }
 
-        catch graph.run() { return; }
+        catch graph.run()
+        {
+            return
+        }
         if Swag.isCancelled()
         {
             return

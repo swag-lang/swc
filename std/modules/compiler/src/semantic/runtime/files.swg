@@ -160,7 +160,10 @@ private const SchedulerText = """
     {
     let known = g_Scheduler.load()
     __shutdownScheduler()
-    if known == 0 { return; }
+    if known == 0
+    {
+        return
+    }
     let pool = cast(*Scheduler, known)
     __bootstrapFree(cast(maybe [*] void, pool.shards))
     __bootstrapFree(cast(maybe [*] void, pool.workers))

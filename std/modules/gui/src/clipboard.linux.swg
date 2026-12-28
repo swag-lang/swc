@@ -992,7 +992,8 @@ namespace Clipboard
 
         LinuxSelection.mutex.lock()
         defer LinuxSelection.mutex.unlock()
-        catch { try LinuxSelection.ensure(); return hasTarget(try nativeFormat(fmt)) }
+        catch { try LinuxSelection.ensure()
+            return hasTarget(try nativeFormat(fmt)) }
         return false
     }
 
@@ -1081,7 +1082,8 @@ namespace Clipboard
 
         LinuxSelection.mutex.lock()
         defer LinuxSelection.mutex.unlock()
-        catch { try LinuxSelection.ensure(); return hasTarget(try LinuxSelection.atom("image/png")) }
+        catch { try LinuxSelection.ensure()
+            return hasTarget(try LinuxSelection.atom("image/png")) }
         return false
     }
 

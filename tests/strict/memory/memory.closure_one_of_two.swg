@@ -35,7 +35,7 @@ func theOtherField()
     let text = name.toString()
     var two: Two
     put(ref two.a, {tag: 1, onRing: func||() {}})
-    put(ref two.b, {tag: 1, onRing: func|ref name|() { name.clear(); }})
+    put(ref two.b, {tag: 1, onRing: func|ref name|() { name.clear() }})
     ring(ref two.a)
     discard text.count
 }
@@ -50,14 +50,14 @@ func throughAPart()
     let text  = name.toString()
     var two: Two
     let first = partOf(ref two)
-    first.onRing = func|ref name|() { name.clear(); }
+    first.onRing = func|ref name|() { name.clear() }
     two.b.onRing = func||() {}
     ring(ref two.b)
     discard text.count
 }
 
 func making(name: *String)->func||()
-    where result from name => func|name|() { name.clear(); }     // swc-expected-error {{strict_err_stored_capture}}
+    where result from name => func|name|() { name.clear() }     // swc-expected-error {{strict_err_stored_capture}}
 
 func runs(action: func||())
 {

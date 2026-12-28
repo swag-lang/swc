@@ -74,7 +74,10 @@ impl Panel
     mtd setNamedVolume(arguments: [..] const string)
     {
         var options: VolumeOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.percent) and
            not parsed.isSet(ref options.step) and
            options.percent <= 100
@@ -90,7 +93,10 @@ impl Panel
     mtd setNamedSpeed(arguments: [..] const string)
     {
         var options: SpeedOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if Slice.contains(Viewer.PlaybackRates, options.rate)
         {
             .setPlaybackRate(options.rate)
@@ -100,7 +106,10 @@ impl Panel
     mtd selectNamedAudioTrack(arguments: [..] const string)
     {
         var options: AudioOptions
-        discard catch Commands.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if options.track and options.track <= .video.audioTrackCount()
         {
             catch .selectAudioTrack(options.track - 1) as error { .services.failed(me, Viewer.failureText(error)) }
@@ -110,7 +119,10 @@ impl Panel
     mtd selectNamedSubtitle(arguments: [..] const string)
     {
         var options: SubtitleOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if not parsed.isSet(ref options.source)
         {
             return
@@ -139,7 +151,10 @@ impl Panel
     mtd setNamedSubtitleStyle(arguments: [..] const string)
     {
         var options: SubtitleStyleOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.delay) and (not Math.isFinite(options.delay) or Math.abs(options.delay) > MaxSubtitleDelay)
         {
             return

@@ -41,7 +41,7 @@ func fromACallback(reader: *LentReader, get: func||()->[..] const u8)
 
 func inAClosure(reader: *LentReader)
 {
-    let act = func|reader|() { reader.input = reader.bytes.toSlice(); }     // swc-expected-error {{strict_err_escaping_view}}
+    let act = func|reader|() { reader.input = reader.bytes.toSlice() }     // swc-expected-error {{strict_err_escaping_view}}
     act()
 }
 

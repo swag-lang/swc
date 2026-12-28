@@ -974,8 +974,12 @@ private impl Panel
 
     mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
     {
-        let bytes   = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true; return; }
-        let source  = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true; return; }
+        let bytes   = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true
+            return
+        }
+        let source  = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true
+            return
+        }
         let content = HtmlDocumentText.parse(source)
         Html.collectPageMatches(ref content, query, options, index, matches)
     }
@@ -1593,7 +1597,10 @@ private impl Panel
                 return
             }
 
-            let number = catch StrConv.toU64(typed) { return; }
+            let number = catch StrConv.toU64(typed)
+            {
+                return
+            }
             var count  = .book.chapters.count
             if .isPaged()
             {

@@ -44,7 +44,7 @@ func withoutALimit(low: *Low)
 func insideATask() fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func() { Swag.helpUntil(func() => isDone()); })     // swc-expected-error {{strict_err_unbounded_wait}}
+    group.spawn(func() { Swag.helpUntil(func() => isDone()) })     // swc-expected-error {{strict_err_unbounded_wait}}
     try group.join()
 }
 
@@ -52,6 +52,6 @@ func insideATask() fail
 func joins(low: *Low) fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func|low|() { Swag.scopedLock(ref low.lock); })
+    group.spawn(func|low|() { Swag.scopedLock(ref low.lock) })
     try group.join()
 }

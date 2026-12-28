@@ -15,7 +15,8 @@ func observe(value: Value, original: *const Value)->bool => ref value == origina
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
 func readWithoutEntryGuard(value: Value, extra: u64)->u64 => value.first + extra
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
-func mutateLater(target: *Value)->u64 { target.first = 0; return 1 }
+func mutateLater(target: *Value)->u64 { target.first = 0
+    return 1 }
 #[Swag.Inline, Swag.Safety(.ValueBorrow, true)]
 func enabledInline(target: *Value)->u64 => readWithoutEntryGuard(deref target, mutateLater(target))
 #[Swag.NoInline]

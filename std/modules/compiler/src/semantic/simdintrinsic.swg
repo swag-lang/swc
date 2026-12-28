@@ -1092,7 +1092,10 @@ private const VectorText =
 
         func foldQuad(state: [*] u8, input: [*] const u8, groups: u64, isShuffled: bool)
         {
-        if groups == 0 { return; }
+        if groups == 0
+        {
+            return
+        }
         var a = read!{Words}(state, 0)
         var b = read!{Words}(state, 32)
         var c = read!{Words}(state, 64)

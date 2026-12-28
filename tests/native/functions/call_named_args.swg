@@ -32,7 +32,8 @@ func Sum3Default(a: s32, b: s32 = 5, c: s32 = 6)->s32
 func namedOnlyMove(src: s32, #[Swag.Named] dst: s32)->s32    => src * 10 + dst
 func namedOnlyDefault(a: s32, #[Swag.Named] b: s32 = 5)->s32 => a + b
 func namedOnlyOverload(a: s32, #[Swag.Named] b: s32)->s32    => a + b
-func namedOnlyOverload(a: s32, b: string)->s32 { discard b; return a }
+func namedOnlyOverload(a: s32, b: string)->s32 { discard b
+    return a }
 func namedOnlyGeneric!{T}(a: T, #[Swag.Named] b: T)->T => a + b
 
 #test

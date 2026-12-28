@@ -11,7 +11,8 @@ struct Item
 
 impl Item
 {
-    mtd opDrop() { dropped += 1; sum += .value }
+    mtd opDrop() { dropped += 1
+        sum += .value }
 }
 
 #test

@@ -427,7 +427,10 @@ impl Panel
         }
 
         var options: ZoomRequest
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.percent) and isZoomPercent(options.percent)
         {
             .imageView.setZoom(options.percent / 100)
@@ -482,7 +485,10 @@ impl Panel
         where ends any Surface
     {
         var options: ChannelRequest
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.channel) and .renditions().contains(options.channel)
         {
             .setRendition(options.channel)
@@ -492,7 +498,10 @@ impl Panel
     mtd configureInspection(arguments: [..] const string)
     {
         var options: InspectionRequest
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.gridZoom) and
            options.gridZoom >= 100 and
            options.gridZoom <= ImageView.MaxZoom * 100
@@ -713,6 +722,6 @@ func typedZoom(text: string)->f32
         return 0
     }
 
-    let value = catch StrConv.toF32(digits) { return 0; }
+    let value = catch StrConv.toF32(digits) { return 0 }
     return isZoomPercent(value) ? value : 0
 }

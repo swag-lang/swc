@@ -349,7 +349,7 @@ private impl ValueNeeds
     }
 
     // Asks for the low bits of an integer.
-    mtd askLow(value: u32) { .ask(value, .function!.values[value] == .I64 ? .Low : .Whole); }
+    mtd askLow(value: u32) { .ask(value, .function!.values[value] == .I64 ? .Low : .Whole) }
 
     // Asks for the operands of an instruction, given how its own value is read.
     mtd visit(inst: *IrInst)
@@ -576,7 +576,7 @@ private impl ValueNeeds
         return inst and inst.op == .Const
     }
 
-    mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place); }
+    mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place) }
 
     // Asks for an argument of a function of the device that is an address, or a number of 32 bits.
     mtd askArgument(value: u32, form: ValueForm)

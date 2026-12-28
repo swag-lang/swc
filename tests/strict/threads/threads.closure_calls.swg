@@ -25,7 +25,7 @@ func throughAStructArgument() fail
     var total = 0_u32
     let shown = Shown{ref total}
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     adds(shown)     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -36,7 +36,7 @@ func throughTwoPointers() fail
     let shown = Shown{ref total}
     let both  = ref shown
     var group: Swag.TaskGroup
-    group.spawn(func|both|() { adds(both); })
+    group.spawn(func|both|() { adds(both) })
     total = 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -44,10 +44,11 @@ func throughTwoPointers() fail
 func closureInAClosure() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
-    let two   = func|const add|() { add(); add(); }
+    let add   = func|ref total|() { total += #wrap 1 }
+    let two   = func|const add|() { add()
+        add() }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += #wrap 1; })
+    group.spawn(func|ref total|() { total += #wrap 1 })
     two()     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -55,17 +56,17 @@ func closureInAClosure() fail
 func closureGivenToTwoTasks() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     var group: Swag.TaskGroup
-    group.spawn(func|const add|() { add(); })
-    group.spawn(func|const add|() { add(); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|const add|() { add() })
+    group.spawn(func|const add|() { add() })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
 func closureStartedAndUsed() fail
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     var group: Swag.TaskGroup
     group.spawn(add)
     add()     // swc-expected-error {{strict_err_lent_storage}}
@@ -75,7 +76,7 @@ func closureStartedAndUsed() fail
 func closureInEachTurn()
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     parallel for |const add| 4
     {
         add()     // swc-expected-error {{strict_err_shared_write}}
@@ -85,7 +86,7 @@ func closureInEachTurn()
 func closureGivenInEachTurn()
 {
     var total = 0_u32
-    let add   = func|ref total|() { total += #wrap 1; }
+    let add   = func|ref total|() { total += #wrap 1 }
     parallel for |const add| 4
     {
         runs(add)     // swc-expected-error {{strict_err_shared_write}}
@@ -106,9 +107,9 @@ func structInEachTurn()
 func bothRead()->u32 fail
 {
     var total = 1_u32
-    let read  = func|const total|()->u32 { return total; }
+    let read  = func|const total|()->u32 { return total }
     var group: Swag.TaskGroup
-    group.spawn(func|const total|() { discard total + 1; })
+    group.spawn(func|const total|() { discard total + 1 })
     let seen = read()
     try group.join()
     return seen
@@ -118,9 +119,9 @@ func bothRead()->u32 fail
 func countsInBoth()->u32 fail
 {
     var total: Swag.AtomicValue!{u32}
-    let add = func|ref total|() { total.add(1); }
+    let add = func|ref total|() { total.add(1) }
     var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total.add(1); })
+    group.spawn(func|ref total|() { total.add(1) })
     add()
     try group.join()
     return total.load()
@@ -133,7 +134,7 @@ func ownClosure()
     parallel for |ref values| index in 4
     {
         var own = 0_u32
-        let add = func|ref own|() { own += 1; }
+        let add = func|ref own|() { own += 1 }
         add()
         values[index] = own
     }

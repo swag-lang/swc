@@ -665,13 +665,13 @@ internal impl ImageStreaming
     // KTX2 texture, or its levels do not lie smallest first, as KTX2 writers store them.
     func parseHeader(data: [..] const u8, size: u64, levels: *Pixel.Ktx2Levels)->u64
     {
-        let needed = catch Pixel.Ktx2Levels.indexSize(data) { return Swag.U64.Max; }
+        let needed = catch Pixel.Ktx2Levels.indexSize(data) { return Swag.U64.Max }
         if needed > data.count
         {
             return needed <= size ? needed : Swag.U64.Max
         }
 
-        deref levels = catch Pixel.Ktx2Levels.parse(data) { return Swag.U64.Max; }
+        deref levels = catch Pixel.Ktx2Levels.parse(data) { return Swag.U64.Max }
         if levels.metadataSize > data.count
         {
             return levels.metadataSize <= size ? levels.metadataSize : Swag.U64.Max

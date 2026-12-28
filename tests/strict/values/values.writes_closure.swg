@@ -13,7 +13,7 @@ struct Counter
 func writesCapturedParameter(counter: *Counter)
     where never writes
 {
-    let add = func|counter|() { counter.total = 5; }
+    let add = func|counter|() { counter.total = 5 }
     add()     // swc-expected-error {{strict_err_effect}}
 }
 
@@ -21,7 +21,8 @@ func writesOneOfTwo(counter: *Counter)->u32
     where never writes
 {
     var total = 0_u32
-    let add   = func|counter, ref total|() { total = 5; counter.total = 5; }
+    let add   = func|counter, ref total|() { total = 5
+        counter.total = 5 }
     add()     // swc-expected-error {{strict_err_effect}}
     return total
 }
@@ -31,7 +32,7 @@ func writesOneOfTwoPlaces(counter: *Counter, isMine: bool)->u32
 {
     var mine  = Counter{0, 0}
     let place = isMine ? ref mine : counter
-    let add   = func|place|() { place.total = 5; }
+    let add   = func|place|() { place.total = 5 }
     add()     // swc-expected-error {{strict_err_effect}}
     return mine.total
 }
@@ -46,17 +47,17 @@ func callsWhatItReceived(add: func||())
 func givesWhatWrites(counter: *Counter)
     where never writes
 {
-    callsWhatItReceived(func|counter|() { counter.total = 5; })     // swc-expected-error {{strict_err_effect}}
+    callsWhatItReceived(func|counter|() { counter.total = 5 })     // swc-expected-error {{strict_err_effect}}
 }
 
 func callsOneOfTwo(counter: *Counter, isMine: bool)->u32
     where never writes
 {
     var total = 0_u32
-    var add   = func|ref total|() { total = 5; }
+    var add   = func|ref total|() { total = 5 }
     if not isMine
     {
-        add = func|counter|() { counter.total = 5; }
+        add = func|counter|() { counter.total = 5 }
     }
 
     add()     // swc-expected-error {{strict_err_effect}}
@@ -68,7 +69,7 @@ func writesCapturedLocal()->u32
     where never writes
 {
     var total = 0_u32
-    let add   = func|ref total|() { total = 5; }
+    let add   = func|ref total|() { total = 5 }
     add()
     return total
 }

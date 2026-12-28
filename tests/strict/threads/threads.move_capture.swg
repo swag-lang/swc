@@ -22,7 +22,7 @@ func moved() fail
 {
     var name = String.from("a")
     var group: Swag.TaskGroup
-    group.spawn(func|#move name|() { discard name.length; })
+    group.spawn(func|#move name|() { discard name.length })
     name = String.from("b")
     try group.join()
 }
@@ -32,7 +32,7 @@ func givesTheDocument(document: #move Document) fail
 {
     var own = #move document
     var group: Swag.TaskGroup
-    group.spawn(func|#move own|() { own.title.append("b"); })
+    group.spawn(func|#move own|() { own.title.append("b") })
     try group.join()
 }
 
@@ -41,7 +41,7 @@ func givesTheTree(root: #move Own!{Node}) fail
 {
     var own = #move root
     var group: Swag.TaskGroup
-    group.spawn(func|#move own|() { own.getMutable().value += 1; })
+    group.spawn(func|#move own|() { own.getMutable().value += 1 })
     try group.join()
 }
 
@@ -49,5 +49,5 @@ func givesTheTree(root: #move Own!{Node}) fail
 func givesToATask(task: *Swag.Task!{void})
 {
     var name = String.from("a")
-    task.submit(func|#move name|() { discard name.length; })
+    task.submit(func|#move name|() { discard name.length })
 }

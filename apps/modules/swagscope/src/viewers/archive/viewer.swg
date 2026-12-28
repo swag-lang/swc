@@ -699,7 +699,10 @@ private impl Panel
     internal mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
         where ends result
     {
-        var matcher = catch Viewer.createNameMatcher(text, options) { return; }
+        var matcher = catch Viewer.createNameMatcher(text, options)
+        {
+            return
+        }
         for ref entry, index in .archive.entries
         {
             Viewer.collectTextMatches(entry.path, ref matcher, index, 0, 0, result)

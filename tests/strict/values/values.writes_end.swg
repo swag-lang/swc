@@ -52,7 +52,7 @@ struct Silent
 
 impl Silent
 {
-    mtd opDrop() { discard g_Ended.add(1); }
+    mtd opDrop() { discard g_Ended.add(1) }
 }
 
 func endsWhatSaysNothing()->u32

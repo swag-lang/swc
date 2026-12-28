@@ -21,7 +21,7 @@ struct Owner
 
 impl Owner
 {
-    mtd opDrop() { .leaf = null; }
+    mtd opDrop() { .leaf = null }
 
     mtd const shows()->maybe *Leaf => .leaf
 }
@@ -48,8 +48,8 @@ func writesTheLeaf(plan: *const Plan, leaf: *Leaf)
     let work  = Work{plan, leaf, 1}
     let input = ref work
     var group: Swag.TaskGroup
-    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 1; } })
-    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 2; } })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 1 } })
+    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 2 } })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -59,8 +59,8 @@ func writesWhatTheOwnerShows(owner: *const Owner)
     let work  = Shared{owner, owner.shows()}
     let input = ref work
     var group: Swag.TaskGroup
-    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 1; } })
-    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 2; } })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 1 } })
+    group.spawn(func|input|() { if let leaf = input.leaf { leaf.value = 2 } })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -72,7 +72,7 @@ func readsThePlan(plan: *const Plan, first, second: *Leaf)
     let left  = ref work
     let right = ref other
     var group: Swag.TaskGroup
-    group.spawn(func|left|() { if let leaf = left.leaf { leaf.value = left.plan.levels; } })
-    group.spawn(func|right|() { if let leaf = right.leaf { leaf.value = right.plan.levels; } })
+    group.spawn(func|left|() { if let leaf = left.leaf { leaf.value = left.plan.levels } })
+    group.spawn(func|right|() { if let leaf = right.leaf { leaf.value = right.plan.levels } })
     catch group.join()
 }

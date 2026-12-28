@@ -25,19 +25,25 @@ private func parallelFillShader(push: ParallelFillPush)
 func parallelFillOn(device: IDevice, values: [..] u32, first, base, factor: u32) fail
     where waits
 {
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try parallelFillWithContext(ref compute, values, first, base, factor)
+}
+
+func parallelFillWithContext(compute: *ComputeContext, values: [..] u32, first, base, factor: u32) fail
+    where waits
+{
     let count = cast(u32, values.count)
     let bind = func|count, first, base, factor|(target: Canvas.Elements!{u32})->ParallelFillPush
     {
         return {target, count, first, base, factor}
     }
 
-    var compute: ComputeContext
-    try compute.open(device)
-    defer compute.close()
-    try compute.dispatchToBuffer(parallelFillShader, values, bind, count)
+    try compute.dispatchWriteBytes(Swag.Shader.of!{ParallelFillPush}(parallelFillShader), Slice.asMutableBytes(values), bind, count)
 }
 
-private func parallelFillHardware(values: [..] u32, first, base, factor: u32) fail
+func parallelFillHardware(values: [..] u32, first, base, factor: u32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)
@@ -319,6 +325,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
 #premain
 {
     Swag.registerParallelFillProvider(ref parallelFillHardware)
+    Swag.registerParallelAutoFillProvider(ref parallelAutoFill, ref parallelAutoFillState)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)

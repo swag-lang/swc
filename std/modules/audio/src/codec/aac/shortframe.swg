@@ -3,6 +3,7 @@
 //! Not supported: The band replication of HE-AAC.
 //! Role: This file owns what the shorter frames of digital radio change to the decoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -12,7 +13,7 @@ const ShortFrameSamples         = 960
 private const ShortBlockSamples = ShortFrameSamples / 8
 
 // An inverse transform of a block whose length is not a power of two.
-private struct ShortFrameImdct
+struct ShortFrameImdct
 {
     fft:    CompositeFft
     cosine: Array!{f32}
@@ -23,6 +24,7 @@ private impl ShortFrameImdct
 {
     // Prepares the transform of `lines` lines to twice as many samples.
     func create(lines: u32)->ShortFrameImdct
+        where never locks
     {
         var result: #returntype
         let points = lines / 2
@@ -37,13 +39,13 @@ private impl ShortFrameImdct
         return result
     }
 
-    mtd const inverse(spectrum: [*] const f32, output: [*] f32)
+    mtd const inverse(spectrum: [..] const f32, output: [..] f32)
     {
         let points = .fft.n
         let half   = points / 2
-        let order  = .fft.order.storage()
-        let cosine = .cosine.storage()
-        let sine   = .sine.storage()
+        let order  = .fft.order.toSlice()
+        let cosine = .cosine.toSlice()
+        let sine   = .sine.toSlice()
         let scale  = 1.0_f32 / cast(f32, 2 * points)
 
         var buffer: [ShortFrameSamples / 2] Simd.F32x4
@@ -56,7 +58,7 @@ private impl ShortFrameImdct
             buffer[order[index]] = cast(Simd.F32x4, [re, im, 0_f32, 0])
         }
 
-        .fft.transform(ref buffer[0])
+        .fft.transform(buffer)
 
         // Rotate the points again and unfold them to the four quarters of the block.
         for index in points
@@ -84,84 +86,104 @@ private impl ShortFrameImdct
     }
 }
 
-private var g_LongImdct:    ShortFrameImdct
-private var g_BlockImdct:   ShortFrameImdct
-private var g_LongRises:    [2, ShortFrameSamples] f32
-private var g_BlockRises:   [2, ShortBlockSamples] f32
-private var g_LongOffsets:  [SampleRates.count, 52] u16
-private var g_BlockOffsets: [SampleRates.count, 16] u16
-private var g_LongBands:    [SampleRates.count] u8
-
-#init
+// What the shorter frames need, made at the first one.
+struct ShortFrameTables
 {
-    g_LongImdct  = ShortFrameImdct.create(ShortFrameSamples)
-    g_BlockImdct = ShortFrameImdct.create(ShortBlockSamples)
-    initializeWindows(ref g_LongRises[0, 0], ref g_LongRises[1, 0], 4.0, ShortFrameSamples)
-    initializeWindows(ref g_BlockRises[0, 0], ref g_BlockRises[1, 0], 6.0, ShortBlockSamples)
+    longImdct:    ShortFrameImdct
+    blockImdct:   ShortFrameImdct
+    longRises:    [2, ShortFrameSamples] f32
+    blockRises:   [2, ShortBlockSamples] f32
+    longOffsets:  [SampleRates.count, 52] u16
+    blockOffsets: [SampleRates.count, 16] u16
+    longBands:    [SampleRates.count] u8
+}
+
+var g_ShortFrameTables: Swag.Once!{ShortFrameTables}
+
+private func shortFrameTables()->*const ShortFrameTables
+    where result from g_ShortFrameTables
+    where locks Audio
+        => g_ShortFrameTables.get(func()->ShortFrameTables => makeShortFrameTables())
+
+private func makeShortFrameTables()->ShortFrameTables
+    where never locks
+{
+    var result: #returntype
+    result.longImdct  = ShortFrameImdct.create(ShortFrameSamples)
+    result.blockImdct = ShortFrameImdct.create(ShortBlockSamples)
+    initializeWindows(result.longRises[0], result.longRises[1], 4.0, ShortFrameSamples)
+    initializeWindows(result.blockRises[0], result.blockRises[1], 6.0, ShortBlockSamples)
 
     // The bands are those of the longer blocks, cut where the shorter ones end.
     for rate in cast(u32, SampleRates.count)
     {
         for offset, index in swbLong(rate)
         {
-            g_LongOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortFrameSamples)))
+            result.longOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortFrameSamples)))
             if offset < ShortFrameSamples
             {
-                g_LongBands[rate] = cast(u8, index + 1)
+                result.longBands[rate] = cast(u8, index + 1)
             }
         }
 
         for offset, index in swbShort(rate)
         {
-            g_BlockOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortBlockSamples)))
+            result.blockOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortBlockSamples)))
         }
     }
+
+    return result
 }
 
 // Returns the bounds of the bands of a long block. The bands past the last one are empty.
-func shortFrameLongOffsets(rateIndex: u32)->[..] const u16 => g_LongOffsets[rateIndex][to]
+func shortFrameLongOffsets(rateIndex: u32)->[..] const u16
+    where result from g_ShortFrameTables
+        => shortFrameTables().longOffsets[rateIndex][to]
 
-func shortFrameBlockOffsets(rateIndex: u32)->[..] const u16 => g_BlockOffsets[rateIndex][to]
+func shortFrameBlockOffsets(rateIndex: u32)->[..] const u16
+    where result from g_ShortFrameTables
+        => shortFrameTables().blockOffsets[rateIndex][to]
 
-func shortFrameLongBands(rateIndex: u32)->u32 => g_LongBands[rateIndex]
+func shortFrameLongBands(rateIndex: u32)->u32 => shortFrameTables().longBands[rateIndex]
 
 // Transforms a frame, adds the end of the previous one, and keeps its own end in `history`.
-func transformShortFrame(ics: *const Ics, previousShape: s32, spectrum: [*] const f32, history: [*] f32, output: [*] f32)
+func transformShortFrame(ics: *const Ics, previousShape: s32, spectrum: [..] const f32, history: [..] f32, output: [..] f32)
 {
     const Flat = (ShortFrameSamples - ShortBlockSamples) / 2
+    let tables = shortFrameTables()
     var time: [2 * ShortFrameSamples] f32
     if ics.windowSequence == 2
     {
         for window in 8
         {
             var block: [2 * ShortBlockSamples] f32
-            g_BlockImdct.inverse(spectrum + ShortBlockSamples * window, ref block[0])
+            tables.blockImdct.inverse(spectrum[ShortBlockSamples * window to], block)
             let start = Flat + ShortBlockSamples * window
             let left  = window ? ics.windowShape : previousShape
             for index in ShortBlockSamples
             {
-                time[start + index] += block[index] * g_BlockRises[left, index]
-                time[start + ShortBlockSamples + index] = block[ShortBlockSamples + index] * g_BlockRises[ics.windowShape, ShortBlockSamples - 1 - index]
+                time[start + index] += block[index] * tables.blockRises[left, index]
+                time[start + ShortBlockSamples + index] = block[ShortBlockSamples + index] * tables.blockRises[ics.windowShape, ShortBlockSamples - 1 - index]
             }
         }
     }
     else
     {
-        func rise(shape, index: s32, isShort: bool)->f32
+        func rise(tables: *const ShortFrameTables, shape, index: s32, isShort: bool)->f32
         {
             if not isShort
             {
-                return g_LongRises[shape, index]
+                return tables.longRises[shape, index]
             }
 
-            return index < Flat ? 0 : index < Flat + ShortBlockSamples ? g_BlockRises[shape, index - Flat] : 1
+            return index < Flat ? 0 : index < Flat + ShortBlockSamples ? tables.blockRises[shape, index - Flat] : 1
         }
 
-        g_LongImdct.inverse(spectrum, ref time[0])
+        tables.longImdct.inverse(spectrum, time)
         for index in cast(s32, ShortFrameSamples)
         {
-            time[index] *= rise(previousShape, index, ics.windowSequence == 3)
-            time[2 * ShortFrameSamples - 1 - index] *= rise(ics.windowShape, index, ics.windowSequence == 1)
+            time[index] *= rise(tables, previousShape, index, ics.windowSequence == 3)
+            time[2 * ShortFrameSamples - 1 - index] *= rise(tables, ics.windowShape, index, ics.windowSequence == 1)
         }
     }
 

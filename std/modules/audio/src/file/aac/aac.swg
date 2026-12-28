@@ -103,7 +103,7 @@ private func frameConfig(header: AdtsHeader, bytes: [..] const u8)->AudioConfig 
     }
 
     let end    = Math.min(bytes.count, header.frameBytes)
-    var reader = BitReader.create(bytes.buffer + header.headerBytes, end - header.headerBytes)
+    var reader = BitReader.create(bytes[header.headerBytes until end])
     if reader.get(3) == ProgramElement
     {
         result.program = try Program.read(ref reader, 8 * (end - header.headerBytes))

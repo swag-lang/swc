@@ -3,6 +3,7 @@
 //! Not supported: The real-valued banks of the low-power decoder.
 //! Role: This file owns the filterbank state and the modulation tables it reads.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 #global internal
 
@@ -23,6 +24,15 @@ struct QmfGrid
 {
     re: [QmfColumns, QmfStride] f32
     im: [QmfColumns, QmfStride] f32
+}
+
+impl QmfGrid
+{
+    mtd clear()
+    {
+        Slice.clear(Slice.asMutableBytes(.re))
+        Slice.clear(Slice.asMutableBytes(.im))
+    }
 }
 
 // Cosines and sines of `π / bands · (band + 1/2) · sample`, for half the bands: the other half
@@ -64,7 +74,7 @@ private var g_SynthesisModulation:   QmfModulation!{64}
 private var g_DownsampledModulation: QmfModulation!{32}
 private var g_HalfWindow:            [320] f32     // Every second value of the prototype window.
 
-func initializeQmfTables()
+#init
 {
     g_AnalysisModulation.init(-Math.ConstF64.Pi / 128, 2)
     g_SynthesisModulation.init(-255 * Math.ConstF64.Pi / 128, 1.0 / 64)
@@ -76,12 +86,12 @@ func initializeQmfTables()
 }
 
 #[Swag.Inline]
-private func dotRow(values, row: [*] const f32, count: u64)->f32
+private func dotRow(values, row: [..] const f32, count: u64)->f32
 {
     var total = Simd.splat(0.0_f32)
     for group in count / 4
     {
-        total += Simd.load(values + 4 * group) * Simd.load(row + 4 * group)
+        total += Slice.loadAt!{Simd.F32x4}(values, 4 * group) * Slice.loadAt!{Simd.F32x4}(row, 4 * group)
     }
 
     return Simd.sum(total)
@@ -99,35 +109,35 @@ impl AnalysisBank
     mtd process(samples: [..] const f32, output: *QmfGrid, firstColumn: u64)
     {
         var line: [AnalysisTail + QmfSlots * AnalysisBands] f32
-        Memory.copy(ref line[0], ref .tail[0], #sizeof(.tail))
-        Memory.copy(ref line[AnalysisTail], samples.buffer, samples.count * #sizeof(f32))
+        Slice.copy(line[until AnalysisTail], .tail)
+        Slice.copy(line[AnalysisTail until AnalysisTail + samples.count], samples)
         for slot in samples.count / AnalysisBands
         {
             // The newest sample is at `end - 1`, and the window runs back in time from it.
-            let end = cast([*] const f32, ref line[0]) + AnalysisTail + AnalysisBands * (slot + 1)
+            let end = AnalysisTail + AnalysisBands * (slot + 1)
             var folded: [64] f32
             for index in folded.count
             {
                 var total = 0_f32
                 for tap in WindowTaps
                 {
-                    let offset = index + 64 * tap
-                    total += (end - 1 - offset)[0] * g_HalfWindow[offset]
+                    let offset = index + 64 * cast(u64, tap)
+                    total += line[end - 1 - offset] * g_HalfWindow[offset]
                 }
 
                 folded[index] = total
             }
 
-            modulate(ref folded, ref output.re[firstColumn + slot, 0], ref output.im[firstColumn + slot, 0])
+            modulate(ref folded, output.re[firstColumn + slot], output.im[firstColumn + slot])
         }
 
-        Memory.copy(ref .tail[0], ref line[samples.count], #sizeof(.tail))
+        Slice.copy(.tail, line[samples.count until samples.count + AnalysisTail])
     }
 
-    private func modulate(folded: *const ([64] f32), re, im: [*] f32)
+    private func modulate(folded: *const ([64] f32), re, im: [..] f32)
     {
         #[Swag.Inline]
-        func rotate(re, im: [*] f32, band: u64, cos, sin: f32)
+        func rotate(re, im: [..] f32, band: u64, cos, sin: f32)
         {
             let phaseCos = g_AnalysisModulation.phaseCos[band]
             let phaseSin = g_AnalysisModulation.phaseSin[band]
@@ -147,14 +157,14 @@ impl AnalysisBank
             let isEdge = sample == AnalysisBands
             let real   = Simd.splat(isEdge ? 0.0 : first - mirror)
             let imag   = Simd.splat(isEdge ? first : first + mirror)
-            let sums   = sample & 1 ? ref odd : ref even
+            let sums   = sample & 1 ? odd[to] : even[to]
             for group in Half / 4
             {
                 let at  = 4 * group
-                let cos = cast([*] f32, ref (deref sums)[0, at])
-                let sin = cast([*] f32, ref (deref sums)[1, at])
-                Simd.store(cos, Simd.load(cos) + real * Simd.load(ref tables.cos[sample, at]))
-                Simd.store(sin, Simd.load(sin) + imag * Simd.load(ref tables.sin[sample, at]))
+                let cos = sums[0][at to]
+                let sin = sums[1][at to]
+                Slice.storeAt(cos, 0, Slice.loadAt!{Simd.F32x4}(cos, 0) + real * Slice.loadAt!{Simd.F32x4}(tables.cos[sample], at))
+                Slice.storeAt(sin, 0, Slice.loadAt!{Simd.F32x4}(sin, 0) + imag * Slice.loadAt!{Simd.F32x4}(tables.sin[sample], at))
             }
         }
 
@@ -176,40 +186,40 @@ struct SynthesisBank
 impl SynthesisBank
 {
     // Writes `Bands` samples for each of the first `slots` columns of `input`.
-    mtd process!{Bands: u64}(input: *const QmfGrid, slots: u64, output: [*] f32)
+    mtd process!{Bands: u64}(input: *const QmfGrid, slots: u64, output: [..] f32)
     {
         const Step = 2 * Bands
         const Tail = 9 * Step
         var line: [Tail + QmfSlots * Step] f32
-        Memory.copy(ref line[slots * Step], ref .tail[0], Tail * #sizeof(f32))
+        Slice.copy(line[slots * Step until slots * Step + Tail], .tail[until Tail])
         for slot in slots
         {
             // Columns go down in memory, so the window reads from the newest to the oldest.
-            let newest = cast([*] f32, ref line[(slots - 1 - slot) * Step])
-            modulate!{Bands}(ref input.re[slot, 0], ref input.im[slot, 0], newest)
+            let newest = line[(slots - 1 - slot) * Step to]
+            modulate!{Bands}(input.re[slot], input.im[slot], newest)
 
-            let samples = output + slot * Bands
-            let window  = Bands == 64 ? cast([*] const f32, ref SbrWindow[0]) : cast([*] const f32, ref g_HalfWindow[0])
+            let samples = output[slot * Bands to]
+            let window  = Bands == 64 ? SbrWindow[to] : g_HalfWindow[to]
             for group in Bands / 4
             {
                 let at    = 4 * group
                 var total = Simd.splat(0.0_f32)
                 for tap in WindowTaps
                 {
-                    let column = newest + 2 * tap * Step + at
-                    let weight = window + tap * Step + at
-                    total += Simd.load(column) * Simd.load(weight)
-                    total += Simd.load(column + 3 * Bands) * Simd.load(weight + Bands)
+                    let column = newest[cast(u64, 2 * tap) * Step + at to]
+                    let weight = window[cast(u64, tap) * Step + at to]
+                    total += Slice.loadAt!{Simd.F32x4}(column, 0) * Slice.loadAt!{Simd.F32x4}(weight, 0)
+                    total += Slice.loadAt!{Simd.F32x4}(column, 3 * Bands) * Slice.loadAt!{Simd.F32x4}(weight, Bands)
                 }
 
-                Simd.store(samples + at, total)
+                Slice.storeAt(samples, at, total)
             }
         }
 
-        Memory.copy(ref .tail[0], ref line[0], Tail * #sizeof(f32))
+        Slice.copy(.tail[until Tail], line[until Tail])
     }
 
-    private func modulate!{Bands: u64}(re, im: [*] const f32, output: [*] f32)
+    private func modulate!{Bands: u64}(re, im: [..] const f32, output: [..] f32)
     {
         const Half = Bands / 2
         #static if Bands == 64
@@ -239,8 +249,8 @@ impl SynthesisBank
         for sample in Bands + 1
         {
             let isOdd = (sample & 1) != 0
-            let cos   = dotRow(isOdd ? ref oddCos : ref evenCos, ref tables.cos[sample, 0], Half)
-            let sin   = dotRow(isOdd ? ref oddSin : ref evenSin, ref tables.sin[sample, 0], Half)
+            let cos   = dotRow(isOdd ? oddCos[to] : evenCos[to], tables.cos[sample], Half)
+            let sin   = dotRow(isOdd ? oddSin[to] : evenSin[to], tables.sin[sample], Half)
             if sample < Bands
             {
                 output[sample] = cos - sin

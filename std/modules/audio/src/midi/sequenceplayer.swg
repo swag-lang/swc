@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Midi
 
 using Core, Core.Errors
@@ -94,8 +95,7 @@ public impl SequencePlayer
     mtd setAudibleGroups(audible: [..] const bool)
         where ends .silenced
     {
-        .lock.lock()
-        defer .lock.unlock()
+        Sync.scopedLock(ref .lock)
         .silenced.resize(audible.count)
         for isHeard, group in audible
         {
@@ -116,6 +116,7 @@ private impl SequencePlayer
 
     // Sends a message, unless it starts a note of a silenced group.
     mtd send(event: *const Event)
+        where never locks
     {
         if event.status >> 4 != 0x9 or not event.data2 or not .isSilenced(event.group)
         {
@@ -125,6 +126,7 @@ private impl SequencePlayer
 
     // Brings the synthesizer to the state the piece has reached at `frame`.
     mtd moveTo(frame: u64)
+        where never locks
     {
         .synthesizer.reset()
         .nextEvent = 0
@@ -168,8 +170,7 @@ public impl ISampleSource for SequencePlayer
 {
     mtd impl readFrames(firstFrame: u64, samples: [..] f32)
     {
-        .lock.lock()
-        defer .lock.unlock()
+        Sync.scopedLock(ref .lock)
         if firstFrame != .position
         {
             .moveTo(firstFrame)

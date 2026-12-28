@@ -2,6 +2,7 @@
 //! Supported: bounded, thread-safe queues for one to eight interleaved channels.
 //! Role: This file joins an OS capture callback to a recorder without retaining unbounded audio.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -28,6 +29,7 @@ private struct CaptureSlot
 }
 
 internal func captureTickAt(firstTick: u64, frameOffset: u64, sampleRate: u32, clockFrequency: u64)->u64 fail
+    where never locks
 {
     let whole     = frameOffset / sampleRate
     let remainder = frameOffset % sampleRate
@@ -49,6 +51,7 @@ internal func captureTickAt(firstTick: u64, frameOffset: u64, sampleRate: u32, c
 }
 
 private func capturePlacement(timeline: *SampleTimeline, idleSilent: bool, frameCount: u64, firstTick: u64)->SamplePlacement fail
+    where never locks
 {
     var lateFrames = 0_u64
     if idleSilent and firstTick < timeline.previousTick
@@ -186,8 +189,7 @@ impl CaptureQueue
             fail BadParameterError{"capture queue needs one complete nonempty block within its frame limit"}
         }
 
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if .lost
         {
             fail BadParameterError{"capture source is lost; mark it restored before submitting samples"}
@@ -216,7 +218,9 @@ impl CaptureQueue
         slot.frameCount  = cast(u32, placement.acceptedFrames)
         slot.generation  = .generation
         let offset = cast(u64, tail) * .blockFrames * .channels
-        Memory.copy(ref .storage[offset], samples.buffer + placement.discardedFrames * .channels, placement.acceptedFrames * .channels * #sizeof(s16))
+        let first  = placement.discardedFrames * .channels
+        let copied = placement.acceptedFrames * .channels
+        Slice.copy(.storage.toSlice()[offset until offset + copied], samples[first until first + copied])
         .count      += 1
         .idleSilent = false
         return placement
@@ -225,8 +229,7 @@ impl CaptureQueue
     // Checks every chunk against a local timeline before a packet starts mutating the queue.
     internal mtd preflightPacket(firstTick: u64, frameCount: u64) fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         var timeline    = .timeline
         var idleSilent  = .idleSilent
         var frameOffset = 0_u64
@@ -252,8 +255,7 @@ impl CaptureQueue
     mtd pop(samples: *Array!{s16}, info: *CaptureBlock)->bool
         where ends samples
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         samples.clear()
         if not .count
         {
@@ -263,7 +265,7 @@ impl CaptureQueue
 
         let slot   = .slots[.head]
         let offset = cast(u64, .head) * .blockFrames * .channels
-        samples.add(Swag.makeSlice(ref .storage[offset], cast(u64, slot.frameCount) * .channels))
+        samples.add(.storage.toSlice()[offset until offset + cast(u64, slot.frameCount) * .channels])
         info.startSample       = slot.startSample
         info.firstTick         = slot.firstTick
         info.frameCount        = slot.frameCount
@@ -281,8 +283,7 @@ impl CaptureQueue
     // Repeated notifications while still lost advance the gap without starting another outage.
     mtd markLost(tick: u64) fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         let effective = .idleSilent and tick < .timeline.previousTick ? .timeline.previousTick : tick
         discard try .timeline.advanceTo(effective)
         if not .lost
@@ -295,8 +296,7 @@ impl CaptureQueue
     // Marks the source available again, retaining the elapsed gap.
     mtd markRestored(tick: u64) fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         let effective = .idleSilent and tick < .timeline.previousTick ? .timeline.previousTick : tick
         discard try .timeline.advanceTo(effective)
         .lost = false
@@ -310,8 +310,7 @@ impl CaptureQueue
     // This does not mark a device interruption or change the restoration generation.
     mtd markSilentUntil(tick: u64)->u64 fail
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if .lost or tick <= .timeline.previousTick
         {
             return 0
@@ -325,40 +324,35 @@ impl CaptureQueue
     // Returns whether the input is currently unavailable.
     mtd sourceIsLost()->bool
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .lost
     }
 
     // Returns the number of buffered blocks.
     mtd pendingBlocks()->u32
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .count
     }
 
     // Returns the number of blocks discarded when the queue filled.
     mtd droppedBlockCount()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .droppedBlocks
     }
 
     // Returns the number of sample frames discarded when the queue filled.
     mtd droppedFrameCount()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .droppedFrames
     }
 
     // Returns the end of submitted audio, including elapsed source gaps.
     mtd sampleEnd()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return .timeline.sampleEnd()
     }
 
@@ -369,8 +363,7 @@ impl CaptureQueue
     // Zero means no idle or lost-source gap is available.
     mtd silentGapEnd()->u64
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         return (.lost or .idleSilent) and not .count ? .timeline.sampleEnd() : 0
     }
 }

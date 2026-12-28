@@ -128,7 +128,7 @@ impl AudioConfig
     // Reads a configuration from the start of a record, table 1.15 of ISO/IEC 14496-3.
     func parse(record: [..] const u8)->AudioConfig fail
     {
-        var reader = BitReader.create(record.buffer, record.count)
+        var reader = BitReader.create(record)
         var result = try read(ref reader)
         try result.readTrailer(ref reader)
         return result
@@ -353,6 +353,7 @@ impl AudioConfig
 // play the coded channels. The packets at the start of the stream then show the tools they use.
 // `packets` are read from `source`, and an unreadable one shows nothing.
 func streamFormat(record: [..] const u8, isLatm: bool, source: *ByteSource, packets: [..] const SoundPacket)->AacFormat fail
+    where ends source.window
 {
     // Packets state parametric stereo after a header only, which they repeat now and then.
     const BandReplicationProbe = 8_u64
@@ -373,7 +374,7 @@ func streamFormat(record: [..] const u8, isLatm: bool, source: *ByteSource, pack
     let mayBeStereo     = config.parametricStereo == .Unstated and config.coreChannels() == 1
     if mayReplicate or usesReplication and mayBeStereo
     {
-        let probe = Memory.new!{AacCodec}()
+        let probe = Memory.new!{PacketDecoder}()
         defer Memory.delete(probe)
         probe.configureProbe(config)
         var visited = 0_u64
@@ -442,6 +443,7 @@ func isPredicted(record: [..] const u8)->bool
 // Returns whether a packet states the parameters of band replication, without which a decoder that
 // starts there cannot use the ones of the packets that follow.
 func startsReplication(record: [..] const u8, isLatm: bool, source: *ByteSource, packet: SoundPacket)->bool
+    where ends source.window
 {
     let config = catch AudioConfig.parse(record) orelse {}
     if not config.coreChannels()
@@ -449,7 +451,7 @@ func startsReplication(record: [..] const u8, isLatm: bool, source: *ByteSource,
         return true
     }
 
-    let probe = Memory.new!{AacCodec}()
+    let probe = Memory.new!{PacketDecoder}()
     defer Memory.delete(probe)
     probe.configureProbe(config)
     return catch probe.inspect(source, packet, isLatm) orelse false

@@ -3,6 +3,7 @@
 //! Not supported: Chained links that change codec, sample rate, or channel count, Speex, Theora, and writing Ogg.
 //! Role: This file owns Ogg page syntax, file traversal, and the streamed packet sound it builds; the codecs assemble packets from the pages they are handed.
 //
+#global #[Swag.StrictSafety]
 #global namespace Ogg
 #global internal
 
@@ -136,7 +137,7 @@ private func updateChecksum(bytes: [..] const u8, initial: u32)->u32
     var offset = 0_u64
     while bytes.count - offset >= #sizeof(u64)
     {
-        let word  = Math.bigEndianToNative(cast([*] const u64, bytes.buffer + offset)[0])
+        let word  = Math.readBigEndian!{u64}(bytes, offset)
         let mixed = word ^ (cast(u64, crc) << 32)
         crc = ChecksumTable[7, mixed >> 56] ^
               ChecksumTable[6, (mixed >> 48) & 0xFF] ^
@@ -307,7 +308,6 @@ private func identify(body: [..] const u8)->StreamInfo fail
 private struct Walker
 {
     source:    ByteSource
-    page:      maybe [..] const u8     // The last verified page, borrowed from source.
     offset:    u64     // Where the page being examined starts.
     packets:   Array!{SoundPacket}
     readLimit: u64 = Swag.U64.Max     // An optional bound for header-only inspection.
@@ -350,7 +350,6 @@ private impl Walker
             fail InvalidFormatError{"Ogg page checksum does not match its content"}
         }
 
-        .page = page
         return true
     }
 
@@ -412,8 +411,9 @@ private impl Walker
     // Returns the body of the page at `.offset`, whose header was just read.
     //
     // The slice borrows the source's window and is valid until the walk moves on.
-    mtd const body(header: *const PageHeader)->[..] const u8
-        => (unwrap .page)[header.headerBytes until]
+    mtd body(header: *const PageHeader)->[..] const u8 fail
+        where ends .source.window
+            => (try .source.peek(header.totalBytes()))[header.headerBytes until header.totalBytes()]
 }
 
 // Finds the sound stream among the first pages, which every stream of the file opens with.
@@ -474,7 +474,7 @@ private func countFlacHeaders(walker: *Walker, serial: u32)->u32 fail
     var page: PageHeader
     while try walker.nextStreamPage(serial, ref page)
     {
-        let body   = walker.body(ref page)
+        let body   = try walker.body(ref page)
         var offset = 0_u64
         for segment in page.segments
         {
@@ -585,7 +585,7 @@ private func readTags(source: #move ByteSource, flags: SoundTagReadFlags)->Sound
     while try walker.nextStreamPage(info.serial, ref header)
     {
         try order.accept(ref header)
-        let body   = walker.body(ref header)
+        let body   = try walker.body(ref header)
         var offset = 0_u64
         for index in header.segments
         {
@@ -751,6 +751,7 @@ private struct RunEnd
 // at the next link of a chained file.
 private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 {
+    var packets:   Array!{SoundPacket}
     var run:       Run
     var runEnd:    RunEnd
     var total             = 0_u64
@@ -804,7 +805,7 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 
         if info.kind == .Opus
         {
-            let body = walker.body(ref header)
+            let body = try walker.body(ref header)
             var at   = 0_u64
             var headersToSkip = header.sequence == info.firstAudioSequence ? info.headerPacketsOnAudioPage : 0_u32
             for index in header.segments
@@ -883,15 +884,15 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
                 if not frames
                 {
                     // A final page that completes no frame extends the run before it.
-                    if not walker.packets.isEmpty()
+                    if not packets.isEmpty()
                     {
-                        let previousBytes = cast(u64, walker.packets.backPtr().byteSize)
+                        let previousBytes = cast(u64, packets.backPtr().byteSize)
                         if runEnd.bytes > Swag.U32.Max or runEnd.bytes > Swag.U32.Max - previousBytes
                         {
                             fail InvalidFormatError{"Ogg page run is larger than a packet may be"}
                         }
 
-                        walker.packets.backPtr().byteSize += cast(u32, runEnd.bytes)
+                        packets.backPtr().byteSize += cast(u32, runEnd.bytes)
                     }
                 }
                 else
@@ -906,7 +907,7 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
                         fail OverflowError{"Ogg sound sample count overflows"}
                     }
 
-                    walker.packets.add(SoundPacket{run.start, cast(u32, runEnd.bytes), cast(u32, frames)})
+                    packets.add(SoundPacket{run.start, cast(u32, runEnd.bytes), cast(u32, frames)})
                     total += frames
                 }
 
@@ -933,6 +934,7 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
         header = lookahead
     }
 
+    walker.packets = #move packets
     return total
 }
 

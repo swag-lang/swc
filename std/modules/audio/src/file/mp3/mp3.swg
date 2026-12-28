@@ -3,6 +3,7 @@
 //! Not supported: Free-format streams, ID3v1 trailers as metadata, and writing MP3.
 //! Role: This file owns native MP3 file traversal and the streamed packet sound it builds.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp3
 #global internal
 
@@ -20,6 +21,7 @@ private const HeaderBytes = 4_u64
 
 // Returns where the audio starts, past any ID3v2 prologue at `start`. Some writers leave several.
 func skipMetadata(source: *ByteSource, start = 0_u64)->u64 fail
+    where ends source.window
 {
     let fileBytes = source.size()
     var offset    = start
@@ -171,7 +173,10 @@ private func readFrameIndex(source: *ByteSource,
                             encoderInfo: *EncoderInfo,
                             firstHeader: *FrameHeader,
                             cut: *bool)->u64 fail
+    where ends source.window
+    where ends packets
 {
+    var found:    Array!{SoundPacket}
     let fileBytes     = source.size()
     var byteOffset    = audioOffset
     var totalFrames   = 0_u64
@@ -208,7 +213,7 @@ private func readFrameIndex(source: *ByteSource,
         // A run often repeats the header fields used by the index.
         // Packet padding changes the length by a byte and is applied separately.
         // Copyright, original, emphasis and private bits are outside the shape.
-        let word = Math.littleEndianToNative(cast([*] const u32, bytes.buffer)[0])
+        let word = Math.readLittleEndian!{u32}(bytes, 0)
         let key  = word & 0xF0FC_FFFF
         var header: FrameHeader
         if key and key == previousKey
@@ -276,7 +281,7 @@ private func readFrameIndex(source: *ByteSource,
             fail InvalidFormatError{"MP3 frame is larger than a packet may be"}
         }
 
-        packets.add(SoundPacket{byteOffset, cast(u32, header.frameBytes), header.frameSamples})
+        found.add(SoundPacket{byteOffset, cast(u32, header.frameBytes), header.frameSamples})
         let frameCount = cast(u64, header.frameSamples)
         if totalFrames > Swag.U64.Max - frameCount
         {
@@ -293,6 +298,7 @@ private func readFrameIndex(source: *ByteSource,
         fail InvalidFormatError{"file carries no MP3 frame"}
     }
 
+    deref packets = #move found
     return totalFrames
 }
 

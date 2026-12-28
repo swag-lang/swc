@@ -3,6 +3,7 @@
 //! Not supported: Fragments that use a sample entry other than the first one.
 //! Role: This file reads the samples that a movie fragment adds to its tracks. Its names are public for the video module and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -327,6 +328,7 @@ impl Movie
 
     // Reads which track a fragment extends and what its samples share. An explicit data origin replaces `base`.
     mtd readFragmentHeader(source: *ByteSource, start, end: u64, base: *u64)->FragmentDefaults fail
+        where ends source.window
     {
         const HasDataOrigin         = 0x01_u32
         const HasDescription        = 0x02_u32

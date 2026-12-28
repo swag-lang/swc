@@ -3,13 +3,14 @@
 //! Not supported: Other compressed WAVE codecs, Sony WAVE64, big-endian RIFX, and multiple data segments.
 //! Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.
 //
+#global #[Swag.StrictSafety]
 #global namespace Wav
 
 using Core, Core.Errors
 
 struct ChunkHeader
 {
-    chunkID:   ChunkID
+    chunkID:   u32     // One of [[Audio.Wav.ChunkID]], or a marker that this file does not know.
     chunkSize: u32
 }
 
@@ -24,51 +25,52 @@ else
     func SND_WAV_FOURCC_MARKER(a, b, c, d: u32) => (a | (b << 8) | (c << 16) | (d << 24))
 }
 
-enum ChunkID: u32
+// The markers that this file knows.
+namespace ChunkID
 {
-    SND_WAV_FOURCC_RIFF = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'F'_u32)
-    SND_WAV_FOURCC_RF64 = SND_WAV_FOURCC_MARKER('R'_u32, 'F'_u32, '6'_u32, '4'_u32)
-    SND_WAV_FOURCC_BW64 = SND_WAV_FOURCC_MARKER('B'_u32, 'W'_u32, '6'_u32, '4'_u32)
-    SND_WAV_FOURCC_ds64 = SND_WAV_FOURCC_MARKER('d'_u32, 's'_u32, '6'_u32, '4'_u32)
-    SND_WAV_FOURCC_RIFX = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'X'_u32)
-    SND_WAV_FOURCC_WAVE = SND_WAV_FOURCC_MARKER('W'_u32, 'A'_u32, 'V'_u32, 'E'_u32)
-    SND_WAV_FOURCC_fmt  = SND_WAV_FOURCC_MARKER('f'_u32, 'm'_u32, 't'_u32, ' '_u32)
-    SND_WAV_FOURCC_data = SND_WAV_FOURCC_MARKER('d'_u32, 'a'_u32, 't'_u32, 'a'_u32)
-    SND_WAV_FOURCC_fact = SND_WAV_FOURCC_MARKER('f'_u32, 'a'_u32, 'c'_u32, 't'_u32)
-    SND_WAV_FOURCC_PEAK = SND_WAV_FOURCC_MARKER('P'_u32, 'E'_u32, 'A'_u32, 'K'_u32)
-    SND_WAV_FOURCC_cue  = SND_WAV_FOURCC_MARKER('c'_u32, 'u'_u32, 'e'_u32, ' '_u32)
-    SND_WAV_FOURCC_LIST = SND_WAV_FOURCC_MARKER('L'_u32, 'I'_u32, 'S'_u32, 'T'_u32)
-    SND_WAV_FOURCC_list = SND_WAV_FOURCC_MARKER('l'_u32, 'i'_u32, 's'_u32, 't'_u32)
-    SND_WAV_FOURCC_slnt = SND_WAV_FOURCC_MARKER('s'_u32, 'l'_u32, 'n'_u32, 't'_u32)
-    SND_WAV_FOURCC_wavl = SND_WAV_FOURCC_MARKER('w'_u32, 'a'_u32, 'v'_u32, 'l'_u32)
-    SND_WAV_FOURCC_INFO = SND_WAV_FOURCC_MARKER('I'_u32, 'N'_u32, 'F'_u32, 'O'_u32)
-    SND_WAV_FOURCC_plst = SND_WAV_FOURCC_MARKER('p'_u32, 'l'_u32, 's'_u32, 't'_u32)
-    SND_WAV_FOURCC_adtl = SND_WAV_FOURCC_MARKER('a'_u32, 'd'_u32, 't'_u32, 'l'_u32)
-    SND_WAV_FOURCC_labl = SND_WAV_FOURCC_MARKER('l'_u32, 'a'_u32, 'b'_u32, 'l'_u32)
-    SND_WAV_FOURCC_ltxt = SND_WAV_FOURCC_MARKER('l'_u32, 't'_u32, 'x'_u32, 't'_u32)
-    SND_WAV_FOURCC_note = SND_WAV_FOURCC_MARKER('n'_u32, 'o'_u32, 't'_u32, 'e'_u32)
-    SND_WAV_FOURCC_smpl = SND_WAV_FOURCC_MARKER('s'_u32, 'm'_u32, 'p'_u32, 'l'_u32)
-    SND_WAV_FOURCC_bext = SND_WAV_FOURCC_MARKER('b'_u32, 'e'_u32, 'x'_u32, 't'_u32)
-    SND_WAV_FOURCC_levl = SND_WAV_FOURCC_MARKER('l'_u32, 'e'_u32, 'v'_u32, 'l'_u32)
-    SND_WAV_FOURCC_MEXT = SND_WAV_FOURCC_MARKER('M'_u32, 'E'_u32, 'X'_u32, 'T'_u32)
-    SND_WAV_FOURCC_DISP = SND_WAV_FOURCC_MARKER('D'_u32, 'I'_u32, 'S'_u32, 'P'_u32)
-    SND_WAV_FOURCC_acid = SND_WAV_FOURCC_MARKER('a'_u32, 'c'_u32, 'i'_u32, 'd'_u32)
-    SND_WAV_FOURCC_strc = SND_WAV_FOURCC_MARKER('s'_u32, 't'_u32, 'r'_u32, 'c'_u32)
-    SND_WAV_FOURCC_PAD  = SND_WAV_FOURCC_MARKER('P'_u32, 'A'_u32, 'D'_u32, ' '_u32)
-    SND_WAV_FOURCC_afsp = SND_WAV_FOURCC_MARKER('a'_u32, 'f'_u32, 's'_u32, 'p'_u32)
-    SND_WAV_FOURCC_clm  = SND_WAV_FOURCC_MARKER('c'_u32, 'l'_u32, 'm'_u32, ' '_u32)
-    SND_WAV_FOURCC_elmo = SND_WAV_FOURCC_MARKER('e'_u32, 'l'_u32, 'm'_u32, 'o'_u32)
-    SND_WAV_FOURCC_ISFT = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'F'_u32, 'T'_u32)
-    SND_WAV_FOURCC_ICRD = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'R'_u32, 'D'_u32)
-    SND_WAV_FOURCC_ICOP = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'O'_u32, 'P'_u32)
-    SND_WAV_FOURCC_IARL = SND_WAV_FOURCC_MARKER('I'_u32, 'A'_u32, 'R'_u32, 'L'_u32)
-    SND_WAV_FOURCC_IART = SND_WAV_FOURCC_MARKER('I'_u32, 'A'_u32, 'R'_u32, 'T'_u32)
-    SND_WAV_FOURCC_INAM = SND_WAV_FOURCC_MARKER('I'_u32, 'N'_u32, 'A'_u32, 'M'_u32)
-    SND_WAV_FOURCC_IENG = SND_WAV_FOURCC_MARKER('I'_u32, 'E'_u32, 'N'_u32, 'G'_u32)
-    SND_WAV_FOURCC_IPRD = SND_WAV_FOURCC_MARKER('I'_u32, 'P'_u32, 'R'_u32, 'D'_u32)
-    SND_WAV_FOURCC_ISRC = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'R'_u32, 'C'_u32)
-    SND_WAV_FOURCC_ISBJ = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'B'_u32, 'J'_u32)
-    SND_WAV_FOURCC_ICMT = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'M'_u32, 'T'_u32)
+    const SND_WAV_FOURCC_RIFF = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'F'_u32)
+    const SND_WAV_FOURCC_RF64 = SND_WAV_FOURCC_MARKER('R'_u32, 'F'_u32, '6'_u32, '4'_u32)
+    const SND_WAV_FOURCC_BW64 = SND_WAV_FOURCC_MARKER('B'_u32, 'W'_u32, '6'_u32, '4'_u32)
+    const SND_WAV_FOURCC_ds64 = SND_WAV_FOURCC_MARKER('d'_u32, 's'_u32, '6'_u32, '4'_u32)
+    const SND_WAV_FOURCC_RIFX = SND_WAV_FOURCC_MARKER('R'_u32, 'I'_u32, 'F'_u32, 'X'_u32)
+    const SND_WAV_FOURCC_WAVE = SND_WAV_FOURCC_MARKER('W'_u32, 'A'_u32, 'V'_u32, 'E'_u32)
+    const SND_WAV_FOURCC_fmt  = SND_WAV_FOURCC_MARKER('f'_u32, 'm'_u32, 't'_u32, ' '_u32)
+    const SND_WAV_FOURCC_data = SND_WAV_FOURCC_MARKER('d'_u32, 'a'_u32, 't'_u32, 'a'_u32)
+    const SND_WAV_FOURCC_fact = SND_WAV_FOURCC_MARKER('f'_u32, 'a'_u32, 'c'_u32, 't'_u32)
+    const SND_WAV_FOURCC_PEAK = SND_WAV_FOURCC_MARKER('P'_u32, 'E'_u32, 'A'_u32, 'K'_u32)
+    const SND_WAV_FOURCC_cue  = SND_WAV_FOURCC_MARKER('c'_u32, 'u'_u32, 'e'_u32, ' '_u32)
+    const SND_WAV_FOURCC_LIST = SND_WAV_FOURCC_MARKER('L'_u32, 'I'_u32, 'S'_u32, 'T'_u32)
+    const SND_WAV_FOURCC_list = SND_WAV_FOURCC_MARKER('l'_u32, 'i'_u32, 's'_u32, 't'_u32)
+    const SND_WAV_FOURCC_slnt = SND_WAV_FOURCC_MARKER('s'_u32, 'l'_u32, 'n'_u32, 't'_u32)
+    const SND_WAV_FOURCC_wavl = SND_WAV_FOURCC_MARKER('w'_u32, 'a'_u32, 'v'_u32, 'l'_u32)
+    const SND_WAV_FOURCC_INFO = SND_WAV_FOURCC_MARKER('I'_u32, 'N'_u32, 'F'_u32, 'O'_u32)
+    const SND_WAV_FOURCC_plst = SND_WAV_FOURCC_MARKER('p'_u32, 'l'_u32, 's'_u32, 't'_u32)
+    const SND_WAV_FOURCC_adtl = SND_WAV_FOURCC_MARKER('a'_u32, 'd'_u32, 't'_u32, 'l'_u32)
+    const SND_WAV_FOURCC_labl = SND_WAV_FOURCC_MARKER('l'_u32, 'a'_u32, 'b'_u32, 'l'_u32)
+    const SND_WAV_FOURCC_ltxt = SND_WAV_FOURCC_MARKER('l'_u32, 't'_u32, 'x'_u32, 't'_u32)
+    const SND_WAV_FOURCC_note = SND_WAV_FOURCC_MARKER('n'_u32, 'o'_u32, 't'_u32, 'e'_u32)
+    const SND_WAV_FOURCC_smpl = SND_WAV_FOURCC_MARKER('s'_u32, 'm'_u32, 'p'_u32, 'l'_u32)
+    const SND_WAV_FOURCC_bext = SND_WAV_FOURCC_MARKER('b'_u32, 'e'_u32, 'x'_u32, 't'_u32)
+    const SND_WAV_FOURCC_levl = SND_WAV_FOURCC_MARKER('l'_u32, 'e'_u32, 'v'_u32, 'l'_u32)
+    const SND_WAV_FOURCC_MEXT = SND_WAV_FOURCC_MARKER('M'_u32, 'E'_u32, 'X'_u32, 'T'_u32)
+    const SND_WAV_FOURCC_DISP = SND_WAV_FOURCC_MARKER('D'_u32, 'I'_u32, 'S'_u32, 'P'_u32)
+    const SND_WAV_FOURCC_acid = SND_WAV_FOURCC_MARKER('a'_u32, 'c'_u32, 'i'_u32, 'd'_u32)
+    const SND_WAV_FOURCC_strc = SND_WAV_FOURCC_MARKER('s'_u32, 't'_u32, 'r'_u32, 'c'_u32)
+    const SND_WAV_FOURCC_PAD  = SND_WAV_FOURCC_MARKER('P'_u32, 'A'_u32, 'D'_u32, ' '_u32)
+    const SND_WAV_FOURCC_afsp = SND_WAV_FOURCC_MARKER('a'_u32, 'f'_u32, 's'_u32, 'p'_u32)
+    const SND_WAV_FOURCC_clm  = SND_WAV_FOURCC_MARKER('c'_u32, 'l'_u32, 'm'_u32, ' '_u32)
+    const SND_WAV_FOURCC_elmo = SND_WAV_FOURCC_MARKER('e'_u32, 'l'_u32, 'm'_u32, 'o'_u32)
+    const SND_WAV_FOURCC_ISFT = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'F'_u32, 'T'_u32)
+    const SND_WAV_FOURCC_ICRD = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'R'_u32, 'D'_u32)
+    const SND_WAV_FOURCC_ICOP = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'O'_u32, 'P'_u32)
+    const SND_WAV_FOURCC_IARL = SND_WAV_FOURCC_MARKER('I'_u32, 'A'_u32, 'R'_u32, 'L'_u32)
+    const SND_WAV_FOURCC_IART = SND_WAV_FOURCC_MARKER('I'_u32, 'A'_u32, 'R'_u32, 'T'_u32)
+    const SND_WAV_FOURCC_INAM = SND_WAV_FOURCC_MARKER('I'_u32, 'N'_u32, 'A'_u32, 'M'_u32)
+    const SND_WAV_FOURCC_IENG = SND_WAV_FOURCC_MARKER('I'_u32, 'E'_u32, 'N'_u32, 'G'_u32)
+    const SND_WAV_FOURCC_IPRD = SND_WAV_FOURCC_MARKER('I'_u32, 'P'_u32, 'R'_u32, 'D'_u32)
+    const SND_WAV_FOURCC_ISRC = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'R'_u32, 'C'_u32)
+    const SND_WAV_FOURCC_ISBJ = SND_WAV_FOURCC_MARKER('I'_u32, 'S'_u32, 'B'_u32, 'J'_u32)
+    const SND_WAV_FOURCC_ICMT = SND_WAV_FOURCC_MARKER('I'_u32, 'C'_u32, 'M'_u32, 'T'_u32)
 }
 
 const WAVE_FORMAT_UNKNOWN    = 0x0000     /* Microsoft Corporation */
@@ -98,11 +100,6 @@ const SubformatIeeeFloat = SubformatUuid{0x00000003, 0x0000, 0x0010, [0x80, 0x00
 const SubformatALaw      = SubformatUuid{0x00000006, 0x0000, 0x0010, [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]}
 const SubformatMuLaw     = SubformatUuid{0x00000007, 0x0000, 0x0010, [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]}
 const SubformatImaAdpcm  = SubformatUuid{0x00000011, 0x0000, 0x0010, [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]}
-
-func copySubformat(destination: *void, source: SubformatUuid)
-{
-    Memory.copy(destination, ref source, #sizeof(source))
-}
 
 // Offsets of the fields inside a `fmt ` chunk, and the sizes at which each family of fields is present.
 private const FormatBaseSize       = 14_u64     // WAVEFORMAT: tag, channels, rate, average bytes, block alignment.
@@ -150,20 +147,20 @@ internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
     }
 
     var result: #returntype
-    Memory.copy(ref result.chunkID, bytes.buffer, 4)
+    result.chunkID   = Math.nativeToLittleEndian(Math.readLittleEndian!{u32}(bytes, 0))
     result.chunkSize = Math.readLittleEndian!{u32}(bytes, 4)
     return result
 }
 
-private func isFileMarker(id: ChunkID)->bool
+private func isFileMarker(id: u32)->bool
 {
-    return id == .SND_WAV_FOURCC_RIFF or isLongFileMarker(id)
+    return id == ChunkID.SND_WAV_FOURCC_RIFF or isLongFileMarker(id)
 }
 
 // Returns whether a file states its sizes in a `ds64` chunk. BW64 is the later name of RF64.
-private func isLongFileMarker(id: ChunkID)->bool
+private func isLongFileMarker(id: u32)->bool
 {
-    return id == .SND_WAV_FOURCC_RF64 or id == .SND_WAV_FOURCC_BW64
+    return id == ChunkID.SND_WAV_FOURCC_RF64 or id == ChunkID.SND_WAV_FOURCC_BW64
 }
 
 // Returns whether a file starts with the marker of a RIFF or RF64 file, whatever it holds.
@@ -263,35 +260,44 @@ public func formatEncoding(formatTag, bitsPerSample: u32)->SoundFileEncoding
     }
 }
 
+private func isSubformat(bytes: [..] const u8, value: SubformatUuid)->bool
+{
+    return bytes.count == #sizeof(SubformatUuid) and
+           Math.readLittleEndian!{u32}(bytes, 0) == value.data1 and
+           Math.readLittleEndian!{u16}(bytes, 4) == value.data2 and
+           Math.readLittleEndian!{u16}(bytes, 6) == value.data3 and
+           bytes[8 to ] == value.data4
+}
+
 // Returns the classic format tag an extensible subformat stands for.
 private func subformatTag(subformat: [..] const u8)->u16 fail
 {
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatPcm)
+    if isSubformat(subformat, SubformatPcm)
     {
         return WAVE_FORMAT_PCM
     }
 
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatIeeeFloat)
+    if isSubformat(subformat, SubformatIeeeFloat)
     {
         return WAVE_FORMAT_IEEE_FLOAT
     }
 
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatAdpcm)
+    if isSubformat(subformat, SubformatAdpcm)
     {
         return WAVE_FORMAT_ADPCM
     }
 
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatALaw)
+    if isSubformat(subformat, SubformatALaw)
     {
         return WAVE_FORMAT_ALAW
     }
 
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatMuLaw)
+    if isSubformat(subformat, SubformatMuLaw)
     {
         return WAVE_FORMAT_MULAW
     }
 
-    if Memory.bytesEqual(cast(*const SubformatUuid, subformat.buffer), SubformatImaAdpcm)
+    if isSubformat(subformat, SubformatImaAdpcm)
     {
         return WAVE_FORMAT_IMA_ADPCM
     }
@@ -411,7 +417,7 @@ internal struct Layout
     bextSize:   u64
 
     // The `cue `, `smpl` and `LIST` chunks, which can describe markers.
-    markerChunks: Array!{{id: ChunkID, offset, size: u64}}
+    markerChunks: Array!{{id: u32, offset, size: u64}}
 }
 
 // The sizes that an RF64 file states in 64 bits, all zero in any other file.
@@ -421,7 +427,7 @@ private struct LongSizes
     riffSize:   u64
     dataSize:   u64
     frameCount: u64
-    chunks:     Array!{{id: ChunkID, size: u64}}     // Sizes of the other chunks that need them.
+    chunks:     Array!{{id: u32, size: u64}}     // Sizes of the other chunks that need them.
 }
 
 impl LongSizes
@@ -457,9 +463,9 @@ impl LongSizes
     }
 
     // Returns the size of a chunk whose header leaves it to this one.
-    mtd const sizeOf(id: ChunkID)->u64
+    mtd const sizeOf(id: u32)->u64
     {
-        if id == .SND_WAV_FOURCC_data
+        if id == ChunkID.SND_WAV_FOURCC_data
         {
             return .dataSize
         }
@@ -538,7 +544,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 fail InvalidFormatError{"invalid riff chunk"}
             }
 
-            if fileType != cast(u32, ChunkID.SND_WAV_FOURCC_WAVE)
+            if fileType != ChunkID.SND_WAV_FOURCC_WAVE
             {
                 fail InvalidFormatError{"not a wav"}
             }
@@ -555,7 +561,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 }
 
                 let sizes = try decodeChunkHeader(sizesHeader)
-                if sizes.chunkID != .SND_WAV_FOURCC_ds64 or sizes.chunkSize > LongSizesBytes + 12 * MaxLongChunks
+                if sizes.chunkID != ChunkID.SND_WAV_FOURCC_ds64 or sizes.chunkSize > LongSizesBytes + 12 * MaxLongChunks
                 {
                     fail InvalidFormatError{"RF64 file does not start with its size chunk"}
                 }
@@ -589,7 +595,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 return result
             }
 
-            if stage != .FindData or header.chunkID != .SND_WAV_FOURCC_data
+            if stage != .FindData or header.chunkID != ChunkID.SND_WAV_FOURCC_data
             {
                 fail InvalidFormatError{"invalid wav"}
             }
@@ -598,7 +604,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
         nextOffset = payloadOffset + (chunkSize < available ? chunkSize + (chunkSize & 1) : available)
         switch header.chunkID
         {
-        case .SND_WAV_FOURCC_fmt:
+        case ChunkID.SND_WAV_FOURCC_fmt:
             if stage == .FindFmt
             {
                 if header.chunkSize > MaxFormatChunk
@@ -618,7 +624,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 stage         = .FindData
             }
 
-        case .SND_WAV_FOURCC_fact:
+        case ChunkID.SND_WAV_FOURCC_fact:
             if header.chunkSize >= 4
             {
                 var rawFrameCount: [4] u8
@@ -636,15 +642,15 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 streamOffset += rawFrameCount.count
             }
 
-        case .SND_WAV_FOURCC_cue, .SND_WAV_FOURCC_smpl, .SND_WAV_FOURCC_LIST:
+        case ChunkID.SND_WAV_FOURCC_cue, ChunkID.SND_WAV_FOURCC_smpl, ChunkID.SND_WAV_FOURCC_LIST:
             result.markerChunks.add({header.chunkID, payloadOffset, chunkSize})
 
-        case .SND_WAV_FOURCC_list:
+        case ChunkID.SND_WAV_FOURCC_list:
 
             // Some recorders write the name of the list in small letters.
-            result.markerChunks.add({.SND_WAV_FOURCC_LIST, payloadOffset, chunkSize})
+            result.markerChunks.add({ChunkID.SND_WAV_FOURCC_LIST, payloadOffset, chunkSize})
 
-        case .SND_WAV_FOURCC_bext:
+        case ChunkID.SND_WAV_FOURCC_bext:
             if result.bextOffset
             {
                 // The metadata belongs to one broadcast extension. Audio remains playable.
@@ -656,7 +662,7 @@ internal func readLayout(stream: *File.FileStream)->Layout fail
                 result.bextSize   = chunkSize
             }
 
-        case .SND_WAV_FOURCC_data:
+        case ChunkID.SND_WAV_FOURCC_data:
             if stage == .FindData
             {
                 if result.hasData
@@ -884,7 +890,12 @@ internal func openFile(path: string, preloadData: bool)->SoundFile fail
     if preloadData
     {
         result.data.reserve(dataSize)
-        if not (try stream.readExactAt(layout.dataOffset, result.data.emplaceSlice(dataSize)))
+        #[Swag.Trusted("The read below writes all the bytes, or this function fails without giving them")]
+        {
+            discard result.data.emplaceSlice(dataSize)
+        }
+
+        if not (try stream.readExactAt(layout.dataOffset, result.data.toSlice()))
         {
             fail InvalidFormatError{"WAV audio data is truncated"}
         }

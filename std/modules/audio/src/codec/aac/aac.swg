@@ -3,6 +3,7 @@
 //! Not supported: Other AAC object types, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns AAC syntax, scale factors, spectral decoding, stereo tools, IMDCT, overlap, and PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Aac
 
 using Core, Core.Errors, Core.Math
@@ -15,12 +16,8 @@ internal const MaxChannels  = 8
 private const CouplingChannel = MaxChannels
 private const CodedChannels   = MaxChannels + 1
 
-internal const MaxPacketBatchSize  = 512_u64
-internal const MaxPacketBatchLanes = 4_u64
-
 // The transforms work at the scale of PCM16.
-private const Float32Step     = 1.0_f32 / 32_768
-private const BatchStateCount = 64_u64
+internal const Float32Step = 1.0_f32 / 32_768
 
 // A nonzero lookup entry packs four biased six-bit coefficients followed by the number
 // of bits consumed. Long words, and prefixes near the end of the packet, use the tree.
@@ -37,8 +34,8 @@ private const SecondaryEscape    = 1_u32 << 31
 
 internal struct BitReader
 {
-    data:    [*] const u8
-    length:  u64
+    #[Swag.View]
+    data:    [..] const u8
     offset:  u64
     word:    u64
     valid:   s32
@@ -47,19 +44,19 @@ internal struct BitReader
 
 impl BitReader
 {
-    func create(data: [*] const u8, length: u64)->BitReader => BitReader{data, length}
+    func create(data: [..] const u8)->BitReader => BitReader{data: data}
 
-    mtd const left()->u64 => (.length - .offset) * 8 + cast(u64, .valid)
+    mtd const left()->u64 => (.data.count - .offset) * 8 + cast(u64, .valid)
 
     // The high .valid bits are available to readers. The remaining low bits can
     // already contain matching lookahead from the next refill.
     #[Swag.NoInline]
     mtd refill()
     {
-        let bytes = .length - .offset
+        let bytes = .data.count - .offset
         if bytes >= 8
         {
-            let next = Math.bigEndianToNative(cast([*] const u64, .data + .offset)[0])
+            let next = Math.readBigEndian!{u64}(.data, .offset)
             .word |= next >> .valid
             let count = (64 - .valid) / 8
             .valid  += 8 * count
@@ -69,7 +66,7 @@ impl BitReader
 
         if bytes >= 4
         {
-            let next = Math.bigEndianToNative(cast([*] const u32, .data + .offset)[0])
+            let next = Math.readBigEndian!{u32}(.data, .offset)
             .valid  += 32
             .word   |= cast(u64, next) << (64 - .valid)
             .offset += 4
@@ -214,7 +211,7 @@ internal impl HuffTree
     mtd reset()
     {
         .nodes = 1
-        Memory.set(ref .child, 0, #sizeof(.child))
+        Slice.clear(Slice.asMutableBytes(.child))
     }
 
     mtd insert(code: u32, bitCount, leaf: s32)
@@ -298,9 +295,12 @@ internal impl HuffTree
 
 private struct ImdctOverlap
 {
-    leftWindow:  [*] const f32
-    rightWindow: [*] const f32
-    history:     [*] f32
+    #[Swag.View]
+    leftWindow: [..] const f32
+    #[Swag.View]
+    rightWindow: [..] const f32
+    #[Swag.View]
+    history: [..] f32
 }
 
 private struct ImdctPlan
@@ -350,7 +350,7 @@ private impl ImdctPlan
     }
 
     #[Swag.Inline]
-    mtd const storeQuartets!{Quarter: u64}(destination: [*] f32, first: u32, a, b, c, d: Simd.F32x4)
+    mtd const storeQuartets!{Quarter: u64}(destination: [..] f32, first: u32, a, b, c, d: Simd.F32x4)
     {
         let ai     = cast #bit(Simd.U32x4, a)
         let bi     = cast #bit(Simd.U32x4, b)
@@ -360,15 +360,15 @@ private impl ImdctPlan
         let lowCD  = cast #bit(Simd.U64x2, Simd.interleaveLow(ci, di))
         let highAB = cast #bit(Simd.U64x2, Simd.interleaveHigh(ai, bi))
         let highCD = cast #bit(Simd.U64x2, Simd.interleaveHigh(ci, di))
-        let output = destination + first
-        Simd.store(output, cast #bit(Simd.F32x4, Simd.interleaveLow(lowAB, lowCD)))
-        Simd.store(output + Quarter / 2, cast #bit(Simd.F32x4, Simd.interleaveHigh(lowAB, lowCD)))
-        Simd.store(output + Quarter / 4, cast #bit(Simd.F32x4, Simd.interleaveLow(highAB, highCD)))
-        Simd.store(output + 3 * Quarter / 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(highAB, highCD)))
+        let output = destination[first to]
+        Slice.storeAt(output, 0, cast #bit(Simd.F32x4, Simd.interleaveLow(lowAB, lowCD)))
+        Slice.storeAt(output, Quarter / 2, cast #bit(Simd.F32x4, Simd.interleaveHigh(lowAB, lowCD)))
+        Slice.storeAt(output, Quarter / 4, cast #bit(Simd.F32x4, Simd.interleaveLow(highAB, highCD)))
+        Slice.storeAt(output, 3 * Quarter / 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(highAB, highCD)))
     }
 
     #[Swag.Inline]
-    mtd const runFftPair!{Quarter: u64, Butterfly: u64}(re, im: [*] f32, cos, sin: [*] const f32)
+    mtd const runFftPair!{Quarter: u64, Butterfly: u64}(re, im: [..] f32, cos, sin: [..] const f32)
     {
         for group in Quarter / (4 * Butterfly)
         {
@@ -376,16 +376,16 @@ private impl ImdctPlan
             for block in Butterfly / 4
             {
                 let j       = 4 * block
-                let wr      = Simd.load(cos + Butterfly + j)
-                let wi      = Simd.load(sin + Butterfly + j)
-                let a0r     = Simd.load(re + base + j)
-                let a0i     = Simd.load(im + base + j)
-                let a1r     = Simd.load(re + base + Butterfly + j)
-                let a1i     = Simd.load(im + base + Butterfly + j)
-                let b0r     = Simd.load(re + base + 2 * Butterfly + j)
-                let b0i     = Simd.load(im + base + 2 * Butterfly + j)
-                let b1r     = Simd.load(re + base + 3 * Butterfly + j)
-                let b1i     = Simd.load(im + base + 3 * Butterfly + j)
+                let wr      = Slice.loadAt!{Simd.F32x4}(cos, Butterfly + j)
+                let wi      = Slice.loadAt!{Simd.F32x4}(sin, Butterfly + j)
+                let a0r     = Slice.loadAt!{Simd.F32x4}(re, base + j)
+                let a0i     = Slice.loadAt!{Simd.F32x4}(im, base + j)
+                let a1r     = Slice.loadAt!{Simd.F32x4}(re, base + Butterfly + j)
+                let a1i     = Slice.loadAt!{Simd.F32x4}(im, base + Butterfly + j)
+                let b0r     = Slice.loadAt!{Simd.F32x4}(re, base + 2 * Butterfly + j)
+                let b0i     = Slice.loadAt!{Simd.F32x4}(im, base + 2 * Butterfly + j)
+                let b1r     = Slice.loadAt!{Simd.F32x4}(re, base + 3 * Butterfly + j)
+                let b1i     = Slice.loadAt!{Simd.F32x4}(im, base + 3 * Butterfly + j)
                 let aRotR   = a1r * wr - a1i * wi
                 let aRotI   = a1r * wi + a1i * wr
                 let bRotR   = b1r * wr - b1i * wi
@@ -398,43 +398,43 @@ private impl ImdctPlan
                 let bSumI   = b0i + bRotI
                 let bDiffR  = b0r - bRotR
                 let bDiffI  = b0i - bRotI
-                let sumReal = Simd.load(cos + 2 * Butterfly + j)
-                let sumImag = Simd.load(sin + 2 * Butterfly + j)
+                let sumReal = Slice.loadAt!{Simd.F32x4}(cos, 2 * Butterfly + j)
+                let sumImag = Slice.loadAt!{Simd.F32x4}(sin, 2 * Butterfly + j)
                 let sumRotR = bSumR * sumReal - bSumI * sumImag
                 let sumRotI = bSumR * sumImag + bSumI * sumReal
-                Simd.store(re + base + j, aSumR + sumRotR)
-                Simd.store(im + base + j, aSumI + sumRotI)
-                Simd.store(re + base + 2 * Butterfly + j, aSumR - sumRotR)
-                Simd.store(im + base + 2 * Butterfly + j, aSumI - sumRotI)
-                let diffReal = Simd.load(cos + 3 * Butterfly + j)
-                let diffImag = Simd.load(sin + 3 * Butterfly + j)
+                Slice.storeAt(re, base + j, aSumR + sumRotR)
+                Slice.storeAt(im, base + j, aSumI + sumRotI)
+                Slice.storeAt(re, base + 2 * Butterfly + j, aSumR - sumRotR)
+                Slice.storeAt(im, base + 2 * Butterfly + j, aSumI - sumRotI)
+                let diffReal = Slice.loadAt!{Simd.F32x4}(cos, 3 * Butterfly + j)
+                let diffImag = Slice.loadAt!{Simd.F32x4}(sin, 3 * Butterfly + j)
                 let diffRotR = bDiffR * diffReal - bDiffI * diffImag
                 let diffRotI = bDiffR * diffImag + bDiffI * diffReal
-                Simd.store(re + base + Butterfly + j, aDiffR + diffRotR)
-                Simd.store(im + base + Butterfly + j, aDiffI + diffRotI)
-                Simd.store(re + base + 3 * Butterfly + j, aDiffR - diffRotR)
-                Simd.store(im + base + 3 * Butterfly + j, aDiffI - diffRotI)
+                Slice.storeAt(re, base + Butterfly + j, aDiffR + diffRotR)
+                Slice.storeAt(im, base + Butterfly + j, aDiffI + diffRotI)
+                Slice.storeAt(re, base + 3 * Butterfly + j, aDiffR - diffRotR)
+                Slice.storeAt(im, base + 3 * Butterfly + j, aDiffI - diffRotI)
             }
         }
     }
 
-    mtd const run!{Quarter: u64, Sparse: bool}(spectrum: [*] const f32, output: [*] f32, window: maybe *const ImdctOverlap = null)
+    mtd const run!{Quarter: u64, Sparse: bool}(spectrum: [..] const f32, output: [..] f32, window: maybe *const ImdctOverlap = null)
     {
         const Half = 2 * Quarter
         var real: [Quarter] f32
         var imag: [Quarter] f32
-        let re  = cast([*] f32, ref real[0])
-        let im  = cast([*] f32, ref imag[0])
-        let cos = cast([*] const f32, ref .fftReal[0])
-        let sin = cast([*] const f32, ref .fftImag[0])
+        let re  = real[to]
+        let im  = imag[to]
+        let cos = .fftReal[to]
+        let sin = .fftImag[to]
 
         // The first two FFT stages combine four equal offsets across the
         // input quarters. Rotate each quarter and merge in that same order.
         const EvenBins = cast(Simd.U32x4, [0_u32, 2, 4, 6])
         const OddBins  = cast(Simd.U32x4, [7_u32, 5, 3, 1])
         const Step     = Quarter / 4
-        let twReal = cast([*] const f32, ref .twReal[0])
-        let twImag = cast([*] const f32, ref .twImag[0])
+        let twReal = .twReal[to]
+        let twImag = .twImag[to]
         #static if Sparse
         {
             #assert(Quarter == 512)
@@ -444,10 +444,10 @@ private impl ImdctPlan
             for group in 2
             {
                 let k        = 4 * group
-                let front    = spectrum + 2 * k
-                let even     = Simd.permute2(Simd.load(front), Simd.load(front + 4), EvenBins) * 0.5
-                let realPart = even * Simd.load(twReal + k)
-                let imagPart = -even * Simd.load(twImag + k)
+                let front    = spectrum[2 * k to]
+                let even     = Simd.permute2(Slice.loadAt!{Simd.F32x4}(front, 0), Slice.loadAt!{Simd.F32x4}(front, 4), EvenBins) * 0.5
+                let realPart = even * Slice.loadAt!{Simd.F32x4}(twReal, k)
+                let imagPart = -even * Slice.loadAt!{Simd.F32x4}(twImag, k)
                 let index    = .reverse[k]
                 .storeQuartets!{Quarter}(re, index, realPart, realPart, realPart, realPart)
                 .storeQuartets!{Quarter}(im, index, imagPart, imagPart, imagPart, imagPart)
@@ -457,10 +457,10 @@ private impl ImdctPlan
             {
                 let k        = 4 * group
                 let mirror   = k + 3 * Step
-                let back     = spectrum + Half - 8 - 2 * mirror
-                let odd      = Simd.permute2(Simd.load(back), Simd.load(back + 4), OddBins) * -0.5
-                let realPart = odd * Simd.load(twImag + mirror)
-                let imagPart = odd * Simd.load(twReal + mirror)
+                let back     = spectrum[Half - 8 - 2 * mirror to]
+                let odd      = Simd.permute2(Slice.loadAt!{Simd.F32x4}(back, 0), Slice.loadAt!{Simd.F32x4}(back, 4), OddBins) * -0.5
+                let realPart = odd * Slice.loadAt!{Simd.F32x4}(twImag, mirror)
+                let imagPart = odd * Slice.loadAt!{Simd.F32x4}(twReal, mirror)
                 let index    = .reverse[k]
                 .storeQuartets!{Quarter}(re, index, realPart, imagPart, -realPart, -imagPart)
                 .storeQuartets!{Quarter}(im, index, imagPart, -realPart, -imagPart, realPart)
@@ -472,21 +472,21 @@ private impl ImdctPlan
             {
                 let k           = 4 * group
                 let k0          = k + 0 * Step
-                let lo0         = spectrum + 2 * k0
-                let hi0         = spectrum + Half - 8 - 2 * k0
-                let a0          = Simd.permute2(Simd.load(lo0), Simd.load(lo0 + 4), EvenBins) * 0.5
-                let b0          = Simd.permute2(Simd.load(hi0), Simd.load(hi0 + 4), OddBins) * -0.5
-                let c0          = Simd.load(twReal + k0)
-                let s0          = Simd.load(twImag + k0)
+                let lo0         = spectrum[2 * k0 to]
+                let hi0         = spectrum[Half - 8 - 2 * k0 to]
+                let a0          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(lo0, 0), Slice.loadAt!{Simd.F32x4}(lo0, 4), EvenBins) * 0.5
+                let b0          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(hi0, 0), Slice.loadAt!{Simd.F32x4}(hi0, 4), OddBins) * -0.5
+                let c0          = Slice.loadAt!{Simd.F32x4}(twReal, k0)
+                let s0          = Slice.loadAt!{Simd.F32x4}(twImag, k0)
                 let r0          = a0 * c0 + b0 * s0
                 let i0          = -a0 * s0 + b0 * c0
                 let k2          = k + 2 * Step
-                let lo2         = spectrum + 2 * k2
-                let hi2         = spectrum + Half - 8 - 2 * k2
-                let a2          = Simd.permute2(Simd.load(lo2), Simd.load(lo2 + 4), EvenBins) * 0.5
-                let b2          = Simd.permute2(Simd.load(hi2), Simd.load(hi2 + 4), OddBins) * -0.5
-                let c2          = Simd.load(twReal + k2)
-                let s2          = Simd.load(twImag + k2)
+                let lo2         = spectrum[2 * k2 to]
+                let hi2         = spectrum[Half - 8 - 2 * k2 to]
+                let a2          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(lo2, 0), Slice.loadAt!{Simd.F32x4}(lo2, 4), EvenBins) * 0.5
+                let b2          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(hi2, 0), Slice.loadAt!{Simd.F32x4}(hi2, 4), OddBins) * -0.5
+                let c2          = Slice.loadAt!{Simd.F32x4}(twReal, k2)
+                let s2          = Slice.loadAt!{Simd.F32x4}(twImag, k2)
                 let r2          = a2 * c2 + b2 * s2
                 let i2          = -a2 * s2 + b2 * c2
                 let sumRe       = r0 + r2
@@ -494,21 +494,21 @@ private impl ImdctPlan
                 let diffRe      = r0 - r2
                 let diffIm      = i0 - i2
                 let k1          = k + 1 * Step
-                let lo1         = spectrum + 2 * k1
-                let hi1         = spectrum + Half - 8 - 2 * k1
-                let a1          = Simd.permute2(Simd.load(lo1), Simd.load(lo1 + 4), EvenBins) * 0.5
-                let b1          = Simd.permute2(Simd.load(hi1), Simd.load(hi1 + 4), OddBins) * -0.5
-                let c1          = Simd.load(twReal + k1)
-                let s1          = Simd.load(twImag + k1)
+                let lo1         = spectrum[2 * k1 to]
+                let hi1         = spectrum[Half - 8 - 2 * k1 to]
+                let a1          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(lo1, 0), Slice.loadAt!{Simd.F32x4}(lo1, 4), EvenBins) * 0.5
+                let b1          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(hi1, 0), Slice.loadAt!{Simd.F32x4}(hi1, 4), OddBins) * -0.5
+                let c1          = Slice.loadAt!{Simd.F32x4}(twReal, k1)
+                let s1          = Slice.loadAt!{Simd.F32x4}(twImag, k1)
                 let r1          = a1 * c1 + b1 * s1
                 let i1          = -a1 * s1 + b1 * c1
                 let k3          = k + 3 * Step
-                let lo3         = spectrum + 2 * k3
-                let hi3         = spectrum + Half - 8 - 2 * k3
-                let a3          = Simd.permute2(Simd.load(lo3), Simd.load(lo3 + 4), EvenBins) * 0.5
-                let b3          = Simd.permute2(Simd.load(hi3), Simd.load(hi3 + 4), OddBins) * -0.5
-                let c3          = Simd.load(twReal + k3)
-                let s3          = Simd.load(twImag + k3)
+                let lo3         = spectrum[2 * k3 to]
+                let hi3         = spectrum[Half - 8 - 2 * k3 to]
+                let a3          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(lo3, 0), Slice.loadAt!{Simd.F32x4}(lo3, 4), EvenBins) * 0.5
+                let b3          = Simd.permute2(Slice.loadAt!{Simd.F32x4}(hi3, 0), Slice.loadAt!{Simd.F32x4}(hi3, 4), OddBins) * -0.5
+                let c3          = Slice.loadAt!{Simd.F32x4}(twReal, k3)
+                let s3          = Slice.loadAt!{Simd.F32x4}(twImag, k3)
                 let r3          = a3 * c3 + b3 * s3
                 let i3          = -a3 * s3 + b3 * c3
                 let otherSumRe  = r1 + r3
@@ -553,18 +553,18 @@ private impl ImdctPlan
                 {
                     let a  = base + j
                     let b  = a + butterfly
-                    let wr = Simd.load(cos + butterfly + j)
-                    let wi = Simd.load(sin + butterfly + j)
-                    let ar = Simd.load(re + a)
-                    let ai = Simd.load(im + a)
-                    let br = Simd.load(re + b)
-                    let bi = Simd.load(im + b)
+                    let wr = Slice.loadAt!{Simd.F32x4}(cos, butterfly + j)
+                    let wi = Slice.loadAt!{Simd.F32x4}(sin, butterfly + j)
+                    let ar = Slice.loadAt!{Simd.F32x4}(re, a)
+                    let ai = Slice.loadAt!{Simd.F32x4}(im, a)
+                    let br = Slice.loadAt!{Simd.F32x4}(re, b)
+                    let bi = Slice.loadAt!{Simd.F32x4}(im, b)
                     let xr = br * wr - bi * wi
                     let xi = br * wi + bi * wr
-                    Simd.store(re + b, ar - xr)
-                    Simd.store(im + b, ai - xi)
-                    Simd.store(re + a, ar + xr)
-                    Simd.store(im + a, ai + xi)
+                    Slice.storeAt(re, b, ar - xr)
+                    Slice.storeAt(im, b, ai - xi)
+                    Slice.storeAt(re, a, ar + xr)
+                    Slice.storeAt(im, a, ai + xi)
                     j += 4
                 }
 
@@ -575,8 +575,8 @@ private impl ImdctPlan
         }
 
         let inv   = cast(f32, (1.0 / cast(f64, Quarter)))
-        let rotRe = cast([*] const f32, ref .twReal[0])
-        let rotIm = cast([*] const f32, ref .twImag[0])
+        let rotRe = .twReal[to]
+        let rotIm = .twImag[to]
         let span  = Quarter
 
         // The first half is antisymmetric and the second half is symmetric.
@@ -589,16 +589,16 @@ private impl ImdctPlan
             let i              = 4 * group
             let high           = i + span / 2
             let lowMirror      = span / 2 - 4 - i
-            let highC          = Simd.load(rotRe + high)
-            let highS          = Simd.load(rotIm + high)
-            let highRawRe      = Simd.load(re + high) * inv
-            let highRawIm      = Simd.load(im + high) * inv
+            let highC          = Slice.loadAt!{Simd.F32x4}(rotRe, high)
+            let highS          = Slice.loadAt!{Simd.F32x4}(rotIm, high)
+            let highRawRe      = Slice.loadAt!{Simd.F32x4}(re, high) * inv
+            let highRawIm      = Slice.loadAt!{Simd.F32x4}(im, high) * inv
             let highRe         = highRawRe * highC + highRawIm * highS
             let highIm         = highRawIm * highC - highRawRe * highS
-            let lowC           = Simd.load(rotRe + lowMirror)
-            let lowS           = Simd.load(rotIm + lowMirror)
-            let lowRawRe       = Simd.load(re + lowMirror) * inv
-            let lowRawIm       = Simd.load(im + lowMirror) * inv
+            let lowC           = Slice.loadAt!{Simd.F32x4}(rotRe, lowMirror)
+            let lowS           = Slice.loadAt!{Simd.F32x4}(rotIm, lowMirror)
+            let lowRawRe       = Slice.loadAt!{Simd.F32x4}(re, lowMirror) * inv
+            let lowRawIm       = Slice.loadAt!{Simd.F32x4}(im, lowMirror) * inv
             let reverseLowRe   = lowRawRe * lowC + lowRawIm * lowS
             let reverseLowIm   = lowRawIm * lowC - lowRawRe * lowS
             let headLow        = Simd.permute2(highRe, reverseLowIm, FirstTwo)
@@ -618,46 +618,56 @@ private impl ImdctPlan
                 let overlap     = window!.history
 
                 // Round the window product before adding history, as batch merge does.
-                Simd.store(output + index, Math.mulAdd(headLow, Simd.load(leftWindow + index), Simd.load(overlap + index)))
-                Simd.store(output + index + 4, Math.mulAdd(headHigh, Simd.load(leftWindow + index + 4), Simd.load(overlap + index + 4)))
-                Simd.store(output + mirror, Math.mulAdd(mirrorHeadLow, Simd.load(leftWindow + mirror), Simd.load(overlap + mirror)))
-                Simd.store(output + mirror + 4, Math.mulAdd(mirrorHeadHigh, Simd.load(leftWindow + mirror + 4), Simd.load(overlap + mirror + 4)))
-                Simd.store(overlap + index, tailLow * Simd.load(rightWindow + index))
-                Simd.store(overlap + index + 4, tailHigh * Simd.load(rightWindow + index + 4))
-                Simd.store(overlap + mirror, mirrorTailLow * Simd.load(rightWindow + mirror))
-                Simd.store(overlap + mirror + 4, mirrorTailHigh * Simd.load(rightWindow + mirror + 4))
+                Slice.storeAt(output, index, Math.mulAdd(headLow, Slice.loadAt!{Simd.F32x4}(leftWindow, index), Slice.loadAt!{Simd.F32x4}(overlap, index)))
+                Slice.storeAt(output, index + 4, Math.mulAdd(headHigh, Slice.loadAt!{Simd.F32x4}(leftWindow, index + 4), Slice.loadAt!{Simd.F32x4}(overlap, index + 4)))
+                Slice.storeAt(output, mirror, Math.mulAdd(mirrorHeadLow, Slice.loadAt!{Simd.F32x4}(leftWindow, mirror), Slice.loadAt!{Simd.F32x4}(overlap, mirror)))
+                Slice.storeAt(output, mirror + 4, Math.mulAdd(mirrorHeadHigh, Slice.loadAt!{Simd.F32x4}(leftWindow, mirror + 4), Slice.loadAt!{Simd.F32x4}(overlap, mirror + 4)))
+                Slice.storeAt(overlap, index, tailLow * Slice.loadAt!{Simd.F32x4}(rightWindow, index))
+                Slice.storeAt(overlap, index + 4, tailHigh * Slice.loadAt!{Simd.F32x4}(rightWindow, index + 4))
+                Slice.storeAt(overlap, mirror, mirrorTailLow * Slice.loadAt!{Simd.F32x4}(rightWindow, mirror))
+                Slice.storeAt(overlap, mirror + 4, mirrorTailHigh * Slice.loadAt!{Simd.F32x4}(rightWindow, mirror + 4))
             }
             else
             {
-                let tail = output + 2 * span
-                Simd.store(output + index, headLow)
-                Simd.store(output + index + 4, headHigh)
-                Simd.store(output + mirror, mirrorHeadLow)
-                Simd.store(output + mirror + 4, mirrorHeadHigh)
-                Simd.store(tail + index, tailLow)
-                Simd.store(tail + index + 4, tailHigh)
-                Simd.store(tail + mirror, mirrorTailLow)
-                Simd.store(tail + mirror + 4, mirrorTailHigh)
+                let tail = output[2 * span to]
+                Slice.storeAt(output, index, headLow)
+                Slice.storeAt(output, index + 4, headHigh)
+                Slice.storeAt(output, mirror, mirrorHeadLow)
+                Slice.storeAt(output, mirror + 4, mirrorHeadHigh)
+                Slice.storeAt(tail, index, tailLow)
+                Slice.storeAt(tail, index + 4, tailHigh)
+                Slice.storeAt(tail, mirror, mirrorTailLow)
+                Slice.storeAt(tail, mirror + 4, mirrorTailHigh)
             }
         }
     }
 }
 
-private var g_SpectralTrees:          [11] HuffTree
-private var g_SpectralPrefixes:       [11, 1 << SpectralPrefixBits] u32
-private var g_EscapePrefixes:         [EscapePrefixRows, 1 << EscapeSuffixBits] u32
-private var g_EscapePrefixCount:      u32
-private var g_SignedPowers:           [2 * SpectralValueBias + 1] f64
-private var g_SpectralValues:         [11, 289, 4] s32
-internal var g_ScaleTree:             HuffTree
-private var g_ImdctLong:              ImdctPlan
-private var g_ImdctShort:             ImdctPlan
-private var g_LongWindows:            [2, 1024] f32
-private var g_TransitionWindows:      [2, 1024] f32
-private var g_RightLongWindows:       [2, 1024] f32
-private var g_RightTransitionWindows: [2, 1024] f32
-private var g_ShortWindows:           [2, 128] f32
-private var g_QuantizedPowers:        [1024] f64
+// The windows of the blocks, for each shape. Those of the long ones are first for a block between long ones, then for a block beside short ones.
+private struct BlockWindows
+{
+    left:  [2, 2, 1024] f32
+    right: [2, 2, 1024] f32
+    short: [2, 128] f32
+}
+
+// The values of the spectral codes, by the bits that start them.
+private struct SpectralPrefixes
+{
+    spectral:    [11, 1 << SpectralPrefixBits] u32
+    escapes:     [EscapePrefixRows, 1 << EscapeSuffixBits] u32
+    escapeCount: u32
+}
+
+private var g_SpectralTrees:   [11] HuffTree
+private var g_Prefixes:        SpectralPrefixes
+private var g_SignedPowers:    [2 * SpectralValueBias + 1] f64
+private var g_SpectralValues:  [11, 289, 4] s32
+internal var g_ScaleTree:      HuffTree
+private var g_ImdctLong:       ImdctPlan
+private var g_ImdctShort:      ImdctPlan
+private var g_Windows:         Swag.Once!{BlockWindows}
+private var g_QuantizedPowers: [1024] f64
 
 // Codebook of the bands that hold noise instead of coded lines.
 internal const NoiseBook = 13_s32
@@ -685,78 +695,81 @@ private func requantize(value: s32, gain: f64)->f64
     return (value < 0 ? -power : power) * gain
 }
 
-// A primary entry contains the entire tuple and consumes the codeword and its sign bits.
-private func buildSpectralPrefixes(book: u64, code: u32, bits: u8, values: *const ([4] s32))
+private impl SpectralPrefixes
 {
-    let dimension = BookDim[book]
-    let signed    = BookSigned[book] != 0
-    var signCount = 0_u32
-    if not signed
+    // A primary entry contains the entire tuple and consumes the codeword and its sign bits.
+    mtd add(book: u64, code: u32, bits: u8, values: *const ([4] s32))
     {
-        for item in dimension where (deref values)[item]
+        let dimension = BookDim[book]
+        let signed    = BookSigned[book] != 0
+        var signCount = 0_u32
+        if not signed
         {
-            signCount += 1
-        }
-    }
-
-    let bitCount = cast(u32, bits) + signCount
-    if bitCount > SpectralPrefixBits and (book != 10 or bitCount > EscapePrefixBits)
-    {
-        return
-    }
-
-    for signs in 1_u32 << signCount
-    {
-        var at     = signCount
-        var packed = bitCount << SpectralCountShift
-        for item in dimension
-        {
-            var coefficient = (deref values)[item]
-            if not signed and coefficient
+            for item in dimension where (deref values)[item]
             {
-                at -= 1
-                if (signs >> at) & 1
+                signCount += 1
+            }
+        }
+
+        let bitCount = cast(u32, bits) + signCount
+        if bitCount > SpectralPrefixBits and (book != 10 or bitCount > EscapePrefixBits)
+        {
+            return
+        }
+
+        for signs in 1_u32 << signCount
+        {
+            var at     = signCount
+            var packed = bitCount << SpectralCountShift
+            for item in dimension
+            {
+                var coefficient = (deref values)[item]
+                if not signed and coefficient
                 {
-                    coefficient = -coefficient
+                    at -= 1
+                    if (signs >> at) & 1
+                    {
+                        coefficient = -coefficient
+                    }
+                }
+
+                packed |= cast(u32, coefficient + SpectralValueBias) << (item * SpectralValueBits)
+            }
+
+            let token = (code << signCount) | cast(u32, signs)
+            if bitCount <= SpectralPrefixBits
+            {
+                let remaining = SpectralPrefixBits - bitCount
+                let first     = token << remaining
+                for suffix in 1_u32 << remaining
+                {
+                    .spectral[book, first + suffix] = packed
                 }
             }
-
-            packed |= cast(u32, coefficient + SpectralValueBias) << (item * SpectralValueBits)
-        }
-
-        let token = (code << signCount) | cast(u32, signs)
-        if bitCount <= SpectralPrefixBits
-        {
-            let remaining = SpectralPrefixBits - bitCount
-            let first     = token << remaining
-            for suffix in 1_u32 << remaining
+            else
             {
-                g_SpectralPrefixes[book, first + suffix] = packed
-            }
-        }
-        else
-        {
-            let extra   = bitCount - SpectralPrefixBits
-            let primary = ref g_SpectralPrefixes[book, token >> extra]
-            if not deref primary
-            {
-                Swag.require(g_EscapePrefixCount < EscapePrefixRows)
-                deref primary       = SecondaryEscape | g_EscapePrefixCount
-                g_EscapePrefixCount += 1
-            }
+                let extra   = bitCount - SpectralPrefixBits
+                let primary = ref .spectral[book, token >> extra]
+                if not deref primary
+                {
+                    Swag.require(.escapeCount < EscapePrefixRows)
+                    deref primary = SecondaryEscape | .escapeCount
+                    .escapeCount  += 1
+                }
 
-            let row       = deref primary & ~SecondaryEscape
-            let remaining = EscapePrefixBits - bitCount
-            let first     = (token & ((1_u32 << extra) - 1)) << remaining
-            for suffix in 1_u32 << remaining
-            {
-                g_EscapePrefixes[row, first + suffix] = packed
+                let row       = deref primary & ~SecondaryEscape
+                let remaining = EscapePrefixBits - bitCount
+                let first     = (token & ((1_u32 << extra) - 1)) << remaining
+                for suffix in 1_u32 << remaining
+                {
+                    .escapes[row, first + suffix] = packed
+                }
             }
         }
     }
 }
 
-private func initializeTables()
+#init
 {
     for book in 11
     {
@@ -779,7 +792,7 @@ private func initializeTables()
                 packed /= radix
             }
 
-            buildSpectralPrefixes(book, codes[index], bits[index], ref g_SpectralValues[book, index])
+            g_Prefixes.add(book, codes[index], bits[index], ref g_SpectralValues[book, index])
         }
 
         g_SpectralTrees[book].buildPrefixes()
@@ -810,33 +823,46 @@ private func initializeTables()
 
     g_ImdctLong.init(2048)
     g_ImdctShort.init(256)
+}
 
-    initializeWindows(ref g_LongWindows[0, 0], ref g_LongWindows[1, 0], 4.0, 1024)
-    initializeWindows(ref g_ShortWindows[0, 0], ref g_ShortWindows[1, 0], 6.0, 128)
+private func blockWindows()->*const BlockWindows
+    where result from g_Windows
+    where locks Audio
+        => g_Windows.get(func()->BlockWindows => makeBlockWindows())
+
+private func makeBlockWindows()->BlockWindows
+    where never locks
+{
+    var result: #returntype
+    initializeWindows(result.left[0, 0], result.left[0, 1], 4.0, 1024)
+    initializeWindows(result.short[0], result.short[1], 6.0, 128)
 
     // The long-stop left window is also the long-start right window in reverse.
     for shape in 2
     {
         for index in 128
         {
-            g_TransitionWindows[shape, 448 + index] = g_ShortWindows[shape, index]
+            result.left[1, shape, 448 + index] = result.short[shape, index]
         }
 
         for index in 576 until 1024
         {
-            g_TransitionWindows[shape, index] = 1
+            result.left[1, shape, index] = 1
         }
 
         for index in 1024
         {
-            g_RightLongWindows[shape, index]       = g_LongWindows[shape, 1023 - index]
-            g_RightTransitionWindows[shape, index] = g_TransitionWindows[shape, 1023 - index]
+            result.right[0, shape, index] = result.left[0, shape, 1023 - index]
+            result.right[1, shape, index] = result.left[1, shape, 1023 - index]
         }
     }
+
+    return result
 }
 
 // Computes the rising halves of the two window shapes, sine and Kaiser-Bessel derived.
-internal func initializeWindows(sine, window: [*] f32, alpha: f64, half: s32)
+internal func initializeWindows(sine, window: [..] f32, alpha: f64, half: s32)
+    where never locks
 {
     for index in cast(u64, half)
     {
@@ -880,17 +906,17 @@ internal struct Ics
 }
 
 // Returns the window of the first half of a frame that is not a sequence of short ones.
-private func longLeftWindow(value: *const Ics, previousShape: s32)->[*] const f32
+private func longLeftWindow(value: *const Ics, previousShape: s32)->[..] const f32
+    where result from g_Windows
 {
-    return value.windowSequence == 3 ? cast([*] const f32, ref g_TransitionWindows[previousShape, 0]) :
-           cast([*] const f32, ref g_LongWindows[previousShape, 0])
+    return blockWindows().left[value.windowSequence == 3 ? 1 : 0, previousShape][to]
 }
 
 // Returns the window of the second half.
-private func longRightWindow(value: *const Ics)->[*] const f32
+private func longRightWindow(value: *const Ics)->[..] const f32
+    where result from g_Windows
 {
-    return value.windowSequence == 1 ? cast([*] const f32, ref g_RightTransitionWindows[value.windowShape, 0]) :
-           cast([*] const f32, ref g_RightLongWindows[value.windowShape, 0])
+    return blockWindows().right[value.windowSequence == 1 ? 1 : 0, value.windowShape][to]
 }
 
 private struct TnsFilter
@@ -938,11 +964,10 @@ private struct ReplicationWork
     samples: [MaxChannels, SbrFrameSamples] f32
 }
 
-#[Swag.ReflectPublic]
-internal struct AacCodec
+// Decodes the access units of a stream one after the other. It has no part of the registry, so that a task can have one of its own.
+internal struct PacketDecoder
 {
-    using base: Codec
-
+    isPrecise:       bool     // The output has 32-bit floating-point samples, and 16-bit integers otherwise.
     sampleRateIndex: s32
     config:          AudioConfig
     frameSamples:    s32 = FrameSamples
@@ -978,9 +1003,17 @@ internal struct AacCodec
     analysis:        Array!{Mdct}                  // One for AAC LTP.
 }
 
-internal impl AacCodec
+#[Swag.ReflectPublic]
+internal struct AacCodec
+{
+    using base:    Codec
+    using decoder: PacketDecoder
+}
+
+internal impl PacketDecoder
 {
     mtd resetState()
+        where ends .couplings
     {
         for ref replication in .replications
         {
@@ -998,13 +1031,17 @@ internal impl AacCodec
         }
 
         .couplings.clear()
-        Memory.set(ref .overlap, 0, #sizeof(.overlap))
-        Memory.set(ref .previousShape, 0, #sizeof(.previousShape))
+        Slice.clear(Slice.asMutableBytes(.overlap))
+        Slice.clear(Slice.asMutableBytes(.previousShape))
         .pnsState = 0x01234567
     }
 
     // Takes the configuration of the stream.
     mtd configure(config: *const AudioConfig)
+        where ends .predictions
+        where ends .mainPredictors
+        where ends .longTerms
+        where ends .analysis
     {
         .config          = deref config
         .sampleRateIndex = cast(s32, config.rateIndex)
@@ -1033,9 +1070,13 @@ internal impl AacCodec
 
     mtd const isShortFrame()->bool => .frameSamples != FrameSamples
 
-    mtd const longOffsets()->[..] const u16 => .isShortFrame() ? shortFrameLongOffsets(.sampleRateIndex) : swbLong(.sampleRateIndex)
+    mtd const longOffsets()->[..] const u16
+        where result from g_ShortFrameTables
+            => .isShortFrame() ? shortFrameLongOffsets(.sampleRateIndex) : swbLong(.sampleRateIndex)
 
-    mtd const shortOffsets()->[..] const u16 => .isShortFrame() ? shortFrameBlockOffsets(.sampleRateIndex) : swbShort(.sampleRateIndex)
+    mtd const shortOffsets()->[..] const u16
+        where result from g_ShortFrameTables
+            => .isShortFrame() ? shortFrameBlockOffsets(.sampleRateIndex) : swbShort(.sampleRateIndex)
 
     mtd const longBands()->s32 => .isShortFrame() ? cast(s32, shortFrameLongBands(.sampleRateIndex)) : NumSwbLong[.sampleRateIndex]
 
@@ -1222,11 +1263,11 @@ internal impl AacCodec
             windowBase += value.groupLength[group]
         }
 
-        Memory.copy(ref .coefficients[channel, 0], ref natural, #sizeof(natural))
+        Slice.copy(.coefficients[channel][until natural.count], natural)
     }
 
     // Undoes the filters that shaped the noise of `lines`, the spectrum of a channel, or applies them again with `Shapes`.
-    mtd const applyTns!{Shapes: bool}(channel: s32, lines: [*] f32)
+    mtd const applyTns!{Shapes: bool}(channel: s32, lines: [..] f32)
     {
         let value    = ref .ics[channel]
         let isShort  = value.windowSequence == 2
@@ -1286,7 +1327,7 @@ internal impl AacCodec
         }
     }
 
-    mtd imdctChannel(channel: s32, output: [*] f32)
+    mtd imdctChannel(channel: s32, output: [..] f32)
     {
         let value = ref .ics[channel]
 
@@ -1295,13 +1336,13 @@ internal impl AacCodec
                        channel == 5 and
                        not .pairStart[4] and
                        .longOffsets()[value.maxSfb] <= 16
-        .transform(value, .previousShape[channel], ref .coefficients[channel, 0], ref .overlap[channel, 0], output, isSparse)
+        .transform(value, .previousShape[channel], .coefficients[channel], .overlap[channel], output, isSparse)
         .previousShape[channel] = value.windowShape
     }
 
     // Transforms the lines of one channel, adds the end of its previous frame, and keeps its own end in `overlap`.
     // `isSparse` tells that no line after the sixteenth is coded.
-    mtd const transform(value: *const Ics, previousShape: s32, spectrum: [*] const f32, overlap: [*] f32, output: [*] f32, isSparse = false)
+    mtd const transform(value: *const Ics, previousShape: s32, spectrum: [..] const f32, overlap: [..] f32, output: [..] f32, isSparse = false)
     {
         if .isShortFrame()
         {
@@ -1325,34 +1366,35 @@ internal impl AacCodec
         {
             var time: [2048] f32
             let currentShape = value.windowShape
-            let buffer       = cast([*] f32, ref time[0])
-            let rightWindow  = cast([*] const f32, ref g_ShortWindows[currentShape, 0])
+            let buffer       = time[to]
+            let windows      = blockWindows()
+            let rightWindow  = windows.short[currentShape][to]
             const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
             for window in 8
             {
                 var transformed: [256] f32
-                g_ImdctShort.run!{64, false}(spectrum + 128 * window, ref transformed)
+                g_ImdctShort.run!{64, false}(spectrum[128 * window to], transformed)
                 let leftShape  = window == 0 ? previousShape : currentShape
-                let leftWindow = cast([*] const f32, ref g_ShortWindows[leftShape, 0])
-                let raw        = cast([*] const f32, ref transformed[0])
-                let base       = buffer + 448 + 128 * window
+                let leftWindow = windows.short[leftShape][to]
+                let raw        = transformed[to]
+                let base       = buffer[448 + 128 * window to]
                 for group in 32
                 {
                     let index = 4 * group
-                    let left  = Simd.load(raw + index) * Simd.load(leftWindow + index)
-                    let right = Simd.load(raw + 128 + index) * Simd.permute(Simd.load(rightWindow + 124 - index), Reverse)
-                    Simd.store(base + index, Simd.load(base + index) + left)
+                    let left  = Slice.loadAt!{Simd.F32x4}(raw, index) * Slice.loadAt!{Simd.F32x4}(leftWindow, index)
+                    let right = Slice.loadAt!{Simd.F32x4}(raw, 128 + index) * Simd.permute(Slice.loadAt!{Simd.F32x4}(rightWindow, 124 - index), Reverse)
+                    Slice.storeAt(base, index, Slice.loadAt!{Simd.F32x4}(base, index) + left)
 
                     // Only the next short window contributes to this segment.
-                    Simd.store(base + 128 + index, right)
+                    Slice.storeAt(base, 128 + index, right)
                 }
             }
 
             for group in FrameSamples / 4
             {
                 let index = 4 * group
-                Simd.store(output + index, Simd.load(buffer + index) + Simd.load(overlap + index))
-                Simd.store(overlap + index, Simd.load(buffer + FrameSamples + index))
+                Slice.storeAt(output, index, Slice.loadAt!{Simd.F32x4}(buffer, index) + Slice.loadAt!{Simd.F32x4}(overlap, index))
+                Slice.storeAt(overlap, index, Slice.loadAt!{Simd.F32x4}(buffer, FrameSamples + index))
             }
         }
     }
@@ -1419,7 +1461,7 @@ internal impl AacCodec
 
     mtd decodeTns(reader: *BitReader, channel: s32) fail
     {
-        Memory.set(ref .tnsFilterCount[channel, 0], 0, #sizeof(.tnsFilterCount[0]))
+        Slice.clear(.tnsFilterCount[channel])
         let value       = ref .ics[channel]
         let windowCount = value.windowSequence == 2 ? 8 : 1
         let maxOrder    = value.windowSequence == 2 ? 7_s32 : .config.objectType == .Main ? MaxTnsOrder : 12
@@ -1487,9 +1529,9 @@ internal impl AacCodec
         }
     }
 
-    mtd decodeSpectralBand!{Dimension: s32, Escape: bool}(reader: *BitReader, book: s32, dest: [*] f32, count: s32, gain: f64) fail
+    mtd decodeSpectralBand!{Dimension: s32, Escape: bool}(reader: *BitReader, book: s32, dest: [..] f32, count: s32, gain: f64) fail
     {
-        let prefixes = cast([*] const u32, ref g_SpectralPrefixes[book, 0])
+        let prefixes = g_Prefixes.spectral[book][to]
         var index    = 0_s32
         while index < count
         {
@@ -1504,7 +1546,7 @@ internal impl AacCodec
                 if packed & SecondaryEscape
                 {
                     let row = packed & ~SecondaryEscape
-                    packed = reader.ensure(EscapePrefixBits) ? g_EscapePrefixes[row, reader.peek(EscapePrefixBits) & EscapeSuffixMask] : 0
+                    packed = reader.ensure(EscapePrefixBits) ? g_Prefixes.escapes[row, reader.peek(EscapePrefixBits) & EscapeSuffixMask] : 0
                 }
             }
 
@@ -1569,7 +1611,7 @@ internal impl AacCodec
 
     mtd decodeSpectral(reader: *BitReader, channel: s32) fail
     {
-        Memory.set(ref .coefficients[channel, 0], 0, #sizeof(.coefficients[0]))
+        Slice.clear(.coefficients[channel])
         let value   = ref .ics[channel]
         let offsets = value.windowSequence == 2 ? .shortOffsets() : .longOffsets()
         var line    = 0_s32
@@ -1584,7 +1626,7 @@ internal impl AacCodec
                 if book and book < 12
                 {
                     let gain = bandGain(.scaleFactors[channel, band] - 100)
-                    let dest = cast([*] f32, ref .coefficients[channel, line])
+                    let dest = .coefficients[channel][line to]
 
                     // AAC's band boundaries are multiples of four for both window sizes.
                     if book <= 4
@@ -1681,7 +1723,7 @@ internal impl AacCodec
         }
         else
         {
-            Memory.set(ref .tnsFilterCount[channel, 0], 0, #sizeof(.tnsFilterCount[0]))
+            Slice.clear(.tnsFilterCount[channel])
         }
 
         if reader.get1()
@@ -1785,15 +1827,15 @@ internal impl AacCodec
             if Sums and .usesMs[left] and .msUsed[left, band] and not intensity and not hasNoise
             {
                 // AAC scalefactor band widths are multiples of four.
-                let middleBand = cast([*] f32, ref .coefficients[left, line])
-                let sideBand   = cast([*] f32, ref .coefficients[right, line])
+                let middleBand = .coefficients[left][line to]
+                let sideBand   = .coefficients[right][line to]
                 for group in cast(u64, width) / 4
                 {
                     let index  = 4 * group
-                    let middle = Simd.load(middleBand + index)
-                    let side   = Simd.load(sideBand + index)
-                    Simd.store(middleBand + index, middle + side)
-                    Simd.store(sideBand + index, middle - side)
+                    let middle = Slice.loadAt!{Simd.F32x4}(middleBand, index)
+                    let side   = Slice.loadAt!{Simd.F32x4}(sideBand, index)
+                    Slice.storeAt(middleBand, index, middle + side)
+                    Slice.storeAt(sideBand, index, middle - side)
                 }
             }
 
@@ -1816,7 +1858,7 @@ internal impl AacCodec
         }
     }
 
-    mtd sourceChannel(destinationChannel: s32)->s32
+    mtd const sourceChannel(destinationChannel: s32)->s32
     {
         if .channels <= 2
         {
@@ -1826,26 +1868,26 @@ internal impl AacCodec
         return .sources[destinationChannel]
     }
 
-    mtd synthesizeChannel(channel: s32, output: [*] f32)
+    mtd synthesizeChannel(channel: s32, output: [..] f32)
     {
         .deinterleaveShort(channel)
         if .couplings.isEmpty()
         {
-            .applyTns!{false}(channel, ref .coefficients[channel, 0])
+            .applyTns!{false}(channel, .coefficients[channel])
             .imdctChannel(channel, output)
             .rememberSamples(channel, output)
             return
         }
 
-        .addCouplings(channel, .BeforeShaping, ref .coefficients[channel, 0])
-        .applyTns!{false}(channel, ref .coefficients[channel, 0])
-        .addCouplings(channel, .AfterShaping, ref .coefficients[channel, 0])
+        .addCouplings(channel, .BeforeShaping, .coefficients[channel])
+        .applyTns!{false}(channel, .coefficients[channel])
+        .addCouplings(channel, .AfterShaping, .coefficients[channel])
         .imdctChannel(channel, output)
         .rememberSamples(channel, output)
         .addCouplings(channel, .Samples, output)
     }
 
-    mtd const addCouplings(channel: s32, stage: CouplingStage, target: [*] f32)
+    mtd const addCouplings(channel: s32, stage: CouplingStage, target: [..] f32)
     {
         for element in .elements[until .elementCount] where channel >= element.first and channel < element.first + element.count
         {
@@ -1879,7 +1921,7 @@ internal impl AacCodec
 
         for ref coupling in .couplings where coupling.isUsed and coupling.stage == .Samples
         {
-            .transform(ref coupling.ics, coupling.previousShape, ref coupling.lines[0], ref coupling.overlap[0], ref coupling.samples[0])
+            .transform(ref coupling.ics, coupling.previousShape, coupling.lines, coupling.overlap, coupling.samples)
             coupling.previousShape = coupling.ics.windowShape
         }
     }
@@ -1920,7 +1962,7 @@ internal impl AacCodec
         let data = ref .predictions[channel]
         if not .mainPredictors.isEmpty()
         {
-            .mainPredictors[channel].process(data, ref .ics[channel], .sampleRateIndex, ref .books[channel, 0], ref .coefficients[channel, 0])
+            .mainPredictors[channel].process(data, ref .ics[channel], .sampleRateIndex, .books[channel], .coefficients[channel])
             return
         }
 
@@ -1935,20 +1977,20 @@ internal impl AacCodec
         let right = longRightWindow(value)
         var time:     [2 * FrameSamples] f32
         var spectrum: [FrameSamples] f32
-        .longTerms[channel].estimate(data, ref .overlap[channel, 0], ref time[0])
+        .longTerms[channel].estimate(data, .overlap[channel], time)
         for index in FrameSamples
         {
             time[index] *= left[index]
             time[FrameSamples + index] *= right[index]
         }
 
-        .analysis[0].forward(ref time[0], ref spectrum[0])
+        .analysis[0].forward(time, spectrum)
         for index in FrameSamples
         {
             spectrum[index] *= 2
         }
 
-        .applyTns!{true}(channel, ref spectrum[0])
+        .applyTns!{true}(channel, spectrum)
         let offsets = .longOffsets()
         for band in Math.min(value.maxSfb, cast(s32, data.isUsed.count)) where data.isUsed[band]
         {
@@ -1959,7 +2001,7 @@ internal impl AacCodec
         }
     }
 
-    mtd rememberSamples(channel: s32, samples: [*] const f32)
+    mtd rememberSamples(channel: s32, samples: [..] const f32)
     {
         if not .longTerms.isEmpty()
         {
@@ -1968,48 +2010,48 @@ internal impl AacCodec
     }
 
     #[Swag.NoInline]
-    mtd reconstructMono(destination: [*] s16)
+    mtd reconstructMono(destination: [..] s16)
     {
         var pcm: [FrameSamples] f32
-        .synthesizeChannel(0, ref pcm)
-        let source = cast([*] const f32, ref pcm[0])
+        .synthesizeChannel(0, pcm)
+        let source = pcm[to]
         for group in FrameSamples / 8
         {
             let index = 8 * group
-            let low   = roundNonStereoPcm32(Simd.load(source + index))
-            let high  = roundNonStereoPcm32(Simd.load(source + index + 4))
-            Simd.store(destination + index, Simd.packSigned(low, high))
+            let low   = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(source, index))
+            let high  = roundNonStereoPcm32(Slice.loadAt!{Simd.F32x4}(source, index + 4))
+            Slice.storeAt(destination, index, Simd.packSigned(low, high))
         }
     }
 
     #[Swag.NoInline]
-    mtd reconstructSurround(destination: [*] s16)
+    mtd reconstructSurround(destination: [..] s16)
     {
         for channel in 6
         {
             let input = .sourceChannel(cast(s32, channel))
 
             // The transform reads the full spectrum before storing any time samples.
-            .synthesizeChannel(input, ref .coefficients[input, 0])
+            .synthesizeChannel(input, .coefficients[input])
         }
 
-        let left          = cast([*] const f32, ref .coefficients[.sourceChannel(0), 0])
-        let right         = cast([*] const f32, ref .coefficients[.sourceChannel(1), 0])
-        let center        = cast([*] const f32, ref .coefficients[.sourceChannel(2), 0])
-        let lfe           = cast([*] const f32, ref .coefficients[.sourceChannel(3), 0])
-        let surroundLeft  = cast([*] const f32, ref .coefficients[.sourceChannel(4), 0])
-        let surroundRight = cast([*] const f32, ref .coefficients[.sourceChannel(5), 0])
+        let left          = .coefficients[.sourceChannel(0)][to]
+        let right         = .coefficients[.sourceChannel(1)][to]
+        let center        = .coefficients[.sourceChannel(2)][to]
+        let lfe           = .coefficients[.sourceChannel(3)][to]
+        let surroundLeft  = .coefficients[.sourceChannel(4)][to]
+        let surroundRight = .coefficients[.sourceChannel(5)][to]
         for group in FrameSamples / 4
         {
             let index  = 4 * group
-            let first  = packSurroundPair(Simd.load(left + index), Simd.load(right + index))
-            let second = packSurroundPair(Simd.load(center + index), Simd.load(lfe + index))
-            let third  = packSurroundPair(Simd.load(surroundLeft + index), Simd.load(surroundRight + index))
-            storeSurroundPcm16(destination + 6 * index, first, second, third)
+            let first  = packSurroundPair(Slice.loadAt!{Simd.F32x4}(left, index), Slice.loadAt!{Simd.F32x4}(right, index))
+            let second = packSurroundPair(Slice.loadAt!{Simd.F32x4}(center, index), Slice.loadAt!{Simd.F32x4}(lfe, index))
+            let third  = packSurroundPair(Slice.loadAt!{Simd.F32x4}(surroundLeft, index), Slice.loadAt!{Simd.F32x4}(surroundRight, index))
+            storeSurroundPcm16(destination[6 * index to], first, second, third)
         }
     }
 
-    mtd reconstruct(destination: [*] s16)
+    mtd reconstruct(destination: [..] s16)
     {
         .prepareSpectrum()
         if .isShortFrame()
@@ -2021,16 +2063,16 @@ internal impl AacCodec
         if .channels == 2
         {
             var left, right: [FrameSamples] f32
-            .synthesizeChannel(0, ref left)
-            .synthesizeChannel(1, ref right)
-            let leftPcm  = cast([*] const f32, ref left[0])
-            let rightPcm = cast([*] const f32, ref right[0])
+            .synthesizeChannel(0, left)
+            .synthesizeChannel(1, right)
+            let leftPcm  = left[to]
+            let rightPcm = right[to]
             for group in FrameSamples / 4
             {
                 let index = 4 * group
-                let l     = Simd.load(leftPcm + index)
-                let r     = Simd.load(rightPcm + index)
-                Simd.store(destination + 2 * index, packStereoPcm16(l, r))
+                let l     = Slice.loadAt!{Simd.F32x4}(leftPcm, index)
+                let r     = Slice.loadAt!{Simd.F32x4}(rightPcm, index)
+                Slice.storeAt(destination, 2 * index, packStereoPcm16(l, r))
             }
 
             return
@@ -2051,13 +2093,13 @@ internal impl AacCodec
         .reconstructAny(destination)
     }
 
-    mtd reconstructAny(destination: [*] s16)
+    mtd reconstructAny(destination: [..] s16)
     {
         for channel in .channels
         {
             var pcm: [FrameSamples] f32
-            .synthesizeChannel(.sourceChannel(channel), ref pcm)
-            let output = destination + channel
+            .synthesizeChannel(.sourceChannel(channel), pcm)
+            let output = destination[channel to]
             for frame in .frameSamples
             {
                 output[frame * .channels] = roundPcm16(pcm[frame])
@@ -2068,7 +2110,7 @@ internal impl AacCodec
     mtd parseRaw(packet: [..] const u8) fail
         where ends .couplings
     {
-        var reader = BitReader.create(packet.buffer, packet.count)
+        var reader = BitReader.create(packet)
         .pnsState       = noiseSeed(packet)
         .elementCount   = 0
         .sawReplication = false
@@ -2101,9 +2143,9 @@ internal impl AacCodec
         var decodedChannels = 0_s32
         var lastElement     = 0_s32
         var replicates      = false     // The last element can have an extension payload.
-        Memory.set(ref .pairStart, 0, #sizeof(.pairStart))
-        Memory.set(ref .usesMs, 0, #sizeof(.usesMs))
-        Memory.set(ref .msUsed, 0, #sizeof(.msUsed))
+        Slice.clear(.pairStart)
+        Slice.clear(.usesMs)
+        Slice.clear(Slice.asMutableBytes(.msUsed))
 
         for
         {
@@ -2273,7 +2315,7 @@ internal impl AacCodec
 
         try .decodeChannel(reader, CouplingChannel, false)
         let value = ref .ics[CouplingChannel]
-        try coupling.readGains(reader, ref .books[CouplingChannel, 0], value.numWindowGroups * value.maxSfb)
+        try coupling.readGains(reader, .books[CouplingChannel][until cast(u64, value.numWindowGroups * value.maxSfb)])
         .synthesizeNoise(CouplingChannel, false)
         if not .mainPredictors.isEmpty()
         {
@@ -2285,7 +2327,7 @@ internal impl AacCodec
         }
 
         .deinterleaveShort(CouplingChannel)
-        .applyTns!{false}(CouplingChannel, ref .coefficients[CouplingChannel, 0])
+        .applyTns!{false}(CouplingChannel, .coefficients[CouplingChannel])
         coupling.ics    = deref value
         coupling.lines  = .coefficients[CouplingChannel]
         coupling.isUsed = true
@@ -2327,27 +2369,27 @@ internal impl AacCodec
     }
 
     // Decodes one access unit into `destination`, in the output format of this codec.
-    mtd decodeRaw(packet: [..] const u8, destination: [*] void) fail
+    mtd decodeRaw(packet: [..] const u8, destination: [..] u8) fail
         where ends .couplings
     {
         try .parseRaw(packet)
-        if .base.writesFloat32()
+        if .isPrecise
         {
-            .reconstructFloat32(cast([*] f32, destination))
+            .reconstructFloat32(samplesOf!{f32}(destination))
         }
         else if .replications.isEmpty()
         {
-            .reconstruct(cast([*] s16, destination))
+            .reconstruct(samplesOf!{s16}(destination))
         }
         else
         {
-            .reconstructReplicated(cast([*] s16, destination))
+            .reconstructReplicated(samplesOf!{s16}(destination))
         }
     }
 
     // Reconstructs the parsed access unit without cutting its samples to 16 bits.
     #[Swag.NoInline]
-    mtd reconstructFloat32(destination: [*] f32)
+    mtd reconstructFloat32(destination: [..] f32)
     {
         if .replications.isEmpty()
         {
@@ -2363,15 +2405,15 @@ internal impl AacCodec
         for channel in .outputChannels
         {
             let input   = .sourceChannel(channel)
-            var samples = cast([*] const f32, ref .coefficients[input, 0])
+            var samples = .coefficients[input][to]
             if .replications.isEmpty()
             {
                 // The transform reads the full spectrum before storing any time samples.
-                .synthesizeChannel(input, ref .coefficients[input, 0])
+                .synthesizeChannel(input, .coefficients[input])
             }
             else
             {
-                samples = ref .work[0].samples[input, 0]
+                samples = .work[0].samples[input]
             }
 
             for frame in frames
@@ -2384,6 +2426,10 @@ internal impl AacCodec
     // Prepares this codec to look at packets rather than decode them.
     mtd configureProbe(config: AudioConfig)
         where ends .replications
+        where ends .analysis
+        where ends .longTerms
+        where ends .mainPredictors
+        where ends .predictions
     {
         .configure(ref config)
         .isProbe = true
@@ -2403,6 +2449,7 @@ internal impl AacCodec
     // Reads a packet for the tools it uses, and returns whether it can start their decoding.
     mtd inspect(source: *ByteSource, packet: SoundPacket, isLatm: bool)->bool fail
         where ends .couplings
+        where ends source.window
     {
         const MaxPacketSize = 64 * 1024
         if packet.byteSize > MaxPacketSize
@@ -2440,18 +2487,18 @@ internal impl AacCodec
             for channel in element.first until last + 1
             {
                 // The transform reads the full spectrum before storing any time samples.
-                .synthesizeChannel(channel, ref .coefficients[channel, 0])
+                .synthesizeChannel(channel, .coefficients[channel])
             }
 
             let outputCount = .outputChannels > .channels ? 2_s32 : element.count
-            let inputs:  [2] [*] const f32 = [ref .coefficients[element.first, 0], ref .coefficients[last, 0]]
-            let outputs: [2] [*] f32       = [ref work.samples[element.first, 0], ref work.samples[element.first + outputCount - 1, 0]]
+            let inputs:  [2] [..] const f32 = [.coefficients[element.first][to], .coefficients[last][to]]
+            let outputs: [2] [..] f32       = [work.samples[element.first][to], work.samples[element.first + outputCount - 1][to]]
             .replications[index].process(inputs[until element.count], outputs[until outputCount], ref work.scratch, .isDownsampled)
         }
     }
 
     #[Swag.NoInline]
-    mtd reconstructReplicated(destination: [*] s16)
+    mtd reconstructReplicated(destination: [..] s16)
     {
         .replicate()
         let work   = ref .work[0]
@@ -2461,7 +2508,7 @@ internal impl AacCodec
             for group in frames / 4
             {
                 let at = 4 * group
-                Simd.store(destination + 2 * at, packStereoPcm16(Simd.load(ref work.samples[0, at]), Simd.load(ref work.samples[1, at])))
+                Slice.storeAt(destination, 2 * at, packStereoPcm16(Slice.loadAt!{Simd.F32x4}(work.samples[0], at), Slice.loadAt!{Simd.F32x4}(work.samples[1], at)))
             }
 
             return
@@ -2469,8 +2516,8 @@ internal impl AacCodec
 
         for channel in .outputChannels
         {
-            let samples = cast([*] const f32, ref work.samples[.sourceChannel(channel), 0])
-            let output  = destination + channel
+            let samples = work.samples[.sourceChannel(channel)][to]
+            let output  = destination[channel to]
             for frame in frames
             {
                 output[frame * cast(u64, .outputChannels)] = roundPcm16(samples[frame])
@@ -2483,7 +2530,7 @@ internal impl AacCodec
 }
 
 #[Swag.Inline]
-private func packStereoPcm16(left, right: Simd.F32x4)->Simd.S16x8
+internal func packStereoPcm16(left, right: Simd.F32x4)->Simd.S16x8
 {
     let half = Simd.splat(0.5_f32)
     let li   = cast #bit (Simd.U32x4, Simd.truncateToS32(left + Math.copysign(half, left)))
@@ -2497,7 +2544,7 @@ private const PcmSafety        = #run Swag.compiler().getBuildCfg()!.safetyGuard
 private const GuardPcmOverflow = (PcmSafety & Swag.SafetyWhat.Overflow) != Swag.SafetyWhat.None
 
 #[Swag.Inline]
-private func roundNonStereoPcm32(samples: Simd.F32x4)->Simd.S32x4
+internal func roundNonStereoPcm32(samples: Simd.F32x4)->Simd.S32x4
 {
     let roundedLanes = Simd.truncateToS32(samples + Math.copysign(Simd.splat(0.5_f32), samples))
     #static if GuardPcmOverflow
@@ -2517,7 +2564,7 @@ private func roundNonStereoPcm32(samples: Simd.F32x4)->Simd.S32x4
 }
 
 #[Swag.Inline]
-private func packSurroundPair(left, right: Simd.F32x4)->Simd.S16x8
+internal func packSurroundPair(left, right: Simd.F32x4)->Simd.S16x8
 {
     let li   = cast #bit (Simd.U32x4, roundNonStereoPcm32(left))
     let ri   = cast #bit (Simd.U32x4, roundNonStereoPcm32(right))
@@ -2527,7 +2574,7 @@ private func packSurroundPair(left, right: Simd.F32x4)->Simd.S16x8
 }
 
 #[Swag.Inline]
-private func storeSurroundPcm16(output: [*] s16, first, second, third: Simd.S16x8)
+internal func storeSurroundPcm16(output: [..] s16, first, second, third: Simd.S16x8)
 {
     // Each 32-bit lane is a channel pair for one frame.
     let a = cast #bit(Simd.U32x4, first)
@@ -2542,13 +2589,13 @@ private func storeSurroundPcm16(output: [*] s16, first, second, third: Simd.S16x
     let start  = Simd.permute2(Simd.permute2(a, b, StartAB), c, StartC)
     let middle = Simd.permute2(Simd.permute2(b, c, MiddleBC), a, MiddleA)
     let end    = Simd.permute2(Simd.permute2(c, a, EndCA), b, EndB)
-    Simd.store(output, cast #bit(Simd.S16x8, start))
-    Simd.store(output + 8, cast #bit(Simd.S16x8, middle))
-    Simd.store(output + 16, cast #bit(Simd.S16x8, end))
+    Slice.storeAt(output, 0, cast #bit(Simd.S16x8, start))
+    Slice.storeAt(output, 8, cast #bit(Simd.S16x8, middle))
+    Slice.storeAt(output, 16, cast #bit(Simd.S16x8, end))
 }
 
 #[Swag.Inline]
-private func roundPcm16(sample: f32)->s16
+internal func roundPcm16(sample: f32)->s16
 {
     let rounded = Math.trunc(sample + Math.copysign(0.5, sample))
     return cast(s16, Math.clamp(cast(s32, rounded), -32768, 32767))
@@ -2581,293 +2628,18 @@ private func noiseSeed(packet: [..] const u8)->u32
     return result ? result : 1
 }
 
-private func parseChunk(states: [*] AacCodec, packets: [..] const ([..] const u8), first, end: u64) fail
-{
-    for index in first until end
-    {
-        try states[index].parseRaw(packets[index])
-    }
-}
-
-private func synthesizeChunk(states: [*] AacCodec, heads: [*] f32, initialShape: *const ([MaxChannels] s32), first, end, stride: u64)
-{
-    for index in first until end
-    {
-        let worker = states + index
-        for channel in worker.channels
-        {
-            worker.previousShape[channel] = index ? states[index - 1].ics[channel].windowShape : (deref initialShape)[channel]
-            Memory.clear(ref worker.overlap[channel, 0], FrameSamples * #sizeof(f32))
-        }
-
-        worker.prepareSpectrum()
-        let head = heads + index * stride
-        for channel in worker.channels
-        {
-            worker.synthesizeChannel(channel, head + channel * FrameSamples)
-        }
-    }
-}
-
-#[Swag.NoInline]
-private func mergeMonoPcm16(head, tail: [*] const f32, packetOutput: [*] s16)
-{
-    for group in FrameSamples / 8
-    {
-        let index = 8 * group
-        let low   = roundNonStereoPcm32(Simd.load(head + index) + Simd.load(tail + index))
-        let high  = roundNonStereoPcm32(Simd.load(head + index + 4) + Simd.load(tail + index + 4))
-        Simd.store(packetOutput + index, Simd.packSigned(low, high))
-    }
-}
-
-#[Swag.NoInline]
-private func mergeSurroundPcm16(worker: [*] AacCodec, head: [*] const f32, prev: *const ([MaxChannels, FrameSamples] f32), packetOutput: [*] s16)
-{
-    let channel0 = worker.sourceChannel(0)
-    let channel1 = worker.sourceChannel(1)
-    let channel2 = worker.sourceChannel(2)
-    let channel3 = worker.sourceChannel(3)
-    let channel4 = worker.sourceChannel(4)
-    let channel5 = worker.sourceChannel(5)
-    let inputs: [6] [*] const f32 = [head + channel0 * FrameSamples, head + channel1 * FrameSamples,
-                                     head + channel2 * FrameSamples, head + channel3 * FrameSamples,
-                                     head + channel4 * FrameSamples, head + channel5 * FrameSamples]
-    let history: [6] [*] const f32 = [ref (deref prev)[channel0, 0], ref (deref prev)[channel1, 0], ref (deref prev)[channel2, 0],
-                                      ref (deref prev)[channel3, 0], ref (deref prev)[channel4, 0], ref (deref prev)[channel5, 0]]
-
-    for group in FrameSamples / 4
-    {
-        let frame = 4 * group
-        let a     = Simd.load(inputs[0] + frame) + Simd.load(history[0] + frame)
-        let b     = Simd.load(inputs[1] + frame) + Simd.load(history[1] + frame)
-        let c     = Simd.load(inputs[2] + frame) + Simd.load(history[2] + frame)
-        let d     = Simd.load(inputs[3] + frame) + Simd.load(history[3] + frame)
-        let e     = Simd.load(inputs[4] + frame) + Simd.load(history[4] + frame)
-        let f     = Simd.load(inputs[5] + frame) + Simd.load(history[5] + frame)
-        storeSurroundPcm16(packetOutput + 6 * frame, packSurroundPair(a, b), packSurroundPair(c, d), packSurroundPair(e, f))
-    }
-}
-
-private func mergeChunk!{T}(states: [*] AacCodec, heads: [*] const f32, initialOverlap: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
-{
-    for index in first until end
-    {
-        let worker       = states + index
-        let prev         = index ? ref states[index - 1].overlap : initialOverlap
-        let head         = heads + index * stride
-        let packetOutput = output + stride * index
-        #static if #typeof(T) == f32
-        {
-            let channels = worker.channels
-            if channels == 2
-            {
-                let right     = head + FrameSamples
-                let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
-                let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
-                let step      = Simd.splat(Float32Step)
-                for group in FrameSamples / 4
-                {
-                    let frame     = 4 * group
-                    let l         = (Simd.load(head + frame) + Simd.load(leftTail + frame)) * step
-                    let r         = (Simd.load(right + frame) + Simd.load(rightTail + frame)) * step
-                    let leftBits  = cast #bit(Simd.U32x4, l)
-                    let rightBits = cast #bit(Simd.U32x4, r)
-                    Simd.store(packetOutput + 2 * frame, cast #bit(Simd.F32x4, Simd.interleaveLow(leftBits, rightBits)))
-                    Simd.store(packetOutput + 2 * frame + 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(leftBits, rightBits)))
-                }
-
-                continue
-            }
-
-            for channel in channels
-            {
-                let source  = worker.sourceChannel(channel)
-                let current = head + source * FrameSamples
-                let tail    = cast([*] const f32, ref (deref prev)[source, 0])
-                for frame in FrameSamples
-                {
-                    packetOutput[frame * channels + channel] = (current[frame] + tail[frame]) * Float32Step
-                }
-            }
-        }
-        else
-        {
-            if worker.channels == 2
-            {
-                let left      = head
-                let right     = head + FrameSamples
-                let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
-                let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
-                for group in FrameSamples / 4
-                {
-                    let frame = 4 * group
-                    let l     = Simd.load(left + frame) + Simd.load(leftTail + frame)
-                    let r     = Simd.load(right + frame) + Simd.load(rightTail + frame)
-                    Simd.store(packetOutput + 2 * frame, packStereoPcm16(l, r))
-                }
-            }
-            else if worker.channels == 1
-            {
-                mergeMonoPcm16(head, ref (deref prev)[0, 0], packetOutput)
-            }
-            else if worker.channels == 6
-            {
-                mergeSurroundPcm16(worker, head, prev, packetOutput)
-            }
-            else
-            {
-                for channel in worker.channels
-                {
-                    let source  = worker.sourceChannel(channel)
-                    let current = head + source * FrameSamples
-                    let tail    = cast([*] const f32, ref (deref prev)[source, 0])
-                    for frame in FrameSamples
-                    {
-                        packetOutput[frame * worker.channels + channel] = roundPcm16(current[frame] + tail[frame])
-                    }
-                }
-            }
-        }
-    }
-}
-
-private func synthesizeMergeChunk!{T}(states: [*] AacCodec, heads: [*] f32, shape: *const ([MaxChannels] s32), history: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
-{
-    for index in first until end
-    {
-        synthesizeChunk(states, heads, shape, index, index + 1, stride)
-
-        // The first packet of a later lane still needs the adjacent lane's tail.
-        if not first or index > first
-        {
-            mergeChunk!{T}(states, heads, history, index, index + 1, stride, output)
-        }
-    }
-}
-
-// Returns whether packets decode independently but for their overlap, as those of HE-AAC do not.
-internal func canDecodePacketBatch(decoder: IPacketCodec)->bool
-{
-    let codec = catch cast(*AacCodec, decoder) { return false }
-    return codec.replications.isEmpty() and
-           codec.couplings.isEmpty() and
-           not codec.isShortFrame() and
-           not codec.isPredicted()
-}
-
-// Synthesizes bounded batches in packet order and publishes the decoder's history
-// only when every packet succeeds. Discard partial PCM before replaying a failed batch.
-internal func decodePacketBatch!{T}(decoder: IPacketCodec, packets: [..] const ([..] const u8), output: [..] T, laneCount: u64) fail
-{
-    let initial = try cast(*AacCodec, decoder)
-    let stride  = cast(u64, initial.channels) * FrameSamples
-    if packets.count > MaxPacketBatchSize or
-       output.count != packets.count * stride or
-       not laneCount or
-       laneCount > MaxPacketBatchLanes
-    {
-        fail BadParameterError{"AAC packet batch dimensions are invalid"}
-    }
-
-    if not packets.count
-    {
-        return
-    }
-
-    let capacity = Math.min(packets.count, BatchStateCount)
-    var scratch: Array!{AacCodec}
-    scratch.resize(capacity)
-    let states = scratch.storage()
-    var samples: Array!{f32}
-    samples.reserve(capacity * stride)
-    let heads = samples.storage()
-    for index in capacity
-    {
-        states[index].configure(ref initial.config)
-        states[index].isBatched = true
-    }
-
-    var overlap       = initial.overlap
-    var previousShape = initial.previousShape
-    var position: u64
-    while position < packets.count
-    {
-        let count  = Math.min(capacity, packets.count - position)
-        let input  = packets[position until position + count]
-        let target = output.buffer + stride * position
-        let lanes  = Math.min(laneCount, count)
-        var group: Swag.TaskGroup
-
-        // Entropy parsing does not depend on the other packets.
-        for lane in 1 until lanes
-        {
-            let first = count * lane / lanes
-            let end   = count * (lane + 1) / lanes
-            group.spawn(func|states, input, first, end|() fail { try parseChunk(states, input, first, end) })
-        }
-
-        try parseChunk(states, input, 0, count / lanes)
-        try group.join()
-
-        // Adjacent window shapes are now known.
-        let shape   = ref previousShape
-        let history = ref overlap
-        if initial.channels == 6 and lanes > 1
-        {
-            // Convert each packet while its head and previous tail are local to its lane.
-            for lane in 1 until lanes
-            {
-                let first = count * lane / lanes
-                let end   = count * (lane + 1) / lanes
-                group.spawn(func|states, heads, shape, history, first, end, stride, target|()
-                {
-                    synthesizeMergeChunk!{T}(states, heads, shape, history, first, end, stride, target)
-                })
-            }
-
-            synthesizeMergeChunk!{T}(states, heads, shape, history, 0, count / lanes, stride, target)
-            try group.join()
-
-            for lane in 1 until lanes
-            {
-                let first = count * lane / lanes
-                mergeChunk!{T}(states, heads, history, first, first + 1, stride, target)
-            }
-        }
-        else
-        {
-            for lane in 1 until lanes
-            {
-                let first = count * lane / lanes
-                let end   = count * (lane + 1) / lanes
-                group.spawn(func|states, heads, shape, first, end, stride|() { synthesizeChunk(states, heads, shape, first, end, stride) })
-            }
-
-            synthesizeChunk(states, heads, shape, 0, count / lanes, stride)
-            try group.join()
-            mergeChunk!{T}(states, heads, history, 0, count, stride, target)
-        }
-
-        let final = states + count - 1
-        overlap = final.overlap
-        for channel in initial.channels
-        {
-            previousShape[channel] = final.ics[channel].windowShape
-        }
-
-        position += count
-    }
-
-    initial.previousShape = previousShape
-    initial.overlap       = overlap
-}
-
 impl IPacketCodec for AacCodec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AacLc or encoding == .AacLatm
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends .replications
+        where ends .work
+        where ends .analysis
+        where ends .couplings
+        where ends .longTerms
+        where ends .mainPredictors
+        where ends .predictions
     {
         let audio     = try AudioConfig.parse(config)
         let isDoubled = sampleRateHz == 2 * audio.coreRate() and
@@ -2880,7 +2652,8 @@ impl IPacketCodec for AacCodec
             fail InvalidFormatError{"AAC configuration does not match its container track"}
         }
 
-        .configure(ref audio)
+        .decoder.configure(ref audio)
+        .isPrecise      = .base.writesFloat32()
         .outputChannels = cast(s32, channels)
         .isDownsampled  = not isDoubled
         .replications.clear()
@@ -2895,16 +2668,16 @@ impl IPacketCodec for AacCodec
     }
 
     mtd impl reset()
+        where ends me
     {
         .resetState()
     }
 
-    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .couplings
     {
-        let destination: [*] void = target.buffer
-        let destinationSize = target.count
         let required = .packetFrames() * cast(u64, .outputChannels) * .base.sampleBytes()
-        if destinationSize < required
+        if destination.count < required
         {
             fail BadParameterError{"AAC destination buffer is too small"}
         }
@@ -2923,19 +2696,12 @@ impl IPacketCodec for AacCodec
     }
 }
 
-#init
-{
-    initializeTables()
-    initializeSbrTables()
-    initializePsTables()
-}
-
 internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{AacCodec}(canWriteFloat32: true)
 
 // Independently coded pairs must not reuse an unsignaled right-channel book.
 #test
 {
-    var decoder: AacCodec
+    var decoder: PacketDecoder
     decoder.sampleRateIndex        = 3
     decoder.channels               = 2
     decoder.ics[0].windowSequence  = 2
@@ -2974,8 +2740,8 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
                 let consumed  = skip + leading + 1 + bits
                 let byteCount = (consumed + 7) / 8
                 let encoded   = Math.bigEndianToNative((unary | suffix) << (64 - consumed))
-                let bytes     = cast([*] const u8, ref encoded)
-                var reader    = BitReader.create(bytes, byteCount)
+                let bytes     = Slice.asBytes(Slice.ofValue(ref encoded))
+                var reader    = BitReader.create(bytes[until byteCount])
                 discard reader.get(cast(s32, skip))
                 let magnitude = expect reader.readEscapeMagnitude()
                 Swag.require(magnitude == cast(s32, (1_u64 << bits) + suffix))
@@ -2986,7 +2752,7 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
     }
 
     let overlong: [2] u8 = [0xFF, 0xF0]
-    var reader = BitReader.create(ref overlong, overlong.count)
+    var reader = BitReader.create(overlong)
     var error:    Swag.Error
     discard catch reader.readEscapeMagnitude() into error
     Swag.require(error.value() is InvalidFormatError)
@@ -3002,7 +2768,7 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
     {
         for skip in 8
         {
-            var reader = BitReader.create(ref data[0], size)
+            var reader = BitReader.create(data[until size])
             discard reader.get(cast(s32, skip))
             let end = 8 * cast(u64, size)
             var position: u64 = skip
@@ -3053,14 +2819,14 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
         {
             let code       = (cast(u32, codes[symbol]) << signCount) | cast(u32, signs)
             let prefix     = code << (EscapePrefixBits - length)
-            let firstEntry = g_SpectralPrefixes[10, prefix >> EscapeSuffixBits]
+            let firstEntry = g_Prefixes.spectral[10, prefix >> EscapeSuffixBits]
             Swag.require(firstEntry & SecondaryEscape)
             let signedFirst  = signs & (second ? 2 : 1) ? -first : first
             let signedSecond = signs & 1 ? -second : second
             let expected     = (length << SpectralCountShift) |
                                (cast(u32, signedSecond + SpectralValueBias) << SpectralValueBits) |
                                cast(u32, signedFirst + SpectralValueBias)
-            Swag.require(g_EscapePrefixes[firstEntry & ~SecondaryEscape, prefix & EscapeSuffixMask] == expected)
+            Swag.require(g_Prefixes.escapes[firstEntry & ~SecondaryEscape, prefix & EscapeSuffixMask] == expected)
         }
     }
 }
@@ -3069,7 +2835,7 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
 #test
 {
     const Scale = 40_s32
-    let decoder = Memory.new!{AacCodec}()
+    let decoder = Memory.new!{PacketDecoder}()
     defer Memory.delete(decoder)
     decoder.resetState()
     decoder.channels        = 2

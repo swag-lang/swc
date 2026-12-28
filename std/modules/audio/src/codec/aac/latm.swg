@@ -124,7 +124,7 @@ private func skipLatmTrailer(reader: *BitReader, hasLengths: bool) fail
 // configuration must repeat it unchanged: the decoder keeps the state it was set up with.
 func readLatmAccessUnit(element: [..] const u8, stream: *const AudioConfig)->Array!{u8} fail
 {
-    var reader = BitReader.create(element.buffer, element.count)
+    var reader = BitReader.create(element)
     if not reader.get1()
     {
         var config: LatmConfig

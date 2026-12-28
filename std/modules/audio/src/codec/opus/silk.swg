@@ -3,6 +3,7 @@
 //! Not supported: Packet-loss concealment and comfort noise, which a file never needs, and the neural enhancement of recent reference builds.
 //! Role: This file owns SILK frame syntax, its integer synthesis, and the upsampler.
 //
+#global #[Swag.StrictSafety]
 #global namespace Opus
 
 using Core, Core.Errors, Core.Math
@@ -368,9 +369,9 @@ private impl Resampler
 {
     mtd initialize(fsInHz: u32)
     {
-        Memory.set(ref .iir, 0, #sizeof(.iir))
-        Memory.set(ref .fir, 0, #sizeof(.fir))
-        Memory.set(ref .delay, 0, #sizeof(.delay))
+        Slice.clear(.iir)
+        Slice.clear(.fir)
+        Slice.clear(.delay)
         .fsInKHz    = fsInHz / 1000
         .inputDelay = cast(u32, ResamplerDelayDecoder[.fsInKHz == 8 ? 0 : (.fsInKHz == 12 ? 1 : 2)])
         .batchSize  = .fsInKHz * ResamplerMaxBatchSizeMs
@@ -379,7 +380,7 @@ private impl Resampler
 
     // The even and odd all-pass filters share the input but have separate states.
     #[Swag.Safety(.Overflow, false)]
-    mtd up2(out: [*] s16, input: [*] const s16, len: u32)
+    mtd up2(out: [..] s16, input: [..] const s16, len: u32)
     {
         #[Swag.Inline]
         func stage(sample: Simd.S32x4, memory: *Simd.S32x4, lo: Simd.U16x8, hi: Simd.S16x8, adjust: s32)->Simd.S32x4
@@ -424,7 +425,7 @@ private impl Resampler
             let third   = stage(second, ref c, Taps.lo[2], Taps.hi[2], -65536)
             let rounded = ((third >> 9) + 1) >> 1
             let packed  = cast #bit (Simd.U32x4, Simd.packSigned(rounded, rounded))
-            cast([*] u32, out + 2 * k)[0] = packed[0]
+            Slice.storeAt(out, 2 * k, packed[0])
         }
 
         .iir[0] = a
@@ -434,7 +435,7 @@ private impl Resampler
 
     // The 8, 12 and 16 kHz inputs take 3, 2 and 3/2 samples per IIR output.
     // Their rounded Q16 steps preserve these phases over a batch of at most 10 ms.
-    mtd interpolate(out: [*] s16, buffer: [*] const s16, count: u32)->u32
+    mtd interpolate(out: [..] s16, buffer: [..] const s16, count: u32)->u32
     {
         if .fsInKHz == 16
         {
@@ -444,36 +445,35 @@ private impl Resampler
             let phase8 = ResamplerPhase[8]
             for block in packed / 4
             {
-                let at    = buffer + 8 * block
-                let dst   = out + 12 * block
-                let x0    = Simd.load(at)
-                let x1    = Simd.load(at + 1)
-                let x2    = Simd.load(at + 2)
+                let at    = 8 * block
+                let x0    = Slice.loadAt!{Simd.S16x8}(buffer, at)
+                let x1    = Slice.loadAt!{Simd.S16x8}(buffer, at + 1)
+                let x2    = Slice.loadAt!{Simd.S16x8}(buffer, at + 2)
                 let first = resampleFirFour(Swag.vecMulAddPairs(x0, phase0),
                                             Swag.vecMulAddPairs(x0, phase8),
                                             Swag.vecMulAddPairs(x1, phase4),
                                             Swag.vecMulAddPairs(x2, phase0))
-                let x3     = Simd.load(at + 3)
-                let x4     = Simd.load(at + 4)
+                let x3     = Slice.loadAt!{Simd.S16x8}(buffer, at + 3)
+                let x4     = Slice.loadAt!{Simd.S16x8}(buffer, at + 4)
                 let second = resampleFirFour(Swag.vecMulAddPairs(x2, phase8),
                                              Swag.vecMulAddPairs(x3, phase4),
                                              Swag.vecMulAddPairs(x4, phase0),
                                              Swag.vecMulAddPairs(x4, phase8))
-                let x5    = Simd.load(at + 5)
-                let x6    = Simd.load(at + 6)
-                let x7    = Simd.load(at + 7)
+                let x5    = Slice.loadAt!{Simd.S16x8}(buffer, at + 5)
+                let x6    = Slice.loadAt!{Simd.S16x8}(buffer, at + 6)
+                let x7    = Slice.loadAt!{Simd.S16x8}(buffer, at + 7)
                 let third = resampleFirFour(Swag.vecMulAddPairs(x5, phase4),
                                             Swag.vecMulAddPairs(x6, phase0),
                                             Swag.vecMulAddPairs(x6, phase8),
                                             Swag.vecMulAddPairs(x7, phase4))
-                Simd.store(dst, Simd.packSigned(first, second))
-                Simd.storeLow8(cast([*] u8, dst + 8), cast #bit(Simd.U8x16, Simd.packSigned(third, third)))
+                Slice.storeAt(out, 12 * block, Simd.packSigned(first, second))
+                Slice.storeAt(out, 12 * block + 8, cast #bit(Simd.U64x2, Simd.packSigned(third, third))[0])
             }
 
             for i in packed until count
             {
-                let even = Simd.load(buffer + 2 * i)
-                let odd  = Simd.load(buffer + 2 * i + 1)
+                let even = Slice.loadAt!{Simd.S16x8}(buffer, 2 * i)
+                let odd  = Slice.loadAt!{Simd.S16x8}(buffer, 2 * i + 1)
                 out[3 * i]     = resampleFir(even, ResamplerPhase[0])
                 out[3 * i + 1] = resampleFir(even, ResamplerPhase[8])
                 out[3 * i + 2] = resampleFir(odd, ResamplerPhase[4])
@@ -486,7 +486,7 @@ private impl Resampler
         {
             for i in 2 * count
             {
-                let samples = Simd.load(buffer + i)
+                let samples = Slice.loadAt!{Simd.S16x8}(buffer, i)
                 out[2 * i]     = resampleFir(samples, ResamplerPhase[0])
                 out[2 * i + 1] = resampleFir(samples, ResamplerPhase[6])
             }
@@ -496,7 +496,7 @@ private impl Resampler
 
         for i in 2 * count
         {
-            let samples = Simd.load(buffer + i)
+            let samples = Slice.loadAt!{Simd.S16x8}(buffer, i)
             out[3 * i]     = resampleFir(samples, ResamplerPhase[0])
             out[3 * i + 1] = resampleFir(samples, ResamplerPhase[4])
             out[3 * i + 2] = resampleFir(samples, ResamplerPhase[8])
@@ -506,9 +506,9 @@ private impl Resampler
     }
 
     // Upsamples `inLen` input samples, batch by batch, and returns the output count.
-    mtd iirFir(out: [*] s16, input: [*] const s16, inLen: u32)->u32
+    mtd iirFir(out: [..] s16, input: [..] const s16, inLen: u32)->u32
     {
-        let buffer = .buffer.storage()
+        let buffer = .buffer.toSlice()
         for i in ResamplerOrderFir12
         {
             buffer[i] = .fir[i]
@@ -521,8 +521,8 @@ private impl Resampler
         while true
         {
             count = Math.min(remaining, .batchSize)
-            .up2(buffer + ResamplerOrderFir12, input + at, count)
-            written   += .interpolate(out + written, buffer, count)
+            .up2(buffer[ResamplerOrderFir12 to], input[at to], count)
+            written   += .interpolate(out[written to], buffer, count)
             at        += count
             remaining -= count
             if remaining > 0
@@ -547,7 +547,7 @@ private impl Resampler
     }
 
     // Resamples `inLen` samples, which is at least one millisecond, and returns the output count.
-    mtd process(out: [*] s16, input: [*] const s16, inLen: u32)->u32
+    mtd process(out: [..] s16, input: [..] const s16, inLen: u32)->u32
     {
         let samples = .fsInKHz - .inputDelay
         for i in samples
@@ -555,8 +555,8 @@ private impl Resampler
             .delay[.inputDelay + i] = input[i]
         }
 
-        var written = .iirFir(out, ref .delay[0], .fsInKHz)
-        written += .iirFir(out + written, input + samples, inLen - .fsInKHz)
+        var written = .iirFir(out, .delay, .fsInKHz)
+        written += .iirFir(out[written to], input[samples to], inLen - .fsInKHz)
         for i in .inputDelay
         {
             .delay[i] = input[inLen - .inputDelay + i]
@@ -601,9 +601,9 @@ private impl SilkChannel
     mtd reset()
     {
         .prevGainQ16 = 65536
-        Memory.set(ref .excQ14, 0, #sizeof(.excQ14))
-        Memory.set(ref .lpcStateQ14, 0, #sizeof(.lpcStateQ14))
-        Memory.set(ref .outBuf, 0, #sizeof(.outBuf))
+        Slice.clear(.excQ14)
+        Slice.clear(.lpcStateQ14)
+        Slice.clear(.outBuf)
         .lagPrev       = 0
         .lastGainIndex = 0
         .fsKHz         = 0
@@ -612,7 +612,7 @@ private impl SilkChannel
         .subfrLength   = 0
         .ltpMemLength  = 0
         .lpcOrder      = 0
-        Memory.set(ref .prevNlsfQ15, 0, #sizeof(.prevNlsfQ15))
+        Slice.clear(.prevNlsfQ15)
         .firstFrameAfterReset = true
         .nFramesDecoded       = 0
         .nFramesPerPacket     = 0
@@ -657,8 +657,8 @@ private impl SilkChannel
                 .lagPrev              = 100
                 .lastGainIndex        = 10
                 .prevSignalType       = TypeNoVoiceActivity
-                Memory.set(ref .outBuf, 0, #sizeof(.outBuf))
-                Memory.set(ref .lpcStateQ14, 0, #sizeof(.lpcStateQ14))
+                Slice.clear(.outBuf)
+                Slice.clear(.lpcStateQ14)
             }
 
             .fsKHz       = fsKHz
@@ -727,7 +727,7 @@ private impl SilkChannel
         .indices.nlsfIndices[0] = cast(s32, dec.decodeIcdf(cb.cb1Icdf()[cb1Offset until cb1Offset + cb.vectors], 8))
         var ecIx:   [MaxLpcOrder] u32
         var predQ8: [MaxLpcOrder] s32
-        .unpackNlsf(ref ecIx[0], ref predQ8[0], cast(u32, .indices.nlsfIndices[0]))
+        .unpackNlsf(ecIx, predQ8, cast(u32, .indices.nlsfIndices[0]))
         for i in cb.order
         {
             var value = cast(s32, dec.decodeIcdf(cb.cb2Icdf()[ecIx[i] until ecIx[i] + 9], 8))
@@ -805,7 +805,7 @@ private impl SilkChannel
         .indices.seed     = cast(s32, dec.decodeIcdf(SilkUniform4Icdf, 8))
     }
 
-    mtd unpackNlsf(ecIx: [*] u32, predQ8: [*] s32, cb1Index: u32)
+    mtd unpackNlsf(ecIx: [..] u32, predQ8: [..] s32, cb1Index: u32)
     {
         let cb = ref .codebook
         var at = cb1Index * cb.order / 2
@@ -823,12 +823,12 @@ private impl SilkChannel
     }
 
     // Rebuilds the normalized line spectral frequencies from their indices, clause 4.2.7.5.
-    mtd decodeNlsf(nlsfQ15: [*] s32)
+    mtd decodeNlsf(nlsfQ15: [..] s32)
     {
         let cb = ref .codebook
         var ecIx:   [MaxLpcOrder] u32
         var predQ8: [MaxLpcOrder] s32
-        .unpackNlsf(ref ecIx[0], ref predQ8[0], cast(u32, .indices.nlsfIndices[0]))
+        .unpackNlsf(ecIx, predQ8, cast(u32, .indices.nlsfIndices[0]))
 
         var resQ10: [MaxLpcOrder] s32
         var outQ10 = 0_s32
@@ -893,8 +893,8 @@ private impl SilkChannel
         }
 
         var nlsfQ15: [MaxLpcOrder] s32
-        .decodeNlsf(ref nlsfQ15[0])
-        nlsfToLpc(ref control.predCoefQ12[1, 0], ref nlsfQ15[0], .lpcOrder)
+        .decodeNlsf(nlsfQ15)
+        nlsfToLpc(control.predCoefQ12[1], nlsfQ15, .lpcOrder)
 
         if .firstFrameAfterReset
         {
@@ -909,7 +909,7 @@ private impl SilkChannel
                 nlsf0Q15[i] = .prevNlsfQ15[i] + ((.indices.nlsfInterpCoefQ2 * (nlsfQ15[i] - .prevNlsfQ15[i])) >> 2)
             }
 
-            nlsfToLpc(ref control.predCoefQ12[0, 0], ref nlsf0Q15[0], .lpcOrder)
+            nlsfToLpc(control.predCoefQ12[0], nlsf0Q15, .lpcOrder)
         }
         else
         {
@@ -926,7 +926,7 @@ private impl SilkChannel
 
         if .indices.signalType == TypeVoiced
         {
-            .decodePitch(ref control.pitchLags[0])
+            .decodePitch(control.pitchLags)
             for k in .nbSubfr
             {
                 let ix = cast(u32, .indices.ltpIndex[k])
@@ -969,7 +969,7 @@ private impl SilkChannel
         }
     }
 
-    mtd decodePitch(pitchLags: [*] s32)
+    mtd decodePitch(pitchLags: [..] s32)
     {
         let minLag  = PeMinLagMs * cast(s32, .fsKHz)
         let maxLag  = PeMaxLagMs * cast(s32, .fsKHz)
@@ -995,7 +995,7 @@ private impl SilkChannel
 
     // Runs the excitation through the long-term and short-term predictors, clause 4.2.7.9.
     #[Swag.Safety(.Overflow, false)]
-    mtd decodeCore(control: *FrameControl, out: [*] s16, pulses: [*] const s32)
+    mtd decodeCore(control: *FrameControl, out: [..] s16, pulses: [..] const s32)
     {
         var sLtp:    [MaxFrameLength + MaxSubFrameLength] s16
         var sLtpQ15: [2 * MaxFrameLength + MaxSubFrameLength] s32
@@ -1042,7 +1042,7 @@ private impl SilkChannel
         for k in .nbSubfr
         {
             // Both LPC coefficient rows are zero-padded to MaxLpcOrder.
-            let coefficients = cast([*] const s32, ref control.predCoefQ12[k >> 1, 0])
+            let coefficients = control.predCoefQ12[k >> 1][to]
             let signalType   = .indices.signalType
             let gainQ10      = control.gainsQ16[k] >> 6
             var gainAdjQ16   = 1_s32 << 16
@@ -1065,11 +1065,11 @@ private impl SilkChannel
                     let startIdx = cast(s32, .ltpMemLength) - lag - cast(s32, .lpcOrder) - cast(s32, LtpOrder) / 2
                     if k == 2
                     {
-                        Memory.copy(ref .outBuf[.ltpMemLength], out, 2 * cast(u64, .subfrLength) * #sizeof(s16))
+                        Slice.copy(.outBuf[.ltpMemLength until .ltpMemLength + 2 * .subfrLength], out[until 2 * .subfrLength])
                     }
 
-                    .analysisFilter(ref sLtp[cast(u32, startIdx)],
-                                    ref .outBuf[cast(u32, startIdx) + k * .subfrLength],
+                    .analysisFilter(sLtp[cast(u32, startIdx) to],
+                                    .outBuf[cast(u32, startIdx) + k * .subfrLength to],
                                     coefficients,
                                     .ltpMemLength - cast(u32, startIdx),
                                     .lpcOrder)
@@ -1093,32 +1093,31 @@ private impl SilkChannel
                 }
             }
 
-            let exc = cast([*] const s32, ref .excQ14[0]) + excAt
-            var predictorInput = exc
+            let exc = .excQ14[excAt to]
+            var predictorInput: [..] const s32 = exc
             if signalType == TypeVoiced
             {
                 let ltpBase = k * LtpOrder
-                let ltp     = cast([*] s32, ref sLtpQ15[0])
-                let res     = cast([*] s32, ref resQ14[0])
+                let ltp     = sLtpQ15[to]
+                let res     = resQ14[to]
                 let c0      = Simd.splat(cast(s32, cast #wrap(s16, control.ltpCoefQ14[ltpBase])))
                 let c1      = Simd.splat(cast(s32, cast #wrap(s16, control.ltpCoefQ14[ltpBase + 1])))
                 let c2      = Simd.splat(cast(s32, cast #wrap(s16, control.ltpCoefQ14[ltpBase + 2])))
                 let c3      = Simd.splat(cast(s32, cast #wrap(s16, control.ltpCoefQ14[ltpBase + 3])))
                 let c4      = Simd.splat(cast(s32, cast #wrap(s16, control.ltpCoefQ14[ltpBase + 4])))
-                let past    = ltp + sLtpBufIdx - cast(u32, lag) - LtpOrder / 2
-                let next    = ltp + sLtpBufIdx
+                let past    = ltp[sLtpBufIdx - cast(u32, lag) - LtpOrder / 2 to]
+                let next    = ltp[sLtpBufIdx to]
                 for block in .subfrLength / 4
                 {
                     let at   = block * 4
-                    let from = past + at
-                    let pred = 2_s32 + multiplySilkQ16(Simd.load(from + 4), c0) +
-                               multiplySilkQ16(Simd.load(from + 3), c1) +
-                               multiplySilkQ16(Simd.load(from + 2), c2) +
-                               multiplySilkQ16(Simd.load(from + 1), c3) +
-                               multiplySilkQ16(Simd.load(from), c4)
-                    let value = Simd.load(exc + at) + (pred << 1)
-                    Simd.store(res + at, value)
-                    Simd.store(next + at, value << 1)
+                    let pred = 2_s32 + multiplySilkQ16(Slice.loadAt!{Simd.S32x4}(past, at + 4), c0) +
+                               multiplySilkQ16(Slice.loadAt!{Simd.S32x4}(past, at + 3), c1) +
+                               multiplySilkQ16(Slice.loadAt!{Simd.S32x4}(past, at + 2), c2) +
+                               multiplySilkQ16(Slice.loadAt!{Simd.S32x4}(past, at + 1), c3) +
+                               multiplySilkQ16(Slice.loadAt!{Simd.S32x4}(past, at), c4)
+                    let value = Slice.loadAt!{Simd.S32x4}(exc, at) + (pred << 1)
+                    Slice.storeAt(res, at, value)
+                    Slice.storeAt(next, at, value << 1)
                 }
 
                 predictorInput = res
@@ -1129,21 +1128,21 @@ private impl SilkChannel
             // Each signed product is split at bit 16 before the individually truncated terms are summed.
             const Reverse = cast(Simd.U16x8, [7_u16, 6, 5, 4, 3, 2, 1, 0])
             const Ones    = cast(Simd.S16x8, [1_s16, 1, 1, 1, 1, 1, 1, 1])
-            let a0 = Swag.vecShuffle(Simd.packSigned((Simd.load(coefficients) << 16) >> 16,
-                                                     (Simd.load(coefficients + 4) << 16) >> 16),
+            let a0 = Swag.vecShuffle(Simd.packSigned((Slice.loadAt!{Simd.S32x4}(coefficients, 0) << 16) >> 16,
+                                                     (Slice.loadAt!{Simd.S32x4}(coefficients, 4) << 16) >> 16),
                                      Reverse)
-            let a1 = Swag.vecShuffle(Simd.packSigned((Simd.load(coefficients + 8) << 16) >> 16,
-                                                     (Simd.load(coefficients + 12) << 16) >> 16),
+            let a1 = Swag.vecShuffle(Simd.packSigned((Slice.loadAt!{Simd.S32x4}(coefficients, 8) << 16) >> 16,
+                                                     (Slice.loadAt!{Simd.S32x4}(coefficients, 12) << 16) >> 16),
                                      Reverse)
             let au0       = cast #bit(Simd.U16x8, a0)
             let au1       = cast #bit(Simd.U16x8, a1)
             let an0       = a0 < Simd.splat(0_s16)
             let an1       = a1 < Simd.splat(0_s16)
-            let head      = cast([*] s32, ref sLpcQ14[0])
-            let h0        = Simd.load(head)
-            let h1        = Simd.load(head + 4)
-            let h2        = Simd.load(head + 8)
-            let h3        = Simd.load(head + 12)
+            let head      = sLpcQ14[to]
+            let h0        = Slice.loadAt!{Simd.S32x4}(head, 0)
+            let h1        = Slice.loadAt!{Simd.S32x4}(head, 4)
+            let h2        = Slice.loadAt!{Simd.S32x4}(head, 8)
+            let h3        = Slice.loadAt!{Simd.S32x4}(head, 12)
             var olderHigh = cast #bit(Simd.U16x8, Simd.packSigned(h0 >> 16, h1 >> 16))
             var newerHigh = cast #bit(Simd.U16x8, Simd.packSigned(h2 >> 16, h3 >> 16))
             var olderLow  = Simd.packUnsigned(h0 & 0xFFFF_s32, h1 & 0xFFFF_s32)
@@ -1184,10 +1183,10 @@ private impl SilkChannel
                 out[outAt + i] = cast(s16, sat16(rshiftRound(smulww(value, gainQ10), 8)))
             }
 
-            Simd.store(head, cast #bit(Simd.S32x4, Simd.interleaveLow(olderLow, olderHigh)))
-            Simd.store(head + 4, cast #bit(Simd.S32x4, Simd.interleaveHigh(olderLow, olderHigh)))
-            Simd.store(head + 8, cast #bit(Simd.S32x4, Simd.interleaveLow(newerLow, newerHigh)))
-            Simd.store(head + 12, cast #bit(Simd.S32x4, Simd.interleaveHigh(newerLow, newerHigh)))
+            Slice.storeAt(head, 0, cast #bit(Simd.S32x4, Simd.interleaveLow(olderLow, olderHigh)))
+            Slice.storeAt(head, 4, cast #bit(Simd.S32x4, Simd.interleaveHigh(olderLow, olderHigh)))
+            Slice.storeAt(head, 8, cast #bit(Simd.S32x4, Simd.interleaveLow(newerLow, newerHigh)))
+            Slice.storeAt(head, 12, cast #bit(Simd.S32x4, Simd.interleaveHigh(newerLow, newerHigh)))
             excAt += .subfrLength
             outAt += .subfrLength
         }
@@ -1200,7 +1199,7 @@ private impl SilkChannel
 
     // The whitening filter that turns past output into the residual the long-term predictor reads.
     #[Swag.Safety(.Overflow, false)]
-    mtd analysisFilter(out: [*] s16, input: [*] const s16, coefficients: [*] const s32, len, order: u32)
+    mtd analysisFilter(out: [..] s16, input: [..] const s16, coefficients: [..] const s32, len, order: u32)
     {
         for j in order
         {
@@ -1208,19 +1207,19 @@ private impl SilkChannel
         }
 
         const Reverse = cast(Simd.U16x8, [7_u16, 6, 5, 4, 3, 2, 1, 0])
-        let recent = Swag.vecShuffle(Simd.packSigned((Simd.load(coefficients) << 16) >> 16,
-                                                     (Simd.load(coefficients + 4) << 16) >> 16),
+        let recent = Swag.vecShuffle(Simd.packSigned((Slice.loadAt!{Simd.S32x4}(coefficients, 0) << 16) >> 16,
+                                                     (Slice.loadAt!{Simd.S32x4}(coefficients, 4) << 16) >> 16),
                                      Reverse)
-        let older = Swag.vecShuffle(Simd.packSigned((Simd.load(coefficients + 8) << 16) >> 16,
-                                                    (Simd.load(coefficients + 12) << 16) >> 16),
+        let older = Swag.vecShuffle(Simd.packSigned((Slice.loadAt!{Simd.S32x4}(coefficients, 8) << 16) >> 16,
+                                                    (Slice.loadAt!{Simd.S32x4}(coefficients, 12) << 16) >> 16),
                                     Reverse)
         for ix in order until len
         {
-            let hi = Swag.vecMulAddPairs(Simd.load(input + ix - 8), recent)
+            let hi = Swag.vecMulAddPairs(Slice.loadAt!{Simd.S16x8}(input, ix - 8), recent)
             var acc: s32
             if order == MaxLpcOrder
             {
-                acc = Simd.sum(hi + Swag.vecMulAddPairs(Simd.load(input + ix - 16), older))
+                acc = Simd.sum(hi + Swag.vecMulAddPairs(Slice.loadAt!{Simd.S16x8}(input, ix - 16), older))
             }
             else
             {
@@ -1235,19 +1234,19 @@ private impl SilkChannel
     }
 
     // Decodes one frame into `out`, which receives `frameLength` samples at the internal rate.
-    mtd decodeFrame(dec: *RangeDecoder, out: [*] s16, condCoding: u32)
+    mtd decodeFrame(dec: *RangeDecoder, out: [..] s16, condCoding: u32)
     {
         var control: FrameControl
         var pulses:  [MaxFrameLength] s32
         .decodeIndices(dec, .nFramesDecoded, false, condCoding)
-        decodeSilkPulses(dec, ref pulses[0], .indices.signalType, .indices.quantOffsetType, .frameLength)
+        decodeSilkPulses(dec, pulses, .indices.signalType, .indices.quantOffsetType, .frameLength)
         .decodeParameters(ref control, condCoding)
-        .decodeCore(ref control, out, ref pulses[0])
+        .decodeCore(ref control, out, pulses)
 
         let keep    = .ltpMemLength - .frameLength
-        let history = cast([*] s16, ref .outBuf[0])
-        Memory.copyOverlapping(history, history + .frameLength, cast(u64, keep) * #sizeof(s16))
-        Memory.copy(history + keep, out, cast(u64, .frameLength) * #sizeof(s16))
+        let history = .outBuf[until .ltpMemLength]
+        Slice.copyOverlapping(history[until keep], history[.frameLength to])
+        Slice.copy(history[keep to], out[until .frameLength])
         .prevSignalType       = .indices.signalType
         .firstFrameAfterReset = false
         .lagPrev              = control.pitchLags[.nbSubfr - 1]
@@ -1256,7 +1255,7 @@ private impl SilkChannel
 
 // Reads the excitation of one frame: rate level, pulse counts per shell block, the shell
 // codes, extra least significant bits, and the signs, clause 4.2.7.8.
-private func decodeSilkPulses(dec: *RangeDecoder, pulses: [*] s32, signalType, quantOffsetType: s32, frameLength: u32)
+private func decodeSilkPulses(dec: *RangeDecoder, pulses: [..] s32, signalType, quantOffsetType: s32, frameLength: u32)
 {
     let rateLevel = dec.decodeIcdf(SilkRateLevelsIcdf[cast(u32, (signalType >> 1))], 8)
     var iter      = frameLength >> 4
@@ -1285,7 +1284,7 @@ private func decodeSilkPulses(dec: *RangeDecoder, pulses: [*] s32, signalType, q
         let base = i * ShellCodecFrameLength
         if sumPulses[i] > 0
         {
-            shellDecode(pulses + base, dec, sumPulses[i])
+            shellDecode(pulses[base to], dec, sumPulses[i])
         }
         else
         {
@@ -1355,7 +1354,7 @@ private func shellSplit(dec: *RangeDecoder, total: u32, table: [..] const u8, fi
     }
 }
 
-private func shellDecode(pulses: [*] s32, dec: *RangeDecoder, total: u32)
+private func shellDecode(pulses: [..] s32, dec: *RangeDecoder, total: u32)
 {
     var p3: [2] u32
     var p2: [4] u32
@@ -1383,7 +1382,7 @@ private func shellDecode(pulses: [*] s32, dec: *RangeDecoder, total: u32)
 }
 
 // Keeps the line spectral frequencies ordered and apart by their minimum spacing.
-private func stabilizeNlsf(nlsfQ15: [*] s32, deltaMinQ15: [..] const s16, order: u32)
+private func stabilizeNlsf(nlsfQ15: [..] s32, deltaMinQ15: [..] const s16, order: u32)
 {
     let last = order - 1
     for MaxLoops
@@ -1474,7 +1473,7 @@ private func stabilizeNlsf(nlsfQ15: [*] s32, deltaMinQ15: [..] const s16, order:
 }
 
 #[Swag.Safety(.Overflow, false)]
-private func nlsfPolynomial(out: [*] s32, cosLsf: [*] const s32, dd: u32)
+private func nlsfPolynomial(out: [..] s32, cosLsf: [..] const s32, dd: u32)
 {
     out[0] = 1_s32 << NlsfQA
     out[1] = -cosLsf[0]
@@ -1495,7 +1494,7 @@ private func nlsfPolynomial(out: [*] s32, cosLsf: [*] const s32, dd: u32)
 
 // Converts line spectral frequencies to prediction coefficients in Q12, clause 4.2.7.5.8.
 #[Swag.Safety(.Overflow, false)]
-private func nlsfToLpc(aQ12: [*] s32, nlsf: [*] const s32, order: u32)
+private func nlsfToLpc(aQ12: [..] s32, nlsf: [..] const s32, order: u32)
 {
     var cosLsfQA: [MaxLpcOrder] s32
     for k in order
@@ -1511,8 +1510,8 @@ private func nlsfToLpc(aQ12: [*] s32, nlsf: [*] const s32, order: u32)
     let dd = order >> 1
     var p: [MaxLpcOrder / 2 + 1] s32
     var q: [MaxLpcOrder / 2 + 1] s32
-    nlsfPolynomial(ref p[0], ref cosLsfQA[0], dd)
-    nlsfPolynomial(ref q[0], ref cosLsfQA[1], dd)
+    nlsfPolynomial(p, cosLsfQA, dd)
+    nlsfPolynomial(q, cosLsfQA[1 to], dd)
     var a32: [MaxLpcOrder] s32
     for k in dd
     {
@@ -1522,11 +1521,11 @@ private func nlsfToLpc(aQ12: [*] s32, nlsf: [*] const s32, order: u32)
         a32[order - k - 1] = qtmp - ptmp
     }
 
-    lpcFit(aQ12, ref a32[0], 12, NlsfQA + 1, order)
+    lpcFit(aQ12, a32, 12, NlsfQA + 1, order)
     var i = 0_u32
     while i < MaxLpcStabilizeIterations and inversePredictionGain(aQ12, order) == 0
     {
-        bandwidthExpand32(ref a32[0], order, 65536 - (2 << i))
+        bandwidthExpand32(a32, order, 65536 - (2 << i))
         for k in order
         {
             aQ12[k] = rshiftRound(a32[k], NlsfQA + 1 - 12)
@@ -1537,7 +1536,7 @@ private func nlsfToLpc(aQ12: [*] s32, nlsf: [*] const s32, order: u32)
 }
 
 #[Swag.Safety(.Overflow, false)]
-private func bandwidthExpand32(ar: [*] s32, order: u32, chirpIn: s32)
+private func bandwidthExpand32(ar: [..] s32, order: u32, chirpIn: s32)
 {
     var chirpQ16   = chirpIn
     let chirpMinus = chirpQ16 - 65536
@@ -1552,7 +1551,7 @@ private func bandwidthExpand32(ar: [*] s32, order: u32, chirpIn: s32)
 
 // Scales a coefficient set down until every value fits sixteen bits.
 #[Swag.Safety(.Overflow, false)]
-private func lpcFit(aOut: [*] s32, aIn: [*] s32, qOut, qIn, order: u32)
+private func lpcFit(aOut: [..] s32, aIn: [..] s32, qOut, qIn, order: u32)
 {
     var iterations = 0_u32
     var index      = 0_u32
@@ -1600,7 +1599,7 @@ private func lpcFit(aOut: [*] s32, aIn: [*] s32, qOut, qIn, order: u32)
 
 // Returns the inverse prediction gain of a coefficient set in Q30, or zero when it is unstable.
 #[Swag.Safety(.Overflow, false)]
-private func inversePredictionGain(aQ12: [*] const s32, order: u32)->s32
+private func inversePredictionGain(aQ12: [..] const s32, order: u32)->s32
 {
     var aQA: [MaxLpcOrder] s32
     var dcResponse = 0_s32
@@ -1729,7 +1728,7 @@ internal impl SilkDecoder
         .prevDecodeOnlyMiddle = false
     }
 
-    mtd decodeStereoPrediction(dec: *RangeDecoder, predQ13: [*] s32)
+    mtd decodeStereoPrediction(dec: *RangeDecoder, predQ13: [..] s32)
     {
         var ix: [2, 3] s32
         let n = cast(s32, dec.decodeIcdf(SilkStereoPredJointIcdf, 8))
@@ -1754,7 +1753,7 @@ internal impl SilkDecoder
 
     // Turns the mid and side signals back into left and right, clause 4.2.8.
     #[Swag.Safety(.Overflow, false)]
-    mtd stereoToLeftRight(x1, x2: [*] s16, predQ13: [*] const s32, fsKHz, frameLength: u32)
+    mtd stereoToLeftRight(x1, x2: [..] s16, predQ13: [..] const s32, fsKHz, frameLength: u32)
     {
         x1[0]     = .sMid[0]
         x1[1]     = .sMid[1]
@@ -1809,7 +1808,9 @@ internal impl SilkDecoder
                payloadMs: u32,
                internalRate: u32,
                internalChannels: u32,
-               out: [*] s16)->u32 fail
+               out: [..] s16)->u32 fail
+        where ends me
+        where ends .channels
     {
         if newPacket
         {
@@ -1925,7 +1926,7 @@ internal impl SilkDecoder
                         var pulses: [MaxFrameLength] s32
                         if internalChannels == 2 and n == 0
                         {
-                            .decodeStereoPrediction(dec, ref predQ13[0])
+                            .decodeStereoPrediction(dec, predQ13)
                             if not .channels[1].lbrrFlags[i]
                             {
                                 discard dec.decodeIcdf(SilkStereoOnlyCodeMidIcdf, 8)
@@ -1935,7 +1936,7 @@ internal impl SilkDecoder
                         let condCoding = i > 0 and channel.lbrrFlags[i - 1] ? CodeConditionally : CodeIndependently
                         channel.decodeIndices(dec, i, true, condCoding)
                         decodeSilkPulses(dec,
-                                         ref pulses[0],
+                                         pulses,
                                          channel.indices.signalType,
                                          channel.indices.quantOffsetType,
                                          channel.frameLength)
@@ -1946,7 +1947,7 @@ internal impl SilkDecoder
 
         if internalChannels == 2
         {
-            .decodeStereoPrediction(dec, ref predQ13[0])
+            .decodeStereoPrediction(dec, predQ13)
             if not .channels[1].vadFlags[.channels[0].nFramesDecoded]
             {
                 decodeOnlyMiddle = dec.decodeIcdf(SilkStereoOnlyCodeMidIcdf, 8) != 0
@@ -1956,8 +1957,8 @@ internal impl SilkDecoder
         if internalChannels == 2 and not decodeOnlyMiddle and .prevDecodeOnlyMiddle
         {
             var side = ref .channels[1]
-            Memory.set(ref side.outBuf, 0, #sizeof(side.outBuf))
-            Memory.set(ref side.lpcStateQ14, 0, #sizeof(side.lpcStateQ14))
+            Slice.clear(side.outBuf)
+            Slice.clear(side.lpcStateQ14)
             side.lagPrev              = 100
             side.lastGainIndex        = 10
             side.prevSignalType       = TypeNoVoiceActivity
@@ -1968,7 +1969,7 @@ internal impl SilkDecoder
         let hasSide     = not decodeOnlyMiddle
         for n in internalChannels
         {
-            let target = .scratch[n].storage() + 2
+            let target = .scratch[n].toSlice()[2 to]
             if n == 0 or hasSide
             {
                 var condCoding = CodeConditionally
@@ -1995,11 +1996,11 @@ internal impl SilkDecoder
             .channels[n].nFramesDecoded += 1
         }
 
-        let left  = .scratch[0].storage()
-        let right = .scratch[1].storage()
+        let left  = .scratch[0].toSlice()
+        let right = .scratch[1].toSlice()
         if .apiChannels == 2 and internalChannels == 2
         {
-            .stereoToLeftRight(left, right, ref predQ13[0], .channels[0].fsKHz, frameLength)
+            .stereoToLeftRight(left, right, predQ13, .channels[0].fsKHz, frameLength)
         }
         else
         {
@@ -2012,11 +2013,11 @@ internal impl SilkDecoder
         // Every channel goes through its own resampler to 48 kHz; a mono stream on a stereo
         // output plays on both sides.
         let outSamples = frameLength * OutputRate / (.channels[0].fsKHz * 1000)
-        let resampled  = .apiChannels == 2 ? .resampled.storage() : out
         for n in Math.min(.apiChannels, internalChannels)
         {
-            let source = .scratch[n].storage() + 1
-            let count  = .channels[n].resampler.process(resampled, source, frameLength)
+            let source = .scratch[n].toSlice()[1 to]
+            let count  = .apiChannels == 2 ? .channels[n].resampler.process(.resampled.toSlice(), source, frameLength) :
+                         .channels[n].resampler.process(out, source, frameLength)
             if count != outSamples
             {
                 fail InvalidFormatError{"Opus SILK resampler produced an unexpected sample count"}
@@ -2024,6 +2025,7 @@ internal impl SilkDecoder
 
             if .apiChannels == 2
             {
+                let resampled = .resampled.toSlice()
                 for i in outSamples
                 {
                     out[n + 2 * i] = resampled[i]

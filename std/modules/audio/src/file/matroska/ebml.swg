@@ -3,6 +3,7 @@
 //! Not supported: Writing, and the meaning of the elements.
 //! Role: This file owns bounded EBML element identifiers, vint values, and cursor traversal. The video module reads its part of a Matroska file through them, so they are public and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Matroska
 #global public
 
@@ -359,20 +360,14 @@ impl Cursor
             size -= 1
         }
 
-        return String.from(Swag.makeString((.bytes).buffer + element.data, size))
+        return String.from(cast(string, .bytes[element.data until element.data + size]))
     }
 
     // Copies a binary element into owned storage.
     mtd readBytes(element: Element)->Array!{u8} fail
     {
         var result: #returntype
-        let size = element.end - element.data
-        result.resize(size)
-        if size
-        {
-            Memory.copy(result.storage(), (.bytes).buffer + element.data, size)
-        }
-
+        result.add(.bytes[element.data until element.end])
         try .seek(element.end)
         return result
     }

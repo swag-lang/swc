@@ -98,13 +98,13 @@ private func addAssociatedData(result: *SoundMarkers, list: [..] const u8) fail
             let marker = ref result.markers[entry.value]
             switch header.chunkID
             {
-            case .SND_WAV_FOURCC_labl:
+            case ChunkID.SND_WAV_FOURCC_labl:
                 marker.label = markerText(content[4 until])
 
-            case .SND_WAV_FOURCC_note:
+            case ChunkID.SND_WAV_FOURCC_note:
                 marker.note = markerText(content[4 until])
 
-            case .SND_WAV_FOURCC_ltxt:
+            case ChunkID.SND_WAV_FOURCC_ltxt:
                 if content.count >= 8
                 {
                     marker.frameCount = Math.readLittleEndian!{u32}(content, 4)
@@ -123,10 +123,10 @@ func readMarkers(file: *File.FileStream)->SoundMarkers fail
     let layout = try readLayout(file)
 
     var result: #returntype
-    for chunk in layout.markerChunks where chunk.id != .SND_WAV_FOURCC_LIST
+    for chunk in layout.markerChunks where chunk.id != ChunkID.SND_WAV_FOURCC_LIST
     {
         let bytes = try readMarkerChunk(file, chunk.offset, chunk.size)
-        if chunk.id == .SND_WAV_FOURCC_cue
+        if chunk.id == ChunkID.SND_WAV_FOURCC_cue
         {
             try addCuePoints(ref result, bytes.toSlice())
         }
@@ -137,7 +137,7 @@ func readMarkers(file: *File.FileStream)->SoundMarkers fail
     }
 
     // A list can come before the points that it describes.
-    for chunk in layout.markerChunks where chunk.id == .SND_WAV_FOURCC_LIST and result.markers.count
+    for chunk in layout.markerChunks where chunk.id == ChunkID.SND_WAV_FOURCC_LIST and result.markers.count
     {
         var kind: [4] u8
         if chunk.size < kind.count or

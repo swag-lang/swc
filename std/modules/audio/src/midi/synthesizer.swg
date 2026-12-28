@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global namespace Midi
 
 using Core, Core.Errors
@@ -523,7 +524,7 @@ public impl Synthesizer
 
             let start = (BlockFrames - .pendingFrames) * 2
             let count = Math.min(.pendingFrames * 2, samples.count - written)
-            Memory.copy(samples.buffer + written, ref .pending[start], count * #sizeof(f32))
+            Slice.copy(samples[written until written + count], .pending[start until start + count])
             .pendingFrames -= count / 2
             written        += count
         }

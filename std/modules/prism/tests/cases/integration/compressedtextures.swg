@@ -2,25 +2,26 @@
 
 using Core
 
-// Copies texel for texel the first level of the texture its push constants name into the target.
+// Copies texel for texel the chosen level of the texture its push constants name into the target.
 const FetchFragment = #run testStage("fetchPixel", """
     struct FetchPush
     {
         texture: u32
+        level:   s32
     }
 
     #[Swag.Shader(.Fragment)]
-    func fetchPixel(push: FetchPush)->F32x4 => fetchTexel(push.texture, cast(S32x2, Swag.Gpu.fragmentPosition().xy))
+    func fetchPixel(push: FetchPush)->F32x4 => fetchTexel(push.texture, cast(S32x2, Swag.Gpu.fragmentPosition().xy), push.level)
     """)
 
 // Creates the pipeline that copies a texture into a texture pass.
 func fetchPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {CoverScreenSwag, FetchFragment, name: "test.FetchFragment"}, pushConstantBytes: cast(u32, #sizeof(u32)), cullMode: .None, depthTest: false})
+    return expect gpu.createPipeline({shaders: {CoverScreenSwag, FetchFragment, name: "test.FetchFragment"}, pushConstantBytes: 8, cullMode: .None, depthTest: false})
 }
 
-// Copies the first level of `texture` into `output` with `pipeline` and reads it back.
-func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: TextureHandle)->Pixel.Image
+// Copies one level of `texture` into `output` with `pipeline` and reads it back.
+func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: TextureHandle, level = 0_u32)->Pixel.Image
 {
     let entry = expect gpu.createTextureDescriptor(texture)
     defer gpu.destroyDescriptor(entry)
@@ -29,7 +30,7 @@ func fetchTexels(gpu: IDevice, pipeline: PipelineHandle, texture, output: Textur
     commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ColorTarget))
     commands.beginTexturePass({output}, {})
     commands.setPipeline(pipeline)
-    commands.setPushConstants(entry.index)
+    commands.setPushConstants([entry.index, level])
     commands.draw(3)
     commands.endPass()
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
@@ -197,4 +198,79 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     }
 
     Swag.require(encoder.device.stats().validationMessages == 0)
+}
+
+// Cold cooking and warm streaming deliver the same coverage-preserving mip. Another
+// usage of the same PNG retains its averaged opacity for blending.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "mask.png")
+    let image = maskMipChart()
+    discard expect File.writeAllBytes(path.toString(), expect image.encode("mask.png"))
+
+    var scene = texturedSquares(2, {mipmapFilter: .None})
+    addImageFile(ref scene, path)
+    addImageFile(ref scene, path)
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.75
+    scene.materials[1].alphaMode = .Blend
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let target = expect gpu.createTarget({width: 128, height: 64})
+    defer gpu.destroyTarget(target)
+    let pipeline = fetchPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 32, height: 16, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var cold: Pixel.Image
+    for pass in 2
+    {
+        var renderer = expect Renderer.create(gpu, {cook: {directory: directory, racyWindow: 0}})
+        renderer.settings = cpuRenderSettings()
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 2)
+        let mask = streamed(ref renderer, 0)
+        let blend = streamed(ref renderer, 1)
+        Swag.require(mask.cook.maskCutoff == 192 and blend.cook.maskCutoff == 0 and mask.cook.key != blend.cook.key)
+        (unwrap renderer.cookCache).waitPublications()
+        let adjusted = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
+        let averaged = fetchTexels(gpu, pipeline, renderer.colorTextures[1], output, level: 2)
+        let cutout = cast([*] const f32, adjusted.pixels.storage())
+        let alpha = cast([*] const f32, averaged.pixels.storage())
+        var covering = 0_u32
+        var sum = 0.0_f32
+        for i in 32 * 16
+        {
+            if cutout[i * 4 + 3] >= 0.75
+            {
+                covering += 1
+            }
+
+            let a = alpha[i * 4 + 3]
+            Swag.require(a < 0.5)
+            sum += a
+        }
+
+        Swag.require(covering == 64)
+        Swag.require(sum > 62 and sum < 66)
+        if pass == 0
+        {
+            cold = adjusted
+        }
+        else
+        {
+            Swag.require(mask.pack != null and blend.pack != null)
+            Swag.require(cold.pixels.toSlice() == adjusted.pixels.toSlice())
+        }
+    }
 }

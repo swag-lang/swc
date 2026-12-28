@@ -53,6 +53,13 @@ internal impl Image
         where ends .workingBuffer
         where waits
     {
+        var image = try .mappedPackedCurveGpu(table, device)
+        .applyWorkingImage(ref image)
+    }
+
+    mtd const mappedPackedCurveGpu(table: [..] const u32, device: Gpu.IDevice)->Image fail
+        where waits
+    {
         let bits     = .pixelFormat.bitDepth()
         let channels = cast(u32, .pixelFormat.channels())
         let pixels   = .byteCount / .bytesPerPixel
@@ -88,6 +95,6 @@ internal impl Image
         var image = Image.create(.width, .height, .pixelFormat)
         image.colorEncoding = .colorEncoding
         try image.writePackedCompute(Swag.Shader.of!{PackedCurvePush, .Compute}(packedCurveShader), bind, gridWidth, rows, device)
-        .applyWorkingImage(ref image)
+        return #move image
     }
 }

@@ -85,9 +85,9 @@ public impl Image
         }
     }
 
-    // Adjusts straight RGBA8 or BGRA8 on a compatible hardware device when requested.
+    // Adjusts a straight packed integer image on a compatible hardware device when requested.
     //
-    // Auto and Cpu use the eager operation. The packed GPU path shares its signed byte offset.
+    // Auto and Cpu use the eager operation. The packed GPU path uses the native color curve.
     // Returns the placement used. Failure leaves the original pixels unchanged.
     mtd lightness(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -97,6 +97,12 @@ public impl Image
         {
             .lightness(factor)
             return .Cpu
+        }
+
+        if not .hasFastByteAdjustment()
+        {
+            try .adjustPackedOnHardware(.Lightness, factor, device)
+            return .Gpu
         }
 
         let table = lightnessTable(factor)
@@ -112,6 +118,12 @@ internal impl Image
         where lends me
         where waits
     {
+        if not .hasFastByteAdjustment()
+        {
+            try .adjustPackedGpu(.Lightness, factor, device)
+            return
+        }
+
         let table = lightnessTable(factor)
         try .applyColorTableGpu(device, ref table)
     }

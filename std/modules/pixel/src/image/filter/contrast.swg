@@ -38,7 +38,7 @@ public impl Image
     // Adjusts image contrast and returns the compute placement used.
     //
     // Cpu and Auto use the eager [[Pixel.Image.contrast]] implementation. Gpu requires a compatible
-    // hardware adapter and a valid, straight RGBA8 or BGRA8 image within the compute extent limits.
+    // hardware adapter and a valid straight packed integer image within the compute extent limits.
     // The operation borrows `device` for the call if supplied. Failure leaves image bytes unchanged.
     mtd contrast(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -48,6 +48,12 @@ public impl Image
         {
             .contrast(factor)
             return .Cpu
+        }
+
+        if not .hasFastByteAdjustment()
+        {
+            try .adjustPackedOnHardware(.Contrast, factor, device)
+            return .Gpu
         }
 
         let table = imageContrastColorTable(factor)
@@ -62,6 +68,12 @@ impl Image
         where lends me
         where waits
     {
+        if not .hasFastByteAdjustment()
+        {
+            try .adjustPackedGpu(.Contrast, factor, device)
+            return
+        }
+
         let table = imageContrastColorTable(factor)
         try .applyColorTableGpu(device, ref table)
     }

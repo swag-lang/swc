@@ -90,6 +90,10 @@ can change alpha association on RGBA8 and BGRA8 with the same byte rounding as t
 formats. Their GPU path uses the original color encoding and writes the new samples without
 uploading the existing image.
 
+The processor overloads of `Image.gamma`, `Image.contrast` and `Image.lightness` support
+all straight packed integer layouts. The device maps each color sample through the native
+adjustment table while alpha and metadata retain their values.
+
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions

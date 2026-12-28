@@ -182,13 +182,47 @@ impl ResidentCompute
         try .transformCode(Swag.Shader.of!{ResidentTransform!{S, T}, .Compute}(entry), input, output)
     }
 
-    // Typed observation has the same copy, wait, and publication contract as observeBuffer.
+    // Observes an entire typed buffer through [[Gpu.ResidentCompute.observeBuffer]].
+    //
+    // The destination must have the buffer's element count.
     mtd observe!{T}(buffer: ResidentBuffer!{T}, output: [..] T) fail
         where waits
     {
         discard try .recordingDevice()
         let source = try .observationBuffer(buffer, output.count)
         try .observeBuffer(source, 0, Slice.asMutableBytes(output))
+    }
+
+    // Observes a typed range whose first element is at `first` and whose length is the destination's count.
+    //
+    // The buffer must belong to this recorder and the range must fit it. An empty destination at
+    // or before the buffer end submits and retires any pending passes without copying. An error
+    // leaves the destination unchanged.
+    mtd observe!{T}(buffer: ResidentBuffer!{T}, first: u64, output: [..] T) fail
+        where waits
+    {
+        discard try .recordingDevice()
+        let range = try .residentRange(buffer, first, output.count)
+        try .observeBuffer(range.handle, range.byteOffset, Slice.asMutableBytes(output))
+    }
+
+    // Replaces a typed range starting at element `first` with a snapshot of `source`.
+    //
+    // The buffer must belong to this recorder and the range must fit it. The recorder needs an
+    // empty command list and any outstanding ticket retired. An empty source at or before the
+    // buffer end performs no write. Later submissions see the updated contents.
+    mtd update!{T}(buffer: ResidentBuffer!{T}, first: u64, source: [..] const T) fail
+    {
+        let device = try .recordingDevice()
+        if not .commands.isEmpty()
+        {
+            fail Errors.BadParameterError{"Updating a resident compute buffer requires an empty recording"}
+        }
+        let range = try .residentRange(buffer, first, source.count)
+        if source.count
+        {
+            try device.writeBufferRanges(range.handle, [BufferWrite{range.byteOffset, Slice.asBytes(source)}])
+        }
     }
 
     // Observes two distinct resident buffers through one combined readback and wait.
@@ -418,6 +452,18 @@ private impl ResidentCompute
             fail Errors.BadParameterError{"The resident compute output length differs from its buffer"}
         }
         return storage.handle
+    }
+
+    mtd const residentRange!{T}(buffer: ResidentBuffer!{T}, first, count: u64)->struct { handle: BufferHandle, byteOffset: u64 } fail
+    {
+        let storage = try .residentStorage(buffer)
+        let length = cast(u64, buffer.count)
+        if first > length or count > length - first
+        {
+            fail Errors.BadParameterError{"The typed range exceeds its resident compute buffer"}
+        }
+        // Allocation already checked length times element size. Every validated endpoint fits.
+        return {storage.handle, first * #sizeof(T)}
     }
 
     mtd recordObservationCopy(source: BufferHandle, sourceOffset: u64, readback: BufferHandle, readbackOffset, size: u64)

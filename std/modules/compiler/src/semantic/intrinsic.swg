@@ -107,6 +107,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return Operand.nothing()
     }
 
+    if kind == .ShaderLink
+    {
+        return lowerShaderLink(body, node, list[0], list[1], list.count == 3 ? list[2] : 0)
+    }
+
     if kind == .ShaderOf
     {
         return lowerShaderOf(body, list[0], list.count >= 2 ? list[1] : 0, list.count == 3 ? list[2] : 0)

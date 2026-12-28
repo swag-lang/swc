@@ -185,6 +185,7 @@ struct Program
     shaders:         Array!{u32}                        // Functions that a device starts
     shaderUses:      Array!{ShaderUse}                  // Those whose code the program holds
     shaderCode:      Array!{SpirvShader}                // Code of the ones that are compiled
+    shaderLinks:     Array!{ShaderLink}                 // Pairs to validate once both sets of varyings are known
     shaderCount:     u64                                // First ones of them that are compiled
     layouts:         HashTable!{TypeId, u32}            // Place of each type in [[Compiler.IrDevice.layouts]]
     tables:          Array!{DeviceTable}                // Type of the elements of each table of descriptors, as in [[Compiler.IrDevice.resources]]

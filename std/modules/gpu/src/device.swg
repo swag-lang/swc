@@ -622,6 +622,16 @@ struct ShaderSources
     }
 }
 
+impl ShaderSources
+{
+    // A linked pair already names both stages of a vertex pipeline.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 internal impl ShaderSources
 {
     // Returns the name of a pipeline whose main stage is `main`.

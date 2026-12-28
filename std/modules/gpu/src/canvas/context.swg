@@ -62,6 +62,16 @@ struct Draw
     }
 }
 
+impl Draw
+{
+    // Draws three vertices with the linked stages and the default blend.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 // Returns the format of the device for the texels that a shader names.
 private func textureFormatOf(format: Swag.Shader.ImageFormat)->TextureFormat
 {
@@ -386,7 +396,8 @@ impl Context
     mtd draw!{T}(fragment: #code, push: T, blend = BlendMode.Opaque, into: maybe *const PlainImage = null,
                  clear: Vector4 = {0, 0, 0, 1}) fail
     {
-        try .drawCode({fragment: Swag.Shader.of!{T, .Fragment}(fragment), blend: blend, into: into, clear: clear}, push)
+        let pair = Swag.Shader.link!{T}(cover, fragment)
+        try .drawCode({vertex: pair.vertex, fragment: pair.fragment, blend: blend, into: into, clear: clear}, push)
     }
 
     // Draws triangles in the target or in an image, with `push` as the push constants of both stages.

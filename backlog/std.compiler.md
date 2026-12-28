@@ -1028,10 +1028,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   dynamic indexing, specialization and strict floating point in both entries with spirv-val.
   Named dispatch and draw can also check the expected entry stage before compiling a pipeline.
   Fixtures cover generic entries and diagnostics at the caller's shader argument.
-- Next: In std/modules/compiler/src/semantic/deviceentry.swg and shadercode.swg, preserve the
-  declared inputs and outputs for each graphics stage. Use these to reject an incompatible known
-  vertex/fragment pair before recording. Add fixtures for equal-sized varyings with incompatible
-  locations, types or interpolation, and matching stages with a renamed interface structure.
+- `Swag.Shader.link(vertex, fragment)` checks a named pair before recording. It compares assigned
+  locations and emitted numeric family, width, lane count and array length, and diagnoses incompatible
+  fragment interpolation. Field renames and extra vertex outputs are allowed. The typed variant
+  also checks push types. Native and JIT fixtures verify interface mismatches and source locations.
+  The linked pair feeds pipeline descriptions and Canvas draws, including the named fullscreen draw.
+- Next: extend known-stage checks to typed attachment formats and task and mesh interfaces, and
+  preserve the last working pair through compatible and incompatible graphics reloads.
 - Describe stage, root parameter roles, field offsets, sizes, strides, formats, mutability,
   specialization, capabilities, workgroup and source locations. Infer actual read, write, atomic and
   unknown effects per reachable resource through specialized callees. Produce host packing and SPIR-V

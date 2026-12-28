@@ -8,6 +8,7 @@ struct ShaderUse
 {
     function: u32     // The function
     place:    u64 = NoData     // Place of its `Swag.ShaderCode` in the module data, or nothing when only its mistakes matter
+    code:     u64 = NoData     // Index in shaderCode after device lowering
 }
 
 // Place of a shader without a record.
@@ -35,6 +36,125 @@ private struct CodeRecord
     sourceLine:           u32
     sourceColumn:         u32
     parameterVariant:     maybe *const CodeRecord
+}
+
+// The selected entry and its argument in the original caller, before #code forwarding.
+struct ShaderSelection
+{
+    unit: u32
+    node: NodeId
+    use:  u64
+}
+
+struct ShaderLink
+{
+    vertex, fragment: ShaderSelection
+}
+
+// Mirrors Swag.Shader.LinkedStages. The two pointers name the same records as
+// separate calls to Shader.of, including for generic specializations.
+private struct LinkedRecord
+{
+    vertex, fragment: *const CodeRecord
+}
+
+func lowerShaderLink(body: *Body, node, vertex, fragment, pushType: NodeId)->Operand
+{
+    let program = body.program
+    let given   = pushType == 0 ? Native.Invalid : resolveType(body, pushType)
+    if pushType != 0 and given == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    var link: ShaderLink
+    let vs = namedShaderCode(body, vertex, given, pushType, "Vertex", ref link.vertex)
+    if vs.isError()
+    {
+        return vs
+    }
+
+    let fs = namedShaderCode(body, fragment, given, pushType, "Fragment", ref link.fragment)
+    if fs.isError()
+    {
+        return fs
+    }
+
+    let space = program.find(runtimeScope(program), program.names.intern("Shader"))
+    let id    = program.find(space, program.names.intern("LinkedStages"))
+    if id == 0
+    {
+        return body.unsupported(node, "a shader link without Swag.Shader.LinkedStages")
+    }
+
+    resolveSymbol(program, id)
+    let type = program.symbols[id].type
+    completeType(program, type)
+    if program.types.sizeOf(type) != #sizeof(LinkedRecord)
+    {
+        return body.unsupported(node, "an incompatible Swag.Shader.LinkedStages layout")
+    }
+
+    if program.quiet == 0
+    {
+        program.shaderLinks.add(link)
+    }
+
+    let place = program.addData(#sizeof(LinkedRecord), #alignof(LinkedRecord))
+    program.relocate(place + #offsetof(LinkedRecord.vertex), vs.bits)
+    program.relocate(place + #offsetof(LinkedRecord.fragment), fs.bits)
+    return Operand.data(program.types.pointerTo(type, .Const), place)
+}
+
+// Use the emitted interfaces, not the size or field names of the source structs.
+// As in Gpu.checkGraphicsVaryings, only the fragment's interpolation matters.
+private func checkShaderLinks(program: *Program)
+{
+    if program.errors != 0
+    {
+        return
+    }
+
+    for link in program.shaderLinks
+    {
+        let a = program.shaderUses[link.vertex.use].code
+        let b = program.shaderUses[link.fragment.use].code
+        if a == NoData or b == NoData
+        {
+            program.report(link.fragment.unit, .SemaErrShaderRefused, link.fragment.node, {"what", "linking stages without compiled interfaces"})
+            continue
+        }
+
+        let vertex   = ref program.shaderCode[a]
+        let fragment = ref program.shaderCode[b]
+        for input in fragment.inputs
+        {
+            var reason = "no matching vertex output"
+            if input.role == .PerPrimitive or (input.kind != 0 and input.role != .Flat)
+            {
+                reason = "invalid fragment interpolation"
+            }
+            else
+            {
+                for output in vertex.outputs where output.location == input.location
+                {
+                    reason = output.kind != input.kind or output.width != input.width or
+                             output.lanes != input.lanes or output.arrayLength != input.arrayLength
+                             ? "incompatible vertex and fragment types" : ""
+                    break
+                }
+            }
+
+            if reason.count
+            {
+                program.report(link.fragment.unit, .SemaErrShaderLink, link.fragment.node,
+                               {"value", Format.toString("%", input.location)}, {"what", reason})
+                break
+            }
+        }
+    }
+
+    program.shaderLinks.clear()
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -68,7 +188,8 @@ func lowerShaderOf(body: *Body, argument, pushType, stage: NodeId)->Operand
     return namedShaderCode(body, argument, given, pushType, wanted)
 }
 
-private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string)->Operand
+private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string,
+                             selection: maybe *ShaderSelection = null)->Operand
 {
     let program  = body.program
     let tree     = body.tree()
@@ -100,7 +221,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
             body.views.resize(views)
         }
 
-        return namedShaderCode(body, captured.node, given, given != Native.Invalid ? captured.node : 0, wanted)
+        return namedShaderCode(body, captured.node, given, given != Native.Invalid ? captured.node : 0, wanted, selection)
     }
 
     if value.kind == .Functions
@@ -110,7 +231,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
         {
             if not hasGiven and program.function(index).generic == 0
             {
-                return checkedShaderCode(body, index, argument, given, pushType, wanted)
+                return checkedShaderCode(body, index, argument, given, pushType, wanted, selection)
             }
 
             let arguments = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
@@ -125,7 +246,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
                 return body.reject(.SemaErrShaderRefused, argument, {"what", "a generic argument that is not a number, a boolean or a value of an enumeration"})
             }
 
-            return checkedShaderCode(body, function, argument, given, pushType, wanted)
+            return checkedShaderCode(body, function, argument, given, pushType, wanted, selection)
         }
     }
 
@@ -133,18 +254,22 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
 }
 
 // Optional type checking happens before the signature is erased into a ShaderCode pointer.
-private func checkedShaderCode(body: *Body, index: u32, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string)->Operand
+private func checkedShaderCode(body: *Body, index: u32, argument: NodeId, given: TypeId, pushType: NodeId, wanted: string,
+                               selection: maybe *ShaderSelection)->Operand
 {
     let program = body.program
     if pushType != 0
     {
         let expected = shaderPushType(program, index)
-        if expected == Native.Invalid
+        // Linked draws require the fragment push type. A vertex such as
+        // Canvas.cover can omit it, but a declared type must agree.
+        let optional = selection != null and wanted == "Vertex"
+        if expected == Native.Invalid and not optional
         {
             return body.reject(.SemaErrShaderRefused, pushType, {"what", "a push constant binding because it declares no push constants"})
         }
 
-        if given != expected
+        if expected != Native.Invalid and given != expected
         {
             return body.reject(.SemaErrShaderPushType, pushType, {"type", program.typeName(given)}, {"requested-type", program.typeName(expected)})
         }
@@ -159,7 +284,14 @@ private func checkedShaderCode(body: *Body, index: u32, argument: NodeId, given:
         }
     }
 
-    return codeOf(program, index)
+    let type = runtimeType(program, "ShaderCode")
+    let use  = shaderUse(program, index, type)
+    if selection
+    {
+        deref selection = {body.unit, argument, use}
+    }
+
+    return Operand.data(program.types.pointerTo(type, .Const), program.shaderUses[use].place)
 }
 
 // Returns the generic arguments of a function, or nothing when it is not made from a generic one.
@@ -188,14 +320,12 @@ func isShaderRecord(program: *const Program, place: u64)->bool
     return false
 }
 
-// Returns the address of the record of a shader.
-private func codeOf(program: *Program, function: u32)->Operand
+// Returns the use of a shader with a host-visible record.
+private func shaderUse(program: *Program, function: u32, type: TypeId)->u64
 {
-    let type   = runtimeType(program, "ShaderCode")
-    let result = program.types.pointerTo(type, .Const)
-    for use in program.shaderUses where use.function == function and use.place != NoData
+    for use, i in program.shaderUses where use.function == function and use.place != NoData
     {
-        return Operand.data(result, use.place)
+        return i
     }
 
     completeType(program, type)
@@ -203,7 +333,7 @@ private func codeOf(program: *Program, function: u32)->Operand
     // Nothing reads it before it is filled, so that its value is not taken for the one of a constant.
     let place = program.addData(program.types.sizeOf(type), 8, isVariable: true)
     program.shaderUses.add(ShaderUse{function, place})
-    return Operand.data(result, place)
+    return program.shaderUses.count - 1
 }
 
 // Compiles the shaders that the program names, and those of its own module, which it may only write.
@@ -220,7 +350,15 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         return
     }
 
-    let uses = pendingShaders(program)
+    let first = program.shaderCount
+    let uses  = pendingShaders(program)
+    if uses.isEmpty()
+    {
+        // A later part can link stages compiled by an earlier one.
+        checkShaderLinks(program)
+        return
+    }
+
     var places: Array!{ShaderPlace}
     for use in uses
     {
@@ -237,7 +375,7 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         }
     }
 
-    if places.count != uses.count or places.isEmpty()
+    if places.count != uses.count
     {
         return
     }
@@ -280,8 +418,11 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
             }
         }
 
+        program.shaderUses[first + i].code = program.shaderCode.count
         program.shaderCode.add(#move code)
     }
+
+    checkShaderLinks(program)
 }
 
 // A separate physical entry preserves the original SPIR-V, layout and resource

@@ -2438,7 +2438,7 @@ private impl SyntaxParser
 
         switch intrinsic
         {
-        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf:
+        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf, .ShaderLink:
             return .add(.IntrinsicCall, name, cast(u32, intrinsic), list)
 
         case .Init:

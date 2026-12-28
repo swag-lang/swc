@@ -8,6 +8,7 @@ using Core
 enum IntrinsicKind: u8
 {
     None                         // Not an intrinsic
+    ShaderLink                   // Internal operation of Swag.Shader.link
     X64CpuId                     // `Swag.__x64CpuId`
     X64ReadXcr0                  // `Swag.__x64ReadXcr0`
     Abs                          // `Swag.abs`
@@ -162,6 +163,7 @@ private struct IntrinsicInfo
 private const AnyCount = 255_u8
 
 private const IntrinsicInfos: [?] IntrinsicInfo = [
+    {.ShaderLink,               "__shaderLink",             2, 3},
     {.X64CpuId,                 "__x64CpuId",               3, 3},
     {.X64ReadXcr0,              "__x64ReadXcr0",            0, 0},
     {.Abs,                      "abs",                      1, 1},

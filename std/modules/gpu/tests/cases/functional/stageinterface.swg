@@ -66,7 +66,8 @@ func wrongLocation(#[Swag.Shader.StageInput] input: WrongLocation)->F32x4
     Swag.require(fs.inputs[0].kind == .Float and fs.inputs[0].interpolation == .Linear)
     Swag.require(vs.outputs[1].kind == .Integer and vs.outputs[1].interpolation == .Flat)
 
-    let valid = PipelineDesc{shaders: {vertex: vs, fragment: fs}}
+    let valid = PipelineDesc{shaders: Swag.Shader.link(vertex, fragment)}
+    Swag.require(valid.shaders.vertex.code == vs and valid.shaders.fragment.code == fs)
     discard expect valid.resolved()
 
     let incompatible = PipelineDesc{shaders: {name: "varying test", vertex: vs, fragment: Swag.Shader.of(wrongShape)}}
@@ -106,7 +107,7 @@ func recordedPipeline(list: *const CommandList)->PipelineHandle
     let target = expect gpu.createTarget({width: 2, height: 2, format: .Rgba8})
     defer gpu.destroyTarget(target)
     let source = Swag.Shader.of(fragment)
-    let draw   = Canvas.Draw{fragment: source, vertex: Swag.Shader.of(vertex)}
+    let draw   = Swag.Shader.link(vertex, fragment)
     expect canvas.begin(target, {})
     expect canvas.drawCode(draw, NoPush{})
     let original = recordedPipeline(canvas.finish())
@@ -118,5 +119,31 @@ func recordedPipeline(list: *const CommandList)->PipelineHandle
     expect canvas.drawCode(draw, NoPush{})
     let list = canvas.finish()
     Swag.require(recordedPipeline(list) == original)
+    expect gpu.wait(expect gpu.submit({lists: [list]}))
+}
+
+// The named draw checks the link to Canvas.cover as well as the push type.
+struct DrawPush { opacity: f32 }
+
+#[Swag.Shader.Fragment]
+func fillCover(#[Swag.Shader.StageInput] point: Canvas.Point, push: DrawPush)->F32x4
+{
+    return [point.uv, 0, push.opacity]
+}
+
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var canvas: Canvas.Context
+    expect canvas.open(gpu)
+    defer canvas.close()
+    let target = expect gpu.createTarget({width: 2, height: 2, format: .Rgba8})
+    defer gpu.destroyTarget(target)
+    expect canvas.begin(target, {})
+    expect canvas.draw(fillCover, DrawPush{1})
+    let list = canvas.finish()
+    Swag.require(recordedPipeline(list).isValid())
     expect gpu.wait(expect gpu.submit({lists: [list]}))
 }

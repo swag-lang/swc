@@ -135,6 +135,18 @@ script writes its shaders this way. Prism itself keeps its texts, because a scen
   `precise`: its operations get `NoContraction`, on numbers and on lanes. A block only covers what it holds, and a
   function also covers the calls that it makes.
 
+### Linking graphics stages
+
+Use `Swag.Shader.link(vertex, fragment)` to build a pair from two named shader entries. It checks
+that each fragment input has a matching vertex output at its assigned location, with compatible
+scalar kind, bit width, lane count and array length. The fragment must use valid interpolation.
+The two stage structs can use different field names, and the vertex may expose additional outputs.
+`Swag.Shader.link!{Push}` also checks the fragment push type and any push type the vertex declares.
+
+A linked pair can be assigned to `Gpu.PipelineDesc.shaders` or passed to `canvas.drawCode`.
+The named fullscreen `canvas.draw(fragment, push)` uses the same checks against its cover vertex.
+Dynamic `Gpu.ShaderSources` still validate known stage records when resolving the pipeline.
+
 ### Additions to the language
 
 Something enters the language when a library cannot say it well: it needs its own spelling, its own type or its own

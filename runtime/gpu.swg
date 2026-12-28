@@ -33,6 +33,28 @@ public func of!{Push, Wanted: Stage}(entry: #code)->*const Code
     return Swag.shaderOf(entry, Push, Wanted)
 }
 
+// A vertex and fragment stage checked together at compile time.
+public struct LinkedStages
+{
+    #[Swag.View]
+    public readonly vertex, fragment: *const Code
+}
+
+// Checks that every user input of the fragment has a compatible vertex output
+// at its location. Field names may differ, and unused outputs are allowed.
+#[Swag.Macro]
+public func link(vertex, fragment: #code)->*const LinkedStages
+{
+    return Swag.__shaderLink(vertex, fragment)
+}
+
+// Also checks the fragment push type and any push type the vertex declares.
+#[Swag.Macro]
+public func link!{Push}(vertex, fragment: #code)->*const LinkedStages
+{
+    return Swag.__shaderLink(vertex, fragment, Push)
+}
+
 // Runs a compute shader in workgroups of `x` by `y` by `z` invocations. Each shader stage compiles to SPIR-V.
 //
 // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.Shader.StageInput]] or a

@@ -1,6 +1,7 @@
 //! Role: Writes JPEG 2000 packet bits and the two tag trees for a precinct.
 
 #global namespace Jp2
+#global #[Swag.StrictSafety]
 #global private
 
 using Swag, Core
@@ -16,6 +17,7 @@ internal impl PacketWriter
 {
     #[Swag.Inline]
     mtd bit(value: bool)
+        where ends .bytes
     {
         .remaining -= 1
         .value     |= cast(u8, value) << .remaining
@@ -28,6 +30,7 @@ internal impl PacketWriter
     }
 
     mtd field(value, count: u32)
+        where ends .bytes
     {
         var bit = count
         while bit
@@ -38,6 +41,7 @@ internal impl PacketWriter
     }
 
     mtd finish()
+        where ends .bytes
     {
         // If the last byte was FF, the zero byte also supplies its stuffed bit.
         if .remaining != 8
@@ -47,6 +51,7 @@ internal impl PacketWriter
     }
 
     mtd passes(count: u32)
+        where ends .bytes
     {
         if count == 1
         {
@@ -78,6 +83,7 @@ internal impl PacketWriter
     }
 
     mtd segmentLength(bytes, passes: u32)
+        where ends .bytes
     {
         let necessary = 32 - Math.leadingZeros(bytes)
         var width     = 3 + 31 - Math.leadingZeros(passes)
@@ -158,6 +164,7 @@ internal impl WriteTagTree
     }
 
     mtd writeBelow(writer: *PacketWriter, leaf, limit: u32)
+        where ends writer.bytes
     {
         let x     = leaf % .widths[0]
         let y     = leaf / .widths[0]

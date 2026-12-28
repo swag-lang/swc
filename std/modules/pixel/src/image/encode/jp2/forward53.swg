@@ -1,11 +1,12 @@
 //! Role: Forms reversible JPEG 2000 5/3 subbands from centered integer samples.
 
 #global namespace Jp2
+#global #[Swag.StrictSafety]
 #global private
 
 using Core
 
-private func analyzeLine53(line: [*] s32, count, step: u32, scratch: [*] s32)
+private func analyzeLine53(line: [..] s32, count, step: u32, scratch: [..] s32)
 {
     if count < 2
     {
@@ -15,7 +16,7 @@ private func analyzeLine53(line: [*] s32, count, step: u32, scratch: [*] s32)
     let evenCount = (count + 1) / 2
     let oddCount  = count / 2
     let even      = scratch
-    let odd       = scratch + evenCount
+    let odd       = scratch[evenCount to]
     for x in evenCount
     {
         even[x] = line[x * 2 * step]
@@ -49,20 +50,20 @@ internal func forward53(samples: [..] s32, width, height, levels: u32)
     }
 
     var scratch: Array!{s32}
-    scratch.reserve(Math.max(width, height))
-    let target = scratch.storage()
+    scratch.resize(Math.max(width, height))
+    let target = scratch.toSlice()
     var w      = width
     var h      = height
     for levels
     {
         for x in w
         {
-            analyzeLine53(samples.buffer + x, h, width, target)
+            analyzeLine53(samples[x to], h, width, target)
         }
 
         for y in h
         {
-            analyzeLine53(samples.buffer + cast(u64, y) * width, w, 1, target)
+            analyzeLine53(samples[cast(u64, y) * width to], w, 1, target)
         }
 
         w = (w + 1) / 2

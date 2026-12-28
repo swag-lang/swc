@@ -739,21 +739,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reduction in the cone test work.
 - Related: std.prism.geometry.006
 
-### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
-
-- Tags: #bug #rendering #3d
-- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
-  children visible with complementary camera coverage. Shadow
-  draws can submit both sets at full coverage. A proxy that fills
-  an opening therefore blocks light through that opening until
-  it is hidden, even when the detailed opening is already visible.
-- Next: switch the caster representation once per fade direction
-  at a defined coverage threshold. Exercise both directions with
-  a proxy covering an arch and verify retained shadows at the switch.
-- Done when: standard and cached shadow maps use the same selected
-  representation, and reversing the fade updates the caster choice.
-- Related: std.prism.geometry.003, std.prism.shadows.007
-
 ### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
 
 - Tags: #test #validate #rendering #3d #streaming
@@ -1255,7 +1240,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Report reserved and emitted entries, count and scatter cost, p99 shadow
   time and peak memory. Preserve shadow depth and filtered coverage against independent
   per-light culling, including cache invalidation and transitions between caster levels.
-- Related: std.prism.geometry.001, std.prism.geometry.021, std.prism.geometry.027
+- Related: std.prism.geometry.001, std.prism.geometry.021
 
 ### std.prism.geometry.110 — Cap late cluster test storage independently of dispatch size
 
@@ -1315,7 +1300,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Publish peak doubled triangles, shaded area, p95 GPU time, transition delay,
   single-pixel and block changes before and after temporal resolve. Bound starvation and
   verify consistent depth, velocity and selected-frame picks through a reversal.
-- Related: std.prism.geometry.027, std.prism.geometry.033, std.prism.geometry.035,
+- Related: std.prism.geometry.033, std.prism.geometry.035,
   std.prism.geometry.037
 
 ### std.prism.geometry.114 — Bound visibility resolve storage at high internal resolutions
@@ -1404,7 +1389,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   mismatch and silhouette error alongside resident bytes, alpha overdraw and GPU time.
   Specify entry and exit distances per asset class at a declared output error and
   verify continuous coverage with a missing atlas and a reversed transition.
-- Related: std.prism.geometry.003, std.prism.geometry.027, std.prism.geometry.113
+- Related: std.prism.geometry.003, std.prism.geometry.113
 
 ### std.prism.geometry.120 — Scale traced geometry updates with changed placements
 

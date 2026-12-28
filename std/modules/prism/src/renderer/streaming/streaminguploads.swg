@@ -160,6 +160,7 @@ internal impl Renderer
 
         if meshes
         {
+            let earlier = meshes.ready.count
             if .prepareMeshUploads(meshes, trimming)
             {
                 trim &= ~StreamTrim.Meshes
@@ -172,9 +173,17 @@ internal impl Renderer
             let count = meshes.ready.count
             let first = meshes.planner and count ? meshes.planner.nextUpload % count : 0
             let batch = meshes.planner ? Math.min(count, 64) : count
-            for offset in batch
+            // Give freshly delivered bases a chance while the rotating window drains older work.
+            let recent = count > batch ? Math.min(count - earlier, 16_u64) : 0
+            for offset in batch + recent
             {
-                let index    = (first + offset) % count
+                let fresh = offset >= batch
+                let index = fresh ? earlier + offset - batch : (first + offset) % count
+                if fresh and (count + index - first) % count < batch
+                {
+                    continue
+                }
+
                 let delivery = meshes.ready[index]
                 if not .pendingMeshUpload(delivery)
                 {

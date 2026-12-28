@@ -438,3 +438,77 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Swag.require(not streaming.reservedWholeBytes and not renderer.meshAdmissionBytes())
     Swag.require(renderer.memoryReport().budgetBase.mesh == 0)
 }
+
+// A newly ready visible base must enter the admission window while a large batch of
+// previously decoded, off-screen meshes is still waiting for its turn.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const OldMeshes = 4096_u32
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, OldMeshes + 1, 0)
+    let eager = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref eager.meshes[0].primitives[0]
+    let streams   = GeometryStreams.build(primitive)
+    let geometry  = streams.view(primitive.indices.toSlice())
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, geometryHead(primitive, streams), geometry)
+    var source: Streaming.MemorySource
+    source.add("geometry", encoded.toSlice())
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    streaming.untimed = true
+    let size = encoded.count
+    var last: Streaming.Request
+    streaming.loader.batch(func|streaming, source = ref source, size, ref last|()
+    {
+        for index in OldMeshes
+        {
+            let mesh = ref streaming.meshes[index]
+            let load = streaming.loader.request({source, resource: "geometry", size, key: 1})
+            streaming.active.add(index)
+            streaming.owners.add(load.id(), index)
+            mesh.request = load
+            mesh.stage   = .Whole
+            last = load
+        }
+    })
+    streaming.loader.waitFor(last)
+    let expired = StreamingFrameBudget.start(true, 33)
+    Threading.Thread.sleep(5_ms)
+    Swag.require(not expired.hasRoom())
+    expect renderer.pumpStreaming(null, streaming, capped: true, budget: expired)
+    Swag.require(streaming.ready.count == OldMeshes and renderer.meshResidentBytes() == 0)
+
+    let visible = ref streaming.meshes[OldMeshes]
+    let load = streaming.loader.request({source: ref source, resource: "geometry", size, priority: 1000})
+    streaming.active.add(OldMeshes)
+    streaming.owners.add(load.id(), OldMeshes)
+    visible.request  = load
+    visible.stage    = .Whole
+    visible.seen     = true
+    visible.coverage = 1
+    streaming.loader.waitFor(load)
+
+    var passes = 0_u32
+    while not visible.whole and passes <= OldMeshes / 64
+    {
+        expect renderer.pumpStreaming(null, streaming, capped: true, budget: expired)
+        passes += 1
+    }
+
+    Swag.require(visible.whole and passes == 1,
+                 Format.toString("a visible base waited % passes behind % earlier uploads", passes, OldMeshes))
+    Swag.require(renderer.primitives[OldMeshes].indexCount == primitive.indices.count)
+    Swag.require(renderer.meshResidentBytes() == geometry.byteCount())
+
+    renderer.setMeshUploadBudget(geometry.byteCount())
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    Swag.require(renderer.meshResidentBytes() == geometry.byteCount() * 2, "the next pass must also admit earlier work")
+    Console.printf("visible mesh: % pass with % earlier ready uploads\n", passes, OldMeshes)
+}

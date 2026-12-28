@@ -1,0 +1,15 @@
+#main
+{
+    var values: [13] u32
+    parallel for |ref values| index in values.count
+    {
+        values[index] = 100 + 3 * cast(u32, index)
+    }
+
+    for value, index in values
+    {
+        Swag.require(value == 100 + 3 * cast(u32, index))
+    }
+
+    Swag.print("Computed and verified 13 values.\n")
+}

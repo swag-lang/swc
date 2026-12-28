@@ -214,13 +214,16 @@ JPEG XL frames upright. The default runs on CPU. `.Gpu` uses the packed permutat
 codec has validated and decoded the frame. Metadata-only reads, frames already upright and
 native TIFF region decoding do not start a GPU operation.
 
-Set `DecodeOptions.yuvPlacement` to select the processor for DDS YUY2/UYVY and standard
-eight-bit JPEG YCbCr pixel conversion in `Image.decode` and `ImageReader`. DDS validates and
+Set `DecodeOptions.yuvPlacement` to select the processor for DDS YUY2/UYVY, standard
+eight-bit JPEG YCbCr and WebP VP8 pixel conversion in `Image.decode` and `ImageReader`.
+DDS validates and
 unpacks rows on the CPU. JPEG decodes entropy and applies the inverse DCT on the CPU.
 The GPU expands JPEG chroma with native nearest sampling and writes byte-exact BGR8.
 Grayscale, raw RGB samples, CMYK, lossless and higher-depth JPEG, and the dedicated reduced
-preview decoder use their CPU paths. `.Auto` and `.Cpu` work without a graphics driver.
-`.Gpu` requires a hardware compute device when the selected conversion runs.
+preview decoder use their CPU paths. WebP reconstructs and filters VP8 planes on the CPU.
+The GPU converts a still picture or animation frame to exact RGBA8 and copies decoded alpha.
+Animation composition, VP8L output and dedicated reduced previews use the CPU. `.Auto` and
+`.Cpu` work without a graphics driver. `.Gpu` requires hardware when the conversion runs.
 
 Set `DecodeOptions.palettePlacement` to choose the processor for turning PNG and APNG palette
 indices into RGB8 or RGBA8. Defiltering, Adam7 layout, packed index expansion and validation run

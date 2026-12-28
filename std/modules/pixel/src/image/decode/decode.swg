@@ -270,8 +270,8 @@ public struct DecodeOptions
         // Metadata-only reads and frames already upright do not need a device.
         orientationPlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for converting DDS YUY2/UYVY and standard eight-bit JPEG YCbCr to color pixels.
-        // Full JPEG decoding retains native entropy and inverse transforms. Auto uses the CPU.
+        // Selects the processor for converting DDS YUY2/UYVY, standard eight-bit JPEG YCbCr and WebP VP8 to color pixels.
+        // JPEG and WebP decode and reconstruct samples on the CPU. Auto uses the CPU for conversion.
         yuvPlacement = Swag.ComputePlacement.Auto
 
         // Selects the processor for expanding BC1 through BC7, ETC2, EAC, first-generation PVRTC, ASTC or Basis Universal blocks.

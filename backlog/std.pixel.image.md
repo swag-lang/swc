@@ -438,6 +438,11 @@ ships; history lives in Git, not here.
   sampling grids, progressive and arithmetic coding, restart markers and clipped rows. The
   no-driver process checks metadata probes, Auto and typed strict failure. Native raw RGB,
   grayscale, CMYK, higher precision and reduced previews retain their codec semantics.
+  WebP VP8 uses the same placement option for exact 4:2:0 reconstruction to RGBA8. The
+  original row pipeline finishes prediction and loop filtering on the CPU. The GPU applies
+  the native integer matrix and copies decoded per-pixel alpha. Fixtures cover serial and
+  parallel row pipelines, loop-filter modes, odd sizes, and hardware animation frame reads.
+  Metadata, VP8L, reduced previews and animation composition use CPU paths.
   DecodeOptions.blockPlacement expands unsigned BC1 through BC5 DDS pixels to RGBA8 exactly with the
   shared TextureBlocks decoder. Partial blocks and both row directions match the native oracle under
   SoftGpu and Vulkan software. DDS metadata and compressed reads stay on the CPU. Headless tests

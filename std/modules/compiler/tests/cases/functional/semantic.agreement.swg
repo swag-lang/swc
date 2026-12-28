@@ -37,7 +37,7 @@
         """
             struct M { x: s32 }
             var c: s32
-            impl M { func opDrop(me) { c += 1 } }
+            impl M { mtd opDrop() { c += 1 } }
             #main { scope { var m = M{70}
              discard m }
              Swag.print(c) }
@@ -51,8 +51,8 @@
         """
             struct M { x: s32 }
             var c: s32
-            impl M { func opPostCopy(me) { c += 1 }
-             func opPostMove(me) { c += 10 } }
+            impl M { mtd opPostCopy() { c += 1 }
+             mtd opPostMove() { c += 10 } }
             #main { scope { var m = M{70}
              let n = m
              let o = #move m

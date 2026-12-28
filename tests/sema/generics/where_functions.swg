@@ -125,13 +125,13 @@ struct Wrapper!{T}
 
 impl Wrapper
 {
-    func pairValue!{U}(const me, other: U)->U
+    mtd const pairValue!{U}(other: U)->U
         when T == f32 and U == s32
     {
         return other
     }
 
-    func repeatValue!{U, Count: s32}(const me, other: U)->U
+    mtd const repeatValue!{U, Count: s32}(other: U)->U
         when
         {
             if T == f32 and U == s32 and Count > 0
@@ -144,13 +144,13 @@ impl Wrapper
         return other
     }
 
-    func mirrorType!{U = T}(const me, other: U)->U
+    mtd const mirrorType!{U = T}(other: U)->U
         when T == U
     {
         return other
     }
 
-    func copyIfFloat(const me)->T
+    mtd const copyIfFloat()->T
         when T == f32 or T == f64
     {
         return me.value
@@ -171,21 +171,21 @@ struct InterpolationWindow!{T, Count: s32}
 
 impl Window
 {
-    func at!{Index: s32}(const me)->T
+    mtd const at!{Index: s32}()->T
         when Index >= 0
         when Index < Count
     {
         return me.values[Index]
     }
 
-    func sameSample!{U = T}(const me, other: U)->U
+    mtd const sameSample!{U = T}(other: U)->U
         when Count > 0
         when T == U
     {
         return other
     }
 
-    func firstIfFloat(const me)->T
+    mtd const firstIfFloat()->T
         when Count >= 2
         when T == f32 or T == f64
     {
@@ -195,7 +195,7 @@ impl Window
 
 impl InterpolationWindow
 {
-    func midpoint(const me)->T
+    mtd const midpoint()->T
         when Count >= 3
     {
         return interpolateWithWhere!{T}(me.values[0], me.values[Count - 1], cast(T, 0.5))

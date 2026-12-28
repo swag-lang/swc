@@ -196,7 +196,7 @@ enum TextureFormat
 impl TextureFormat
 {
     // Returns the size of one texel, in bytes, or zero for a block-compressed format.
-    func bytesPerTexel(me)->u32
+    mtd bytesPerTexel()->u32
     {
         switch me
         {
@@ -219,7 +219,7 @@ impl TextureFormat
 
     // Returns the size of one four-by-four block of a block-compressed format, in bytes, or zero
     // for a format stored texel by texel.
-    func bytesPerBlock(me)->u32
+    mtd bytesPerBlock()->u32
     {
         switch me
         {
@@ -234,10 +234,10 @@ impl TextureFormat
     }
 
     // Reports whether the format stores four-by-four blocks rather than texels.
-    func isCompressed(me)->bool => me.bytesPerBlock() != 0
+    mtd isCompressed()->bool => me.bytesPerBlock() != 0
 
     // Returns the bytes of one `width` by `height` image of the format: its texels, or its blocks.
-    func byteCount(me, width, height: u32)->u64
+    mtd byteCount(width, height: u32)->u64
     {
         let block = me.bytesPerBlock()
         if block
@@ -250,7 +250,7 @@ impl TextureFormat
 
     // Returns the format that reads the same storage as sRGB-encoded color, or the format itself
     // when it has no such variant.
-    func srgbVariant(me)->TextureFormat
+    mtd srgbVariant()->TextureFormat
     {
         switch me
         {
@@ -267,14 +267,14 @@ impl TextureFormat
     }
 
     // Reports whether shaders can write the format as a storage image.
-    func supportsStorage(me)->bool => me != .Rgba8Srgb and
+    mtd supportsStorage()->bool => me != .Rgba8Srgb and
                                       me != .Bgra8 and
                                       me != .Depth32Float and
                                       me != .R16Unorm and
                                       not me.isCompressed()
 
     // Reports whether shaders read the format as unsigned integers, through a `utexture`.
-    func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
+    mtd isInteger()->bool => me == .R32Uint or me == .Rg32Uint
 }
 
 // Shape of a texture.
@@ -326,7 +326,7 @@ enum VertexFormat
 
 internal impl VertexFormat
 {
-    func byteCount(me)->u32
+    mtd byteCount()->u32
     {
         switch #complete me
         {

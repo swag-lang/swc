@@ -1378,3 +1378,11 @@
 
     requireFormat(Source, Expected, "break-before-where = true")
 }
+
+// Methods declare their receiver in the keyword, including when another parameter follows.
+#test
+{
+    const Source = "impl Item {\n    func read!{N: u32}(const me, bias: u32) => N + bias\n    func reset(me) {}\n}\n"
+    const Expected = "impl Item {\n    mtd const read!{N: u32}(bias: u32) => N + bias\n    mtd reset() {}\n}\n"
+    requireFormat(Source, Expected, "")
+}

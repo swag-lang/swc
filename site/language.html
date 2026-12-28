@@ -3349,10 +3349,10 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">RGB</span>
 {
     <span class="SCmt">// Check if the current color is Red</span>
-    <span class="SKwd">func</span> <span class="SFct">isRed</span>(<span class="STpe">me</span>) =&gt; <span class="STpe">me</span> == <span class="SCst">R</span>
+    <span class="SKwd">mtd</span> <span class="SFct">isRed</span>() =&gt; <span class="STpe">me</span> == <span class="SCst">R</span>
 
     <span class="SCmt">// Check if the current color is Red or Blue</span>
-    <span class="SKwd">func</span> <span class="SFct">isRedOrBlue</span>(<span class="STpe">me</span>) =&gt; <span class="STpe">me</span> == <span class="SCst">R</span> <span class="SLgc">or</span> <span class="STpe">me</span> == <span class="SCst">B</span>
+    <span class="SKwd">mtd</span> <span class="SFct">isRedOrBlue</span>() =&gt; <span class="STpe">me</span> == <span class="SCst">R</span> <span class="SLgc">or</span> <span class="STpe">me</span> == <span class="SCst">B</span>
 }
 
 <span class="SFct">#test</span>
@@ -6403,18 +6403,18 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SCst">MyStruct</span>.<span class="SFct">returnTrue</span>())
 }</span></div>
 <h3 id="_006_002_impl_swg_Multiple__impl__Blocks">Multiple <span class="code-inline">impl</span> Blocks</h3>
-<p>Swag allows multiple <span class="code-inline">impl</span> blocks for the same struct. Inside a method, <span class="code-inline">me</span> refers to the current instance. A regular function in an <span class="code-inline">impl</span> can take an explicit receiver and be called with UFCS, but it remains a function rather than a method.</p>
+<p>Swag allows multiple <span class="code-inline">impl</span> blocks for the same struct. Inside a method, <span class="code-inline">me</span> refers to the current instance. An ordinary function in an <span class="code-inline">impl</span> can still take a named parameter of the instance type and use UFCS.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">MyStruct</span>
 {
     <span class="SCmt">// 'me' is the receiver's address: an implicit non-null '*MyStruct'</span>
-    <span class="SKwd">func</span> <span class="SFct">returnX</span>(<span class="STpe">me</span>) =&gt; <span class="STpe">me</span>.x
-    <span class="SKwd">func</span> <span class="SFct">returnY</span>(<span class="STpe">me</span>) =&gt; <span class="STpe">me</span>.y
+    <span class="SKwd">mtd</span> <span class="SFct">returnX</span>() =&gt; <span class="STpe">me</span>.x
+    <span class="SKwd">mtd</span> <span class="SFct">returnY</span>() =&gt; <span class="STpe">me</span>.y
 
     <span class="SCmt">// Explicit receiver name and type</span>
     <span class="SKwd">func</span> <span class="SFct">returnZ</span>(self: <span class="SCst">MyStruct</span>) =&gt; self.z
 }</span></div>
 <h3 id="_006_002_impl_swg_Method_Declarations">Method Declarations</h3>
-<p>Declare instance methods with <span class="code-inline">mtd</span>; the compiler supplies the <span class="code-inline">me</span> receiver. Use <span class="code-inline">mtd const</span> for a read-only receiver. A <span class="code-inline">func</span> that takes <span class="code-inline">me</span> remains an ordinary UFCS function.</p>
+<p>Declare instance methods with <span class="code-inline">mtd</span>; the compiler supplies the <span class="code-inline">me</span> receiver. Use <span class="code-inline">mtd const</span> for a read-only receiver.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">impl</span> <span class="SCst">MyStruct</span>
 {
     <span class="SKwd">mtd</span> <span class="SFct">methodReturnX</span>() =&gt; <span class="STpe">me</span>.x
@@ -6706,33 +6706,33 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
     <span class="SCmt">// Called whenever a variable of this struct is about to be destroyed (C++ destructor-like)</span>
-    <span class="SKwd">func</span> <span class="SFct">opDrop</span>(<span class="STpe">me</span>) {}
+    <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>() {}
 
     <span class="SCmt">// Invoked after a raw copy operation has been performed from one value to another</span>
-    <span class="SKwd">func</span> <span class="SFct">opPostCopy</span>(<span class="STpe">me</span>) {}
+    <span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>() {}
 
     <span class="SCmt">// Called after a move semantic operation has been executed from one value to another</span>
-    <span class="SKwd">func</span> <span class="SFct">opPostMove</span>(<span class="STpe">me</span>) {}
+    <span class="SKwd">mtd</span> <span class="SFct">opPostMove</span>() {}
 
     <span class="SCmt">// -------------------------------------------------------------------------</span>
     <span class="SCmt">// Element &amp; slice access</span>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
     <span class="SCmt">// Access a value by slicing with the [low..up] notation. Returns a string or a slice.</span>
-    <span class="SKwd">func</span> <span class="SFct">opSlice</span>(<span class="STpe">me</span>, low, up: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opSlice</span>(low, up: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span>
     {
         <span class="SKwd">discard</span> low, up
         <span class="SLgc">return</span> <span class="SStr">"true"</span>
     }
 
     <span class="SCmt">// Access a value by one or more indices. All index parameters must have the same type.</span>
-    <span class="SKwd">func</span> <span class="SFct">opIndex</span>(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>)-&gt;<span class="SCst">WhateverType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opIndex</span>(index: <span class="SCst">OneType</span>)-&gt;<span class="SCst">WhateverType</span>
     {
         <span class="SKwd">discard</span> index
         <span class="SLgc">return</span> <span class="SKwd">true</span>
     }
 
-    <span class="SKwd">func</span> <span class="SFct">opIndex</span>(<span class="STpe">me</span>, row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>)-&gt;<span class="SCst">WhateverType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opIndex</span>(row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>)-&gt;<span class="SCst">WhateverType</span>
     {
         <span class="SKwd">discard</span> row, column
         <span class="SLgc">return</span> <span class="SKwd">true</span>
@@ -6741,27 +6741,27 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Return the address of an element instead of its value. Selected in place contexts:</span>
     <span class="SCmt">// a member access or method call on 'v[i]', the address 'ref v[i]', a nested index, or</span>
     <span class="SCmt">// an assignment when no dedicated write operator matches.</span>
-    <span class="SKwd">func</span> <span class="SFct">opIndexPtr</span>(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>)-&gt;*<span class="SCst">AnotherType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opIndexPtr</span>(index: <span class="SCst">OneType</span>)-&gt;*<span class="SCst">AnotherType</span>
     {
         <span class="SKwd">discard</span> index
         <span class="SLgc">return</span> <span class="SKwd">ref</span> <span class="STpe">me</span>.x
     }
 
     <span class="SCmt">// The 'const' overload serves read-only receivers with a read-only element address.</span>
-    <span class="SKwd">func</span> <span class="SFct">opIndexPtr</span>(<span class="SKwd">const</span> <span class="STpe">me</span>, index: <span class="SCst">OneType</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst">AnotherType</span>
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">opIndexPtr</span>(index: <span class="SCst">OneType</span>)-&gt;*<span class="SKwd">const</span> <span class="SCst">AnotherType</span>
     {
         <span class="SKwd">discard</span> index
         <span class="SLgc">return</span> <span class="SKwd">ref</span> <span class="STpe">me</span>.x
     }
 
     <span class="SCmt">// Called when .count is used (typically in a 'for' block) to return the count of elements</span>
-    <span class="SKwd">func</span> <span class="SFct">opCount</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">u64</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCount</span>()-&gt;<span class="STpe">u64</span>
     {
         <span class="SLgc">return</span> <span class="SNum">0</span>
     }
 
     <span class="SCmt">// Called when .buffer is used; returns a pointer to the underlying data of type WhateverType</span>
-    <span class="SKwd">func</span> <span class="SFct">opData</span>(<span class="STpe">me</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SCst">WhateverType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opData</span>()-&gt;<span class="SKwd">maybe</span> *<span class="SCst">WhateverType</span>
     {
         <span class="SLgc">return</span> <span class="SKwd">null</span>
     }
@@ -6772,12 +6772,12 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SCmt">// Custom casting between the struct and another type; can be overloaded with different return types</span>
     <span class="SCmt">// Example: var x = cast(OneType, v)</span>
-    <span class="SKwd">func</span> <span class="SFct">opCast</span>(<span class="STpe">me</span>)-&gt;<span class="SCst">OneType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCast</span>()-&gt;<span class="SCst">OneType</span>
     {
         <span class="SLgc">return</span> <span class="SKwd">true</span>
     }
 
-    <span class="SKwd">func</span> <span class="SFct">opCast</span>(<span class="STpe">me</span>)-&gt;<span class="SCst">AnotherType</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCast</span>()-&gt;<span class="SCst">AnotherType</span>
     {
         <span class="SLgc">return</span> <span class="SNum">0</span>
     }
@@ -6787,26 +6787,26 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
     <span class="SCmt">// Compare the struct value with another; used in '==' and '!=' operations</span>
-    <span class="SKwd">func</span> <span class="SFct">opEquals</span>(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>)-&gt;<span class="STpe">bool</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opEquals</span>(other: <span class="SCst">OneType</span>)-&gt;<span class="STpe">bool</span>
     {
         <span class="SKwd">discard</span> other
         <span class="SLgc">return</span> <span class="SKwd">false</span>
     }
 
-    <span class="SKwd">func</span> <span class="SFct">opEquals</span>(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>)-&gt;<span class="STpe">bool</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opEquals</span>(other: <span class="SCst">AnotherType</span>)-&gt;<span class="STpe">bool</span>
     {
         <span class="SKwd">discard</span> other
         <span class="SLgc">return</span> <span class="SKwd">false</span>
     }
 
     <span class="SCmt">// Three-way comparison; returns -1, 0, or 1 (used for '&lt;', '&gt;', '&lt;=', '&gt;=', '&lt;=&gt;')</span>
-    <span class="SKwd">func</span> <span class="SFct">opCompare</span>(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>)-&gt;<span class="STpe">s32</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCompare</span>(other: <span class="SCst">OneType</span>)-&gt;<span class="STpe">s32</span>
     {
         <span class="SKwd">discard</span> other
         <span class="SLgc">return</span> <span class="SNum">0</span>
     }
 
-    <span class="SKwd">func</span> <span class="SFct">opCompare</span>(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>)-&gt;<span class="STpe">s32</span>
+    <span class="SKwd">mtd</span> <span class="SFct">opCompare</span>(other: <span class="SCst">AnotherType</span>)-&gt;<span class="STpe">s32</span>
     {
         <span class="SKwd">discard</span> other
         <span class="SLgc">return</span> <span class="SNum">0</span>
@@ -6817,18 +6817,18 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// -------------------------------------------------------------------------</span>
 
     <span class="SCmt">// Direct assignment via '='</span>
-    <span class="SKwd">func</span> <span class="SFct">opSet</span>(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> other }
-    <span class="SKwd">func</span> <span class="SFct">opSet</span>(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>) { <span class="SKwd">discard</span> other }
+    <span class="SKwd">mtd</span> <span class="SFct">opSet</span>(other: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> other }
+    <span class="SKwd">mtd</span> <span class="SFct">opSet</span>(other: <span class="SCst">AnotherType</span>) { <span class="SKwd">discard</span> other }
 
     <span class="SCmt">// Assign a literal value with a specific suffix to the struct (generic)</span>
-    <span class="SKwd">func</span> opSetLiteral!{suffix: <span class="STpe">string</span>}(<span class="STpe">me</span>, value: <span class="SCst">OneType</span>) {}
-    <span class="SKwd">func</span> opSetLiteral!{suffix: <span class="STpe">string</span>}(<span class="STpe">me</span>, value: <span class="SCst">AnotherType</span>) {}
+    <span class="SKwd">mtd</span> opSetLiteral!{suffix: <span class="STpe">string</span>}(value: <span class="SCst">OneType</span>) {}
+    <span class="SKwd">mtd</span> opSetLiteral!{suffix: <span class="STpe">string</span>}(value: <span class="SCst">AnotherType</span>) {}
 
     <span class="SCmt">// Assign to an indexed position via '[?] ='. All index parameters must have the same type.</span>
     <span class="SCmt">// 'opIndexSet' keeps priority over writing through the 'opIndexPtr' element address.</span>
-    <span class="SKwd">func</span> <span class="SFct">opIndexSet</span>(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> index, value }
-    <span class="SKwd">func</span> <span class="SFct">opIndexSet</span>(<span class="STpe">me</span>, row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> row, column, value }
-    <span class="SKwd">func</span> <span class="SFct">opIndexSet</span>(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>, value: <span class="SCst">AnotherType</span>) { <span class="SKwd">discard</span> index, value }
+    <span class="SKwd">mtd</span> <span class="SFct">opIndexSet</span>(index: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> index, value }
+    <span class="SKwd">mtd</span> <span class="SFct">opIndexSet</span>(row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) { <span class="SKwd">discard</span> row, column, value }
+    <span class="SKwd">mtd</span> <span class="SFct">opIndexSet</span>(index: <span class="SCst">OneType</span>, value: <span class="SCst">AnotherType</span>) { <span class="SKwd">discard</span> index, value }
 
     <span class="SCmt">// -------------------------------------------------------------------------</span>
     <span class="SCmt">// Operators (binary, unary, compound assignment)</span>
@@ -6836,7 +6836,7 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SCmt">// Binary operation. 'op' is the 'Swag.Operator' member the compiler asks for:</span>
     <span class="SCmt">// Add, Sub, Mul, Div, Mod, BitOr, BitAnd, BitXor, Shl, Shr</span>
-    <span class="SKwd">func</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">OneType</span>)-&gt;<span class="SCst">Struct</span>
         when op == .<span class="SCst">Add</span> <span class="SLgc">or</span> op == .<span class="SCst">Sub</span>
     {
         <span class="SCmp">#static</span> <span class="SLgc">switch</span> op
@@ -6846,19 +6846,19 @@ swc test -w path/to/workspace -m messages</span></div>
         }
     }
 
-    <span class="SKwd">func</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">AnotherType</span>)-&gt;<span class="SCst">Struct</span>
     {
         <span class="SLgc">return</span> {<span class="SNum">1</span>, <span class="SNum">2</span>}
     }
 
     <span class="SCmt">// Binary operation when this struct is the right operand</span>
     <span class="SCmt">// Examples: OneType + myStruct, AnotherType * myStruct</span>
-    <span class="SKwd">func</span> opBinaryRight!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opBinaryRight!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">OneType</span>)-&gt;<span class="SCst">Struct</span>
     {
         <span class="SLgc">return</span> {<span class="SNum">1</span>, <span class="SNum">2</span>}
     }
 
-    <span class="SKwd">func</span> opBinaryRight!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opBinaryRight!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">AnotherType</span>)-&gt;<span class="SCst">Struct</span>
     {
         <span class="SLgc">return</span> {<span class="SNum">1</span>, <span class="SNum">2</span>}
     }
@@ -6866,28 +6866,28 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// A commutative opBinary can also be used when the struct is the right operand.</span>
     <span class="SCmt">// Restrict the operators when a generic opBinary also handles non-commutative ones.</span>
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Commutative(.Add, .Mul)]</span>
-    <span class="SKwd">func</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="STpe">u32</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opBinary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="STpe">u32</span>)-&gt;<span class="SCst">Struct</span>
     {
         <span class="SLgc">return</span> {<span class="SNum">1</span>, <span class="SNum">2</span>}
     }
 
     <span class="SCmt">// Unary operation. 'op' is one of Not, Pos, Neg, BitNot.</span>
     <span class="SCmt">// Unary '-' arrives as 'Neg', so it never collides with the binary 'Sub'.</span>
-    <span class="SKwd">func</span> opUnary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>)-&gt;<span class="SCst">Struct</span>
+    <span class="SKwd">mtd</span> opUnary!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}()-&gt;<span class="SCst">Struct</span>
     {
         <span class="SLgc">return</span> {<span class="SNum">1</span>, <span class="SNum">2</span>}
     }
 
     <span class="SCmt">// Compound assignment. 'op' is one of AddAssign, SubAssign, MulAssign, DivAssign,</span>
     <span class="SCmt">// ModAssign, BitOrAssign, BitAndAssign, BitXorAssign, ShlAssign, ShrAssign.</span>
-    <span class="SKwd">func</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">OneType</span>) {}
-    <span class="SKwd">func</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, other: <span class="SCst">AnotherType</span>) {}
+    <span class="SKwd">mtd</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">OneType</span>) {}
+    <span class="SKwd">mtd</span> opAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(other: <span class="SCst">AnotherType</span>) {}
 
     <span class="SCmt">// Indexed assignment with operator 'op'. All index parameters must have the same type.</span>
     <span class="SCmt">// 'opIndexAssign' keeps priority over writing through the 'opIndexPtr' element address.</span>
-    <span class="SKwd">func</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) {}
-    <span class="SKwd">func</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) {}
-    <span class="SKwd">func</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(<span class="STpe">me</span>, index: <span class="SCst">OneType</span>, value: <span class="SCst">AnotherType</span>) {}
+    <span class="SKwd">mtd</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(index: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) {}
+    <span class="SKwd">mtd</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(row: <span class="SCst">OneType</span>, column: <span class="SCst">OneType</span>, value: <span class="SCst">OneType</span>) {}
+    <span class="SKwd">mtd</span> opIndexAssign!{op: <span class="SNsp">Swag</span>.<span class="SCst">Operator</span>}(index: <span class="SCst">OneType</span>, value: <span class="SCst">AnotherType</span>) {}
 
     <span class="SCmt">// -------------------------------------------------------------------------</span>
     <span class="SCmt">// Iteration ('for' support)</span>
@@ -6897,7 +6897,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Alternative traversals are ordinary view types that define their own opVisit.</span>
     <span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">Macro]</span>
     {
-        <span class="SKwd">func</span> opVisit!{ptr: <span class="STpe">bool</span>}(<span class="STpe">me</span>, stmt: <span class="SItr">#code</span>) {}
+        <span class="SKwd">mtd</span> opVisit!{ptr: <span class="STpe">bool</span>}(stmt: <span class="SItr">#code</span>) {}
     }
 }</span></div>
 <h3 id="_006_006_custom_assignment_swg">Custom Assignment</h3>
@@ -9415,7 +9415,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SLgc">return</span> .value
     }
 
-    <span class="SKwd">func</span> pair!{<span class="SCst">U</span>}(<span class="SKwd">const</span> <span class="STpe">me</span>, other: <span class="SCst">U</span>)-&gt;{first: <span class="SCst">T</span>, second: <span class="SCst">U</span>}
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> pair!{<span class="SCst">U</span>}(other: <span class="SCst">U</span>)-&gt;{first: <span class="SCst">T</span>, second: <span class="SCst">U</span>}
     {
         <span class="SLgc">return</span> {first: <span class="STpe">me</span>.value, second: other}
     }
@@ -9556,14 +9556,14 @@ swc test -w path/to/workspace -m messages</span></div>
 
 <span class="SKwd">impl</span> <span class="SCst">RefWindow</span>
 {
-    <span class="SKwd">func</span> at!{<span class="SCst">Index</span>: <span class="STpe">s32</span>}(<span class="SKwd">const</span> <span class="STpe">me</span>)-&gt;<span class="SCst">T</span>
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> at!{<span class="SCst">Index</span>: <span class="STpe">s32</span>}()-&gt;<span class="SCst">T</span>
         when <span class="SCst">Index</span> &gt;= <span class="SNum">0</span>
         when <span class="SCst">Index</span> &lt; <span class="SCst">Count</span>
     {
         <span class="SLgc">return</span> <span class="STpe">me</span>.values[<span class="SCst">Index</span>]
     }
 
-    <span class="SKwd">func</span> sameSample!{<span class="SCst">U</span> = <span class="SCst">T</span>}(<span class="SKwd">const</span> <span class="STpe">me</span>, other: <span class="SCst">U</span>)-&gt;<span class="SCst">U</span>
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> sameSample!{<span class="SCst">U</span> = <span class="SCst">T</span>}(other: <span class="SCst">U</span>)-&gt;<span class="SCst">U</span>
         when <span class="SCst">Count</span> &gt; <span class="SNum">0</span>
         when <span class="SCst">T</span> == <span class="SCst">U</span>
     {

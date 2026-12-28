@@ -14,7 +14,7 @@ struct SemaFieldVisits
 impl SemaFieldVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         when not ptr
     {
 

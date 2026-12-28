@@ -14,7 +14,7 @@ enum EditMode { Shape, Arrow, Line, Polygon, Text, Favorites, Draw, Highlight, S
 impl EditMode
 {
     // Returns the name of the tool, as the inspector heads the properties it edits.
-    func name(me)->string
+    mtd name()->string
     {
         switch #complete me
         {
@@ -35,7 +35,7 @@ impl EditMode
     }
 
     // Returns the glyph of the tool, as the dock and the layers of the inspector show it.
-    func glyph(me)->CaptureIcons
+    mtd glyph()->CaptureIcons
     {
         switch #complete me
         {
@@ -56,7 +56,7 @@ impl EditMode
     }
 
     // Returns what the tool does, as the tooltip of its command says it.
-    func tip(me)->string
+    mtd tip()->string
     {
         switch #complete me
         {
@@ -77,7 +77,7 @@ impl EditMode
     }
 
     // Returns the command that takes the tool in hand.
-    func command(me)->WndId
+    mtd command()->WndId
     {
         switch #complete me
         {

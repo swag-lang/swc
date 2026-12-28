@@ -51,7 +51,7 @@ struct TelemetrySeries!{Unit, T, Count: s32}
 
 impl TelemetrySeries
 {
-    func ingest(me, raw: T)->T
+    mtd ingest(raw: T)->T
     {
         let calibrated = clampToBand(raw * .scale + .offset, .band)
         .samples[.next] = calibrated
@@ -63,14 +63,14 @@ impl TelemetrySeries
         return calibrated
     }
 
-    func sample!{Index: s32}(const me)->T
+    mtd const sample!{Index: s32}()->T
         when Index >= 0
         when Index < Count
     {
         return .samples[Index]
     }
 
-    func average(const me)->T
+    mtd const average()->T
         when Count >= 2
     {
         var total: T = 0
@@ -81,7 +81,7 @@ impl TelemetrySeries
         return total / cast(T, .filled)
     }
 
-    func movingMidpoint(const me)->T
+    mtd const movingMidpoint()->T
         when Count >= 3
     {
         let oldestIndex = .next % Count
@@ -89,19 +89,19 @@ impl TelemetrySeries
         return interpolate!{T}(.samples[oldestIndex], .samples[newestIndex], cast(T, 0.5))
     }
 
-    func sameUnit!{U = Unit}(const me, other: U)->bool
+    mtd const sameUnit!{U = Unit}(other: U)->bool
         when Unit == U
     {
         return true
     }
 
-    func drift!{U = T}(const me, baseline: U)->T
+    mtd const drift!{U = T}(baseline: U)->T
         when T == U
     {
         return .average() - baseline
     }
 
-    func midpoint!{U = T}(const me, left: U, right: U)->T
+    mtd const midpoint!{U = T}(left: U, right: U)->T
         when T == U
     {
         return interpolate!{T}(left, right, cast(T, 0.5))

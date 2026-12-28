@@ -48,7 +48,7 @@ interface ICalorieSource
 
 impl ICalorieSource for Elf
 {
-    func impl totalCalories(me)->u32
+    mtd impl totalCalories()->u32
     {
         var total: u32
         for item in me.items[until me.itemCount]

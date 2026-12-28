@@ -115,8 +115,9 @@ using Core, Core.Math
             }
             if run.reconstruct and resolution == 32
             {
-                Swag.check(retained[0] > coarseReference + 0.10 and budget.reconstructionFallbacks == 0,
-                           Format.toString("Reconstructed 32-cell retention % versus first-order 64-cell retention %", retained[0], coarseReference))
+                Swag.check(retained[0] > coarseReference + 0.18 and phaseError < 0.00035 and budget.reconstructionFallbacks == 0,
+                           Format.toString("Reconstructed 32-cell retention % versus first-order 64-cell retention %, phase error %",
+                                           retained[0], coarseReference, phaseError))
             }
 
             if report

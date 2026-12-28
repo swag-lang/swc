@@ -12,7 +12,7 @@ struct TrappedWord
 
 impl TrappedWord
 {
-    func opEquals(me, other: TrappedWord)->bool => .region == other.region and .offset == other.offset and .shown == other.shown
+    mtd opEquals(other: TrappedWord)->bool => .region == other.region and .offset == other.offset and .shown == other.shown
 }
 
 impl BorrowAnalyzer

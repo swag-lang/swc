@@ -1247,6 +1247,7 @@ private impl Renderer
             return
         }
 
+        let room = .meshMemoryBudget - Math.min(.meshMemoryBudget, .meshCommittedBytes())
         if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()
@@ -1254,15 +1255,21 @@ private impl Renderer
                 return
             }
 
-            try keepStreamRead(device, ref streaming.loader, cluster.request)
-            cluster.place = try .clusterPages.place(.device, data)
-            cluster.uploadSequence   = device.transferSequence()
-            streaming.reservedBytes += cluster.place.bytes
+            cluster.place = try .clusterPages.place(.device, data, room, ref streaming.loader, cluster.request)
+            if cluster.place.chunk != ClusterPagePool.NoChunk
+            {
+                cluster.uploadSequence   = device.transferSequence()
+                streaming.reservedBytes += cluster.place.bytes
+            }
+
             return
         }
 
-        cluster.place = try .clusterPages.place(.device, data)
-        .publishMeshCluster(streaming, mesh, number)
+        cluster.place = try .clusterPages.place(.device, data, room)
+        if cluster.place.chunk != ClusterPagePool.NoChunk
+        {
+            .publishMeshCluster(streaming, mesh, number)
+        }
     }
 
     mtd publishMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32)

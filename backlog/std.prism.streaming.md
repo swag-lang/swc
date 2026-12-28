@@ -929,7 +929,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.010 — Account for committed memory in the cluster page pool
 
 - Tags: #bug #memory #gpu #3d #streaming
-- Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
+- Evidence: a full-size `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
   The mesh residency budget counts page payloads.
   A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
   while contributing only 4 KiB to the budget.
@@ -943,9 +943,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   blocks at that point. Filling a free run committed no new buffer, and a
   relocation replay copied all 400 KiB into one additional 8 MiB chunk before
   releasing the old ones.
-- Next: charge chunk allocations against mesh admission, compare low-budget
-  churn, and carry the relocation through live page references. Check the
-  temporary duplicate and the last readers before reclaiming old ranges.
+- Fixed: new chunks are sized against the geometry ceiling, charging existing
+  live chunks and Vulkan buffer requirements. Free runs remain reusable when
+  no additional commitment fits. A 1,664-byte root now uses 1,680 bytes under
+  a 1,680-byte allowance, down from 8,388,624 bytes before the change.
+- Next: use commitments for classic refinement admission and reclaim sparse
+  chunks that survive a lower ceiling. Check the temporary duplicate and the
+  last readers when changing live page references.
 - Done when: the budget reflects actual allocations, failed placements
   leave no empty allocations, and residency still preserves fallback
   geometry under the existing mandatory-tail rules.

@@ -92,7 +92,8 @@ luminance and rounding on a device with strict float32 controls. Premultiplied R
 BGRA8 use the same controls for nonzero blends and match native sample codes. Straight Gray
 and GrayAlpha at either depth retain their existing pixels. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
 and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
-with the native byte rounding.
+with the native byte rounding. RGBA16 and GrayAlpha16 also support both directions with
+strict float32 controls. These conversions preserve the raw alpha code and the metadata.
 
 [[Pixel.Image.fill]] and [[Pixel.Image.clear]] also accept placement for all packed image
 formats. Their GPU path uses the original color encoding and writes the new samples without

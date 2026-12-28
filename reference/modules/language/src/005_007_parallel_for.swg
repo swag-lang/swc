@@ -90,7 +90,9 @@ arrays. The output must still be written at its own index.
 A one-dimensional 'f32' map can copy from one input or combine two inputs at
 the same index. For '+', '-' and '*', use '#[Swag.StrictFloat]' on the surrounding
 function. The operands can read the captured arrays, a captured value of type
-'f32', or immutable bindings derived from those reads. GPU floating-point capability
+'f32', or immutable bindings derived from those reads. A 'Swag.grid2' map can use
+one immutable 'f32' array with the same expression rules, reading the current cell
+or an immediate neighbor through clamp, wrap or mirror. GPU floating-point capability
 checks still apply.
 
 The runtime compares costs including setup, input upload and readback.
@@ -424,7 +426,8 @@ A forced '#gpu' range can read one or two fixed 's32' arrays and write a separat
 's32' output array. Each access uses the loop index. The inputs may share storage.
 Use '&', '^' or '|', or mark each addition, subtraction and multiplication with
 '#wrap' to compute modulo 2³². For example, 'output[i] = input[i] + #wrap bias'
-uses a captured 's32' value as the bias. Capture constants as values. For two inputs,
+uses a captured 's32' value as the bias. Signed literals and immutable local constants
+are also available. Write 'let bias: s32 = -7' or 'let bias = -7_s32'. For two inputs,
 use the second array in place of the scalar. Unqualified signed maps stay on CPU.
 */
 

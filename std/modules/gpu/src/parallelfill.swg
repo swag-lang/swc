@@ -695,6 +695,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelFloatGridTransformProvider(ref parallelFloatGridTransformHardware)
     Swag.registerParallelAutoFloatTransformProvider(ref parallelAutoFloatTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
+    Swag.registerParallelAutoFloatGridProvider(ref parallelAutoFloatGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelAutoBinaryGridProvider(ref parallelAutoBinaryGrid, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)
 }

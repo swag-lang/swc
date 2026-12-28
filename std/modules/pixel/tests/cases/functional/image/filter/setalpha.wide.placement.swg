@@ -19,7 +19,7 @@ using Core
 {
     for format in [PixelFormat.GrayAlpha16, .RGBA16]
     {
-        let input = premultipliedAlpha16Input(format, 17, 7)
+        let input = packedAlpha16Input(format, 17, 7)
         for value in [0_u8, 73, 255]
         {
             var expected = input
@@ -48,7 +48,7 @@ using Core
         Swag.require(rejected.pixels.storage() == storage)
     }
 
-    let input = premultipliedAlpha16Input(.RGBAF16, 7, 3)
+    let input = packedAlpha16Input(.RGBAF16, 7, 3)
     var rejected = input
     requireError(try rejected.setAlpha(73, .Gpu), ImageProcessingError)
     assertRearrangedImage(ref rejected, ref input)

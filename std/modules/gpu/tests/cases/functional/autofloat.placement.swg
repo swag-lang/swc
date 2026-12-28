@@ -25,6 +25,10 @@ using Core
         try Swag.traceParallelPlacement(ref trace, pair)
         Swag.require(trace.decided and not trace.attempted and trace.decision.reason == .NoProfile)
 
+        let grid = func||() fail { autoFloatGridFixture(17, 13) }
+        try Swag.traceParallelPlacement(ref trace, grid)
+        Swag.require(not trace.attempted and trace.decision.reason == .NoProfile)
+
         var profile = mapFixtureProfile()
         profile.deviceBudgetBytes = 65 * 12
         Swag.setParallelComputeProfile(ref profile)
@@ -34,6 +38,11 @@ using Core
         Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
         try Swag.traceParallelPlacement(ref trace, pair)
         Swag.require(not trace.attempted and trace.decision.reason == .MemoryBudget)
+        try Swag.traceParallelPlacement(ref trace, grid)
+        Swag.require(not trace.attempted and trace.decision.reason == .MemoryBudget)
+        let small = func||() fail { autoFloatGridFixture(3, 3) }
+        try Swag.traceParallelPlacement(ref trace, small)
+        Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
         Swag.require(parallelAutoComputeStats().state == .Cold)
 
         try Swag.traceParallelPlacement(ref trace, single)
@@ -48,6 +57,20 @@ using Core
         Swag.require(stats.compute.submissions == 3 and stats.compute.waits == 3)
         Swag.require(stats.compute.uploadBytes == 4 * (65 + 2 * (65 + 64)))
         Swag.require(stats.compute.readbackBytes == 4 * (65 + 65 + 64))
+
+        profile.deviceBudgetBytes = 0
+        Swag.setParallelComputeProfile(ref profile)
+        try Swag.traceParallelPlacement(ref trace, grid)
+        Swag.require(trace.attempted and trace.decision.reason == .GpuCost)
+        Swag.require(trace.sourceLine > 0 and Utf8.endsWith(trace.sourceFile, "autofloat.swg"))
+        autoFloatGridFixture(1, 19)
+        autoFloatGridFixture(23, 1)
+        let after = parallelAutoComputeStats()
+        Swag.require(after.compute.pipelinesCreated == 3 and after.compute.pipelineReuses == 3)
+        Swag.require(after.compute.submissions == 6 and after.compute.waits == 6)
+        let bytes = 4 * (17 * 13 + 19 + 23)
+        Swag.require(after.compute.uploadBytes - stats.compute.uploadBytes == bytes)
+        Swag.require(after.compute.readbackBytes - stats.compute.readbackBytes == bytes)
     }
 
     expect withParallelAutoScope(acquire, run)

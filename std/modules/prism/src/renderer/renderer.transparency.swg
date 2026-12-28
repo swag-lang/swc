@@ -45,6 +45,22 @@ internal impl Renderer
         return true
     }
 
+    // Checks the glass that the view can draw before any view in its batch submits.
+    mtd const validateGpuParticlePanes(items: [..] const DrawItem, sampledDepth: bool) fail
+    {
+        for item in items where item.primitive < .primitives.count
+        {
+            let primitive = ref .primitives[item.primitive]
+            let shader    = ShaderKey{primitive.key}
+            if primitive.indexCount and (shader.features() & .Transmission) and (not sampledDepth or not canWritePaneDepth(shader))
+            {
+                fail Errors.BadParameterError{"the view cannot compose GPU particles with its transparent surfaces"}
+            }
+        }
+    }
+
+    private func canWritePaneDepth(shader: ShaderKey)->bool => shader.alphaMode() != .Blend
+
     // Keep each group's existing order. A blended transmissive surface cannot define the
     // depth of a pane because it leaves a share of the layers behind it visible.
     mtd const partitionTransmission(keys: [..] const u64, panes, blends: *Array!{u64})->bool
@@ -61,7 +77,7 @@ internal impl Renderer
                 continue
             }
 
-            if shader.alphaMode() == .Blend
+            if not canWritePaneDepth(shader)
             {
                 return false
             }

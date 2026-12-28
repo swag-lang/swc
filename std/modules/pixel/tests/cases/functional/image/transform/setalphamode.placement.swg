@@ -47,7 +47,7 @@ using Core
     Swag.require(converted.placement == .Cpu and input.alphaMode == .Premultiplied)
     assertRearrangedImage(ref converted.image, ref expected)
 
-    var unsupported = rearrangeInput(.RGBA16, 7, 9)
+    var unsupported = rearrangeInput(.RGBAF16, 7, 9)
     let before = unsupported
     var failure: Swag.Error
     discard catch unsupported.convertAlphaTo(.Straight, .Gpu) into failure

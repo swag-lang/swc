@@ -11,7 +11,7 @@ const NoPremultipliedAlpha16Driver = "--pixel-wide-alpha-without-driver"
     {
         for format in [PixelFormat.GrayAlpha16, .RGBA16]
         {
-            let input = premultipliedAlpha16Input(format, 17, 9)
+            let input = packedAlpha16Input(format, 17, 9)
             var expected = input
             expected.setAlpha(73)
             var automatic = input
@@ -26,7 +26,7 @@ const NoPremultipliedAlpha16Driver = "--pixel-wide-alpha-without-driver"
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"))
         for format in [PixelFormat.GrayAlpha16, .RGBA16]
         {
-            let input = premultipliedAlpha16Input(format, 17, 9)
+            let input = packedAlpha16Input(format, 17, 9)
             var forced = input
             let storage = forced.pixels.storage()
             requireError(try forced.setAlpha(73, .Gpu), Gpu.VulkanStartupError)

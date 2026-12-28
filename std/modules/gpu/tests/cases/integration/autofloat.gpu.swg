@@ -21,9 +21,11 @@ func verifyVulkanAutoFloat(hardware: bool) fail
     var exercise = func|supported|() fail
     {
         var trace: Swag.ParallelPlacementTrace
-        for binary in [false, true]
+        let single = func||() fail { autoFloatFixture(65, false) }
+        let pair   = func||() fail { autoFloatFixture(65, true) }
+        let grid   = func||() fail { autoFloatGridFixture(17, 13) }
+        for map in [single, pair, grid]
         {
-            let map = func|binary|() fail { autoFloatFixture(65, binary) }
             try Swag.traceParallelPlacement(ref trace, map)
             Swag.require(trace.attempted)
             if supported
@@ -37,7 +39,7 @@ func verifyVulkanAutoFloat(hardware: bool) fail
             }
         }
 
-        Swag.require(parallelAutoComputeStats().compute.submissions == (supported ? 2 : 0))
+        Swag.require(parallelAutoComputeStats().compute.submissions == (supported ? 3 : 0))
     }
 
     if hardware

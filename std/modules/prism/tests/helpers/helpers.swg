@@ -304,6 +304,29 @@ func gridView()->LightView
     return result
 }
 
+// Wide lights cover every tile. A short-range lamp between them in slot order reaches only
+// part of the view, so the build needs both shared and regular depth slices.
+func wideAndCompactLights(world: *RenderWorld, count: u32)->{view: LightView, small: LightHandle}
+{
+    let at = Matrix4x4.createIdentity()
+    let wide = Light{kind: .Point, intensity: 1}
+    for count / 2
+    {
+        discard world.addLight(wide, at)
+    }
+
+    let small = world.addLight({kind: .Point, intensity: 1, range: 0.1},
+                               Matrix4x4.createTranslation({0, 0, -4}))
+    for count - count / 2
+    {
+        discard world.addLight(wide, at)
+    }
+
+    var view = gridView()
+    view.view = at
+    return {view, small}
+}
+
 // Returns the lights that reach cluster (`x`, `y`, `slice`), testing every light against the
 // cluster box, in GPU order.
 func bruteCluster(grid: *const LightGrid, x, y, slice: u32)->Array!{u32}

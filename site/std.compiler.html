@@ -5640,6 +5640,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrReadonlyOutsideAggregate" class="code-type">ParserErrReadonlyOutsideAggregate</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing" class="code-type">ParserErrReturnValueBeforeClosing</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSimdExpectedArray" class="code-type">ParserErrSimdExpectedArray</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrStackedAttributes" class="code-type">ParserErrStackedAttributes</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrStaticControl" class="code-type">ParserErrStaticControl</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrStorageBeforeAccess" class="code-type">ParserErrStorageBeforeAccess</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrSwagErrRemoved" class="code-type">ParserErrSwagErrRemoved</td><td></td></tr>
@@ -7815,8 +7816,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Compiler_Formatting_AttributePlacement_Grouped" class="code-type">Grouped</td><td><p>One list that holds them all, above the declaration</p>
-</td></tr>
 <tr><td id="Compiler_Formatting_AttributePlacement_Inline" class="code-type">Inline</td><td><p>On the line of the declaration</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_AttributePlacement_OwnLine" class="code-type">OwnLine</td><td><p>Each list on its own line, above the declaration</p>
@@ -12415,6 +12414,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrReadonlyOutsideAggregate|Compiler_DiagnosticId_ParserErrReadonlyOutsideAggregate|",
 "k|Compiler.DiagnosticId.ParserErrReturnValueBeforeClosing|Compiler_DiagnosticId_ParserErrReturnValueBeforeClosing|",
 "k|Compiler.DiagnosticId.ParserErrSimdExpectedArray|Compiler_DiagnosticId_ParserErrSimdExpectedArray|",
+"k|Compiler.DiagnosticId.ParserErrStackedAttributes|Compiler_DiagnosticId_ParserErrStackedAttributes|",
 "k|Compiler.DiagnosticId.ParserErrStaticControl|Compiler_DiagnosticId_ParserErrStaticControl|",
 "k|Compiler.DiagnosticId.ParserErrStorageBeforeAccess|Compiler_DiagnosticId_ParserErrStorageBeforeAccess|",
 "k|Compiler.DiagnosticId.ParserErrSwagErrRemoved|Compiler_DiagnosticId_ParserErrSwagErrRemoved|",
@@ -12987,7 +12987,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.Formatting.AlignMode.None|Compiler_Formatting_AlignMode_None|Remove the padding",
 "k|Compiler.Formatting.AlignMode.Preserve|Compiler_Formatting_AlignMode_Preserve|",
 "e|Compiler.Formatting.AttributePlacement|Compiler_Formatting_AttributePlacement|Places an attribute list relative to its declaration.",
-"k|Compiler.Formatting.AttributePlacement.Grouped|Compiler_Formatting_AttributePlacement_Grouped|One list that holds them all, above the declaration",
 "k|Compiler.Formatting.AttributePlacement.Inline|Compiler_Formatting_AttributePlacement_Inline|On the line of the declaration",
 "k|Compiler.Formatting.AttributePlacement.OwnLine|Compiler_Formatting_AttributePlacement_OwnLine|Each list on its own line, above the declaration",
 "k|Compiler.Formatting.AttributePlacement.Preserve|Compiler_Formatting_AttributePlacement_Preserve|",

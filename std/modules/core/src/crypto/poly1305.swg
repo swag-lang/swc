@@ -505,8 +505,8 @@ private func checkPoly1305Key(key: [..] const u8) fail
 // A Poly1305 key authenticates exactly one message. Reusing it across two
 // messages lets an observer recover the key material and forge tags, which is
 // why [[Core.Crypto.chacha20Poly1305Seal]] derives a fresh one from each nonce.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 public struct Poly1305
 {
     r:           [5] u64

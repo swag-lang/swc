@@ -162,8 +162,8 @@ private func blake2bRounds(block: [..] const u8, state: *[4] Blake2bRow)
 // The digest length is chosen when the sequence starts and is bound into the
 // first state word, so two lengths never share a prefix. Use [[Core.Hash.Blake2b.compute]]
 // for a one-shot digest.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 public struct Blake2b
 {
     state:       [8] u64

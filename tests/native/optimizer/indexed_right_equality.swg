@@ -2,8 +2,8 @@
 
 // An indexed byte read is the right operand of the equality test. The
 // comparison may use memory directly when the byte is not read again.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func countMatches(bytes: [*] const u8, count: u64, needle: u8)->u64
 {
     var matches = 0_u64

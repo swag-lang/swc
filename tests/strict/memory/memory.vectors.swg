@@ -47,8 +47,8 @@ public func fillsRows(bytes: [*] const u8, scratch: *Scratch)
     spreads(scratch.rows[0], scratch.rows[1], output)
 }
 
-#[Swag.Mixin]
-#[Swag.Trusted("The caller gives blocks that are large enough")]
+#[Swag.Mixin,
+  Swag.Trusted("The caller gives blocks that are large enough")]
 func spreads(one, two: Wide, destination: [*] Wide)
 {
     scope

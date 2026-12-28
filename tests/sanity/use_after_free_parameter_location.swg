@@ -1,8 +1,8 @@
 #global private
 using Swag
 
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.NoInline]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.NoInline]
 func heapAlloc(size: u64)->*void
 {
     var req: AllocatorRequest
@@ -12,8 +12,8 @@ func heapAlloc(size: u64)->*void
     return unwrap req.address
 }
 
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.NoInline]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.NoInline]
 func heapFree(ptr: *void, size: u64)
 {
     var req: AllocatorRequest
@@ -27,8 +27,8 @@ struct Node { first, second: s32 }
 
 // Inlining homes the call result once. Later accesses must name the use in the
 // inlined body, even though runtime safety did not request the home.
-#[Swag.Sanity(.Lifecycle, true)]
-#[Swag.Inline]
+#[Swag.Sanity(.Lifecycle, true),
+  Swag.Inline]
 func destroyThenTouch(node: *Node)
 {
     heapFree(node, 8)     // swc-expected-note {{sanity_note_pointer_released_here}}

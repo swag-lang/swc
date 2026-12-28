@@ -261,8 +261,8 @@ func lateSafetyConditionalUnsetLoop(count: u32, shouldRead: bool)->s32
 var g_lateSafetyLoopStorage: LateGlobalSafetyItem
 late var g_lateSafetyLoop:   *LateGlobalSafetyItem
 
-#[Swag.Safety(.Null, true)]
-#[Swag.Inline]
+#[Swag.Safety(.Null, true),
+  Swag.Inline]
 func lateSafetyReadLoop(count: u32)->s32
 {
     var total = 0

@@ -513,9 +513,9 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
     let materialHeight = Env.variable("SWAG_PRISM_TERRAIN_HEIGHT") != "pebbles"
     var terrain = try TerrainStreaming.create(ref renderer, ref world, FlightOrigin, FlightCell, FlightRoot,
                                               {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
-                                               geomorphSeconds: geomorph ? 0.16 : 0, coarseScatterAnchors: true,
+                                               geomorphSeconds: geomorph ? 0.16 : 0,
                                                tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8,
-                                                              materialHeight: materialHeight, reliefPixelThreshold: reliefPixelThreshold, scatterAnchors: true}})
+                                                              materialHeight: materialHeight, reliefPixelThreshold: reliefPixelThreshold}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     var scatterCells: Array!{FlightScatterCell}
     for origin, i in mounts

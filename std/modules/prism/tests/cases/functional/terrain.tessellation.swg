@@ -442,7 +442,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
 
     const Triangles = 544_u64
     const IndexBytes = Triangles * 3 * #sizeof(u32)
-    const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4))
+    const BufferBytes = 309_u64 * (2 * #sizeof(Vertex) + #sizeof(Vector4)) + 2 * 289 * #sizeof(f32)
     let baseBytes = renderer.meshResidentBytes()
     renderer.setMeshMemoryBudget(baseBytes + 2 * BufferBytes + IndexBytes)
     for 12

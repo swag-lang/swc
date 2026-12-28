@@ -145,25 +145,19 @@ geometry budget.
 
 ## Anchor ground cover to relief
 
-Cook cell-local placements with [[Prism.TerrainRegion.scatterSurface]]. Set
-[[Prism.TerrainTessellationOptions.scatterAnchors]] when the ground cover should follow
-near-field relief, then call [[Prism.TerrainStreaming.alignScatterCell]] after each cut
-update and before visibility or rendering changes. Align both the detailed and impostor
-cells during a handoff. Smaller scatter cells can share the finest terrain grid when
-their size divides the terrain tile width.
+Cook cell-local placements on the terrain with [[Prism.TerrainRegion.scatterSurface]]. Call
+[[Prism.TerrainStreaming.alignScatterCell]] after each cut update and before changing
+visibility or rendering. Align both the detailed and impostor cells during a handoff.
+Smaller scatter cells can share the terrain grid when their size divides the finest tile width.
 
-Each placement keeps its authored height and receives the published relief interpolated at its
-horizontal anchor. Blends reuse the last sampled height grid, with a new readback when the
-relief is generated or a height mip arrives. When a patch disappears, the placement returns to
-its cooked height. [[Prism.TerrainStreaming.hasCoverage]] still controls acceptable error in a
-coarser streamed tile.
+Anchors follow the visible terrain triangles at every level. The streamer keeps a CPU height
+lattice for resident tiles in multilevel regions, with one float per base vertex outside the
+skirts. Near-field patches add the published relief. Blends reuse the last sampled height grid,
+with a new readback when the relief is generated or a height mip arrives.
 
-Enable [[Prism.TerrainStreamingOptions.coarseScatterAnchors]] to follow the visible terrain
-triangles at coarser levels, including after a coarse tile receives a refined patch. The
-placement origin must be on the cooked terrain. The streamer keeps a CPU height lattice for
-each resident terrain tile, with one float per base vertex outside the skirts. Placements
-follow the published geomorph. For a dithered transition, they interpolate between the two
-surfaces using the same transition progress.
+Placements follow the published geomorph. For a dithered transition, they interpolate between
+the two surfaces using the same transition progress. [[Prism.TerrainStreaming.hasCoverage]]
+can also limit the maximum vertical error of the visible terrain at an anchor's cell.
 
 ## Rasterize fine terrain triangles
 

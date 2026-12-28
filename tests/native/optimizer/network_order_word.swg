@@ -2,8 +2,8 @@
 
 // A binary container can store an unaligned, big-endian word anywhere in a
 // byte stream. The indexed reads have the same semantics as a dword swap.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func readNetworkWord(bytes: [*] const u8, offset: u64)->u32
 {
     return (cast(u32, bytes[offset]) << 24) |

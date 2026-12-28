@@ -65,8 +65,8 @@ struct Image
     }
 
     // Pixels that the last transform replaced, for the result of the next one. A copy of the image does not take them.
-    #[Core.Serialization.NoSerialize]
-    #[Swag.Owns]
+    #[Core.Serialization.NoSerialize,
+      Swag.Owns]
     workingBuffer: maybe *Array!{u8}
 }
 

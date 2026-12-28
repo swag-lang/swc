@@ -1809,10 +1809,10 @@ struct PropDecorData
     #[Category("Transform/Advanced")]
     shear: s32 = 2
 
-    #[Category("Physics")]
-    #[Heading("Body")]
-    #[Gap(16)]
-    #[HelpBox("Affects simulation")]
+    #[Category("Physics"),
+      Heading("Body"),
+      Gap(16),
+      HelpBox("Affects simulation")]
     mass: s32 = 3
 }
 

@@ -75,7 +75,7 @@ impl Formatter
         for ref item in .unit.diagnostics.items where item.severity == .Error
         {
             if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and
-               item.id != .ParserErrStorageBeforeAccess and item.id != .ParserErrExplicitReceiver
+               item.id != .ParserErrStorageBeforeAccess and item.id != .ParserErrExplicitReceiver and item.id != .ParserErrStackedAttributes
             {
                 return false
             }

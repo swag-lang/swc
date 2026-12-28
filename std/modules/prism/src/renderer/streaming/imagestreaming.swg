@@ -37,6 +37,26 @@ internal struct ImageUsage
     nonRed:    bool
     alpha:     bool     // A color read can contribute to surface coverage.
     nonNormal: bool     // A data read needs something other than a tangent-space normal.
+    maskCutoff: u32     // First passing alpha code, zero before a mask is seen, or [[IncompatibleMask]].
+}
+
+internal impl ImageUsage
+{
+    const IncompatibleMask = 256_u32
+
+    mtd noteMask(cutoff: u32)
+    {
+        if .maskCutoff == 0 or .maskCutoff == cutoff
+        {
+            .maskCutoff = cutoff
+        }
+        else
+        {
+            .maskCutoff = IncompatibleMask
+        }
+    }
+
+    mtd const cookMaskCutoff()->u32 => .color and not .data and .maskCutoff < IncompatibleMask ? .maskCutoff : 0
 }
 
 // Where a streamed image stands.
@@ -489,6 +509,7 @@ internal impl ImageStreaming
 
             let sampled = usage.color ? candidate.srgbVariant() : candidate
             image.cook = TextureCook.create(.cache != null, format, linearLight: usage.color and not usage.data)
+            image.cook.maskCutoff = usage.cookMaskCutoff()
             let canSample = (.sampled & (1_u64 << cast(u64, sampled))) != 0
             if canSample and (candidate != .Bc5 or bc4)
             {

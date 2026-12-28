@@ -1266,3 +1266,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   through level changes, delayed mesh arrival and proxy replacement. Otherwise close with
   the scope decision.
 - Related: std.prism.geometry.002, std.prism.validation.021
+
+### std.prism.geometry.103 — Resolve shallow fronts on bounded water meshes
+
+- Tags: #feature #optim #gpu #rendering #3d
+- Next: compare the fixed 64 × 64 simulated grid in [WaterPass](../std/modules/prism/src/renderer/water/waterpass.swg)
+  with aspect-aware spacing and local refinement around wet fronts and breaker folds.
+  Hold the simulation fixed, then increase solver resolution alone as a control.
+- Evidence: the preview spans Alder Lake's 136² cells at 25 cm with 53.1 cm mesh spacing.
+  Alder Run's 110 × 168 cells at 22 cm give 37.8 and 57.8 cm along the mesh axes.
+  Fragment samples can resolve features missing from the silhouette.
+- Done when: reduce projected front and crest error against a dense reference at a
+  recorded triangle budget. Check dry banks, grazing views, camera crossings and
+  matching mask geometry. Report surface time and peak geometry bytes per body.
+- Related: std.prism.materials.018, std.prism.materials.020, std.prism.materials.021

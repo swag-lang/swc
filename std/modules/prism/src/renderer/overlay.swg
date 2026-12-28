@@ -142,6 +142,22 @@ impl OverlayGraph
         return {.graph.importBuffer(name, buffer)}
     }
 
+    // Declares a caller's buffer after the submission named by `ready`. The buffer enters and
+    // leaves the frame in `state`. Repeated declarations share the same state and ticket.
+    //
+    // A producer on another queue must release the whole buffer to graphics with `state` on
+    // both sides of the release barrier. The graph waits on `ready` and acquires the buffer
+    // in `state` before the first live use.
+    // A zero ticket adds no dependency. A backend without
+    // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
+    // Keep the buffer alive until the frame's last use on graphics.
+    mtd importBufferAfter(name: string, buffer: BufferHandle, ready: SubmitTicket, state: ResourceState = .AnyRead)->OverlayBuffer
+        where ends any RenderGraph.resources
+        where ends any RenderGraph.imports
+    {
+        return {.graph.importBuffer(name, buffer, state, ready)}
+    }
+
     // Declares a pass that draws into the scene color, tested against its depth, with `recorder`.
     mtd addDraw(name: string, recorder: IOverlayRecorder)->OverlayPass
     {

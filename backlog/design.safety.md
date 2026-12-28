@@ -930,6 +930,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Problem: a view of a local array, stored in an element of an array of views inside a loop, is said to show ended storage. A view kept by an element of an owned array is
   confused with the arrays that this element owns, as in `struct Job { #[Swag.View] stream: [..] const u8; bytes: Array!{u8} }`. A slice of objects that only have
   locks and atomics cannot go to two tasks, although one such object can.
+- Defect, first of all: the body of a generic is not judged when its type argument has a field of a generic type. `func touch!{F}(value: *F) { cast([*] u8, value)[900] = 1; }`
+  is accepted for `struct Owner { bytes: Array!{u8} }`, and refused when this field is a number. Strict generics prove nothing for such types until it is fixed.
+- Waiting files of `video`: no codec is converted. The readers of ASF, AVI, FLV, MPEG-PS and MXF need to say who owns a layout that a source kept in the same decoder reads
+  through. `progressive`, `timedindex` and `framelanes` only have generics that the defect above leaves unjudged. `screen` is not started.
 - Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
   JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.

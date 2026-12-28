@@ -231,3 +231,103 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            var calls: u32
+            alias Domain = Swag.Grid3
+            func volume()->Domain
+            {
+                calls += 1
+                return Swag.grid3(5, 3, 7)
+            }
+
+            #main
+            {
+                var a: [105] u32
+                parallel for #cpu |ref a| at in volume()
+                {
+                    a[at.index] = 100 * at.z + 10 * at.y + at.x
+                }
+                Swag.print(calls, " ", a[0], " ", a[14], " ", a[15], " ", a[104], "\n")
+                var count = 0_u64
+                parallel for |reduce count with +| at in Swag.grid3(2, 3, 4) { count += at.index }
+                parallel for |reduce count with +| _ in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 0) { count += 1 }
+                Swag.print(count, "\n")
+                catch parallel for || _ in Swag.grid3(65536, 32768, 2) { fail Swag.BaseError{"stop"} }
+                as e { Swag.require(e is Swag.BaseError); Swag.print("wide\n") }
+                catch parallel for |reduce count with +| _ in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 2) { count += 1 }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overflow\n") }
+            }
+            """
+    expectOutput(source, "1 0 24 100 624\n276\nwide\noverflow\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictSafety]
+            #main
+            {
+                var a: [30] u32
+                parallel for |ref a| at in Swag.grid3(3, 5, 2)
+                {
+                    a[at.index] = 100 * at.z + 10 * at.y + at.x
+                }
+                Swag.print(a[29], "\n")
+            }
+            """
+    expectOutput(source, "142\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            func observe(shader: *const Swag.ShaderCode, values: [..] u32, width, height, depth: u32) fail
+            {
+                Swag.require(shader.constantSize == 16 and shader.workgroup[0] == 4 and shader.workgroup[1] == 4 and shader.workgroup[2] == 4)
+                Swag.print(width, " ", height, " ", depth, " ", values.count, "\n")
+            }
+            #main
+            {
+                var a: [110] u32
+                let shape = Swag.grid3(5, 3, 7)
+                expect parallel for #gpu |ref a| at in Swag.grid3(0, 3, 7) { a[at.index] = at.z }
+                catch parallel for #gpu |ref a| at in shape { a[at.index] = at.z }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                Swag.registerParallelVolumeProvider(ref observe)
+                expect parallel for #gpu |ref a| at in shape { a[at.index] = 100 * at.z + 10 * at.y + at.x }
+                catch parallel for #gpu |ref a| at in Swag.grid3(5, 3, 8) { a[at.index] = at.x }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("bounds\n") }
+                catch parallel for #gpu |ref a| at in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 2) { a[at.index] = at.x }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overflow\n") }
+            }
+            """
+    expectOutput(source, "unavailable\n5 3 7 105\nbounds\noverflow\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, b: [30] u32
+                let shape = Swag.grid3(3, 5, 2)
+                expect parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.index] }
+                expect parallel for #gpu |ref a| at in shape { a[at.z] = at.x }
+                parallel for || at in shape { at.z = 2 }
+            }
+            """
+    let expected =
+        """
+            5:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 destination array for a volume
+            6:50 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at cell.index
+            7:35 sema_err_field_readonly: field 'z' of 'GridIndex3' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl GridIndex3' or through a public method
+            """
+    expectMessages(source, expected)
+}

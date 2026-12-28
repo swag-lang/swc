@@ -19,6 +19,16 @@ private const RangeText = """
     else if begin < end { let last = __rangeAllocator(null); defer discard __rangeAllocator(last); try body(begin, end) }
     }
 
+    func __parallelVolumeCount(area: u64, depth: u32)->u64
+    {
+        return Swag.__parallelVolumeCount(area, depth)
+    }
+
+    func __parallelVolumeCountFallible(area: u64, depth: u32)->u64 fail
+    {
+        return try Swag.__parallelVolumeCountFallible(area, depth)
+    }
+
     func __rangeAllocator(wanted: maybe Swag.IAllocator)->maybe Swag.IAllocator
     {
     let context  = Swag.getContext()
@@ -32,32 +42,46 @@ private const RangeText = """
 // Lowers a `parallel for`. The parser has made its body a closure that runs the iterations between two bounds.
 func lowerParallelFor(body: *Body, node: NodeId)
 {
-    let tree          = body.tree()
-    let program       = body.program
-    let flags         = tree.node(node).flags
-    let isFallible    = flags & NodeFlag.ParallelFallible != 0
-    let lowNode       = tree.child(node, Slot.ParallelForStmt.Low)
-    let low           = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
-    let upper         = tree.child(node, Slot.ParallelForStmt.High)
-    let domain        = evaluateValue(body, upper)
-    let lambda        = tree.child(node, Slot.ParallelForStmt.Closure)
-    var width, height = NoValue
+    let tree       = body.tree()
+    let program    = body.program
+    let flags      = tree.node(node).flags
+    let isFallible = flags & NodeFlag.ParallelFallible != 0
+    let lowNode    = tree.child(node, Slot.ParallelForStmt.Low)
+    let low        = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
+    let upper      = tree.child(node, Slot.ParallelForStmt.High)
+    let domain     = evaluateValue(body, upper)
+    let lambda     = tree.child(node, Slot.ParallelForStmt.Closure)
+    var width, height, depth = NoValue
     var high: Operand
-    if lowNode == 0 and not domain.isError() and isGrid2(program, domain.type)
+    let dimensions = lowNode == 0 and not domain.isError() ? gridDimensions(program, domain.type) : 0
+    if dimensions != 0
     {
-        // Snapshot both extents before evaluating captures. The product of two u32 fits in u64.
+        // Snapshot the extents before evaluating captures. The product of two u32 fits in u64.
         let address = body.addressOf(domain)
         width  = body.builder.load(.I32, address)
         height = body.builder.load(.I32, address, 4)
         let columns = body.builder.compute(.ExtendU, .I64, width)
         let rows    = body.builder.compute(.ExtendU, .I64, height)
         high = Operand.value(Native.U64, body.builder.compute(.Mul, .I64, columns, rows))
+        if dimensions == 3
+        {
+            depth = body.builder.load(.I32, address, 8)
+            if flags & NodeFlag.ParallelGpu == 0
+            {
+                discard loadContext(program)
+                let name  = isFallible ? "__parallelVolumeCountFallible" : "__parallelVolumeCount"
+                let count = runtimeOr(program, ref program.library.rangeScope, "parallel", RangeText, name)
+                let state = isFallible ? errorState(body) : NoValue
+                high = emitCall(body, .Call, targetOf(program, count), [high, Operand.value(Native.U32, depth)], Native.U64, {}, node, state)
+            }
+        }
     }
     else
     {
         high = body.detach(convert(body, domain, Native.U64, upper))
     }
 
+    let gridHeight = dimensions == 3 ? height : NoValue
     if flags & NodeFlag.ParallelGpu != 0
     {
         if not isFallible
@@ -68,22 +92,27 @@ func lowerParallelFor(body: *Body, node: NodeId)
 
         // Check the ordinary body even though the device runs a specialized kernel.
         var captures: Array!{Operand}
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width)
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, gridHeight)
         if not low.isError() and not high.isError() and not closure.isError()
         {
-            // The final anonymous field carries the width for the CPU partition only.
+            // The final anonymous extents serve only the CPU partition.
+            if depth != NoValue
+            {
+                discard captures.popBack()
+            }
+
             if width != NoValue
             {
                 discard captures.popBack()
             }
 
-            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice(), width, height)
+            lowerDeviceRange(body, node, lambda, low, high, captures.toSlice(), width, height, depth)
         }
 
         return
     }
 
-    let closure = width == NoValue ? evaluateValue(body, lambda) : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width)
+    let closure = width == NoValue ? evaluateValue(body, lambda) : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: gridHeight)
     if low.isError() or high.isError() or closure.isError()
     {
         return
@@ -101,18 +130,23 @@ func lowerParallelFor(body: *Body, node: NodeId)
 }
 
 // Only the runtime domain carries this contract, including through a type alias.
-private func isGrid2(program: *Program, type: TypeId)->bool
+private func gridDimensions(program: *Program, type: TypeId)->u32
 {
     if program.types.kindOf(type) != .Struct
     {
-        return false
+        return 0
     }
 
     let symbol = program.types.structOf(type).symbol
-    return symbol != 0 and
-           moduleOf(program, program.symbols[symbol].unit) == RuntimeModule and
-           program.symbols[symbol].parent == runtimeScope(program) and
-           program.names.get(program.symbols[symbol].name) == "Grid2"
+    if symbol == 0 or
+       moduleOf(program, program.symbols[symbol].unit) != RuntimeModule or
+       program.symbols[symbol].parent != runtimeScope(program)
+    {
+        return 0
+    }
+
+    let name = program.names.get(program.symbols[symbol].name)
+    return name == "Grid2" ? 2 : name == "Grid3" ? 3 : 0
 }
 
 // Every non-empty partition has a positive width. Its counter is already the absolute
@@ -120,14 +154,22 @@ private func isGrid2(program: *Program, type: TypeId)->bool
 func gridPoint(body: *Body, counter: Operand)->Operand
 {
     let builder = ref body.builder
-    let type    = runtimeType(body.program, "GridIndex2")
+    let volume  = body.gridHeight != NoValue
+    let type    = runtimeType(body.program, volume ? "GridIndex3" : "GridIndex2")
     var point   = body.addStorage(type)
     let index   = body.scalar(counter)
     let x       = builder.compute(.RemU, .I64, index, body.gridWidth)
-    let y       = builder.compute(.DivU, .I64, index, body.gridWidth)
+    let row     = builder.compute(.DivU, .I64, index, body.gridWidth)
+    let y       = volume ? builder.compute(.RemU, .I64, row, body.gridHeight) : row
+    if volume
+    {
+        let z = builder.compute(.DivU, .I64, row, body.gridHeight)
+        builder.store(.I32, point.first, point.bits + 8, builder.compute(.Truncate, .I32, z))
+    }
+
     builder.store(.I32, point.first, point.bits, builder.compute(.Truncate, .I32, x))
     builder.store(.I32, point.first, point.bits + 4, builder.compute(.Truncate, .I32, y))
-    builder.store(.I64, point.first, point.bits + 8, index)
+    builder.store(.I64, point.first, point.bits + (volume ? 16 : 8), index)
     body.gridPoint   = point.first
     body.gridCounter = index
     point.flags      = .Let

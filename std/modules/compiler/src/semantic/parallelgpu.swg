@@ -60,7 +60,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
 
 // The parser wraps the actual iteration in a one-loop range closure. Check that the only
 // write is to this iteration's element or reduction. No expression is evaluated again here.
-func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue)
+func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue)
 {
     let program  = body.program
     let tree     = body.tree()
@@ -83,7 +83,14 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         break
     }
 
-    let valid = sum or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    let valid  = sum or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    let volume = depth != NoValue
+    if volume and (not valid or source.name != 0)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 destination array for a volume"})
+        return
+    }
+
     if grid and not valid
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input"})
@@ -137,7 +144,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let transform  = source.name != 0
     let rangeEntry = affine ? "__parallelFill" : transform ? "__parallelTransform" : "__parallelKernel"
     let gridEntry  = transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let entry      = grid ? gridEntry : rangeEntry
+    let entry      = volume ? "__parallelVolumeKernel" : grid ? gridEntry : rangeEntry
     let symbol     = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
@@ -155,7 +162,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let expression = tree.child(stores[0], Slot.AssignStmt.Right)
-    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid)
+    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume)
     if shader.isError()
     {
         return
@@ -185,7 +192,15 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     {
         let columns = Operand.value(Native.U32, width)
         let rows    = Operand.value(Native.U32, height)
-        discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows], Native.Void, {}, node, errorState(body))
+        if volume
+        {
+            let layers = Operand.value(Native.U32, depth)
+            discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows, layers], Native.Void, {}, node, errorState(body))
+        }
+        else
+        {
+            discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows], Native.Void, {}, node, errorState(body))
+        }
     }
     else
     {
@@ -362,19 +377,24 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source, scalar: NameId, grid: bool)->Operand
+private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source, scalar: NameId, grid, volume: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
-    let words     = scalar != 0 ? 5_u32 : source != 0 ? 4_u32 : 3_u32
+    let words     = scalar != 0 ? 5_u32 : (source != 0 or volume) ? 4_u32 : 3_u32
     let rangePush = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
     let gridPush  = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
-    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: grid ? gridPush : rangePush})
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: volume ? "ParallelVolumePush" : grid ? gridPush : rangePush})
     device.members.add(IrLayoutMember{"values", 0, 0})
     device.members.add(IrLayoutMember{grid ? "width" : "count", 4, 0})
     device.members.add(IrLayoutMember{grid ? "height" : "first", 8, 0})
     device.resources.add(IrResource{kind: .Buffer, set: 0, binding: 2, layout: 0})
+    if volume
+    {
+        device.members.add(IrLayoutMember{"depth", 12, 0})
+    }
+
     if source != 0
     {
         device.members.add(IrLayoutMember{"source", 12, 0})
@@ -387,7 +407,11 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
     }
 
     var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1]}
-    if grid
+    if volume
+    {
+        shader.workgroup = [4, 4, 4]
+    }
+    else if grid
     {
         shader.workgroup = [8, 8, 1]
     }
@@ -420,9 +444,22 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
         let cell = builder.addBlock()
         builder.branch(builder.compare(.LtU, .I32, y, upper), cell, done)
         builder.begin(cell)
-        inputs.x  = x
-        inputs.y  = y
-        inputs.id = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, y, width), x)
+        inputs.x = x
+        inputs.y = y
+        var row = y
+        if volume
+        {
+            let z = builder.newValue(.I32)
+            builder.emit({op: .Extract, type: .I32, dst: z, a: ids, b: NoValue, detail: 2})
+            let voxel = builder.addBlock()
+            let depth = builder.load(.I32, push, 12)
+            builder.branch(builder.compare(.LtU, .I32, z, depth), voxel, done)
+            builder.begin(voxel)
+            inputs.z = z
+            row      = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, z, upper), y)
+        }
+
+        inputs.id = builder.compute(.Add, .I32, builder.compute(.Mul, .I32, row, width), x)
     }
     else
     {
@@ -485,6 +522,7 @@ private struct KernelInputs
     parameter: IrValue = NoValue
     x:         IrValue = NoValue
     y:         IrValue = NoValue
+    z:         IrValue = NoValue
 }
 
 // A typed u32 computation, with a conservative upper bound for every legal iteration.
@@ -528,7 +566,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     if inputs.y != NoValue and tree.kindOf(node) == .MemberAccessExpr
     {
-        // Both coordinates are below the cell count of a non-empty grid.
+        // All coordinates are below the cell count of a non-empty grid.
         if gridField(body, node, inputs.index, "x")
         {
             return {inputs.x, inputs.last}
@@ -537,6 +575,11 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         if gridField(body, node, inputs.index, "y")
         {
             return {inputs.y, inputs.last}
+        }
+
+        if inputs.z != NoValue and gridField(body, node, inputs.index, "z")
+        {
+            return {inputs.z, inputs.last}
         }
     }
 

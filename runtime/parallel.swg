@@ -32,6 +32,50 @@ public struct GridIndex2
     }
 }
 
+// A volume whose columns vary fastest, followed by rows, then layers.
+public struct Grid3
+{
+    public readonly
+    {
+        width:  u32
+        height: u32
+        depth:  u32
+    }
+}
+
+// Builds a three-dimensional domain for `parallel for`. A zero extent contains no cells.
+public func grid3(width, height, depth: u32)->Grid3 => {width, height, depth}
+
+// The logical coordinates of an iteration of a three-dimensional `parallel for`.
+public struct GridIndex3
+{
+    public readonly
+    {
+        x:     u32     // Zero-based column.
+        y:     u32     // Zero-based row within the layer.
+        z:     u32     // Zero-based layer.
+        index: u64     // Row-major index, (z * height + y) * width + x.
+    }
+}
+
+// The area of a layer fits in u64, but its product with the depth may not.
+#[Swag.NoDoc]
+internal func __parallelVolumeCountFallible(area: u64, depth: u32)->u64 fail
+{
+    if depth != 0 and area > U64.Max / depth
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds the 64-bit index width"}
+    }
+
+    return area * depth
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeCount(area: u64, depth: u32)->u64
+{
+    return expect __parallelVolumeCountFallible(area, depth)
+}
+
 private struct ParallelProfile
 {
     entry:        AtomicValue!{u64}
@@ -1632,6 +1676,43 @@ internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u3
     }
 
     try provider(kernel, write, read, width, height, scalar)
+}
+
+private alias ParallelVolumeProvider = func(*const ShaderCode, [..] u32, u32, u32, u32) fail
+private var g_ParallelVolumeProvider: maybe ParallelVolumeProvider
+
+// Registers the optional synchronous provider for generated three-dimensional kernels.
+#[Swag.NoDoc]
+public func registerParallelVolumeProvider(provider: ParallelVolumeProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelVolumeProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeKernel(kernel: *const ShaderCode, values: [..] u32, width, height, depth: u32) fail
+{
+    let count = try __parallelVolumeCountFallible(cast(u64, width) * height, depth)
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds the destination or the device index width"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelVolumeProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], width, height, depth)
 }
 
 private alias ParallelSumProvider = func([..] const u32)->u64 fail

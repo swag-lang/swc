@@ -166,9 +166,10 @@ struct Body
     isConstant:     bool                         // Only compile-time values are accepted
     isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
     isJoining:      bool                         // The left side of an assignment that joins a value to a reduction
-    gridPoint:      IrValue = NoValue            // Storage of the immutable two-dimensional index
+    gridPoint:      IrValue = NoValue            // Storage of the immutable grid index
     gridCounter:    IrValue = NoValue            // Underlying flat counter read by gridPoint.index
     gridWidth:      IrValue = NoValue            // Width of the enclosing parallel grid, or NoValue
+    gridHeight:     IrValue = NoValue            // Height for a three-dimensional partition, or NoValue
     reductions:     Array!{Reduction}            // What the function joins at its end
     isLooking:      bool                         // The value of the expression is not needed, only its type
     namesGroup:     bool                         // A clause `ends` is read, which can name a group
@@ -638,7 +639,7 @@ impl Body
         case .Place:
             // Preserve the compiler-generated counter as the index of the turn, including
             // in the proof that different turns write disjoint elements of an array.
-            if value.first == .gridPoint and .gridPoint != NoValue and value.type == Native.U64 and value.bits == 8
+            if value.first == .gridPoint and .gridPoint != NoValue and value.type == Native.U64 and value.bits == (.gridHeight == NoValue ? 8 : 16)
             {
                 return .gridCounter
             }

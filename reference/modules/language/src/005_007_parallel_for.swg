@@ -136,6 +136,42 @@ The same arithmetic checks as for numeric ranges apply.
 }
 
 /**
+# A Three-Dimensional Grid
+
+'Swag.grid3(width, height, depth)' produces a 'Swag.Grid3'. A
+'Swag.GridIndex3' has read-only 'u32' coordinates 'x', 'y' and 'z'.
+Its 'u64' index is '(z * height + y) * width + x'. A zero extent
+makes the entire grid empty. The CPU partition captures the width and
+height in eight bytes after the user captures, aligned to four.
+
+The product of three 'u32' extents can exceed 'Swag.U64.Max'. A fallible
+loop reports 'Swag.ParallelComputeRangeError' before the first iteration.
+A plain loop stops on overflow. Use 'catch' for dimensions from an
+untrusted source.
+
+With '#gpu', capture one fixed array of 'u32' by reference and assign
+one element at 'cell.index'. Use the coordinates and the index cast to
+'u32' in the expression. The total must fit in the array and in 'u32'.
+The compiler generates 4 by 4 by 4 workgroups with a guard on each axis.
+*/
+#test
+{
+    var voxels: [30] u32
+    let shape = Swag.grid3(3, 5, 2)
+    parallel for |ref voxels| cell in shape
+    {
+        voxels[cell.index] = 100 * cell.z + 10 * cell.y + cell.x
+    }
+
+    Swag.require(voxels[14] == 42 and voxels[15] == 100)
+    Swag.require(voxels[29] == 142)
+    expect parallel for #gpu |ref voxels| cell in Swag.grid3(3, 5, 0)
+    {
+        voxels[cell.index] = 100 * cell.z + 10 * cell.y + cell.x
+    }
+}
+
+/**
 # Requesting GPU Execution
 
 'parallel for #gpu' waits for a hardware device to finish. Handle a possible

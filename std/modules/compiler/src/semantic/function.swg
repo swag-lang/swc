@@ -710,13 +710,22 @@ private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
     body.gridPoint = NoValue
     body.gridCounter = NoValue
     body.gridWidth = NoValue
+    body.gridHeight = NoValue
     for i in info.captureCount
     {
         let item  = body.program.closureCaptures[info.firstCapture + i]
         if item.token == NoToken
         {
-            let width = body.builder.load(.I32, address, item.offset)
-            body.gridWidth = body.builder.compute(.ExtendU, .I64, width)
+            let extent = body.builder.compute(.ExtendU, .I64, body.builder.load(.I32, address, item.offset))
+            if body.gridWidth == NoValue
+            {
+                body.gridWidth = extent
+            }
+            else
+            {
+                body.gridHeight = extent
+            }
+
             continue
         }
 

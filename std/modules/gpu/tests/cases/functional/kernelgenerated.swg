@@ -179,3 +179,34 @@ private func runGridTransform(shader: *const Swag.ShaderCode, values: [..] u32, 
         }
     }
 }
+
+private func runVolume(shader: *const Swag.ShaderCode, values: [..] u32, width, height, depth: u32) fail
+{
+    let cpu = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    try parallelVolumeOn(cpu, shader, values, width, height, depth)
+}
+
+#test
+{
+    Swag.registerParallelVolumeProvider(ref runVolume)
+    defer Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
+    var actual, expected: [128] u32
+    let shape = Swag.grid3(5, 3, 7)
+    parallel for #cpu |ref expected| at in shape
+    {
+        expected[at.index] = 1000 * at.z + 100 * at.y + at.x + cast(u32, at.index)
+    }
+
+    expect parallel for #gpu |ref actual| at in shape
+    {
+        actual[at.index] = 1000 * at.z + 100 * at.y + at.x + cast(u32, at.index)
+    }
+
+    for value, i in actual
+    {
+        Swag.require(value == expected[i])
+    }
+
+    Swag.require(actual[14] == 218 and actual[15] == 1015 and actual[104] == 6308)
+}

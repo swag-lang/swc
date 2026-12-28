@@ -47,7 +47,7 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 }
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue)->Operand
+func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -62,7 +62,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values, gridWidth)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values, gridWidth, gridHeight)
     {
         return Operand.error()
     }
@@ -166,7 +166,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand}, gridWidth: IrValue)->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand}, gridWidth, gridHeight: IrValue)->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -253,15 +253,20 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
 
     if gridWidth != NoValue
     {
-        // Append an anonymous field, keeping every user capture at its ordinary offset.
+        // Append anonymous extents, keeping every user capture at its ordinary offset.
         let offset = (end + 3) & ~3_u64
-        if offset + 4 > ClosureCaptureSize
+        if offset + (gridHeight == NoValue ? 4 : 8) > ClosureCaptureSize
         {
             return not body.rejectToken(.SemaErrClosureCaptureTooLarge, children[children.count - 1], {"type", "u32"}, {"value", Format.toString("%", ClosureCaptureSize)}).isError()
         }
 
         captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset, isFixed: true})
         values.add(Operand.value(Native.U32, gridWidth))
+        if gridHeight != NoValue
+        {
+            captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset + 4, isFixed: true})
+            values.add(Operand.value(Native.U32, gridHeight))
+        }
     }
 
     return isRight

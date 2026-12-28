@@ -733,7 +733,12 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     let skinned = world.instanceOf(0)
     let morph   = world.instanceOf(4)
     let posed   = [Matrix4x4.createTranslation({0, 9, 0})]
+    let bindDepth = world.depthRevision
     world.setJointMatrices(skinned, posed)
+    let posedDepth = world.depthRevision
+    Swag.require(posedDepth != bindDepth)
+    world.setJointMatrices(skinned, posed)
+    Swag.require(world.depthRevision == posedDepth)
 
     var cursor = world.changeCursor()
     scene.nodes[1].translation.x = 5

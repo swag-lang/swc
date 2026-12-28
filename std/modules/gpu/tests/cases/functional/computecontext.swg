@@ -39,14 +39,14 @@ func fill(push: FillPush)
     let shader = Swag.shaderOf(fill)
     let push   = FillPush{entry.index, Count}
     var commands: CommandList
-    expect context.dispatch(ref commands, shader, push, 0)
-    requireError(try context.dispatch(ref commands, shader, Count, Count))
+    expect context.dispatch(ref commands, fill, push, 0)
+    requireError(try context.dispatchCode(ref commands, shader, Count, Count))
     Swag.require(commands.isEmpty())
 
     commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
-    expect context.dispatch(ref commands, shader, push, Count)
+    expect context.dispatch(ref commands, fill, push, Count)
     commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .ShaderWrite))
-    expect context.dispatch(ref commands, shader, push, Count)
+    expect context.dispatchCode(ref commands, shader, push, Count)
     commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
     commands.copyBuffer(buffer, 0, readback, 0, Bytes)
 
@@ -78,4 +78,41 @@ func fill(push: FillPush)
     {
         Swag.require(Slice.loadAt!{u32}(values, cast(u64, index) * 4) == 100 + 3 * index)
     }
+}
+
+struct AddPush
+{
+    values: Canvas.Elements!{u32}
+    count:  u32
+}
+
+#[Swag.Shader.Compute(4)]
+func add(push: AddPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    if index < push.count
+    {
+        push.values[index] += 10
+    }
+}
+
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    var context: ComputeContext
+    expect context.open(device)
+    defer context.close()
+
+    var values: [3] u32 = [5, 6, 7]
+    let bind = func||(buffer: Canvas.Elements!{u32})->AddPush => {buffer, 3}
+    expect context.dispatchToBuffer(add, values, bind, 3)
+    Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
+
+    let bytes  = Slice.asMutableBytes(values)
+    let shader = Swag.shaderOf(add, AddPush)
+    requireError(try context.dispatchBufferBytes(shader, bytes[until 11], bind, 3))
+    Swag.require(values[0] == 15 and values[1] == 16 and values[2] == 17)
+    expect context.dispatchBufferBytes(shader, bytes, bind, 3)
+    Swag.require(values[0] == 25 and values[1] == 26 and values[2] == 27)
 }

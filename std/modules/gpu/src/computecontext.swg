@@ -53,6 +53,15 @@ impl ComputeContext
         deref me = {}
     }
 
+    // Records a named compute function with its declared push constant type.
+    //
+    // See [[Gpu.ComputeContext.dispatchCode]] for the extent and resource contract.
+    #[Swag.Macro]
+    mtd dispatch!{T}(commands: *CommandList, entry: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    {
+        try .dispatchCode(commands, Swag.shaderOf(entry, T), push, width, height, depth)
+    }
+
     // Records a shader to run over the given number of invocations in each dimension.
     //
     // The shader must be a compute stage, with a workgroup size for each dimension and a
@@ -60,7 +69,7 @@ impl ComputeContext
     // The shader must skip trailing invocations when a workgroup crosses the extent.
     // Dimension zero leaves the list unchanged. On failure the list is unchanged.
     // The list copies the push constants. Keep the shader code alive and immutable until close.
-    mtd dispatch!{T}(commands: *CommandList, shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    mtd dispatchCode!{T}(commands: *CommandList, shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
         where ends commands.commands
         where .pipelines keeps shader
     {
@@ -73,19 +82,96 @@ impl ComputeContext
         let pipeline = try .pipelineOf(shader)
         recordComputeDispatch(commands, pipeline, shader, push, width, height, depth)
     }
+
+    // Runs a named compute function with the buffer binding produced by `bind`.
+    //
+    // See [[Gpu.ComputeContext.dispatchBuffer]] for the transfer and completion contract.
+    #[Swag.Macro]
+    mtd dispatchToBuffer!{T, P}(entry: #code, values: [..] T,
+                                bind: func||(Canvas.Elements!{T})->P,
+                                width: u32, height: u32 = 1, depth: u32 = 1) fail
+    {
+        try .dispatchBuffer(Swag.shaderOf(entry, P), values, bind, width, height, depth)
+    }
+
+    // Runs a compute shader with one read/write storage buffer and waits for the result.
+    //
+    // The device starts with a copy of `values`. Elements can be numbers, vectors or arrays of these.
+    // The binding callback packs the returned buffer
+    // view into the shader's push constant type. Constants or logical extents can be captured by
+    // the callback. Empty data or extent returns without recording work. Success copies results
+    // back to the caller. On failure, `values` retains its original content.
+    mtd dispatchBuffer!{T, P}(shader: *const Swag.ShaderCode, values: [..] T,
+                              bind: func||(Canvas.Elements!{T})->P,
+                              width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        try .dispatchBufferBytes(shader, Slice.asMutableBytes(values), bind, width, height, depth)
+    }
+
+    // Runs a compute shader over packed bytes, binding those bytes as elements of `T` on the device.
+    //
+    // Use this for a packed pixel format whose host ownership is a byte slice. The byte count
+    // must be a whole number of elements. As in [[Gpu.ComputeContext.dispatchBuffer]], the caller's
+    // bytes are updated only after completion and readback.
+    mtd dispatchBufferBytes!{T, P}(shader: *const Swag.ShaderCode, bytes: [..] u8,
+                                   bind: func||(Canvas.Elements!{T})->P,
+                                   width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        #assert(#sizeof(T) > 0)
+        if bytes.count % #sizeof(T) != 0
+        {
+            fail Errors.BadParameterError{"The byte count is not a whole number of compute buffer elements"}
+        }
+
+        if bytes.count == 0 or width == 0 or height == 0 or depth == 0
+        {
+            return
+        }
+
+        try checkComputeDispatch(shader, #sizeof(P))
+        let device = try .openedDevice()
+
+        let size  = bytes.count
+        let buffer = try device.createBuffer({size: size, usage: .Storage | .CopySource}, bytes)
+        defer device.destroyBuffer(buffer)
+        let entry = try device.createBufferDescriptor(buffer, 0, size)
+        defer device.destroyDescriptor(entry)
+        let readback = try device.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+        defer device.destroyBuffer(readback)
+
+        var commands: CommandList
+        commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
+        try .dispatchCode(ref commands, shader, bind({entry.index}), width, height, depth)
+        commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
+        commands.copyBuffer(buffer, 0, readback, 0, size)
+        try device.wait(try device.submit({lists: [ref commands]}))
+        try device.invalidateBuffer(readback, 0, size)
+        let returned = try device.mapBuffer(readback)
+        Slice.copy(bytes, returned[until size])
+    }
 }
 
 private impl ComputeContext
 {
+    mtd const openedDevice()->IDevice fail
+        where result from me
+    {
+        if let device = .device
+        {
+            return device
+        }
+
+        fail Errors.BadParameterError{"The compute context must be open before dispatch"}
+    }
+
     mtd pipelineOf(shader: *const Swag.ShaderCode)->PipelineHandle fail
         where .pipelines keeps shader
     {
-        let device = .device
-        if not device
-        {
-            fail Errors.BadParameterError{"The compute context must be open before dispatch"}
-        }
-
+        let device = try .openedDevice()
         for entry in .pipelines where entry.shader.constantSize == shader.constantSize and entry.shader.name == shader.name
         {
             if Slice.equals(entry.shader.words, shader.words)

@@ -1,0 +1,55 @@
+// Runs the same typed dispatch on a CPU-only host or on a selected physical GPU.
+// Run with `hardware` to require a physical adapter.
+
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+struct FillPush
+{
+    values: Gpu.Canvas.Elements!{u32}
+    count:  u32
+}
+
+#[Swag.Shader.Compute(4)]
+func fill(push: FillPush)
+{
+    let index = Swag.Shader.globalInvocationId().x
+    if index < push.count
+    {
+        push.values[index] = 100 + 3 * index
+    }
+}
+
+func computeValues(gpu: IDevice) fail
+{
+    var compute: ComputeContext
+    try compute.open(gpu)
+    defer compute.close()
+
+    const Count = 13_u32
+    var values: [Count] u32
+    let bind = func||(buffer: Gpu.Canvas.Elements!{u32})->FillPush => {buffer, Count}
+    try compute.dispatchToBuffer(fill, values, bind, Count)
+    for value, index in values
+    {
+        Swag.require(value == 100 + 3 * cast(u32, index))
+    }
+
+    Console.println("Computed and verified 13 values.")
+}
+
+#main
+{
+    for arg in Env.arguments() where arg == "hardware"
+    {
+        let device = try VulkanDevice.open({requireHardwareCompute: true})
+        defer VulkanDevice.close(device)
+        try computeValues(device)
+        return
+    }
+
+    let device = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    try computeValues(device)
+}

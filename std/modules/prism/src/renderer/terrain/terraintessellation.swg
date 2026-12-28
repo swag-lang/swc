@@ -363,12 +363,12 @@ internal impl TerrainRefinement
         }
 
         let renderer = unwrap cells.renderer
-        renderer.finishFrames()
         if not renderer.device.isComplete(.ticket)
         {
             return
         }
 
+        renderer.finishFrames()
         .ticket = {}
         for ref patch in .patches where patch.queued
         {

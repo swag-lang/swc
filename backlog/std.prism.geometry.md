@@ -1146,9 +1146,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile TerrainRefinement and TerrainMorph during flight, reversal, and a
   stationary camera at the geometry budget. Count pending slots, completed tickets,
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
-- Evidence: a selected patch that fails the geometry budget can still trigger a frame
-  join before allocation. Active transitions also join when publishing or retiring
-  buffers a renderer job can still borrow.
+- Evidence: refinement and morph poll their device ticket before joining the renderer.
+  A delayed completion regression preserves the in-flight CPU frame until the result
+  can publish. A selected patch that fails the geometry budget can still trigger a
+  join before allocation.
 - Done when: quantify p95 and p99 waits with refinement off, steady and changing.
   Skip joins for requests that cannot allocate if the trace shows a stall. Verify
   camera, depth and shadow agreement under delayed completion and cancellation.

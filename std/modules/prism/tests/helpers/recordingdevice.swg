@@ -740,7 +740,10 @@ impl RecordingDevice
     // Marks every submission of every queue complete.
     mtd completeAll()
     {
-        .queueDone = .queueValues
+        for value, queue in .queueValues
+        {
+            Swag.atomicStore(ref .queueDone[queue], value)
+        }
     }
 
     // Returns the bytes of the frame record that the first forward draw of `pass` reads.
@@ -1179,7 +1182,7 @@ impl Prism.IDevice for RecordingDevice
         .queueValues[queue] += 1
         if not .holdQueues
         {
-            .queueDone[queue] = .queueValues[queue]
+            Swag.atomicStore(ref .queueDone[queue], .queueValues[queue])
         }
 
         batch.ticket = {desc.queue, .queueValues[queue]}
@@ -1187,16 +1190,16 @@ impl Prism.IDevice for RecordingDevice
         return {desc.queue, .queueValues[queue]}
     }
 
-    mtd impl isComplete(ticket: Prism.SubmitTicket)->bool => ticket.value <= .queueDone[cast(u32, ticket.queue)]
+    mtd impl isComplete(ticket: Prism.SubmitTicket)->bool => ticket.value <= Swag.atomicLoad(ref .queueDone[cast(u32, ticket.queue)])
 
     mtd impl wait(ticket: Prism.SubmitTicket) fail
     {
         let queue = cast(u32, ticket.queue)
         Swag.require(ticket.value <= .queueValues[queue], "a wait names work never submitted")
-        if ticket.value > .queueDone[queue]
+        if not .isComplete(ticket)
         {
             .waited += 1
-            .queueDone[queue] = ticket.value
+            Swag.atomicStore(ref .queueDone[queue], ticket.value)
         }
     }
 
@@ -1484,7 +1487,7 @@ impl Prism.IDevice for RecordingDevice
         .queueValues[queue] += 1
         if not .holdQueues
         {
-            .queueDone[queue] = .queueValues[queue]
+            Swag.atomicStore(ref .queueDone[queue], .queueValues[queue])
         }
 
         let ticket = Prism.SubmitTicket{.Graphics, .queueValues[queue]}

@@ -226,6 +226,7 @@ internal struct ImageStreaming
     evicted:      u64
 
     // Residency (imageresidency.swg), kept between frames to allocate nothing in a steady state.
+    maxSamplerAnisotropy: f32 = 1                   // Device limit used when estimating the filtered footprint.
     viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
     frame:             u64                         // Frames pumped since creation.
     residentBytes:     u64                         // GPU bytes the textures of every image hold.
@@ -295,7 +296,8 @@ internal impl ImageStreaming
             result.planner.scheduler = scheduler
         }
 
-        result.compression = features.preferredTextureCompression()
+        result.compression          = features.preferredTextureCompression()
+        result.maxSamplerAnisotropy = features.maxSamplerAnisotropy
         if cache and vulkanBc7 and features.samplesFormat(.Bc7)
         {
             result.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()

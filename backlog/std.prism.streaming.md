@@ -813,8 +813,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
-- Next: First verify whole-mip demand and filtering against std.prism.streaming.018,
-  std.prism.streaming.019 and std.prism.streaming.051.
+- Next: First verify whole-mip demand and filtering against std.prism.streaming.018
+  and std.prism.streaming.019.
   Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
   demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
   std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
@@ -1341,26 +1341,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a later visible base can advance during the drain,
   preparation stays within its budget, and older work progresses.
 - Related: std.prism.streaming.003
-
-### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
-
-- Tags: #bug #optim #memory #rendering #image #3d #streaming
-- Evidence: image demand collapses a slot's texture transform
-  to the square root of its area scale. A transform of (16, 1/16)
-  therefore leaves demand unchanged. On a head-on quad under
-  isotropic mip filtering it increases the largest texture
-  derivative by sixteen and shifts sampling by four mip levels.
-- Next: compare two such bindings with identical projected
-  coverage and an isotropic mip sampler. Use directional texture
-  footprint and the actual sampler when ranking detail, or
-  use measured mip feedback where available.
-- Next: Use a per-mip color ramp, rotate the reciprocal stretch through 90° and compare
-  isotropic and 4×, 8× and 16× anisotropic views. Log both footprint axes and compare against
-  shader reads and the ray control in std.prism.gi.037.
-- Done when: the residency plan can drop unused fine mips for
-  the stretched binding while preserving detail required by
-  anisotropic sampling.
-- Related: std.prism.streaming.001
 
 ### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
 

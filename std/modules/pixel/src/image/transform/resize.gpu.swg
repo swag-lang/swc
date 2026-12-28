@@ -8,7 +8,7 @@ public impl Image
     //
     // Cpu and Auto use the eager [[Pixel.Image.resize]] implementation. Gpu supports nearest
     // sampling on valid packed images and weighted sampling on straight RGBA8 or BGRA8
-    // and bounded RGBAF32 images. Weighted modes require strict 32-bit float controls.
+    // and bounded RGBF32 or RGBAF32 images. Weighted modes require strict 32-bit float controls.
     // The operation borrows a supplied hardware compute device for the call. Failure leaves the
     // previous image untouched.
     mtd resize(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail

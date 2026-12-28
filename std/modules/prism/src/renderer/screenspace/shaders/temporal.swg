@@ -185,7 +185,7 @@ private func surfaceHistory(push: *const TemporalPush, view: *const ScreenView, 
 }
 
 // The offsets of the four taps of the gather, which a quarter turn takes from one to the next.
-private struct GatherTaps
+struct GatherTaps
 {
     offset:  S32x2
     tangent: S32x2     // Pixels along an entering edge, when the taps keep one pair on the receiver.
@@ -193,21 +193,39 @@ private struct GatherTaps
     weight:  f32
 }
 
+// A new gather has no history to average out tile noise, even on a still camera.
+// Retire the compact stratified pattern over the confidence ramp of historyConfidence.
+func gatherWarmup(age: u32)->f32 => 1 - smoothstep(3, 14, cast(f32, age))
+
+// Each of the nine signal texels in the reconstruction kernel samples a different
+// quadrant offset. A quarter turn preserves its distance and Gaussian weight.
+func stationaryGatherTaps(cell: S32x2, coverage, warmup: f32)->GatherTaps
+{
+    let isAxial = ((cell.x ^ cell.y) & 1) == 0
+    var result  = GatherTaps{offset: [isAxial ? 0 : -12, -12], weight: (isAxial ? 1.5_f32 : 1.0_f32) * mix(1.0_f32, 0.15, smoothstep(0.25, 0.9, coverage))}
+    if warmup > 0
+    {
+        // Reach the neighboring tiles without spreading a contact shadow as far as a pan.
+        let phase: S32x2 = [cell.x % 3, cell.y % 3]
+        let compact      = cast(F32x2, phase * 6 + 4)
+        result.weight = mix(result.weight, 4 * Swag.exp2(-Swag.vecDot(compact, compact) / 192), warmup)
+        let tap = mix(cast(F32x2, Swag.abs(result.offset)), compact, warmup)
+        result.offset = cast(S32x2, tap * 0.5 + 0.5) * 2
+    }
+
+    return result
+}
+
 // Returns the taps of a signal texel that stands for the pixel around `p`, for a motion of `travel` pixels.
 private func gatherTaps(push: *const TemporalPush, view: *const ScreenView, cell: S32x2, p, travel: F32x2, coverage, facing, moving: f32)->GatherTaps
 {
-    // At rest alternate axes and diagonals. A well covered surface keeps its local detail while the history averages independent
-    // samples.
-    let isAxial = ((cell.x ^ cell.y) & 1) == 0
-    var result  = GatherTaps{offset: [isAxial ? 0 : -12, -12], weight: (isAxial ? 1.5_f32 : 1.0_f32) * mix(1.0_f32, 0.15, smoothstep(0.25, 0.9, coverage))}
+    var result = stationaryGatherTaps(cell, coverage, gatherWarmup(push.probeAge))
     if moving <= 0
     {
         return result
     }
 
-    // In motion the nine signal texels reconstructed together can all see the same probe. Distribute their four taps over a 6 by
-    // 6 grid instead. Rotating a quadrant preserves the radius, so each lane computes one Gaussian weight. The plane test still
-    // rejects other surfaces.
+    // In motion spread the same four taps per texel over a wider grid.
     let phase: S32x2 = [cell.x % 3, cell.y % 3]
     let quadrant     = cast(F32x2, phase * 12 + 6)
 
@@ -906,9 +924,9 @@ private func accumulate!{Signal: TemporalSignal, GroupWidth: s32}(push: *const T
     if Signal == .Gather
     {
         // Nearby texels often share the same rays. Their spread underestimates the true variance, particularly on a flat wall during a
-        // pan. In motion each phase of the 3 by 3 kernel carries a different stratum. Equal phase weights avoid imprinting that pattern.
+        // pan. Give the nine strata equal weight during warmup or motion to avoid imprinting the sampling pattern.
         clip   = 0.005
-        phased = smoothstep(0.35, 1.8, speed)
+        phased = mix(gatherWarmup(push.probeAge), 1.0_f32, smoothstep(0.35, 1.8, speed))
     }
 
     if Signal == .Reflections

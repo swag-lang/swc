@@ -13,6 +13,15 @@ func keepStreamRead(device: *VulkanDevice, loader: *Streaming.Loader, request: S
     try device.onStreamRetired(func|loader, claim|() { loader.release(claim) })
 }
 
+// Reclamation the stream owners have yet to publish after a base upload was refused.
+#[Swag.EnumFlags]
+enum StreamTrim: u8
+{
+    None   = 0
+    Images = 1
+    Meshes = 2
+}
+
 // One ready delivery eligible for the device's remaining memory.
 struct StreamingUpload
 {
@@ -109,20 +118,29 @@ internal impl Renderer
     mtd pumpStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped: bool = false, viewDemandOnly = false, budget: StreamingFrameBudget = {}) fail
     {
         .streamUploads.clear()
+        var trim           = .streamTrim
+        let trimming       = trim != .None
         var imageBaseReady = false
         var meshBaseReady  = false
         let preparing      = .frameProfiler.beginJob("stream prepare")
         let readyImages    = images and images.planAvailable() ? images : null
         if let ready = readyImages
         {
+            var published = false
             if let planner = ready.planner
             {
-                try .takeImagePlan(ready, planner, .streamTrim ? 0_u64 : .imageMemoryBudget, .imageUploadBudget, viewDemandOnly)
+                published = try .takeImagePlan(ready, planner, trimming ? 0_u64 : .imageMemoryBudget, .imageUploadBudget, viewDemandOnly)
             }
             else
             {
                 ready.viewDemandOnly = viewDemandOnly
-                try .prepareImageUploads(ready, .streamTrim, preparing)
+                try .prepareImageUploads(ready, trimming, preparing)
+                published = not ready.dropsPending
+            }
+
+            if published or ready.active.items.isEmpty()
+            {
+                trim &= ~StreamTrim.Images
             }
 
             if let planner = ready.planner
@@ -138,7 +156,11 @@ internal impl Renderer
 
         if meshes
         {
-            .prepareMeshUploads(meshes, .streamTrim)
+            if .prepareMeshUploads(meshes, trimming)
+            {
+                trim &= ~StreamTrim.Meshes
+            }
+
             let count = meshes.ready.count
             let first = meshes.planner and count ? meshes.planner.nextUpload % count : 0
             let batch = meshes.planner ? Math.min(count, 64) : count
@@ -252,9 +274,22 @@ internal impl Renderer
 
         .frameProfiler.endJob(writing)
 
-        // A refusal of visible base data takes optional detail out of the next plan. Its memory
-        // remains charged until the GPU finishes with it, so denied deliveries remain queued.
-        .streamTrim = blockedBase
+        // A busy owner keeps its trim request until its drop work is published. The device
+        // continues to charge retired resources until the GPU finishes with them.
+        if blockedBase
+        {
+            if .imageStreaming or images
+            {
+                trim |= .Images
+            }
+
+            if .meshStreaming or meshes
+            {
+                trim |= .Meshes
+            }
+        }
+
+        .streamTrim = trim
         if meshes
         {
             if let planner = meshes.planner
@@ -293,7 +328,7 @@ internal impl Renderer
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
-                catch .pumpMeshClusters(meshes, blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
+                catch .pumpMeshClusters(meshes, trimming or blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {
@@ -308,7 +343,7 @@ internal impl Renderer
             let finishing = .frameProfiler.beginJob("stream finish images")
             if ready.planner
             {
-                ready.startPlan(.imageMemoryBudget, .imageUploadBudget, .streamTrim, viewDemandOnly)
+                ready.startPlan(.imageMemoryBudget, .imageUploadBudget, .streamTrim != .None, viewDemandOnly)
             }
             else
             {

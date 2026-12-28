@@ -32,7 +32,7 @@ impl Renderer
     // it joins the residency plans in flight.
     mtd isStreamingSettled()->bool
     {
-        if .hasFrameInFlight() or .hasTracedStreamingWork() or .reflectionCaptureSources.pending
+        if .hasFrameInFlight() or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None
         {
             return false
         }
@@ -548,7 +548,7 @@ internal impl Renderer
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending
+        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None
         {
             return true
         }
@@ -756,7 +756,7 @@ internal impl Renderer
         }
 
         profiler.endJob(memory)
-        let wasTrimming = .streamTrim
+        let wasTrimming = .streamTrim != .None
         if .device is VulkanDevice as vulkan
         {
             let device: *VulkanDevice = vulkan

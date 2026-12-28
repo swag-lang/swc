@@ -360,3 +360,84 @@ using Core
     Swag.check(admitted(2048, 2048, false, true) == 0, "the plan prefetches after a switch to measured demand")
     Swag.check(admitted(2048, 2048, true, false) == 1, "a stricter plan must still load")
 }
+
+// A denied visible upload asks for reclamation even while its trim plan waits for the worker.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let png   = expect image.encode("base.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("base.png", bytes)
+
+    var wake = Sync.Event.create()
+    var held: Swag.Work
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    defer scheduler.executor.close()
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+    expect renderer.upload(ref scene)
+    let meshes = renderer.ensureMeshStreaming()
+    let images = unwrap renderer.imageStreaming
+    images.loader.waitFor(images.images[0].whole)
+
+    let planner = Memory.new!{ImagePlanner}()
+    images.planner = planner
+    planner.scheduler = ref scheduler
+    planner.demand.resize(1)
+    planner.demandFrame = 1
+    planner.demand[0]   = {frame: 1, scale: 4, coverage: 0.25}
+    images.startPlan(renderer.imageMemoryBudget, renderer.imageUploadBudget, trim: false, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(planner.baseReady)
+
+    device.textureDenials = 1
+    scope
+    {
+        defer
+        {
+            wake.signal()
+            held.wait()
+        }
+
+        let gate = ref wake
+        scheduler.submit(ref held, func|gate|() { gate.wait() })
+        expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+        Swag.require(renderer.streamTrim and device.textureDenials == 0)
+        Swag.require(not images.planAvailable())
+
+        expect renderer.admitStreaming(images, meshes, capped: true, viewDemandOnly: false, budget: {})
+        Swag.check(renderer.streamTrim, "a mesh-only service pass forgot the pending image trim")
+        Swag.require(images.images[0].stage != .Complete)
+    }
+
+    planner.work.wait()
+    Swag.require(planner.ready and planner.budget == 0)
+
+    // The old trim exceeds the new upload allowance. The renderer must request its replacement.
+    let uploadBudget = renderer.imageUploadBudget
+    renderer.setImageUploadBudget(1024)
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(renderer.streamTrim and planner.ready and planner.budget == 0 and planner.uploadBudget == 1024)
+    Swag.require(images.images[0].stage != .Complete)
+
+    // A second denial before publication renews the request. The stricter plan still applies when room returns.
+    renderer.setImageUploadBudget(uploadBudget)
+    device.textureDenials = 1
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(renderer.streamTrim and device.textureDenials == 0)
+    expect renderer.pumpStreaming(images, meshes, capped: true, viewDemandOnly: false)
+    planner.work.wait()
+    Swag.require(images.images[0].stage == .Complete and not renderer.streamTrim)
+}

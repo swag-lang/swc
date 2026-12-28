@@ -323,7 +323,7 @@ impl Renderer
         }
 
         let before = .reflectionCaptureTable.bytes
-        if .streamTrim or wasTrimming
+        if .streamTrim != .None or wasTrimming
         {
             if before
             {

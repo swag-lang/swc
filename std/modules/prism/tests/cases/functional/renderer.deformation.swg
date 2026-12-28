@@ -2,6 +2,35 @@
 
 using Core, Core.Math, Gpu.Vulkan
 
+// Geometric growth can cross the device limit before the actual row count does.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 10 * #sizeof(Vector4)
+    let gpu: IDevice = ref device
+    var buffer: ElementArray
+    defer buffer.release(gpu)
+
+    let first = [Vector4{1, 2, 3, 4}, Vector4{5, 6, 7, 8}, Vector4{9, 10, 11, 12},
+                 Vector4{13, 14, 15, 16}, Vector4{17, 18, 19, 20}, Vector4{21, 22, 23, 24}]
+    expect buffer.write(gpu, first)
+    let expanded = [first[0], first[1], first[2], first[3], first[4], first[5],
+                    Vector4{25, 26, 27, 28}, Vector4{29, 30, 31, 32}, Vector4{33, 34, 35, 36}]
+    expect buffer.writeGrowing(gpu, expanded, 6)
+    Swag.require(buffer.count == 10, "optional headroom should fit the single storage binding")
+    let data = cast([*] const Vector4, cast(*const void, unwrap device.contents[buffer.buffer.id - 1].buffer))
+    for index in 9
+    {
+        Swag.require(Memory.bytesEqual!{Vector4}(ref data[index], ref expanded[index]))
+    }
+
+    let retained = buffer.buffer
+    let descriptor = buffer.descriptor
+    var oversized: [11] Vector4
+    requireError(try buffer.writeGrowing(gpu, oversized, 9), Errors.OverflowError)
+    Swag.require(buffer.buffer == retained and buffer.descriptor == descriptor)
+}
+
 // A skinned model draws through pipelines whose key has the deformed bit, in every pass that
 // draws it. The joint influences sit in their own vertex buffer and each draw names its range
 // of the frame's joint matrix array. Uploading another scene releases the deformation data.

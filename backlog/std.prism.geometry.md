@@ -1169,6 +1169,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Vary the live fraction, slot turnover, frames in flight and number of views.
 - Evidence: One million 144-byte draw records and 32-byte cull records require 137.33
   and 30.52 MiB per full copy. Dirty updates change traffic independently of capacity.
+- Progress: A full-range element table now trims optional headroom at the storage binding
+  limit. A native Vulkan test binds 932,067 draw records at a 128 MiB limit and reads back
+  both ends. At 932,068 records the table returns an overflow and retains the prior buffer
+  and descriptor. A second native test checks the GPU prefix copy across a capped growth.
+  Draw tables above the single binding limit still need segmentation or a smaller record.
 - Done when: Report bytes per live and allocated slot, peak copies, dirty upload bytes
   and GPU fetch time. Keep every binding in range and preserve picking IDs, previous
   transforms, normals under nonuniform scale and generation checks through slot reuse.

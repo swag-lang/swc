@@ -21,7 +21,7 @@ impl ElementArray
     const SnapshotHeadroom = 4 * 1024 * 1024 / #sizeof(Vector4)
 
     // Copies `elements` to the GPU, creating the storage or growing it when it is too small.
-    // A growing array can reserve up to `headroom` extra elements, subject to the device budget.
+    // A growing array can reserve extra elements within the binding range and memory budget.
     mtd write(device: IDevice, elements: [..] const Vector4, headroom = 0_u64) fail
     {
         if not elements.count
@@ -41,8 +41,8 @@ impl ElementArray
     }
 
     // Copies `elements` to the GPU, of which the storage already holds the first `kept`: writes the
-    // others in place, or grows the storage to at least twice its size. Vulkan copies the
-    // preserved prefix on the GPU and stages only the new elements from the CPU.
+    // others in place or grows the storage, reserving room for future appends where possible.
+    // Vulkan copies the preserved prefix on the GPU and stages only the new elements.
     mtd writeGrowing(device: IDevice, elements: [..] const Vector4, kept: u64) fail
     {
         if elements.count <= .count
@@ -60,7 +60,7 @@ impl ElementArray
         {
             var replacement = ElementArray{concurrentRead: .concurrentRead}
             defer #fail replacement.release(device)
-            try replacement.replace(device, capacity, [])
+            try replacement.replace(device, capacity, [], minimumCapacity: elements.count)
             try replacement.writeAfterCopy(vulkan, .buffer, elements, kept)
             .release(device)
             deref me = replacement
@@ -68,7 +68,7 @@ impl ElementArray
         }
 
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
-        try .replace(device, capacity, bytes)
+        try .replace(device, capacity, bytes, minimumCapacity: elements.count)
     }
 
     // Appends past the published prefix when there is room. Otherwise fills a replacement,
@@ -141,7 +141,15 @@ impl ElementArray
     // Keeps the current storage valid until the replacement and its descriptor are ready.
     mtd replace(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64 = 0) fail
     {
-        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, capacity, bytes, minimumCapacity, .concurrentRead)
+        let range    = device.features().maxStorageBufferBytes
+        let limit    = (range ? range : Swag.U64.Max) / #sizeof(Vector4)
+        let required = minimumCapacity ? minimumCapacity : capacity
+        if required > limit
+        {
+            fail Errors.OverflowError{Errors.mkString(Format.toString("the storage array requires % elements, exceeding the binding limit of %", required, limit))}
+        }
+
+        let {buffer: buffer, capacity: reserved} = try ElementArray.allocate(device, Math.min(capacity, limit), bytes, minimumCapacity, .concurrentRead)
         defer #fail device.destroyBuffer(buffer)
         let descriptor = try device.createBufferDescriptor(buffer, 0, 0)
         .release(device)

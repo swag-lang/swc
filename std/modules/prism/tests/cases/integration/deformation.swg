@@ -2,6 +2,73 @@
 
 using Core, Core.Math, Gpu.Vulkan
 
+// A full storage descriptor can cover every draw row at the 128 MiB boundary.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Limit = 128_u64 * 1024 * 1024
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    if previousLimit < Limit
+    {
+        reportSkippedCase()
+        return
+    }
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    const Rows = Limit / #sizeof(Shading.DrawConstants)
+    const Required = Rows * (#sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    const TooLarge = Required + (#sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    var table: ElementArray
+    defer table.release(gpu)
+    expect table.replace(gpu, Required + 256, [], minimumCapacity: Required)
+    Swag.require(table.count == Limit / #sizeof(Vector4))
+
+    let first = [Vector4{1, 2, 3, 4}]
+    let last = [Vector4{5, 6, 7, 8}]
+    expect table.writeAt(gpu, 0, first)
+    expect table.writeAt(gpu, Required - 1, last)
+    let lower = readFloats(gpu, table.buffer, 0, 4)
+    let upper = readFloats(gpu, table.buffer, (Required - 1) * #sizeof(Vector4), 4)
+    Swag.require(lower[0] == 1 and lower[3] == 4 and upper[0] == 5 and upper[3] == 8)
+
+    let retained = table.buffer
+    let descriptor = table.descriptor
+    requireError(try table.replace(gpu, TooLarge + 256, [], minimumCapacity: TooLarge), Errors.OverflowError)
+    Swag.require(table.buffer == retained and table.descriptor == descriptor)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
+// A growing Vulkan array copies its retained prefix even when its headroom is trimmed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, 5 * #sizeof(Vector4))
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+
+    var buffer: ElementArray
+    defer buffer.release(gpu)
+    let first = [Vector4{1, 2, 3, 4}, Vector4{5, 6, 7, 8}, Vector4{9, 10, 11, 12}]
+    expect buffer.write(gpu, first)
+    let expanded = [Vector4{}, Vector4{}, Vector4{}, Vector4{13, 14, 15, 16}, Vector4{17, 18, 19, 20}]
+    expect buffer.writeGrowing(gpu, expanded, first.count)
+    Swag.require(buffer.count == expanded.count)
+    let contents = readFloats(gpu, buffer.buffer, 0, expanded.count * 4)
+    for index in contents.count
+    {
+        Swag.require(contents[index] == cast(f32, index + 1))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // The offset every variant of the test cube ends up at.
 const CubeOffset = Vector3{1.5, 0.5, 0}
 

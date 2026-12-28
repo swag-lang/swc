@@ -240,16 +240,51 @@ struct TraceCoordinates
     uv:        F32x2     // First set.
     uvArea:    f32       // Area of the texture under the footprint of the ray, zero for a point.
     footprint: f32       // What turns an area of the coordinates of the triangle into that area.
+    uvCovariance: F32x3  // Squared footprint axes and their cross term, in UV0.
+    barycentricCovariance: F32x3   // The same footprint in the weights of vertices B and C.
 }
 
 // A place in a map.
 struct MapPlace
 {
-    uv:   F32x2
-    area: f32
+    uv:         F32x2
+    area:       f32
+    covariance: F32x3
 }
 
 func edgeArea(a, b: F32x2)->f32 => Swag.abs(a.x * b.y - a.y * b.x)
+
+// Transforms a symmetric 2×2 covariance by the two rows of the coordinate mapping.
+func transformFootprint(covariance: F32x3, u, v: F32x2)->F32x3
+{
+    let c: F32x2 = [Swag.vecDot(covariance.xz, u), Swag.vecDot(covariance.zy, u)]
+    let d: F32x2 = [Swag.vecDot(covariance.xz, v), Swag.vecDot(covariance.zy, v)]
+    return [Swag.vecDot(u, c), Swag.vecDot(v, d), Swag.vecDot(v, c)]
+}
+
+impl MapPlace
+{
+    // Returns the isotropic mip for the longest axis of the footprint in the bound texture.
+    mtd const mip(size: F32x2)->f32
+    {
+        if .area == 0
+        {
+            return 0
+        }
+
+        if Swag.vecAll(.covariance == 0)
+        {
+            return 0.5 * Swag.log2(Swag.max(1, .area * size.x * size.y))
+        }
+
+        let u     = .covariance.x * size.x * size.x
+        let v     = .covariance.y * size.y * size.y
+        let cross = .covariance.z * size.x * size.y
+        let delta = u - v
+        let major = (u + v + Swag.sqrt(delta * delta + 4 * cross * cross)) * 0.5
+        return 0.5 * Swag.log2(Swag.max(1, major))
+    }
+}
 
 impl TraceScene
 {
@@ -306,14 +341,17 @@ impl TraceScene
     {
         if set == 0 or at.extra == 0
         {
-            return {at.uv, at.uvArea}
+            return {at.uv, at.uvArea, at.uvCovariance}
         }
 
         let vertices = at.vertices + at.extra
         let a        = .extraUv(vertices.x, set)
         let b        = .extraUv(vertices.y, set)
         let c        = .extraUv(vertices.z, set)
-        return {a * at.weights.x + b * at.weights.y + c * at.weights.z, at.footprint * edgeArea(b - a, c - a)}
+        let ab       = b - a
+        let ac       = c - a
+        let footprint = transformFootprint(at.barycentricCovariance, [ab.x, ac.x], [ab.y, ac.y])
+        return {a * at.weights.x + b * at.weights.y + c * at.weights.z, at.footprint * edgeArea(ab, ac), footprint}
     }
 
     // Returns where a map of a material is read, through its transform.
@@ -321,7 +359,7 @@ impl TraceScene
     {
         if (flags & (MaterialMapped << map)) == 0
         {
-            return {at.uv, at.uvArea}
+            return {at.uv, at.uvArea, at.uvCovariance}
         }
 
         let record   = .material(material)
@@ -329,7 +367,8 @@ impl TraceScene
         let place    = .setPlace(at, cast(u32, u.w))
         let v        = record.mappings[map * 2 + 1].xyz     // Once the coordinates are there, to hold fewer registers.
         let p: F32x3 = [place.uv.x, place.uv.y, 1]
-        return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x)}
+        return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x),
+                transformFootprint(place.covariance, u.xy, v.xy)}
     }
 
     // Returns the largest level of a map at a point.
@@ -340,8 +379,8 @@ impl TraceScene
 
     // Returns a map over the patch that a ray sees.
     //
-    // Convert the area of its coordinates to texels of the resident map, with the transform of the map. Keep level zero for
-    // points, tests of visibility and degenerate coordinates.
+    // Use the transformed footprint and dimensions of the resident map. Points and
+    // degenerate coordinates use mip zero, as do visibility tests through [[sampleMap]].
     mtd const sampleHitMap(texture, sampler: u32, at: *const TraceCoordinates, material, flags, map: u32)->F32x4
     {
         let place = .mapPlace(at, material, flags, map)
@@ -351,7 +390,7 @@ impl TraceScene
         }
 
         let size = cast(F32x2, Sampled{texture}.extent())
-        return sampleTexture(texture, sampler, place.uv, 0.5 * Swag.log2(Swag.max(1, place.area * size.x * size.y)))
+        return sampleTexture(texture, sampler, place.uv, place.mip(size))
     }
 
     // Returns the tint and the factor of the diffuse transmission of a material.

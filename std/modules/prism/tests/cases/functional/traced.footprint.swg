@@ -1,0 +1,94 @@
+#global private
+
+using Core, Core.Math, Prism.Shading
+
+// A circular hit spans one texel of the base chart. The equal-area mappings stretch it over
+// sixteen texels along one axis. Their rotated counterpart chooses the same mip.
+#test
+{
+    let b: F32x3 = [2, 0, 0]
+    let c: F32x3 = [0, 2, 0]
+    let area = Swag.vecCross(b, c)
+    let width = 1.0_f32 / 16
+    let size: F32x2 = [32, 32]
+    let normal = rayFootprint(b, c, area, [0, 0, -1], width).covariance
+    var place = MapPlace{area: normal.x, covariance: normal}
+    Swag.require(place.mip(size) == 0)
+    place.covariance = transformFootprint(normal, [16, 0], [0, 1.0 / 16])
+    Swag.require(Math.abs(place.mip(size) - 4) < 1e-5)
+    place.covariance = transformFootprint(normal, [0, 1.0 / 16], [16, 0])
+    Swag.require(Math.abs(place.mip(size) - 4) < 1e-5)
+
+    // At grazing incidence the ray's extent grows along the ray while its transverse width
+    // stays at one texel. The incidence floor limits the long axis to five texels.
+    let grazing = rayFootprint(b, c, area, [1, 0, 0], width).covariance
+    place.covariance = grazing
+    Swag.require(Math.abs(grazing.y - normal.y) < 1e-6)
+    Swag.require(Math.abs(place.mip(size) - Math.log2(5_f32)) < 1e-5)
+
+    place.area = 0
+    Swag.require(place.mip(size) == 0)
+}
+
+const RayMipSource = """
+    struct RayMipPush
+    {
+        scene: TraceScene
+        tables: U32x4
+        params: U32x4
+    }
+
+    #[Swag.Shader(.Compute), Swag.Workgroup(3)]
+    func readRayMip(push: RayMipPush)
+    {
+        let pixel = Swag.Gpu.globalInvocationId().x
+        let at = TraceCoordinates{uv: [0.5, 0.5], uvArea: 1.0 / 1024, uvCovariance: [1.0 / 1024, 1.0 / 1024, 0]}
+        let flags = pixel == 0 ? 0_u32 : MaterialMapped
+        let color = pixel == 2 ? push.scene.sampleMap(push.tables.x, push.tables.y, ref at, 0, flags, MapBaseColor) :
+                                 push.scene.sampleHitMap(push.tables.x, push.tables.y, ref at, 0, flags, MapBaseColor)
+        Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.z), [cast(s32, pixel), 0], color)
+    }
+    """
+
+// Read actual mip colors through the ray shader. Point sampling uses the first resident mip
+// even on the stretched mapping, as the visibility path requires.
+#test
+{
+    let device = openStageDevice()
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let sampler = expect gpu.createSampler({mipFilter: .Nearest})
+    defer gpu.destroySampler(sampler)
+    let entry = expect gpu.createSamplerDescriptor(sampler)
+    defer gpu.destroyDescriptor(entry)
+
+    var material: TraceMaterial
+    material.mappings[0] = [16, 0, 0, 0]
+    material.mappings[1] = [0, 1.0 / 16, 0, 0]
+    var mips: Array!{F32x4}
+    for level in 6_u32
+    {
+        let size = 32_u32 >> level
+        for size * size
+        {
+            mips.add([cast(f32, level + 1) / 8, 0, 0, 1])
+        }
+    }
+
+    var trial: StageTrial
+    trial.device = device
+    trial.add([material])
+    trial.addLevels(32, 32, 6, .Rgba32Float, mips.toSlice())
+    trial.addImage(3, 1, .Rgba32Float)
+    const Compute = #run testStage("readRayMip", RayMipSource, [], [SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections,
+                                                                  RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights])
+    trial.run!{TestTracePush}({compute: Compute, name: "test.rayMip"}, {}, func|entry|(push: *TestTracePush, tables: [..] const u32)
+    {
+        push.scene.world.z = tables[0]
+        push.tables = [tables[1], entry.index, tables[2], 0]
+    })
+
+    let bytes = trial.results[trial.results.count - 1].toSlice()
+    let values = Swag.makeSlice(cast([*] const F32x4, bytes.buffer), 3)
+    Swag.require(values[0].x == 0.125 and values[1].x == 0.625 and values[2].x == 0.125)
+}

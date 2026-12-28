@@ -646,19 +646,18 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   Verify declared range still wins and bound extra list work.
 - Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
 
-### std.prism.shadows.018 — Bound cluster storage for overlapping lights and simultaneous views
+### std.prism.shadows.018 — Reduce the cost of bounded lists for overlapping lights
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Instrument packClusterInputs and upload in lightgrid.swg. Track indexCapacity, actual
-  writes, input words and retained buffer bytes by frame slot and view. Exercise one crowded
-  slice, all depths, two cameras and a burst followed by sparse frames. Check storage range
-  before dispatch.
-- Evidence: 10,000 full-grid rectangles on 16 × 9 × 24 cells imply 34.56 million u32 indices or
-  131.84 MiB for one list before other sections. GPU capacity counts rectangle area before fine
-  tests.
-- Done when: Show bounded allocation under a reduced device limit, an explicit fallback
-  preserving all contributions and recovery after the burst. Compare compact count and scan with
-  conservative rectangle reservation including synchronization costs.
+- Evidence: The GPU reservation still counts whole rectangle areas. At 10,000 full-grid
+  rectangles this is 131.84 MiB of indices alone. Under pressure, tiles share candidate lists,
+  which raises shader work and can include unbounded lights below the ordinary cutoff in that tile.
+- Next: Track reserved and written indices, input words, peak CPU allocation and retained GPU
+  bytes per view. Compare the shared-list path with a compact count and scan on crowded and
+  sparse depth slices and two simultaneous views.
+- Done when: Report quota, synchronization costs and p95 in each path across a transient burst
+  and recovery. Preserve contributions from authored ranges and measure any discontinuity for
+  unbounded lights as the limit is reached.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
 ### std.prism.shadows.019 — Prioritize local shadow coverage by visible light energy

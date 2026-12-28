@@ -306,6 +306,8 @@ impl LightGrid
     internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false, onGpu: bool = false)
     {
         .clustersOnGpu = false
+        .indexCapacity = 0
+        .buildWords.clear()
         .viewport      = LightViewport.from(view)
         .shadowAtlas   = {}
         .gatherLights(world, sun)
@@ -456,14 +458,27 @@ impl LightGrid
         // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices,
         // then the inputs of a GPU build.
         .fillSections()
-        let indexWords  = .clustersOnGpu ? .indexCapacity : .indices.count
         let clusterWord = cast(u64, .header.sections[2]) * 4
         let indexWord   = cast(u64, .header.sections[3]) * 4
-        let words       = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        let maxWords    = Math.min(device.features().maxStorageBufferBytes / 4, cast(u64, Swag.U32.Max)) & ~3_u64
+        if indexWord > maxWords
+        {
+            fail GpuMemoryBudgetError{"the fixed light data exceeds the storage buffer range"}
+        }
+
+        var indexWords = .clustersOnGpu ? .indexCapacity : .indices.count
+        var words = indexWord + ((indexWords + 3) & ~3_u64) + .buildWords.count
+        if words > maxWords
+        {
+            try .shareClusterLists(maxWords - indexWord)
+            indexWords = .indices.count
+            words      = indexWord + ((indexWords + 3) & ~3_u64)
+        }
+
         .buildFirst = words - .buildWords.count
 
         .header.textures = [.shadowAtlas.isValid() ? .atlasEntry : .entries[0].index, .entries[1].index, .entries[2].index, .entries[3].index]
-        let target = try .takeBuffer(device, slot, frame, words)
+        let target = try .takeBuffer(device, slot, frame, words, maxWords)
         let cpu: [4] [..] const u32 = [
             Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4),
             Swag.makeSlice(cast([*] const u32, .gpuLights.toSlice().buffer), .gpuLights.count * LightTexels * 4),
@@ -573,7 +588,7 @@ private impl LightGrid
 {
     // Returns a buffer of frame slot `slot` of at least `words` words for the next upload of frame
     // `frame`, and makes it the current one.
-    mtd takeBuffer(device: IDevice, slot: u32, frame: u64, words: u64)->*LightBuffer fail
+    mtd takeBuffer(device: IDevice, slot: u32, frame, words, maxWords: u64)->*LightBuffer fail
     {
         if .slots.count <= slot
         {
@@ -583,6 +598,15 @@ private impl LightGrid
         let owner = ref .slots[slot]
         if owner.frame != frame
         {
+            // An earlier frame of this slot may have used more views than the last one.
+            for index in owner.used until owner.buffers.count
+            {
+                let extra = owner.buffers[index]
+                device.destroyDescriptor(extra.descriptor)
+                device.destroyBuffer(extra.buffer)
+            }
+
+            owner.buffers.truncate(owner.used)
             owner.frame = frame
             owner.used  = 0
         }
@@ -593,20 +617,22 @@ private impl LightGrid
         }
 
         let result = ref owner.buffers[owner.used]
-        owner.used += 1
-        if result.words.count < words
+        let current = result.words.count
+        if current < words or current > maxWords or (current >= 256 * 1024 and words <= current / 4)
         {
+            let capacity = Math.min((words + words / 2 + 3) & ~3_u64, maxWords)
+            let bytes    = capacity * 4
+            let buffer   = try device.createBuffer(BufferDesc{size: bytes, usage: .Storage | .CopySource, memory: .Upload}, [])
+            defer #fail device.destroyBuffer(buffer)
+            let descriptor = try device.createBufferDescriptor(buffer, 0, bytes)
+            defer #fail device.destroyDescriptor(descriptor)
+            let mapped = try device.mapBuffer(buffer)
             device.destroyDescriptor(result.descriptor)
             device.destroyBuffer(result.buffer)
-            deref result = {}
-            let capacity = (words + words / 2 + 3) & ~3_u64
-            let bytes    = capacity * 4
-            result.buffer     = try device.createBuffer(BufferDesc{size: bytes, usage: .Storage | .CopySource, memory: .Upload}, [])
-            result.descriptor = try device.createBufferDescriptor(result.buffer, 0, bytes)
-            var mapped = try device.mapBuffer(result.buffer)
-            result.words = Swag.makeSlice(cast([*] u32, mapped.buffer), capacity)
+            deref result = {buffer, descriptor, Swag.makeSlice(cast([*] u32, mapped.buffer), capacity)}
         }
 
+        owner.used += 1
         .buffer     = result.buffer
         .descriptor = result.descriptor
         return result
@@ -971,8 +997,6 @@ internal impl LightGrid
         where ends .buildWords
     {
         let tiles = .tilesX + .tilesY
-        .buildWords.clear()
-        .indexCapacity = 0
         for slice in .slices
         {
             var count = 0_u32
@@ -1070,6 +1094,59 @@ internal impl LightGrid
             for rect, index in slice.rects where rect != NoTiles
             {
                 .buildWords.add([slice.lights[index], rect])
+            }
+        }
+    }
+
+    // Under storage pressure, tiles share their slice's light list. If even those lists do
+    // not fit, all clusters share the visible lights. Shading still tests each light's falloff.
+    mtd shareClusterLists(maxIndices: u64) fail
+    {
+        var candidates, visible = 0_u64
+        for slice in .slices
+        {
+            candidates += slice.lights.count
+        }
+
+        for bound in .bounds where bound.onScreen
+        {
+            visible += 1
+        }
+
+        if visible > maxIndices
+        {
+            fail GpuMemoryBudgetError{"the visible lights exceed the storage buffer range"}
+        }
+
+        .clustersOnGpu = false
+        .buildWords.clear()
+        .indices.clear()
+        let byDepth = candidates <= maxIndices
+        if not byDepth
+        {
+            for bound, index in .bounds where bound.onScreen
+            {
+                .indices.add(.localLights[index])
+            }
+        }
+
+        let tiles = .tilesX * .tilesY
+        for slice in Slices
+        {
+            let first = byDepth ? cast(u32, .indices.count) : 0_u32
+            if byDepth
+            {
+                for index in .slices[slice].lights
+                {
+                    .indices.add(.localLights[index])
+                }
+            }
+
+            let count = cast(u32, .indices.count) - first
+            for cluster in tiles * slice until tiles * (slice + 1)
+            {
+                .clusters[cluster * 2]     = first
+                .clusters[cluster * 2 + 1] = count
             }
         }
     }

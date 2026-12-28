@@ -604,19 +604,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   changing the renderer's shadow mode, and a light with shadows disabled submits no map work.
 - Related: std.prism.shadows.001, std.prism.032
 
-### std.prism.shadows.015 — Keep compact lights finely clustered when one influence is broad
+### std.prism.shadows.015 — Keep compact lights finely clustered beside visible broad lights
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Exercise LightGrid.tileSubdivision at 1280 × 720, vertical FOV 90°, with 10,000 points
-  of range 1 at depth 50. Add one range-8 point at x = 1,000 then move it on screen. Reject
-  lateral misses conservatively before subdivision. Compare separate broad lists and a choice
-  based on the distribution of list lengths.
-- Evidence: In lightgrid.swg the early visible flag checks depth. A single bound exceeding the
-  coarse tile slope or ending at the brightness cutoff can force 16 × 9 tiles for the whole view
-  before lateral clipping.
-- Done when: The invisible outlier preserves 64 × 36 tiles and identical radiance. Check 575 and
-  576 lights, narrow spots, orthographic views, camera crossings and CPU/GPU membership. Report
-  p95 candidates, index bytes and frame time for mixed reaches.
+- Evidence: LightGrid rejects lateral misses before choosing the tile size. One visible sphere
+  exceeding the coarse tile slope or ending at the brightness cutoff still keeps the view at
+  16 × 9 tiles even when the remaining lights are compact.
+- Next: At 1280 × 720 and vertical FOV 90°, move a range-8 point through the viewport over
+  10,000 range-1 points at depth 50. Compare separate broad lists and a choice based on the
+  distribution of list lengths.
+- Done when: Report p95 candidates, index bytes and frame time for mixed reaches, with matching
+  radiance and CPU/GPU light membership as a broad light crosses the view.
 - Related: std.prism.shadows.016, std.prism.validation.029
 
 ### std.prism.shadows.016 — Keep the cheap point-light loop for mixed scenes

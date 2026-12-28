@@ -292,9 +292,9 @@
             6:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
             7:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
             8:68 sema_err_parallel_gpu: 'parallel for #gpu' needs one checked 'sum += input[i]' using the loop index
-            9:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
-            10:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
-            11:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array
+            9:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one u32 reduction with '+', 'min' or 'max' and one 'const' u32 array
+            10:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one u32 reduction with '+', 'min' or 'max' and one 'const' u32 array
+            11:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a numeric range, one u32 reduction with '+', 'min' or 'max' and one 'const' u32 array
             """
     expectMessages(source, expected)
 }
@@ -418,4 +418,95 @@
     // Auto never probes hardware under the interpreter. In compiled modes the sentinel
     // verifies that the native closure does not run again after successful publication.
     expectCompiledOutput(source, "1 2 160 277 0\n2 133 151 0\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictSafety]
+            #main
+            {
+                var a: [133] u32
+                for i in a.count { a[i] = cast(u32, i) * 413 + 57 }
+                var lo = Swag.U32.Max
+                var hi = 0_u32
+                parallel for |const a, reduce lo with min, reduce hi with max| i in 1 until 127
+                {
+                    lo = Swag.min(lo, a[i])
+                    hi = Swag.max(hi, a[i])
+                }
+                Swag.print(lo, " ", hi, "\n")
+            }
+            """
+    expectOutput(source, "470 52095\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            var calls: u32
+            func provider(input: [..] const u32, isMax: bool)->u32 fail
+            {
+                calls += 1
+                if input.count == 1 { fail Swag.BaseError{"provider"} }
+                var result = input[0]
+                for value in input
+                {
+                    result = isMax ? Swag.max(result, value) : Swag.min(result, value)
+                }
+                return result
+            }
+            #main
+            {
+                var a: [8] u32 = [0, 7, 4, 8, 8, 6, 4, 99]
+                var lo = 22_u32
+                var hi = 1_u32
+                expect parallel for #gpu |const a, reduce lo with min| i in 0 { lo = Swag.min(lo, a[i]) }
+                catch parallel for #gpu |const a, reduce hi with max| i in 8 { hi = Swag.max(hi, a[i]) }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                Swag.require(lo == 22 and hi == 1)
+                Swag.registerParallelExtremeProvider(ref provider)
+                expect parallel for #gpu |const a, reduce lo with min| i in 1 to 6 { lo = Swag.min(lo, a[i]) }
+                expect parallel for #gpu |reduce hi with max, const a| i in 1 until 7 { hi = Swag.max(hi, a[i]) }
+                Swag.print(lo, " ", hi, "\n")
+                hi = 33
+                expect parallel for #gpu |const a, reduce hi with max| i in 1 until 7 { hi = Swag.max(hi, a[i]) }
+                catch parallel for #gpu |const a, reduce lo with min| i in 1 { lo = Swag.min(lo, a[i]) }
+                as e { Swag.require(e is Swag.BaseError); Swag.print("failure\n") }
+                Swag.print(calls, " ", lo, " ", hi, "\n")
+            }
+            """
+    expectOutput(source, "unavailable\n4 8\nfailure\n4 4 33\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            func min(x, y: u32)->u32 => x + y
+            #main
+            {
+                var a: [5] u32
+                var best: u32
+                var wide: u64
+                parallel for |reduce wide with min| i in 5 { wide = Swag.min(wide, i) }
+                parallel for |const a, reduce best with max| i in 5 { best = Swag.min(best, a[i]) }
+                parallel for |const a, reduce best with min| i in 5 { best = min(best, a[i]) }
+                parallel for |const a, reduce best with min| i in 5 { best = Swag.min(best, a[i] ^ best) }
+                expect parallel for #gpu |const a, reduce best with max| i in 5 { best = Swag.max(best, a[i % 5]) }
+            }
+            """
+    let expected =
+        """
+            7:19 sema_err_reduction_invalid: the 'min' reduction needs a u32 variable
+            8:59 sema_err_reduction_read: this can only be 'best = Swag.max(best, value)' in the loop; [help] read 'best' after the loop
+            8:75 sema_err_reduction_read: this can only be 'best = Swag.max(best, value)' in the loop; [help] read 'best' after the loop
+            9:59 sema_err_reduction_read: this can only be 'best = Swag.min(best, value)' in the loop; [help] read 'best' after the loop
+            9:70 sema_err_reduction_read: this can only be 'best = Swag.min(best, value)' in the loop; [help] read 'best' after the loop
+            10:88 sema_err_reduction_read: this can only be 'best = Swag.min(best, value)' in the loop; [help] read 'best' after the loop
+            11:69 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'total = Swag.max(total, input[i])' using the loop index
+            """
+    expectMessages(source, expected)
 }

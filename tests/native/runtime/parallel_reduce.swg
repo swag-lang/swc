@@ -74,3 +74,55 @@ func mayFail(index: u64) fail
 
     Swag.require(sum == 500)
 }
+
+// A racing partition cannot replace a better result. Repeated extrema and empty
+// partitions exercise the two identities without relying on the scheduler's grain.
+#test
+{
+    var lo = Swag.U32.Max
+    var hi = 0_u32
+    parallel for |reduce lo with min, reduce hi with max| i in 200_003
+    {
+        let value = cast(u32, i % 100_001) + 37
+        lo = Swag.min(lo, value)
+        hi = Swag.max(hi, value)
+    }
+
+    Swag.require(lo == 37 and hi == 100_037)
+    parallel for |reduce lo with min, reduce hi with max| i in 0
+    {
+        lo = Swag.min(lo, cast(u32, i))
+        hi = Swag.max(hi, Swag.U32.Max)
+    }
+
+    parallel for |reduce lo with min, reduce hi with max| i in 123
+    {
+        let value = cast(u32, i) + 90
+        lo = Swag.min(lo, value)
+        hi = Swag.max(hi, value)
+    }
+
+    Swag.require(lo == 37 and hi == 100_037)
+}
+
+#test
+{
+    var lo = Swag.U32.Max
+    var hi = 0_u32
+    parallel for |reduce lo with min, reduce hi with max| i in 1
+    {
+        lo = Swag.min(lo, Swag.U32.Max)
+        hi = Swag.max(hi, cast(u32, i))
+    }
+
+    Swag.require(lo == Swag.U32.Max and hi == 0)
+    catch parallel for |reduce lo with min, reduce hi with max| i in 1
+    {
+        lo = Swag.min(lo, cast(u32, i))
+        hi = Swag.max(hi, Swag.U32.Max)
+        fail Swag.BaseError{"stop"}
+    }
+    as error { Swag.require(error is Swag.BaseError) }
+
+    Swag.require(lo == Swag.U32.Max and hi == 0)
+}

@@ -809,6 +809,11 @@ func lowerAssignment(body: *Body, node: NodeId)
     }
     else
     {
+        if isPlain and modifiers == 0 and joinExtreme(body, left, right)
+        {
+            return
+        }
+
         body.isJoining = isJoined(body, left, isPlain ? .Invalid : plainOperator(operator))
         let named = targetOf(body, left, isPlain)
         body.isJoining = false
@@ -858,12 +863,78 @@ func lowerAssignment(body: *Body, node: NodeId)
     lowerCompound(body, plainOperator(operator), modifiers, target, value, node, left, right)
 }
 
+// The parser represents Swag.min and Swag.max as intrinsics. No user-defined call,
+// reordered arguments or nested read of the running value may observe a partial result.
+func extremeArgument(body: *Body, right: NodeId, name: NameId, op: ReductionOp)->NodeId
+{
+    let tree      = body.tree()
+    let intrinsic = op == .Min ? IntrinsicKind.Min : IntrinsicKind.Max
+    if tree.kindOf(right) != .IntrinsicCallExpr or
+       tree.child(right, Slot.IntrinsicCallExpr.Intrinsic) != cast(u32, intrinsic)
+    {
+        return 0
+    }
+
+    let arguments = tree.childList(right, Slot.IntrinsicCallExpr.Arguments)
+    if arguments.count != 2 or
+       tree.kindOf(arguments[0]) != .Identifier or
+       body.nameOf(arguments[0]) != name
+    {
+        return 0
+    }
+
+    return arguments[1]
+}
+
+private func joinExtreme(body: *Body, left, right: NodeId)->bool
+{
+    if body.tree().kindOf(left) != .Identifier or body.tree().kindOf(right) != .IntrinsicCallExpr
+    {
+        return false
+    }
+
+    let name  = body.nameOf(left)
+    let index = body.findLocal(name)
+    if index == 0
+    {
+        return false
+    }
+
+    let op = body.locals[index - 1].reduction
+    if op != .Min and op != .Max
+    {
+        return false
+    }
+
+    let argument = extremeArgument(body, right, name, op)
+    if argument == 0
+    {
+        return false
+    }
+
+    body.isJoining = true
+    let target = targetOf(body, left, true)
+    body.isJoining = false
+    let value = convert(body, evaluateValue(body, argument, Native.U32), Native.U32, argument)
+    if not target.isError() and not value.isError()
+    {
+        let current   = body.scalar(target)
+        let candidate = body.scalar(value)
+        let better    = op == .Min ? body.builder.compare(.LtU, .I32, candidate, current)
+                        : body.builder.compare(.LtU, .I32, current, candidate)
+        body.store(target, Operand.value(Native.U32, body.builder.compute(.Select, .I32, candidate, current, better)))
+    }
+
+    return true
+}
+
 // Returns whether an assignment joins a value to a variable captured with `reduce`, with its operator.
 private func isJoined(body: *Body, left: NodeId, operator: TokenKind)->bool
 {
     let tree  = body.tree()
     let index = tree.kindOf(left) == .Identifier ? body.findLocal(body.nameOf(left)) : 0_u32
-    return index != 0 and operator != .Invalid and body.locals[index - 1].reduction == operator
+    let sign  = reductionSign(operator)
+    return index != 0 and sign != .Invalid and body.locals[index - 1].reduction == sign
 }
 
 private func plainOperator(operator: TokenKind)->TokenKind

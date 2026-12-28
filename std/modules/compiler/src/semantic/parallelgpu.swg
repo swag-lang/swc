@@ -112,28 +112,29 @@ func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured
 // write is to this iteration's element or reduction. No expression is evaluated again here.
 func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue)
 {
-    let program  = body.program
-    let tree     = body.tree()
+    let program   = body.program
+    let tree      = body.tree()
     var target, source, scalar: RangeCapture
-    let grid     = width != NoValue
-    var sum      = false
-    let captures = tree.childList(lambda, Slot.ClosureExpr.Captures)
+    let grid      = width != NoValue
+    var reduction = ReductionOp.Invalid
+    let captures  = tree.childList(lambda, Slot.ClosureExpr.Captures)
     for capture, i in captures where tree.node(capture).flags & NodeFlag.CaptureReduce != 0
     {
+        reduction = reductionOp(body, tree.child(capture, Slot.ClosureArgument.Alias))
         if grid or
+           (reduction != .Add and reduction != .Min and reduction != .Max) or
            captures.count != 2 or
            captured.count != 2 or
-           not matchSum(body, captures[i], captured[i], captures[1 - i], captured[1 - i], ref target, ref source)
+           not matchReduction(body, captures[i], captured[i], captures[1 - i], captured[1 - i], ref target, ref source)
         {
-            discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a numeric range, one 'reduce' u32 sum with '+' and one 'const' u32 array"})
+            discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a numeric range, one u32 reduction with '+', 'min' or 'max' and one 'const' u32 array"})
             return
         }
 
-        sum = true
         break
     }
 
-    let valid  = sum or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
+    let valid  = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
     let volume = depth != NoValue
     if volume and (not valid or source.name != 0)
     {
@@ -158,17 +159,20 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let names      = tree.childList(loop, Slot.ForStmt.Names)
     let inner      = tree.child(loop, Slot.ForStmt.Body)
     let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)
-    if sum
+    if reduction != .Invalid
     {
         if names.count != 1 or
            statements.count != 1 or
-           not joinsElement(body, statements[0], target.name, source.name, program.nameOf(body.unit, names[0]))
+           not joinsElement(body, statements[0], target.name, source.name, program.nameOf(body.unit, names[0]), reduction)
         {
-            discard body.reject(.SemaErrParallelGpu, inner, {"what", "one checked 'sum += input[i]' using the loop index"})
+            let what = reduction == .Add ? "one checked 'sum += input[i]' using the loop index"
+                       : reduction == .Min ? "one 'total = Swag.min(total, input[i])' using the loop index"
+                       : "one 'total = Swag.max(total, input[i])' using the loop index"
+            discard body.reject(.SemaErrParallelGpu, inner, {"what", what})
             return
         }
 
-        lowerDeviceSum(body, node, low, high, target, source)
+        lowerDeviceReduction(body, node, low, high, target, source, reduction)
         return
     }
 
@@ -262,20 +266,18 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 }
 
-// A reduction joins one checked sum to the initial value. Accept only the exact
+// A reduction joins one value to the initial value. Accept only the exact
 // operation implemented by the provider. The order of the two captures is immaterial.
-private func matchSum(body: *Body, reduction: NodeId, total: Operand, input: NodeId, array: Operand, target, source: *RangeCapture)->bool
+private func matchReduction(body: *Body, reduction: NodeId, total: Operand, input: NodeId, array: Operand, target, source: *RangeCapture)->bool
 {
     let tree       = body.tree()
     let sum        = tree.child(reduction, Slot.ClosureArgument.Value)
     let values     = tree.child(input, Slot.ClosureArgument.Value)
-    let sign       = tree.child(reduction, Slot.ClosureArgument.Alias)
     let outputName = tree.kindOf(sum) == .MemberAccessExpr ? tree.child(sum, Slot.MemberAccessExpr.Name) : sum
     let inputName  = tree.kindOf(values) == .MemberAccessExpr ? tree.child(values, Slot.MemberAccessExpr.Name) : values
     if tree.kindOf(outputName) != .Identifier or
        total.kind != .Place or
        total.type != Native.U32 or
-       body.program.tokenKind(body.unit, sign) != .SymPlus or
        tree.node(input).flags != NodeFlag.CaptureConst or
        tree.kindOf(inputName) != .Identifier or
        array.kind != .Place or
@@ -291,24 +293,26 @@ private func matchSum(body: *Body, reduction: NodeId, total: Operand, input: Nod
     return true
 }
 
-private func joinsElement(body: *Body, statement: NodeId, target, source, index: NameId)->bool
+private func joinsElement(body: *Body, statement: NodeId, target, source, index: NameId, reduction: ReductionOp)->bool
 {
     let tree = body.tree()
     if tree.kindOf(statement) != .AssignStmt or
-       body.operatorOf(statement) != .SymPlusEqual or
+       body.operatorOf(statement) != (reduction == .Add ? TokenKind.SymPlusEqual : TokenKind.SymEqual) or
        tree.node(statement).modifiers != 0 or
        not named(body, tree.child(statement, Slot.AssignStmt.Left), target)
     {
         return false
     }
 
-    let value = tree.child(statement, Slot.AssignStmt.Right)
-    return tree.kindOf(value) == .IndexExpr and
+    let right = tree.child(statement, Slot.AssignStmt.Right)
+    let value = reduction == .Add ? right : extremeArgument(body, right, target, reduction)
+    return value != 0 and
+           tree.kindOf(value) == .IndexExpr and
            named(body, tree.child(value, Slot.IndexExpr.Value), source) and
            named(body, tree.child(value, Slot.IndexExpr.Index), index)
 }
 
-private func lowerDeviceSum(body: *Body, node: NodeId, low, high: Operand, target, source: RangeCapture)
+private func lowerDeviceReduction(body: *Body, node: NodeId, low, high: Operand, target, source: RangeCapture, reduction: ReductionOp)
 {
     let program = body.program
     let tree    = body.tree()
@@ -319,10 +323,10 @@ private func lowerDeviceSum(body: *Body, node: NodeId, low, high: Operand, targe
     }
 
     discard loadContext(program)
-    let symbol = program.find(runtimeScope(program), program.names.intern("__parallelSum"))
+    let symbol = program.find(runtimeScope(program), program.names.intern(reduction == .Add ? "__parallelSum" : "__parallelExtreme"))
     if symbol == 0
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device sum support"})
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device reduction support"})
         return
     }
 
@@ -330,7 +334,15 @@ private func lowerDeviceSum(body: *Body, node: NodeId, low, high: Operand, targe
     resolveSignature(program, index)
     let total     = Operand.value(program.types.pointerTo(Native.U32), body.addressOf(target.value))
     let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
-    discard emitCall(body, .Call, targetOf(program, index), [total, input, low, high, inclusive], Native.Void, {}, node, errorState(body))
+    if reduction == .Add
+    {
+        discard emitCall(body, .Call, targetOf(program, index), [total, input, low, high, inclusive], Native.Void, {}, node, errorState(body))
+    }
+    else
+    {
+        let isMax = Operand.constant(Native.Bool, reduction == .Max ? 1 : 0)
+        discard emitCall(body, .Call, targetOf(program, index), [total, input, low, high, inclusive, isMax], Native.Void, {}, node, errorState(body))
+    }
 }
 
 private func gridField(body: *Body, node: NodeId, index: NameId, field: string)->bool

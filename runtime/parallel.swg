@@ -1825,13 +1825,12 @@ public func registerParallelSumProvider(provider: ParallelSumProvider)
     g_ParallelSumProvider = provider
 }
 
-#[Swag.NoDoc]
-internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+private func parallelReductionSource(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool)->[..] const u32 fail
 {
     let past = try parallelComputeEnd(source.count, begin, end, inclusive)
     if past == begin
     {
-        return
+        return []
     }
 
     let read = source[begin until past]
@@ -1840,6 +1839,17 @@ internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64
     if destination >= start and destination - start < read.count * #sizeof(u32)
     {
         fail ParallelComputeRangeError{"The parallel reduction input overlaps the result"}
+    }
+    return read
+}
+
+#[Swag.NoDoc]
+internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+{
+    let read = try parallelReductionSource(total, source, begin, end, inclusive)
+    if read.count == 0
+    {
+        return
     }
 
     g_ParallelComputeLock.lock()
@@ -1858,4 +1868,38 @@ internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64
     }
 
     deref total = initial + cast(u32, sum)
+}
+
+private alias ParallelExtremeProvider = func([..] const u32, bool)->u32 fail
+private var g_ParallelExtremeProvider: maybe ParallelExtremeProvider
+
+// Registers the optional synchronous provider for unsigned min/max reductions.
+#[Swag.NoDoc]
+public func registerParallelExtremeProvider(provider: ParallelExtremeProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelExtremeProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelExtreme(total: *u32, source: [..] const u32, begin, end: u64, inclusive, isMax: bool) fail
+{
+    let read = try parallelReductionSource(total, source, begin, end, inclusive)
+    if read.count == 0
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelExtremeProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    let initial = deref total
+    let value = try provider(read, isMax)
+    deref total = isMax ? Swag.max(initial, value) : Swag.min(initial, value)
 }

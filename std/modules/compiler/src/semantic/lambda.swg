@@ -26,7 +26,7 @@ struct ClosureCapture
     isAddress: bool             // Captured with `ref` or `const`
     isLent:    bool             // Captured with `const`: the closure only reads it
     isOwned:   bool             // Captured with `#move`: the closure releases it
-    reduction: TokenKind        // Captured with `reduce`: the operator that joins its parts, or `Invalid`
+    reduction: ReductionOp      // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
     isFixed:   bool             // The name itself cannot be written, although its fields can
     uses:      u32              // Attributes of the captured variable, in a strict source
@@ -215,7 +215,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
                 continue
             }
 
-            item.reduction = program.tokenKind(body.unit, sign)
+            item.reduction = reductionOp(body, sign)
         }
 
         item.type    = value.type
@@ -306,11 +306,19 @@ private func checkReduction(body: *Body, type: TypeId, isPartition: bool, first,
         return false
     }
 
-    let operator = program.tokenKind(body.unit, sign)
-    if operator != .SymPlus and
-       operator != .SymAmpersand and
-       operator != .SymPipe and
-       operator != .SymCircumflex
+    let operator = reductionOp(body, sign)
+    if operator == .Min or operator == .Max
+    {
+        if type != Native.U32
+        {
+            program.reportToken(body.unit, .SemaErrReductionInvalid, first, {"operation", program.tokenText(body.unit, sign)})
+            return false
+        }
+
+        return true
+    }
+
+    if operator == .Invalid
     {
         program.reportToken(body.unit, .SemaErrReductionInvalid, sign, {"tok", program.tokenText(body.unit, sign)})
         return false

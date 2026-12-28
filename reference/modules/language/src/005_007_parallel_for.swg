@@ -507,8 +507,8 @@ An accumulator every index writes is shared storage, so it goes through
 # Reductions
 
 'reduce name with operator' in the captures gives each partition its own part of an integer
-variable. At the end of a partition, its part is joined to the variable, with '+', '&', '|' or '^'.
-The body only writes 'name operator= value': a part has the values of some of the indices, and
+variable. Each partition joins its result to the original variable. For '+', '&', '|' or '^',
+the body writes 'name operator= value'. A part has the values of some of the indices, and
 reading it would show how the runtime shares the range. The order of the parts changes nothing.
 A partition that fails joins nothing.
 
@@ -560,6 +560,43 @@ the CPU without requiring a device or a GPU module.
     }
 
     Swag.require(sum == 14)
+}
+
+/**
+# Minimum and Maximum
+
+With a 'u32' variable, write 'reduce low with min' and update it using
+'low = Swag.min(low, value)'. Use 'max' and 'Swag.max' for the largest
+value. The partial result may appear only as the first argument of that
+intrinsic. A function with the same short name cannot replace it.
+
+Each CPU partition starts at 'Swag.U32.Max' for a minimum or zero for a
+maximum. Successful partitions merge atomically. The original value
+participates, equal values give the same result, and an empty range
+leaves the variable untouched.
+
+With '#gpu', use a numeric range, one reduction and one 'const' array
+of 'u32'. Use 'input[i]' as the second argument. The device result
+combines with the original value only on success.
+*/
+#test
+{
+    var input: [5] u32 = [9, 3, 5, 3, 8]
+    var low = Swag.U32.Max
+    var high = 7_u32
+    parallel for |const input, reduce low with min, reduce high with max| i in 1 until 4
+    {
+        low = Swag.min(low, input[i])
+        high = Swag.max(high, input[i])
+    }
+
+    Swag.require(low == 3 and high == 7)
+    expect parallel for #gpu |const input, reduce high with max| i in 0
+    {
+        high = Swag.max(high, input[i])
+    }
+
+    Swag.require(high == 7)
 }
 
 /**

@@ -242,3 +242,45 @@ private func runValidatedVolume(shader: *const Swag.Shader.Code, values: [..] u3
         Swag.require(value == (i < Count ? expected : 0))
     }
 }
+
+private func runValidatedExtreme(source: [..] const u32, isMax: bool)->u32 fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true, validation: true})
+    defer VulkanDevice.close(device)
+    let result = try parallelExtremeOn(device, source, isMax)
+    Swag.require(device.stats().validationMessages == 0)
+    return result
+}
+
+#[Swag.TestTag("integration.compute.parallel.hardware")]
+#test
+{
+    Swag.registerParallelExtremeProvider(ref runValidatedExtreme)
+    defer Swag.registerParallelExtremeProvider(ref parallelExtremeHardware)
+
+    var source: [77] u32
+    for index in source.count
+    {
+        source[index] = 0x8000_0000_u32 | cast(u32, index)
+    }
+    source[0] = 0
+    source[76] = Swag.U32.Max
+    let before = source
+
+    var smallest = Swag.U32.Max
+    var largest  = 11_u32
+    expect parallel for #gpu |const source, reduce smallest with min| i in 3 until 72
+    {
+        smallest = Swag.min(smallest, source[i])
+    }
+    expect parallel for #gpu |const source, reduce largest with max| i in 3 until 72
+    {
+        largest = Swag.max(largest, source[i])
+    }
+
+    Swag.require(smallest == 0x8000_0003 and largest == 0x8000_0047)
+    for value, index in source
+    {
+        Swag.require(value == before[index])
+    }
+}

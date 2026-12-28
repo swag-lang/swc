@@ -738,7 +738,7 @@ private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
             // Nothing changes when it is joined to what a part does not have.
             let address = value.first
             value = body.addStorage(item.type)
-            body.store(value, Operand.constant(item.type, item.reduction == .SymAmpersand ? Swag.U64.Max >> (64 - 8 * body.program.types.sizeOf(item.type)) : 0))
+            body.store(value, Operand.constant(item.type, (item.reduction == .BitAnd or item.reduction == .Min) ? Swag.U64.Max >> (64 - 8 * body.program.types.sizeOf(item.type)) : 0))
             value.flags = .Mutable
             body.reductions.add({operator: item.reduction, address: address, part: value})
         }
@@ -758,9 +758,29 @@ private func join(body: *Body, item: *const Reduction, node: NodeId)
     let type    = item.part.type
     let width   = body.irType(type)
     let part    = Operand.value(type, body.scalar(item.part))
-    let op      = item.operator == .SymPlus ? IrOp.AtomicAdd : item.operator == .SymAmpersand ? .AtomicAnd : item.operator == .SymPipe ? .AtomicOr : .AtomicXor
-    let before  = Operand.value(type, builder.compute(op, width, item.address, body.scalar(part)))
-    if item.operator == .SymPlus
+    if item.operator == .Min or item.operator == .Max
+    {
+        // A partition publishes at most once. Retry only when a competing partition
+        // changed the word between the load and the compare-exchange.
+        let candidate = body.scalar(part)
+        let check     = builder.addBlock()
+        let update    = builder.addBlock()
+        let done      = builder.addBlock()
+        builder.begin(check)
+        let previous = builder.compute(.AtomicLoad, width, item.address)
+        let better   = item.operator == .Min ? builder.compare(.LtU, width, candidate, previous)
+                       : builder.compare(.LtU, width, previous, candidate)
+        builder.branch(better, update, done)
+        builder.begin(update)
+        let observed = builder.compute(.AtomicCompare, width, item.address, candidate, previous)
+        builder.branch(builder.compare(.Eq, width, observed, previous), done, check)
+        builder.begin(done)
+        return
+    }
+
+    let op     = item.operator == .Add ? IrOp.AtomicAdd : item.operator == .BitAnd ? .AtomicAnd : item.operator == .BitOr ? .AtomicOr : .AtomicXor
+    let before = Operand.value(type, builder.compute(op, width, item.address, body.scalar(part)))
+    if item.operator == .Add
     {
         // The sum has the checks of the operator.
         discard applyBinary(body, .SymPlus, 0, before, part, node, node, node)

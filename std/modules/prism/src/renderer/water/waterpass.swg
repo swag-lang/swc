@@ -320,6 +320,10 @@ struct WaterPass
     clipsSurface:  bool
 }
 
+private func waterTexturePhase(cycles: f64)->f32 => cast(f32, Math.wrap(cycles, 0_f64, 1_f64))
+
+private func waterDot(a, b: Vector2)->f64 => cast(f64, a.x) * b.x + cast(f64, a.y) * b.y
+
 impl WaterPass
 {
     func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: {medium, clips: bool}, margin: f32)->WaterPass
@@ -369,7 +373,7 @@ impl WaterPass
         constants.viewProjection        = d.frame.viewProjection
         constants.inverseViewProjection = d.frame.inverseViewProjection
         constants.environmentRotation   = environment.rotation
-        constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, cast(f32, d.request.waterTime)]
+        constants.eye                   = [d.eye.x, d.eye.y, d.eye.z, waterTexturePhase(d.request.waterTime * 0.62)]
         constants.origin                = [center.x, surface.elevation, center.y, baseCell]
         constants.shallowDomain         = vectorOf(surface.simulation.domain)
         constants.shallowTexel          = [surface.simulation.cells.x, surface.simulation.cells.y, surface.simulation.elevationDatum, 0]
@@ -423,13 +427,23 @@ impl WaterPass
             constants.waves[i] = [wave.x, wave.y, height * weights[i], wrapped(phase)]
         }
 
+        waterTextureMotion(constants, center, surface.current, wind, d.request.waterTime)
         let wavelength = surface.wavelength
         if surface.geometry == .Ocean and surface.waveHeight > 0
         {
             constants.cascadeLengths = [8 * wavelength, 2 * wavelength, 0.5 * wavelength, 0]
+            let seconds = cast(f32, d.request.waterTime)
+            let remainder = cast(f32, d.request.waterTime - seconds)
             result.spectrum = {patch: [constants.cascadeLengths.xyz, 0.75],
-                               wind: [wind.x, wind.y, constants.eye.w, height],
-                               current: [surface.current.x, surface.current.y, wavelength, 0]}
+                               wind: [wind.x, wind.y, seconds, height],
+                               current: [surface.current.x, surface.current.y, wavelength, remainder]}
+            let lengths = [constants.cascadeLengths.x, constants.cascadeLengths.y, constants.cascadeLengths.z]
+            for size, band in lengths
+            {
+                let x = cast(f64, center.x) / size
+                let z = cast(f64, center.y) / size
+                constants.cascadeOrigins[band] = [waterTexturePhase(x), waterTexturePhase(z), 0, 0]
+            }
         }
 
         let crest = surface.breaker
@@ -449,15 +463,43 @@ impl WaterPass
         return result
     }
 
-    mtd const causticBody()->Shading.WaterCausticBody
+    private func waterTextureMotion(constants: *Shading.WaterConstants, center, current, wind: Vector2, seconds: f64)
+    {
+        let across = Vector2{0.61, 0.79}
+        let along  = Vector2{-0.79, 0.61}
+        let rippleX = (center.x - (cast(f64, current.x) + 0.31 * wind.x) * seconds) / 3.2
+        let rippleZ = (center.y - (cast(f64, current.y) + 0.31 * wind.y) * seconds) / 3.2
+        let secondX = waterDot(center, across) / 5.3 + (0.035 * wind.y - waterDot(current, across) / 5.3) * seconds
+        let secondZ = waterDot(center, along) / 5.3 + (0.035 * wind.x - waterDot(current, along) / 5.3) * seconds
+        constants.ripplePhases = [waterTexturePhase(rippleX), waterTexturePhase(rippleZ),
+                                  waterTexturePhase(secondX), waterTexturePhase(secondZ)]
+
+        let speed = current.length()
+        let direction = current.normalizedOrZero()
+        let lateral = Vector2{-direction.y, direction.x}
+        let streakX = waterDot(center, lateral) * 0.42
+        let streakZ = (waterDot(center, direction) - cast(f64, speed) * seconds) * 0.11
+        constants.streamPhases = [waterTexturePhase(cast(f64, center.x) * 0.76), waterTexturePhase(cast(f64, center.y) * 0.76),
+                                  waterTexturePhase(streakX), waterTexturePhase(streakZ)]
+    }
+
+    mtd const causticBody(seconds: f64)->Shading.WaterCausticBody
     {
         let clearExtinction = Core.Math.Vector3{.constants.absorption.x + .constants.scattering.x,
                                                 .constants.absorption.y + .constants.scattering.y,
                                                 .constants.absorption.z + .constants.scattering.z}
         let attenuation = Math.max(Swag.vecDot(vectorOf(clearExtinction), Shading.Luminance), 0.10)
-        return {origin: .constants.origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
-                flow: [.constants.flow.xy, .constants.suspended.w, .constants.flow.w],
-                wind: .constants.wind, shallowDomain: .constants.shallowDomain,
+        let origin = .constants.origin
+        let wind   = .constants.wind
+        let flow   = .constants.flow
+        let broadX = (origin.x - (cast(f64, flow.x) + 0.31 * wind.x) * seconds) / 3.2
+        let broadZ = (origin.z - (cast(f64, flow.y) + 0.31 * wind.y) * seconds) / 3.2
+        let fineX  = (origin.x - (cast(f64, flow.x) + 0.13 * wind.x) * seconds) / 1.47
+        let fineZ  = (origin.z - (cast(f64, flow.y) + 0.13 * wind.y) * seconds) / 1.47
+        return {origin: origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
+                flow: [waterTexturePhase(fineX), waterTexturePhase(fineZ), .constants.suspended.w, flow.w],
+                capillary: [waterTexturePhase(broadX), waterTexturePhase(broadZ), 0, wind.w],
+                shallowDomain: .constants.shallowDomain,
                 maps: [.simulation.descriptor.index, .simulation.velocityDescriptor.index, 0, 0]}
     }
 
@@ -853,7 +895,7 @@ internal impl Renderer
         var bodies: Array!{Shading.WaterCausticBody}
         for ref pass in water where pass.constants.wind.w > 0 or pass.simulation.texture.isValid()
         {
-            bodies.add(pass.causticBody())
+            bodies.add(pass.causticBody(d.request.waterTime))
         }
 
         if bodies.isEmpty()
@@ -872,7 +914,7 @@ internal impl Renderer
         {
             .inverseProjection = water[0].constants.inverseViewProjection
             .sun               = [-sun.direction.x, -sun.direction.y, -sun.direction.z, strength]
-            .screen            = [1 / cast(f32, d.width), 1 / cast(f32, d.height), cast(f32, d.request.waterTime), 0]
+            .screen            = [1 / cast(f32, d.width), 1 / cast(f32, d.height), 0, 0]
             .count             = cast(u32, bodies.count)
             .sampler           = me.clampEntry.index
             .repeatSampler     = me.defaultEntry.index

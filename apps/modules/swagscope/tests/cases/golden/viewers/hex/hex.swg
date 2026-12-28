@@ -11,7 +11,7 @@ func writePreviewFile()->String
     var payload: Array!{u8}
     let header = "Swag Scope hex preview"
     payload.add(cast([..] const u8, header))
-    for 42
+    for _ in 42
     {
         payload.add(0)
     }

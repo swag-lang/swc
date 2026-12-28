@@ -76,7 +76,7 @@ func clusterFrames(device: *CpuDevice, renderer: *Renderer, world: *const Render
     drawMeshesUntil(renderer, world, camera, target, ref drawsClusters)
 
     // The cut asks for clusters one frame, and draws them another one: wait for a run without a load.
-    for 100
+    for _ in 100
     {
         let before = renderer.meshStreamingStats()
         drawMeshesUntil(renderer, world, camera, target, ref drawsClusters)

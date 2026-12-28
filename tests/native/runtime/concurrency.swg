@@ -145,7 +145,7 @@
     var phases = 0_u32
     barrier.setParticipants(1)
 
-    for 3
+    for _ in 3
     {
         if barrier.arrive()
         {
@@ -165,7 +165,7 @@
     scope
     {
         var group: Swag.TaskGroup
-        for 40
+        for _ in 40
         {
             group.spawn(func|ref done|() { done.add(1) })
         }
@@ -179,7 +179,7 @@
         var group: Swag.TaskGroup
         group.cancel()
         Swag.require(group.isCancelled())
-        for 8
+        for _ in 8
         {
             group.spawn(func|ref group, ref started|()
             {
@@ -203,7 +203,7 @@
 
     Swag.require(not task.isPending() and not task.isDone())
 
-    for 50
+    for _ in 50
     {
         task.submit(func|ref runs|() { runs.add(1) })
         task.wait()

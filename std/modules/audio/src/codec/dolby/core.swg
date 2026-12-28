@@ -1303,7 +1303,7 @@ internal func bitAllocation!{Hybrid: bool}(rateIndex: u32, start, end: s32, expo
 
             let code   = cast(s32, delta.value[segment])
             let amount = (code >= 4 ? code - 3 : code - 4) << 7
-            for cast(u64, delta.length[segment])
+            for _ in cast(u64, delta.length[segment])
             {
                 mask[band] += amount
                 band       += 1
@@ -1358,7 +1358,7 @@ private func packedMantissaCodes!{Bits: u32, Levels: u32, Digits: u32}()->[1 << 
 {
     var result: [1 << Bits] u32
     var validCodes = 1_u32
-    for Digits
+    for _ in Digits
     {
         validCodes *= Levels
     }

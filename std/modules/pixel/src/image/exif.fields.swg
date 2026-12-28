@@ -70,7 +70,7 @@ impl Fields
     {
         let table = try layout.entries(offset)
         var entry = table.buffer
-        for Math.min(table.count / layout.entrySize(), MaxFields)
+        for _ in Math.min(table.count / layout.entrySize(), MaxFields)
         {
             let tag    = cast(u32, Tiff.rd16(entry, layout.littleEndian))
             let field  = layout.readEntry(entry)
@@ -121,7 +121,7 @@ impl Fields
         catch result.collectDirectory(layout, offset, ref result.image, true, ref budget)
         let table = catch layout.entries(offset) { return result }
         var entry = table.buffer
-        for table.count / layout.entrySize()
+        for _ in table.count / layout.entrySize()
         {
             let tag = cast(u32, Tiff.rd16(entry, layout.littleEndian))
             if tag == TagPhoto or tag == TagGps

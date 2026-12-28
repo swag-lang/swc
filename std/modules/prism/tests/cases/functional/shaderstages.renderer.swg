@@ -8,7 +8,7 @@ using Core
     var trial:  StageTrial
     var random: Random.Generator
     var texels: Array!{Shading.F32x4}
-    for 40 * 30
+    for _ in 40 * 30
     {
         texels.add([random.nextF32(), random.nextF32(), random.nextF32(), random.nextF32(-0.2, 1.2)])
     }
@@ -27,7 +27,7 @@ using Core
 {
     var random: Random.Generator
     var halves: Array!{u16}
-    for 64 * 48 * 4
+    for _ in 64 * 48 * 4
     {
         halves.add(Usd.floatToHalf(random.nextF32(0, 3)))
     }
@@ -57,7 +57,7 @@ using Core
     var trial:    StageTrial
     var random:   Random.Generator
     var elements: Array!{Shading.F32x4}
-    for 100 * 3 * 2
+    for _ in 100 * 3 * 2
     {
         elements.add([random.nextF32(-1, 1), random.nextF32(-1, 1), random.nextF32(-1, 1), random.nextF32(-1, 1)])
     }
@@ -76,7 +76,7 @@ using Core
 {
     var random: Random.Generator
     var texels: Array!{Shading.F32x2}
-    for 70 * 50
+    for _ in 70 * 50
     {
         let near = random.nextF32()
         texels.add([near, near + random.nextF32()])

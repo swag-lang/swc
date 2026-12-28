@@ -370,7 +370,7 @@ impl PsDecoder
             fail InvalidFormatError{"AAC parametric stereo extension is truncated"}
         }
 
-        for unread
+        for _ in unread
         {
             discard reader.get1()
         }

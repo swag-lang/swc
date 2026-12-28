@@ -167,7 +167,7 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
 {
     var pages: StrConv.StringBuilder
     pages.appendString("<draw:page>")
-    for 2049
+    for _ in 2049
     {
         pages.appendString("<draw:rect svg:x='0in' svg:y='0in' svg:width='1in' svg:height='1in'/>")
     }

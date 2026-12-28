@@ -34,7 +34,7 @@ using Core, Core.Math, Gpu.Vulkan
     }
 
     expect renderer.upload(ref scene)
-    for 48
+    for _ in 48
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -90,7 +90,7 @@ using Core, Core.Math, Gpu.Vulkan
         }
 
         expect renderer.upload(ref scene)
-        for 48
+        for _ in 48
         {
             expect renderer.render(ref world, camera, target, {})
         }
@@ -145,7 +145,7 @@ using Core, Core.Math, Gpu.Vulkan
                 world.setTransform(world.instanceOf(cast(u32, slot)), Matrix4x4.createTranslation({0, 6, 0}))
             }
 
-            for 4
+            for _ in 4
             {
                 expect renderer.render(ref world, camera, target, {})
             }
@@ -196,7 +196,7 @@ using Core, Core.Math, Gpu.Vulkan
         }
 
         expect renderer.upload(ref scene)
-        for 48
+        for _ in 48
         {
             expect renderer.render(ref world, camera, target, {})
         }
@@ -256,7 +256,7 @@ using Core, Core.Math, Gpu.Vulkan
         }
 
         expect renderer.upload(ref scene)
-        for 48
+        for _ in 48
         {
             expect renderer.render(ref world, camera, target, {})
         }

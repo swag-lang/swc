@@ -22,7 +22,7 @@ private func aesKeyUnwrapFixedRoundsHardware!{Rounds: u32}(aes: *Aes, a: *[AesKe
     let blockCount = data.count / 8
     var packed     = Swag.vecSplat(Slice.loadAt!{u64}(deref a)) & LowWord
     var step       = blockCount * 6
-    for 6
+    for _ in 6
     {
         for block in blockCount
         {
@@ -68,7 +68,7 @@ private func aesKeyWrapRoundsHardware!{Decrypt: bool}(aes: *Aes, a: *[AesKeyWrap
     var packed, counter: U64x2
     packed[0] = chain
     var step = Decrypt ? blockCount * 6 : 1_u64
-    for 6
+    for _ in 6
     {
         for block in blockCount
         {

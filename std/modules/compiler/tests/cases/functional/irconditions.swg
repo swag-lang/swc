@@ -79,7 +79,7 @@ impl TestWriter
         let count          = 1 + .dice.below(6)
         let isWide         = .dice.chance(25)
         var later: Array!{u32}
-        for count
+        for _ in count
         {
             later.add(.b.newBlock())
         }

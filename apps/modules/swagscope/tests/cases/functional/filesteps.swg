@@ -317,7 +317,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(Utf8.endsWith(window.desiredFile(), "/B.md"))
     window.navigate(1)
     Swag.require(Utf8.endsWith(window.desiredFile(), "/C.txt"))
-    for 24 where window.hasFileRequest()
+    for _ in 24 where window.hasFileRequest()
     {
         Swag.drainWork()
         host.pump()
@@ -718,7 +718,7 @@ func createDelayedFile(host: Viewer.Host)
     window.setPlayMode(.Shuffle)
     var seen: Array!{String}
     seen.add(member(window))
-    for 2
+    for _ in 2
     {
         Swag.require(window.continueFile(.Shuffle))
         finish(ref host, window)

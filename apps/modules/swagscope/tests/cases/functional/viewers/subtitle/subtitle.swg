@@ -87,7 +87,7 @@ func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: 
     Swag.require(window.searchComplete and window.searchMatches.isEmpty() and not window.searchBox.isValid())
     Swag.require(window.searchBox.toolTip == appStrings().ui_SearchInvalidRegularExpression)
     var pattern: String
-    for 513
+    for _ in 513
     {
         pattern += 'a'_u8
     }
@@ -106,7 +106,7 @@ func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: 
     let path = Testing.tempFilePath("scope-subtitle-regex-budget-", ".srt")
     defer discard catch File.delete(path)
     var words: String
-    for 40_000
+    for _ in 40_000
     {
         words += 'x'_u8
     }

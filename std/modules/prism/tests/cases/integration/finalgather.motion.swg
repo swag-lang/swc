@@ -209,7 +209,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     // and twelve still frames for the pin lights' near-field paths.
     let pins = travel and name == "hall-pin"
     let warmup = pins ? 85 : 76
-    for warmup
+    for _ in warmup
     {
         expect renderer.render(ref world, start, target, {})
     }
@@ -251,13 +251,13 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     }
 
     let moving = expect Prism.readTarget(gpu, target)
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
     let stopped = expect Prism.readTarget(gpu, target)
-    for 71
+    for _ in 71
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -274,7 +274,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         {
             camera = start
             camera.target += camera.axes().right * (0.006 * camera.distance * cast(f32, frame))
-            for 64
+            for _ in 64
             {
                 expect renderer.render(ref world, camera, target, {})
             }

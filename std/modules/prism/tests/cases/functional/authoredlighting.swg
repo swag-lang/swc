@@ -55,7 +55,7 @@ func blueBakedVolume()->BakedLightVolume
         .brickSize = 1
         .atlasSize = [2, 2, 2]
         .indirection.add([0_u8, 0, 0, 1])
-        for 8
+        for _ in 8
         {
             .ambient.add([0_u8, 0, 0, 0x78])     // One in the blue channel of packed R11G11B10.
         }
@@ -215,7 +215,7 @@ func blueBakedVolume()->BakedLightVolume
     rig.renderer.settings.environmentIntensity = 0
 
     let primitive = ref scene.meshes[0].primitives[0]
-    for primitive.positions.count
+    for _ in primitive.positions.count
     {
         primitive.colors.add({1, 0.04, 1, 0})
     }
@@ -332,7 +332,7 @@ func traceAtlas(push: AtlasTracePush)
 func solidCapture(r, g, b: u8)->ReflectionCube
 {
     var result = ReflectionCube{size: 1, format: .Rgba8}
-    for 6
+    for _ in 6
     {
         result.pixels.add([r, g, b, 255])
     }
@@ -386,7 +386,7 @@ func twoColorCapture(size: u32)->ReflectionCube
     for face in 6
     {
         let color: [4] u8 = face == 0 ? [255, 0, 0, 255] : [0, 0, 255, 255]
-        for size * size
+        for _ in size * size
         {
             result.pixels.add(color)
         }

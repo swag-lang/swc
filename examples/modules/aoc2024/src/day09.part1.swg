@@ -115,7 +115,7 @@ func day9A()
             break
         }
 
-        for v.num
+        for _ in v.num
         {
             total += idx * cast(u64, v.what)
             idx   += 1

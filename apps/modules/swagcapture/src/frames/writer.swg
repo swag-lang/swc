@@ -133,7 +133,7 @@ impl Writer
         try .sink.writeLittleEndian(IndexTag)
         try .sink.writeLittleEndian(0_u32)
         try .sink.writeLittleEndian(.count)
-        for .count
+        for _ in .count
         {
             try .sink.writeLittleEndian(try indexSource.readLittleEndian!{u64}())
             try .sink.writeLittleEndian(try indexSource.readLittleEndian!{u64}())

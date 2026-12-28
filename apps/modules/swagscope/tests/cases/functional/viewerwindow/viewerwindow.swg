@@ -393,7 +393,7 @@ func createSidePanelFixture(host: Viewer.Host)
 
     let fixture = Path.combine(testSourceRoot(#curlocation), "fixtures/txt/comprehensive.txt")
     var source  = expect File.readAllText(fixture)
-    for 2_000
+    for _ in 2_000
     {
         source += "A source line that stays readable while the rest remains on disk.\n"
     }
@@ -569,7 +569,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 #test
 {
     var bytes: Array!{u8}
-    for 16 * 1024
+    for _ in 16 * 1024
     {
         bytes.add('a')
     }
@@ -1075,7 +1075,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(window.searchOverlay.position.height >= ViewerSearchOverlay.MarkMinHeight and
                  window.searchOverlay.position.height < Math.round(matchBounds.height))
     let firstMark = host.render(window)
-    for 8
+    for _ in 8
     {
         host.fireTimer(window.searchBoundsTimer)
     }
@@ -1145,7 +1145,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
         offsets.add(source.length)
         source += Query
         source += Format.toString(" occurrence %\n\n", occurrence + 1)
-        for 600
+        for _ in 600
         {
             source += "A long Markdown paragraph separates this result from the next page.\n\n"
         }
@@ -1932,7 +1932,7 @@ var selectionRetireCalls: u32
     defer discard catch File.delete(secondFile)
 
     var source: String
-    for 2_000
+    for _ in 2_000
     {
         source += "A streamed document keeps loading while another file is selected.\n"
     }
@@ -2476,7 +2476,7 @@ func createPictureFolder(stem: string, names: [..] const string)->String
         }
     }
 
-    for 5
+    for _ in 5
     {
         window.revealViewerBar()
         opener.showOptions()

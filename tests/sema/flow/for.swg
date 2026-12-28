@@ -6,7 +6,7 @@ const ForRangeUpperBound = 5
 
 func semaTest001()
 {
-    for 3
+    for _ in 3
     {
         var x = 0
         discard x
@@ -144,7 +144,7 @@ func semaTest015()
 
 func semaTest016()
 {
-    for 10
+    for _ in 10
     {
         var x = 0
         discard x
@@ -167,9 +167,9 @@ func semaTest017()
 
 func semaTest018()
 {
-    for 2
+    for _ in 2
     {
-        for 2
+        for _ in 2
         {
             break
         }
@@ -181,7 +181,7 @@ func semaTest018()
 func semaTest019()
 {
     var arr: [5]s32 = [1, 2, 3, 4, 5]
-    for arr
+    for _ in arr
     {
         var x = 0
         discard x
@@ -200,7 +200,7 @@ func semaTest020()
 
 func semaTest021()
 {
-    for 3 {}
+    for _ in 3 {}
 }
 
 func semaTest022()
@@ -210,7 +210,7 @@ func semaTest022()
 
 func semaTest023()
 {
-    for 3
+    for _ in 3
     {
         var x = 0
         discard x

@@ -67,7 +67,7 @@ using Swag, Core
 
     expect gpu.draw(ref painter)
     let expected = gpu.readRenderTarget(ref target, 0, 0, AaStressWidth, AaStressHeight)
-    for 2
+    for _ in 2
     {
         expect gpu.draw(ref painter)
         let actual = gpu.readRenderTarget(ref target, 0, 0, AaStressWidth, AaStressHeight)

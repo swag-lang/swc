@@ -108,7 +108,7 @@ func wheelThroughFile(extension: string, lines: u32, wheel: s32)
         source += Format.toString("int value% = compute(argument, 42); // a line of source code", index)
 
         // Lines of uneven length, longer further down, so the size of the file alone misplaces them.
-        for index * 37 % 90 + (index / 2000) * 40
+        for _ in index * 37 % 90 + (index / 2000) * 40
         {
             source += " x"
         }

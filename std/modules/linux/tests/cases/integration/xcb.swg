@@ -52,7 +52,7 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     let setup = getSetup(connection)
     Swag.require(setup.status == 1 and setup.roots_len != 0 and setup.min_keycode <= setup.max_keycode)
     var screens = roots(setup)
-    for cast(u32, screenIndex)
+    for _ in cast(u32, screenIndex)
     {
         nextScreen(ref screens)
     }

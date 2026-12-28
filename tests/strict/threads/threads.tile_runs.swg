@@ -166,7 +166,7 @@ func takesEach(pixels: [..] u32) fail
 {
     var runs = Swag.tilesOf(pixels, 16, 4, 4).runs(4)
     var group: Swag.TaskGroup
-    for 1 until runs.count()
+    for _ in 1 until runs.count()
     {
         let run = runs.take()
         group.spawn(func|run|() { fillsRun(run) })

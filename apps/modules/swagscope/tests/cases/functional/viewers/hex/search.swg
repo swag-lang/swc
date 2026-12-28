@@ -338,7 +338,7 @@ struct Gate
 
     window.showSearch()
     window.searchBox.setText("text: MARK")
-    for 3
+    for _ in 3
     {
         if window.searchTimer
         {

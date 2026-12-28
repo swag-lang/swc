@@ -373,7 +373,7 @@ private impl OverflowFlags
         var whole = name
         var left: [2] bool = [not isPositive(a), not isPositive(b)]
         .addInner(whole)
-        for 2
+        for _ in 2
         {
             let step = .plainDef(whole, .Sub)
             if not step or step.flags & .ImmB

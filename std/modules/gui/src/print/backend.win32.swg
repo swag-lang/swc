@@ -273,7 +273,7 @@ func printNative(printer: *const Printer, layout: *const Layout, options: JobOpt
         }
     }
 
-    for options.copies
+    for _ in options.copies
     {
         for index in options.first until options.end
         {

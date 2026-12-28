@@ -146,7 +146,7 @@ impl HuffmanEncoder
         for index in width
         {
             let depth = width - index
-            for countsByLength[depth]
+            for _ in countsByLength[depth]
             {
                 let symbol = symbols[leaf]
                 .lengths[symbol] = cast(u8, depth)

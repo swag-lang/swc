@@ -143,7 +143,7 @@ func outerBreak(flag: bool)->s32     // swc-expected-error {{sema_err_missing_re
 
 func countedLoopExit(count: u32)->s32     // swc-expected-error {{sema_err_missing_return}}
 {
-    for count     // swc-expected-note {{sema_note_loop_finishes_continues}}
+    for _ in count     // swc-expected-note {{sema_note_loop_finishes_continues}}
     {
         return 1
     }
@@ -397,7 +397,7 @@ func excludedGuardBreaks(values: [..] const s32)->s32
 {
     scope(Done)
     {
-        for 0
+        for _ in 0
         {
             break to Done
         }

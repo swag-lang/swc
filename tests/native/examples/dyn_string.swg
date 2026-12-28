@@ -315,7 +315,7 @@ impl DynString
     // Force at least one grow past the initial capacity.
     var wide: DynString
     wide = "x"
-    for 40
+    for _ in 40
     {
         wide += "y"
     }

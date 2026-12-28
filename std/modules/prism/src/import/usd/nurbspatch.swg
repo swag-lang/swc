@@ -210,7 +210,7 @@ private func spread(patch: *const NurbsSurface, primvar: Primvar)->Array!{f32} f
     try checkImportCancellation("USD")
     if primvar.reach != .Vertex
     {
-        for patch.positions.count
+        for _ in patch.positions.count
         {
             values.add(primvar.item(0))
         }

@@ -295,7 +295,7 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
                 }
                 else
                 {
-                    for 1 + random.nextU64() % 4
+                    for _ in 1 + random.nextU64() % 4
                     {
                         payload[random.nextU64() % payload.count] = cast(u8, random.nextU64() & 255)
                     }

@@ -37,7 +37,7 @@ using Swag, Core
     painter.end()
 
     let serial = renderCpu(Narrow, Height, ref painter)
-    for 3
+    for _ in 3
     {
         let image = renderCpu(Wide, Height, ref painter)
         for y in Height

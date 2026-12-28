@@ -51,7 +51,7 @@ impl Queue
         Swag.scopedLock(ref .lock)
         let items = .items.toSlice()
         var sum: u32
-        for 3
+        for _ in 3
         {
             sum += items.count ? items[0] : 0     // swc-expected-error {{strict_err_ended_view}}
             discard .ready.waitFor(ref .lock, 10)

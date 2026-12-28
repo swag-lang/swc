@@ -331,7 +331,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
         {
             let value = index >= 22 and index < 26 ? 0_u8 : bytes[index]
             expected ^= cast(u32, value) << 24
-            for 8
+            for _ in 8
             {
                 expected = (expected << 1) ^ (expected & 0x80000000 ? 0x04C11DB7 : 0)
             }
@@ -523,7 +523,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
         {
             let byte = index >= 22 and index < 26 ? 0_u32 : cast(u32, page[index])
             expected ^= byte << 24
-            for 8
+            for _ in 8
             {
                 expected = (expected << 1) ^ (expected & 0x8000_0000 ? 0x04C1_1DB7 : 0)
             }

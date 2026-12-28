@@ -330,7 +330,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     Swag.require(view.playing)
-    for 2
+    for _ in 2
     {
         Swag.require(view.bottomVeil.playButton.flags.has(.IconOnly))
         Swag.require(view.bottomVeil.volumeControl.muteButton.flags.has(.IconOnly))

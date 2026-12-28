@@ -185,7 +185,7 @@ const ManyTypes: [18] IrType = [
 
     let program = expect JitProgram.compile(ref b.module)
     let run     = cast(NativeOne, program.address(deeper))
-    for 3
+    for _ in 3
     {
         Swag.require(run(5) == 7)
         Swag.require(program.trap().reason == .None)

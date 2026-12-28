@@ -857,7 +857,7 @@ func utf8SequenceAfterAsciiPrefixIsValid(prefixLength: u64, sequence: [..] const
     for prefixSize in 33
     {
         var prefix: String
-        for prefixSize
+        for _ in prefixSize
         {
             prefix += "a"
         }

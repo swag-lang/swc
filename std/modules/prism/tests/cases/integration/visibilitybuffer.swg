@@ -226,7 +226,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
             renderer.settings.gpuOcclusion                    = false
             renderer.settings.visibilityBuffer                = false
             expect renderer.upload(ref scene)
-            for 4
+            for _ in 4
             {
                 device.waitForShaderCooks()
                 device.publishCompletedPipelines()
@@ -348,7 +348,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
     let clear = Vector4{0, 0, 1, 1}
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, clear)
         if not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty() and renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve != Prism.PipelineCache.Missing

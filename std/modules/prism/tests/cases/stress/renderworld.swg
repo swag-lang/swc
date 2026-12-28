@@ -48,7 +48,7 @@ func instanceGrid()->Scene
     var world: RenderWorld
     var watch: Time.Stopwatch
     var extractUs = Swag.U64.Max
-    for 3
+    for _ in 3
     {
         watch.reset()
         watch.start()

@@ -6,7 +6,7 @@ func breakToNamedScope()->s32
 
     scope(Outer)
     {
-        for 10
+        for _ in 10
         {
             count += 1
             break to Outer
@@ -23,7 +23,7 @@ func breakToLabeledStatement()->s32
     var count: s32 = 0
 
     scope(Up)
-    for 10
+    for _ in 10
     {
         count += 1
         break to Up
@@ -37,7 +37,7 @@ func bareStatementsReachTheLoop()->s32
 {
     var count: s32 = 0
 
-    for 10
+    for _ in 10
     {
         scope(Grouped)
         {

@@ -192,13 +192,13 @@ func scaleDouble(value: f64, exponent: s32)->f64
     // normal value, so that only the last one rounds.
     var x = value
     var n = Math.clamp(exponent, -4000, 4000)
-    for 3 where n > 1023
+    for _ in 3 where n > 1023
     {
         x *= cast #bit (f64, 0x7FE0_0000_0000_0000_u64)
         n -= 1023
     }
 
-    for 3 where n < -1022
+    for _ in 3 where n < -1022
     {
         x *= cast #bit (f64, 0x0360_0000_0000_0000_u64)
         n += 969

@@ -9,7 +9,7 @@ func sched_yield()->s32
 
 func pause(times: u64)
 {
-    for times
+    for _ in times
     {
         discard sched_yield()     // swc-expected-error {{strict_err_untrusted_operation}}
     }

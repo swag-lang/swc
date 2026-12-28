@@ -14,7 +14,7 @@ using Swag, Core
     const ending  = "Final rendered paragraph"
     var source = String.from(opening)
     source += "\n\n"
-    for 10_000
+    for _ in 10_000
     {
         source += "## Chapter\n\nThis paragraph stays on disk until the reader opens its window.\n\n"
     }
@@ -47,7 +47,7 @@ using Swag, Core
     let more = view.blocks.count
     view.scroll.setScrollPos(0, view.scroll.paddedClientRect().height)
     host.paint(view)
-    for 32 where view.blocks.count == more
+    for _ in 32 where view.blocks.count == more
     {
         host.fireTimers()
     }

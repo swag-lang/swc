@@ -107,7 +107,7 @@ impl Wavefront
         var jobs: TaskGroup
         defer jobs.wait()
         let count = Swag.min(lanes, .rows)
-        for count > 1 ? count - 1 : 0
+        for _ in count > 1 ? count - 1 : 0
         {
             jobs.spawn(func|front, cells|() { front.runLane(cells) })
         }

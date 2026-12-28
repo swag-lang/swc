@@ -10,10 +10,10 @@
 func mix(seed: u16)->u64
 {
     var hash: u64 = 1
-    for 2
+    for _ in 2
     {
         let high = cast #wrap (s32, seed) >> 19
-        for seed & 3
+        for _ in seed & 3
         {
             for i in 7_u8
             {
@@ -26,7 +26,7 @@ func mix(seed: u16)->u64
                 hash = (hash ^ cast #wrap (u64, i)) * #wrap 1099511628211
             }
 
-            for (Swag.max(0_u32, cast #wrap (u32, seed)) & 15)
+            for _ in (Swag.max(0_u32, cast #wrap (u32, seed)) & 15)
             {
                 var words: [8] u16
                 hash = (hash ^ 13) * #wrap 1099511628211

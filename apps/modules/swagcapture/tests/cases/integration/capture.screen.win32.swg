@@ -90,7 +90,7 @@ using Swag, Core, Gui
     // rectangle proves which monitor was read. All sit at the desktop origin to keep the
     // real screen grab inside any display.
     f.main.monitors.clear()
-    for 4
+    for _ in 4
     {
         testAddMonitorAt(f.main, {0, 0, 8, 8})
     }

@@ -136,7 +136,7 @@ func deferredFailingCatchOwner() fail
     Swag.require(Swag.getContext().curError == null and Swag.getContext().hasError == 0)
 
     // Each iteration owns one capture, even though the stack slot is reused.
-    for 3
+    for _ in 3
     {
         var errorOutcome: Swag.Error
         catch failCatchOwner(64) into errorOutcome
@@ -158,7 +158,7 @@ func deferredFailingCatchOwner() fail
     }
     Swag.require(catchOwnerDrops[rethrownGeneration].load() == 1)
 
-    for 3
+    for _ in 3
     {
         catch failCatchOwner(96)
         {

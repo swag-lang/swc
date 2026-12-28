@@ -77,7 +77,7 @@ impl Formatter
             if item.id != .LexErrLeadingZero and item.id != .LexErrNumberMarkerCase and
                item.id != .ParserErrStorageBeforeAccess and item.id != .ParserErrExplicitReceiver and
                item.id != .ParserErrStackedAttributes and item.id != .ParserErrAnonymousStructNeedsKeyword and
-               item.id != .ParserErrUnconditionalWhile
+               item.id != .ParserErrUnconditionalWhile and item.id != .ParserErrForMissingBinding
             {
                 return false
             }

@@ -8,7 +8,7 @@ using Swag
     var allocator: Allocator
     allocator.setup()
     let before = allocator.stats().sizeCommitted
-    for 32
+    for _ in 32
     {
         let heap = allocator.allocateThreadHeap()
         Swag.require(heap != null)
@@ -24,7 +24,7 @@ using Swag
     var allocator: Allocator
     allocator.setup()
     let before = allocator.stats().sizeCommitted
-    for 8
+    for _ in 8
     {
         let heap = allocator.allocateThreadHeap()
         Swag.require(heap != null)

@@ -14,7 +14,7 @@ func deferReturn()->s32
 
 func deferBreak()
 {
-    for 3
+    for _ in 3
     {
         defer break     // swc-expected-error {{sema_err_control_flow_leaves_defer}}
     }
@@ -22,7 +22,7 @@ func deferBreak()
 
 func deferContinue()
 {
-    for 3
+    for _ in 3
     {
         defer { continue }     // swc-expected-error {{sema_err_control_flow_leaves_defer}}
     }
@@ -41,7 +41,7 @@ func deferInnerLoop()->s32
     var count = 0
     defer
     {
-        for 3
+        for _ in 3
         {
             if count > 1
             {

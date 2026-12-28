@@ -118,7 +118,7 @@ func sccTestWriteHeader(path: string, header: *Serialization.Value) fail
     var declaredSize = 0_u64
     var encoded: Array!{u8}
     var stable       = false
-    for 32
+    for _ in 32
     {
         encoded = try Serialization.TagBin.encode(header)
         let nextSize = try alignSccFileSize(Scc.PrefixSize + encoded.count)
@@ -1049,7 +1049,7 @@ namespace Scc
     writer.initialize(sccTestId("5516fea9-14c3-462b-b0c0-6cc9152b2939"))
     writer.setIdentity(sccTestId("5e4d77d1-b3df-42c8-8841-f94204adfb57"), 1)
     writer.manifest().profileData.resize(1_795_800)
-    for ChunkCount
+    for _ in ChunkCount
     {
         discard expect writer.addChunk("x", {alignment: 1})
     }
@@ -1158,7 +1158,7 @@ namespace Scc
     var encoded: Array!{u8}
     var declaredSize = expect alignSccFileSize(Scc.PrefixSize + originalHeaderSize)
     var stable       = false
-    for 16
+    for _ in 16
     {
         encoded = expect Serialization.TagBin.encode(ref header)
         let nextSize = expect alignSccFileSize(Scc.PrefixSize + encoded.count)

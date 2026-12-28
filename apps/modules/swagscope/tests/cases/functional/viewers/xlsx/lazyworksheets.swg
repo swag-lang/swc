@@ -112,7 +112,7 @@ using Core, Gui, Gui.Testing, Viewers
     var large: ZipFixtureEntry
     large.name = "xl/worksheets/large.xml"
     large.plain.add("<worksheet><sheetData><row r='2'><c r='A2' t='inlineStr'><is><t>Deferred result</t></is></c></row>")
-    for 20_000
+    for _ in 20_000
     {
         large.plain.add("<!-- retained whitespace -->")
     }

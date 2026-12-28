@@ -47,7 +47,7 @@ using Core, Core.Math, Gpu.Vulkan
     // Steady frames: measure the parallel evaluation.
     var watch: Time.Stopwatch
     watch.start()
-    for Frames
+    for _ in Frames
     {
         expect animator.evaluate(instances.toSlice(), ref world, 1 / 60.0)
     }
@@ -58,7 +58,7 @@ using Core, Core.Math, Gpu.Vulkan
     // The same frames on one thread.
     watch.reset()
     watch.start()
-    for Frames
+    for _ in Frames
     {
         for instance in instances
         {

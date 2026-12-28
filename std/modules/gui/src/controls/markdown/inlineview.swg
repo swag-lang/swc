@@ -360,7 +360,7 @@ impl InlineView
         let source = .text()
         var match: u64
         var from:  u64
-        for occurrence + 1
+        for _ in occurrence + 1
         {
             match = Utf8.indexOf(source.toString(), text, from, .Latin1NoCase)
             if match == Swag.U64.Max

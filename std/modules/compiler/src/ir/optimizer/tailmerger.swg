@@ -213,7 +213,7 @@ private impl TailMerger
             var best  = Tail{0, 0}
             var found = NoValue
             var look  = .heads[head]
-            for MaxLooks where look != NoValue
+            for _ in MaxLooks where look != NoValue
             {
                 let other = .parts[look]
                 let loop  = .inside[other.block]

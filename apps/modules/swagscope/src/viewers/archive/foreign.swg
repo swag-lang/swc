@@ -953,7 +953,7 @@ impl Zip
 
         let wanted = entry.dataOffset + entry.uncompressedSize
         var folder: Array!{u8}
-        for blocks
+        for _ in blocks
         {
             try checkArchiveCancellation()
             if folder.count >= wanted
@@ -1374,7 +1374,7 @@ impl Zip
 
                     if sub == 9
                     {
-                        for count
+                        for _ in count
                         {
                             archive.packSizes.add(try reader.number())
                         }
@@ -1406,7 +1406,7 @@ impl Zip
                 }
 
                 var packIndex = 0_u64
-                for count
+                for _ in count
                 {
                     var folder: SzFolder
                     let coders = try reader.number()
@@ -1417,7 +1417,7 @@ impl Zip
 
                     var simple  = true
                     var totalIn = 0_u64
-                    for coders
+                    for _ in coders
                     {
                         let flag = try reader.byte()
                         let id   = try reader.bytes(cast(u64, flag & 0x0F))
@@ -1453,7 +1453,7 @@ impl Zip
                     // pair fewer than it has coders and a single packed stream.
                     var bindIn:  Array!{u64}
                     var bindOut: Array!{u64}
-                    for coders - 1
+                    for _ in coders - 1
                     {
                         bindIn.add(try reader.number())
                         bindOut.add(try reader.number())
@@ -1462,7 +1462,7 @@ impl Zip
                     let packed = totalIn > coders - 1 ? totalIn - (coders - 1) : 1_u64
                     if packed > 1
                     {
-                        for packed
+                        for _ in packed
                         {
                             discard try reader.number()
                         }
@@ -1486,7 +1486,7 @@ impl Zip
                         }
 
                         var current = start
-                        for coders
+                        for _ in coders
                         {
                             folder.order.add(current)
                             for pair, pairIndex in bindOut where pair == current
@@ -1523,7 +1523,7 @@ impl Zip
                         for ref folder in archive.folders
                         {
                             let outputs = folder.unpackSize
-                            for outputs
+                            for _ in outputs
                             {
                                 folder.sizes.add(try reader.number())
                             }
@@ -1560,7 +1560,7 @@ impl Zip
     private func readSevenZipSubStreams(reader: *SzReader, archive: *SzArchive) fail
     {
         var counts: Array!{u64}
-        for archive.folders.count
+        for _ in archive.folders.count
         {
             counts.add(1)
         }
@@ -1595,7 +1595,7 @@ impl Zip
             }
 
             var sum = 0_u64
-            for counts[index] - 1
+            for _ in counts[index] - 1
             {
                 if id == 9
                 {
@@ -1648,7 +1648,7 @@ impl Zip
                     continue
                 }
 
-                for counts[index]
+                for _ in counts[index]
                 {
                     crcs.add(values[cursor])
                     known.add(defined[cursor])
@@ -1662,7 +1662,7 @@ impl Zip
         {
             for index in counts.count
             {
-                for counts[index]
+                for _ in counts[index]
                 {
                     let single = counts[index] == 1 and archive.folders[index].crcDefined
                     crcs.add(single ? archive.folders[index].crc : 0)
@@ -1680,7 +1680,7 @@ impl Zip
         for index in counts.count
         {
             var offset = 0_u64
-            for counts[index]
+            for _ in counts[index]
             {
                 var item: SzFile
                 item.hasStream  = true
@@ -1995,7 +1995,7 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_ForeignHeader}
         }
 
-        for 4
+        for _ in 4
         {
             if header.count == 0
             {

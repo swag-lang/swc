@@ -273,7 +273,7 @@ private impl DrawingReader
                 else if paragraph and token.isElement("s")
                 {
                     let spaces = Math.min(256, catch StrConv.toU32(token.attribute("c") orelse "1") orelse 1)
-                    for spaces
+                    for _ in spaces
                     {
                         shape.text.append(" ")
                     }

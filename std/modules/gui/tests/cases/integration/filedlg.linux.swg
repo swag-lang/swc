@@ -18,7 +18,7 @@ using Core
     app.setMotionPreference(.Reduced)
     let surface = expect app.createSurface(60, 50, 420, 300, surfaceId: "linux-native-filedlg")
     surface.show()
-    for 4
+    for _ in 4
     {
         app.runFrame()
     }

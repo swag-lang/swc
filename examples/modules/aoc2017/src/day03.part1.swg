@@ -41,7 +41,7 @@ func day3A0()
     #[Swag.Mixin, Swag.CalleeReturn]
     func mix()
     {
-        for l
+        for _ in l
         {
             x   += dx
             y   += dy
@@ -89,7 +89,7 @@ func day3A1()
             l  += v.item0
             dx = v.item1
             dy = v.item2
-            for l
+            for _ in l
             {
                 x   += dx
                 y   += dy

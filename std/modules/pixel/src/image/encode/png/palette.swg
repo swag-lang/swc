@@ -533,7 +533,7 @@ func choosePoints(samples: [..] ColorSample, limit: u32)->Array!{F32x4}
 
     const Rounds = 6
     var search: PaletteSearch
-    for Rounds
+    for _ in Rounds
     {
         search.open(points.toSlice(), samples.count)
         sums.clear()

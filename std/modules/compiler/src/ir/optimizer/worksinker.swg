@@ -208,7 +208,7 @@ private impl WorkSinker
     {
         const MaxTerms = 4
         var at = value
-        for MaxTerms
+        for _ in MaxTerms
         {
             let home = .homes[at]
             if home == NoValue or .writes[at] != 1

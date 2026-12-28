@@ -207,7 +207,7 @@ internal func findMrwPreview(bytes: [..] const u8, preferredSide: u32)->Candidat
     }
 
     var offset = 8_u64
-    for 1024
+    for _ in 1024
     {
         if offset == end
         {

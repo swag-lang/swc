@@ -349,7 +349,7 @@ func writeTree(output: *BitOutput, models: *const EncodeModels)
             writeTreeInteger(output, split)
         }
 
-        for 4
+        for _ in 4
         {
             for value in [0_u32, 5, 0, 0, 0]
             {
@@ -390,7 +390,7 @@ func writeTree(output: *BitOutput, models: *const EncodeModels)
     }
 
     output.put(1, 1)     // Prefix-coded residuals.
-    for models.count + cast(u32, models.runs)
+    for _ in models.count + cast(u32, models.runs)
     {
         output.put(4, 0)     // Hybrid integer configuration.
     }
@@ -447,7 +447,7 @@ impl OutputRun
             }
         }
 
-        for .count
+        for _ in .count
         {
             output.put(width, .literal >> 6)
         }
@@ -739,7 +739,7 @@ func writePayload!{T}(output: *ConcatBuffer, source: *const Image, palette: *con
 
     globalGroup.align()
     try header.tier(cast(u32, globalGroup.bytes.count), LengthTiers)
-    for dcCount + 1
+    for _ in dcCount + 1
     {
         try header.tier(0, LengthTiers)
     }

@@ -165,7 +165,7 @@ func normalMapped()->Material
     // Work asked to stop leaves the primitives as they were.
     var scene: Scene
     scene.materials.add(normalMapped())
-    for 3
+    for _ in 3
     {
         var mesh: Mesh
         mesh.primitives.add(surface(100, .None))

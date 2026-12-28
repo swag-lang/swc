@@ -332,7 +332,7 @@ namespace compiler2634
     #[Compiler]
     func toto()->s32
     {
-        for 10
+        for _ in 10
         {
             G += 1
         }
@@ -501,7 +501,7 @@ namespace compiler3324
         let a = #run
         {
             var ret = 0_s32
-            for 10
+            for _ in 10
             {
                 ret += 66
             }

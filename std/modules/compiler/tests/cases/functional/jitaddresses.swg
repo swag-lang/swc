@@ -130,7 +130,7 @@ impl UpdateWriter
             .movePlace(i)
         }
 
-        for 1 + .next(12)
+        for _ in 1 + .next(12)
         {
             .statement()
         }

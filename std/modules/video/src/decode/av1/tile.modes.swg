@@ -1174,7 +1174,7 @@ impl Tile
         default: depth = .reader.read(ref modes.transform64[context, 0], 3)
         }
 
-        for depth
+        for _ in depth
         {
             block.transform = SplitTransforms[cast(u32, block.transform)]
         }

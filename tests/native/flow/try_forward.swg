@@ -118,7 +118,7 @@ func tryForwardBesideCatch(x: u64)->u32 fail
 #test
 {
     let depth = Swag.getContext().errorIndex
-    for 100
+    for _ in 100
     {
         let parsed = expect tryForwardBare(6)
         Swag.require(parsed.value == 6 and parsed.eat == 6 and not parsed.ovf)

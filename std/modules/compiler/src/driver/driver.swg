@@ -427,7 +427,7 @@ private impl ModuleQueue
         while .finished < first and not .isStopped()
         {
             var run = unwrap last
-            for first - 1 - .finished
+            for _ in first - 1 - .finished
             {
                 run = unwrap run.previous
             }

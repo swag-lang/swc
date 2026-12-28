@@ -1343,7 +1343,7 @@ func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const Edge
             continue
         }
 
-        for 2
+        for _ in 2
         {
             filterChroma(line, 1, stride, bs, indexA, alpha, beta)
             line += stride

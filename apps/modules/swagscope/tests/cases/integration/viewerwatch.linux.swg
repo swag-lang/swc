@@ -29,7 +29,7 @@ using Core, Gui
     Swag.require(ViewerFileWatch.observe(fileName).availability == .Present)
     pollFileWatch(ref host, window)
     Swag.require(window.fileWatch.availability == .Present and window.pendingFile.isEmpty())
-    for 8 where window.fileWatch.availability == .Present
+    for _ in 8 where window.fileWatch.availability == .Present
     {
         pollFileWatch(ref host, window)
     }
@@ -38,7 +38,7 @@ using Core, Gui
     Swag.require(window.currentView == original and window.pendingFile.isEmpty())
 
     expect File.move(hidden, fileName)
-    for 8 where window.fileWatch.availability == .Unavailable
+    for _ in 8 where window.fileWatch.availability == .Unavailable
     {
         pollFileWatch(ref host, window)
     }
@@ -47,7 +47,7 @@ using Core, Gui
     Swag.require(window.currentView == original and window.pendingFile.isEmpty())
 
     expect File.move(fileName, hidden)
-    for 8 where window.fileWatch.availability == .Missing
+    for _ in 8 where window.fileWatch.availability == .Missing
     {
         pollFileWatch(ref host, window)
     }
@@ -56,7 +56,7 @@ using Core, Gui
     Swag.require(window.currentView == original and window.pendingFile.isEmpty())
 
     Swag.require(Linux.chmod(fileName.storage(), 0x180) == 0)     // Owner read and write.
-    for 8 where window.pendingFile.isEmpty()
+    for _ in 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)
     }

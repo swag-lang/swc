@@ -325,7 +325,7 @@ private impl JumpThreader
 
         const MaxSteps = 4
         var block = before
-        for MaxSteps
+        for _ in MaxSteps
         {
             let it = function.blocks[block]
             var at = it.first + it.count
@@ -390,7 +390,7 @@ private impl JumpThreader
         // The last blocks of the path, before the join, are the only ones that lead to it.
         const MaxSteps = 4
         var block = before
-        for MaxSteps
+        for _ in MaxSteps
         {
             let it = function.blocks[block]
             var at = it.first + it.count
@@ -453,7 +453,7 @@ private impl JumpThreader
         }
 
         var block = before
-        for MaxDominators
+        for _ in MaxDominators
         {
             let above = graph.dominator[block]
             if above == block
@@ -567,7 +567,7 @@ private impl JumpThreader
         var isCopied = false     // The code being read comes before the copy
         var block    = before
         var next     = .join
-        for MaxSteps
+        for _ in MaxSteps
         {
             let last = function.terminatorOf(block)
             if last.op == .Branch and last.a != next and last.b != next
@@ -632,7 +632,7 @@ private impl JumpThreader
     {
         const MaxSteps = 4
         var block = before
-        for MaxSteps
+        for _ in MaxSteps
         {
             let it = function.blocks[block]
             var at = it.first + it.count

@@ -24,7 +24,7 @@ using Swag
         break
     }
 
-    for 4 where arrayType
+    for _ in 4 where arrayType
     {
         count += 1
     }

@@ -21,7 +21,7 @@ using Core, Viewers
 #test
 {
     var body: String = "<table:table table:name='Reading budget'><table:table-row table:number-rows-repeated='2048'><table:table-cell><text:p>"
-    for 32768
+    for _ in 32768
     {
         body += "x"
     }

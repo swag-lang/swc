@@ -556,7 +556,7 @@ impl GridView
 
         // Publishing the virtual extent can make a scrollbar appear and resize this view while
         // this method is protected from reentrance. Recompute against that final viewport here.
-        for 3
+        for _ in 3
         {
             let oldClient = .clientRect()
             .computeMetrics()

@@ -15,7 +15,7 @@ using Core, Gui, Pixel, Video
     expect Directory.create(publicFolder)
     let recording = Path.combine(folder, "Recording (2026).y4m")
     var clip      = expect Clip.create(32, 24, expect FrameRate.create(24, 1))
-    for 24
+    for _ in 24
     {
         var image = Image.create(32, 24, .RGB8)
         image.fill(Color.fromRgb(56, 189, 248))

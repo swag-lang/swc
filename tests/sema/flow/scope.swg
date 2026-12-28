@@ -4,7 +4,7 @@ func semaTest001()
 {
     scope(Outer)
     {
-        for 10
+        for _ in 10
         {
             break to Outer
         }
@@ -14,7 +14,7 @@ func semaTest001()
 func semaTest002()
 {
     scope(Outer)
-    for 10
+    for _ in 10
     {
         break to Outer
     }

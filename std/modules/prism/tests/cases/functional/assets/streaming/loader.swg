@@ -312,7 +312,7 @@ impl Streaming.ISource for ObservedReadSource
     let a      = loader.request({source: ref source, resource: "a", size: 4, priority: 1})
     let b      = loader.request({source: ref source, resource: "b", size: 4, priority: 3})
     let c      = loader.request({source: ref source, resource: "c", size: 4, priority: 2})
-    for 3
+    for _ in 3
     {
         discard pumped(ref loader)
         source.advance()
@@ -340,7 +340,7 @@ impl Streaming.ISource for ObservedReadSource
     let a      = loader.request({source: ref source, resource: "a", size: 1, priority: 1})
     let b      = loader.request({source: ref source, resource: "b", size: 1, priority: 2})
     loader.setPriority(a, 5)
-    for 2
+    for _ in 2
     {
         discard pumped(ref loader)
         source.advance()
@@ -872,7 +872,7 @@ impl Streaming.ISource for ManualWaitSource
     let header = loader.request({source: ref source, resource: "header", size: 2})
     var after: [1] Streaming.Request = [header]
     let body   = loader.request({source: ref source, resource: "body", size: 3, after: after, decode: joined})
-    for 3
+    for _ in 3
     {
         discard pumped(ref loader)
     }

@@ -205,7 +205,7 @@ func paletteWeights()->[248] u16
 
         for level in 1_u32 << bits
         {
-            for 4
+            for _ in 4
             {
                 result[at] = scale[level]
                 at         += 1

@@ -27,7 +27,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
     for isWriting in [false, true]
     {
         var module: IrModule
-        for 3
+        for _ in 3
         {
             discard addChain(ref module, isWriting)
         }
@@ -152,7 +152,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
             main.copy(0, main.op(.ShrU, .I64, 0, main.integer(.I64, 1)))
             main.branch(main.op(.Ne, .I64, 0, main.integer(.I64, 0)), loop, end)
             main.begin(end)
-            for site == .Several ? 2_u32 : site == .Loop ? 0 : 1
+            for _ in site == .Several ? 2_u32 : site == .Loop ? 0 : 1
             {
                 main.copy(sum, main.call(.Call, .I64, 0, [sum]))
             }
@@ -234,7 +234,7 @@ func buildCycles(seed: u64)->IrModule
         b.begin(calls)
         let left  = b.op(.Sub, .I64, 0, b.integer(.I64, 1))
         var total = b.op(.Add, .I64, 1, b.op(.Mul, .I64, 2, b.integer(.I64, 3)))
-        for 1 + dice.below(3)
+        for _ in 1 + dice.below(3)
         {
             // A constant depends on the function called, for all its calls to give the same one now and then.
             let callee = dice.below(Count)
@@ -347,7 +347,7 @@ func buildCycles(seed: u64)->IrModule
         let end  = b.addBlock()
         b.jump(loop)
         b.begin(loop)
-        for 2
+        for _ in 2
         {
             discard b.call(.Call, .Void, 0, [state, index])
         }

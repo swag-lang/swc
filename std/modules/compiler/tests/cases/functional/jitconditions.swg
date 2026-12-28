@@ -153,7 +153,7 @@ impl ConditionWriter
         }
 
         .compare()
-        for 30
+        for _ in 30
         {
             .statement()
         }

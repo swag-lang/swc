@@ -76,7 +76,7 @@ using Core, Gui, Gui.Testing, Core.Errors, Viewers.Trace
     let path = Testing.tempFilePath("scope-trace-preamble-", ".json")
     defer discard catch File.delete(path)
     var source = String.from("{\"metadata\":\"")
-    for Viewer.ProbeHeadSize * 2
+    for _ in Viewer.ProbeHeadSize * 2
     {
         source += 'a'_u8
     }

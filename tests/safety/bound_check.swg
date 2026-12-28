@@ -312,7 +312,7 @@ func opaqueIdx(v: u64)->u64
     func loopNegativeCount(count: s32)->s32
     {
         var result: s32 = 0
-        for count     // swc-expected-error {{safety_err_runtime}}
+        for _ in count     // swc-expected-error {{safety_err_runtime}}
         {
             result += 1
         }
@@ -506,7 +506,7 @@ func opaqueIdx(v: u64)->u64
     func loopNegativeCountDisabled(count: s32)->s32
     {
         var result: s32 = 0
-        for count
+        for _ in count
         {
             result += 1
         }

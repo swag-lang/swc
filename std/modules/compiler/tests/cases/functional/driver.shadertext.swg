@@ -182,7 +182,7 @@ private const Constants = """
     func maths(a: f32)->f32
     {
         var v: F32x4 = [a, 2, 3, 4]
-        for 3 { v = v * 0.5 + 1 }
+        for _ in 3 { v = v * 0.5 + 1 }
         return v.x + Swag.vecDot(v, v.wzyx) + Swag.sin(a) + Swag.max(a, v.y) + Swag.pow(a, 2.5) + Swag.atan2(a, 2)
     }
     func lanes(a: f32)->f32

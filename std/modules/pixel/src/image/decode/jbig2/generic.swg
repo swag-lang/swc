@@ -108,7 +108,7 @@ internal func decodeStandardBitmap!{Template: u32}(coder: *Mq.Decoder, contexts:
             }
 
             var packed: u8
-            for bits
+            for _ in bits
             {
                 let bit = coder.read(ref contexts[context])
                 packed = (packed << 1) | cast(u8, bit)

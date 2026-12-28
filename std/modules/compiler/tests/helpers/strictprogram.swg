@@ -500,7 +500,7 @@ impl StrictWriter
             // Nearly all that such a function does is about the box, by one way or by another.
             .isPlain = true
             .budget  = 6 + .dice.below(6)
-            for 5
+            for _ in 5
             {
                 .fork()
             }
@@ -533,7 +533,7 @@ impl StrictWriter
             .declare(.Tree)
         }
 
-        for 2 + .dice.below(2)
+        for _ in 2 + .dice.below(2)
         {
             .declare(.Node)
         }
@@ -590,7 +590,7 @@ impl StrictWriter
         .line("g_Dice.store(seed)")
         .line("var name = String.from(\"a text that is long enough to have its own storage\")")
         .line("var rows: Array!{Shown}")
-        for Count
+        for _ in Count
         {
             .line("rows.add(Shown{\"\"})")
         }
@@ -966,7 +966,7 @@ impl StrictWriter
         .indent = 0
         .line(Format.toString("private func fill%(board: *Board)", number))
         .open()
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             let isMaybe = .dice.chance(20)
             if isMaybe
@@ -1072,7 +1072,7 @@ impl StrictWriter
 
     private mtd line(text: string)
     {
-        for .indent
+        for _ in .indent
         {
             .text.append("    ")
         }
@@ -1481,7 +1481,7 @@ impl StrictWriter
         .line(Format.toString("Swag.scopedLock(ref %.lock)", place))
         .held = String.from(place)
         let count = .places.count
-        for 1 + .dice.below(3)
+        for _ in 1 + .dice.below(3)
         {
             let name    = Format.toString("%.name", place)
             let numbers = Format.toString("%.numbers", place)
@@ -1551,7 +1551,7 @@ impl StrictWriter
             .read(place, kind)
         }
 
-        for 1 + .dice.below(4)
+        for _ in 1 + .dice.below(4)
         {
             .statement()
         }
@@ -1601,7 +1601,7 @@ impl StrictWriter
         }
         else if choice < 80
         {
-            .line("for 2")
+            .line("for _ in 2")
             .block()
         }
         else if choice < 83
@@ -1847,7 +1847,7 @@ impl StrictWriter
         .open()
         .line("discard locks")
         .line(Format.toString("discard %", place.base))
-        for 1 + .dice.below(2)
+        for _ in 1 + .dice.below(2)
         {
             if .dice.chance(30)
             {

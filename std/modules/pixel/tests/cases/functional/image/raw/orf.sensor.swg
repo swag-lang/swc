@@ -42,7 +42,7 @@ func makeOm1PredictiveFixture(magic: u16 = 0x5352)->Array!{u8}
     writer.writeLittleEndian(0_u32)
     const Bayer: [8] u8 = [2, 0, 2, 0, 0, 1, 1, 2]
     writer.writeBytes(Bayer)
-    for 25
+    for _ in 25
     {
         writer.writeLittleEndian(0_u8)
     }
@@ -123,7 +123,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
         writer.writeLittleEndian(index % 4 ? 0_u16 : 256_u16)
     }
 
-    for 4
+    for _ in 4
     {
         writer.writeLittleEndian(0_u16)
     }
@@ -142,7 +142,7 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
         {
             let left  = phase or row ? 1024_u16 : 2048_u16
             let right = not phase ? 1024_u16 : row ? 2048_u16 : 0_u16
-            for 4
+            for _ in 4
             {
                 writer.writeLittleEndian(cast(u8, left >> 4))
                 writer.writeLittleEndian(cast(u8, ((left & 15) << 4) | (right >> 8)))

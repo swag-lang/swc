@@ -96,7 +96,7 @@ private impl ScanQueue
         let queue = me
         .next.store(0)
         var group: Swag.TaskGroup
-        for 1 until Math.min(laneCount, .scans.count)
+        for _ in 1 until Math.min(laneCount, .scans.count)
         {
             group.spawn(func|queue|() { queue.runLane() })
         }

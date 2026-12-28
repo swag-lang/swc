@@ -18,7 +18,7 @@ using Core, Gui, Win32
     window.autoUnmount.onSuspend     = true
 
     // Starting again after a stop reuses the registered class.
-    for 2
+    for _ in 2
     {
         var monitor: AutoUnmountMonitor
         monitor.start(window)

@@ -5,7 +5,7 @@ using Core, Core.Math
 // Waits for the clustered path to draw actual pages while fine detail may still be arriving.
 func drawScatteredCut(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->u64
 {
-    for 80
+    for _ in 80
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         if renderer.viewState.gpuCulling.buckets.count > 0 and renderer.meshStreamingStats().residentRegions > 0

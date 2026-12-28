@@ -74,7 +74,7 @@ func recordingPart(first, count: u64, padding = 0_u64)->Array!{u8}
             }
         }
 
-        for padding
+        for _ in padding
         {
             var packet: [188] u8
             packet[0] = 0x47

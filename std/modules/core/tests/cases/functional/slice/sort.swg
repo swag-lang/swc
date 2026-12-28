@@ -157,7 +157,7 @@ func countedSortCompares(values: [..] s32)->u64
             var words:      Core.Array!{Core.String}
             var counts:     [1000] u64
             var wordCounts: [5] u64
-            for length
+            for _ in length
             {
                 seed *= #wrap 1664525
                 seed += #wrap 1013904223

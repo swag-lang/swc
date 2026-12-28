@@ -59,7 +59,7 @@ impl Schema
         try reader.consumeMagic("TLEN")
         var sizes: Array!{u64}
         sizes.reserve(types.count)
-        for types.count
+        for _ in types.count
         {
             sizes.add(try reader.read(2))
         }
@@ -90,7 +90,7 @@ impl Schema
             var structure = Structure{name: types[typeIndex], size: sizes[typeIndex]}
             structure.fields.reserve(fieldCount)
             var offset = 0_u64
-            for fieldCount
+            for _ in fieldCount
             {
                 let fieldType = try reader.read(2)
                 let nameIndex = try reader.read(2)

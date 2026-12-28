@@ -21,7 +21,7 @@ using Core, Gui, Gui.Testing
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.ComputeSha256).hidden)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.CopySha256).hidden)
     window.sendCommandEvent(ViewerCommands.ComputeSha256)
-    for 32 where window.information.digest.load.started
+    for _ in 32 where window.information.digest.load.started
     {
         Swag.drainWork()
         host.pump()

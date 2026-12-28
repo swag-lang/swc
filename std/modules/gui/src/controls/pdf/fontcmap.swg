@@ -199,7 +199,7 @@ func readFontCidMap(parser: *PdfParser, encodingId: u32)->FontCidMap fail
                 return {}
             }
 
-            for count
+            for _ in count
             {
                 let first = try cidMapCode(ref scanner)
                 let last  = singleCode ? first : (try cidMapCode(ref scanner))

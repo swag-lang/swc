@@ -113,7 +113,7 @@ impl CfbDirectory
         var slots = cast(u64, CfbInlineFatLimit)
         var next  = .image.u32At(68)
         var slot  = 0_u64
-        for cast(u64, fatCount)
+        for _ in cast(u64, fatCount)
         {
             if slot == slots
             {

@@ -34,7 +34,7 @@ impl ReversedCount
         when not ptr
     {
         var item = .count
-        for .count
+        for _ in .count
         {
             item -= cast(T, 1)
             #inject(stmt, item = item)

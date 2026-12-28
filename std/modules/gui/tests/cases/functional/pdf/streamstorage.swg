@@ -80,7 +80,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
     Swag.require(copied == size)
     expect File.writeAllBytes(path, cast([..] const u8, "replaced"))
 
-    for 2
+    for _ in 2
     {
         let page = expect reader.loadPage(0)
         Swag.require(page.items.count == 2)

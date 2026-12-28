@@ -478,7 +478,7 @@ private impl ConstantSplitter
         function.paramCount = 3
         function.isKept     = true
         function.isLocal    = true
-        for 3
+        for _ in 3
         {
             discard function.addValue(.I64)
         }

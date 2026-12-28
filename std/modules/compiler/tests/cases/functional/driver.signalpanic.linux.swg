@@ -149,7 +149,7 @@ private func countOf(text: *const String, part: string)->u32
         #main
         {
         handle()
-        for 3
+        for _ in 3
         {
         let caught = Swag.catchPanic(func() { fault() })
         Swag.print(caught.raised, " ", caught.message(), "\\n")

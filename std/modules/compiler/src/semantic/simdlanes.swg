@@ -38,7 +38,7 @@ private func spreadLanes(body: *Body, value: Operand, count: u64)->Array!{Operan
 
     var result: Array!{Operand}
     let lane = body.detach(value)
-    for count
+    for _ in count
     {
         result.add(lane)
     }

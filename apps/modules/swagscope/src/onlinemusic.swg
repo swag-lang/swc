@@ -567,7 +567,7 @@ impl OnlineMusic
         var options: Http.GetOptions
         options.userAgent = "Swag Scope (https://github.com/swag-lang/swc)"
         options.timeoutMs = 5_000
-        for 5
+        for _ in 5
         {
             if Swag.isCancelled()
             {

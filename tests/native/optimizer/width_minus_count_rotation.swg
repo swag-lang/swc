@@ -16,7 +16,7 @@ func rotr64(x, n: u64)->u64 => (x >> (n & 63)) | (x << ((64 - n) & 63))
 func oracle32(x, n: u32)->u32
 {
     var r = x
-    for n & 31
+    for _ in n & 31
     {
         r = (r << 1) | (r >> 31)
     }
@@ -27,7 +27,7 @@ func oracle32(x, n: u32)->u32
 func oracle64(x, n: u64)->u64
 {
     var r = x
-    for n & 63
+    for _ in n & 63
     {
         r = (r >> 1) | (r << 63)
     }

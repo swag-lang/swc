@@ -679,7 +679,7 @@ impl Decoder
         var line    = .motion.buffer + origin
         if blocksX & 3
         {
-            for blocksY
+            for _ in blocksY
             {
                 for column in blocksX
                 {
@@ -699,10 +699,10 @@ impl Decoder
         let first   = Simd.load(pattern)
         let second  = Simd.load(pattern + 16)
         let third   = Simd.load(pattern + 32)
-        for blocksY
+        for _ in blocksY
         {
             var group = cast([*] u8, line)
-            for blocksX >> 2
+            for _ in blocksX >> 2
             {
                 Simd.store(group, first)
                 Simd.store(group + 16, second)

@@ -294,7 +294,7 @@
             {
                 var last = Node{value: 1}
                 var first = Node{value: 2, next: ref last}
-                for 2 where first.next
+                for _ in 2 where first.next
                 {
                     Swag.print((unwrap first.next).value)
                 }

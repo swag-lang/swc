@@ -117,7 +117,7 @@ impl Manifest
         result.version   = try reader.value!{u32}()
         result.sourceKey = try reader.value!{Key}()
         result.key       = try reader.value!{Key}()
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             var input: Input
             input.path   = try readText(ref reader)
@@ -126,7 +126,7 @@ impl Manifest
             result.inputs.add(input)
         }
 
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             var dependency: ManifestDependency
             dependency.name       = try readText(ref reader)

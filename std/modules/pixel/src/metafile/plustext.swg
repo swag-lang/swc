@@ -145,7 +145,7 @@ impl PlusPlayer
 
         // The units, the end of each paragraph being a line feed.
         var units: Array!{u16}
-        for Math.min(count, CharacterLimit)
+        for _ in Math.min(count, CharacterLimit)
         {
             units.add(data.readU16())
         }
@@ -304,7 +304,7 @@ impl PlusPlayer
         }
 
         var codes: Array!{u32}
-        for count
+        for _ in count
         {
             codes.add(data.readU16())
         }
@@ -316,7 +316,7 @@ impl PlusPlayer
         }
 
         var places: Array!{Spot}
-        for count
+        for _ in count
         {
             places.add(data.readRealPoint())
         }

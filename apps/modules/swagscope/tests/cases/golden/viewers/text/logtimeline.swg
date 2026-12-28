@@ -34,7 +34,7 @@ using Core, Gui, Viewers
     completeTextReads(ref host, view)
     discard host.render(window)
     let events = unwrap view.logNavigation.events
-    for 8 where events.load.isPending()
+    for _ in 8 where events.load.isPending()
     {
         completeViewerBackgroundLoad(ref host, ref events.load)
     }

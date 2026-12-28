@@ -165,7 +165,7 @@ using Core, Core.Math
     overlay.removeBatch(lines)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     Swag.require(overlay.stats().lines == 1 and device.owns(lineBuffer, .Buffer))
-    for 4
+    for _ in 4
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
     }

@@ -77,7 +77,7 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
     var position = surface.position
     var normal   = surface.geometric
     var distance = 0.0_f32
-    for 2
+    for _ in 2
     {
         let hit = tracer.closest(traceOffset(position, normal, inside), inside, Far)
         if hit.instance != entry.instance

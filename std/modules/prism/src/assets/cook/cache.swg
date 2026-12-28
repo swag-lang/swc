@@ -136,7 +136,7 @@ internal impl StreamedLookup
     {
         var reader = ByteReader{bytes: data}
         var result: #returntype
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             result.digests.add(try reader.value!{Hash.Md5.Digest}())
         }
@@ -1305,7 +1305,7 @@ internal impl Cache
         recipe.parameters.add(try reader.take(try reader.value!{u64}()))
 
         var digests: Array!{Hash.Md5.Digest}
-        for try reader.value!{u32}()
+        for _ in try reader.value!{u32}()
         {
             if try reader.value!{u8}()
             {
@@ -1325,7 +1325,7 @@ internal impl Cache
         }
 
         // The recipe carries no inputs: only their digests enter the key.
-        for digests.count
+        for _ in digests.count
         {
             recipe.inputs.add(Input{})
         }

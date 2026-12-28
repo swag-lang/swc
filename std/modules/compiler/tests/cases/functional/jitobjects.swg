@@ -37,7 +37,7 @@ private func buildMoves(seed: u64, isApart: bool, isWhole = false)->IrModule
         }
     }
 
-    for 1 + dice.below(3)
+    for _ in 1 + dice.below(3)
     {
         let into  = dice.below(3)
         let from  = isApart ? (into + 1 + dice.below(2)) % 3 : dice.below(3)

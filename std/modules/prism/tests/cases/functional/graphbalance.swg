@@ -26,7 +26,7 @@ impl IRenderPass for UnevenPass
         {
             if index >= .heavyFrom
             {
-                for 4
+                for _ in 4
                 {
                     commands.setPushConstants(BalancedDraw{value: 0xFFFF_FFFF})
                 }
@@ -131,7 +131,7 @@ func submittedDraws(device: *const RecordingDevice)->struct {draws: Array!{u32},
 
     func run(tuner: *GraphTuner, random: *Random.Generator, best: f64, frames: u32)
     {
-        for frames
+        for _ in frames
         {
             let distance = tuner.level - best
             let noise    = 1 + 0.1 * (random.nextF64() - 0.5)

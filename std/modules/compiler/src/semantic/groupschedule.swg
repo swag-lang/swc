@@ -137,7 +137,7 @@ private impl GroupSchedule
     mtd const makeWorkers()->Array!{GroupWorker}
     {
         var workers: #returntype
-        for .threads
+        for _ in .threads
         {
             workers.add(GroupWorker{
                 views: {program: .program, isWrong: .isWrong, summaries: .summaries},

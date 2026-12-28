@@ -103,7 +103,7 @@ func hasNaN(indices: [..] const u64)->bool
                 func indexAt(start, lane, place: u64)->u64
                 {
                     var number = start + lane
-                    for place
+                    for _ in place
                     {
                         number /= SampleCount
                     }

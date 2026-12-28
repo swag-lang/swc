@@ -35,7 +35,7 @@ impl TileScene
             let triangles = 1 + random.nextU32() % 200
             let first     = cast(u32, result.chunks.count)
             result.draws.add({instance: random.nextU32() % 1000, group: i % 6 == 0 ? 0 : 1 + random.nextU32() % Groups, firstChunk: first, triangles: triangles, firstIndex: random.nextU32() % 5000})
-            for (triangles + 63) / 64
+            for _ in (triangles + 63) / 64
             {
                 result.chunks.add(i)
             }
@@ -89,7 +89,7 @@ impl TileScene
     {
         var result: #returntype
         var random: Random.Generator
-        for Width * Height
+        for _ in Width * Height
         {
             let kind     = random.nextU32() % 8
             let position = kind < 3 ? random.nextU32() % CpuDraws : CpuDraws + random.nextU32() % (2 * .entries + 10)
@@ -105,7 +105,7 @@ impl TileScene
     {
         var result: #returntype
         var random: Random.Generator
-        for Width * Height
+        for _ in Width * Height
         {
             let kind    = random.nextU32() % 8
             let chunk   = kind < 3 ? random.nextU32() % .first : random.nextU32() % .last

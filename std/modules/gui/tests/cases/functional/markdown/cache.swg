@@ -6,7 +6,7 @@ using Swag, Core, Pixel
 #test
 {
     var source: String
-    for 80
+    for _ in 80
     {
         source += "A manuscript paragraph keeps enough words to span many rendered lines. "
     }

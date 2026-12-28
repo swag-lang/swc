@@ -194,7 +194,7 @@ impl MeshBuilder
         {
             let offset = face * GroupBytes
             let group  = Math.make16(.document.groups[offset + 1], .document.groups[offset])
-            for triangles.count / 3
+            for _ in triangles.count / 3
             {
                 .triangleGroups.add(group)
             }

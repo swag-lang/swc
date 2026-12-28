@@ -95,7 +95,7 @@ impl City32
         g = rotateAdd(g ^ fetchMixed(buffer, len - 12), 19)
         f = rotateAdd(f + fetchMixed(buffer, len - 20), 19)
 
-        for (len - 1) / 20
+        for _ in (len - 1) / 20
         {
             let a0 = fetchMixed(buffer, s)
             let a1 = fetch(buffer, s + 4)

@@ -203,7 +203,7 @@ private func readSymbolIdTable(bits: *HuffmanBits, count: u64)->HuffmanTable fai
             fail InvalidFormatError{"JBIG2 symbol ID length run exceeds the dictionary"}
         }
 
-        for repeat
+        for _ in repeat
         {
             ids.add({prefix: length, base: cast(s64, ids.count)})
         }

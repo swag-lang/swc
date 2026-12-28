@@ -295,7 +295,7 @@ using Core
         },
                                     executor: ref planner.headers.executor)
         defer resume.signal()
-        for 8
+        for _ in 8
         {
             renderer.prepareMeshUploads(meshes, trim: false)
             if not meshes.ready.isEmpty()

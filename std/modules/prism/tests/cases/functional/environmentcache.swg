@@ -320,7 +320,7 @@ func sameBytes(path: string, bytes: [..] const u8)->bool
 
     var cache = EnvironmentCache{cook: ref cook}
     let path  = cache.path(.Environment, key)
-    for 3
+    for _ in 3
     {
         expect File.delete(path)
         writeCopy(ref cache, .Environment, key, payload.toSlice())

@@ -290,7 +290,7 @@ func hasSpecial(body: *Body, value: Operand, name: string)->bool
         return true
     }
 
-    for 8
+    for _ in 8
     {
         let next = lentType(body, target.type, id)
         if next == Native.Invalid
@@ -361,7 +361,7 @@ func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
     target.type = program.types.plainOf(target.type)
     target      = followPointer(body, target, site.node)
     target.type = program.types.plainOf(target.type)
-    for 8
+    for _ in 8
     {
         completeType(program, target.type)
         let first = program.find(program.types.structOf(target.type).symbol, id)

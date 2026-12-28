@@ -65,7 +65,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.scale == 1)
 
     // At scale one, frames twice the budget: the pixels must halve, a scale under 0.71.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(20, settings))
     }
@@ -78,13 +78,13 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.scale == 0.7, "the scale fits the pixels of the budget, on its steps")
 
     // The frames measured before the change reached the GPU say nothing of the new scale.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(40, settings) and control.scale == 0.7)
     }
 
     // Frames well within the budget raise the scale one step, after a while.
-    for DynamicResolution.RaiseFrames / 2 - 1
+    for _ in DynamicResolution.RaiseFrames / 2 - 1
     {
         Swag.require(not control.update(4, settings))
     }
@@ -92,12 +92,12 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(control.update(4, settings) and Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
 
     // Frames that would leave no room once raised keep the scale where it is.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         discard control.update(9.5, settings)
     }
 
-    for DynamicResolution.RaiseFrames * 2
+    for _ in DynamicResolution.RaiseFrames * 2
     {
         Swag.require(not control.update(9.5, settings))
     }
@@ -111,7 +111,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     let settings = dynamicSettings(10)
     var control: DynamicResolution
     control.reset(0.95, settings)
-    for DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
+    for _ in DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
     {
         Swag.require(not control.update(8, settings))
     }
@@ -147,7 +147,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         }
 
         Swag.require(Math.isEqualEpsilon(control.scale, 0.95, 1e-5))
-        for 80
+        for _ in 80
         {
             control.observeCamera(camera)
             discard control.update(80, settings)
@@ -170,7 +170,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(DynamicResolution.snapped(0.1, settings) == 0.5 and DynamicResolution.snapped(2, settings) == 0.8)
 
     // A frame far over the budget stops at the smallest scale.
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         discard control.update(100, settings)
     }
@@ -181,7 +181,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 
     settings.dynamic = false
     control.reset(0.62, settings)
-    for 100
+    for _ in 100
     {
         Swag.require(not control.update(1, settings))
     }
@@ -281,7 +281,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     var control: DynamicResolution
     Swag.require(not control.resize(80, 60, settings))
     Swag.require(control.resize(160, 120, settings) and control.scale == 0.5)
-    for DynamicResolution.SettleFrames
+    for _ in DynamicResolution.SettleFrames
     {
         Swag.require(not control.update(40, settings))
     }

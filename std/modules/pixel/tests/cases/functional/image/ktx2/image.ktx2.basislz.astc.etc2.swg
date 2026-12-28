@@ -74,7 +74,7 @@ const Etc2Options: DecodeOptions = {transcodeTarget: .ETC2}
             }
             else
             {
-                for 1 + nextRandom(ref state) % 4
+                for _ in 1 + nextRandom(ref state) % 4
                 {
                     bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }

@@ -164,7 +164,7 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
     // Refine the backdrop once, then let the three representations exchange just this tile.
     let closeCamera = junctionCamera(aim, radius, JunctionRoute[2], JunctionRoute[2], 0)
     var ready       = false
-    for 180
+    for _ in 180
     {
         let cells = try cut.update(closeCamera, options.height, options.horizonError)
         if not cells.missing and cut.nodes[proxy].visible

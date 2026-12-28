@@ -11,14 +11,15 @@ range iteration, and advanced filtering using the `where` clause.
 /**
 # Basic Usage
 
-The `for` expression specifies the number of iterations and is evaluated **once** before the loop starts.
+The count expression after `in` is evaluated **once** before the loop starts. Use `_` when
+the loop body needs no index binding.
 An integer iteration count must be **non-negative**. A zero count runs no iterations. A negative
 constant is a compile-time error, and a negative runtime count panics under `.BoundCheck`.
 */
 #test
 {
     var cpt = 0
-    for 10
+    for _ in 10
     {
         cpt += 1
     }
@@ -30,7 +31,7 @@ constant is a compile-time error, and a negative runtime count panics under `.Bo
 # Naming the Loop Index
 
 Bind the loop index by naming it before `in`. In a counted loop that name is the current
-iteration, starting from 0. A loop that never reads its index does not have to name one.
+iteration, starting from 0. Write `for _ in count` to discard the index.
 */
 #test
 {
@@ -112,7 +113,7 @@ instead, so a loop that indexes back into the collection counts `.count`.
     #assert(arr.count == 4)
 
     var turns = 0
-    for arr
+    for _ in arr
     {
         turns += 1
     }
@@ -136,7 +137,7 @@ instead, so a loop that indexes back into the collection counts `.count`.
 #test
 {
     var cpt = 0
-    for "⻘"
+    for _ in "⻘"
     {
         cpt += 1
     }
@@ -306,7 +307,7 @@ zero times; this differs from slicing, which validates the requested length.
 
     // The same holds for a constant empty range, and away from zero.
     var cpt = 0
-    for 7 until 7
+    for _ in 7 until 7
     {
         cpt += 1
     }

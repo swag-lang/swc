@@ -23,7 +23,7 @@ impl SideWriter
         var same = IrDice{recipe}
         var recent: Array!{u32}
         recent.add(.state[0])
-        for 3 + same.below(9)
+        for _ in 3 + same.below(9)
         {
             let kind   = same.below(12)
             let into   = same.below(4)
@@ -138,7 +138,7 @@ impl SideWriter
             b.copy(.state[i], b.op(.Mul, .I64, i & 3, b.integer(.I64, i * 0x1234_5677 + 3)))
         }
 
-        for 3
+        for _ in 3
         {
             .writeTree(1 + .dice.below(3), .dice.below(1000))
         }

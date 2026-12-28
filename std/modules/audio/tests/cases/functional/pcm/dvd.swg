@@ -38,7 +38,7 @@ func decodeDvdPcm(description: u8, packet: [..] const u8)->Array!{s16} fail
     Swag.require(Slice.equals(plain.toSlice(), [0x1234_s16, -2, Swag.S16.Min, Swag.S16.Max, 0x1234, -2, Swag.S16.Min, Swag.S16.Max]))
 
     packet.clear()
-    for 2
+    for _ in 2
     {
         packet.add(High)
         packet.add([0xAB, 0xCD])
@@ -47,7 +47,7 @@ func decodeDvdPcm(description: u8, packet: [..] const u8)->Array!{s16} fail
     Swag.require(Slice.equals((expect decodeDvdPcm(0x41, packet.toSlice())).toSlice(), plain.toSlice()))
 
     packet.clear()
-    for 2
+    for _ in 2
     {
         packet.add(High)
         packet.add([1, 2, 3, 4])

@@ -282,7 +282,7 @@ const Shared: [..] const struct {name: string, copies: u32} = [
         defer discard catch File.delete(path)
         let part = expect File.readAllBytes(audioGetTestFixturePath(item.name))
         var bytes: Array!{u8}
-        for item.copies
+        for _ in item.copies
         {
             bytes.add(part.toSlice())
         }

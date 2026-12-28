@@ -150,7 +150,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     }
 
     var payload: IntegerArrays
-    for Repetitions
+    for _ in Repetitions
     {
         payload.values.add(SignedValues)
     }
@@ -434,7 +434,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     const Prefix = "<r><values>7</values><flags>\r\n"
     var tokens:   String
     var expected: Array!{bool}
-    for 64
+    for _ in 64
     {
         tokens.append("true\tfalse\r\nTrue\tFALSE 1\r0 ")
         expected.add([true, false, true, false, true, false])

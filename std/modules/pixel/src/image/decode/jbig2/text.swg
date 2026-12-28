@@ -21,7 +21,7 @@ public struct SymbolBitmap
 private func readIntegerBits(coder: *Mq.Decoder, contexts: *[512] Mq.Context, context: *u32, count: u32)->u32
 {
     var value: u32
-    for count
+    for _ in count
     {
         let bit = coder.read(ref (deref contexts)[deref context])
         let old = deref context
@@ -69,7 +69,7 @@ private func readRequiredInteger(coder: *Mq.Decoder, contexts: *[512] Mq.Context
 private func symbolId(coder: *Mq.Decoder, contexts: [..] Mq.Context, bits: u32)->u32
 {
     var context = 1_u32
-    for bits
+    for _ in bits
     {
         context = (context << 1) | coder.read(ref contexts[context])
     }

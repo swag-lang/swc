@@ -60,7 +60,7 @@ private func djvuFormName(image: *BinaryImage, chunk: DjvuChunk)->string
 private func reportDjvuPage(image: *BinaryImage, report: *Report, page: DjvuChunk)
 {
     var offset = page.payload + 4
-    for DjvuPageChunkLimit where offset < page.end and not Swag.isCancelled()
+    for _ in DjvuPageChunkLimit where offset < page.end and not Swag.isCancelled()
     {
         let chunk = djvuChunk(image, offset, page.end)
         if not chunk.end
@@ -138,7 +138,7 @@ private func reportDjvuBundle(image: *BinaryImage, report: *Report, root: DjvuCh
 
     var forms: Array!{DjvuChunk}
     var at = directory.next(root.end)
-    for DjvuComponentLimit where at < root.end and not Swag.isCancelled()
+    for _ in DjvuComponentLimit where at < root.end and not Swag.isCancelled()
     {
         let chunk = djvuChunk(image, at, root.end)
         if not chunk.end

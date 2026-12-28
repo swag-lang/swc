@@ -170,7 +170,7 @@ private func buildFixedPackage(markupNamespace: string, secondMarkup: string = "
     const Glyphs  = """<Glyphs FontUri="https://example.invalid/remote.odttf" UnicodeString="Omitted"/>"""
     const Polygon = """<Path Fill="#FF216A56" Data="M 24,12 L 60,12 60,132 24,132 Z"/>"""
     var excess: String
-    for 128
+    for _ in 128
     {
         excess += Polygon
     }

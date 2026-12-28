@@ -536,7 +536,7 @@ impl IPacketCodec for Codec
                     discard reader.get(cast(s32, reader.left() & 7))
                 }
 
-                for bytes
+                for _ in bytes
                 {
                     discard reader.get(8)
                 }
@@ -548,7 +548,7 @@ impl IPacketCodec for Codec
                     bytes += reader.get(8) - 1
                 }
 
-                for bytes
+                for _ in bytes
                 {
                     discard reader.get(8)
                 }

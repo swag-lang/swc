@@ -55,13 +55,13 @@ func marksAt(view: *Code.Panel, line, character: u64)->Array!{RichEditTextMark}
     let fileName = Testing.tempFilePath("scope-delimiters-window-", ".cpp")
     defer discard catch File.delete(fileName)
     var source: String = "void open() {\n    wide("
-    for 200
+    for _ in 200
     {
         source += "1, "
     }
 
     source += "2);\n"
-    for 40_000
+    for _ in 40_000
     {
         source += "    step(1, 2, 3); step(4, 5, 6);\n"
     }

@@ -53,7 +53,7 @@ func tally(values: [*] const u8, count: u64)
 #[Swag.Optimize(true), Swag.NoInline]
 func addToWords(rounds: u64, step: u32)
 {
-    for rounds
+    for _ in rounds
     {
         g_Words[0] += step
         g_Words[1] += step

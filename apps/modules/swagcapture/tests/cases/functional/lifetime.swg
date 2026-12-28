@@ -26,7 +26,7 @@ using Swag, Core, Gui
     f.gui.runFrames(1)
     let baseline = countWindows(f.main)
 
-    for 3
+    for _ in 3
     {
         f.main.editMode = .Text
         f.main.updateState()

@@ -346,7 +346,7 @@ impl Sequence
         result.frames.reserve(.color.samples.count)
         for run in .color.durations
         {
-            for Math.min(cast(u64, run.sampleCount), .color.samples.count - result.frames.count)
+            for _ in Math.min(cast(u64, run.sampleCount), .color.samples.count - result.frames.count)
             {
                 result.frames.add({
                     kind: .Animation,

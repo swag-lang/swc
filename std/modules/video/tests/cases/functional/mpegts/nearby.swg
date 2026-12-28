@@ -94,7 +94,7 @@ impl ClockedCopies
             at += PacketBytes
         }
 
-        for .padding
+        for _ in .padding
         {
             var packet: [PacketBytes] u8
             packet[0] = 0x47

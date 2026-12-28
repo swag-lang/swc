@@ -751,7 +751,7 @@ namespace TagBin
         var result = try Value.record(typeId, schemaVersion)
         try result.reserveRecordFields(count)
         var previous: u64
-        for count
+        for _ in count
         {
             let id     = try readStreamVarint(stream)
             let length = try readStreamVarint(stream)
@@ -831,13 +831,13 @@ namespace TagBin
             cursor = items.count
 
         case PackedSigned:
-            for count
+            for _ in count
             {
                 result.appendSignedItem(unzigzag(try readVarint(items, ref cursor)))
             }
 
         case PackedUnsigned:
-            for count
+            for _ in count
             {
                 result.appendUnsignedItem(try readVarint(items, ref cursor))
             }
@@ -849,7 +849,7 @@ namespace TagBin
             }
 
             var stream = ByteStream.openRead(items)
-            for count
+            for _ in count
             {
                 result.appendFloat32BitsItem(try stream.readLittleEndian!{u32}())
             }
@@ -863,7 +863,7 @@ namespace TagBin
             }
 
             var stream = ByteStream.openRead(items)
-            for count
+            for _ in count
             {
                 result.appendFloat64BitsItem(try stream.readLittleEndian!{u64}())
             }
@@ -871,7 +871,7 @@ namespace TagBin
             cursor = items.count
 
         case PackedText:
-            for count
+            for _ in count
             {
                 let length = try readVarint(items, ref cursor)
                 if length > MaxStringBytes or length > items.count - cursor
@@ -914,7 +914,7 @@ namespace TagBin
         var result = Value.array()
         try chargeDecodedElements(state, count, #sizeof(Value))
         try result.reserveArrayItems(count)
-        for count
+        for _ in count
         {
             var item = try decodeValue(ref input, state, depth + 1)
             result.appendDecodedArrayItem(#move item)

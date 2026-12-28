@@ -5,7 +5,7 @@ using Core
 func nest(before, text: string, count: u32)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result += before
     }

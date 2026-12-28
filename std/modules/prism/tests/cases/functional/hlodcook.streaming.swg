@@ -99,7 +99,7 @@ using Core, Core.Math
     discard expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
     Swag.require(stats.localHits == 1 and not stats.sharedHits)
     placements[0].transform = Matrix4x4.createTranslation({5, 0, 0})
-    for 2
+    for _ in 2
     {
         let local = expect scene.buildHlod(placements, cook: options, cookStats: ref stats)
         Swag.require(stats.misses == 1 and not stats.published and not stats.sharedPublished)

@@ -574,7 +574,7 @@ private impl Writer
         try .sink.writeByte(34)
         try .sink.writeBigEndian(WriterMinBlockFrames)
         try .sink.writeBigEndian(cast(u16, WriterBlockFrames))
-        for 6
+        for _ in 6
         {
             try .sink.writeByte(0)
         }
@@ -583,7 +583,7 @@ private impl Writer
                           (cast(u64, .channels - 1) << 41) |
                           (cast(u64, .sampleBytes * 8 - 1) << 36)
         try .sink.writeBigEndian(description)
-        for 16
+        for _ in 16
         {
             try .sink.writeByte(0)
         }
@@ -680,7 +680,7 @@ private impl Writer
 
         case .Constant:
             let sample = cast #bit(u16, .pending[0])
-            for 2
+            for _ in 2
             {
                 .writeBits(0, 8)
                 .writeBits(sample, 16)
@@ -1714,7 +1714,7 @@ private impl Writer
         for byte in bytes
         {
             checksum ^= byte
-            for 8
+            for _ in 8
             {
                 checksum = checksum & 0x80 ? cast(u8, ((cast(u32, checksum) << 1) ^ 7) & 0xFF) :
                            cast(u8, (cast(u32, checksum) << 1) & 0xFF)

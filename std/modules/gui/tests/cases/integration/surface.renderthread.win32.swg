@@ -29,7 +29,7 @@ using Core, Win32
         var minimized: RECT
         let readMinimized = GetWindowRect(surface.win32Handle(), ref minimized)
         Swag.require(readMinimized)
-        for 3
+        for _ in 3
         {
             surface.invalidate()
             app.runFrame()

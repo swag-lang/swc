@@ -504,7 +504,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
             var request: AllocatorRequest
             request.address = live
             request.size    = 64
-            for 50_000
+            for _ in 50_000
             {
                 itf.assertAllocated(ref request)
             }

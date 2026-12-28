@@ -1,6 +1,6 @@
 # Prism frame graph and game engine integration
 
-Frame ownership, host scheduling, graph compilation, resource dependencies and parallel recording.
+RenderWorld, entity synchronization, frame ownership, host scheduling, graph compilation, resource dependencies and parallel recording.
 
 [Prism backlog](std.prism.md)
 
@@ -31,7 +31,8 @@ Frame ownership, host scheduling, graph compilation, resource dependencies and p
   No mixed generations, missed removals or stale picks occur. Document when the game may
   overwrite CPU inputs and when each GPU allocation may be reused. Bound storage under
   sustained producer pressure and measure full-copy frequency and bytes per tick.
-- Related: std.prism.frame.001, std.prism.196, std.prism.geometry.033
+- Related: std.prism.frame.001, std.prism.196, std.prism.geometry.033, std.prism.frame.019,
+  std.prism.frame.020, std.prism.frame.021, std.prism.frame.024
 
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
 
@@ -270,3 +271,147 @@ Frame ownership, host scheduling, graph compilation, resource dependencies and p
   temporal output against the same presented sequence. Require no stale handles or deadlock.
 - Related: std.prism.026, std.prism.058, std.prism.frame.001, std.prism.frame.003,
   std.prism.frame.004, std.prism.frame.016, std.prism.frame.017, std.prism.streaming.179
+
+## RenderWorld and game entity synchronization
+
+### std.prism.frame.019 — Carry baked irradiance bindings through incremental world transfers
+
+- Tags: #test #conformance #gpu #rendering #3d
+- Next: Publish a red atlas binding and keep a second slot alive. Replace the first occupant
+  with an unbound instance, then show one with a green binding. Inspect source, mirror and two
+  frame relays before forcing a full copy as a control.
+- Evidence: RenderWorld updates irradianceSlots on placement and removal. SlotRecord and
+  applySlot do not transfer that sparse binding explicitly.
+- Done when: Verify zero clears, slot reuse, tail truncation and binding-only changes. Match
+  DrawConstants, traced hits, resident textures and rendered color against full extraction.
+  Measure sparse versus per-record transfer overhead.
+- Related: std.prism.frame.002, std.prism.frame.020
+
+### std.prism.frame.020 — Scope game entity references to a world lifetime
+
+- Tags: #feature #test #robustness #api #3d
+- Next: Wrap each InstanceHandle with the host world identity, extraction epoch and entity
+  generation. Delay moves, removals and picks across two live worlds, clear, re-extraction and
+  replacement of the same level.
+- Evidence: clear empties generations. A slot and generation pair can recur after
+  reconstruction. CullRecord packs only 24 generation bits.
+- Done when: Reject obsolete commands before they reach a different entity. Resolve picks
+  against the displayed revision. Test equal slot generations, dimensions and wind revisions
+  across world switches and require no inherited motion vectors, history or selection.
+- Related: std.prism.frame.002, std.prism.frame.017, std.prism.import.033
+
+### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
+
+- Tags: #feature #test #concurrency #api #3d
+- Next: Occupy both readable packets, publish a final removal and pause simulation immediately
+  after refusal. Track wanted and received ticks independently and retry without a new
+  simulation step. Exercise detach, close and a slow minimap.
+- Evidence: WorldHandoff.publish returns false under pressure and true on unchanged state. Each
+  attached handoff has one reader.
+- Done when: Observe the last update or an explicit cancellation without deadlock, spinning or
+  extra simulation ticks. Distinguish received, rendered and presented revisions. Preserve
+  borrowed inputs until their last reader exits.
+- Related: std.prism.frame.001, std.prism.frame.002, std.prism.frame.007
+
+### std.prism.frame.022 — Visit overlapping dirty subtrees once per refresh
+
+- Tags: #optim #test #3d
+- Next: Pass every node in a 10,000-node chain to RenderWorld.refresh in both orders. Compare
+  minimal dirty roots against a flat forest and direct world matrices from the game.
+- Evidence: Traversing every requested subtree yields 50,005,000 visits in that chain versus
+  10,000 from its root.
+- Done when: Visit each affected node once in parent-first order. Compare transforms,
+  visibility, lights, joints and removals against full extraction for duplicate requests and
+  simultaneous parent and child edits. Measure sparse and dense refresh time.
+- Related: std.prism.frame.002, std.prism.frame.023
+
+### std.prism.frame.023 — Limit deformation discovery to affected rigs
+
+- Tags: #optim #memory #3d
+- Next: Change one unrelated transform among 10,000 stationary rigs with 100 joints each.
+  Instrument deformNodes and needsDeform. Compare reverse joint membership and explicit morph
+  dirtiness against the current scan.
+- Evidence: Even unchanged skins can require inspecting every joint to rule out pose changes.
+- Done when: Match a serial pose and bounds reference for shared joints, hidden instances and
+  weight-only edits. Report joint visits, index memory and crossover for dense animation. Retain
+  the cheaper dense path where applicable.
+- Related: std.prism.frame.022, std.prism.frame.027
+
+### std.prism.frame.024 — Batch effective transform changes from the entity store
+
+- Tags: #optim #test #concurrency #api #3d
+- Next: Replay 100,000 unchanged transforms and then 1%, 10% and 100% real changes. Compare
+  setTransform with a column batch that validates generations, resolves duplicate edits and
+  commits one revision after disjoint jobs finish.
+- Evidence: setTransform marks movement and logs placement even for identical input. placeItem
+  compares matrices and streamed placements already batch revisions.
+- Done when: No-op batches leave bounds, revisions, motion classification and shadow work
+  unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
+  Report journal writes, atomics, throughput and p99 with simulation active.
+- Related: std.prism.frame.020, std.prism.frame.025, std.prism.frame.026
+
+### std.prism.frame.025 — Avoid repeated table updates from duplicate journal entries
+
+- Tags: #optim #memory #gpu #3d
+- Next: Replay five sweeps over 1,000 slots between transfers. Count log entries, unique
+  records, DrawTable.refreshChanged and TemporalState.finish visits. Compare consumer-local
+  deduplication and dense column copies.
+- Evidence: The handoff deduplicates captured records but retains the ordered log. Five sweeps
+  exceed a fresh 4,096-entry ring.
+- Done when: Match serial results across wrap, growth, alternating mirrors and full recovery.
+  Preserve cursors for independent readers. Report bytes and p99 versus edit density including
+  repeated writes to one slot.
+- Related: std.prism.frame.002, std.prism.frame.024, std.prism.frame.029
+
+### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
+
+- Tags: #optim #test #gpu #rendering #3d
+- Next: Isolate color, fog, light, cutout, transform and caster removal updates in
+  ViewWorlds.prepare. Trace dropRetainedShadows through actual redraws. Test a settled object
+  returning to the static path after motion.
+- Evidence: Receipt of a packet requests shadow invalidation. isMoving can retain the moving
+  classification after a single edit.
+- Done when: Compare with forced redraws in motion and at rest. No stale shadow survives
+  visibility, wind, deformation or alpha changes. Show fewer redraws on unrelated changes with
+  lower total frame cost.
+- Related: std.prism.frame.024, std.prism.frame.028
+
+### std.prism.frame.027 — Separate rigid motion from pose transfer and storage growth
+
+- Tags: #optim #memory #concurrency #3d
+- Next: Move 10,000 entities with unchanged poses of 100 joints and eight weights. Compare
+  independent pose and transform revisions. Alternate small and large rigs in the same slots and
+  track unused deformation ranges.
+- Evidence: WorldChanges.addSlot copies all pose elements of each captured rig. This example
+  carries about 46 MiB of pose data per packet. Larger reservations can append a new range.
+- Done when: Rigid movement avoids redundant pose payload. Compare joint-only and weight-only
+  updates, palette reuse and high-water memory after churn. Reject late writes to reused ranges
+  and verify bounds and motion in both frame slots.
+- Related: std.prism.frame.023, std.prism.frame.029
+
+### std.prism.frame.028 — Avoid copying unchanged light tables through every relay
+
+- Tags: #optim #memory #concurrency #rendering #3d
+- Next: Move one object among 10,000 fixed lights. Count bytes in addTotals, apply and each
+  ViewWorldSlot. Compare revision-gated tables, dirty ranges and immutable blocks.
+- Evidence: Each produced packet copies light records and generations and the receiver copies
+  them again.
+- Done when: Unchanged lighting has bounded transfer cost independent of light count. Verify
+  light-only changes, removals, fog, skipped publications and first use of every packet. Compare
+  against full snapshots and measure p99 with four views.
+- Related: std.prism.frame.002, std.prism.frame.026, std.prism.frame.029
+
+### std.prism.frame.029 — Bound sparse world storage and replication across game views
+
+- Tags: #optim #test #memory #gpu #rendering #3d
+- Next: Extend bench/render-benchmark/activation/worldtable.swgs with a mock entity store at
+  100k and 1M slots, then 10M where supported. Remove all but one high slot. Compare shared
+  immutable catalogs, paged columns and stable indirection against current mirrors.
+- Evidence: At 1M slots the fresh log uses 16 MiB, draw and culling records about 168 MiB per
+  full table and previous GPU transforms about 61 MiB per temporal view before headroom.
+- Done when: Report allocated versus live slots, per-stage copied bytes, simultaneous CPU and
+  GPU peaks, p50/p95/p99 and input latency for 1, 2 and 4 views. Include cold transfer,
+  sustained edits, stalls and recovery on physical GPUs. Compare IDs, histories and draws with
+  serial extraction through compaction.
+- Related: std.prism.frame.018, std.prism.frame.025, std.prism.frame.027, std.prism.frame.028,
+  std.prism.streaming.166

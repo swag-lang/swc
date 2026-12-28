@@ -24,7 +24,7 @@ func icosphere(levels: u32)->struct {positions: Array!{Vector3}, indices: Array!
                            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
                            4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
     result.indices.add(faces)
-    for levels
+    for _ in levels
     {
         var middles: HashTable!{u64, u32}
         var finer:   Array!{u32}

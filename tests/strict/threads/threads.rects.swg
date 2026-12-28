@@ -132,7 +132,7 @@ func takesEach(pixels: [..] u32, places: [..] const Swag.Rect2) fail
 
     var runs = rects.runs(4)
     var group: Swag.TaskGroup
-    for 1 until runs.count()
+    for _ in 1 until runs.count()
     {
         let run = runs.take()
         group.spawn(func|run|() { fillsRun(run) })

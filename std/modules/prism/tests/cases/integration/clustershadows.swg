@@ -36,7 +36,7 @@ func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string,
 func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, done: func(*Renderer)->bool)->Pixel.Image
 {
     drawClustersUntil(renderer, world, camera, target, done)
-    for 2
+    for _ in 2
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
@@ -154,7 +154,7 @@ func cpuCasters(renderer: *const Renderer)->u64
     // The casters' distances from the light, which the GPU's cut writes for each cluster, move
     // pixels of the frame.
     onGpu.casterOffsets = false
-    for 2
+    for _ in 2
     {
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -257,7 +257,7 @@ func cpuCasters(renderer: *const Renderer)->u64
 
     // The casters' distances from the light move pixels through the mesh stages too.
     meshed.casterOffsets = false
-    for 2
+    for _ in 2
     {
         expect meshed.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -484,7 +484,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
 
     // No code of the CPU measures, cuts or queues a streamed draw, of the camera or of a caster.
     let before = onGpu.viewState.gpuCulling.cpuClusterDraws
-    for 12
+    for _ in 12
     {
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
@@ -533,7 +533,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
 {
     var result: #returntype
     renderer.shadows.virtual.invalidateDrawn()
-    for 32
+    for _ in 32
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
@@ -740,7 +740,7 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     // The first frame read back where seeded casters found no room for their clusters: the cook
     // runs beside the frames, and under load the casters can take many frames to be seeded.
     var short, classic = 0_u32
-    for 1024
+    for _ in 1024
     {
         expect onGpu.render(ref waves.world, waves.camera, target, {0, 0, 0, 1})
         if onGpu.viewState.gpuCulling.overflowCasters

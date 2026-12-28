@@ -81,7 +81,7 @@ internal func readLayout(group: *LowGroup, input: *BitInput, shared: *const Resi
     }
 
     group.count = count
-    for 2
+    for _ in 2
     {
         group.layout.addPlane(divideUp(width, 8), divideUp(height, 8), 3, 3)
     }
@@ -172,7 +172,7 @@ impl VarBlocks
         {
             let count = try input.read(4)
             .contexts.lowCount *= count + 1
-            for count
+            for _ in count
             {
                 limits.add(unzigzag(try input.tier(LowTiers)))
             }
@@ -180,7 +180,7 @@ impl VarBlocks
 
         .contexts.thresholds = #move thresholds
         let count = try input.read(4)
-        for count
+        for _ in count
         {
             .contexts.strengths.add(try input.tier(StrengthTiers))
         }
@@ -500,7 +500,7 @@ impl VarBlocks
             fail UnsupportedFormatError{"JPEG XL frame exceeds the coefficient context limit"}
         }
 
-        for frame.passes.count
+        for _ in frame.passes.count
         {
             var pass: PassCode
             pass.orders = try readPassOrders(input, ref .natural)

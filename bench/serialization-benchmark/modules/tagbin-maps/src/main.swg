@@ -58,7 +58,7 @@ func buildLongPrefixRoot()->Serialization.Value fail
     {
         let index = EntryCount - reverseIndex - 1
         var keyBytes: Array!{u8}
-        for 30
+        for _ in 30
         {
             keyBytes.add(0xAA)
         }
@@ -80,11 +80,11 @@ func runOne(label: string, root: *Serialization.Value, mode: string) fail
     var samples: Array!{u64}
     if mode == "decode"
     {
-        for Rounds
+        for _ in Rounds
         {
             var stopwatch: Time.Stopwatch
             stopwatch.start()
-            for Iterations
+            for _ in Iterations
             {
                 let sample = try Serialization.TagBin.decode(bytes.toSlice())
                 Swag.require(sample.count() == 1)
@@ -102,11 +102,11 @@ func runOne(label: string, root: *Serialization.Value, mode: string) fail
         return
     }
 
-    for Rounds
+    for _ in Rounds
     {
         var stopwatch: Time.Stopwatch
         stopwatch.start()
-        for Iterations
+        for _ in Iterations
         {
             let sample = try Serialization.TagBin.encode(root)
             Swag.require(sample.count == bytes.count)

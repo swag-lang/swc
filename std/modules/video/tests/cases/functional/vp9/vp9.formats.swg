@@ -148,14 +148,14 @@ struct KeyFixture
         let source = expect File.readAllBytes(videoFixturePath(name))
         var random = 0x2545F491_u32
         var decoded: u64
-        for 40
+        for _ in 40
         {
             var decoder: Vp9.Decoder
             for rank in 3_u64
             {
                 var packet: Array!{u8}
                 packet.add(expect ivfPacket(source.toSlice(), rank))
-                for 3
+                for _ in 3
                 {
                     random = cast #wrap(u32, cast(u64, random) * 1_664_525 + 1_013_904_223)
                     let position = (random >> 8) % packet.count

@@ -141,7 +141,7 @@ impl Decoder
         }
 
         let decoder = ref .decoders[decoderIndex]
-        for count
+        for _ in count
         {
             var attribute: AttributeState
             attribute.type       = try .reader.readU8()

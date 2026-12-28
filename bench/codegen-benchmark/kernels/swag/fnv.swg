@@ -12,7 +12,7 @@ var g_B: [N] u8
     }
 
     var h = 1469598103934665603_u64
-    for 3
+    for _ in 3
     {
         for i in N
         {

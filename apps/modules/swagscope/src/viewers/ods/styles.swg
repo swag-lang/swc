@@ -480,7 +480,7 @@ impl Styles
     private mtd const conditionStyle(name: string)->u64
     {
         var next = name
-        for 64
+        for _ in 64
         {
             let entry = .index.tryFind(key(next, "table-cell"))
             if not entry

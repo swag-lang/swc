@@ -305,17 +305,17 @@ using Core
 
     func ofCount(count: string)->String
     {
-        return Format.toString("func run(count: s8)->s32 { var n = 0\n    for count { n += 1 }\n    return n }\n#main { Swag.print(run(%)) }", count)
+        return Format.toString("func run(count: s8)->s32 { var n = 0\n    for _ in count { n += 1 }\n    return n }\n#main { Swag.print(run(%)) }", count)
     }
 
     expectOutput(ofRange("0", "3"), "4")
     expectOutput(ofCount("3"), "3")
     expectOutput(ofCount("0"), "0")
     expectTrap(ofRange("0", "Swag.U64.Max"), .Bounds, 2, 14)
-    expectTrap(ofCount("-2"), .BadCount, 2, 9)
+    expectTrap(ofCount("-2"), .BadCount, 2, 14)
 
     // A range whose first number is after its last one is empty.
-    expectOutput("func run(low, high: s32)->s32 { var n = 0\n    for low until high { n += 1 }\n    return n }\n#main { Swag.print(run(0, -2)) }", "0")
+    expectOutput("func run(low, high: s32)->s32 { var n = 0\n    for _ in low until high { n += 1 }\n    return n }\n#main { Swag.print(run(0, -2)) }", "0")
 }
 
 // A slice without an end stops at the length of what it takes, which can be zero.

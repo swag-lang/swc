@@ -150,7 +150,7 @@ func tryReturnOwned(x: u64)->TryReturnOwned fail => try tryReturnInnerOwned(x)
 #test
 {
     let depth = Swag.getContext().errorIndex
-    for 100
+    for _ in 100
     {
         Swag.require(expect tryReturnBare(6) == 12)
         discard catch tryReturnBare(9) as e { tryReturnSeen = tryReturnCode(e) }

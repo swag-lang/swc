@@ -42,7 +42,7 @@ using Core.Math, Gpu.Vulkan
     for distance, step in [0.96_f32, 2.71529_f32, 3.84_f32, 0.24_f32, 0.96_f32]
     {
         camera.distance = distance
-        for 6
+        for _ in 6
         {
             expect renderer.render(ref world, camera, target, {})
         }

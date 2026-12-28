@@ -62,7 +62,7 @@ func pause()
         return
     }
 
-    for 2000
+    for _ in 2000
     {
         var mutex: Swag.Mutex
         var held:  bool

@@ -346,7 +346,7 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
     var placements: u64
     var ready   = false
     renderer.setMeshLevelError(8)
-    for 180
+    for _ in 180
     {
         finished.clear()
         reader.pump(ref finished)
@@ -407,7 +407,7 @@ private func showHorizonJunction(device: IDevice, renderer: *Renderer, world: *R
 
     Swag.require(detailed and world.instanceCount() == placements + cut.visible.count,
                  "the detailed forest did not replace its canopy tile")
-    for 3
+    for _ in 3
     {
         try renderer.render(world, camera, target, Background)
     }
@@ -473,7 +473,7 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
     var camera = movingForest ? forestCamera(side, 0, 0) : horizonCamera(side, 0, 0)
     var warmClock: Time.Stopwatch
     warmClock.start()
-    for options.warmFrames + 180
+    for _ in options.warmFrames + 180
     {
         let cells = try cut.update(camera, options.height, options.horizonError)
         if stream.isReady(GroundId)
@@ -570,7 +570,7 @@ func runHorizon(vulkan: *VulkanDevice, renderer: *Renderer, world: *RenderWorld,
     let before = renderer.meshStreamingStats()
     let images = renderer.imageStreamingStats().resident
     stream.clear()
-    for 6
+    for _ in 6
     {
         try renderer.render(world, camera, target, Background)
     }

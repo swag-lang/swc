@@ -95,7 +95,7 @@ func laterInALoop()
     var name = String.from("a")
     let text = name.toString()
     var a: Button
-    for 3
+    for _ in 3
     {
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
         a.onClick!()
@@ -108,7 +108,7 @@ func laterGiven()
     var name = String.from("a")
     let text = name.toString()
     var a: Button
-    for 3
+    for _ in 3
     {
         discard text.count     // swc-expected-error {{strict_err_ended_view}}
         fire(ref a)

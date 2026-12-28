@@ -895,7 +895,7 @@ impl Painter
 
         var current = lowest
         var rising  = true
-        for count
+        for _ in count
         {
             let next = current + 1 == count ? 0_u64 : current + 1
             if current == highest

@@ -257,7 +257,7 @@ func waitForFrameProgress(thread: *const Threading.Thread)
     discard expect idecoder.open(ref source)
 
     var frame: Image
-    for 20
+    for _ in 20
     {
         expect idecoder.decodeFrame(ref source, ref frame)
     }
@@ -371,7 +371,7 @@ func assertAvc3ParameterSets(source: *ByteSource, entry: SampleEntry, lengthSize
     {
         Swag.require(offset + cast(u64, lengthSize) <= sample.count)
         var nalSize = 0_u64
-        for lengthSize
+        for _ in lengthSize
         {
             nalSize = (nalSize << 8) | cast(u64, sample[offset])
             offset  += 1

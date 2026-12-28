@@ -7,7 +7,7 @@ func shiftRightS8ByU64(value: s8, count: u64)->s8 => value >> count
 func referenceShiftLeftU8(value: u8, count: u64)->u8
 {
     var result = value
-    for count
+    for _ in count
     {
         result *= #wrap 2_u8
     }
@@ -17,7 +17,7 @@ func referenceShiftLeftU8(value: u8, count: u64)->u8
 func referenceShiftRightU8(value: u8, count: u64)->u8
 {
     var result = value
-    for count
+    for _ in count
     {
         result /= 2_u8
     }
@@ -27,7 +27,7 @@ func referenceShiftRightU8(value: u8, count: u64)->u8
 func referenceShiftRightS8(value: s8, count: u64)->s8
 {
     var result = value
-    for count
+    for _ in count
     {
         if result < 0 and result % 2 != 0
         {
@@ -47,7 +47,7 @@ func referenceShiftRightS8(value: s8, count: u64)->s8
 // the value's type, and the result must keep the value's type and sign.
 #test
 {
-    for 64
+    for _ in 64
     {
         for rawValue in 256_u32
         {

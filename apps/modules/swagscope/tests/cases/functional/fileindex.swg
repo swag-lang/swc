@@ -378,7 +378,7 @@ func completeLensSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
     for page in 3
     {
         let offset = page * LensFilesAlone
-        for LensFilesAlone
+        for _ in LensFilesAlone
         {
             if search.pageOffset >= offset
             {
@@ -402,7 +402,7 @@ func completeLensSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
     host.keyPress(.PageDown)
     Swag.require(search.pageOffset == 2 * LensFilesAlone and not search.load.started)
 
-    for 3 * LensFilesAlone
+    for _ in 3 * LensFilesAlone
     {
         if search.pageOffset == 0
         {

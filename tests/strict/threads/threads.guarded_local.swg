@@ -42,7 +42,7 @@ func onTheNextTurn() fail
 {
     var shared: Shared
     var group:  Swag.TaskGroup
-    for 2
+    for _ in 2
     {
         shared.names.clear()     // swc-expected-error {{strict_err_unguarded_storage}}
         group.spawn(func|ref shared|() { addsOne(ref shared) })

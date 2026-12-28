@@ -176,13 +176,13 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
         var at = 0_u64
         while at < bytes.count
         {
-            for before
+            for _ in before
             {
                 stored.add(0x47)
             }
 
             stored.add(bytes.toSlice()[at until at + Packet])
-            for after
+            for _ in after
             {
                 stored.add(0x5A)
             }

@@ -120,7 +120,7 @@ impl CountedBag
 {
     var bag   = CountedBag{}
     var count = 0
-    for bag
+    for _ in bag
     {
         count += 1
     }

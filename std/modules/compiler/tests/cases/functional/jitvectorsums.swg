@@ -25,7 +25,7 @@ func buildSums(seed: u64, lane: IrType)->IrModule
     let after = b.addBlock()
 
     var kept: Array!{u32}
-    for 1 + dice.below(dice.chance(30) ? 20 : 5)
+    for _ in 1 + dice.below(dice.chance(30) ? 20 : 5)
     {
         kept.add(b.op(.Load, type, 0, imm: dice.below(8) * size))
     }
@@ -39,7 +39,7 @@ func buildSums(seed: u64, lane: IrType)->IrModule
     small.add(b.op(.Load, type, 0, imm: dice.below(8) * size))
     var sums: Array!{u32}
     sums.add(kept.toSlice())
-    for 4 + dice.below(24)
+    for _ in 4 + dice.below(24)
     {
         let one = small[dice.below(cast(u32, small.count))]
         let two = small[dice.below(cast(u32, small.count))]

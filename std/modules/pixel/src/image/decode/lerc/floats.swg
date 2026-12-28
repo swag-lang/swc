@@ -111,7 +111,7 @@ func readFloats!{T}(reader: *Reader, output: [..] T, width, height: u64) fail
     let bytes = plane.toSlice()
     let words = Slice.asMutableBytes(output)
     var seen  = 0_u32
-    for Bytes
+    for _ in Bytes
     {
         const MaxLevel = 5
         let index = cast(u64, try reader.read!{u8}())

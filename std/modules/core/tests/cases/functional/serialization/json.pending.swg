@@ -24,7 +24,7 @@ struct PendingOuter
 {
     const Source = "{\"first\":{\"a\":1,\"b\":2},\"empty\":{},\"second\":{\"b\":4,\"a\":3},\"last\":5}"
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    for 2
+    for _ in 2
     {
         let decoded = expect decoder.readAll!{PendingOuter}(Source)
         defer Memory.delete(decoded)

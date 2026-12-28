@@ -22,7 +22,7 @@ func inAPart(barrier: *Swag.Barrier)
 func inSteps(values: [..] u32) fail
     where lends values
 {
-    for 2
+    for _ in 2
     {
         parallel for |values| i in values.count { values[i] += 1 }
     }

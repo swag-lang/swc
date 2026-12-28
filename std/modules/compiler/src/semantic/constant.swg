@@ -295,7 +295,7 @@ impl WideInteger
             let digits = rest.divide({Group, false})
             let part   = Format.toString("%", digits.magnitude)
             var longer: String
-            for 19 - part.count
+            for _ in 19 - part.count
             {
                 longer.append('0'_u8)
             }
@@ -556,7 +556,7 @@ func decodeEscape(text: string, index: *u64)->rune
     func hexadecimal(text: string, index: *u64, maxDigits: u32)->rune
     {
         var value = 0_u32
-        for maxDigits
+        for _ in maxDigits
         {
             let next = deref index + 1
             if next >= text.count or not Latin1.isHexDigit(text[next])

@@ -7,13 +7,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     var nested: String
-    for 20
+    for _ in 20
     {
         nested += "<g>"
     }
 
     nested += """<rect style-name="box" x="1in" y="1in" width="1in" height="1in"/>"""
-    for 20
+    for _ in 20
     {
         nested += "</g>"
     }

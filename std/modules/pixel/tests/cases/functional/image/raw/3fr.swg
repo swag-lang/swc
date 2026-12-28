@@ -34,7 +34,7 @@ func threeFrFixture(pixels: [..] const u8, jpeg: bool)->Array!{u8}
     writeLittleTiffEntry(ref writer, 330, 4, 1, SensorIfd)
     writer.writeLittleEndian(0_u32)
 
-    for 3
+    for _ in 3
     {
         writer.writeLittleEndian(8_u16)
     }

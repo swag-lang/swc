@@ -558,7 +558,7 @@ private func isLoopStep(graph: *const FlowGraph, start, step: Writer)->bool
     }
 
     // Go back from the loop while there is only one way.
-    for MaxDistance
+    for _ in MaxDistance
     {
         if entry == start.block
         {
@@ -729,7 +729,7 @@ private impl IndexSimplifier
     mtd sumOf(function: *IrFunction, value: u32)->u32
     {
         var writer = .firstWriter[value]
-        for 2
+        for _ in 2
         {
             if writer == NoValue
             {
@@ -963,7 +963,7 @@ private impl IndexSimplifier
         }
 
         var writer = .firstWriter[value]
-        for MaxWriters
+        for _ in MaxWriters
         {
             if writer == NoValue
             {
@@ -1089,7 +1089,7 @@ private impl IndexSimplifier
         }
 
         var writer = .firstWriter[value]
-        for MaxWriters
+        for _ in MaxWriters
         {
             if writer == NoValue
             {

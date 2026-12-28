@@ -24,7 +24,7 @@ func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameter
     let arrays = cast(u32, config[22])
 
     var offset = 23_u64
-    for arrays
+    for _ in arrays
     {
         if offset + 3 > config.count
         {
@@ -34,7 +34,7 @@ func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameter
         let count = (cast(u32, config[offset + 1]) << 8) | cast(u32, config[offset + 2])
         offset += 3
 
-        for count
+        for _ in count
         {
             if offset + 2 > config.count
             {

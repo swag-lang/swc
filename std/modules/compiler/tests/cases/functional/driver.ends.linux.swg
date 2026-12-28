@@ -159,7 +159,7 @@ const Loader = #raw """
     #main
     {
     var drops: s32
-    for 3
+    for _ in 3
     {
     let library = unwrap dlopen(Library.buffer, 2)
     cast(func(*s32), unwrap dlsym(library, "count".buffer))(ref drops)

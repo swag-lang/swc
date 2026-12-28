@@ -34,7 +34,7 @@ impl ViewerScene
     mtd const followsPane(index, source: u64)->bool
     {
         var current = index
-        for .views.count
+        for _ in .views.count
         {
             current = .sourceOf(current)
             if current == Swag.U64.Max

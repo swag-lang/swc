@@ -135,7 +135,7 @@ private impl AmfReader
             discard try .take(try .readCount())     // A long string and XML.
 
         case ArrayMarker:
-            for try .readCount()
+            for _ in try .readCount()
             {
                 try .skipValue(depth + 1)
             }
@@ -154,7 +154,7 @@ private impl AmfReader
             fail InvalidFormatError{"FLV key picture list is no array"}
         }
 
-        for try .readCount()
+        for _ in try .readCount()
         {
             if try .readMarker() != NumberMarker
             {

@@ -10,7 +10,7 @@ using Core, Core.Math, Gui, Pixel
     defer discard catch File.delete(path)
     discard expect File.writeAllText(path, "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n")
     var worker: Viewers.Model.ThumbnailWorker
-    for 2
+    for _ in 2
     {
         let image = expect worker.render(path, 320)
         Swag.require(image.width == 320 and image.height == 320)

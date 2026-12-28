@@ -247,7 +247,7 @@ impl Node
 
         var mapped = 0_u64
         var previousLogical = 0_u64
-        for runCount
+        for _ in runCount
         {
             let logical  = try reader.readLittleEndian!{u64}()
             let physical = try reader.readLittleEndian!{u64}()

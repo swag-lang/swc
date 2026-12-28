@@ -38,7 +38,7 @@ private func readJbig2Segment(input: *ByteStream)->Jbig2Segment fail
     for index in referenceCount
     {
         var reference: u32
-        for referenceBytes
+        for _ in referenceBytes
         {
             reference = (reference << 8) | input.readU8()
         }
@@ -239,7 +239,7 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
     var indices: Array!{u32}
     indices.resize(cells)
     var consumed: u64
-    for planes
+    for _ in planes
     {
         var planeBytes: u64
         let plane = #move try Ccitt.decodeMmrRows(data[consumed until], gridWidth, gridHeight, ref planeBytes)

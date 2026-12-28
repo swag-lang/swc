@@ -22,7 +22,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -31,7 +31,7 @@ using Swag, Core
     Swag.require(view.contentHeight >= viewport.height * 6)
 
     // Withhold every loading timer while enough wheel-sized steps exhaust the reserve.
-    for 80
+    for _ in 80
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + viewport.height / 4)
         Swag.require(view.scroll.scrollPosition().y + viewport.height <= view.contentHeight + 1)
@@ -43,7 +43,7 @@ using Swag, Core
     Swag.require(view.scroll.scrollPosition().y + viewport.height <= view.contentHeight + 1)
     host.setReducedMotion(false)
     let held = view.scroll.scrollPosition().y
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -52,14 +52,14 @@ using Swag, Core
     Swag.require(not view.waitingScroll and view.scroll.scrollPosition().y > held)
 
     Swag.require(view.revealFileOffset(source.length / 2, ""))
-    for 1_024 where view.hasPendingTarget
+    for _ in 1_024 where view.hasPendingTarget
     {
         host.fireTimers()
     }
 
     Swag.require(not view.hasPendingTarget and view.retainedBlocks.isEmpty())
     view.scroll.setScrollPos(0, view.virtualOrigin + viewport.height * 7)
-    for 8 where not view.pendingSeek
+    for _ in 8 where not view.pendingSeek
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y - viewport.height / 4)
     }
@@ -72,7 +72,7 @@ using Swag, Core
     Swag.require(not view.isSelecting() and not view.hasSelection())
     let anchorOffset = view.replacementAnchorOffset
     let anchorY      = view.replacementAnchorY
-    for 1_024 where not view.retainedBlocks.isEmpty()
+    for _ in 1_024 where not view.retainedBlocks.isEmpty()
     {
         Swag.require(view.retainedBlocks[0].wnd.isVisible())
         Swag.require(view.scroll.scrollPosition().y >= view.retainedOrigin)
@@ -95,12 +95,12 @@ using Swag, Core
     // chunk makes a reverse prefetch repeatedly reopen the same window without reaching Home.
     Swag.require(view.revealFileOffset(12 * 1024, ""))
     Swag.require(view.residentStart == 0)
-    for 1_024 where view.isLoading()
+    for _ in 1_024 where view.isLoading()
     {
         host.fireTimers()
     }
 
-    for 80
+    for _ in 80
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + viewport.height / 4)
     }
@@ -111,7 +111,7 @@ using Swag, Core
     // visible, an old waiting destination must not pull the reader away from that match.
     let found = view.revealFileOffset(source.indexOf("Section 2"), "Section 2")
     Swag.require(found)
-    for 1_024 where view.isLoading()
+    for _ in 1_024 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -147,12 +147,12 @@ using Swag, Core
     view.applyLayout()
 
     let viewport = view.scroll.paddedClientRect()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimer(view.loadTimer)
     }
 
-    for 512
+    for _ in 512
     {
         let previous = view.scroll.scrollPosition().y
         view.scroll.setScrollPos(0, previous + viewport.height / 4)
@@ -192,7 +192,7 @@ using Swag, Core
     defer discard catch File.delete(fileName)
 
     var source: String
-    for 40_000
+    for _ in 40_000
     {
         source += "## Streamed heading\n\nA paragraph stays on disk until navigation requests it.\n\n"
     }

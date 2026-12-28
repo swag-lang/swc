@@ -57,7 +57,7 @@ using Core
     Swag.require(not document.inlineSvg(cast(u32, pending)).count)
     parser.feed("g><svg width='5' height='5'>")
     var paths: String
-    for HtmlMaxElementDepth
+    for _ in HtmlMaxElementDepth
     {
         paths += "<path d='M0 0H5'/>"
     }

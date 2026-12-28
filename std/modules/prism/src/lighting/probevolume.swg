@@ -507,7 +507,7 @@ internal impl ProbeVolume
     mtd fitAtlases(limit: u32)->bool
     {
         .atlasColumns = 0
-        for 2
+        for _ in 2
         {
             let irradiance = .atlasSize(IrradianceTexels)
             let visibility = .atlasSize(VisibilityTexels)

@@ -1871,7 +1871,7 @@ private impl Panel
         // Measure those insets again if fitting the columns changes the scrollbar state.
         let room    = .clientRect().width - .padding.x - .padding.z - .list.margin.x
         let columns = .list.header.contentWidth()
-        for 2
+        for _ in 2
         {
             let inset = .list.position.width - .list.listView.position.width
             let rest  = Math.max(room - columns - inset, 0)

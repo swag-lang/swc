@@ -86,7 +86,7 @@ namespace DiskLayout
             #assert(#typeof(runLength) == u32)
 
             let blockId = isFile ? currentFileId : FreeId
-            for runLength
+            for _ in runLength
             {
                 Swag.assert(result.blockCount < MaxBlocks)
                 blocks[result.blockCount] = blockId

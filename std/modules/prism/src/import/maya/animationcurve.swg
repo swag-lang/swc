@@ -409,7 +409,7 @@ impl PreparedCurve
             x1 *= scale
             var lo = 0_f64
             var hi = 1_f64
-            for 24
+            for _ in 24
             {
                 let t = (lo + hi) / 2
                 if bezier(0, x0, span - x1, span, t) < local - left.time

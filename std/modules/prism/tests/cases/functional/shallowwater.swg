@@ -549,7 +549,7 @@ using Core, Core.Math
         var aged  = expect ShallowWater.create(grid, bed)
         aged.clock = seconds
         var difference = 0.0_f32
-        for 61
+        for _ in 61
         {
             expect first.advance(Step)
             expect aged.advance(Step)

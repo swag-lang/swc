@@ -59,7 +59,7 @@ private impl RangeDecoder
         }
 
         .code = 0
-        for 4
+        for _ in 4
         {
             .code = (.code << 8) | (try .nextByte())
         }
@@ -91,7 +91,7 @@ private impl RangeDecoder
     mtd tree(probabilities: *Array!{u16}, base: u64, bits: u32)->u32 fail
     {
         var symbol = 1_u32
-        for bits
+        for _ in bits
         {
             symbol = (symbol << 1) | (try .bit(probabilities, base + symbol))
         }
@@ -116,7 +116,7 @@ private impl RangeDecoder
     mtd direct(bits: u32)->u32 fail
     {
         var result = 0_u32
-        for bits
+        for _ in bits
         {
             if .range < TopValue
             {

@@ -104,7 +104,7 @@ func analyzeRoute(layout: [..] const string)->RouteReport
 
     let stateCount = totalCells * 4_u32
 
-    for stateCount
+    for _ in stateCount
     {
         var bestState     = Swag.U32.Max
         var bestDistance  = Swag.U64.Max

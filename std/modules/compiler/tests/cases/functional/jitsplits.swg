@@ -53,7 +53,7 @@ impl CrowdWriter
             .fixed.add(.b.constant(.I64, 0x1234_5678_9ABC_DEF1 * #wrap (i + 1)))
         }
 
-        for 2
+        for _ in 2
         {
             let memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot(16), NoValue)
             .b.store(.I64, memory, .integers[0])
@@ -61,7 +61,7 @@ impl CrowdWriter
             .fixed.add(memory)
         }
 
-        for 3
+        for _ in 3
         {
             .compare(.dice.below(4))
         }
@@ -71,13 +71,13 @@ impl CrowdWriter
             .spend()
         }
 
-        for 2 + .dice.below(3)
+        for _ in 2 + .dice.below(3)
         {
             .loop(.dice.chance(40) ? 1 : 0)
             .steps(.dice.below(3))
         }
 
-        for .dice.below(3)
+        for _ in .dice.below(3)
         {
             .search(.dice.chance(50))
         }
@@ -146,7 +146,7 @@ impl CrowdWriter
     mtd steps(count: u32)
     {
         const Ops: [6] IrOp = [.Add, .Sub, .Xor, .Mul, .And, .Or]
-        for count
+        for _ in count
         {
             switch .dice.below(7)
             {
@@ -312,7 +312,7 @@ impl CrowdWriter
             .loop(depth - 1)
         }
 
-        for .dice.below(3)
+        for _ in .dice.below(3)
         {
             .test()
         }

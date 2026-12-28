@@ -126,7 +126,7 @@ func collMutReadDuringIter()->u64
     var v: CollMutVec
     v.add(1)
     var total: u64
-    for v
+    for _ in v
     {
         total += v.opCount()
         total += cast(u64, v[0])

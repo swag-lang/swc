@@ -113,7 +113,7 @@ func copiedBefore()->u32 fail
 func eachTurnJoins() fail
 {
     var first: First
-    for 3
+    for _ in 3
     {
         first.names.clear()
         var group: Swag.TaskGroup

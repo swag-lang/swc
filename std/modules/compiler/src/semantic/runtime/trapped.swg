@@ -68,7 +68,7 @@ const TrapText = """
     let place  = position - source.first
     var at     = bytes + source.lines
     var line, start = 0_u32
-    for source.lineCount
+    for _ in source.lineCount
     {
     var number, distance = 0_u32
     at = __readTrapNumber(at, ref number)

@@ -9,11 +9,11 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | --- | --- |
 | [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
-| [Frame graph and game engine integration](std.prism.frame.md) | Host ownership, task scheduling, command recording, graph compilation and cache locality. |
+| [Frame graph and game engine integration](std.prism.frame.md) | RenderWorld, entity synchronization, host ownership, task scheduling, command recording, graph compilation and cache locality. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Graphics backend and GPU abstraction](std.prism.gpu.md) | Device capabilities, shared queues, resource lifetime, native execution and presentation. |
-| [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
+| [Scene import and asset cooking](std.prism.import.md) | Format fidelity, dependency tracking, derived data, reimport and game delivery. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
 | [Particles](std.prism.particles.md) | CPU and GPU simulation, emitters, sprites, ribbons, smoke, spray and coverage budgets. |
 | [Post-processing and display](std.prism.postprocess.md) | Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |

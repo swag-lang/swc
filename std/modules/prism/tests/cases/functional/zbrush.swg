@@ -34,7 +34,7 @@ impl Writer
 
     mtd end()
     {
-        for 4
+        for _ in 4
         {
             .word(0)
         }
@@ -64,7 +64,7 @@ impl Writer
 
         result.chunk(35001, paintCount, 20)
         result.bytes.add([64_u8, 128, 255, 0])
-        for 4
+        for _ in 4
         {
             result.word(0)
         }

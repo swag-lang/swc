@@ -74,7 +74,7 @@ using Swag, Core
 #test
 {
     var source: String
-    for 240
+    for _ in 240
     {
         source += "word "
     }
@@ -129,10 +129,10 @@ using Swag, Core
 
     var source: String
     source.reserve(40 * 1024)
-    for 4
+    for _ in 4
     {
         source += "<!--"
-        for 8_181
+        for _ in 8_181
         {
             source += "x"
         }
@@ -160,7 +160,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(720, 480)
     view.applyLayout()
-    for 64 where view.hasUnloadedSource()
+    for _ in 64 where view.hasUnloadedSource()
     {
         host.fireTimers()
     }
@@ -251,7 +251,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, markdownPath)
     view.resize(640, 900)
     view.applyLayout()
-    for 64 where view.hasUnloadedSource()
+    for _ in 64 where view.hasUnloadedSource()
     {
         host.fireTimers()
     }
@@ -362,7 +362,7 @@ using Swag, Core
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("markdown_html_stream_%.md", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     var source = String.from("<!--\n")
-    for 900
+    for _ in 900
     {
         source += "hidden note\n"
     }
@@ -374,7 +374,7 @@ using Swag, Core
     let view = Markdown.View.createFile(ref host.root, fileName)
     view.resize(640, 480)
     view.applyLayout()
-    for 64 where view.hasUnloadedSource()
+    for _ in 64 where view.hasUnloadedSource()
     {
         host.fireTimers()
     }
@@ -670,7 +670,7 @@ func markdownFixturePath()->String => guiTestFixturePath("markdown.comprehensive
 #test
 {
     var source: String
-    for 80
+    for _ in 80
     {
         source += "A paragraph for smooth document navigation.\n\n"
     }
@@ -725,7 +725,7 @@ func markdownFixturePath()->String => guiTestFixturePath("markdown.comprehensive
     let view = Markdown.View.createFile(ref host.root, markdownPath)
     view.resize(320, 240)
     view.applyLayout()
-    for 64 where view.hasUnloadedSource()
+    for _ in 64 where view.hasUnloadedSource()
     {
         host.fireTimers()
     }
@@ -1125,7 +1125,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     Swag.require(revealed)
 
     var bounds: Math.Rectangle
-    for 128 where not view.searchMatchRect(ref bounds)
+    for _ in 128 where not view.searchMatchRect(ref bounds)
     {
         host.fireTimers()
     }
@@ -1149,7 +1149,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         offsets.add(source.length)
         source += Query
         source += Format.toString(" occurrence %\n\n", occurrence + 1)
-        for 600
+        for _ in 600
         {
             source += "A long Markdown paragraph separates this result from the next page.\n\n"
         }
@@ -1181,7 +1181,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         }
 
         var bounds: Math.Rectangle
-        for 2_048 where not view.searchMatchRect(ref bounds)
+        for _ in 2_048 where not view.searchMatchRect(ref bounds)
         {
             host.fireTimers()
         }
@@ -1192,7 +1192,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         Swag.require(view.residentStart <= target and target < view.bytesRead)
         Swag.require(not view.pendingSeek and not view.hasPendingTarget and view.pendingSearch.isEmpty())
         let resident = view.residentStart
-        for 32
+        for _ in 32
         {
             host.fireTimers()
         }
@@ -1203,7 +1203,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let previousRevealed = view.revealFileOffset(offsets[1], Query)
     Swag.require(previousRevealed)
     var previousBounds: Math.Rectangle
-    for 2_048 where not view.searchMatchRect(ref previousBounds)
+    for _ in 2_048 where not view.searchMatchRect(ref previousBounds)
     {
         host.fireTimers()
     }
@@ -1298,14 +1298,14 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     view.applyLayout()
     host.fireTimer(view.loadTimer)
 
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
 
     Swag.require(not view.isLoading() and view.hasUnloadedSource())
 
-    for 16
+    for _ in 16
     {
         host.mouseWheel({360, 180}, -1)
     }
@@ -1332,9 +1332,9 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("gui_markdown_html_navigation_%.md", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     var source: String
-    for 16
+    for _ in 16
     {
-        for 16
+        for _ in 16
         {
             source += "A paragraph keeps later HTML fragments on disk until navigation requests them.\n\n"
         }
@@ -1351,7 +1351,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     view.resize(720, 360)
     view.applyLayout()
     view.setFocus()
-    for 64 where view.isLoading()
+    for _ in 64 where view.isLoading()
     {
         host.fireTimers()
     }
@@ -1364,11 +1364,11 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         seenHtml.add(block.sourceOffset)
     }
 
-    for 200
+    for _ in 200
     {
         let before = view.scroll.scrollPosition().y
         host.keyPress(Input.Key.PageDown)
-        for 64 where view.isLoading()
+        for _ in 64 where view.isLoading()
         {
             host.fireTimers()
         }
@@ -1397,7 +1397,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let fileName = Testing.tempFilePath("markdown-work-budget-", ".md")
     defer discard catch File.delete(fileName)
     var source: String
-    for 64
+    for _ in 64
     {
         source += "One paragraph per block.\n\n"
     }
@@ -1423,7 +1423,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let fileName = Testing.tempFilePath("markdown-append-layout-", ".md")
     defer discard catch File.delete(fileName)
     var source = String.from("A paragraph before the embedded content.\n\n<div><p>Embedded prose stays at its measured height.</p></div>\n\n")
-    for 64
+    for _ in 64
     {
         source += "Another paragraph stays in reading order.\n\n"
     }
@@ -1439,7 +1439,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
 
     // Give the requested glide a fully loaded viewport; otherwise the loading boundary
     // legitimately pauses it and the next batch resumes its pending target.
-    for 64 where view.loadedDocumentHeight() < 1120 and view.isLoading()
+    for _ in 64 where view.loadedDocumentHeight() < 1120 and view.isLoading()
     {
         host.fireTimer(view.loadTimer)
     }
@@ -1509,7 +1509,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let fileName = Testing.tempFilePath("markdown-language-", ".md")
     defer discard catch File.delete(fileName)
     var source: String
-    for 32
+    for _ in 32
     {
         source += "> [!WARNING]\n> Retain this body.\n\n"
     }
@@ -1555,7 +1555,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("missing_gui_markdown_%.md", Guid64.random()).toString())
     let view = Markdown.View.createFile(ref host.root, path)
     Swag.require(not view.failureReason.isEmpty())
-    for 64 where view.hasUnloadedSource()
+    for _ in 64 where view.hasUnloadedSource()
     {
         host.fireTimers()
     }
@@ -1581,7 +1581,7 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
         reported = reason
     }
 
-    for 64 where reported.isEmpty()
+    for _ in 64 where reported.isEmpty()
     {
         host.fireTimers()
     }

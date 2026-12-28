@@ -73,7 +73,7 @@ func aroundALoop()->u64
     let second = String.from("b")
     var text   = second.toString()
     var total  = 0_u64
-    for 3
+    for _ in 3
     {
         total += text.count     // swc-expected-error {{strict_err_ended_view}}
         text = first.toString()
@@ -89,7 +89,7 @@ func inALoop()->u64
     var first = String.from("a")
     var total = 0_u64
     var text  = ""
-    for 3
+    for _ in 3
     {
         first.append("b")
         text   = first.toString()

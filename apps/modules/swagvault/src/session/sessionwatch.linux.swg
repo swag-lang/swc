@@ -329,7 +329,7 @@ namespace SessionWatch
             {
                 // Drain queued transitions before polling state. A lock followed by an unlock
                 // between timer ticks must still close the protected mounts.
-                for 64 where .process(.bus, null) <= 0
+                for _ in 64 where .process(.bus, null) <= 0
                 {
                     break
                 }

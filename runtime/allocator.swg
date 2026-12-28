@@ -1181,7 +1181,7 @@ impl Allocator
         defer .segmentMutex.unlock()
 
         let orphans = ref .abandoned[classIndex]
-        for AllocatorAdoptionTries
+        for _ in AllocatorAdoptionTries
         {
             let page = orphans.takeFirst()
             if not page

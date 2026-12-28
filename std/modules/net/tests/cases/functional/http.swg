@@ -350,7 +350,7 @@ func requestSilentPeer(timeoutMs: u32, error: *Swag.Error)->bool
     expect thread.start()
 
     var requestBytes: String
-    for 20000
+    for _ in 20000
     {
         requestBytes.append(cast(u8, 'x'))
     }

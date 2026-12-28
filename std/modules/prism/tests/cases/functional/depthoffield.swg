@@ -25,7 +25,7 @@ func focusCharts(camera: OrbitCamera)->Scene
             let right     = (cast(f32, last) * 2 / Width - 1) * halfWidth
             var primitive = Primitive{material: stripe & 1}
             primitive.positions.add([Vector3{left, -halfHeight, z}, {right, -halfHeight, z}, {right, halfHeight, z}, {left, halfHeight, z}])
-            for 4
+            for _ in 4
             {
                 primitive.normals.add({0, 0, 1})
             }
@@ -66,7 +66,7 @@ func apertureQuad(mesh: *Mesh, camera: OrbitCamera, depth: f32, material: u32, b
     let z          = camera.distance - depth
     var quad       = Primitive{material: material}
     quad.positions.add([Vector3{left, bottom, z}, {right, bottom, z}, {right, top, z}, {left, top, z}])
-    for 4
+    for _ in 4
     {
         quad.normals.add({0, 0, 1})
     }
@@ -152,14 +152,14 @@ func apertureLights(camera: OrbitCamera)->Scene
     let display = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(display)
 
-    for 6
+    for _ in 6
     {
         expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     }
 
     let sharp = expect Prism.readTarget(gpu, display)
     renderer.settings.depthOfField = {enabled: true, aperture: 0.85, focusDistance: 0.12}
-    for 6
+    for _ in 6
     {
         expect renderer.render(ref world, camera, display, {0, 0, 0, 1})
     }

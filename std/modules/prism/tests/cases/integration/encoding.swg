@@ -168,7 +168,7 @@ impl CellResources
 func cubeGrid(count: u32, meshes: u32 = 1)->Prism.Scene
 {
     var result: #returntype
-    for meshes
+    for _ in meshes
     {
         var primitive: Prism.Primitive
         for corner in 8
@@ -563,7 +563,7 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     let target = expect gpu.createTarget({width: 96, height: 64, samples: 4})
     defer gpu.destroyTarget(target)
     let beforeWarmup = device.stats()
-    for 3
+    for _ in 3
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

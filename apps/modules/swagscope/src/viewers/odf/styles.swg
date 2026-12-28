@@ -254,7 +254,7 @@ impl StyleCatalog
         var result: #returntype
         var own:    Array!{u64}
         var at = String.from(name)
-        for 32
+        for _ in 32
         {
             if Utf8.endsWith(at, First)
             {

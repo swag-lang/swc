@@ -12,7 +12,7 @@ func mixArray(seed: u32)->u32
     var acc: [4] u32
     acc[0] = seed
 
-    for 8
+    for _ in 8
     {
         acc[0] += acc[1]
         acc[1] ^= acc[2]
@@ -31,7 +31,7 @@ func mixScalars(seed: u32)->u32
     var a2 = 0_u32
     var a3 = 0_u32
 
-    for 8
+    for _ in 8
     {
         a0 += a1
         a1 ^= a2

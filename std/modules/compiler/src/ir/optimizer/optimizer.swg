@@ -517,7 +517,7 @@ internal impl Optimizer
 
         // What the numbers show can leave variables that only hold values.
         const MaxRounds = 3
-        for MaxRounds
+        for _ in MaxRounds
         {
             if not .slots.run(function)
             {
@@ -574,7 +574,7 @@ internal impl Optimizer
     {
         // A copy can hold such a call too.
         const MaxRounds = 3
-        for MaxRounds
+        for _ in MaxRounds
         {
             if not .indirects.run(module, function, index, ref .plan!.links, ref .reads)
             {
@@ -627,7 +627,7 @@ internal impl Optimizer
     {
         const MaxRounds = 3
         var changed = false
-        for MaxRounds
+        for _ in MaxRounds
         {
             if not hasSlotCopy(function)
             {
@@ -651,7 +651,7 @@ internal impl Optimizer
     mtd mergeSlots(module: *const IrModule, function: *IrFunction)
     {
         const MaxRounds = 3
-        for MaxRounds
+        for _ in MaxRounds
         {
             if not hasSlotCopy(function) or not .merger.run(module, function, ref .graph)
             {
@@ -684,7 +684,7 @@ internal impl Optimizer
     {
         const MaxRounds = 3
         var changed = false
-        for MaxRounds
+        for _ in MaxRounds
         {
             .graph.build(function)
             if not .ifs.isForDevice and .signs.run(function, ref .graph)
@@ -714,7 +714,7 @@ internal impl Optimizer
         const MaxRounds = 3
         var changed = false
         .threader.start()
-        for MaxRounds
+        for _ in MaxRounds
         {
             .graph.build(function)
             if not .threader.run(function, ref .graph)
@@ -798,7 +798,7 @@ internal impl Optimizer
     mtd unrollLoops(module: *IrModule, function: *IrFunction)
     {
         const MaxRounds = 3
-        for MaxRounds
+        for _ in MaxRounds
         {
             .graph.build(function)
             .graph.findLoops()
@@ -967,7 +967,7 @@ internal impl Optimizer
     mtd reusePlaces(module: *IrModule, function: *IrFunction)
     {
         const MaxRounds = 3
-        for MaxRounds
+        for _ in MaxRounds
         {
             .graph.build(function)
             .graph.findLoops()
@@ -1017,7 +1017,7 @@ internal impl Optimizer
     mtd jamLoops(module: *IrModule, function: *IrFunction)
     {
         const MaxRounds = 8
-        for MaxRounds
+        for _ in MaxRounds
         {
             .graph.build(function)
             .graph.findLoops()

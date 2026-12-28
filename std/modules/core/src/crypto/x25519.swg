@@ -188,7 +188,7 @@ internal func x25519Square(value: X25519Field)->X25519Field
 private func x25519SquareRepeated(value: X25519Field, count: u32)->X25519Field
 {
     var result = value
-    for count
+    for _ in count
     {
         result = x25519Square(result)
     }

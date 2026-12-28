@@ -19,7 +19,7 @@ func writeDuringBorrow(value: Value, target: *u64)->u64
     var value: Value
     writeScalar(ref value.value, 31)
     Swag.require(value.value == 31)
-    for 2
+    for _ in 2
     {
         let caught = Swag.catchPanic(func|ref value|() { discard writeDuringBorrow(value, ref value.value) })
         Swag.require(caught.raised)

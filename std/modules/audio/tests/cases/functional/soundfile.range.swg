@@ -177,7 +177,7 @@ using Swag, Core
         signal[sample] = cast(s16, Math.round(6_000.0 * Math.sin(Math.ConstF64.TwoPi * 16 * sample / 1024)))
     }
 
-    for 16
+    for _ in 16
     {
         discard expect encoder.push(signal, ref packet)
         packets.add({bytes.count, cast(u32, packet.count), 1_024})

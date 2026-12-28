@@ -66,7 +66,7 @@ impl Archive
         }
 
         var units: Array!{u16}
-        for cast(u64, -length)
+        for _ in cast(u64, -length)
         {
             units.add(try .number!{u16}())
         }

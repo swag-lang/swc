@@ -44,7 +44,7 @@ func pushContextRestoresAfterBreak()->bool
     pushed.user0 = 0xBEEA
 
     var iterations = 0
-    for 5
+    for _ in 5
     {
         if Swag.getContext() != base or Swag.getContext().user0 != base.user0
         {

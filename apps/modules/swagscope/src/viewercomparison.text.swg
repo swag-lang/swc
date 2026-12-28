@@ -342,7 +342,7 @@ private func reportLines(report: *const Viewers.Binary.Report)->Array!{Compariso
         }
 
         var text: String
-        for row.level
+        for _ in row.level
         {
             text += "  "
         }

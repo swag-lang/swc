@@ -429,7 +429,7 @@ const FailureText = """
     {
     if count <= room { return count }
     var start = room
-    for 3
+    for _ in 3
     {
     if start == 0 or (text[start] & 0xC0) != 0x80 { break }
     start -= 1

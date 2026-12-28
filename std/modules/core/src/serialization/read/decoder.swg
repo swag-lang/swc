@@ -694,7 +694,7 @@ impl Decoder
         }
         else
         {
-            for count
+            for _ in count
             {
                 try .readTypedContent(element, elementType)
                 element += elementType.sizeof
@@ -964,7 +964,7 @@ impl IDecoder for Decoder
         if not treated
         {
             var ptr = safeData
-            for Math.min(cpt, count)
+            for _ in Math.min(cpt, count)
             {
                 try .serializer.beginValue()
                 deref ptr = try .serializer.readNative!{u8}()

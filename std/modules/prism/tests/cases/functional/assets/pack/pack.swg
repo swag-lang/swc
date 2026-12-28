@@ -158,7 +158,7 @@ func parses(bytes: [..] const u8)->bool
     var memory: Streaming.MemorySource
     memory.add("pack", pack.bytes.toSlice())
 
-    for 8
+    for _ in 8
     {
         var source: Streaming.Pack.Source
         source.open(index, "pack", ref memory)

@@ -216,7 +216,7 @@ private impl PixelReader
     mtd bits(count: u32)->u32
     {
         var result = 0_u32
-        for count
+        for _ in count
         {
             let byte = .offset / 8 < .bytes.count ? .bytes[.offset / 8] : 0_u8
             result  = (result << 1) | ((byte >> (7 - (.offset & 7))) & 1)

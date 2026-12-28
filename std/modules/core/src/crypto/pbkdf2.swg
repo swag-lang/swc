@@ -132,7 +132,7 @@ private func repeatPbkdf2ShaInstructions!{DigestSize: u64}(inner, outer: *const 
     scratch.outer  = loadShaPrefix(outer)
     scratch.digest = loadSha2Digest!{DigestSize}(first)
     scratch.result = scratch.digest
-    for rounds
+    for _ in rounds
     {
         // The round output words already have SHA's native numeric order.
         compressSha2Digest!{DigestSize}(ref scratch.inner, ref scratch.digest)
@@ -175,7 +175,7 @@ private func repeatPbkdf2DigestPair!{DigestSize: u64}(inner, outer: *const Sha25
     scratch.digests[0] = loadSha2Digest!{DigestSize}(first)
     scratch.digests[1] = loadSha2Digest!{DigestSize}(second)
     scratch.results    = scratch.digests
-    for rounds
+    for _ in rounds
     {
         compressSha2DigestPair!{DigestSize}(ref scratch.inner, ref scratch.digests, ref scratch.compressed)
         compressSha2DigestPair!{DigestSize}(ref scratch.outer, ref scratch.digests, ref scratch.compressed)
@@ -204,7 +204,7 @@ private func repeatPbkdf2!{Hasher, Word, DigestSize: u64, BlockSize: u64}(inner,
 
     var hash: Hasher
     defer secureClear(ref hash)
-    for rounds
+    for _ in rounds
     {
         writeSha2Digest!{Word, DigestWords}(hash.compressHmacDigestBlock(inner, block), block)
         let digest = hash.compressHmacDigestBlock(outer, block)

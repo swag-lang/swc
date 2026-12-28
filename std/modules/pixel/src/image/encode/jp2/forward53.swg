@@ -53,7 +53,7 @@ internal func forward53(samples: [..] s32, width, height, levels: u32)
     let target = scratch.storage()
     var w      = width
     var h      = height
-    for levels
+    for _ in levels
     {
         for x in w
         {

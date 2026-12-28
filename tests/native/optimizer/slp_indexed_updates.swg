@@ -194,7 +194,7 @@ func indexedEscapedFrame(source: [*] u32, seed: u32)->[8] u32
         local[i] = seed + cast(u32, i)
     }
     var values = source
-    for 2
+    for _ in 2
     {
         values[0] ^= local[0]
         values[1] ^= local[1]
@@ -290,7 +290,7 @@ func indexedCopiedState(input: [*] u32, count: u64, seed: u32)->u32
     {
         initial[12] = counter
         var state = initial
-        for 10
+        for _ in 10
         {
             for i in 16
             {
@@ -322,7 +322,7 @@ func indexedCopiedState(input: [*] u32, count: u64, seed: u32)->u32
         {
             let initial = lane == 12 ? cast(u32, (block + 1)) : 37 + cast(u32, lane)
             var state   = initial
-            for 10
+            for _ in 10
             {
                 state = (state + 1) ^ 0x10203
             }

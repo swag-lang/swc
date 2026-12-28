@@ -532,7 +532,7 @@ public impl Xml
         let digits   = negative ? start + 1 : start
         var next     = digits
         var value    = 0_u64
-        for 3
+        for _ in 3
         {
             if next == bytes.count or not Latin1.isDigit(bytes[next])
             {

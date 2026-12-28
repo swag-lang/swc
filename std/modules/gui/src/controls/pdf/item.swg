@@ -283,7 +283,7 @@ internal impl Item
         {
             var target = .maskImage.pixels.storage() + y * cast(u64, .maskImage.rowStride)
             var source = coverage.pixels.storage() + y * cast(u64, coverage.rowStride)
-            for cast(u64, .maskImage.width)
+            for _ in cast(u64, .maskImage.width)
             {
                 target[3] = cast(u8, ((cast(u32, target[3]) * source[3]) / 255))
                 target    += 4

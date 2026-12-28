@@ -39,7 +39,7 @@ using Core, Gui, Viewers
     source.appendString("2\r\n00:00:02,000 --> 00:00:03,000\r\nA complete earlier record.\r\n\r\n")
     source.appendString("1\r\n00:00:00,000 --> 00:00:01,000\r\n")
     let laterRecord = "The oversized record extends beyond the preview. "
-    for Captions.PreviewSourceLimit / laterRecord.count + 1
+    for _ in Captions.PreviewSourceLimit / laterRecord.count + 1
     {
         source.appendString(laterRecord)
     }

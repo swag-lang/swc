@@ -78,7 +78,7 @@ using Core
         var light:     Array!{Shading.F32x4}
         var lengths:   Array!{f32}
         random.seedU32(Seed)
-        for gather.scene.depth.count
+        for _ in gather.scene.depth.count
         {
             lengths.add(random.nextF32(0, 16))
         }
@@ -95,7 +95,7 @@ using Core
         trial.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, lengths.toSlice())
         trial.addTexture(1, 1, .R32Float, isCut)
         let small = probes.volume.atlasSize(ProbeVolume.IrradianceTexels)
-        for cast(u64, small.width) * small.height
+        for _ in cast(u64, small.width) * small.height
         {
             light.add([random.nextF32(), random.nextF32(0, 3), random.nextF32(), 1])
         }
@@ -103,7 +103,7 @@ using Core
         trial.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
         let large = probes.volume.atlasSize(ProbeVolume.VisibilityTexels)
         light.clear()
-        for cast(u64, large.width) * large.height
+        for _ in cast(u64, large.width) * large.height
         {
             let distance = random.nextF32(0.3, 2)
             light.add([distance, distance * distance + random.nextF32(0, 0.1), 0, 0])

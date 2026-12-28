@@ -4,7 +4,7 @@
 func replay(values: [*] u8, start, distance, count: u64)
 {
     var output = start
-    for count
+    for _ in count
     {
         values[output] = values[output - distance]
         output         += 1
@@ -15,7 +15,7 @@ func replay(values: [*] u8, start, distance, count: u64)
 func referenceReplay(values: [*] u8, start, distance, count: u64)
 {
     var output = start
-    for count
+    for _ in count
     {
         values[output] = values[output - distance]
         output         += 1

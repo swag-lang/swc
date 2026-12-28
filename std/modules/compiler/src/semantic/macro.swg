@@ -1384,7 +1384,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
 func noteExpansions(program: *Program)
 {
     var next = program.expansion
-    for 4
+    for _ in 4
     {
         if next == 0
         {

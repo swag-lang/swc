@@ -470,7 +470,7 @@ impl StrictWatcher
     private mtd loop(first, last, closure: u64)
     {
         var tasks: Array!{u32}
-        for Math.min(last - Math.min(first, last), MaxTasks)
+        for _ in Math.min(last - Math.min(first, last), MaxTasks)
         {
             tasks.add(.fork())
         }

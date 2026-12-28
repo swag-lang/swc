@@ -736,7 +736,7 @@ impl Array
         where drops T
     {
         .grow(.count + num)
-        for num
+        for _ in num
         {
             .add(make(.count))
         }

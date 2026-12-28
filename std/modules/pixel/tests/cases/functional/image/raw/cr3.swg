@@ -145,7 +145,7 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
     var file   = makeCr3TestFile(jpeg.toSlice(), jpeg.toSlice(), false, false)
     var writer = ByteStream.openWrite(ref file)
     writer.setPosition(file.count)
-    for 16384
+    for _ in 16384
     {
         writer.writeBigEndian(8_u32)
         writer.writeBigEndian(0x66726565_u32)     // free

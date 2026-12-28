@@ -20,7 +20,7 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
     var module: IrModule
     module.data.resize(16)
     module.variables.add(IrVariable{0, 16, 16, true})
-    for 2 + dice.below(24)
+    for _ in 2 + dice.below(24)
     {
         let isLarge = dice.chance(30)
         let size    = isLarge ? 64_u64 + dice.below(200) : 24_u64 + dice.below(40)
@@ -78,12 +78,12 @@ func buildLinkedValues(seed: u64, values: *Array!{LinkedValue})->IrModule
         deref sum = b.op(.Add, .I64, b.op(.Mul, .I64, deref sum, b.integer(.I64, 31)), value)
     }
 
-    for 1 + dice.below(4)
+    for _ in 1 + dice.below(4)
     {
         // The addresses lead from one value to the next.
         var index   = dice.below(count)
         var address = b.op(.GlobalAddress, .I64, imm: values[index].offset)
-        for 6
+        for _ in 6
         {
             let it = values[index]
             mix(ref b, ref sum, b.op(.And, .I64, address, b.integer(.I64, it.size >= 64 ? 63 : 7)))

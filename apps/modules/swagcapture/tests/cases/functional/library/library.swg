@@ -1524,7 +1524,7 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     }
 
     var previous = 0_f32
-    for rows - 1
+    for _ in rows - 1
     {
         testLibraryKey(wnd, ActionLibSel.Down)
         f.gui.paint(lib)
@@ -1536,7 +1536,7 @@ func testLibraryKey(lib: *Wnd, id: WndId)
 
     Swag.require(previous > 0)
 
-    for rows - 1
+    for _ in rows - 1
     {
         testLibraryKey(wnd, ActionLibSel.Up)
         f.gui.paint(lib)

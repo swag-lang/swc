@@ -31,7 +31,7 @@ func runWithStack(size: u64, work: func||(*const Threading.Thread))
 func repeated(unit: string, count: u64)->String
 {
     var result: String
-    for count
+    for _ in count
     {
         result += unit
     }
@@ -58,7 +58,7 @@ const Counts = [150_u64, 1000, 1700, 10_000]
         {"struct A { ", "a: s32", " }"}, {"namespace A { ", "", " }"}, {"namespace A.", "A { }\n", ""},
         {"func f() { ", "", " }"}, {"func f(x: #fwd V) { ", "", " }"}, {"#static if A { ", "", " }"}]
     const Statements: [?] const Shape = [
-        {"scope { ", "", " }"}, {"if a { ", "", " }"}, {"for 1 { ", "", " }"}, {"while a { ", "", " }"},
+        {"scope { ", "", " }"}, {"if a { ", "", " }"}, {"for _ in 1 { ", "", " }"}, {"while a { ", "", " }"},
         {"switch a { case 1: ", "", " }"}, {"catch { ", "", " }"}, {"defer { ", "", " }"}, {"if a { } else ", "{ }", ""}]
     runWithStack(512 * 1024, func(thread)
     {

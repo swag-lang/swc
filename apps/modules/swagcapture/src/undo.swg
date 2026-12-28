@@ -1005,7 +1005,7 @@ impl Undo
 
         case .CreateForm:
             .toFreeForms = .oldForms
-            for .oldForms
+            for _ in .oldForms
             {
                 capture.selection.remove(capture.forms.count - 1)
                 capture.forms.removeBack()

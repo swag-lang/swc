@@ -616,7 +616,7 @@ private impl Codec
             fail InvalidFormatError{"FLAC frame number is malformed"}
         }
 
-        for extraBytes
+        for _ in extraBytes
         {
             let continuation = reader.read(8)
             if (continuation & 0xC0) != 0x80
@@ -1726,7 +1726,7 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
         extraBytes = 1
     }
 
-    for extraBytes
+    for _ in extraBytes
     {
         discard reader.read(8)
     }

@@ -538,7 +538,7 @@ func reportDxf(fileName: string, image: *const BinaryImage, report: *Report, pre
     var groups: Array!{DxfGroup}
     var limited = scanner.clipped
     var invalid = false
-    for DxfGroupLimit where scanner.offset < end and not Swag.isCancelled()
+    for _ in DxfGroupLimit where scanner.offset < end and not Swag.isCancelled()
     {
         let group = catch scanner.group() as error
         {

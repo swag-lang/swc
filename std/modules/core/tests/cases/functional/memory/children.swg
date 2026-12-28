@@ -86,7 +86,7 @@ impl ChildrenTestItem
     scope
     {
         var list: ChildrenTestList
-        for 3
+        for _ in 3
         {
             discard list.items.addNew(ref list, ChildrenTestItem{})
         }

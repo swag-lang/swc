@@ -182,7 +182,7 @@ func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, wi
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
-    for frames
+    for _ in frames
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }

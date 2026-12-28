@@ -270,7 +270,7 @@ private impl EffectReader
     {
         var places:  Array!{u32}
         var pending: Array!{u32}
-        for code.blocks.count
+        for _ in code.blocks.count
         {
             places.add(NoValue)
         }

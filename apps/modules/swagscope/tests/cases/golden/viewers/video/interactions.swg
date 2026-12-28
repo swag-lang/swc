@@ -45,7 +45,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.helpLine != null and view.helpLine.isLocallyVisible())
     var image = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref image, "viewer.video.shortcuts.ink")
-    for 3
+    for _ in 3
     {
         view.notePlaybackGesture()
     }

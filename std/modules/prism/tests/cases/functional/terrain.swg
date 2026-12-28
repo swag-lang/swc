@@ -424,7 +424,7 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
 
     expect terrain.setGridOrigin({6, 6})
     camera.target = {1024, 0, 1024}
-    for 5
+    for _ in 5
     {
         let stats = expect terrain.update({6, 6}, 0.125)
         expect renderer.render(ref world, camera, target, background)

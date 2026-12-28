@@ -1169,7 +1169,7 @@ func fragmentedPacketSource()->ByteSource fail
         {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)},
         {44_100, 2, Swag.makeSlice(ref AudioConfig[0], 2)}]
     var tooMany: Array!{Mp4.FragmentedAudioConfig}
-    for 5
+    for _ in 5
     {
         tooMany.add(Tracks[0])
     }
@@ -1722,7 +1722,7 @@ func fragmentedPacketSource()->ByteSource fail
     {
         expect sink.writeBigEndian(cast(u32, index) * 1024 + 512)
         expect sink.writeBigEndian(cast(u32, moofOffsets[index]))
-        for 3
+        for _ in 3
         {
             expect sink.writeBigEndian(1_u32)
         }

@@ -184,7 +184,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
     defer gpu.destroyTarget(target)
 
     renderer.setRenderScale(0.75)
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -214,7 +214,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
     }
 
     renderer.settings.tracedReflections.enabled = false
-    for 12
+    for _ in 12
     {
         expect renderer.render(ref world, camera, target, {})
     }
@@ -230,7 +230,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
 
     // With spatial upscaling, temporal AA still accumulates on the changing render grid.
     renderer.settings.resolution.upscaling = .Spatial
-    for 8
+    for _ in 8
     {
         expect renderer.render(ref world, camera, target, {})
     }

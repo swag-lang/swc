@@ -173,7 +173,7 @@ private func isAddressOf(function: *IrFunction, block: IrBlock, value: u32)->boo
     const MaxSteps = 4
 
     var next = value
-    for MaxSteps
+    for _ in MaxSteps
     {
         var reader = NoValue
         for at in block.first until block.first + block.count
@@ -291,7 +291,7 @@ private impl LanePacker
         var isChanged = false
         .tried.clear()
         .turns.clear()
-        for MaxPacks
+        for _ in MaxPacks
         {
             .first = function.blocks[number].first
             .count = function.blocks[number].count
@@ -336,7 +336,7 @@ private impl LanePacker
         }
 
         reset(ref .shapes, .count, 0_u64)
-        for Depth
+        for _ in Depth
         {
             // The operands come first, so the last instructions are seen before what they read changes.
             var k = .count
@@ -1542,7 +1542,7 @@ private impl LanePacker
         }
 
         var isChanged = false
-        for MaxPacks
+        for _ in MaxPacks
         {
             .first = function.blocks[number].first
             .count = function.blocks[number].count

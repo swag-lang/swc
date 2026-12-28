@@ -216,7 +216,7 @@ func samples()->String
 #test
 {
     var content = letters("m:e", "77")
-    for 40
+    for _ in 40
     {
         content = wrap("m:e", [wrap("m:rad", [content])])
     }

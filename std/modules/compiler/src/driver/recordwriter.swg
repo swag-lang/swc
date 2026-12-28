@@ -446,7 +446,7 @@ private func appendExcerpt(text: *String, file: *SourceFile, offset: u32)
     {
         let column = columnOf(file, cast(u32, start), cast(u32, from + i))
         appendAscii(text, whole[at until from + i])
-        for columnOf(file, cast(u32, start), cast(u32, from + i + 1)) - column
+        for _ in columnOf(file, cast(u32, start), cast(u32, from + i + 1)) - column
         {
             text.append(" ")
         }

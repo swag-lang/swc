@@ -346,7 +346,7 @@ impl AllocatorPage
         .blockLimit = 0xFFFF_FFFF_u32 / blockSize
 
         var inverse = odd
-        for 5
+        for _ in 5
         {
             inverse *= 2_u32 - odd * inverse
         }

@@ -219,7 +219,7 @@ private impl Vectorizer
         }
 
         var from = sources.first == .latch ? sources.second : sources.first
-        for 8
+        for _ in 8
         {
             if from == NoValue
             {

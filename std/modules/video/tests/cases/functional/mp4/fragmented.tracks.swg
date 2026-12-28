@@ -43,7 +43,7 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
 func boxPayload(bytes: *const Array!{u8}, name: string, index: u64)->u64
 {
     var position = 0_u64
-    for index + 1
+    for _ in index + 1
     {
         let next = Slice.findSubslice(bytes.toSlice()[position to], name)
         Swag.require(next != Swag.U64.Max)

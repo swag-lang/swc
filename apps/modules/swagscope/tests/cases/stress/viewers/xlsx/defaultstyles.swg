@@ -7,7 +7,7 @@ using Core, Viewers
 #test
 {
     var source: String = "<cols>"
-    for 16385
+    for _ in 16385
     {
         source += "<col min='16384' max='16384' style='1'/>"
     }

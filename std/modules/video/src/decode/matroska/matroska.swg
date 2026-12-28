@@ -973,7 +973,7 @@ private impl Layout
 
         let target   = Math.min(cast(f64, timestampNanoseconds), duration)
         var fraction = target / duration - ClusterSearchLead
-        for ClusterSearchAttempts
+        for _ in ClusterSearchAttempts
         {
             if fraction <= 0
             {
@@ -3997,7 +3997,7 @@ impl IKeyPictureDecoder for Decoder
 
         // A cue names a cluster that opens on a clean picture; a few clusters of slack cover a
         // writer that put it a little further in.
-        for KeyPictureClusters
+        for _ in KeyPictureClusters
         {
             if layout.indexComplete
             {

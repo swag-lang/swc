@@ -11,7 +11,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     var result: #returntype
     result.addBytes("8BPS")
     psdAddU16(ref result, 1)
-    for 6
+    for _ in 6
     {
         result.addNative(0_u8)
     }
@@ -65,7 +65,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     {
         var layers: ConcatBuffer
         psdAddU16(ref layers, marked ? 0xFFFF_u16 : 1_u16)
-        for 4
+        for _ in 4
         {
             psdAddU32(ref layers, 0)     // Empty layer bounds.
         }
@@ -74,7 +74,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
         layers.addBytes("8BIMnorm")
         psdAddU32(ref layers, 0xFF00_0000)
         psdAddU32(ref layers, 12)     // Empty mask, blending ranges and layer name.
-        for 3
+        for _ in 3
         {
             psdAddU32(ref layers, 0)
         }
@@ -90,7 +90,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
             psdAddU16(ref fixture, compression)
             if compression
             {
-                for 4
+                for _ in 4
                 {
                     psdAddU16(ref fixture, 5)
                 }
@@ -134,7 +134,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
         psdAddU16(ref bytes, compression)
         if compression
         {
-            for 8
+            for _ in 8
             {
                 psdAddU16(ref bytes, 9)     // Eight literal bytes and their PackBits header.
             }
@@ -358,7 +358,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
                     let value = cast(u8, (x * 3 + y * 5 + channel * 40) & 255)
                     packed.addNative(cast(u8, (257 - count) & 255))
                     packed.addNative(value)
-                    for count
+                    for _ in count
                     {
                         raw.addNative(value)
                     }

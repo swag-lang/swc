@@ -303,7 +303,7 @@ impl FastReader
             else
             {
                 var out = values
-                for count
+                for _ in count
                 {
                     try .storeScalar(field.kind, out, pos, end, expected == PackedSigned ? 3 : 4, false)
                     out += size
@@ -717,7 +717,7 @@ impl FastReader
         var cursor   = 0_u64
         var previous = 0_u64
         let buffer   = .input.buffer
-        for count
+        for _ in count
         {
             // A field ID and a frame length below 128 are one byte each: read both without a call.
             var id, length: u64

@@ -475,7 +475,7 @@ private func labCubeRoot(value: f64)->f64
     // Dividing the exponent by three gives a seed for two Halley refinements.
     let bits = cast #bit(u64, value) / 3 + (682_u64 << 52)
     var root = cast #bit(f64, bits)
-    for 2
+    for _ in 2
     {
         let cube = root * root * root
         root *= (cube + 2 * value) / (2 * cube + value)

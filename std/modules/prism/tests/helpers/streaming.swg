@@ -100,7 +100,7 @@ func writeLevelsFile(tint: u32 = 0)->String
         let level = LevelsFileLevels - 1 - index
         let side  = LevelsFileSide >> level
         let color = levelColor(level, tint)
-        for side * side
+        for _ in side * side
         {
             bytes.add(color)
         }
@@ -151,7 +151,7 @@ func texturedSquares(count: u32, sampler: Prism.Sampler)->Prism.Scene
         var primitive: Prism.Primitive
         let corners:   [4] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}]
         primitive.positions.add(corners)
-        for 4
+        for _ in 4
         {
             primitive.normals.add({0, 0, 1})
         }
@@ -251,7 +251,7 @@ func binaryGlb(json: string, binary: [..] const u8, minimumJsonBytes = 0_u64)->A
     appendLittle(ref glb, jsonBytes, 4)
     appendLittle(ref glb, 0x4E4F_534A, 4)
     glb.add(json)
-    for jsonBytes - json.count
+    for _ in jsonBytes - json.count
     {
         glb.add(' ')
     }

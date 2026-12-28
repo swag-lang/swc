@@ -156,7 +156,7 @@ private impl TableGrid
             {
                 let cell  = ref table.cells[index]
                 let width = Math.min(cast(u64, cell.columns), GridSlots)
-                for cell.count
+                for _ in cell.count
                 {
                     var column = 0_u64
                     while column + width <= GridSlots
@@ -516,7 +516,7 @@ private impl TableWriter
         {
             let hint = ref table.hints[table.rightFirst ? table.hints.count - 1 - at : at]
             .html += "<colgroup>"
-            for hint.count
+            for _ in hint.count
             {
                 .html += "<col style=\""
                 if shared or ratio
@@ -640,7 +640,7 @@ private impl TableWriter
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
 
-            for row.count
+            for _ in row.count
             {
                 .rows.add(cast(u32, index))
             }

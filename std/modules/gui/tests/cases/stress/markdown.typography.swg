@@ -23,7 +23,7 @@ using Core
     let view = Markdown.View.createFile(ref host.root, fileName, style)
     view.resize(640, 480)
     view.applyLayout()
-    for 80
+    for _ in 80
     {
         view.scroll.setScrollPos(0, view.scroll.scrollPosition().y + 240)
         host.fireTimers()

@@ -18,7 +18,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
         painter.setBlendingMode(.Copy)
         painter.clear(Argb.Black)
         painter.setBlendingMode(.Alpha)
-        for 4
+        for _ in 4
         {
             painter.setBlendingMode(.Alpha)
         }
@@ -38,7 +38,7 @@ func drawBlendStatePass(renderer: IRenderer, target: *RenderTarget, pass: s32)
         // A caller may change the public GL context between completed painter streams.
         // Repeating the logical mode must still re-establish enable, factors, and equation.
         painter.setBlendingMode(.Alpha)
-        for 4
+        for _ in 4
         {
             painter.setBlendingMode(.Alpha)
         }

@@ -97,7 +97,7 @@ impl List
         where ends .items
     {
         let item = Memory.new!{Item}()
-        for count
+        for _ in count
         {
             .items.add(item)     // swc-expected-error {{strict_err_escaping_view}}
         }
@@ -107,7 +107,7 @@ impl List
     mtd addsEachOne(count: u64)
         where ends .items
     {
-        for count
+        for _ in count
         {
             let item = Memory.new!{Item}()
             .items.add(item)

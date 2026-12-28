@@ -61,6 +61,7 @@ enum DiagnosticId: u16
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
+    ParserErrForMissingBinding
     ParserErrHashIfSpelling
     ParserErrAngleGeneric
     ParserErrInfixCastSpelling
@@ -720,6 +721,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
+    {.ParserErrForMissingBinding,                  "parser_err_for_missing_binding",                   .Error,   "an iteration needs a binding before 'in'; [help] write 'for _ in' when the body does not use a binding"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
     {.ParserErrHashIfSpelling,                     "parser_err_hash_if_spelling",                         .Error,   "'#if' does not start a compile-time branch; [help] write '#static if'"},
     {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},

@@ -111,7 +111,7 @@ func observe(param: maybe *void)->u32
     var started: Swag.AtomicFlag
     var parked = false
     var target:  Swag.Task
-    for 8
+    for _ in 8
     {
         started.reset()
         parked = false

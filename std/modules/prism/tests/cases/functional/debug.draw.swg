@@ -95,7 +95,7 @@ using Core, Core.Math
     var frame: DebugDraw.Frame
     frame.reset({maxRecords: 2 * DebugDraw.BlockRecords})
     var writer = frame.writer()
-    for 600
+    for _ in 600
     {
         writer.line({0, 0, 0}, {1, 1, 1}, {1, 1, 1, 1})
     }
@@ -107,7 +107,7 @@ using Core, Core.Math
     writer.line({0, 0, 0}, {1, 1, 1}, {1, 1, 1, 1})
     frame.keep()
     writer = frame.writer()
-    for 300
+    for _ in 300
     {
         writer.point({0, 0, 0}, {1, 1, 1, 1})
     }

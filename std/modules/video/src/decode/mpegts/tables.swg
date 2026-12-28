@@ -28,7 +28,7 @@ func sectionChecksum(bytes: [..] const u8)->u32
     for value in bytes
     {
         result ^= cast(u32, value) << 24
-        for 8
+        for _ in 8
         {
             result = (result & 0x8000_0000) != 0 ? (result << 1) ^ Polynomial : result << 1
         }

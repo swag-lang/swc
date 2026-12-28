@@ -6,7 +6,7 @@ using Core, Core.Errors
 func ivfPacket(bytes: [..] const u8, packetIndex: u64)->[..] const u8 fail
 {
     var offset = 32_u64
-    for packetIndex
+    for _ in packetIndex
     {
         if offset + 12 > bytes.count
         {

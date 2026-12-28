@@ -70,7 +70,7 @@ impl PlaceFinder
         var offset  = inst.imm
         var isFixed = true
         var isAbove = true
-        for MaxSteps
+        for _ in MaxSteps
         {
             let home = .homes[value]
             if home == NoValue

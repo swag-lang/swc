@@ -30,7 +30,7 @@ private func addSteps(module: *IrModule, dice: *IrDice)
     let step = cast(s64, 1 + dice.below(3))
     b.copy(sum, b.op(.Mul, .I64, sum, b.integer(.I64, 31)))
     b.emit({op: .Add, type: type, dst: counter, a: counter, b: b.integer(type, step)})
-    for dice.below(4)
+    for _ in dice.below(4)
     {
         b.copy(sum, b.op(.Xor, .I64, sum, dice.below(4)))
     }

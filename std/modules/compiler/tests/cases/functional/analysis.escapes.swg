@@ -558,7 +558,7 @@ private const ListSource = """
             return n.v }
         func turns()->s32 { var l: List
             var n = l.back()
-            for 3 { n = l.back() }
+            for _ in 3 { n = l.back() }
             l.popFront()
             return n.v }
         func again()->s32 { var l: List

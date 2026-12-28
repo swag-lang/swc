@@ -6,9 +6,9 @@
     var count = 0
     scope(Outer)
     {
-        for 5
+        for _ in 5
         {
-            for 5
+            for _ in 5
             {
                 count += 1
                 if count == 3
@@ -27,7 +27,7 @@
 {
     var sum  = 0
     var tail = 0
-    for 10
+    for _ in 10
     {
         scope(Grouped)
         {
@@ -162,9 +162,9 @@
     var total = 0
     scope(Done)
     {
-        for 10
+        for _ in 10
         {
-            for 10
+            for _ in 10
             {
                 total += 1
                 if total == 15
@@ -202,7 +202,7 @@
 #test
 {
     var trace = 0
-    for 10
+    for _ in 10
     {
         scope(Grouped)
         {
@@ -217,7 +217,7 @@
 #test
 {
     var trace = 0
-    for 10
+    for _ in 10
     {
         scope(A)
         {
@@ -236,7 +236,7 @@
 #test
 {
     var trace = 0
-    for 3
+    for _ in 3
     {
         scope(Grouped)
         {

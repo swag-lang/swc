@@ -307,7 +307,7 @@ func reverse!{T}(arr: *DynArray!{T})
     Swag.require(get!{u64}(ref arr, 99) == 9801)
 
     // Pop half
-    for 50
+    for _ in 50
     {
         discard pop!{u64}(ref arr)
     }

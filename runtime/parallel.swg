@@ -2420,6 +2420,32 @@ public func registerParallelAutoGridProvider(provider: ParallelGridTransformProv
 internal func __parallelTryAutoGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
                                             width, height, scalar: u32)->bool
 {
+    return tryAutoGridMap(kernel, values, source, width, height, scalar, ref g_ParallelAutoGridProvider, ref g_ParallelAutoGridStatus)
+}
+
+private var g_ParallelAutoFloatGridProvider: maybe ParallelFloatGridTransformProvider
+private var g_ParallelAutoFloatGridStatus: maybe ParallelAutoTransformStatus
+
+// Strict floating-point maps use the same guarded domain and publication rules.
+#[Swag.NoDoc]
+public func registerParallelAutoFloatGridProvider(provider: ParallelFloatGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFloatGridProvider = provider
+    g_ParallelAutoFloatGridStatus = status
+}
+
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatGridTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                                 width, height: u32, scalar: f32)->bool
+{
+    return tryAutoGridMap(kernel, values, source, width, height, scalar, ref g_ParallelAutoFloatGridProvider, ref g_ParallelAutoFloatGridStatus)
+}
+
+private func tryAutoGridMap!{T, F, S}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, width, height: u32,
+                                     scalar: T, providerSlot: *F, statusSlot: *S)->bool
+{
     let trace = beginParallelPlacementTrace(kernel)
     const Enabled = cast(u32, ParallelProfileMode.Generated)
     if g_ParallelProfileMode.load() != Enabled
@@ -2454,8 +2480,8 @@ internal func __parallelTryAutoGridTransform(kernel: *const ShaderCode, values: 
 
     g_ParallelComputeLock.lock()
     let profile = g_ParallelProfile
-    let provider = g_ParallelAutoGridProvider
-    let status = g_ParallelAutoGridStatus
+    let provider = deref providerSlot
+    let status = deref statusSlot
     let enabled = g_ParallelProfileMode.load() == Enabled
     g_ParallelComputeLock.unlock()
     if not enabled or not provider or not status
@@ -2464,7 +2490,17 @@ internal func __parallelTryAutoGridTransform(kernel: *const ShaderCode, values: 
         return false
     }
 
-    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
+    let bytes = count * #sizeof(T)
+    #static if T == f32
+    {
+        // Do not probe even the pipeline cache for tiny grids or missing rates.
+        let best = parallelHardwareDecision(ref profile, .PipelineReady, count, bytes)
+        if best.placement != .Gpu
+        {
+            return recordAutoDecision(trace, best)
+        }
+    }
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, bytes)
     if not recordAutoDecision(trace, decision)
     {
         return false

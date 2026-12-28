@@ -149,7 +149,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
 }
 
 // Guard a partial 8x8 workgroup and load all three border modes as f32.
-// Ordinary and #cpu loops keep their host closure even with a provider.
+// Without an Auto profile the unqualified copy still runs its native closure.
 #test
 {
     let source =
@@ -200,7 +200,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             """
     var parsed  = ParsedSources.from([source])
     var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
+    Swag.require(program.errorCount == 0 and program.shaders.count == 3)
     for ref shader in program.shaders
     {
         let mapped = shader.constantSize == 20

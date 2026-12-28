@@ -250,3 +250,16 @@ func parallelAutoFloatTransform(shader: *const Swag.Shader.Code, values: [..] f3
         try parallelFloatTransformHardware(shader, values, left, first, scalar)
     }
 }
+
+func parallelAutoFloatGridTransform(shader: *const Swag.Shader.Code, values: [..] f32, source: [..] const f32,
+                               width, height: u32, scalar: f32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        try parallelGridTransformWithContext(ref session.compute, shader, values, source, width, height, scalar)
+        return
+    }
+
+    try parallelFloatGridTransformHardware(shader, values, source, width, height, scalar)
+}

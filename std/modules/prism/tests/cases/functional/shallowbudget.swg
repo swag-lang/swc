@@ -24,6 +24,37 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
     Swag.require(budget.depthRestored == 0)
 }
 
+// Reconstructed free surfaces stay level over a slope, a rock and dry ground.
+#test
+{
+    const Width  = 32_u32
+    const Height = 18_u32
+    for datum in [0_f32, 1234_f32]
+    {
+        var bed: [Width * Height] f32
+        for ref level, i in bed
+        {
+            let x = i % Width
+            let z = i / Width
+            let rock = x >= 5 and x <= 8 and z >= 8 and z <= 11 ? 0.60_f32 : 0.0_f32
+            deref level = datum - 0.65 + 0.029 * cast(f32, x) + 0.005 * cast(f32, z) + rock
+        }
+
+        var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.3,
+                                                     level: datum, drag: 0, reconstructWaves: true}, bed)
+        let start = waterVolume(ref simulation)
+        var budget: ShallowWaterBudget
+        expect simulation.advanceWithBudget(2.5, ref budget)
+        checkWaterBudget(ref simulation, start, budget)
+        Swag.require(budget.inflow == 0 and budget.outflow == 0 and budget.reconstructionFallbacks == 0)
+        for cell, i in simulation.cells
+        {
+            Swag.require(Math.abs(cell.x - Math.max(datum - bed[i], 0)) < 0.000002)
+            Swag.require(Math.abs(cell.y) < 0.000002 and Math.abs(cell.z) < 0.000002 and cell.w == 0)
+        }
+    }
+}
+
 // Test axial and diagonal uniform flow in both directions against the exact boundary flux.
 #test
 {
@@ -40,38 +71,41 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth
     }
 
-    for direction in [Vector2{1, 0}, Vector2{0, 1}, Vector2{1, 1}]
+    for reconstructWaves in [false, true]
     {
-        for sign in [1_f32, -1_f32]
+        for direction in [Vector2{1, 0}, Vector2{0, 1}, Vector2{1, 1}]
         {
-            let near = sign > 0 ? entry : exit
-            let far  = sign > 0 ? exit : entry
-            var desc = ShallowWaterDesc{width: Side, height: Side, cellSize: Cell, drag: 0}
-            if direction.x != 0
+            for sign in [1_f32, -1_f32]
             {
-                desc.west = near
-                desc.east = far
-            }
-            if direction.y != 0
-            {
-                desc.north = near
-                desc.south = far
-            }
+                let near = sign > 0 ? entry : exit
+                let far  = sign > 0 ? exit : entry
+                var desc = ShallowWaterDesc{width: Side, height: Side, cellSize: Cell, drag: 0, reconstructWaves: reconstructWaves}
+                if direction.x != 0
+                {
+                    desc.west = near
+                    desc.east = far
+                }
+                if direction.y != 0
+                {
+                    desc.north = near
+                    desc.south = far
+                }
 
-            var simulation = expect ShallowWater.create(desc, bed)
-            for ref cell in simulation.cells
-            {
-                cell.y = direction.x * sign * Depth * Speed
-                cell.z = direction.y * sign * Depth * Speed
-            }
+                var simulation = expect ShallowWater.create(desc, bed)
+                for ref cell in simulation.cells
+                {
+                    cell.y = direction.x * sign * Depth * Speed
+                    cell.z = direction.y * sign * Depth * Speed
+                }
 
-            let start = waterVolume(ref simulation)
-            var budget: ShallowWaterBudget
-            expect simulation.advanceWithBudget(Seconds, ref budget)
-            let exchange = Seconds * Depth * Speed * Cell * Side * (direction.x + direction.y)
-            Swag.require(Math.abs(budget.inflow - exchange) < 1e-6 and Math.abs(budget.outflow - exchange) < 1e-6)
-            Swag.require(budget.dryLoss == 0)
-            checkWaterBudget(ref simulation, start, budget)
+                let start = waterVolume(ref simulation)
+                var budget: ShallowWaterBudget
+                expect simulation.advanceWithBudget(Seconds, ref budget)
+                let exchange = Seconds * Depth * Speed * Cell * Side * (direction.x + direction.y)
+                Swag.require(Math.abs(budget.inflow - exchange) < 1e-6 and Math.abs(budget.outflow - exchange) < 1e-6)
+                Swag.require(budget.dryLoss == 0)
+                checkWaterBudget(ref simulation, start, budget)
+            }
         }
     }
 }
@@ -89,22 +123,25 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth + 0.05 * Math.max(x - 24, 0)
     }
 
-    for downstream in [0_f32, 0.08_f32]
+    for reconstructWaves in [false, true]
     {
-        var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.16, drag: 0}, bed)
-        for ref cell, i in simulation.cells where i % Width >= 16
+        for downstream in [0_f32, 0.08_f32]
         {
-            cell.x = Math.min(downstream, cell.x)
-        }
+            var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.16, drag: 0, reconstructWaves: reconstructWaves}, bed)
+            for ref cell, i in simulation.cells where i % Width >= 16
+            {
+                cell.x = Math.min(downstream, cell.x)
+            }
 
-        let start = waterVolume(ref simulation)
-        var budget: ShallowWaterBudget
-        expect simulation.advanceWithBudget(1.35, ref budget)
-        checkWaterBudget(ref simulation, start, budget)
-        Swag.require(budget.inflow == 0 and budget.outflow == 0)
-        let runup = expect simulation.sample(28, 1)
-        let bank  = expect simulation.sample(51, 1)
-        Swag.require(runup.depth > downstream + 0.02 and bank.depth == 0)
+            let start = waterVolume(ref simulation)
+            var budget: ShallowWaterBudget
+            expect simulation.advanceWithBudget(1.35, ref budget)
+            checkWaterBudget(ref simulation, start, budget)
+            Swag.require(budget.inflow == 0 and budget.outflow == 0)
+            let runup = expect simulation.sample(28, 1)
+            let bank  = expect simulation.sample(51, 1)
+            Swag.require(runup.depth > downstream + 0.02 and bank.depth == 0)
+        }
     }
 }
 

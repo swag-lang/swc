@@ -237,6 +237,64 @@ internal func glossyFloorCamera()->Prism.OrbitCamera
     return result
 }
 
+// A depth-walk hit on a bright bar's silhouette must stay within the reflected
+// ray's footprint. Otherwise the tolerance for solid surfaces lengthens the bar.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, roughness: 1, emissive: {0, 0.12, 0.45}})
+    scene.materials.add(Material{baseColor: {0, 0, 0, 1}, roughness: 1, emissive: {0.9, 0, 0}})
+    addTracedBox(ref scene, {-4, -0.1, -3}, {4, 0, 5}, 0)
+    addTracedBox(ref scene, {-4, 0, -2.10}, {4, 3.6, -2.04}, 1)
+    addTracedBox(ref scene, {-0.11, 0.83, -1.35}, {0.11, 2.13, -1.32}, 2)
+
+    const Width  = 256_u32
+    const Height = 144_u32
+    let camera = OrbitCamera{target: {0, 0.55, -0.65}, distance: 5.2, pitch: Angle.fromDegrees(27),
+                             sceneRadius: 9, nearClip: 0.05, verticalFov: Angle.fromDegrees(51)}
+    let beyond = tracedPixelOf(camera, {0, -0.55, -1.32}, Width, Height)
+    let inside = tracedPixelOf(camera, {0, -1.25, -1.32}, Width, Height)
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    for mode in [false, true]
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 8, brdfTableSamples: 4})
+        renderer.settings = cpuRenderSettings()
+        renderer.settings.exposure.scale                = 1
+        renderer.settings.screenSpace.enabled           = true
+        renderer.settings.screenSpace.reflections       = {enabled: mode, resolution: .Full}
+        renderer.settings.tracedReflections              = {enabled: true, resolution: .Full, maxRoughness: 0.17, samples: 1}
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        for _ in 8
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let image = expect Prism.readTarget(gpu, target)
+        let outsideColor = tracedMeanColor(image, beyond)
+        let insideColor  = tracedMeanColor(image, inside)
+        Swag.require(insideColor.x > 130 and insideColor.x > insideColor.z, "the bar is visible in the reflection")
+        Swag.require(outsideColor.x < 22 and outsideColor.z > 65,
+                     Format.toString("the reflection extends past the bar: %", outsideColor.x))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}
+
 // Renders `frames` frames of `scene` with the screen-space lighting, and the traced reflections
 // when `traced`, and returns the image of the last.
 func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, frames: u32)->Pixel.Image

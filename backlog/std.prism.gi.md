@@ -3416,6 +3416,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   moves the farther pane into and out of the reflection of an offscreen emitter. On lavapipe,
   the mean green output of a five-by-five patch is 243.68, 146.76, then 245.76 on an 8-bit
   scale. The previous trace returned 245.76 with the farther pane in place.
+- Progress: Hybrid screen hits now fade to the scene when their reconstructed point is one
+  to two projected pixels off the ray. In four frames of moving red bars against a blue wall,
+  excess linear red above the silhouettes dropped 77% in the mirror and 86% on the polished
+  floor at 640 × 360, relative to full scene tracing. The [silhouette test](../std/modules/prism/tests/cases/integration/tracedreflections.swg)
+  checks that the reflected bar retains its color and does not extend into the blue wall.
+  Median combined screen and scene tracing on lavapipe was 41.9 to 40.6 ms for the 640 × 360
+  mirror and 184.5 to 186.4 ms for the 1280 × 720 polished floor (16 timed frames per version).
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.

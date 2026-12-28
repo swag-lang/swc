@@ -28,7 +28,8 @@ private groupshared var MissBase:  u32
 private func traceScreenReflection(push: *const ReflectionScreenPush, parameters: *const ReflectionParameters, view: *const ScreenView, cell: S32x2, position, normal, direction: F32x3, depth, screenShare: f32)->bool
 {
     let reach  = view.reach(depth)
-    let ray    = view.projectRay(position + normal * (0.002 * reach), direction, Swag.min(parameters.distance, parameters.screenDistance))
+    let origin = position + normal * (0.002 * reach)
+    let ray    = view.projectRay(origin, direction, Swag.min(parameters.distance, parameters.screenDistance))
     let levels = cast(s32, Swag.Shader.levelCount(push.hzb.texture()))
     let hit    = traceHierarchicalDepth(view, {push.hzb, push.depth, push.normals, levels}, ray, direction, parameters.screenThickness, cast(s32, parameters.iterations))
     if not hit.hit or hit.storedDepth >= 1
@@ -38,6 +39,19 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
 
     let point = view.worldPosition(hit.position.xy, hit.storedDepth)
     if Swag.vecDot(point - position, normal) <= 0.001 * reach
+    {
+        return false
+    }
+
+    // The depth walk allows a thickness behind each texel. At a silhouette it
+    // can find an unrelated surface well off the ray. Fade to scene traversal
+    // once the reconstructed hit is more than a projected pixel off the ray.
+    let offRay      = Swag.vecCross(point - origin, direction)
+    let hitDepth    = view.linearDepth(hit.storedDepth)
+    let pixelWidth  = 2 * view.spread(hitDepth) * view.viewport.w / Swag.abs(view.projection.y)
+    let pixelSquare = pixelWidth * pixelWidth
+    let raySupport  = 1 - smoothstep(pixelSquare, 4 * pixelSquare, Swag.vecDot(offRay, offRay))
+    if raySupport <= 0
     {
         return false
     }
@@ -56,7 +70,8 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
         return false
     }
 
-    let confidence = specularHistoryConfidence(view.towardCamera(point), direction, hit.roughness, hit.metallic) * reflectionHistoryCoverage(hit.position.xy, uv) * screenShare
+    let confidence = specularHistoryConfidence(view.towardCamera(point), direction, hit.roughness, hit.metallic) *
+                     reflectionHistoryCoverage(hit.position.xy, uv) * screenShare * raySupport
     if sampleNoise(cell, cast(u32, view.camera.w), 8).x >= confidence
     {
         return false

@@ -460,26 +460,25 @@ impl VulkanDevice
         let batch   = try .streamBatch()
         let staging = try .reserveStreamTransfer(data.count, BufferUploadAlignment, batch.sequence)
         batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
-                                          ordered: buffer.lastStream == batch.sequence,
+                                          ordered: buffer.streamAccess(batch.sequence, offset, data.count),
                                           bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
-        buffer.lastStream = batch.sequence
     }
 
     mtd captureStreamBufferClear(buffer: *VulkanBuffer, offset, size: u64) fail
     {
         let batch = try .streamBatch()
         batch.copies.add(VulkanStreamCopy{kind: .ClearBuffer, buffer: buffer.buffer, offset: offset, size: size,
-                                          ordered: buffer.lastStream == batch.sequence})
-        buffer.lastStream = batch.sequence
+                                          ordered: buffer.streamAccess(batch.sequence, offset, size)})
     }
 
     mtd captureStreamBufferPrefix(source, target: *VulkanBuffer, size: u64) fail
         where ends any VulkanStreamBatch.copies
     {
         let batch = try .streamBatch()
-        batch.copies.add(VulkanStreamCopy{kind: .BufferPrefix, sourceBuffer: source.buffer, buffer: target.buffer, size: size})
-        source.lastStream = batch.sequence
-        target.lastStream = batch.sequence
+        let sourceHazard = source.streamAccess(batch.sequence, 0, size)
+        let targetHazard = target.streamAccess(batch.sequence, 0, size)
+        batch.copies.add(VulkanStreamCopy{kind: .BufferPrefix, sourceBuffer: source.buffer, buffer: target.buffer,
+                                          size: size, ordered: sourceHazard or targetHazard})
     }
 
     mtd captureStreamImage(texture: *VulkanTexture, level, face, width, height: u32, bytes: [..] const u8, buffer: maybe *VulkanBuffer = null, offset: u64 = 0, size: u64 = 0, alignment: u64 = 1) fail
@@ -503,7 +502,7 @@ impl VulkanDevice
                 copy.scratch = (try .reserveStreamTransfer(size, alignment, batch.sequence)).stage
             }
 
-            buffer.lastStream = batch.sequence
+            copy.ordered = buffer.streamAccess(batch.sequence, offset, size)
         }
         else
         {

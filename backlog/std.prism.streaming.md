@@ -1155,22 +1155,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
 
-### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: a second copy into the same Vulkan buffer in one
-  stream batch is ordered with a global memory barrier even
-  if its range is disjoint. The cluster page pool packs many
-  such writes into one 8 MiB buffer, so N disjoint writes can
-  insert N minus one internal barriers.
-- Next: count barriers and time a batch of disjoint page writes.
-  Use range dependencies and retain ordering for overlapping
-  writes, reused slots and reads of the copied prefix.
-- Done when: disjoint copies use fewer barriers and the
-  overlapping and prefix-copy controls still publish identical
-  geometry with synchronization validation enabled.
-- Related: std.prism.streaming.079
-
 ### std.prism.streaming.084 — Move cook source metadata reads off cell activation
 
 - Tags: #optim #concurrency #3d #streaming

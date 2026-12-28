@@ -130,6 +130,8 @@ struct RendererMemory
         device:         DeviceMemory     // The memory of the device when the last frame began.
         meshBudget:     u64              // Bytes the streamed geometry may hold.
         meshResident:   u64              // Bytes of uploaded and streamed scene geometry.
+        clusterPayload: u64              // Bytes of packed pages placed in the cluster buffers, including uploads in flight.
+        clusterCommitted: u64            // Bytes of live cluster buffers, including free ranges and guard words.
         meshEvicted:    u64              // Levels of geometry dropped since the upload because the budget needed their bytes.
         meshBudgetSet:  bool             // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose the geometry budget, rather than the device memory.
         imageBudget:    u64              // Bytes the streamed images may hold.
@@ -175,6 +177,7 @@ impl Renderer
     {
         let whole = .wholeBudgetStorage()
         var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
+                                    clusterPayload: .clusterPages.payloadBytes, clusterCommitted: .clusterPages.committedBytes,
                                     meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet,
                                     streamingShare: .deviceStreamingShare, meshFixed: whole.mesh, imageFixed: .uploadedTextureBytes + whole.image,
                                     budgetBase: .deviceBudgetBase}

@@ -643,6 +643,8 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     let small = ref meshes.meshes[1].clusters.clusters[0]
     Swag.require(small.resident and not large.clusters[0].holdsResources() and not large.clusters[1].holdsResources())
     Swag.require(renderer.meshAdmissionBytes() <= base + cost)
+    let memory = renderer.memoryReport()
+    Swag.require(memory.clusterPayload == cost and memory.clusterCommitted >= cost)
     renderer.poolClusterPages = true
     if expect renderer.refreshClusterResidency()
     {

@@ -112,6 +112,7 @@ impl MeshCook
         result.addParameter("bounds", Swag.makeSlice(cast([*] const u8, ref file.bounds), #sizeof(Bounds)))
         let build = buildIdentity()
         result.addParameter("build", build.toSlice())
+        result.addParameter("geometry code generation", geometryCookCodegen())
         return result
     }
 

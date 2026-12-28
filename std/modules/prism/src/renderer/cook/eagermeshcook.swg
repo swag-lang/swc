@@ -22,6 +22,7 @@ impl EagerMeshCook
         builder.addNumber("simplifier", MeshSimplifier.CookVersion)
         let build = buildIdentity()
         builder.add("build", build.toSlice())
+        builder.add("geometry code generation", geometryCookCodegen())
         builder.add("descriptor", Swag.makeSlice(cast([*] const u8, ref head), #sizeof(StreamedGeometry)))
         for stream in geometry.streams()
         {

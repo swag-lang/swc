@@ -23,6 +23,8 @@ struct TextureCook
     candidate:   TextureFormat     // BC1 or BC5 to try first, RGBA8 when there is no candidate.
     linearLight: bool              // Whether finer levels average color in linear light: images only read as color.
     maskCutoffs: MaskCutoffs       // Empty for ordinary alpha filtering.
+    maxPixels:       u64               // Additional import limit, zero for the decoder's defaults.
+    maxDecodedBytes: u64               // Additional import limit, zero for the decoder's defaults.
 }
 
 // The descriptor of a cooked texture in its pack.
@@ -77,6 +79,29 @@ impl TextureCook
 
     func mip0Cooker()->Cook.Cooker => {name: Cook.TextureMip0CookerName, version: LayoutVersion}
 
+    mtd const decodeOptions()->Pixel.DecodeOptions
+    {
+        var result: #returntype
+        if .maxPixels
+        {
+            result.maxPixels = Math.min(result.maxPixels, .maxPixels)
+        }
+
+        if .maxDecodedBytes
+        {
+            result.maxDecodedBytes = Math.min(result.maxDecodedBytes, .maxDecodedBytes)
+        }
+
+        return result
+    }
+
+    // Checks the upload footprint before conversion or admission of a streamed level chain.
+    mtd const checkOutput(width, height: s32) fail
+    {
+        let options = Pixel.DecodeOptions{maxPixels: .maxPixels, maxDecodedBytes: .maxDecodedBytes}
+        try options.checkImage(width, height, .RGBA8)
+    }
+
     // Returns the recipe for the encoded image's range in `path`.
     mtd const recipe(path: string, size, offset: u64, vulkanBc7 = false)->Cook.Recipe
     {
@@ -86,6 +111,16 @@ impl TextureCook
         // Distinguish the BC7 and RGBA8 recipes.
         result.addNumber("blocks", .format == .Bc7 ? 1 : 0)
         result.addNumber("linearLight", .linearLight ? 1 : 0)
+        if .maxPixels
+        {
+            result.addNumber("maxPixels", .maxPixels)
+        }
+
+        if .maxDecodedBytes
+        {
+            result.addNumber("maxDecodedBytes", .maxDecodedBytes)
+        }
+
         if not .maskCutoffs.isEmpty()
         {
             .maskCutoffs.addToRecipe(ref result)
@@ -708,10 +743,11 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
 {
     if cook.enabled
     {
-        try reserveTextureCook(context, cache)
+        try reserveTextureCook(context, cache, ref cook)
     }
 
-    var image = try Pixel.Image.decode(context.input)
+    var image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    try cook.checkOutput(image.width, image.height)
     let limit = cook.enabled and not cook.key.isEmpty() ? cache.localPackLimit() : 0
     let adjustsMask = not cook.maskCutoffs.isEmpty()
     var partial = false
@@ -816,8 +852,9 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
         return
     }
 
-    try reserveTextureCook(context, cache)
-    let image = try Pixel.Image.decode(context.input)
+    try reserveTextureCook(context, cache, ref cook)
+    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    try cook.checkOutput(image.width, image.height)
     var stored: Pixel.CompressedTextureSource
     var blocks: maybe *const Pixel.CompressedTextureSource
     if Utf8.startsWith(context.input, "DDS ")
@@ -839,7 +876,7 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
 
 // A header read precedes the full pixel decode. The bound covers conversion,
 // mip filtering and copies held by publication. This worker never blocks on a cook.
-private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache) fail
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook) fail
 {
     let limit = cache.cookMemoryLimit()
     if not limit or context.input.count > limit / 2
@@ -862,6 +899,7 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
     }
 
+    try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2
     if pixels > (limit - input) / 32

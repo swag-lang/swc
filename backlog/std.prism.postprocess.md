@@ -235,29 +235,6 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   zero. Define behavior for a horizon shorter than the grid.
 - Related: std.prism.postprocess.013, std.prism.validation.027
 
-### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
-
-- Tags: #bug #optim #robustness #gpu #startup #3d
-- Evidence: the first bloom or auto-exposure frame creates
-  every post-processing pipeline synchronously, including
-  metering and local exposure when those settings are off.
-  In a native Release test using a recording device, turning
-  on bloom with auto exposure off attempted to create
-  `exposure.local.comp`; refusing only that pipeline aborted
-  the frame. Vulkan creation can wait for an in-flight build
-  or compile a missed pipeline on the caller.
-- Next: block just local exposure with bloom requested and
-  test the inverse with metering enabled and bloom off.
-  Adopt only the requested stages when ready and keep the
-  previous output path available during preparation.
-- Next: In PostProcess.create inject delayed and failed pipelines one at a time for source,
-  histogram, resolve, local exposure and bloom. Time cold activation, warm activation and late
-  toggles per view. Check partial cleanup and first valid exposure after fallback.
-- Done when: an unused or pending stage cannot delay or
-  abort presentation and each optional effect becomes
-  available once the stages it uses are ready.
-- Related: std.prism.postprocess.021
-
 ### std.prism.postprocess.013 — Keep near-camera fog independent of the distant grid limit
 
 - Tags: #bug #gpu #rendering #3d

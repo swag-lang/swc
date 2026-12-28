@@ -12,6 +12,7 @@ impl Renderer
     // `viewDemandOnly` is set, finer image levels follow the last measured views. The return
     // value is true while streaming still needs service. Callers may service it again without
     // requesting a new image. An unfinished frame keeps ownership of its render state.
+    // The call can report an asynchronous Vulkan transfer error even when no frame was submitted.
     mtd serviceStreaming(viewDemandOnly = false)->bool fail
     {
         if .hasFrameInFlight()
@@ -82,6 +83,7 @@ impl Renderer
                meshes.pendingPacks or
                meshes.pendingCooks or
                not meshes.ready.isEmpty() or
+               not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
             {
                 return false
@@ -596,7 +598,8 @@ internal impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
-               not meshes.ready.isEmpty()
+               not meshes.ready.isEmpty() or
+               not meshes.retiredUploads.isEmpty()
             {
                 return true
             }
@@ -680,6 +683,11 @@ internal impl Renderer
 
     mtd stepStreaming(profiler: *FrameProfiler, viewDemandOnly, onlyPending: bool)->bool fail
     {
+        if .device is VulkanDevice as vulkan
+        {
+            try vulkan.checkStreamTransfers()
+        }
+
         if onlyPending
         {
             if not .streamingNeedsService()
@@ -754,8 +762,16 @@ internal impl Renderer
         {
             let device: *VulkanDevice = vulkan
             let reclaim = profiler.beginJob("stream reclaim", streaming)
-            device.beginStreamingUploads()
-            profiler.endJob(reclaim)
+            scope
+            {
+                defer profiler.endJob(reclaim)
+                try device.beginStreamingUploads()
+                if let meshes = .meshStreaming
+                {
+                    .collectRetiredMeshUploads(meshes, device)
+                }
+            }
+
             device.setTransferCapture(.streamScheduler != null)
             defer
             {

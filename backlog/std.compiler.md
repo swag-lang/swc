@@ -1093,7 +1093,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 - Tags: #feature #safety #concurrency #gpu #language #compiler
 - Evidence: Swag.grid2 and Swag.grid3 have typed coordinates and a row-major index for CPU and GPU.
-  Volume transforms can read one disjoint input at the same voxel index. Rectangular transforms
+  Volume transforms can read one disjoint u32 or strict f32 input at the same voxel index and
+  use an optional scalar value. Rectangular transforms
   can read the center or an immediate neighbor with clamp, wrap, mirror or
   constant boundaries. Native code accepts general offsets. The generated kernel guards each output
   coordinate and restricts neighbor reads to the disjoint immutable input. Tests cover partial

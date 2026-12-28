@@ -268,31 +268,31 @@ func parallelVolumeHardware(kernel: *const Swag.Shader.Code, values: [..] u32, w
     try parallelVolumeOn(device, kernel, values, width, height, depth)
 }
 
-private struct ParallelVolumeTransformPush
+private struct ParallelVolumeTransformPush!{T}
 {
-    values: Canvas.Elements!{u32}
+    values: Canvas.Elements!{T}
     width, height, depth: u32
-    source: Canvas.ConstElements!{u32}
+    source: Canvas.ConstElements!{T}
 }
 
-private struct ParallelVolumeTransformScalarPush
+private struct ParallelVolumeTransformScalarPush!{T}
 {
-    values: Canvas.Elements!{u32}
+    values: Canvas.Elements!{T}
     width, height, depth: u32
-    source: Canvas.ConstElements!{u32}
-    scalar: u32
+    source: Canvas.ConstElements!{T}
+    scalar: T
 }
 
-func parallelVolumeTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, result: [..] u32, source: [..] const u32,
-                               width, height, depth, scalar: u32) fail
+func parallelVolumeTransformOn!{T}(device: IDevice, kernel: *const Swag.Shader.Code, result: [..] T, source: [..] const T,
+                                   width, height, depth: u32, scalar: T) fail
     where waits
 {
     var compute: ComputeContext
     try compute.open(device)
     defer compute.close()
-    if kernel.constantSize == #sizeof(ParallelVolumeTransformPush)
+    if kernel.constantSize == #sizeof(ParallelVolumeTransformPush!{T})
     {
-        let bind = func|width, height, depth|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{u32})->ParallelVolumeTransformPush
+        let bind = func|width, height, depth|(input: Canvas.ConstElements!{T}, output: Canvas.Elements!{T})->ParallelVolumeTransformPush!{T}
         {
             return {output, width, height, depth, input}
         }
@@ -300,7 +300,7 @@ func parallelVolumeTransformOn(device: IDevice, kernel: *const Swag.Shader.Code,
         return
     }
 
-    let bind = func|width, height, depth, scalar|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{u32})->ParallelVolumeTransformScalarPush
+    let bind = func|width, height, depth, scalar|(input: Canvas.ConstElements!{T}, output: Canvas.Elements!{T})->ParallelVolumeTransformScalarPush!{T}
     {
         return {output, width, height, depth, input, scalar}
     }
@@ -309,6 +309,14 @@ func parallelVolumeTransformOn(device: IDevice, kernel: *const Swag.Shader.Code,
 
 func parallelVolumeTransformHardware(kernel: *const Swag.Shader.Code, result: [..] u32, source: [..] const u32,
                                      width, height, depth, scalar: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelVolumeTransformOn(device, kernel, result, source, width, height, depth, scalar)
+}
+
+func parallelFloatVolumeTransformHardware(kernel: *const Swag.Shader.Code, result: [..] f32, source: [..] const f32,
+                                          width, height, depth: u32, scalar: f32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)
@@ -544,6 +552,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelGridProvider(ref parallelGridHardware)
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
     Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)
+    Swag.registerParallelFloatVolumeTransformProvider(ref parallelFloatVolumeTransformHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
     Swag.registerParallelBinaryGridTransformProvider(ref parallelBinaryGridTransformHardware)
     Swag.registerParallelFloatBinaryGridTransformProvider(ref parallelFloatBinaryGridTransformHardware)

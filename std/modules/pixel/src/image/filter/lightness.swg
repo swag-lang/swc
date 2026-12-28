@@ -85,7 +85,8 @@ public impl Image
         }
     }
 
-    // Adjusts a straight packed integer image on a compatible hardware device when requested.
+    // Adjusts straight packed integer images and premultiplied RGBA8, BGRA8 and GrayAlpha8
+    // on a compatible hardware device when requested.
     //
     // Auto and Cpu use the eager operation. The packed GPU path uses the native color curve.
     // Returns the placement used. Failure leaves the original pixels unchanged.
@@ -99,7 +100,7 @@ public impl Image
             return .Cpu
         }
 
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .adjustPackedOnHardware(.Lightness, factor, device)
             return .Gpu
@@ -118,7 +119,7 @@ internal impl Image
         where lends me
         where waits
     {
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .adjustPackedGpu(.Lightness, factor, device)
             return

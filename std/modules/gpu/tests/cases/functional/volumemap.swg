@@ -4,5 +4,5 @@
 {
     let device = expect CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(device)
-    verifyVolumeMapDevice(device)
+    Swag.require(verifyVolumeMapDevice(device))
 }

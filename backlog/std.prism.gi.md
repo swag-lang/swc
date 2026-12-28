@@ -3381,6 +3381,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   screen rays to the scene across the roughness cutoff when scene rays cover it. Three colored
   captures keep continuous, normalized coverage where the second strongest identity changes.
   The half and full-resolution presets still have different ray and spatial sample counts.
+  Scene rays reflected by opaque surfaces now retain two clear interfaces, as in the final
+  gather. The [moving-pane fixture](../std/modules/prism/tests/cases/integration/tracedreflections.panes.swg)
+  moves the farther pane into and out of the reflection of an offscreen emitter. On lavapipe,
+  the mean green output of a five-by-five patch is 243.68, 146.76, then 245.76 on an 8-bit
+  scale. The previous trace returned 245.76 with the farther pane in place.
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.

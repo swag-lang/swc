@@ -14,7 +14,7 @@ struct EmptyBlockWriter
 impl EmptyBlockWriter
 {
     // Begins a loop, and returns its counter and its first block.
-    mtd startLoop()->{i, head: u32}
+    mtd startLoop()->struct {i, head: u32}
     {
         let b = ref .builder
         let i = b.value(.I64)

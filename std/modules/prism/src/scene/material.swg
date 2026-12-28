@@ -108,7 +108,7 @@ impl TextureTransform
     }
 
     // Returns the shares of U and V that give the transformed U and V, before the offset.
-    internal mtd const axes()->{u, v: Vector2}
+    internal mtd const axes()->struct {u, v: Vector2}
     {
         let cosine = .rotation.cos()
         let sine   = .rotation.sin()

@@ -131,7 +131,7 @@ func addTracedBox(scene: *Prism.Scene, low, high: Vector3, material: u32)
 }
 
 // Returns the pixel of a `width` by `height` image where `camera` sees `point`, from its top left.
-internal func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->{x: s32, y: s32}
+internal func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, height: u32)->struct {x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, width) / height))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -148,7 +148,7 @@ internal func tracedPixelOf(camera: Prism.OrbitCamera, point: Vector3, width, he
 }
 
 // Returns the mean color of the five by five pixels around `at`, from 0 to 255.
-internal func tracedMeanColor(image: Pixel.Image, at: {x: s32, y: s32})->Vector3
+internal func tracedMeanColor(image: Pixel.Image, at: struct {x: s32, y: s32})->Vector3
 {
     var total: Vector3
     for dy in 5

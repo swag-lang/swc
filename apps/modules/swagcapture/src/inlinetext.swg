@@ -32,7 +32,7 @@ struct InlineText
 
 // Returns what `form` gives the fields its words are typed in; `found` is false for a form
 // without words.
-func inlineTextOf(form: IForm)->{ found: bool, spec: InlineText }
+func inlineTextOf(form: IForm)->struct { found: bool, spec: InlineText }
 {
     var spec: InlineText
     switch form

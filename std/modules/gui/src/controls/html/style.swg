@@ -1007,7 +1007,7 @@ struct HtmlDeclarationContext
 
 impl HtmlComputedStyle
 {
-    private mtd length(value: string, context: *HtmlDeclarationContext)->{ length: HtmlLength, matched: bool } => htmlParseLength(context.pool, value, context.length)
+    private mtd length(value: string, context: *HtmlDeclarationContext)->struct { length: HtmlLength, matched: bool } => htmlParseLength(context.pool, value, context.length)
 
     // Applies a color declaration, resolving `currentColor` against the color already computed.
     private mtd readColor(value: string, target: *Color)->bool
@@ -1088,7 +1088,7 @@ impl HtmlComputedStyle
     private mtd inlineStart(edges: *HtmlEdges)->*HtmlLength => .rightToLeft ? ref edges.right : ref edges.left
     private mtd inlineEnd(edges: *HtmlEdges)->*HtmlLength   => .rightToLeft ? ref edges.left : ref edges.right
 
-    private mtd logicalEdgeLength(value: string, context: *HtmlDeclarationContext, padding: bool)->{length: HtmlLength, matched: bool}
+    private mtd logicalEdgeLength(value: string, context: *HtmlDeclarationContext, padding: bool)->struct {length: HtmlLength, matched: bool}
     {
         // A literal negative padding is invalid, while a calculation is clamped at use time.
         var parsed = htmlParseLength(context.pool, value, context.length, foldAbsoluteCalc: not padding)
@@ -1148,7 +1148,7 @@ impl HtmlComputedStyle
         }
     }
 
-    private func borderStyle(value: string)->{ style: HtmlBorderStyle, matched: bool }
+    private func borderStyle(value: string)->struct { style: HtmlBorderStyle, matched: bool }
     {
         var result: #returntype
         result.matched = true
@@ -1202,7 +1202,7 @@ impl HtmlComputedStyle
     }
 
     // A border width in pixels. Viewport units resolve against the viewport the style is computed for.
-    private mtd borderLength(value: string, context: *HtmlDeclarationContext)->{ width: f32, matched: bool }
+    private mtd borderLength(value: string, context: *HtmlDeclarationContext)->struct { width: f32, matched: bool }
     {
         let parsed = .length(value, context)
         if parsed.matched and
@@ -1555,7 +1555,7 @@ impl HtmlComputedStyle
         .radiusBottomLeft  = parts.count > 3 ? corners[3] : .radiusTopRight
     }
 
-    private func justify(value: string)->{ value: HtmlJustify, matched: bool }
+    private func justify(value: string)->struct { value: HtmlJustify, matched: bool }
     {
         var result: #returntype
         result.matched = true
@@ -1573,7 +1573,7 @@ impl HtmlComputedStyle
         return result
     }
 
-    private func align(value: string)->{ value: HtmlAlign, matched: bool }
+    private func align(value: string)->struct { value: HtmlAlign, matched: bool }
     {
         var result: #returntype
         result.matched = true
@@ -1593,7 +1593,7 @@ impl HtmlComputedStyle
     // Reads a font stack and keeps the first family the host can honour.
     // A family the document ships wins over an installed one of the same name; the rest of the list
     // still names the generic family that measures and stands in for it.
-    private func resolveFontFamily(value: string, fonts: maybe *HtmlFontFaces)->{ kind: HtmlFontFamilyKind, face: String, author: u32, matched: bool }
+    private func resolveFontFamily(value: string, fonts: maybe *HtmlFontFaces)->struct { kind: HtmlFontFamilyKind, face: String, author: u32, matched: bool }
     {
         var result: #returntype
         result.author = HtmlNoNode
@@ -1832,7 +1832,7 @@ impl HtmlComputedStyle
     }
 
     // Reads the track list of a grid container into the value pool.
-    private mtd gridTrackList(value: string, context: *HtmlDeclarationContext)->{first: u32, count: u32}
+    private mtd gridTrackList(value: string, context: *HtmlDeclarationContext)->struct {first: u32, count: u32}
     {
         const TrackLimit = 1024_u64
         let parts = htmlSplitValue(value)

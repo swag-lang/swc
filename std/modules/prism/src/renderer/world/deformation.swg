@@ -110,7 +110,7 @@ impl ElementArray
     }
 
     // Creates the storage. Extra room for future appends may be dropped under memory pressure.
-    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->{buffer: BufferHandle, capacity: u64} fail
+    func allocate(device: IDevice, capacity: u64, bytes: [..] const u8, minimumCapacity: u64, concurrentRead: bool = false)->struct {buffer: BufferHandle, capacity: u64} fail
     {
         var desc = BufferDesc{size: capacity * #sizeof(Vector4), usage: .Storage}
         catch

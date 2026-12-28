@@ -476,7 +476,7 @@ impl Dfa
     // 'quit' means the automaton refused the subject — a byte outside ASCII where a word
     // boundary needs the whole scalar value, or a cache that filled up — and the caller must
     // run the simulation instead. It never means "no match".
-    mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64)->{ found: bool, quit: bool, end: u64 }
+    mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64)->struct { found: bool, quit: bool, end: u64 }
         where ends me
     {
         var result: #returntype
@@ -585,7 +585,7 @@ impl Dfa
     }
 
     // Skips to the next offset a match could begin at, and re-enters the automaton there.
-    mtd resync(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, pos, limit: u64)->{ found: bool, quit: bool, at: u64, state: u32 }
+    mtd resync(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, pos, limit: u64)->struct { found: bool, quit: bool, at: u64, state: u32 }
         where ends me
     {
         var result: #returntype
@@ -693,7 +693,7 @@ impl Dfa
     // alive, so what it reports is the earliest start, which is the leftmost match. A start
     // below 'start' belongs to a match the caller has already reported, so the walk stops
     // there.
-    mtd searchReverse(program: *const Program, hay: [..] const u8, start, end: u64)->{ found: bool, quit: bool, start: u64 }
+    mtd searchReverse(program: *const Program, hay: [..] const u8, start, end: u64)->struct { found: bool, quit: bool, start: u64 }
         where ends me
     {
         var result: #returntype
@@ -809,7 +809,7 @@ impl Dfa
 }
 
 // The outcome of a forward search that did not have to give up.
-func forwardResult(lastMatch: u64)->{ found: bool, quit: bool, end: u64 } => {lastMatch != NoOffset, false, lastMatch}
+func forwardResult(lastMatch: u64)->struct { found: bool, quit: bool, end: u64 } => {lastMatch != NoOffset, false, lastMatch}
 
 // What a state remembers of the byte beside its position.
 #[Swag.Inline]

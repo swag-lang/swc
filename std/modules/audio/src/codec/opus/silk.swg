@@ -397,7 +397,7 @@ private impl Resampler
 
         const Taps = #run
         {
-            var taps: {lo: [3] Simd.U16x8, hi: [3] Simd.S16x8}
+            var taps: struct {lo: [3] Simd.U16x8, hi: [3] Simd.S16x8}
             for j in 3
             {
                 let even       = cast #wrap (u16, ResamplerUp2Hq0[j])

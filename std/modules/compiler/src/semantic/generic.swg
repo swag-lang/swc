@@ -1450,7 +1450,7 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
         binding: binding}
 
     // What a function value returns can depend on what the other arguments tell.
-    var lambdas: Array!{{pattern: NodeId, node: NodeId, source: u32}}
+    var lambdas: Array!{struct {pattern: NodeId, node: NodeId, source: u32}}
     for i in info.paramCount
     {
         let param = program.params[info.firstParam + i]

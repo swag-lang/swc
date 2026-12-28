@@ -288,7 +288,7 @@ internal impl Properties
         // Currently open category path (nested subgroups). Each entry pairs a "/"-split name segment
         // with the header row created for it, so consecutive fields sharing a common prefix reuse the
         // same headers instead of recreating them.
-        var categPath: Array!{{ name: maybe string, item: maybe *PropertiesItem }}
+        var categPath: Array!{struct { name: maybe string, item: maybe *PropertiesItem }}
 
         // Walk order: declaration order, except when 'usingFieldsLast' pushes the 'using' base
         // structs after the struct's own fields — a derived type then edits its most specific

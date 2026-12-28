@@ -122,7 +122,7 @@ impl Color
 
     // Returns the four components normalized to [0, 1].
     #[Inline, ConstExpr]
-    mtd const toArgbF32()->{ a: f32, r: f32, g: f32, b: f32 }
+    mtd const toArgbF32()->struct { a: f32, r: f32, g: f32, b: f32 }
     {
         var result: #returntype
         result.a = .a / 255.0
@@ -147,7 +147,7 @@ impl Color
 
     // Returns the color components normalized to [0, 1].
     #[Inline, ConstExpr]
-    mtd const toRgbF32()->{ r: f32, g: f32, b: f32 }
+    mtd const toRgbF32()->struct { r: f32, g: f32, b: f32 }
     {
         var result: #returntype
         result.r = .r / 255.0
@@ -321,7 +321,7 @@ impl Color
     }
 
     // Returns the hue, saturation, and lightness of the color, each in [0, 1].
-    mtd const toHsl()->{ h: f32, s: f32, l: f32 }
+    mtd const toHsl()->struct { h: f32, s: f32, l: f32 }
     {
         var result: #returntype
 

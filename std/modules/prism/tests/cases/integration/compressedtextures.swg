@@ -200,7 +200,7 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     Swag.require(encoder.device.stats().validationMessages == 0)
 }
 
-// Cold cooking and warm streaming deliver the same coverage-preserving mip. Another
+// Cold cooking and warm streaming deliver the same mip for both cutoffs. Another
 // usage of the same PNG retains its averaged opacity for blending.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -214,12 +214,15 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
     let image = maskMipChart()
     discard expect File.writeAllBytes(path.toString(), expect image.encode("mask.png"))
 
-    var scene = texturedSquares(2, {mipmapFilter: .None})
+    var scene = texturedSquares(3, {mipmapFilter: .None})
     addImageFile(ref scene, path)
     addImageFile(ref scene, path)
     scene.materials[0].alphaMode = .Mask
     scene.materials[0].alphaCutoff = 0.75
     scene.materials[1].alphaMode = .Blend
+    scene.materials[2].alphaMode = .Mask
+    scene.materials[2].alphaCutoff = 0.5
+    scene.materials[2].setTexture(.BaseColor, {texture: 0})
     var world: RenderWorld
     world.extract(ref scene)
     var camera: OrbitCamera
@@ -241,13 +244,15 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 2)
         let mask = streamed(ref renderer, 0)
         let blend = streamed(ref renderer, 1)
-        Swag.require(mask.cook.maskCutoff == 192 and blend.cook.maskCutoff == 0 and mask.cook.key != blend.cook.key)
+        Swag.require(mask.cook.maskCutoffs.contains(128) and mask.cook.maskCutoffs.contains(192))
+        Swag.require(blend.cook.maskCutoffs.isEmpty() and mask.cook.key != blend.cook.key)
         (unwrap renderer.cookCache).waitPublications()
         let adjusted = fetchTexels(gpu, pipeline, renderer.colorTextures[0], output, level: 2)
         let averaged = fetchTexels(gpu, pipeline, renderer.colorTextures[1], output, level: 2)
         let cutout = cast([*] const f32, adjusted.pixels.storage())
         let alpha = cast([*] const f32, averaged.pixels.storage())
         var covering = 0_u32
+        var coveringLo = 0_u32
         var sum = 0.0_f32
         for i in 32 * 16
         {
@@ -256,12 +261,17 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
                 covering += 1
             }
 
+            if cutout[i * 4 + 3] >= 0.5
+            {
+                coveringLo += 1
+            }
+
             let a = alpha[i * 4 + 3]
             Swag.require(a < 0.5)
             sum += a
         }
 
-        Swag.require(covering == 64)
+        Swag.require(covering == 64 and coveringLo == 64)
         Swag.require(sum > 62 and sum < 66)
         if pass == 0
         {

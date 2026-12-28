@@ -294,7 +294,7 @@ impl Panel
     private mtd describeUndecoded(page: *DetailPage)
     {
         let strings = texts()
-        let families: [5] {tag, label: string} = [
+        let families: [5] struct {tag, label: string} = [
             {"GSUB", strings.ui_Substitutions},
             {"GPOS", strings.ui_Anchors},
             {"SVG ", strings.ui_SvgOutlines},

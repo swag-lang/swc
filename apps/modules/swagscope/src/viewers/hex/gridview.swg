@@ -319,7 +319,7 @@ impl GridView
     }
 
     // Bytes the viewport shows.
-    mtd visibleRange()->{first, count: u64}
+    mtd visibleRange()->struct {first, count: u64}
     {
         let first = Math.min(.topRow * .bytesPerRow, .lastOffset())
         return {first, Math.min(.visibleRows() * .bytesPerRow, .doc.fileSize - first)}

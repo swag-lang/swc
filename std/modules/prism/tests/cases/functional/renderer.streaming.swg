@@ -369,9 +369,10 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
         cook.enabled = false
         let owner   = ref cache
         let request = loader.request({source: ref files, resource: "stored", size: file.count,
-                                      decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                      parameters: cook.decodeParameters(),
+                                      decode: func|owner|(context: *Streaming.DecodeContext) fail
                                       {
-                                          discard try decodeCooked(context, cook, owner, null)
+                                          discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                       }})
 
         loader.waitFor(request)
@@ -1220,9 +1221,10 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
         var loader = Streaming.Loader.create({manual: true})
         let owner = ref cache
         let load = loader.request({source: ref files, resource: "texture", size: bytes.count,
-                                   decode: func|cook, owner|(context: *Streaming.DecodeContext) fail
+                                   parameters: cook.decodeParameters(),
+                                   decode: func|owner|(context: *Streaming.DecodeContext) fail
                                    {
-                                       discard try decodeCooked(context, cook, owner, null)
+                                       discard try decodeCooked(context, TextureCook.fromDecode(context), owner, null)
                                    }})
         loader.waitFor(load)
         Swag.require(loader.state(load) == .Ready, loader.error(load))

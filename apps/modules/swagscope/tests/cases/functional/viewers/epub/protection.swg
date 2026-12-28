@@ -65,7 +65,7 @@ private func styledEpub(encryption: string, font: [..] const u8)->String
 
     let idpfSource  = encryptionSource("http://www.idpf.org/2008/embedding", "OPS/Fonts/my%20font.ttf")
     let adobeSource = encryptionSource("http://ns.adobe.com/pdf/enc#RC", "OPS/Fonts/my%20font.ttf")
-    let cases: [4] { encryption: string, font: [..] const u8, drawn: bool } = [
+    let cases: [4] struct { encryption: string, font: [..] const u8, drawn: bool } = [
         {"<encryption/>",        plain.toSlice(), true},
         {idpfSource.toString(),  idpf.toSlice(),  true},
         {adobeSource.toString(), adobe.toSlice(), true},

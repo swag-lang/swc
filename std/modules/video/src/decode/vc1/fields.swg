@@ -232,7 +232,7 @@ impl SliceDecoder
 
     // Returns the first line of the frame that a vector reads from, and the fraction after it. The
     // lines of the two fields stand half a line apart, figure 112.
-    private mtd const fieldLine(line: s32, vector: Vector)->{line, fraction: s32}
+    private mtd const fieldLine(line: s32, vector: Vector)->struct {line, fraction: s32}
     {
         let shift  = vector.isOpposite ? (.header.isBottom ? 2_s32 : -2_s32) : 0
         let at     = line * 4 + vector.y + shift

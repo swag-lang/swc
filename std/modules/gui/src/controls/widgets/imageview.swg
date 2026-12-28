@@ -103,7 +103,7 @@ private impl ImageView
     // That is its own pixel size unless a caller stated another one, which is what a picture
     // whose samples are not square needs: the texture keeps every sample it was given and the
     // rectangle it is drawn into carries the shape.
-    mtd const sourceSize()->{ width, height: s32 }
+    mtd const sourceSize()->struct { width, height: s32 }
     {
         if .displayWidth > 0 and .displayHeight > 0
         {
@@ -130,7 +130,7 @@ private impl ImageView
     }
 
     // Returns the axis-aligned size after the temporary view transform.
-    internal mtd const contentSize()->{ width, height: s32 }
+    internal mtd const contentSize()->struct { width, height: s32 }
     {
         let source = .sourceSize()
         if .rotationQuarterTurns & 1
@@ -778,7 +778,7 @@ impl ImageView
     // Reads a color at zero-based source coordinates before rotation, mirroring, and zoom.
     //
     // Returns `found: false` outside the bitmap, when decoding fails, or when there is no bitmap.
-    mtd const pictureColor(x, y: s32)->{color: Color, found: bool}
+    mtd const pictureColor(x, y: s32)->struct {color: Color, found: bool}
     {
         var result: #returntype
         if x < 0 or y < 0
@@ -814,7 +814,7 @@ impl ImageView
     // The coordinates count the content's own pixels from its top-left corner, before any view
     // transform: the samples of a bitmap, or the units of a drawing. `inside` is false where the
     // point falls beside the content or the view holds none.
-    mtd const pixelAt(local: Math.Point)->{ x: s32, y: s32, inside: bool }
+    mtd const pixelAt(local: Math.Point)->struct { x: s32, y: s32, inside: bool }
     {
         var result: #returntype
         if not .hasContent()

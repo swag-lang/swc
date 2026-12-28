@@ -126,7 +126,7 @@ func requireSameSound(actual, expected: *const SoundFile)
 // AC-3 and DTS frames in the samples of a WAVE file sound as they do in a file of their own.
 #test
 {
-    let cases: [..] const {name: string, packing: Packing} = [
+    let cases: [..] const struct {name: string, packing: Packing} = [
         {name: "ac3-5.1-48000.ac3",    packing: .Burst},
         {name: "ac3-stereo-22050.ac3", packing: .Burst},
         {name: "dts-stereo-44100.dts", packing: .Burst},

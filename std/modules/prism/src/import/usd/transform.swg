@@ -249,7 +249,7 @@ impl LocalTransform
 
     // Returns the transform at `code` as a translation, a rotation and a scale. `isExact` is false
     // when they cannot hold it.
-    mtd const placementAt(code: f64)->{ placement: Placement, isExact: bool }
+    mtd const placementAt(code: f64)->struct { placement: Placement, isExact: bool }
     {
         if not .isPlacement
         {

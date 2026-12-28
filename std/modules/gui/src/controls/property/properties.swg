@@ -176,7 +176,7 @@ struct Properties
 
     // Grid state rebuilt from the rows: section index, hover and selection, and the transient
     // state of one gesture. The grid maintains all of it.
-    sections:     Array!{{ item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
+    sections:     Array!{struct { item: maybe *PropertiesItem, lvl: s32 }}     // Section rows and their depth.
     lastCategory: maybe *PropertiesItem     // The top-level category opened last, which a category of the same name goes on.
     sectionRules: bool = true     // Whether a section label of a panel is followed by a hairline.
     rowGrounds:   bool = true     // Whether the focused and the hovered rows stand on a ground.
@@ -381,7 +381,7 @@ internal impl Properties
 
     mtd hasActiveFilter()->bool => .modifiedOnly or not .stringFilter.isEmpty()
 
-    mtd itemState(item: *PropertiesItem)->{ visible, enable: bool }
+    mtd itemState(item: *PropertiesItem)->struct { visible, enable: bool }
     {
         var result: #returntype = {visible: true, enable: true}
 
@@ -669,7 +669,7 @@ impl Properties
         taken.resize(starts.count)
 
         // Each top-level category with the rows after it, up to the next one.
-        var blocks: Array!{{first: u64, last: u64}}
+        var blocks: Array!{struct {first: u64, last: u64}}
         for start, b in starts
         {
             blocks.add({start, b + 1 < starts.count ? starts[b + 1] : .items.count})

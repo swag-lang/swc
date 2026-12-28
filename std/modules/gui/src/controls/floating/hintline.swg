@@ -208,7 +208,7 @@ impl HintLine
 
     // Returns how many hints fit in `limit` after the reading, which always stands, and the width
     // the reading and those hints take.
-    private mtd fit(limit: f32)->{ count: u64, width: f32 }
+    private mtd fit(limit: f32)->struct { count: u64, width: f32 }
     {
         let metrics = .themeMetrics()
         var width   = 0_f32

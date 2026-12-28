@@ -1070,7 +1070,7 @@ namespace MeshPageCook
     func normalCone(source: GeometryView, indices: [..] const u32, grid: ClusterGrid)->Vector4
     {
         // Returns the unit normal of the triangle from `indices[first]`, zero without area.
-        func normalOf(source: GeometryView, indices: [..] const u32, grid: ClusterGrid, first: u64)->{x: f64, y: f64, z: f64}
+        func normalOf(source: GeometryView, indices: [..] const u32, grid: ClusterGrid, first: u64)->struct {x: f64, y: f64, z: f64}
         {
             let a      = grid.position(source.vertices[indices[first]].position)
             let b      = grid.position(source.vertices[indices[first + 1]].position)

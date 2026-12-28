@@ -429,7 +429,7 @@ impl Track
         let times   = try .sampleTimes()
 
         var result: #returntype
-        var timing: { entry, used: u64 }
+        var timing: struct { entry, used: u64 }
         for entry, index in entries
         {
             while timing.entry < .times.count and timing.used >= .times[timing.entry].sampleCount

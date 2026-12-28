@@ -614,7 +614,7 @@ impl RunFormat
             let shade = token.attribute("themeShade")
             if themed and (tint or shade)
             {
-                func modifier(value: maybe string)->{valid: bool, value: u32}
+                func modifier(value: maybe string)->struct {valid: bool, value: u32}
                 {
                     var result: #returntype = {valid: true, value: 255}
                     if not value

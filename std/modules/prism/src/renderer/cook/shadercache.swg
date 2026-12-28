@@ -475,7 +475,7 @@ impl Gpu.IShaderStore for ShaderCache
 
     mtd const impl canCookStage()->bool => .canCompile()
 
-    mtd impl counts()->{compiled: u64, found: u64}
+    mtd impl counts()->struct {compiled: u64, found: u64}
     {
         .countersLock.lock()
         defer .countersLock.unlock()

@@ -11,7 +11,7 @@ func tracedScene(floor: Prism.Material)->Prism.Scene
     result.materials.add(floor)
     result.materials.add(Prism.Material{baseColor: {0.7, 0.7, 0.65, 1}, roughness: 0.9})
     result.materials.add(Prism.Material{baseColor: {0.6, 0.05, 0.03, 1}, emissive: {0.6, 0.05, 0.03}, roughness: 0.9})
-    let boxes: [4] {low: Vector3, high: Vector3, material: u32} = [{{-6, -0.2, -6}, {6, 0, 6}, 0},
+    let boxes: [4] struct {low: Vector3, high: Vector3, material: u32} = [{{-6, -0.2, -6}, {6, 0, 6}, 0},
                                                                    {{-1.4, 0, -1}, {-0.9, 1.4, -0.5}, 1},
                                                                    {{0.9, 0, -1}, {1.4, 1.4, -0.5}, 1},
                                                                    {{-1.6, 1.4, -1.1}, {1.6, 1.7, -0.4}, 2}]

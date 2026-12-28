@@ -166,7 +166,7 @@ private impl PasswordEdit
         .runeCount -= end - start
     }
 
-    mtd eraseSelection()->{ changed: bool, caret: u64 }
+    mtd eraseSelection()->struct { changed: bool, caret: u64 }
     {
         let start = Math.min(.edit.selBeg, .edit.selEnd)
         let end   = Math.max(.edit.selBeg, .edit.selEnd)

@@ -157,7 +157,7 @@ impl Index
     mtd const sectionKind(section: u32)->u32 => .sections[section].kind
 
     // Returns the resources of section `section`, as a range of resource indices.
-    mtd const sectionResources(section: u32)->{first: u32, count: u32}
+    mtd const sectionResources(section: u32)->struct {first: u32, count: u32}
     {
         let entry = .sections[section]
         return {entry.firstResource, entry.resourceCount}
@@ -208,7 +208,7 @@ impl Index
     mtd const part(resource: u32, part: u32)->Range => .parts[.resources[resource].firstPart + part]
 
     // Returns the chunks of resource `resource`, as a range of chunk indices in resource order.
-    mtd const resourceChunks(resource: u32)->{first: u32, count: u32}
+    mtd const resourceChunks(resource: u32)->struct {first: u32, count: u32}
     {
         let entry = .resources[resource]
         return {entry.firstChunk, entry.chunkCount}

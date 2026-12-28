@@ -73,7 +73,7 @@ impl ScreenSpaceLighting
 {
     // Bins only the nearest visible puff candidates in the existing fog grid. A volume
     // listed in several bins uses the same three texels of optical data in all of them.
-    mtd appendParticleFog(camera: *const CameraFrame, grid: ParticleFogGrid, particles: [..] const ParticleVolume, limit: u32)->{count: u32, bins: bool}
+    mtd appendParticleFog(camera: *const CameraFrame, grid: ParticleFogGrid, particles: [..] const ParticleVolume, limit: u32)->struct {count: u32, bins: bool}
         where ends .fogVolumeTexels
     {
         let budget = Math.min(limit, ParticleVolume.MaxVisible)

@@ -225,7 +225,7 @@ public func waitForShaderSave(device: *VulkanDevice, timeout: Time.Duration)->bo
 public func hasWaitingShaderReload(device: *VulkanDevice)->bool => device.reload.hasWaiting
 
 #[Swag.NoDoc]
-public func checkEmbeddedSources(device: *VulkanDevice)->{tracked: u64, mismatches: Array!{String}}
+public func checkEmbeddedSources(device: *VulkanDevice)->struct {tracked: u64, mismatches: Array!{String}}
 {
     let reload = ref device.reload
     Sync.scopedLock(ref reload.lock)

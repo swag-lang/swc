@@ -103,7 +103,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [std.prism.md](std.prism.md) | Prism renderer, devices, scene, import, and backlog index |
 | [std.prism.particles.md](std.prism.particles.md) | Prism particle simulation and rendering |
 | [std.prism.postprocess.md](std.prism.postprocess.md) | Prism post-processing and display |
-| [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders |
+| [std.prism.shaders.md](std.prism.shaders.md) | Prism shaders, GPU compiler and pipeline preparation |
 | [std.prism.shadows.md](std.prism.shadows.md) | Prism shadows and light shapes |
 | [std.prism.streaming.md](std.prism.streaming.md) | Prism streaming and cooking |
 | [std.prism.validation.md](std.prism.validation.md) | Prism validation and benchmarks |

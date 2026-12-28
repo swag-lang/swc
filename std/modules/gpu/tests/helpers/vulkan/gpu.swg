@@ -78,7 +78,7 @@ impl TestContext
     }
 
     // Creates a command pool on the context queue and allocates one primary command buffer.
-    mtd createCommands()->{pool: VkCommandPool, buffer: VkCommandBuffer}
+    mtd createCommands()->struct {pool: VkCommandPool, buffer: VkCommandBuffer}
     {
         var result:   #returntype
         var poolInfo: VkCommandPoolCreateInfo

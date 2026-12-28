@@ -512,7 +512,7 @@ internal struct PassLayout
 impl PassLayout
 {
     // Returns the inclusive range of channel shifts carried by one pass.
-    internal mtd const bracket(pass: u32)->{low, high: s32}
+    internal mtd const bracket(pass: u32)->struct {low, high: s32}
     {
         var high = 2_s32
         var low  = 3_s32

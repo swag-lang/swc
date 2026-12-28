@@ -716,7 +716,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
 }
 
 // Decodes the packed decimal form a DICT stores a real number in.
-func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fail
+func readCffReal(data: [..] const u8, offset: u64)->struct { value: f64, next: u64 } fail
 {
     var result: #returntype
 

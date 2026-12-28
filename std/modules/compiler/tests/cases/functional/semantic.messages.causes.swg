@@ -194,12 +194,12 @@
             #main
             {
                 let source = {handle: Handle{7}, count: 2}
-                var target: {count: s32, handle: Handle} = source
+                var target: struct {count: s32, handle: Handle} = source
                 discard target.count
             }
             """
     let expected =
-        """6:48 sema_err_cannot_copy_nocopy: cannot copy a value of type '{handle: Handle, count: s32}', because its member type 'Handle' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"""
+        """6:55 sema_err_cannot_copy_nocopy: cannot copy a value of type '{handle: Handle, count: s32}', because its member type 'Handle' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"""
     expectMessages(source, expected)
 }
 

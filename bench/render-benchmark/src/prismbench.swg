@@ -906,7 +906,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
 
     // Returns the largest change of a channel at a pixel and of the mean of a channel over a
     // block of 8 by 8 pixels, in codes.
-    func changeOf(a, b: Pixel.Image)->{pixel: u32, block: f32}
+    func changeOf(a, b: Pixel.Image)->struct {pixel: u32, block: f32}
     {
         var result: #returntype
         for blockY in a.height / 8

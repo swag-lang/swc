@@ -81,7 +81,7 @@ func appendPart(out: *Array!{u8}, part: [..] const u8, index: u32)
 
 const TestExif: [14] u8 = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondPartStart: u64}
+func createMetadataContainer(packet: [..] const u8)->struct {bytes: Array!{u8}, secondPartStart: u64}
 {
     const Header: [32] u8 = [0, 0, 0, 12, 0x4A, 0x58, 0x4C, 0x20, 13, 10, 0x87, 10,
                              0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x6A, 0x78, 0x6C, 0x20,

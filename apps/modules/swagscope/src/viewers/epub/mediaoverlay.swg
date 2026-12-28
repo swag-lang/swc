@@ -27,7 +27,7 @@ private func readClipClock(value: string)->f64
     let text = Latin1.trim(value)
     if not Utf8.contains(text, ":")
     {
-        let units: [4] {suffix: string, seconds: f64} = [
+        let units: [4] struct {suffix: string, seconds: f64} = [
             {"min", 60}, {"ms", 0.001}, {"h", 3600}, {"s", 1}]
         for unit in units where Utf8.endsWith(text, unit.suffix)
         {

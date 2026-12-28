@@ -90,7 +90,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
     lowering.start([LoweringSource{ref file, ref unit}], {})
     let program = ref lowering.program
     Swag.require(program.errors == 0)
-    const Cases: [..] const {name, clauses: string} = [
+    const Cases: [..] const struct {name, clauses: string} = [
         {"first",    "Result me other"},
         {"clear",    "Ends me.bag.items, Ends Bag.items, Ends Pool.bag.items, Ends Node, Ends tls"},
         {"keep",     "Keeps me.bag.node value, Locks Cache, Holds me.count"},

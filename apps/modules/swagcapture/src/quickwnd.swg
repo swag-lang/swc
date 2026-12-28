@@ -1258,7 +1258,7 @@ impl QuickWnd
 
     // Returns the tool whose presets the row shows: the kind of the selection, or the tool in
     // hand without one. `found` is false for a selection of several kinds.
-    mtd presetMode()->{found: bool, mode: EditMode}
+    mtd presetMode()->struct {found: bool, mode: EditMode}
     {
         let capture = .main.getCapture()
         if capture and not capture.selection.isEmpty()

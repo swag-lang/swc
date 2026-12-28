@@ -160,7 +160,7 @@ impl Timeline
                .rowsArea(plot, false).y + row.top - .pinnedHeight - .rowOffset
     }
 
-    mtd visibleRows(plot: Math.Rectangle, pinned: bool)->{first, end: u64}
+    mtd visibleRows(plot: Math.Rectangle, pinned: bool)->struct {first, end: u64}
     {
         let area   = .rowsArea(plot, pinned)
         let offset = pinned ? .pinnedOffset : .pinnedHeight + .rowOffset

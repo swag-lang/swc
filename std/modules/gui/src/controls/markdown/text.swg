@@ -5,7 +5,7 @@ using Core
 
 // Reads one image from the inline display protocol. Literal '<' characters are escaped by the
 // producer; both the view and resource preparation skip those escapes before calling this.
-func parseImageTag(text: string)->{ alt: string, source: string, eat: u64 }
+func parseImageTag(text: string)->struct { alt: string, source: string, eat: u64 }
 {
     if not Utf8.startsWith(text, "<img>")
     {
@@ -27,7 +27,7 @@ func parseImageTag(text: string)->{ alt: string, source: string, eat: u64 }
     return {alt: text[5 until altEnd], source: text[altEnd + 11 until sourceEnd], eat: sourceEnd + 6}
 }
 
-func decodeEntity(source: string, start: u64)->{ value: String, eat: u64 }
+func decodeEntity(source: string, start: u64)->struct { value: String, eat: u64 }
 {
     var result: #returntype
     result.value = "&"

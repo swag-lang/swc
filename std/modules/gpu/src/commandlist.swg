@@ -172,7 +172,7 @@ impl CommandList
     }
 
     // Returns the query this list writes. The zero pool means it records no pipeline statistics.
-    mtd const pipelineStatisticsQuery()->{pool: QueryPoolHandle, index: u32}
+    mtd const pipelineStatisticsQuery()->struct {pool: QueryPoolHandle, index: u32}
     {
         return {.statisticsPool, .statisticsIndex}
     }
@@ -612,7 +612,7 @@ private impl CommandList
     }
 }
 
-internal func textureCopyArea(format: TextureFormat, width, height: u32, region: PassRegion, offset, capacity: u64)->{area: PassRegion, bytes: u64} fail
+internal func textureCopyArea(format: TextureFormat, width, height: u32, region: PassRegion, offset, capacity: u64)->struct {area: PassRegion, bytes: u64} fail
 {
     var area = region
     if not area.width and not area.height

@@ -15,7 +15,7 @@ using Core, Core.Math, Gpu.Vulkan
     world.extract(ref scene)
     let camera = orbit(ref scene, 35, 20, 1.3)
 
-    const sizes: [?] {name: string, width, height: u32} = [
+    const sizes: [?] struct {name: string, width, height: u32} = [
         {"wide", 96, 48}, {"tall", 48, 96}, {"odd", 37, 53}, {"column", 1, 64}, {"row", 64, 3}, {"pixel", 1, 1}]
     var images: Array!{Pixel.Image}
     for size in sizes

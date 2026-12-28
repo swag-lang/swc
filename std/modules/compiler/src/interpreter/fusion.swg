@@ -350,7 +350,7 @@ private impl ByteFuser
     }
 
     // Finds the sum that is the address `address`, whose index is scaled by `1 << shift` when `scales`.
-    mtd findSum(address, offset, shift: u32)->{sum: maybe *ByteInst, scales: bool}
+    mtd findSum(address, offset, shift: u32)->struct {sum: maybe *ByteInst, scales: bool}
     {
         if offset > Swag.U16.Max
         {

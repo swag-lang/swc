@@ -114,7 +114,7 @@ private func isContinued(line: string)->bool
 private func isSpace(value: u8)->bool => value == ' ' or value == '\t' or value == '\r'
 
 // Returns the next token and the byte after it. A comment ends the line.
-func nextToken(line: string, offset: u64)->{value: string, next: u64}
+func nextToken(line: string, offset: u64)->struct {value: string, next: u64}
 {
     var start = offset
     while start < line.count and isSpace(line[start])
@@ -149,7 +149,7 @@ func lineRemainder(line: string, offset: u64)->string
 
 // Returns the start and end of the next word. Unlike a token, it keeps a `#` that does not start it,
 // as names such as `Material#1` hold one. Both are the line length when no word is left.
-func nextWord(line: string, offset: u64)->{start: u64, end: u64}
+func nextWord(line: string, offset: u64)->struct {start: u64, end: u64}
 {
     var start = offset
     while start < line.count and isSpace(line[start])
@@ -207,7 +207,7 @@ func textOf(bytes: string)->String
 }
 
 // Reads a whole token as a finite number; the value is zero when it is not one.
-func parseNumber(token: string)->{value: f32, valid: bool}
+func parseNumber(token: string)->struct {value: f32, valid: bool}
 {
     let plain = plainF32(token, 0)
     if plain.end and plain.end == token.count

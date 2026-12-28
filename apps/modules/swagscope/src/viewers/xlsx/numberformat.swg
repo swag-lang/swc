@@ -1360,7 +1360,7 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
 }
 
 // Continued fractions give the closest approximation without scanning every denominator.
-private func nearestFraction(value: f64, limit: u64)->{numerator: u64, denominator: u64}
+private func nearestFraction(value: f64, limit: u64)->struct {numerator: u64, denominator: u64}
 {
     var p0        = 0_u64
     var q0        = 1_u64

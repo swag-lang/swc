@@ -154,7 +154,7 @@ impl Event
         }
     }
 
-    private mtd waitNative(milliseconds: DWORD)->{ result: DWORD, errorCode: DWORD }
+    private mtd waitNative(milliseconds: DWORD)->struct { result: DWORD, errorCode: DWORD }
         where waits
     {
         #[Swag.Trusted("The event owns this handle, and the system refuses the one of an invalid event")]

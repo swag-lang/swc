@@ -114,7 +114,7 @@ impl ClusterPageView
     }
 
     // Returns the box that holds the positions of the page, by the widths of its grid.
-    mtd const box()->{low, high: F32x3}
+    mtd const box()->struct {low, high: F32x3}
     {
         let head = .head()
         if head.layout & HasExactPositions != 0
@@ -132,7 +132,7 @@ impl ClusterPageView
     }
 
     // Returns the position of a vertex, and the bit after it.
-    mtd const positionOf(vertex: u32)->{place: F32x3, next: u32}
+    mtd const positionOf(vertex: u32)->struct {place: F32x3, next: u32}
     {
         let head = deref .head()
         let at   = (.page + head.vertexStart) * 32 + vertex * (head.vertexBits & 0xFFFF)

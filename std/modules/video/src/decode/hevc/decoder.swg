@@ -376,7 +376,7 @@ impl Decoder
 
     // Reads one sequence or picture parameter set, and activates nothing: activation happens at
     // the first slice. `isNew` is false when the set repeats the definition already in force.
-    mtd readParameterSet(nalType: u32, payload: [..] const u8)->{ id: u32, isNew: bool } fail
+    mtd readParameterSet(nalType: u32, payload: [..] const u8)->struct { id: u32, isNew: bool } fail
     {
         unescapeRbsp(ref .rbsp, payload)
         var reader: BitReader

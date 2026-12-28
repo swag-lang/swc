@@ -187,7 +187,7 @@ impl ExplorerFilterCriteria
 }
 
 // Parses size and modification comparisons such as `>=4MB` or `<2025-01-01`.
-private func explorerFilterComparison(value: string)->{comparison: ExplorerFilterComparison, operand: string}
+private func explorerFilterComparison(value: string)->struct {comparison: ExplorerFilterComparison, operand: string}
 {
     if Utf8.startsWith(value, ">=")
     {
@@ -217,7 +217,7 @@ private func explorerFilterComparison(value: string)->{comparison: ExplorerFilte
     return {.Equal, value}
 }
 
-private func explorerFilterSize(value: string)->{valid: bool, value: u64}
+private func explorerFilterSize(value: string)->struct {valid: bool, value: u64}
 {
     var digits = 0_u64
     while digits < value.count and Latin1.isDigit(value[digits])

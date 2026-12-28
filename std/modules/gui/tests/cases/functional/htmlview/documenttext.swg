@@ -6,7 +6,7 @@ using Core, Pixel
 // cells and forced breaks stay apart.
 #test
 {
-    let cases: [13] { source: string, text: string } = [
+    let cases: [13] struct { source: string, text: string } = [
         {"<p>Р Рх</p>",                                              "Р Рх\n"},
         {"<p>find <b>this</b> phrase</p>",                           "find this phrase\n"},
         {"<p>find<b> this </b> phrase</p>",                          "find this phrase\n"},

@@ -235,7 +235,7 @@ func ancestorsOf(builder: *const SceneBuilder, prim: u32)->Array!{u32}
 }
 
 // Splits `/World/Paint.outputs:surface` into the path of the prim and the name of the property.
-func splitPropertyPath(path: string)->{ prim: string, property: string }
+func splitPropertyPath(path: string)->struct { prim: string, property: string }
 {
     let dot = Utf8.indexOf(path, '.')
     if dot == Swag.U64.Max

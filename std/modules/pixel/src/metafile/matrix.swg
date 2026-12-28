@@ -247,7 +247,7 @@ impl Outline
     }
 
     // The box that the outline is, when it is one upright rectangle.
-    mtd const asBox()->{box: Box, isBox: bool}
+    mtd const asBox()->struct {box: Box, isBox: bool}
     {
         if .points.count != 4 or .verbs.count != 5 or .verbs[4] != .Close
         {

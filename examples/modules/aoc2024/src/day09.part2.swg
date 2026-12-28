@@ -38,7 +38,7 @@ func day9BA()
 
     let line = expect File.readAllText(puzzleInputPath("day09.txt"))
 
-    var map: Array!{{ what, num: s64 }}
+    var map: Array!{struct { what, num: s64 }}
 
     var toCheck: s64
     for t, index in line

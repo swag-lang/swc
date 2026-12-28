@@ -60,7 +60,7 @@ impl RecordHandle { mtd opDrop() {} }
 #test
 {
     let source = {handle: RecordHandle{7}, count: 2}
-    var target: {count: s32, handle: RecordHandle} = source     // swc-expected-error {{sema_err_cannot_copy_nocopy}}
+    var target: struct {count: s32, handle: RecordHandle} = source     // swc-expected-error {{sema_err_cannot_copy_nocopy}}
 }
 
 #test

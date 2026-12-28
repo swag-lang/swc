@@ -307,7 +307,7 @@ private func decodeFrame!{Output}(result: *Output, frame: [..] const u8, limit: 
 }
 
 // Read the frame boundary and check the upper bound before reserving a destination.
-private func scanFrame!{TrackExact: bool}(frame: [..] const u8, header: FrameHeader, capacity: u64)->{consumed: u64, size: u64, inexact: bool} fail
+private func scanFrame!{TrackExact: bool}(frame: [..] const u8, header: FrameHeader, capacity: u64)->struct {consumed: u64, size: u64, inexact: bool} fail
 {
     let maxBlock = Math.min(MaxBlock, header.window)
     var cursor   = header.consumed

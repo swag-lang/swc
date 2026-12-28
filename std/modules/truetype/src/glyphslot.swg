@@ -140,10 +140,10 @@ public impl GlyphSlot
     }
 }
 
-func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 } =>
+func computeOutlineBounds(outline: *const Outline)->struct { minX: s32, minY: s32, maxX: s32, maxY: s32 } =>
     computePointBounds(outline.points.toSlice())
 
-func computePointBounds(points: [..] const Vector)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
+func computePointBounds(points: [..] const Vector)->struct { minX: s32, minY: s32, maxX: s32, maxY: s32 }
 {
     var result: #returntype
     if not points.count

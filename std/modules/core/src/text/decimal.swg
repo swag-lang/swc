@@ -525,7 +525,7 @@ impl Decimal
         .nd     += 1
     }
 
-    mtd floatBits!{T}()->{ b: u64, overflow: bool }
+    mtd floatBits!{T}()->struct { b: u64, overflow: bool }
     {
         #assert(T == f32 or T == f64)
         const MantBits     = T == f32 ? Swag.F32.MantBits : Swag.F64.MantBits
@@ -558,7 +558,7 @@ impl Decimal
     // Rounds the number to a binary mantissa of `mantBits` bits after the leading one, and leaves
     // its exponent in `exp`. Zero and denormals get the exponent `bias`, and `overflow` is set when
     // the exponent reaches `maxExp`.
-    mtd toBinary(mantBits, bias, maxExp: s64)->{ mant: u64, overflow: bool }
+    mtd toBinary(mantBits, bias, maxExp: s64)->struct { mant: u64, overflow: bool }
     {
         // Returns how many binary places bring a number with `digits` digits next to 1.
         func binaryPlaces(digits: s64)->s64

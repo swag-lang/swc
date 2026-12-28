@@ -8,7 +8,7 @@ impl Track
 
     // Returns the key at or before `frame`, the first one before them all, and how far `frame` is
     // toward the next key, the ease of both included.
-    private mtd const place(frame: f64)->{key: u64, share: f32}
+    private mtd const place(frame: f64)->struct {key: u64, share: f32}
     {
         var time  = frame
         let first = cast(f64, .keys.front().frame)

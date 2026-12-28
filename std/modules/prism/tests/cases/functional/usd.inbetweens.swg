@@ -59,7 +59,7 @@ const Stepped = """
     // The weight of the shape goes from -1 to 2, so it is the time less one.
     let sampler = ref scene.animations[0].samplers[0]
     Swag.require(sampler.times.count == 4 and sampler.components == 5)
-    let cases: [9] { weight: f32, height: f32 } = [
+    let cases: [9] struct { weight: f32, height: f32 } = [
         {-1, -40}, {-0.25, -10}, {0.1, 4}, {0.25, 10}, {0.5, 55}, {0.75, 100}, {0.9, 40.6}, {1.5, -197}, {2, -395}]
     for case_ in cases
     {

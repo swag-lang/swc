@@ -481,7 +481,7 @@ impl X11Capture
         return result
     }
 
-    mtd windowInfo(window: u32)->{ title: String, className: String, processId: u32 }
+    mtd windowInfo(window: u32)->struct { title: String, className: String, processId: u32 }
         where ends .connection
     {
         var result: #returntype
@@ -782,7 +782,7 @@ impl X11Capture
 
     // Reuses `target` storage across captures of the same rectangle.
     mtd imageInto(target: *Image, drawCursor: bool, x, y, width, height: s32)->
-    {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
+    struct {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
         copiedPixels: u64} fail
         where ends target
         where ends .connection

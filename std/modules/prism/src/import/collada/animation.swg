@@ -140,9 +140,9 @@ impl AnimationSet
     }
 
     // Follows the address of an animated value: `node/rotateX.ANGLE`, `node/matrix(3)(0)`.
-    private mtd const resolve(address: string)->{element, owner, first: u32, isOne: bool} fail
+    private mtd const resolve(address: string)->struct {element, owner, first: u32, isOne: bool} fail
     {
-        const Members: [?] {name: string, index: u32} = [
+        const Members: [?] struct {name: string, index: u32} = [
             {"X", 0}, {"Y", 1}, {"Z", 2}, {"W", 3}, {"R", 0}, {"G", 1}, {"B", 2}, {"A", 3},
             {"U", 0}, {"V", 1}, {"S", 0}, {"T", 1}, {"P", 2}, {"Q", 3}, {"ANGLE", 3}, {"TIME", 0}]
         let document = .document

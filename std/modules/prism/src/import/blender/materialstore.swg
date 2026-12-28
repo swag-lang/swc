@@ -166,7 +166,7 @@ impl MaterialStore
         }
     }
 
-    private mtd inputTexture(graph: *const ShaderGraph, node: Record, input, output: string, scene: *Scene)->{texture: u32, node: u64} fail
+    private mtd inputTexture(graph: *const ShaderGraph, node: Record, input, output: string, scene: *Scene)->struct {texture: u32, node: u64} fail
     {
         let link = try graph.link(try graph.input(node, input))
         if not link.node

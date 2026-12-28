@@ -476,7 +476,7 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
 
 // Returns the device counters and the image of one steady frame of `scene`, recording passes of
 // many draws in parts of `drawsPerList` draws, translated as parallel jobs.
-func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
+func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->struct {stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
 {
     let gpu: Prism.IDevice = device
     Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
@@ -547,7 +547,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
 
 // Returns the transient memory, the device counters, the pooled resources and the image of one
 // steady frame of `scene`, with the transient resources of a frame aliased by lifetime or not.
-func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->{memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
+func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, aliasing: bool, screenSpace: bool = true)->struct {memory: Prism.TransientMemoryStats, stats: Prism.VulkanDeviceStats, allocations: u64, poolCreations: u64, image: Pixel.Image}
 {
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})

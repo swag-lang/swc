@@ -2550,7 +2550,7 @@ impl MainWnd
     }
 
     // Returns the face, the size, the style and the horizontal alignment of the selected text or callout.
-    mtd selectedTextStyle()->{found: bool, type: typeinfo, face: string, size: f32, style: FontFamilyStyle, align: FormTextAlign, alignVert: FormTextAlign}
+    mtd selectedTextStyle()->struct {found: bool, type: typeinfo, face: string, size: f32, style: FontFamilyStyle, align: FormTextAlign, alignVert: FormTextAlign}
     {
         switch .getCapture()?.getSelectedBaseForm()
         {

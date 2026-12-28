@@ -284,7 +284,7 @@ private func readChunk(source: *ByteSource, end: u64)->Chunk fail
 // complete; any other chunk comes back without a list.
 //
 // Leaves the stream where it was.
-private func readCutChunk(source: *ByteSource)->{ isCut: bool, list: MovieList } fail
+private func readCutChunk(source: *ByteSource)->struct { isCut: bool, list: MovieList } fail
 {
     let start = source.position()
     defer catch source.seek(start) {}

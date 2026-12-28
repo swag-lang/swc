@@ -332,7 +332,7 @@ func pageListEpub()->String
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.chapter == 0 and view.book.chapters.count == 2)
 
-    func chapterRows(window: *ViewerWindow, host: *HeadlessHost)->{previous: bool, next: bool}
+    func chapterRows(window: *ViewerWindow, host: *HeadlessHost)->struct {previous: bool, next: bool}
     {
         var result: #returntype
         window.lens.open()

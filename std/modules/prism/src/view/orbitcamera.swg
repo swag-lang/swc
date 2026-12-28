@@ -244,7 +244,7 @@ impl OrbitCamera
     }
 
     // Returns unit vectors along the camera's right, up and backward directions.
-    mtd const axes()->{right, up, back: Vector3}
+    mtd const axes()->struct {right, up, back: Vector3}
     {
         let right = Vector3{.yaw.cos(), 0, -.yaw.sin()}
         let back  = .backDirection()
@@ -266,7 +266,7 @@ impl OrbitCamera
     // Returns the distances from the camera of the near and far clip planes, which enclose the
     // scene radius around the target. A finite positive [[Prism.OrbitCamera.nearClip]] below the
     // far distance overrides the automatic near plane.
-    mtd const depthRange()->{nearPlane: f32, farPlane: f32}
+    mtd const depthRange()->struct {nearPlane: f32, farPlane: f32}
     {
         let farPlane  = .distance + .sceneRadius * 2
         let automatic = Math.max(.distance - .sceneRadius * 2, farPlane * 0.001)

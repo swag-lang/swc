@@ -12,7 +12,7 @@ using Core, Core.Math
     let period = Length / Math.sqrt(Gravity * Depth)
     let report = Env.variable("PRISM_SHALLOW_MEASURE") == "1"
 
-    func projection(simulation: *const ShallowWater, mode: [..] const f64)->{amplitude, depth: f64}
+    func projection(simulation: *const ShallowWater, mode: [..] const f64)->struct {amplitude, depth: f64}
     {
         var amplitude, depth = 0.0_f64
         for cell, index in simulation.cells

@@ -323,7 +323,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
 }
 
 // Returns how many pixels of `a` and `b` differ, and the largest difference of one channel.
-func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
+func pixelDifference(a, b: Pixel.Image)->struct {pixels: u32, largest: s32}
 {
     var result: #returntype
     for y in a.height
@@ -742,7 +742,7 @@ func clusterGrid(scene: *Scene)->RenderWorld
 }
 
 // Returns the seeds and the words of the camera's values the current frame of `renderer` holds.
-func cameraRooms(renderer: *const Renderer)->{seeds: u64, words: u64}
+func cameraRooms(renderer: *const Renderer)->struct {seeds: u64, words: u64}
 {
     let cut = ref renderer.viewState.gpuCulling.cut
     return {cut.frames[cut.current].seedCapacity, cut.frames[cut.current].poolWords}

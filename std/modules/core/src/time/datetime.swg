@@ -212,7 +212,7 @@ impl DateTime
     // `eat` gives the number of input bytes consumed, leaving any suffix unparsed. With
     // `checkDate`, the weekday must match the date and every component must be in range. Fails
     // with a [[Core.Errors.SyntaxError]] otherwise.
-    func parse(str: string, checkDate = true)->{ value: DateTime, eat: u32 } fail
+    func parse(str: string, checkDate = true)->struct { value: DateTime, eat: u32 } fail
     {
         var result: #returntype
         var buf = str

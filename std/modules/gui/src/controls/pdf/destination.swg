@@ -74,7 +74,7 @@ internal struct DestinationResolver
 
 impl DestinationResolver
 {
-    mtd resolve(parser: *PdfParser, sources: [..] const PageSource, node: u32)->{pageIndex: u64, position: Math.Point}
+    mtd resolve(parser: *PdfParser, sources: [..] const PageSource, node: u32)->struct {pageIndex: u64, position: Math.Point}
         where ends parser
     {
         var result:  #returntype = {pageIndex: Swag.U64.Max, position: {}}

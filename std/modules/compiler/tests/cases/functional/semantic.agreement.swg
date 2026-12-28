@@ -2012,7 +2012,7 @@
 {
     let source =
         """
-            func f()->{x: s32, y: s32} => {1, 2}
+            func f()->struct {x: s32, y: s32} => {1, 2}
             #main { Swag.print(f().y) }
             """
     expectOutput(source, "2")
@@ -2022,7 +2022,7 @@
 {
     let source =
         """
-            func f(p: {x: s32, y: s32}) { Swag.print(p.y) }
+            func f(p: struct {x: s32, y: s32}) { Swag.print(p.y) }
             #main { f({1, 2}) }
             """
     expectOutput(source, "2")
@@ -2032,7 +2032,7 @@
 {
     let source =
         """
-            #main { var p: {x: s32, y: s32} = {1, 2}
+            #main { var p: struct {x: s32, y: s32} = {1, 2}
              Swag.print(p.x) }
             """
     expectOutput(source, "1")
@@ -2042,7 +2042,7 @@
 {
     let source =
         """
-            #main { var p: {x: s32, y: s32} = {y: 1, x: 2}
+            #main { var p: struct {x: s32, y: s32} = {y: 1, x: 2}
              p = {4, 5}
              Swag.print(p.x) }
             """
@@ -5604,11 +5604,11 @@
     let source =
         """
             #main { let t = (1, 2)
-             let a: {x, y: s32} = t
+             let a: struct {x, y: s32} = t
              Swag.print(a.x) }
             """
     let expected =
-        """2:23 sema_err_cannot_cast: 'a' needs '{x: s32, y: s32}', but its initial value has type '(s32, s32)'"""
+        """2:30 sema_err_cannot_cast: 'a' needs '{x: s32, y: s32}', but its initial value has type '(s32, s32)'"""
     expectMessages(source, expected)
 }
 
@@ -8275,7 +8275,7 @@
             func f(k: s32)->s32 { Swag.print(k, ";")
                 return k }
             struct M { v: s32 }
-            impl M { mtd const opIndex(a: {x, y: s32}, b: s32)->s32 => a.x * 10 + b }
+            impl M { mtd const opIndex(a: struct {x, y: s32}, b: s32)->s32 => a.x * 10 + b }
             #main { let m = M{1}
              Swag.print(m[{f(1), 2}, f(3)]) }
             """

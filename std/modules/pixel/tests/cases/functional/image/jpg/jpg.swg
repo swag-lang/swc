@@ -394,7 +394,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 // A wide scan line can exceed 65,535 pixels after padding to whole MCUs.
 #test
 {
-    const sizes: [2] {width: s32, height: s32} = [{65_528, 9}, {9, 8_193}]
+    const sizes: [2] struct {width: s32, height: s32} = [{65_528, 9}, {9, 8_193}]
     for size in sizes
     {
         var source = Image.create(size.width, size.height, .BGR8)

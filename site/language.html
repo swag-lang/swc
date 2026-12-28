@@ -2488,7 +2488,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> place: <span class="SCst">CastPlace</span>   = {x: <span class="SNum">1</span>, y: <span class="SNum">2</span>}
-    <span class="SKwd">let</span> pair:  {x, y: <span class="STpe">f32</span>} = place
+    <span class="SKwd">let</span> pair:  <span class="SKwd">struct</span> {x, y: <span class="STpe">f32</span>} = place
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(pair.x == <span class="SNum">1</span> <span class="SLgc">and</span> pair.y == <span class="SNum">2</span>)
 }</span></div>
 <h3 id="_003_007_cast_swg_Bit_Cast">Bit Cast</h3>
@@ -3005,7 +3005,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(single.item0 == <span class="SNum">43</span>)
 }</span></div>
 <h3 id="_004_003_tuple_swg_Named_Records">Named Records</h3>
-<p>Each record field has a name. A bare identifier abbreviates 'name: name'. When the braces initialize a struct, an identifier that names none of its fields is a positional value instead. Anonymous record types list the names and their types in braces.</p>
+<p>Each record field has a name. A bare identifier abbreviates 'name: name'. When the braces initialize a struct, an identifier that names none of its fields is a positional value instead. Write 'struct { ... }' for an anonymous record type and list the fields and their types inside the braces.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> x     = <span class="SNum">10</span>
@@ -3013,7 +3013,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> point = {x, y}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(point.x == <span class="SNum">10</span> <span class="SLgc">and</span> point.y == <span class="SNum">20</span>)
 
-    <span class="SKwd">var</span> destination: {x: <span class="STpe">s32</span>, y: <span class="STpe">s32</span>}
+    <span class="SKwd">var</span> destination: <span class="SKwd">struct</span> {x: <span class="STpe">s32</span>, y: <span class="STpe">s32</span>}
     destination = {y: <span class="SNum">40</span>, x: <span class="SNum">30</span>}
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(destination.x == <span class="SNum">30</span> <span class="SLgc">and</span> destination.y == <span class="SNum">40</span>)
 }</span></div>
@@ -3444,8 +3444,8 @@ swc test -w path/to/workspace -m messages</span></div>
     {
         <span class="SKwd">using</span> mode: <span class="SKwd">union</span>(<span class="SCst">Mode</span>)
         {
-            <span class="SLgc">case</span> .<span class="SCst">Signed</span>:   signed:   {min, max: <span class="STpe">s64</span>} = {-<span class="SNum">10</span>, <span class="SNum">10</span>}
-            <span class="SLgc">case</span> .<span class="SCst">Unsigned</span>: unsigned: {min, max: <span class="STpe">u64</span>} = {<span class="SNum">0</span>, <span class="SNum">100</span>}
+            <span class="SLgc">case</span> .<span class="SCst">Signed</span>:   signed:   <span class="SKwd">struct</span> {min, max: <span class="STpe">s64</span>} = {-<span class="SNum">10</span>, <span class="SNum">10</span>}
+            <span class="SLgc">case</span> .<span class="SCst">Unsigned</span>: unsigned: <span class="SKwd">struct</span> {min, max: <span class="STpe">u64</span>} = {<span class="SNum">0</span>, <span class="SNum">100</span>}
         } = .<span class="SCst">Text</span>
     }
 
@@ -6233,7 +6233,7 @@ swc test -w path/to/workspace -m messages</span></div>
     }
 }</span></div>
 <h3 id="_006_001_declaration_swg_Anonymous_Structs">Anonymous Structs</h3>
-<p>Structs can be declared anonymously when used as variable types. This is particularly useful for lightweight, temporary groupings of data.</p>
+<p>Write 'struct { ... }' to declare an anonymous struct type. Use a brace literal such as '{1, 2}' to initialize a value of that type. This is particularly useful for lightweight, temporary groupings of data.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> tuple: <span class="SKwd">struct</span>
@@ -7773,7 +7773,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Functions can return anonymous structs to conveniently hold multiple values. These can be accessed directly or destructured.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">func</span> <span class="SFct">myFunction</span>()-&gt;{ x, y: <span class="STpe">f32</span> }
+    <span class="SKwd">func</span> <span class="SFct">myFunction</span>()-&gt;<span class="SKwd">struct</span> { x, y: <span class="STpe">f32</span> }
     {
         <span class="SLgc">return</span> {<span class="SNum">1.0</span>, <span class="SNum">2.0</span>}
     }
@@ -9415,7 +9415,7 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SLgc">return</span> .value
     }
 
-    <span class="SKwd">mtd</span> <span class="SKwd">const</span> pair!{<span class="SCst">U</span>}(other: <span class="SCst">U</span>)-&gt;{first: <span class="SCst">T</span>, second: <span class="SCst">U</span>}
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> pair!{<span class="SCst">U</span>}(other: <span class="SCst">U</span>)-&gt;<span class="SKwd">struct</span> {first: <span class="SCst">T</span>, second: <span class="SCst">U</span>}
     {
         <span class="SLgc">return</span> {first: <span class="STpe">me</span>.value, second: other}
     }

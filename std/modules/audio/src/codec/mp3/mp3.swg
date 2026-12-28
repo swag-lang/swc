@@ -615,7 +615,7 @@ private func packSymbol(symbol, axis: u32)->u32
 
 // A complete prefix reaches a negative leaf. Otherwise it names the node where
 // the bitwise walk must resume.
-private func walkPrefix(tree: [..] const s16, prefix, bits: u32, start = 0_s16)->{node: s16, length: u32}
+private func walkPrefix(tree: [..] const s16, prefix, bits: u32, start = 0_s16)->struct {node: s16, length: u32}
 {
     var node = start
     for length in 1 until bits + 1

@@ -266,7 +266,7 @@ private func mapCase(wCase: WantedCase, c: rune)->rune
     return general.foundMapping ? general.mappedRune : c
 }
 
-func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->{ mappedRune: rune, foundMapping: bool }
+func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->struct { mappedRune: rune, foundMapping: bool }
 {
     // binary search over ranges
     var lo = 0_u64

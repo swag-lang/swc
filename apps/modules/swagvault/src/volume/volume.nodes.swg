@@ -84,7 +84,7 @@ impl Volume
 
     // The directory that holds `path`, and the last name of the path; a null parent when a
     // directory on the way is missing.
-    mtd resolveParent(path: string)->{parent: maybe *Node, name: string}
+    mtd resolveParent(path: string)->struct {parent: maybe *Node, name: string}
         where result from me or path
     {
         let parts = splitPath(path)

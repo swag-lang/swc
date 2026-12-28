@@ -37,7 +37,7 @@ func loadFonts() fail
 }
 
 // The three fonts for a given size (all cached after the first call).
-func fontsFor(size: u32)->{ bmp, msdf, auto: *Pixel.Font }
+func fontsFor(size: u32)->struct { bmp, msdf, auto: *Pixel.Font }
 {
     var result: #returntype
     result.bmp  = g_Render.fontCache().createFont(g_TypeFace, size, .Bitmap)

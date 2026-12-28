@@ -80,7 +80,7 @@ impl CellColors
         return result
     }
 
-    mtd const color(token: *const Package.Token, fallback = 0xFF000000_u32)->{argb: u32, valid: bool}
+    mtd const color(token: *const Package.Token, fallback = 0xFF000000_u32)->struct {argb: u32, valid: bool}
     {
         var result: #returntype = {fallback, true}
         if let value = token.attribute("rgb")

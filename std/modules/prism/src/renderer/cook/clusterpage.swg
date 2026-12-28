@@ -1124,7 +1124,7 @@ namespace ClusterPage
 
     // Returns the octahedral coordinates, of `bits` each, of the direction nearest `direction`
     // among those they can name; those of +Z for a zero vector.
-    func octahedral(direction: Vector3, bits: u32)->{u: u32, v: u32}
+    func octahedral(direction: Vector3, bits: u32)->struct {u: u32, v: u32}
     {
         let sum = Math.abs(direction.x) + Math.abs(direction.y) + Math.abs(direction.z)
         if not (sum > 0)

@@ -292,7 +292,7 @@ private func operandNode(operands: [..] const ContentOperand, index: u64)->u32
 }
 
 // Returns one operand as a whole number, or reports that it is not one.
-private func operandInteger(parser: *PdfParser, operands: [..] const ContentOperand, index: u64)->{ value: s64, found: bool }
+private func operandInteger(parser: *PdfParser, operands: [..] const ContentOperand, index: u64)->struct { value: s64, found: bool }
 {
     var result: #returntype
     if index >= operands.count
@@ -2504,7 +2504,7 @@ private func formTransform(parser: *PdfParser, formId: u32, parent: Transform2)-
     return matrix
 }
 
-private func formBounds(parser: *PdfParser, page: *const Page, formId: u32, state: *const GraphicsState)->{bounds: Math.Rectangle, present: bool}
+private func formBounds(parser: *PdfParser, page: *const Page, formId: u32, state: *const GraphicsState)->struct {bounds: Math.Rectangle, present: bool}
 {
     let boxId = parser.dict(formId, "BBox")
     if boxId == InvalidNode or
@@ -3096,7 +3096,7 @@ private func findInlineImageEnd(bytes: [..] const u8, start: u64)->u64
 //
 // Every mode the format defines is one the painter composites natively, separable and
 // non-separable alike, so a name is either one of these or not a blend mode at all.
-private func blendingMode(name: string)->{ mode: BlendingMode, found: bool }
+private func blendingMode(name: string)->struct { mode: BlendingMode, found: bool }
 {
     switch name
     {

@@ -304,7 +304,7 @@ impl SliceDecoder
     }
 
     // Reads a coefficient that has no code of its own, up to its sign, table 58 and figure 41.
-    private mtd readEscape(table: *const CoefficientTable)->{run: u32, level: s32, isLast: bool} fail
+    private mtd readEscape(table: *const CoefficientTable)->struct {run: u32, level: s32, isLast: bool} fail
     {
         let isLevel = .bits.flag()
         if not isLevel and not .bits.flag()
@@ -478,7 +478,7 @@ impl SliceDecoder
 
     // Returns where the samples of a block stand.
     #[Swag.Inline]
-    private mtd const placeOf(block: u32)->{at: [*] u8, stride: u64}
+    private mtd const placeOf(block: u32)->struct {at: [*] u8, stride: u64}
     {
         if block >= 4
         {

@@ -235,7 +235,7 @@ impl Renderer
 
     // A draw must use the same vertex path for its depth, coverage and
     // shading. Keep indexed draws until all required mesh stages are ready.
-    mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->{depth, shading, gbuffer, visibility: u32} fail
+    mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->struct {depth, shading, gbuffer, visibility: u32} fail
     {
         let missing = PipelineCache.Missing
         let d       = try .meshPipelineFor(depth)

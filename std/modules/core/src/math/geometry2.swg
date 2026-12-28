@@ -115,7 +115,7 @@ func distanceFromPointToSegment(point, segmentStart, segmentEnd: Vector2)->f32
 // @ORIGIN: Geometric Tools by David Eberly, https://www.geometrictools.com/GTE/Mathematics/DistSegmentSegment.h
 // @MODIFIED: Adapted to Swag's two-dimensional vector API.
 // @NOTICE: /THIRDPARTY.md#geometric-tools
-func closestPointsBetweenSegments(firstStart, firstEnd: Vector2, secondStart, secondEnd: Vector2)->{ first: Vector2, second: Vector2, distance: f32 }
+func closestPointsBetweenSegments(firstStart, firstEnd: Vector2, secondStart, secondEnd: Vector2)->struct { first: Vector2, second: Vector2, distance: f32 }
 {
     let p1p0 = firstEnd - firstStart
     let q1q0 = secondEnd - secondStart
@@ -203,7 +203,7 @@ func closestPointsBetweenSegments(firstStart, firstEnd: Vector2, secondStart, se
 
 // Returns where two infinite lines cross, as a factor along each: the crossing is
 // `start + factor * (end - start)` on both lines.
-private func lineIntersectionFactors(start0, end0, start1, end1: Vector2, epsilon: f32)->{ intersects: bool, firstFactor: f32, secondFactor: f32 }
+private func lineIntersectionFactors(start0, end0, start1, end1: Vector2, epsilon: f32)->struct { intersects: bool, firstFactor: f32, secondFactor: f32 }
 {
     var result: #returntype
 
@@ -231,7 +231,7 @@ private func lineIntersectionFactors(start0, end0, start1, end1: Vector2, epsilo
 // `intersects` is false, and `point` is zero, when the lines are parallel or coincident. The
 // test compares the cross product of the two direction vectors with `epsilon`, so it depends on
 // their lengths as well as on the angle between them.
-func intersectLines(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32.Epsilon)->{ intersects: bool, point: Vector2 }
+func intersectLines(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32.Epsilon)->struct { intersects: bool, point: Vector2 }
 {
     var result: #returntype
 
@@ -252,7 +252,7 @@ func intersectLines(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32
 // tolerance of both the parallelism test and the segment ends, so segments that touch at an end
 // intersect. Collinear segments that overlap report one end of their overlap, and a segment whose
 // ends coincide is treated as a point.
-func intersectSegments(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32.Epsilon)->{ intersects: bool, point: Vector2 }
+func intersectSegments(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32.Epsilon)->struct { intersects: bool, point: Vector2 }
 {
     var result: #returntype
 

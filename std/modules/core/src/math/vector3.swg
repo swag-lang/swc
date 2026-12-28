@@ -456,7 +456,7 @@ impl Vector3
     //
     // The angles are measured as in [[Core.Math.Vector3.fromSpherical]]: `theta` lies within
     // [-π, π] and `phi` within [0, π]. `phi` is NaN for the zero vector.
-    mtd const toSpherical()->{ theta: f32, phi: f32, radius: f32 }
+    mtd const toSpherical()->struct { theta: f32, phi: f32, radius: f32 }
     {
         let radius = .length()
         let phi    = Math.acos(boundedCosine(normalizedVector3(me).y))
@@ -474,7 +474,7 @@ impl Vector3
     //
     // The coordinates are measured as in [[Core.Math.Vector3.fromCylindrical]], with `theta`
     // within [-π, π].
-    mtd const toCylindrical()->{ theta: f32, radius: f32, height: f32 }
+    mtd const toCylindrical()->struct { theta: f32, radius: f32, height: f32 }
     {
         let radius = Vector2{.x, .z}.length()
         let theta  = Math.atan2(.z, .x)

@@ -102,7 +102,7 @@ using Core, Core.Math
 // One panel per occupied anchor keeps its shared style and inset in output pixels.
 #test
 {
-    const sizes: [?] {width, height: u32, density: f32, fits: bool} = [
+    const sizes: [?] struct {width, height: u32, density: f32, fits: bool} = [
         {640, 360, 1, true}, {344, 200, 1, true}, {760, 168, 1.5, true},
         {550, 265, 1.25, true}, {20, 128, 1, false}, {200, 32, 2, false}]
 

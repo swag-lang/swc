@@ -6,7 +6,7 @@
 using Win32
 
 // The native flag of every portable attribute.
-private const NativeAttributes: [?] { native: DWORD, attribute: FileAttributes } = [
+private const NativeAttributes: [?] struct { native: DWORD, attribute: FileAttributes } = [
     {FILE_ATTRIBUTE_READONLY,              .ReadOnly},
     {FILE_ATTRIBUTE_HIDDEN,                .Hidden},
     {FILE_ATTRIBUTE_SYSTEM,                .System},

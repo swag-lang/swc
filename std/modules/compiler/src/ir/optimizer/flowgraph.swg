@@ -55,7 +55,7 @@ struct FlowLoop
 
 // Lists the blocks that `inst`, the last instruction of a block, can go to.
 #[Swag.Inline]
-func successorsOf(inst: *const IrInst)->{count: u32, first: u32, second: u32}
+func successorsOf(inst: *const IrInst)->struct {count: u32, first: u32, second: u32}
 {
     switch inst.op
     {

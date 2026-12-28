@@ -33,7 +33,7 @@ impl TextStatistics
     // frequent first, `CRLF 12 · LF 3`. Empty for a text without a line break.
     mtd const lineEnds()->String
     {
-        var ends: [3] {name: string, count: u64} = [{name: "LF", count: .lf}, {name: "CRLF", count: .crlf}, {name: "CR", count: .cr}]
+        var ends: [3] struct {name: string, count: u64} = [{name: "LF", count: .lf}, {name: "CRLF", count: .crlf}, {name: "CR", count: .cr}]
         var kinds = 0_u32
         for end in ends where end.count
         {

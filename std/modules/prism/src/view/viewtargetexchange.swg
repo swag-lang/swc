@@ -193,7 +193,7 @@ impl ViewTargetExchange
     }
 
     // Gets the last slot retirement ticket, once the presenter has returned all frames.
-    internal mtd drainTicket()->{ready: bool, ticket: Gpu.SubmitTicket}
+    internal mtd drainTicket()->struct {ready: bool, ticket: Gpu.SubmitTicket}
     {
         Sync.scopedLock(ref .lock)
         var value = 0_u64

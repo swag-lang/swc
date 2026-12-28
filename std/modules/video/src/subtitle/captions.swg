@@ -245,7 +245,7 @@ impl CaptionData
     // last cue ends at `end`.
     mtd decode(times: [..] const f64, end: f64)->Array!{Track}
     {
-        var order: Array!{{ time: f64, index: u64 }}
+        var order: Array!{struct { time: f64, index: u64 }}
         for pair, index in .pairs where pair.picture < times.count and times[pair.picture] >= 0
         {
             order.add({times[pair.picture] + cast(f64, pair.delay) / LineFrameRate, index})

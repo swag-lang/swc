@@ -128,7 +128,7 @@ func buildRecurrence(b: *IrBuilder, shape: *const RecurrenceShape)
 }
 
 // Returns whether the optimizer keeps the result of `shape`, and how many loads of its loop are left.
-func checkRecurrence(shape: RecurrenceShape)->{isRight: bool, loads: u32}
+func checkRecurrence(shape: RecurrenceShape)->struct {isRight: bool, loads: u32}
 {
     var b: IrBuilder
     buildRecurrence(ref b, ref shape)

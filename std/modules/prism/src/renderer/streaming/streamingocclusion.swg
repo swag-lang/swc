@@ -87,7 +87,7 @@ struct StreamingOcclusion
     depths:     Array!{StreamingDepthRange}
     snapshot:   StreamingDepthSnapshot
     camera:     OrbitCamera
-    viewport:   {width, height: u32}     // Zero width until the first poll after a reset.
+    viewport:   struct {width, height: u32}     // Zero width until the first poll after a reset.
     serial:     u64
     epoch:      u64
     usable:     bool

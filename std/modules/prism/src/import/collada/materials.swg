@@ -88,7 +88,7 @@ impl MaterialLibrary
     }
 
     // Returns the scene materials made from the entries whose effect is `effect`.
-    mtd const materialsOf(effect: u32)->Array!{{entry, index: u32}}
+    mtd const materialsOf(effect: u32)->Array!{struct {entry, index: u32}}
     {
         var result: #returntype
         for ref entry, number in .entries where entry.effect.element == effect and .uses.contains(entry.element)

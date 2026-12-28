@@ -46,7 +46,7 @@ impl LzWindowMatchFinder
         => (word | OccupiedBit) & ShortTagMask
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
-    mtd const longKey(word: u64)->{slot: u32, tag: u32}
+    mtd const longKey(word: u64)->struct {slot: u32, tag: u32}
     {
         let hash = word * 0x9E3779B185EBCA87_u64
         let tag  = (cast #wrap (u32, hash >> 16) & TagMask) | OccupiedBit
@@ -54,7 +54,7 @@ impl LzWindowMatchFinder
     }
 
     // Looks for a match of the block that starts at `.blockStart` in `source`, from its position `start` to `last`.
-    mtd find(source: [..] const u8, start, last, endOfMatch: u64)->{ at: u64, distance: u64, length: u64 }
+    mtd find(source: [..] const u8, start, last, endOfMatch: u64)->struct { at: u64, distance: u64, length: u64 }
     {
         const Probes = IndexWord == u64 ? 2 : 1
         let shortPositions = .shortPositions.toSlice()

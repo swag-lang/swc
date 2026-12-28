@@ -141,7 +141,7 @@ func parsePointer(pointer: string)->PointedProperty
 
 // Returns the index that follows `collection` in `pointer` and what follows that index, empty
 // when `pointer` does not start that way.
-private func indexedPointer(pointer, collection: string)->{index: u32, rest: string}
+private func indexedPointer(pointer, collection: string)->struct {index: u32, rest: string}
 {
     if not Utf8.startsWith(pointer, collection)
     {

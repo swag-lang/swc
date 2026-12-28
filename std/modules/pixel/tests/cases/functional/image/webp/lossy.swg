@@ -538,7 +538,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // All gray values match the RGB path in complete macroblocks and at odd edges.
 #test
 {
-    const Sizes: [2] {width: s32, height: s32} = [{16, 16}, {17, 19}]
+    const Sizes: [2] struct {width: s32, height: s32} = [{16, 16}, {17, 19}]
     for size in Sizes
     {
         for alpha in [false, true]
@@ -600,7 +600,7 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 // The first partition retains its exact bytes after repeated DC macroblock modes.
 #test
 {
-    const Cases: [4] {width, height: s32, quality, quantizerByte: u8, partitionBytes: u32} =
+    const Cases: [4] struct {width, height: s32, quality, quantizerByte: u8, partitionBytes: u32} =
         [{1, 1, 100, 0x00, 7}, {17, 33, 80, 0x32, 10}, {65, 49, 0, 0xFE, 17}, {521, 65, 80, 0x32, 91}]
     for sample in Cases
     {

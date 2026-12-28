@@ -578,7 +578,7 @@ impl Book
 
 // Reads the declared cover or the first spine document directly from the archive. A nonempty
 // cover path identifies picture bytes. Allow a larger entry for existing cover image formats.
-func loadThumbnailSource(fileName: string)->{ bytes: Array!{u8}, coverPath: String } fail
+func loadThumbnailSource(fileName: string)->struct { bytes: Array!{u8}, coverPath: String } fail
 {
     var result: #returntype
     let archive = try Archive.Zip.load(fileName)

@@ -14,7 +14,7 @@ var g_CurrentGeneration: s32
 // a seam. What the rounding leaves over is split between both sides, which is what keeps the
 // board centred: dropped where it falls, it all lands right and bottom and the board reads as
 // pushed into a corner.
-func boardGeometry(wnd: *Wnd)->{ cell, x, y: f32 }
+func boardGeometry(wnd: *Wnd)->struct { cell, x, y: f32 }
 {
     var result: #returntype
     let rect = wnd.clientRect()

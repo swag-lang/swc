@@ -162,7 +162,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
     // Only one of the values that a call returns together shows the list.
     expectChanges("""
         #[Swag.NoInline]
-        func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
+        func resolve(list: *List, path: string)->struct {parent: *s32, name: string} => {ref list.slice()[0], path}
         #main { var list: List
             list.add(1)
             let {parent, name} = resolve(ref list, "ab")
@@ -172,7 +172,7 @@ private func expectChanges(body: string, ids: [..] const DiagnosticId, guardsVal
         """, [])
     expectChanges("""
         #[Swag.NoInline]
-        func resolve(list: *List, path: string)->{parent: *s32, name: string} => {ref list.slice()[0], path}
+        func resolve(list: *List, path: string)->struct {parent: *s32, name: string} => {ref list.slice()[0], path}
         #main { var list: List     //!
             list.add(1)     //!
             let {parent, name} = resolve(ref list, "ab")     //!

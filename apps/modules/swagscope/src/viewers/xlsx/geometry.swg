@@ -34,7 +34,7 @@ func worksheetColumnWidth(value: string, digitWidth: f32)->f32 fail
     return Math.floor((width + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }
 
-func readWorksheetColumn(token: *const Package.Token, digitWidth, defaultWidth: f32)->{first: u64, end: u64, width: f32, hidden: bool, authored: bool} fail
+func readWorksheetColumn(token: *const Package.Token, digitWidth, defaultWidth: f32)->struct {first: u64, end: u64, width: f32, hidden: bool, authored: bool} fail
 {
     let first = catch StrConv.toU64(token.attribute("min") orelse "") orelse 0
     let last  = catch StrConv.toU64(token.attribute("max") orelse "") orelse 0

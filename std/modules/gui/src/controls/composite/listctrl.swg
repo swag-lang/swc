@@ -1638,7 +1638,7 @@ impl ListCtrl
     //
     // This is only the geometry. What a drop means is the window's decision, so a list that
     // inserts and a list that drops onto a row both call this and then keep the answer they want.
-    mtd dropMarkAt(surfacePos: Math.Point)->{ index: u32, mark: ListDropMark }
+    mtd dropMarkAt(surfacePos: Math.Point)->struct { index: u32, mark: ListDropMark }
     {
         var result: #returntype
 
@@ -3184,7 +3184,7 @@ internal impl ListCtrl
     }
 
     // Returns the row at `slot`, or for a label the first row it names.
-    mtd const rowAtSlot(slot: u32)->{row: u32, label: bool}
+    mtd const rowAtSlot(slot: u32)->struct {row: u32, label: bool}
     {
         let passed = .sectionsUpToSlot(slot)
         if passed and .sections[passed - 1].firstRow + passed - 1 == slot
@@ -3197,7 +3197,7 @@ internal impl ListCtrl
 
     // Returns the section pinned at the top of the viewport and where its label ends there: the
     // label that follows pushes it out. The index is `Swag.U32.Max` when none is pinned.
-    mtd pinnedSection()->{index: u32, bottom: f32}
+    mtd pinnedSection()->struct {index: u32, bottom: f32}
     {
         let height = .lineHeight()
         let scroll = Math.max(.listView.scrollPos.y, 0)

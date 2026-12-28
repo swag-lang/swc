@@ -253,7 +253,7 @@ struct Renderer
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
     pickingTarget:   TargetHandle
     pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
-    pickingSize:     {width: u32, height: u32}
+    pickingSize:     struct {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
     drawSortScratch, transparentSortScratch: Array!{u64}
@@ -657,7 +657,7 @@ impl Renderer
     // render at, with the current render scale within the bounds of the settings for that target
     // ([[Prism.ResolutionSettings.forTarget]]): at least one pixel each way, and the target's size
     // where the device does not upscale.
-    mtd const renderSize(width, height: u32)->{width: u32, height: u32}
+    mtd const renderSize(width, height: u32)->struct {width: u32, height: u32}
     {
         let scale = .settings.resolution.forTarget(width, height).clampScale(.dynamicResolution.scale)
         return CameraFrame.renderSize(width, height, scale, .supportsUpscaling())

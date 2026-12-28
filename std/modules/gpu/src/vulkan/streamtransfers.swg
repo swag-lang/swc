@@ -330,7 +330,7 @@ impl VulkanDevice
         }
     }
 
-    mtd reserveStreamTransfer(size, alignment: u64, sequence: u64)->{stage: VulkanStreamStaging, allocation: VulkanAllocation} fail
+    mtd reserveStreamTransfer(size, alignment: u64, sequence: u64)->struct {stage: VulkanStreamStaging, allocation: VulkanAllocation} fail
     {
         for ref block in .streamChunks where block.sequence == sequence or block.sequence <= .streamCompleted
         {

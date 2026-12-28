@@ -226,7 +226,7 @@ impl TextChoicePopover
         return true
     }
 
-    private mtd selectedTextStyle()->{found: bool, type: typeinfo, face: string, size: f32, style: FontFamilyStyle, align: FormTextAlign, alignVert: FormTextAlign}
+    private mtd selectedTextStyle()->struct {found: bool, type: typeinfo, face: string, size: f32, style: FontFamilyStyle, align: FormTextAlign, alignVert: FormTextAlign}
     {
         switch .main.getCapture()?.getSelectedBaseForm()
         {

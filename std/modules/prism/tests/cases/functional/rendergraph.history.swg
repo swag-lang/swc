@@ -23,7 +23,7 @@ impl IRenderPass for HistoryPass
 // One frame of a temporal resolve: a compute pass reads the previous image of the history and
 // writes the current one, and the output samples the current one into the display. Returns the
 // textures of the current and previous images, and the barriers before the resolve.
-func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool, reproject = false)->{current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
+func temporalFrame(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, desc: TextureDesc, valid: bool, reproject = false)->struct {current: TextureHandle, previous: TextureHandle, barriers: Array!{Barrier}}
 {
     graph.begin()
     let shown   = graph.importTarget("display", display)

@@ -1,6 +1,6 @@
 #global private
 
-func tupleTypeName()->{value: s32, eat: u32, ovf: bool} => {1, 2, false}
+func tupleTypeName()->struct {value: s32, eat: u32, ovf: bool} => {1, 2, false}
 func tupleTypeTake(_: s32) {}
 
 func tupleTypeMismatch()

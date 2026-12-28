@@ -50,7 +50,7 @@ func pdfViewBlankMiddleFixture()->String
 
 // Counts the painted pixels proving a page reached the frame: the white page ground, and
 // the dark marks of its text.
-func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
+func countPageEvidence(image: *const Image)->struct { paper: u64, ink: u64 }
 {
     var result: #returntype
     for y in image.height

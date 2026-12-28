@@ -110,7 +110,7 @@ internal impl ClippingThresholds
 internal func pixelLuminance(value: PixelValue)->f32 => value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
 
 // Clips `region` to `image` in whole pixels; an empty region stands for the whole image.
-private func countedRegion(image: *const Image, region: Math.Rectangle)->{x, y, width, height: s32}
+private func countedRegion(image: *const Image, region: Math.Rectangle)->struct {x, y, width, height: s32}
 {
     if region.isEmpty()
     {
@@ -320,7 +320,7 @@ impl Image
     // An empty region stands for the whole image. The result always contains zero and one, so a
     // histogram built on it keeps the nominal scale in view. Returns zero and one at once for an
     // integer format, whose samples cannot leave them.
-    mtd const sampleRange(region: Math.Rectangle = {})->{minimum, maximum: f32}
+    mtd const sampleRange(region: Math.Rectangle = {})->struct {minimum, maximum: f32}
     {
         var result: #returntype = {0, 1}
         if not .isValid() or not .pixelFormat.isFloat()

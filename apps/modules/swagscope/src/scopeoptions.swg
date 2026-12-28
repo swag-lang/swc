@@ -63,7 +63,7 @@ impl ViewerWindow
     }
 
     // Returns the plugin of the viewer shown, when it has options of its own.
-    mtd activeViewOptions()->{plugin: maybe *Viewer.Plugin, view: maybe *Wnd}
+    mtd activeViewOptions()->struct {plugin: maybe *Viewer.Plugin, view: maybe *Wnd}
     {
         if .currentView == null or .activeChoiceIndex >= .choices.count
         {

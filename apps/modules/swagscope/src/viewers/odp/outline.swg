@@ -531,7 +531,7 @@ impl OutlinePen
 }
 
 // Reads the four numbers of a view box. Both sizes can be 0 for a straight line.
-func drawViewBox(source: string)->{x: f64, y: f64, width: f64, height: f64} fail
+func drawViewBox(source: string)->struct {x: f64, y: f64, width: f64, height: f64} fail
 {
     if source.count > 256
     {
@@ -740,7 +740,7 @@ impl Outline
 
     // Returns an `<img>` of the outline that covers `size` and a padding on every side. No document markup reaches the
     // SVG: the numbers and colors in it were all read and written anew.
-    mtd const image(look: *const StrokeLook, paint: *const OutlinePaint, size: Math.Vector2, description: string, layered = false)->{html: String, padding: f32}
+    mtd const image(look: *const StrokeLook, paint: *const OutlinePaint, size: Math.Vector2, description: string, layered = false)->struct {html: String, padding: f32}
     {
         var result: #returntype
         let stroked = not look.color.isEmpty()

@@ -153,7 +153,7 @@ impl Attributes
     }
 
     // Returns the accessors of joint influence set `set`, below `MaxInfluenceSets`.
-    mtd const influences(set: u32)->{joints: u32, weights: u32}
+    mtd const influences(set: u32)->struct {joints: u32, weights: u32}
     {
         switch set
         {

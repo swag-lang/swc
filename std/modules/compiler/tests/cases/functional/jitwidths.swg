@@ -108,7 +108,7 @@ func checkWidthLoops(cases: [..] const WidthCase)
     }
 
     Swag.require(verifyModule(ref module).isValid())
-    var places: Array!{{from: u64, into: u64}}
+    var places: Array!{struct {from: u64, into: u64}}
     places.add({16_u64, 1200_u64})
     places.add({1211_u64, 23_u64})
     for distance in [1_u64, 2, 4, 7, 8, 16, 31, 32, 33, 64, 100]

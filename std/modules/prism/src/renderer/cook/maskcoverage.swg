@@ -1,82 +1,86 @@
 using Core, Core.Math
 
-// How many texels passed the material's fixed cutoff in the authored base image.
-struct MaskCoverage
+private struct MaskCoverageTarget
 {
     cutoff:   u32
     fraction: f64
 }
 
+// How many authored texels passed each fixed cutoff of a shared mask.
+struct MaskCoverage
+{
+    private targets: Array!{MaskCoverageTarget}
+    private classes: [256] u8
+}
+
 impl MaskCoverage
 {
-    func from(image: *const Pixel.Image, cutoff: u32)->MaskCoverage
+    private func passingCounts(image: *const Pixel.Image)->[257] u64
     {
-        if cutoff == 0
-        {
-            return {}
-        }
-
+        var counts: #returntype
         let pixels = image.pixels.toSlice()
-        let count  = pixels.count / 4
-        var passing = 0_u64
-        for i in count where pixels[i * 4 + 3] >= cutoff
+        for i in pixels.count / 4
         {
-            passing += 1
+            counts[pixels[i * 4 + 3]] += 1
         }
 
-        return {cutoff, cast(f64, passing) / cast(f64, count)}
+        for code in reversed(256_u32)
+        {
+            counts[code] += counts[code + 1]
+        }
+
+        return counts
     }
 
-    // Scales the filtered alpha so its cutoff lands between two occupied bins. Equal alpha
-    // stays equal and zero padding stays clear. The closest attainable coverage wins.
-    mtd const preserve(image: *Pixel.Image)
+    func from(image: *const Pixel.Image, cutoffs: MaskCutoffs)->MaskCoverage
     {
-        let pixels = image.pixels.toSlice()
-        let count = pixels.count / 4
-        var bins: [256] u64
-        for i in count
+        var result: #returntype
+        let passing = passingCounts(image)
+        var band = 0_u8
+        for code in 1 until 256_u32
         {
-            bins[pixels[i * 4 + 3]] += 1
-        }
-
-        let wanted = .fraction * cast(f64, count)
-        var passing = 0_u64
-        for code in .cutoff until 256_u32
-        {
-            passing += bins[code]
-        }
-
-        var best = .cutoff
-        var difference = Math.abs(cast(f64, passing) - wanted)
-        passing = 0
-        for code in reversed(257_u32) where code != 0
-        {
-            if code < 256
+            if cutoffs.contains(code)
             {
-                passing += bins[code]
+                result.targets.add({code, cast(f64, passing[code]) / cast(f64, passing[0])})
+                band += 1
             }
 
-            let error = Math.abs(cast(f64, passing) - wanted)
-            if error < difference or (error == difference and Math.abs(cast(s32, code) - cast(s32, .cutoff)) < Math.abs(cast(s32, best) - cast(s32, .cutoff)))
+            result.classes[code] = band
+        }
+
+        return result
+    }
+
+    // Code 256 makes every texel fail. Code zero is excluded so padding stays clear.
+    private func closestCutoff(passing: [*] const u64, target: MaskCoverageTarget)->u32
+    {
+        let wanted = target.fraction * cast(f64, passing[0])
+        var best = target.cutoff
+        var difference = Math.abs(cast(f64, passing[best]) - wanted)
+        for code in reversed(257_u32) where code != 0
+        {
+            let error = Math.abs(cast(f64, passing[code]) - wanted)
+            if error < difference or (error == difference and Math.abs(cast(s32, code) - cast(s32, target.cutoff)) < Math.abs(cast(s32, best) - cast(s32, target.cutoff)))
             {
                 difference = error
                 best = code
             }
         }
 
-        if best == .cutoff
-        {
-            return
-        }
+        return best
+    }
 
+    // The single-cutoff cook scales all alpha by the same factor.
+    private func scaleAlpha(table: [*] u8, passing: [*] const u64, best, cutoff: u32)
+    {
         var lower = best - 1
-        while lower != 0 and bins[lower] == 0
+        while lower != 0 and passing[lower] == passing[lower + 1]
         {
             lower -= 1
         }
 
         var upper = best
-        while upper < 256 and bins[upper] == 0
+        while upper < 256 and passing[upper] == passing[upper + 1]
         {
             upper += 1
         }
@@ -84,21 +88,67 @@ impl MaskCoverage
         // The midpoint of the two bins maps to the boundary between the last failing
         // code and the first passing one, allowing for rounding to the nearest byte.
         let divisor = upper + lower
-        let multiplier = .cutoff * 2 - 1
-        var table: [256] u8
+        let multiplier = cutoff * 2 - 1
         for code in 256_u32
         {
             table[code] = cast(u8, Math.min(255, (2 * code * multiplier + divisor) / (2 * divisor)))
         }
+    }
 
-        for i in count
+    // Coverage is nonincreasing with cutoff in both images. Nearest coverage, with
+    // ties favoring the original cutoff, therefore gives ordered source boundaries.
+    // In each band move alpha just far enough to pass or fail those same tests.
+    private mtd const remapAlpha(table: [*] u8, passing: [*] const u64)
+    {
+        var source = 1_u32
+        var lower = 0_u32
+        for target in .targets
+        {
+            let boundary = closestCutoff(passing, target)
+            for code in source until boundary
+            {
+                table[code] = cast(u8, Math.clamp(code, lower, target.cutoff - 1))
+            }
+
+            source = boundary
+            lower = target.cutoff
+        }
+
+        for code in source until 256_u32
+        {
+            table[code] = cast(u8, Math.max(code, lower))
+        }
+    }
+
+    mtd const preserve(image: *Pixel.Image)
+    {
+        let passing = passingCounts(image)
+        var table: [256] u8
+        if .targets.count == 1
+        {
+            let target = .targets[0]
+            let best = closestCutoff(passing.buffer, target)
+            if best == target.cutoff
+            {
+                return
+            }
+
+            scaleAlpha(table.buffer, passing.buffer, best, target.cutoff)
+        }
+        else
+        {
+            .remapAlpha(table.buffer, passing.buffer)
+        }
+
+        let pixels = image.pixels.toSlice()
+        for i in pixels.count / 4
         {
             let at = i * 4 + 3
             pixels[at] = table[pixels[at]]
         }
     }
 
-    // The compressed level can be kept when its quantization preserves the cutoff test.
+    // The compressed level can be kept when quantization preserves every cutoff test.
     mtd const matches(source, decoded: *const Pixel.Image)->bool
     {
         let before = source.pixels.toSlice()
@@ -106,7 +156,7 @@ impl MaskCoverage
         for i in before.count / 4
         {
             let at = i * 4 + 3
-            if (before[at] >= .cutoff) != (after[at] >= .cutoff)
+            if .classes[before[at]] != .classes[after[at]]
             {
                 return false
             }

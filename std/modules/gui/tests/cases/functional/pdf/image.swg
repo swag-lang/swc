@@ -1401,7 +1401,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 {
     const Width  = 17
     const Height = 11
-    const Cases: [4] { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
+    const Cases: [4] struct { colors: u32, bits: u8 } = [{2, 1}, {4, 2}, {16, 4}, {17, 8}]
     for entry in Cases
     {
         var image = Image.create(Width, Height, .BGRA8)

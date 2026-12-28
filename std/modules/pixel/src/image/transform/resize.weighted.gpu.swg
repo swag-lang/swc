@@ -31,6 +31,7 @@ internal struct WeightedResizePass
     region:                    WeightedResizeRegion
     mode:                      Image.ResizeMode
     bytePixels:                bool
+    grayFloats:                bool
     rgbFloats:                 bool
     straightAlpha:             bool
 }
@@ -187,6 +188,44 @@ private func weightedResizeColumns(push: WeightedResizePush)
     }
 }
 
+private struct WeightedResizeGrayPush
+{
+    source, target, weights: u32
+    sourceWidth:             u32
+    width, height:           u32
+    targetStart:             u32
+    vertical:                u32
+}
+
+#[Swag.Shader.Compute(8, 8), Swag.Shader.StrictFloat32]
+private func weightedResizeGray(push: WeightedResizeGrayPush)
+{
+    let at = Swag.Shader.globalInvocationId()
+    if at.x >= push.width or at.y >= push.height
+    {
+        return
+    }
+
+    let table = Swag.Shader.readBuffer!{u32}(0, 2, push.weights)
+    let pixels = Swag.Shader.readBuffer!{f32}(0, 2, push.source)
+    let vertical = push.vertical != 0
+    let header = 3 * ((vertical ? at.y : at.x) + push.targetStart)
+    let first  = vertical ? table[header] * push.sourceWidth + at.x : at.y * push.sourceWidth + table[header]
+    let stride = vertical ? push.sourceWidth : 1_u32
+    let start  = table[header + 1]
+    let count  = table[header + 2]
+    var sum: f32
+    for i in count
+    {
+        let factor = cast #bit(f32, table[start + i])
+        sum = accumulateResizeSample(sum, pixels[first + i * stride], factor)
+    }
+
+    // The eager GrayF32 pass stores Rec.709 luminance even for three equal channels.
+    let target = Swag.Shader.buffer!{f32}(0, 2, push.target)
+    target[at.y * push.width + at.x] = pixelLuminance({sum, sum, sum, 1})
+}
+
 internal func supportsWeightedResizeFloat(device: Gpu.IDevice)->bool
 {
     let features = device.features()
@@ -216,9 +255,30 @@ internal func recordWeightedResizeGpu(commands: *Gpu.CommandList, compute: *Gpu.
     let vertical = weightedResizeAxis(pass.sourceHeight, pass.height, pass.mode)
     let verticalBytes = Slice.asBytes(vertical.toSlice())
     let rows = try keepResizeBuffer(device, buffers, verticalBytes.count, verticalBytes)
-    let between = try keepResizeBuffer(device, buffers, cast(u64, pass.region.width) * cast(u64, pass.sourceHeight) * 16)
+    let dstWidth  = cast(u32, pass.region.width)
+    let dstHeight = cast(u32, pass.region.height)
+    let sourceHeight = cast(u32, pass.sourceHeight)
+    let scratchPixelBytes = pass.grayFloats ? 4_u64 : 16_u64
+    let between = try keepResizeBuffer(device, buffers, cast(u64, dstWidth) * sourceHeight * scratchPixelBytes)
 
     var uploaded = horizontalBytes.count + verticalBytes.count
+    if pass.grayFloats
+    {
+        tracker.transition(commands, [Gpu.ComputeAccess.read(input.handle), Gpu.ComputeAccess.read(columns.handle),
+                                       Gpu.ComputeAccess.write(between.handle)])
+        try compute.dispatch(commands, weightedResizeGray,
+                             WeightedResizeGrayPush{input.descriptor.index, between.descriptor.index, columns.descriptor.index,
+                                                     cast(u32, pass.sourceWidth), dstWidth, sourceHeight, cast(u32, pass.region.left), 0},
+                             dstWidth, sourceHeight)
+        tracker.transition(commands, [Gpu.ComputeAccess.read(between.handle), Gpu.ComputeAccess.read(rows.handle),
+                                       Gpu.ComputeAccess.write(output.handle)])
+        try compute.dispatch(commands, weightedResizeGray,
+                             WeightedResizeGrayPush{between.descriptor.index, output.descriptor.index, rows.descriptor.index,
+                                                     dstWidth, dstWidth, dstHeight, cast(u32, pass.region.bottom), 1},
+                             dstWidth, dstHeight)
+        return uploaded
+    }
+
     var normalized: ImageComputeBuffer
     if pass.bytePixels
     {
@@ -232,9 +292,6 @@ internal func recordWeightedResizeGpu(commands: *Gpu.CommandList, compute: *Gpu.
         uploaded += bytes.count
     }
 
-    let dstWidth  = cast(u32, pass.region.width)
-    let dstHeight = cast(u32, pass.region.height)
-    let sourceHeight = cast(u32, pass.sourceHeight)
     let packedBytes   = pass.bytePixels ? 1_u32 : 0_u32
     let rgbFloats     = pass.rgbFloats ? 1_u32 : 0_u32
     let straightAlpha = pass.straightAlpha ? 1_u32 : 0_u32
@@ -254,12 +311,13 @@ internal func recordWeightedResizeGpu(commands: *Gpu.CommandList, compute: *Gpu.
     return uploaded
 }
 
-internal func validWeightedResizeExtent(sourceWidth, sourceHeight, width, height: s32, bytesPerPixel: u8)->bool
+internal func validWeightedResizeExtent(sourceWidth, sourceHeight, width, height: s32,
+                                       bytesPerPixel: u8, scratchPixelBytes: u64 = 16)->bool
 {
     return width > 0 and height > 0 and
            width <= WeightedResizeMaxSide and height <= WeightedResizeMaxSide and
            sourceWidth <= WeightedResizeMaxSide and sourceHeight <= WeightedResizeMaxSide and
-           cast(u64, width) * cast(u64, sourceHeight) * 16 <= ImageMapStorageBytes and
+           cast(u64, width) * cast(u64, sourceHeight) * scratchPixelBytes <= ImageMapStorageBytes and
            cast(u64, width) * cast(u64, height) * bytesPerPixel <= ImageMapStorageBytes
 }
 
@@ -269,9 +327,10 @@ impl Image
     {
         let packed = .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
         let floats = .pixelFormat == .RGBF32 or .pixelFormat == .RGBAF32
-        if not floats and not (packed and .alphaMode == .Straight)
+        let gray = .pixelFormat == .GrayF32
+        if not floats and not ((packed or gray) and .alphaMode == .Straight)
         {
-            fail ImageProcessingError{"GPU weighted resize supports straight RGBA8/BGRA8, RGBF32 and RGBAF32"}
+            fail ImageProcessingError{"GPU weighted resize supports straight RGBA8/BGRA8/GrayF32, RGBF32 and RGBAF32"}
         }
     }
 
@@ -281,12 +340,13 @@ impl Image
         try .checkPixelMapCompute()
         try .checkWeightedResizeFormat()
 
-        if not validWeightedResizeExtent(.width, .height, width, height, .bytesPerPixel)
+        let scratchPixelBytes = .pixelFormat == .GrayF32 ? 4_u64 : 16_u64
+        if not validWeightedResizeExtent(.width, .height, width, height, .bytesPerPixel, scratchPixelBytes)
         {
             fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
         }
 
-        if .pixelFormat == .RGBF32
+        if .pixelFormat == .GrayF32 or .pixelFormat == .RGBF32
         {
             let bytes = .pixels.toSlice()
             for index in .byteCount / 4
@@ -294,7 +354,7 @@ impl Image
                 let sample = Slice.loadAt!{f32}(bytes, index * 4)
                 if not (sample >= -1.0 and sample <= 1.0)
                 {
-                    fail ImageProcessingError{"GPU weighted RGBF32 resize needs RGB in [-1, 1]"}
+                    fail ImageProcessingError{"GPU weighted GrayF32 and RGBF32 resize needs samples in [-1, 1]"}
                 }
             }
         }
@@ -358,7 +418,7 @@ impl Image
         var commands: Gpu.CommandList
         let pass = WeightedResizePass{sourceWidth: .width, sourceHeight: .height, width: width, height: height,
                                       region: region, mode: mode, bytePixels: .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8,
-                                      rgbFloats: .pixelFormat == .RGBF32,
+                                      grayFloats: .pixelFormat == .GrayF32, rgbFloats: .pixelFormat == .RGBF32,
                                       straightAlpha: .pixelFormat.hasAlpha() and .alphaMode == .Straight}
         discard try recordWeightedResizeGpu(ref commands, ref compute, ref tracker, device, ref buffers, input, output, pass)
         tracker.restore(ref commands)

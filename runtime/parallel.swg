@@ -2174,7 +2174,7 @@ internal func __parallelFloatTransform(kernel: *const ShaderCode, values: [..] f
     try provider(kernel, write, read, cast(u32, begin), scalar)
 }
 
-private func dispatchVectorTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, begin, end: u64,
+private func dispatchUnaryTransform!{T, F}(kernel: *const ShaderCode, values: [..] T, source: [..] const T, begin, end: u64,
                                            inclusive: bool, scalar: T, slot: *F) fail
 {
     let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
@@ -2204,6 +2204,44 @@ private func dispatchVectorTransform!{T, F}(kernel: *const ShaderCode, values: [
     try provider(kernel, write, read, cast(u32, begin), scalar)
 }
 
+private alias ParallelSignedBinaryTransformProvider = func(*const ShaderCode, [..] s32, [..] const s32, [..] const s32, u32) fail
+private var g_ParallelSignedBinaryTransformProvider: maybe ParallelSignedBinaryTransformProvider
+
+// Registers the optional synchronous provider for a wrapping s32 kernel with two read-only inputs.
+#[Swag.NoDoc]
+public func registerParallelSignedBinaryTransformProvider(provider: ParallelSignedBinaryTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelSignedBinaryTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelSignedBinaryTransform(kernel: *const ShaderCode, values: [..] s32, left, right: [..] const s32,
+                                              begin, end: u64, inclusive: bool) fail
+{
+    try dispatchBinaryTransform(kernel, values, left, right, begin, end, inclusive, ref g_ParallelSignedBinaryTransformProvider)
+}
+
+private alias ParallelSignedTransformProvider = func(*const ShaderCode, [..] s32, [..] const s32, u32, s32) fail
+private var g_ParallelSignedTransformProvider: maybe ParallelSignedTransformProvider
+
+// Registers the optional synchronous provider for a wrapping s32 kernel with separate arrays.
+#[Swag.NoDoc]
+public func registerParallelSignedTransformProvider(provider: ParallelSignedTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelSignedTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelSignedTransform(kernel: *const ShaderCode, values: [..] s32, source: [..] const s32,
+                                        begin, end: u64, inclusive: bool, scalar: s32) fail
+{
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelSignedTransformProvider)
+}
+
 private alias ParallelU32x2 = #simd [2] u32
 private alias ParallelU32x2TransformProvider = func(*const ShaderCode, [..] ParallelU32x2, [..] const ParallelU32x2, u32, ParallelU32x2) fail
 private var g_ParallelU32x2TransformProvider: maybe ParallelU32x2TransformProvider
@@ -2221,7 +2259,7 @@ public func registerParallelU32x2TransformProvider(provider: ParallelU32x2Transf
 internal func __parallelU32x2Transform(kernel: *const ShaderCode, values: [..] ParallelU32x2, source: [..] const ParallelU32x2,
                                        begin, end: u64, inclusive: bool, scalar: ParallelU32x2) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x2TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x2TransformProvider)
 }
 
 private alias ParallelF32x2 = #simd [2] f32
@@ -2241,7 +2279,7 @@ public func registerParallelF32x2TransformProvider(provider: ParallelF32x2Transf
 internal func __parallelF32x2Transform(kernel: *const ShaderCode, values: [..] ParallelF32x2, source: [..] const ParallelF32x2,
                                        begin, end: u64, inclusive: bool, scalar: ParallelF32x2) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x2TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x2TransformProvider)
 }
 
 private alias ParallelU32x3 = #simd [3] u32
@@ -2261,7 +2299,7 @@ public func registerParallelU32x3TransformProvider(provider: ParallelU32x3Transf
 internal func __parallelU32x3Transform(kernel: *const ShaderCode, values: [..] ParallelU32x3, source: [..] const ParallelU32x3,
                                        begin, end: u64, inclusive: bool, scalar: ParallelU32x3) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x3TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x3TransformProvider)
 }
 
 private alias ParallelF32x3 = #simd [3] f32
@@ -2281,7 +2319,7 @@ public func registerParallelF32x3TransformProvider(provider: ParallelF32x3Transf
 internal func __parallelF32x3Transform(kernel: *const ShaderCode, values: [..] ParallelF32x3, source: [..] const ParallelF32x3,
                                        begin, end: u64, inclusive: bool, scalar: ParallelF32x3) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x3TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x3TransformProvider)
 }
 
 private alias ParallelU32x4 = #simd [4] u32
@@ -2301,7 +2339,7 @@ public func registerParallelU32x4TransformProvider(provider: ParallelU32x4Transf
 internal func __parallelU32x4Transform(kernel: *const ShaderCode, values: [..] ParallelU32x4, source: [..] const ParallelU32x4,
                                        begin, end: u64, inclusive: bool, scalar: ParallelU32x4) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x4TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelU32x4TransformProvider)
 }
 
 private alias ParallelF32x4 = #simd [4] f32
@@ -2321,7 +2359,7 @@ public func registerParallelF32x4TransformProvider(provider: ParallelF32x4Transf
 internal func __parallelF32x4Transform(kernel: *const ShaderCode, values: [..] ParallelF32x4, source: [..] const ParallelF32x4,
                                        begin, end: u64, inclusive: bool, scalar: ParallelF32x4) fail
 {
-    try dispatchVectorTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x4TransformProvider)
+    try dispatchUnaryTransform(kernel, values, source, begin, end, inclusive, scalar, ref g_ParallelF32x4TransformProvider)
 }
 
 private alias ParallelGridProvider = func(*const ShaderCode, [..] u32, u32, u32) fail

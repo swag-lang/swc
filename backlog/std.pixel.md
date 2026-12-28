@@ -699,6 +699,8 @@ ships; history lives in Git, not here.
 - Evidence: packed crop, EXIF orientation, flip, mirror, rotate, nearest resize and nearest fit/cover
   all share the windowless pixel-map shader. Weighted resize shares the native separable contribution
   tables for the current byte and float RGBA variants and handles copy, in-place and output forms.
+  Straight GrayF32 in [-1, 1] stores four bytes per intermediate pixel and matches native bits
+  after grayscale luminance rounding in both passes. Fit and weighted cover reuse this path.
 - Next: implement weighted covering without intermediate readback, add half-size and margin fill,
   and extend the format matrix. Keep separate evidence for devices with strict float controls.
 - Use logical grids and immutable neighborhood sources. Stage overlapping results before publishing.

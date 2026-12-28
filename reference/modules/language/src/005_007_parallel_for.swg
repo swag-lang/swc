@@ -416,6 +416,17 @@ bounds as for a single input.
 }
 
 /**
+# A Signed Integer Map
+
+A forced '#gpu' range can read one or two fixed 's32' arrays and write a separate
+'s32' output array. Each access uses the loop index. The inputs may share storage.
+Use '&', '^' or '|', or mark each addition, subtraction and multiplication with
+'#wrap' to compute modulo 2³². For example, 'output[i] = input[i] + #wrap bias'
+uses a captured 's32' value as the bias. Capture constants as values. For two inputs,
+use the second array in place of the scalar. Unqualified signed maps stay on CPU.
+*/
+
+/**
 # Calling a Pure Helper from a GPU Loop
 
 A forced unsigned range or grid map can call a function declared in the same file,

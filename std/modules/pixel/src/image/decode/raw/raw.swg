@@ -4,6 +4,7 @@
 //! Role: Selects a stored JPEG or TIFF RGB preview and delegates pixel decoding.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -222,11 +223,14 @@ internal struct Reader
 internal impl Reader
 {
     mtd const read16(offset: u64)->u32
+        where never locks
         where never writes => Tiff.rd16(.bytes, offset, .littleEndian)
     mtd const read32(offset: u64)->u32
+        where never locks
         where never writes => Tiff.rd32(.bytes, offset, .littleEndian)
 
     mtd const checkedRange(offset, length: u64)->[..] const u8 fail
+        where never locks
     {
         if offset > .bytes.count or length > .bytes.count - offset
         {
@@ -237,6 +241,7 @@ internal impl Reader
     }
 
     mtd const entryData(entry: u64, size: u32)->Values fail
+        where never locks
     {
         let count  = .read32(entry + 4)
         let length = cast(u64, count) * size
@@ -251,6 +256,7 @@ internal impl Reader
     }
 
     mtd const values(entry: u64)->Values fail
+        where never locks
     {
         if not entry
         {
@@ -267,6 +273,7 @@ internal impl Reader
     }
 
     mtd const valueAt(values: Values, index: u32)->u32
+        where never locks
         where never writes
     {
         let offset = values.offset + cast(u64, index) * values.size
@@ -274,6 +281,7 @@ internal impl Reader
     }
 
     mtd const scalar(entry: u64)->u32 fail
+        where never locks
     {
         if not entry
         {
@@ -302,6 +310,7 @@ internal impl Reader
     }
 
     mtd readDirectory(offset: u32)->Directory fail
+        where never locks
     {
         if offset < .headerBytes
         {
@@ -1549,15 +1558,21 @@ private func decodePreview(bytes: [..] const u8, options: DecodeOptions, preferr
     }
 
     let stored = bytes[offset until offset + length]
-    var jpeg   = stored
-    var repaired: Array!{u8}
-    if selected.repairJpegStart
+    if not selected.repairJpegStart
     {
-        repaired.add(stored)
-        repaired[0] = 0xFF
-        jpeg        = repaired.toSlice()
+        return try decodeStoredJpeg(stored, selected, options, rasterSide)
     }
 
+    var repaired: Array!{u8}
+    repaired.add(stored)
+    repaired[0] = 0xFF
+    return try decodeStoredJpeg(repaired.toSlice(), selected, options, rasterSide)
+}
+
+// Decodes the JPEG that a file stores as its preview.
+private func decodeStoredJpeg(jpeg: [..] const u8, selected: *const Candidate, options: DecodeOptions, rasterSide: u32)->Preview fail
+    where result from nothing
+{
     var result: #returntype
     if rasterSide and options.decodePixels
     {

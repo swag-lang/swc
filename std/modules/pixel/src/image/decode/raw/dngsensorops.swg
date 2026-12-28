@@ -2,6 +2,7 @@
 //! Role: Parses and applies WarpRectilinear and GainMap in their encoded order.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -300,7 +301,7 @@ private impl DngStage3Grid
             columns.add({col, left * gain.mapPlanes, right * gain.mapPlanes, u - cast(f32, left)})
         }
 
-        let map   = gain.gains.storage()
+        let map   = gain.gains.toSlice()
         let pitch = cast(u64, gain.pointsH) * gain.mapPlanes
         for row in .height
         {
@@ -315,12 +316,12 @@ private impl DngStage3Grid
             let top    = cast(u32, v)
             let bottom = Math.min(top + 1, gain.pointsV - 1)
             let fy     = v - cast(f32, top)
-            let upper  = map + top * pitch
-            let lower  = map + bottom * pitch
-            let target = .pixels.storage() + cast(u64, row) * .width
+            let upper  = map[top * pitch until (top + 1) * pitch]
+            let lower  = map[bottom * pitch until (bottom + 1) * pitch]
+            let target = .pixels.toSlice()[cast(u64, row) * .width until cast(u64, row + 1) * .width]
             for ref column in columns
             {
-                let pixel = target + column.column
+                let pixel = ref target[column.column]
                 for index in gain.planes
                 {
                     let plane   = Math.min(index, gain.mapPlanes - 1)

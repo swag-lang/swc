@@ -3,6 +3,7 @@
 //! Role: Produces a half-resolution, camera-calibrated sRGB preview.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -416,6 +417,7 @@ private struct DngBayerColorCache
 
 private struct DngRaster
 {
+    #[Swag.View]
     layout:        *const DngSensorPreview
     bytes:         [..] const u8
     words:         maybe [..] const u16
@@ -447,7 +449,7 @@ internal func dngDisplayIndices(linear: Math.Simd.F32x4)->Math.Simd.S32x4
 }
 
 #[Swag.Inline]
-internal func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
+internal func writeDngDisplayPixel(pixel: [..] u8, red, green, blue: s32)
 {
     pixel[0] = DngSrgbRamp[red]
     pixel[1] = DngSrgbRamp[green]
@@ -455,16 +457,16 @@ internal func writeDngDisplayPixel(pixel: [*] u8, red, green, blue: s32)
 }
 
 #[Swag.Inline]
-private func dngPackedBayerPairs!{Bits: u32}(source: [*] const u8)->Math.Simd.U32x4
+private func dngPackedBayerPairs!{Bits: u32}(source: [..] const u8, at: u64)->Math.Simd.U32x4
 {
     using Math.Simd
 
     // Eight samples occupy exactly twelve or fourteen bytes, even at the end of a row.
-    let head = cast([*] const u64, source)[0]
-    var tail = cast(u64, cast([*] const u32, source + 8)[0])
+    let head = Slice.loadAt!{u64}(source, at)
+    var tail = cast(u64, Slice.loadAt!{u32}(source, at + 8))
     #static if Bits == 14
     {
-        tail |= cast(u64, cast([*] const u16, source + 12)[0]) << 32
+        tail |= cast(u64, Slice.loadAt!{u16}(source, at + 12)) << 32
     }
 
     let bytes = cast #bit(U8x16, cast(U64x2, [head, tail]))
@@ -485,14 +487,13 @@ private func dngPackedBayerPairs!{Bits: u32}(source: [*] const u8)->Math.Simd.U3
 }
 
 #[Swag.Inline]
-private func dngHalfRatePacked12BayerPairs(source: [*] const u8)->Math.Simd.U32x4
+private func dngHalfRatePacked12BayerPairs(source: [..] const u8, at: u64)->Math.Simd.U32x4
 {
     using Math.Simd
 
     // Four reduced columns use pairs 1, 3, 5 and 7 from exactly 24 bytes.
-    let words = cast([*] const u64, source)
-    let low   = cast #bit(U8x16, cast(U64x2, [words[0], words[1]]))
-    let high  = cast #bit(U8x16, cast(U64x2, [words[1], words[2]]))
+    let low  = Slice.loadAt!{U8x16}(source, at)
+    let high = Slice.loadAt!{U8x16}(source, at + 8)
     const LowPositions  = cast(U8x16, [5_u8, 4, 3, 128, 11, 10, 9, 128, 128, 128, 128, 128, 128, 128, 128, 128])
     const HighPositions = cast(U8x16, [128_u8, 128, 128, 128, 128, 128, 128, 128, 9, 8, 7, 128, 15, 14, 13, 128])
     return cast #bit(U32x4, shuffle(low, LowPositions) | shuffle(high, HighPositions))
@@ -552,7 +553,6 @@ private impl DngRaster
     mtd const renderTiledRows!{Storage: DngSampleLayout, Linearize: bool, Reduced: bool, Profiled: bool}(output: [..] u8, start, end, columns, rasterStep: u32)
     {
         let layout    = .layout
-        let pixelBase = output.buffer
         let rowStride = output.count / cast(u64, Math.max(end - start, 1))
         for row in start until end
         {
@@ -561,7 +561,7 @@ private impl DngRaster
             let y       = layout.cropY + 2 * sourceY
             let top     = .tileRow(y)
             let bottom  = .tileRow(y + 1)
-            var pixel   = pixelBase + cast(u64, end - row - 1) * rowStride
+            var pixel   = cast(u64, end - row - 1) * rowStride
             var col: u32
             while col < columns
             {
@@ -591,11 +591,11 @@ private impl DngRaster
                             }
                             else if layout.bits == 12
                             {
-                                .renderGroups!{Storage, 12, false}(pixel, tileTop, tileBottom, grouped)
+                                .renderGroups!{Storage, 12, false}(output[pixel until pixel + cast(u64, grouped) * 3], tileTop, tileBottom, grouped)
                             }
                             else if layout.bits == 14
                             {
-                                .renderGroups!{Storage, 14, false}(pixel, tileTop, tileBottom, grouped)
+                                .renderGroups!{Storage, 14, false}(output[pixel until pixel + cast(u64, grouped) * 3], tileTop, tileBottom, grouped)
                             }
                             else
                             {
@@ -604,7 +604,7 @@ private impl DngRaster
                         }
                         else
                         {
-                            .renderGroups!{Storage, 0, false}(pixel, tileTop, tileBottom, grouped)
+                            .renderGroups!{Storage, 0, false}(output[pixel until pixel + cast(u64, grouped) * 3], tileTop, tileBottom, grouped)
                         }
 
                         if grouped
@@ -618,11 +618,11 @@ private impl DngRaster
 
                 let camera = .readTiledBayer!{Storage, Linearize}(top, bottom, x)
                 let linear = Profiled ? layout.colorProfile.render(camera) : layout.toSrgb.transformVector(camera)
-                pixel[0] = dngDisplayChannel(linear.x)
-                pixel[1] = dngDisplayChannel(linear.y)
-                pixel[2] = dngDisplayChannel(linear.z)
-                pixel    += 3
-                col      += 1
+                output[pixel]     = dngDisplayChannel(linear.x)
+                output[pixel + 1] = dngDisplayChannel(linear.y)
+                output[pixel + 2] = dngDisplayChannel(linear.z)
+                pixel             += 3
+                col               += 1
             }
         }
     }
@@ -649,11 +649,11 @@ private impl DngRaster
         using Math.Simd
         #static if HalfRate
         {
-            return dngHalfRatePacked12BayerPairs(.bytes.buffer + (source >> 3) + group * 24)
+            return dngHalfRatePacked12BayerPairs(.bytes, (source >> 3) + group * 24)
         }
         else if Storage == .Packed
         {
-            return dngPackedBayerPairs!{PackedBits}(.bytes.buffer + (source >> 3) + group * PackedBits)
+            return dngPackedBayerPairs!{PackedBits}(.bytes, (source >> 3) + group * PackedBits)
         }
         else if Storage == .RafWord14
         {
@@ -661,17 +661,15 @@ private impl DngRaster
         }
         else
         {
-            var words: [*] const u16
             #static if Storage == .Reconstructed
             {
-                words = (unwrap .words).buffer + source
+                var pairs = Slice.loadAt!{U16x8}(unwrap .words, source + group * 8)
             }
             else
             {
-                words = cast([*] const u16, .bytes.buffer + source)
+                var pairs = Slice.loadAt!{U16x8}(.bytes, source + group * 16)
             }
 
-            var pairs = load(words + group * 8)
             #static if Storage == .WordBigEndian
             {
                 pairs = Math.byteSwap(pairs)
@@ -681,7 +679,7 @@ private impl DngRaster
         }
     }
 
-    mtd const renderGroupedRow!{Storage: DngSampleLayout, OddRed: bool, PackedBits: u32, HalfRate: bool}(pixel: [*] u8, redSource, blueSource: u64, columns: u32)
+    mtd const renderGroupedRow!{Storage: DngSampleLayout, OddRed: bool, PackedBits: u32, HalfRate: bool}(pixel: [..] u8, redSource, blueSource: u64, columns: u32)
     {
         using Math.Simd
         const FieldBits = PackedBits ? PackedBits : 16
@@ -699,7 +697,6 @@ private impl DngRaster
         let matrix         = ref layout.toSrgb
         let mask           = splat((1_u32 << FieldBits) - 1)
 
-        var target = pixel
         for group in columns / 4
         {
             // Each pair holds one color and the green sample in the same row.
@@ -713,15 +710,15 @@ private impl DngRaster
             let r         = dngDisplayIndices(splat(matrix.m[0, 0]) * red + splat(matrix.m[1, 0]) * green + splat(matrix.m[2, 0]) * blue)
             let g         = dngDisplayIndices(splat(matrix.m[0, 1]) * red + splat(matrix.m[1, 1]) * green + splat(matrix.m[2, 1]) * blue)
             let b         = dngDisplayIndices(splat(matrix.m[0, 2]) * red + splat(matrix.m[1, 2]) * green + splat(matrix.m[2, 2]) * blue)
-            writeDngDisplayPixel(target, r[0], g[0], b[0])
-            writeDngDisplayPixel(target + 3, r[1], g[1], b[1])
-            writeDngDisplayPixel(target + 6, r[2], g[2], b[2])
-            writeDngDisplayPixel(target + 9, r[3], g[3], b[3])
-            target += 12
+            let target    = pixel[cast(u64, group) * 12 until cast(u64, group) * 12 + 12]
+            writeDngDisplayPixel(target[until 3], r[0], g[0], b[0])
+            writeDngDisplayPixel(target[3 until 6], r[1], g[1], b[1])
+            writeDngDisplayPixel(target[6 until 9], r[2], g[2], b[2])
+            writeDngDisplayPixel(target[9 until 12], r[3], g[3], b[3])
         }
     }
 
-    mtd const renderGroups!{Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool}(pixel: [*] u8, top, bottom: u64, columns: u32)
+    mtd const renderGroups!{Storage: DngSampleLayout, PackedBits: u32, HalfRate: bool}(pixel: [..] u8, top, bottom: u64, columns: u32)
     {
         let redPhase = .layout.channels[0]
         let redLine  = redPhase >> 1 ? bottom : top
@@ -751,26 +748,24 @@ private impl DngRaster
             sample = .bytes[index]
 
         case .WordLittleEndian:
-            let source = cast(*const u16, .bytes.buffer + index)
-            sample = Math.littleEndianToNative(deref source)
+            sample = Math.littleEndianToNative(Slice.loadAt!{u16}(.bytes, index))
 
         case .WordBigEndian:
-            let source = .bytes.buffer + index
-            sample = cast(u32, source[0]) << 8 | cast(u32, source[1])
+            sample = Math.bigEndianToNative(Slice.loadAt!{u16}(.bytes, index))
 
         case .RafWord14:
             sample = readRafPacked!{14}(.bytes, index)
 
         case .PanasonicC7:
-            sample = readPanasonicC7Sample(.bytes.buffer, index)
+            sample = readPanasonicC7Sample(.bytes, index)
 
         case .Packed:
 
             // At least nine bits span two bytes. Read a third only if this sample crosses it.
-            let source = .bytes.buffer + index / 8
+            let source = index / 8
             let extent = cast(u32, index & 7) + .layout.bits
-            let prefix = cast(u32, source[0]) << 8 | cast(u32, source[1])
-            let value  = extent <= 16 ? prefix >> (16 - extent) : (prefix << 8 | source[2]) >> (24 - extent)
+            let prefix = cast(u32, Math.bigEndianToNative(Slice.loadAt!{u16}(.bytes, source)))
+            let value  = extent <= 16 ? prefix >> (16 - extent) : (prefix << 8 | .bytes[source + 2]) >> (24 - extent)
             sample = value & ((1_u32 << .layout.bits) - 1)
 
         default:
@@ -828,8 +823,7 @@ private impl DngRaster
             pitch      *= 2
         }
 
-        let pixelBase = output.buffer
-        let advance   = cast(u64, 2 * sampleStep) * (Reduced ? rasterStep : 1)
+        let advance = cast(u64, 2 * sampleStep) * (Reduced ? rasterStep : 1)
 
         let redBlack    = layout.black[redPhase]
         let greenBlack1 = layout.black[greenPhase1]
@@ -861,7 +855,8 @@ private impl DngRaster
                 sourceRow += Math.min(rasterStep, layout.height - sourceRow) / 2
             }
 
-            var pixel     = pixelBase + cast(u64, end - row - 1) * rowStride
+            let line      = output[cast(u64, end - row - 1) * rowStride until cast(u64, end - row) * rowStride]
+            var pixel     = 0_u64
             let y         = cast(u64, sourceRow) * 2 + layout.cropY
             let x         = cast(u64, layout.cropX) * sampleStep
             let top       = .rowPosition!{Storage}(y, pitch) + x
@@ -885,12 +880,12 @@ private impl DngRaster
                         if sampleStep == 12
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 12, false}(pixel, top, bottom, firstScalar)
+                            .renderGroups!{Storage, 12, false}(line, top, bottom, firstScalar)
                         }
                         else if sampleStep == 14
                         {
                             firstScalar = columns & ~3_u32
-                            .renderGroups!{Storage, 14, false}(pixel, top, bottom, firstScalar)
+                            .renderGroups!{Storage, 14, false}(line, top, bottom, firstScalar)
                         }
                     }
                 }
@@ -899,7 +894,7 @@ private impl DngRaster
                     if not ((top | bottom) & 15)
                     {
                         firstScalar = columns & ~3_u32
-                        .renderGroups!{Storage, 14, false}(pixel, top, bottom, firstScalar)
+                        .renderGroups!{Storage, 14, false}(line, top, bottom, firstScalar)
                     }
                 }
                 else if Storage == .Reconstructed or
@@ -907,7 +902,7 @@ private impl DngRaster
                         Storage == .WordBigEndian
                 {
                     firstScalar = columns & ~3_u32
-                    .renderGroups!{Storage, 0, false}(pixel, top, bottom, firstScalar)
+                    .renderGroups!{Storage, 0, false}(line, top, bottom, firstScalar)
                 }
             }
             else if not Linearize and not Profiled and Reduced and Storage == .Packed
@@ -916,7 +911,7 @@ private impl DngRaster
                 {
                     // The last output column can cover only one cell.
                     firstScalar = (layout.width / 2) & ~3_u32
-                    .renderGroups!{Storage, 12, true}(pixel, top, bottom, firstScalar)
+                    .renderGroups!{Storage, 12, true}(line, top, bottom, firstScalar)
                 }
             }
 
@@ -949,11 +944,11 @@ private impl DngRaster
                         let entry = ref cache[index]
                         if entry.packed and entry.key == key
                         {
-                            pixel[0]     = cast(u8, entry.packed & 255)
-                            pixel[1]     = cast(u8, (entry.packed >> 8) & 255)
-                            pixel[2]     = cast(u8, (entry.packed >> 16) & 255)
-                            sampleOffset += advance
-                            pixel        += 3
+                            line[pixel]     = cast(u8, entry.packed & 255)
+                            line[pixel + 1] = cast(u8, (entry.packed >> 8) & 255)
+                            line[pixel + 2] = cast(u8, (entry.packed >> 16) & 255)
+                            sampleOffset    += advance
+                            pixel           += 3
                             continue
                         }
 
@@ -966,8 +961,8 @@ private impl DngRaster
                 {
                     // The calibrated Panasonic C7 layout is RGGB.
                     const Mask = 0x3FFF_u32
-                    let topPair    = readPanasonicC7Pair(.bytes.buffer, cell + top)
-                    let bottomPair = readPanasonicC7Pair(.bytes.buffer, cell + bottom)
+                    let topPair    = readPanasonicC7Pair(.bytes, cell + top)
+                    let bottomPair = readPanasonicC7Pair(.bytes, cell + bottom)
                     let red        = Math.saturate((cast(f32, topPair & Mask) - redBlack) * inverse)
                     let green1     = Math.saturate((cast(f32, topPair >> 14) - greenBlack1) * inverse)
                     let green2     = Math.saturate((cast(f32, bottomPair & Mask) - greenBlack2) * inverse)
@@ -993,17 +988,17 @@ private impl DngRaster
 
                 let camera = Math.Vector3{red, (green1 + green2) * 0.5, blue}
                 let linear = Profiled ? layout.colorProfile.render(camera) : transform.transformVector(camera)
-                pixel[0] = dngDisplayChannel(linear.x)
-                pixel[1] = dngDisplayChannel(linear.y)
-                pixel[2] = dngDisplayChannel(linear.z)
+                line[pixel]     = dngDisplayChannel(linear.x)
+                line[pixel + 1] = dngDisplayChannel(linear.y)
+                line[pixel + 2] = dngDisplayChannel(linear.z)
                 #static if Profiled and Storage == .Byte
                 {
                     if let entry = cacheEntry
                     {
                         entry.packed = 0x01000000_u32 |
-                                       (cast(u32, pixel[2]) << 16) |
-                                       (cast(u32, pixel[1]) << 8) |
-                                       pixel[0]
+                                       (cast(u32, line[pixel + 2]) << 16) |
+                                       (cast(u32, line[pixel + 1]) << 8) |
+                                       line[pixel]
                     }
                 }
 
@@ -1114,7 +1109,7 @@ private impl DngRaster
             try Jpg.checkDecodeCancellation()
             let y      = layout.activeTop + grid.originY + 2 * row
             let x      = layout.activeLeft + grid.originX
-            let target = grid.pixels.storage() + cast(u64, row) * grid.width
+            let target = grid.pixels.toSlice()[cast(u64, row) * grid.width until cast(u64, row + 1) * grid.width]
             #static if Storage != .Reconstructed and Storage != .RafWord14
             {
                 if layout.blocks.tileRowBytes
@@ -1165,17 +1160,18 @@ private impl DngRaster
             try Jpg.checkDecodeCancellation()
             let offsetY   = row * rasterStep
             let sourceRow = firstRow + offsetY + Math.min(rasterStep, layout.height - offsetY) / 2
-            let source    = grid.pixels.storage() + cast(u64, sourceRow) * grid.width + firstCol
-            var pixel     = destination.pixels.storage() + cast(u64, rows - row - 1) * cast(u64, destination.rowStride)
+            let source    = grid.pixels.toSlice()[cast(u64, sourceRow) * grid.width + firstCol until cast(u64, sourceRow + 1) * grid.width]
+            let line      = destination.pixels.toSlice()[cast(u64, rows - row - 1) * cast(u64, destination.rowStride) until]
+            var pixel     = 0_u64
             for col in cols
             {
                 let offsetX = col * rasterStep
                 let camera  = source[offsetX + Math.min(rasterStep, layout.width - offsetX) / 2]
                 let color   = profiled ? layout.colorProfile.render(camera) : layout.toSrgb.transformVector(camera)
-                pixel[0] = dngDisplayChannel(color.x)
-                pixel[1] = dngDisplayChannel(color.y)
-                pixel[2] = dngDisplayChannel(color.z)
-                pixel    += 3
+                line[pixel]     = dngDisplayChannel(color.x)
+                line[pixel + 1] = dngDisplayChannel(color.y)
+                line[pixel + 2] = dngDisplayChannel(color.z)
+                pixel           += 3
             }
         }
     }

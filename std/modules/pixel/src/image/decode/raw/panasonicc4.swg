@@ -2,6 +2,7 @@
 //! Role: Expands two-phase prediction in fourteen-sample blocks.
 
 #global namespace Raw
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -33,7 +34,7 @@ private func adjustPanasonicC4(prediction: s32, code, shift: u32)->s32
 }
 
 #[Swag.Inline]
-private func decodePanasonicC4Initialized(target: [*] u16, high, low: u64, first, second: s32)
+private func decodePanasonicC4Initialized(target: [..] u16, high, low: u64, first, second: s32)
 {
     const Mask = 0x03FF_FFFF_u64
     let codes = [(high >> 14) & Mask, ((high << #wrap 12) | (low >> 52)) & Mask, (low >> 26) & Mask, low & Mask]
@@ -57,7 +58,7 @@ private func decodePanasonicC4Initialized(target: [*] u16, high, low: u64, first
 }
 
 #[Swag.Inline]
-private func decodePanasonicC4Block(target: [*] u16, high, low: u64)
+private func decodePanasonicC4Block(target: [..] u16, high, low: u64)
 {
     let first  = cast(s32, high >> 52)
     let second = cast(s32, (high >> 40) & 4095)
@@ -106,15 +107,15 @@ private func decodePanasonicC4Block(target: [*] u16, high, low: u64)
 }
 
 #[Swag.Inline]
-internal func readPanasonicC4Block(source: [*] const u8, position: u64, output: [*] u16)
+internal func readPanasonicC4Block(source: [..] const u8, position: u64, output: [..] u16)
 {
     const PageMask = PanasonicC4Page - 1
-    let page = source + (position & ~PageMask)
+    let page = position & ~PageMask
 
     // Every page begins at byte 0x2008 of the logical block order.
     let byte = (position + 0x1FF8_u64) & PageMask
-    let low  = Math.littleEndianToNative(cast([*] const u64, page + byte)[0])
-    let high = Math.littleEndianToNative(cast([*] const u64, page + ((byte + 8) & PageMask))[0])
+    let low  = Math.littleEndianToNative(Slice.loadAt!{u64}(source, page + byte))
+    let high = Math.littleEndianToNative(Slice.loadAt!{u64}(source, page + ((byte + 8) & PageMask)))
     decodePanasonicC4Block(output, high, low)
 }
 
@@ -149,10 +150,10 @@ internal func decodePanasonicC4(output: [..] u16, source: [..] const u8, width, 
             continue
         }
 
-        let samples = output.buffer + cast(u64, y) * width
+        let samples = output[cast(u64, y) * width until cast(u64, y + 1) * width]
         for block in columns
         {
-            readPanasonicC4Block(source.buffer, position, samples + cast(u64, block) * 14)
+            readPanasonicC4Block(source, position, samples[cast(u64, block) * 14 until cast(u64, block + 1) * 14])
             position += 16
         }
     }

@@ -368,8 +368,7 @@ internal struct StreamedMesh
     drawn:            u32                              // Finest level a draw or a caster of the last frame drew; `NoLevel` for none.
     target:           u32                              // Finest level the memory plan gives it.
     needed:           u32                              // Finest level the screen needs, or that a draw shows; those finer are released.
-    keep:             u32 = NoLevel                    // Finest level the screen needed within the last `RetainedPlans` plans: the resident levels down to it stay while the memory holds them.
-    keepAge:          u32                              // Plans since the screen last needed `keep`.
+    recentLevels:     MeshLevelRetention             // Recently needed classic levels stay resident while the memory holds them.
     reopen:           bool                             // Whether its pack is read again after a cook, for the levels it did not keep.
     packless:         bool                             // No backing pack. Finer levels must come from the source.
     sourceGoal:       u32 = NoLevel                    // Last level requested from the source while the pack was unavailable.
@@ -1420,7 +1419,8 @@ internal impl MeshStreaming
         // The layout can change when a warm pack replaces an earlier cooked fallback.
         if header.levels.count != mesh.levels.count
         {
-            mesh.resident = cast(u32, header.levels.count)
+            mesh.resident     = cast(u32, header.levels.count)
+            mesh.recentLevels = {}
         }
         else
         {
@@ -2603,8 +2603,7 @@ impl Renderer
                 streamed.coverage    = 0
                 streamed.seen        = false
                 streamed.drawn       = NoLevel
-                streamed.keep        = NoLevel
-                streamed.keepAge     = 0
+                streamed.recentLevels = {}
                 streamed.stage       = .Dormant
             }
         }
@@ -3574,6 +3573,7 @@ internal impl Renderer
                 streamed.proxy          = proxyLevelOf(levels.toSlice(), streamed.proxyBound)
                 streamed.levelRevision  += 1
                 streamed.levels         = #move levels
+                streamed.recentLevels   = {}
                 streamed.resident       = cast(u32, streamed.levels.count)
                 streamed.cookedDelivery = delivery.request
                 let bounds = streaming.prepareBounds ? streaming.loader.meshDrawBounds(delivery.request) : null

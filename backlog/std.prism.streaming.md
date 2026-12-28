@@ -1001,22 +1001,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   subsides, or the necessary levels are explicitly kept and charged.
 - Related: std.prism.streaming.010
 
-### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
-
-- Tags: #bug #optim #memory #3d #streaming
-- Evidence: the classic planner keeps one finest level and its
-  age. If level 0 was needed on plan 0, level 1 on plan 110 and
-  level 2 when level 0 expires, it replaces the retained level
-  directly with level 2. Level 1 can be evicted even with ample
-  budget, although its own demand is still recent.
-- Next: exercise this sequence at the 120-plan boundary.
-  Track last demand by resident level or use a bounded window
-  that preserves intermediate requests.
-- Done when: expiration releases level 0 alone, level 1 remains
-  eligible until its own age or budget pressure, and retention
-  alone does not reread an already evicted level.
-- Related: std.prism.streaming.001, std.prism.streaming.010
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

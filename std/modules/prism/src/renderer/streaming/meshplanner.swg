@@ -2,6 +2,48 @@
 
 using Core, Swag
 
+// Each classic level expires after its own last demand. Only the finest recent level is
+// needed for residency planning, since the renderer keeps a contiguous range above it.
+struct MeshLevelRetention
+{
+    finest:     u32 = NoLevel
+    remaining: [MeshCook.MaxLevels] u8
+}
+
+impl MeshLevelRetention
+{
+    const Lifetime = MeshStreaming.RetainedPlans + 1
+    #assert(Lifetime <= Swag.U8.Max)
+
+    mtd update(needed: u32)
+    {
+        var finest = needed
+        if needed <= .finest
+        {
+            // Every earlier request expires no later, and was for a level this one also keeps.
+            Memory.clear(.remaining.buffer, #sizeof(.remaining))
+        }
+        else
+        {
+            for ref plans, level in .remaining where deref plans
+            {
+                deref plans -= 1
+                if deref plans
+                {
+                    finest = Math.min(finest, cast(u32, level))
+                }
+            }
+        }
+
+        if needed < MeshCook.MaxLevels
+        {
+            .remaining[needed] = cast(u8, Lifetime)
+        }
+
+        .finest = finest
+    }
+}
+
 struct MeshPlanScratch
 {
     steps: Array!{MeshPlanStep}
@@ -43,22 +85,12 @@ impl MeshPlanScratch
             default: streamed.needed = streamed.seen or streamed.shadow > 0 ? Math.min(wantedMeshLevel!{T}(streamed, levelError, shadowError), streamed.drawn) : streamed.resident
             }
 
-            // The levels the screen needed a moment ago stay resident, so that a view stepping back
-            // and returning finds them: the finest one needed within `MeshStreaming.RetainedPlans` plans.
-            if streamed.needed <= streamed.keep or streamed.keepAge >= MeshStreaming.RetainedPlans
-            {
-                streamed.keep    = streamed.needed
-                streamed.keepAge = 0
-            }
-            else
-            {
-                streamed.keepAge += 1
-            }
+            streamed.recentLevels.update(streamed.needed)
 
             // Most frames can keep every requested level without ranking primitives.
             if fixed < budget and detail <= budget - fixed
             {
-                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.keep, streamed.resident)))
+                streamed.target = Math.min(proxy, Math.min(streamed.needed, Math.max(streamed.recentLevels.finest, streamed.resident)))
                 for level in streamed.target until proxy
                 {
                     detail += streamed.levels[level].bytes
@@ -121,7 +153,7 @@ impl MeshPlanScratch
             }
 
             let streamed = ref meshes[index]
-            let retained = Math.max(streamed.keep, streamed.resident)
+            let retained = Math.max(streamed.recentLevels.finest, streamed.resident)
             while streamed.target > retained
             {
                 let finer = streamed.target - 1
@@ -229,8 +261,7 @@ struct MeshPlanEntry
     proxy:    u32
     resident: u32
     drawn:    u32
-    keep:     u32
-    keepAge:  u32
+    recentLevels: MeshLevelRetention
     scale:    f32
     shadow:   f32
     coverage: f32
@@ -516,7 +547,7 @@ impl MeshPlanner
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
                           stage: mesh.stage, seen: mesh.seen, proxy: mesh.proxy,
-                          resident: mesh.resident, drawn: mesh.drawn, keep: mesh.keep, keepAge: mesh.keepAge,
+                          resident: mesh.resident, drawn: mesh.drawn, recentLevels: mesh.recentLevels,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority})
             for level in mesh.levels
             {
@@ -596,10 +627,9 @@ impl Renderer
                     continue
                 }
 
-                mesh.target  = entry.target
-                mesh.needed  = entry.needed
-                mesh.keep    = entry.keep
-                mesh.keepAge = entry.keepAge
+                mesh.target       = entry.target
+                mesh.needed       = entry.needed
+                mesh.recentLevels = entry.recentLevels
                 .dropMeshLevelsOf(streaming, mesh)
             }
 

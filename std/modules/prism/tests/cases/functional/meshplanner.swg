@@ -116,7 +116,7 @@ enum ClassicPolicyEdit
             mesh.shadow      = edit == .ShadowTolerance ? 1 : 0
             mesh.coverage    = 0.25
             mesh.proxy       = 1
-            mesh.keep        = 1
+            mesh.recentLevels.update(1)
             mesh.drawn       = 1
             mesh.resident    = 0
             mesh.levels.add(StreamedMeshLevel{bytes: LevelBytes})
@@ -161,6 +161,44 @@ enum ClassicPolicyEdit
     }
 }
 
+// Each recently needed classic level has its own retention window. Tightening the memory
+// budget can still remove a recent level, and the window alone never requests it again.
+#test
+{
+    const LevelBytes = 1024_u64
+    const LastFine = MeshStreaming.RetainedPlans
+    const Intermediate = LastFine - 10
+    const LastIntermediate = Intermediate + MeshStreaming.RetainedPlans
+    let levels: [4] MeshPlanLevel = [{bytes: LevelBytes}, {bytes: LevelBytes}, {bytes: LevelBytes}, {bytes: LevelBytes}]
+    let active = [0_u32]
+    var planner: MeshPlanScratch
+    for pressure in [false, true]
+    {
+        var entries: [1] MeshPlanEntry = [{levels: levels, stage: .Levels, seen: true, proxy: 3, priority: 1}]
+        let mesh = ref entries[0]
+        for plan in LastIntermediate + 2
+        {
+            mesh.drawn = plan == 0 ? 0 : plan == Intermediate ? 1 : 2
+            let trim = pressure and plan == LastFine + 2
+            discard planner.planMeshes!{MeshPlanEntry}(entries, active, trim ? 2 * LevelBytes : 4 * LevelBytes, 0, 1, 1)
+            if plan <= LastFine
+            {
+                Swag.require(mesh.target == 0, "the finest level expired before the retention window ended")
+            }
+            else if plan <= LastIntermediate and (not pressure or plan == LastFine + 1)
+            {
+                Swag.require(mesh.target == 1, "the intermediate level expired with the older finest level")
+            }
+            else
+            {
+                Swag.require(mesh.target == 2, "expiration or pressure did not release the intermediate level")
+            }
+
+            mesh.resident = mesh.target
+        }
+    }
+}
+
 // A requested level that cannot fit leaves room for a recent resident level.
 // If the requested level does fit, it takes precedence over that retained level.
 #test
@@ -168,26 +206,28 @@ enum ClassicPolicyEdit
     var large:  [2] MeshPlanLevel = [{bytes: 12}, {bytes: 4, error: 2}]
     let small:  [2] MeshPlanLevel = [{bytes: 2}, {bytes: 4, error: 2}]
     var meshes: [2] MeshPlanEntry = [
-        {stage: .Levels, seen: true, proxy: 1, resident: 1, drawn: 1, keep: 1, scale: 1,    priority: 1},
-        {stage: .Levels, seen: true, proxy: 1, resident: 0, drawn: 1, keep: 0, scale: 0.25, priority: 1}]
+        {stage: .Levels, seen: true, proxy: 1, resident: 1, drawn: 1, scale: 1,    priority: 1},
+        {stage: .Levels, seen: true, proxy: 1, resident: 0, drawn: 1, scale: 0.25, priority: 1}]
     meshes[0].levels = large
     meshes[1].levels = small
+    meshes[0].recentLevels.update(1)
+    meshes[1].recentLevels.update(0)
     var scratch: MeshPlanScratch
 
     let available = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(available == 6 and meshes[0].target == 1 and meshes[1].target == 0)
-    Swag.require(meshes[1].needed == 1 and meshes[1].keepAge == 1)
+    Swag.require(meshes[1].needed == 1 and meshes[1].recentLevels.remaining[0] == MeshStreaming.RetainedPlans)
 
     large[0].bytes = 8
     let used = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(used == 0 and meshes[0].target == 0 and meshes[1].target == 1)
 
-    large[0].bytes    = 12
-    meshes[1].keepAge = MeshStreaming.RetainedPlans
+    large[0].bytes = 12
+    meshes[1].recentLevels.remaining[0] = 1
     let expired = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(expired == 8 and meshes[0].target == 1 and meshes[1].target == 1)
 
-    meshes[1].keep     = 0
+    meshes[1].recentLevels.update(0)
     meshes[1].resident = 1
     let missing = scratch.planMeshes!{MeshPlanEntry}(meshes, [0_u32, 1], 16, 0, 1, 1)
     Swag.require(missing == 8 and meshes[1].target == 1)

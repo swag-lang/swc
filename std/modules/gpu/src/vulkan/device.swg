@@ -268,6 +268,7 @@ struct VulkanDevice
     streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
+    trackedRetirements:     HashSet!{u64}
     storageDescriptorViews: Array!{VulkanStorageDescriptorView}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
 

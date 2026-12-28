@@ -917,7 +917,7 @@ private impl Renderer
         .keepPreviousClusters(streaming)
         if let planner = streaming.planner
         {
-            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent, frame)
+            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent, frame, poolBudget: room)
             return
         }
 
@@ -937,7 +937,10 @@ private impl Renderer
         }
 
         let alreadyUsed = .meshAdmissionBytes() - candidateBytes
-        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
+        let poolLimit = .clusterPoolLimit(room)
+        let payload = ClusterPagePool.payloadLimit(poolLimit)
+        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(Math.min(room, payload), .meshMemoryBudget - alreadyUsed) : 0
+        plan.capturePool(ref .clusterPages, poolLimit)
         plan.select(capacity)
 
         for key in plan.order.toSlice()[plan.drop to]
@@ -964,7 +967,7 @@ private impl Renderer
             let mesh = ref streaming.meshes[cast(u32, upload >> 32)]
             if not mesh.clustersFailed
             {
-                try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF))
+                try .writeMeshCluster(streaming, mesh, cast(u32, upload & 0xFFFF_FFFF), poolBudget: room)
             }
         }
     }
@@ -1190,7 +1193,7 @@ private impl Renderer
     }
 
     // Checks the page of a cluster that was read, then writes it to the page pool.
-    mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32) fail
+    mtd writeMeshCluster(streaming: *MeshStreaming, mesh: *StreamedMesh, number: u32, poolBudget = Swag.U64.Max) fail
     {
         if mesh.stage == .Dormant
         {
@@ -1247,7 +1250,8 @@ private impl Renderer
             return
         }
 
-        let room = .meshMemoryBudget - Math.min(.meshMemoryBudget, .meshCommittedBytes())
+        let limit = .clusterPoolLimit(poolBudget)
+        let room  = limit - Math.min(limit, .clusterPages.totalCommittedBytes())
         if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()

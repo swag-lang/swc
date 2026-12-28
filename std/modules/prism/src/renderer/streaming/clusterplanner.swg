@@ -5,6 +5,7 @@ using Core
 struct ClusterPlanEntry
 {
     load:      MeshClusterLoad
+    chunk:     u32 = ClusterPagePool.NoChunk
     bytes:     u64
     resident:  bool
     needsDrop: bool     // A resident page, pending read or submitted upload.
@@ -41,6 +42,31 @@ impl ClusterRootPlan
     }
 }
 
+struct ClusterChunkPlan
+{
+    bytes: u64
+    tried: bool
+    kept:  bool
+}
+
+impl ClusterChunkPlan
+{
+    mtd keepIfFits(room: *u64)->bool
+    {
+        if not .tried
+        {
+            .tried = true
+            .kept  = .bytes <= deref room
+            if .kept
+            {
+                deref room -= .bytes
+            }
+        }
+
+        return .kept
+    }
+}
+
 func eligibleCluster(mesh: *const StreamedMesh, cluster: *const MeshCluster)->bool
 {
     return mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
@@ -53,7 +79,7 @@ func captureCluster(load: MeshClusterLoad, mesh: *const StreamedMesh, cluster: *
     let needsRoot = not dag.isEmpty()
     let rootPages = needsRoot and cluster.group == dag.root() ? dag.groups[cluster.group].childCount : 0_u32
     let eligible = eligibleCluster(mesh, cluster)
-    return {load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max, resident: cluster.resident,
+    return {load: load, chunk: cluster.place.chunk, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max, resident: cluster.resident,
             needsDrop: cluster.holdsResources(), needsRoot: needsRoot,
             rank: eligible ? ~orderedBits(load.priority) : Swag.U32.Max, rootPages: rootPages}
 }
@@ -66,6 +92,9 @@ struct ClusterPlanner
     order:    Array!{u64}
     roots:    HashTable!{u32, ClusterRootPlan}
     retired:  Array!{u64}
+    chunks:   Array!{ClusterChunkPlan}
+    poolLimit: u64
+    poolCommitted: u64
     revision: u64
     room:     u64
     budget:   u64
@@ -131,6 +160,7 @@ impl ClusterPlanner
         }
 
         let entry = ref .entries[cluster.captureIndex]
+        entry.chunk     = ClusterPagePool.NoChunk
         entry.bytes     = Swag.U64.Max
         entry.rank      = Swag.U32.Max
         entry.resident  = false
@@ -173,6 +203,21 @@ impl ClusterPlanner
                 }
 
                 .entries[index] = entry
+            }
+        }
+    }
+
+    mtd capturePool(pool: *const ClusterPagePool, limit: u64)
+    {
+        .poolLimit     = limit
+        .poolCommitted = pool.committedBytes
+        .chunks.clear()
+        if limit and pool.committedBytes > limit
+        {
+            .chunks.reserve(pool.chunks.count)
+            for chunk in pool.chunks
+            {
+                .chunks.add({bytes: chunk.bytes})
             }
         }
     }
@@ -231,6 +276,7 @@ impl ClusterPlanner
         }
 
         var detailFull = false
+        var chunkRoom = .poolLimit
         .kept = 0
         .retired.clear()
         for key in .order
@@ -267,15 +313,17 @@ impl ClusterPlanner
                 }
             }
 
-            if chosen
+            // Under physical pressure, charge each retained buffer once. Selected pages
+            // on a buffer that cannot stay are requested again after its old runs retire.
+            let move = chosen and not .chunks.isEmpty() and entry.chunk != ClusterPagePool.NoChunk and
+                       not .chunks[entry.chunk].keepIfFits(ref chunkRoom)
+            if chosen and (not entry.resident or move)
             {
-                if not entry.resident
-                {
-                    .order[.kept] = key
-                    .kept += 1
-                }
+                .order[.kept] = key
+                .kept += 1
             }
-            else if entry.needsDrop
+
+            if entry.needsDrop and (not chosen or move)
             {
                 .retired.add(key)
             }
@@ -291,7 +339,7 @@ impl ClusterPlanner
 impl Renderer
 {
     mtd pumpClusterPlan(streaming: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64, spent: *u64,
-                        frame: StreamingFrameBudget = {}) fail
+                        frame: StreamingFrameBudget = {}, poolBudget = Swag.U64.Max) fail
     {
         if planner.work.isPending()
         {
@@ -300,8 +348,10 @@ impl Renderer
 
         // The worker can finish after a trim, a budget edit or another geometry
         // admission. Apply its retirements and uploads only to the same budget.
+        let poolLimit = .clusterPoolLimit(poolBudget)
         if planner.running and planner.revision == streaming.clusterRevision and
-           planner.room == room and planner.budget == .meshMemoryBudget and planner.used == .meshAdmissionBytes()
+           planner.room == room and planner.budget == .meshMemoryBudget and planner.used == .meshAdmissionBytes() and
+           planner.poolLimit == poolLimit and planner.poolCommitted == .clusterPages.committedBytes
         {
             // A stable dense cut should not stay busy recapturing the same settled pages.
             if planner.order.isEmpty() and planner.captureActivity == streaming.clusterActivity and
@@ -313,7 +363,11 @@ impl Renderer
                 return
             }
 
-            defer planner.used = .meshAdmissionBytes()
+            defer
+            {
+                planner.used = .meshAdmissionBytes()
+                planner.poolCommitted = .clusterPages.committedBytes
+            }
             var clock: Time.Stopwatch
             if not streaming.untimed
             {
@@ -356,7 +410,7 @@ impl Renderer
 
                 if cluster.uploadSequence
                 {
-                    try .writeMeshCluster(streaming, mesh, load.cluster)
+                    try .writeMeshCluster(streaming, mesh, load.cluster, poolBudget)
                     continue
                 }
 
@@ -371,7 +425,7 @@ impl Renderer
                     .pumpMeshCluster(streaming, mesh, load, spent)
                     if not .meshClusterUploads.isEmpty()
                     {
-                        try .writeMeshCluster(streaming, mesh, load.cluster)
+                        try .writeMeshCluster(streaming, mesh, load.cluster, poolBudget)
                     }
                 }
             }
@@ -440,7 +494,9 @@ impl Renderer
         planner.budget = .meshMemoryBudget
         planner.used   = .meshAdmissionBytes()
         let alreadyUsed = planner.used - planner.capturedBytes
-        let capacity = alreadyUsed < planner.budget ? Math.min(room, planner.budget - alreadyUsed) : 0
+        let payload = ClusterPagePool.payloadLimit(poolLimit)
+        let capacity = alreadyUsed < planner.budget ? Math.min(Math.min(room, payload), planner.budget - alreadyUsed) : 0
+        planner.capturePool(ref .clusterPages, poolLimit)
         planner.clearCapture()
         planner.running = true
         scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()

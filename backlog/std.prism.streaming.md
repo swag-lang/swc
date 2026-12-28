@@ -926,35 +926,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   while the next demand sample is still being measured.
 - Related: std.prism.streaming.001, std.prism.141
 
-### std.prism.streaming.010 — Account for committed memory in the cluster page pool
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: a full-size `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
-  The mesh residency budget counts page payloads.
-  A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
-  while contributing only 4 KiB to the budget.
-- Fixed: a failed first write now releases its empty chunk. Under a 32 MiB
-  Vulkan device budget, the failed chunk held 8,388,624 bytes before the fix.
-  After GPU retirement it now holds zero, and another buffer of the same size fits.
-- Measured: `Renderer.memoryReport` exposes occupied page bytes and live buffer
-  allocations separately. On Lavapipe, one 4 KiB page in each of 100 chunks
-  kept 838,862,400 bytes of buffer allocations for 409,600 bytes of pages,
-  including four guard words per chunk. Vulkan held 1 GiB across its allocator
-  blocks at that point. Filling a free run committed no new buffer, and a
-  relocation replay copied all 400 KiB into one additional 8 MiB chunk before
-  releasing the old ones.
-- Fixed: new chunks are sized against the geometry ceiling, charging existing
-  live chunks and Vulkan buffer requirements. Free runs remain reusable when
-  no additional commitment fits. A 1,664-byte root now uses 1,680 bytes under
-  a 1,680-byte allowance, down from 8,388,624 bytes before the change.
-- Next: use commitments for classic refinement admission and reclaim sparse
-  chunks that survive a lower ceiling. Check the temporary duplicate and the
-  last readers when changing live page references.
-- Done when: the budget reflects actual allocations, failed placements
-  leave no empty allocations, and residency still preserves fallback
-  geometry under the existing mandatory-tail rules.
-- Related: std.prism.geometry.001, std.prism.streaming.001
-
 ### std.prism.streaming.018 — Measure separate residency for color and data uses
 
 - Tags: #optim #rendering #image #3d #streaming

@@ -3172,12 +3172,18 @@ internal impl Renderer
     // Page payload already counts in admission. The pool also commits memory for unused runs.
     mtd const meshCommittedBytes()->u64
     {
-        return .meshAdmissionBytes() + (.clusterPages.committedBytes - .clusterPages.payloadBytes)
+        return .meshAdmissionBytes() + (.clusterPages.totalCommittedBytes() - .clusterPages.payloadBytes)
     }
 
-    mtd const meshUploadFits(bytes: u64)->bool
+    mtd const clusterPoolLimit(allowance: u64)->u64
     {
-        let used = .meshAdmissionBytes()
+        let other = .meshAdmissionBytes() - .clusterPages.payloadBytes
+        return Math.min(allowance, .meshMemoryBudget - Math.min(.meshMemoryBudget, other))
+    }
+
+    mtd const meshUploadFits(bytes: u64, committed = false)->bool
+    {
+        let used = committed ? .meshCommittedBytes() : .meshAdmissionBytes()
         return used <= .meshMemoryBudget and bytes <= .meshMemoryBudget - used
     }
 
@@ -3408,7 +3414,7 @@ internal impl Renderer
            streaming.baseTransfer.matches(delivery.request, level) or
            (mesh.uploadSequence and mesh.uploadRequest == delivery.request and mesh.uploadLevel == level)
         {
-            if .meshUploadFits(0)
+            if .meshUploadFits(0, committed: true)
             {
                 return true
             }
@@ -3417,7 +3423,7 @@ internal impl Renderer
             return false
         }
 
-        return .meshUploadFits(bytes)
+        return .meshUploadFits(bytes, committed: true)
     }
 
     // Writes a ready level, a whole geometry, or the next levels of a cold cook. A partial
@@ -3584,7 +3590,7 @@ internal impl Renderer
 
     mtd const meshUploadHeadroom()->u64
     {
-        return .meshMemoryBudget - Math.min(.meshAdmissionBytes(), .meshMemoryBudget)
+        return .meshMemoryBudget - Math.min(.meshCommittedBytes(), .meshMemoryBudget)
     }
 
     mtd const meshDeviceHeadroom()->u64

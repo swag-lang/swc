@@ -1032,6 +1032,7 @@ internal impl Renderer
             {
                 defer profiler.endJob(reclaim)
                 try device.beginStreamingUploads()
+                .clusterPages.collectRetired(device)
                 if let meshes = .meshStreaming
                 {
                     .collectRetiredMeshUploads(meshes, device)

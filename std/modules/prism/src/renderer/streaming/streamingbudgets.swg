@@ -131,7 +131,7 @@ struct RendererMemory
         meshBudget:     u64              // Bytes the streamed geometry may hold.
         meshResident:   u64              // Bytes of uploaded and streamed scene geometry.
         clusterPayload: u64              // Bytes of packed pages placed in the cluster buffers, including uploads in flight.
-        clusterCommitted: u64            // Bytes of live cluster buffers, including free ranges and guard words.
+        clusterCommitted: u64            // Bytes of cluster buffers, including free ranges, guard words and pending GPU retirement.
         meshEvicted:    u64              // Levels of geometry dropped since the upload because the budget needed their bytes.
         meshBudgetSet:  bool             // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose the geometry budget, rather than the device memory.
         imageBudget:    u64              // Bytes the streamed images may hold.
@@ -177,7 +177,7 @@ impl Renderer
     {
         let whole = .wholeBudgetStorage()
         var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
-                                    clusterPayload: .clusterPages.payloadBytes, clusterCommitted: .clusterPages.committedBytes,
+                                    clusterPayload: .clusterPages.payloadBytes, clusterCommitted: .clusterPages.totalCommittedBytes(),
                                     meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet,
                                     streamingShare: .deviceStreamingShare, meshFixed: whole.mesh, imageFixed: .uploadedTextureBytes + whole.image,
                                     budgetBase: .deviceBudgetBase}
@@ -248,7 +248,7 @@ internal impl Renderer
 
         let known  = memory.heapCount != 0
         let images = .imageStreaming ? .imageStreaming.residentBytes : 0
-        let detail = .meshAdmissionBytes() - base.mesh + (images - base.image)
+        let detail = .meshCommittedBytes() - base.mesh + (images - base.image)
         .deviceMemory         = memory
         .deviceStreamingShare = known ? StreamingBudgets.streamingShare(memory, detail) : 0
         .deviceBudgetBase     = base

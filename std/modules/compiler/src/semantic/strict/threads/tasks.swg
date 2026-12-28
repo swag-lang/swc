@@ -118,6 +118,7 @@ impl TaskChecker
         .function = function
         .findings = findings
         .origins.read(function.code, function.info, function.effects.testCalls())
+        .origins.readNumbers(function.marks.counts)
         .readLoans(function.effects, function.signatures)
         .walk()
         if function.effects.isTurn(function.index) or function.effects.isRunByMany(function.index)
@@ -181,6 +182,7 @@ impl TaskChecker
 
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
+        .origins.readNumbers(function.marks.counts)
         .readLoans(function.effects, function.signatures)
         let program = function.program
         for ref loan in .loans where loan.root == .Value
@@ -223,6 +225,7 @@ impl TaskChecker
     {
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
+        .origins.readNumbers(function.marks.counts)
         .loans.clear()
         .readLoans(function.effects, function.signatures)
         .turns.readWrites(function, ref .loans, result)

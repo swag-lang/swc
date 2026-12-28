@@ -898,6 +898,7 @@ impl ScreenSpaceLighting
         record.exposure               = [temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth]
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
         record.lens                   = [temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y]
+        record.shift                  = [temporal.shift.x, temporal.shift.y, temporal.previousShift.x, temporal.previousShift.y]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(Shading.ScreenView)))
         .clearDepth = temporal.lens.y != 0 ? temporal.lens.x + temporal.lens.y : record.projection.w / (1 + record.projection.z)
     }

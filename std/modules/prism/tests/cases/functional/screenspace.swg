@@ -2,6 +2,51 @@
 
 using Core, Core.Math
 
+// The stored view reconstructs the same position as the jittered projection, including its lens shift.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var screen: ScreenSpaceLighting
+    expect screen.prepare(gpu)
+    defer screen.release(gpu)
+
+    let view   = Matrix4x4.createIdentity()
+    let point  = Vector3{2, -1.5, -7}
+    let jitter = Vector2{0.023, -0.017}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let camera = Camera{kind: kind, aspect: 1.5, xMagnify: 5, yMagnify: 3, nearPlane: 0.1, farPlane: 80,
+                            xShift: 0.45, yShift: -0.2}
+        let projection = camera.projectionMatrix(1.5)
+        let raster     = TemporalState.jittered(projection, jitter)
+        let lens       = kind == .Orthographic ? Vector2{camera.nearPlane, camera.farPlane - camera.nearPlane} : Vector2{}
+        var temporal: TemporalState
+        let shift = projectionShift(projection)
+        let empty: RenderWorld
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, {}, 8, lens, shift)
+        temporal.finish(ref empty)
+        temporal.beginProjected(projection, 96, 64, 96, 64, 1, jitter, 8, lens, shift)
+        expect screen.writeView(gpu, ref temporal, raster, view, projection, {})
+        let bytes = device.contents[screen.views.id - 1].toSlice()
+        var record: Shading.ScreenView
+        Memory.copy(ref record, bytes.buffer, #sizeof(Shading.ScreenView))
+        Swag.require(record.isEyeStill())
+
+        let projected = raster.transformPoint(point) * 0.5 + Vector3{0.5, 0.5, 0.5}
+        let texel: Shading.F32x2 = [projected.x, projected.y]
+        let space = record.viewPosition(texel, projected.z)
+        let world = record.worldFromLinearDepth(texel, -point.z)
+        requireVector({space.x, space.y, space.z}, point)
+        requireVector({world.x, world.y, world.z}, point)
+
+        let uv: Shading.F32x2 = [projected.x - jitter.x * 0.5, projected.y - jitter.y * 0.5]
+        let ray = Shading.FogRay.through(ref record, uv)
+        let sample = ray.origin + ray.toward * -point.z
+        requireVector({sample.x, sample.y, sample.z}, point)
+    }
+}
+
 // A stationary hybrid view spends less on routine updates, a moving one less still. A new grid,
 // a lighting edit or a moved blocker restores the full configured budget.
 #test

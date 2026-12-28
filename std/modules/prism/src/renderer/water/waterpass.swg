@@ -335,7 +335,7 @@ impl WaterPass
         result.simulation = surface.simulation
         let simulated = surface.simulation.texture.isValid()
         result.canImmerse   = waterline.medium
-        result.clipsSurface = waterline.clips and not d.camera.isOrthographic()
+        result.clipsSurface = waterline.clips and not d.cameraFrame.isOrthographic()
         if surface.geometry == .Ocean
         {
             baseCell = Math.clamp(surface.wavelength / 24, 0.16, 0.75)
@@ -347,7 +347,7 @@ impl WaterPass
 
             let snap = baseCell * 4
             center = {Math.floor(d.eye.x / snap) * snap, Math.floor(d.eye.z / snap) * snap}
-            let far         = d.camera.depthRange().farPlane + snap
+            let far         = d.cameraFrame.farPlane + snap
             let innerExtent = baseCell * (simulated ? WaterPipelines.ShallowCells : WaterPipelines.Cells) / 2
             var extent      = innerExtent
             while extent < far and result.lastLevel < 15
@@ -382,7 +382,7 @@ impl WaterPass
         constants.absorption            = [surface.absorption.x, surface.absorption.y, surface.absorption.z, 0]
         constants.scattering            = [surface.scattering.x, surface.scattering.y, surface.scattering.z, surface.foam]
         constants.suspended             = [suspended.x, suspended.y, suspended.z, surface.turbidity]
-        constants.viewport              = [cast(f32, d.width), cast(f32, d.height), d.camera.isOrthographic() ? 1.0_f32 : 0.0, 0]
+        constants.viewport              = [cast(f32, d.width), cast(f32, d.height), d.cameraFrame.isOrthographic() ? 1.0_f32 : 0.0, 0]
         constants.sky                   = cast(Shading.F32x4, [0.25, 0.37, 0.51, 0]) * exposure
         constants.sky.w                 = Math.max(environment.params.y - 1, 0)
         constants.ground                = cast(Shading.F32x4, [0.026, 0.036, 0.049, 0]) * exposure
@@ -688,9 +688,9 @@ internal impl Renderer
             }
         }
 
-        let near       = d.camera.depthRange().nearPlane
-        let lensExtent = near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
-        let margin     = d.camera.isOrthographic() ? Math.max(near * 2.5, lensExtent) : lensExtent
+        let near       = d.cameraFrame.nearPlane
+        let lensExtent = d.cameraFrame.nearSectionExtent()
+        let margin     = d.cameraFrame.isOrthographic() ? Math.max(near * 2.5, lensExtent) : lensExtent
         for ref body in d.request.waterBodies
         {
             let waterline = WaterPass.cameraWaterline(body, d.eye, margin)
@@ -784,8 +784,7 @@ internal impl Renderer
 
         if caustics.isValid()
         {
-            let range = d.camera.depthRange()
-            let ortho = d.camera.isOrthographic() ? 0.09 / (range.farPlane - range.nearPlane) : 0
+            let ortho = d.cameraFrame.isOrthographic() ? 0.09 / d.cameraFrame.lens.y : 0
             copyPass.guide   = {1 / cast(f32, (d.width + 1) / 2), 1 / cast(f32, (d.height + 1) / 2), ortho, 0}
             copyPass.sampler = .clampEntry.index
             graph.read(copied, caustics)

@@ -13,7 +13,6 @@ internal struct ViewDraw
     job:         Threading.TaskJob      // The running job of the frame graph, or an invalid one when the passes record at once.
 
     neutral:                bool                               // Whether the frame draws without lighting.
-    camera:                 OrbitCamera                        // The camera of the view.
     target:                 TargetHandle                       // The display the view draws to.
     background:             Vector4                            // The color behind the scene.
     overlays:               [..] const IRenderOverlay = []     // The overlays the view adds to the frame.
@@ -100,12 +99,11 @@ internal impl Renderer
 
         d.neutral = .settings.neutralLighting
 
-        d.camera     = d.request.camera
         d.target     = d.request.target
         d.background = d.request.background
         d.overlays   = d.request.overlays
-        d.eye        = d.camera.position()
-        let forward = (d.camera.target - d.eye).normalized()
+        d.eye        = d.cameraFrame.eye
+        let forward = d.cameraFrame.forward
 
         d.outputWidth  = d.cameraFrame.outputWidth
         d.outputHeight = d.cameraFrame.outputHeight
@@ -210,7 +208,7 @@ internal impl Renderer
         }
 
         if .settings.depthOfField.enabled and not d.neutral and
-           not d.camera.isOrthographic() and d.probeDebug == .None
+           not d.cameraFrame.isOrthographic() and d.probeDebug == .None
         {
             let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
             if DepthOfField.supports(.device.features(), samples)
@@ -327,15 +325,14 @@ internal impl Renderer
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {
-            let range = d.camera.depthRange()
             with overlayContext
             {
                 .viewProjection        = matrixOf(d.frame.viewProjection)
                 .inverseViewProjection = matrixOf(d.frame.inverseViewProjection)
                 .outputViewProjection  = d.outputViewProjection
                 .eye                   = d.eye
-                .nearPlane             = range.nearPlane
-                .farPlane              = range.farPlane
+                .nearPlane             = d.cameraFrame.nearPlane
+                .farPlane              = d.cameraFrame.farPlane
                 .exposure              = d.exposure
                 .width                 = d.width
                 .height                = d.height
@@ -347,7 +344,7 @@ internal impl Renderer
             }
         }
 
-        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
+        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.request.camera)
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).

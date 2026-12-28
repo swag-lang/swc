@@ -27,6 +27,8 @@ struct TemporalState
     jitterPhases:           u32 = JitterPhases     // Frames of this frame's jitter sequence before it repeats.
     jitter:                 Vector2     // Offset of this frame's projection, in clip units.
     previousJitter:         Vector2
+    shift:                  Vector2       // Lens shift in clip units, independent of raster jitter.
+    previousShift:          Vector2
     viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
     lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
@@ -126,7 +128,7 @@ impl TemporalState
     }
 
     // Records the jitter already chosen for this view's culling and draw jobs.
-    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{})
+    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{}, shift = Vector2{})
     {
         .valid       = .finished and .width == width and .height == height
         .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
@@ -134,6 +136,7 @@ impl TemporalState
         {
             .previousViewProjection = .viewProjection
             .previousJitter         = .jitter
+            .previousShift          = .shift
             .previousLens           = .lens
             .previousExposure       = .exposure
         }
@@ -142,6 +145,7 @@ impl TemporalState
             // Without a previous frame, it is this one: nothing moved.
             .previousViewProjection = viewProjection
             .previousJitter         = {}
+            .previousShift          = shift
             .previousLens           = lens
             .previousExposure       = exposure
         }
@@ -154,6 +158,7 @@ impl TemporalState
         .outputHeight   = outputHeight
         .viewProjection = viewProjection
         .lens           = lens
+        .shift          = shift
         .exposure       = exposure
         .jitterPhases   = jitterPhases
         .jitter         = jitter

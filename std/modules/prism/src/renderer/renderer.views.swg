@@ -177,7 +177,7 @@ impl Renderer
             }
 
             let frame = ref .cameraFrames[index]
-            let cameraPrepared = request.gpuParticles and request.gpuParticles.initialized
+            let cameraPrepared = request.explicitCamera != null or (request.gpuParticles and request.gpuParticles.initialized)
             if not cameraPrepared
             {
                 frame.follow(state)
@@ -203,7 +203,7 @@ impl Renderer
 
                 renderer.enterView(input, state)
                 renderer.retainViewShadowAtlas(world, input)
-                renderer.beginPreparation(input, frame, region)
+                renderer.beginPreparation(frame, region)
                 try renderer.beginView(world, frame)
             })
             let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)
@@ -447,19 +447,23 @@ private impl Renderer
             let frame  = ref .cameraFrames[index]
             frame.outputWidth  = target.width
             frame.outputHeight = target.height
-            if let system = request.gpuParticles
+            let system = request.gpuParticles
+            if system
             {
                 try system.validateDevice(.device)
-                if system.initialized
-                {
-                    frame.follow(state)
-                    frame.prepare(request.camera, ref request.settings, features, .lighting)
-                    if not .supportsOrderedAlpha(ref request.settings, features, frame.width, frame.height) and
-                       not gpuParticleRegion(system, frame).isEmpty()
-                    {
-                        fail Errors.BadParameterError{"GPU particles require ordered alpha capture at the view's internal resolution"}
-                    }
-                }
+            }
+
+            if request.explicitCamera or (system and system.initialized)
+            {
+                frame.follow(state)
+                try frame.prepare(request.camera, ref request.settings, features, .lighting, request.explicitCamera)
+            }
+
+            if system and system.initialized and
+               not .supportsOrderedAlpha(ref request.settings, features, frame.width, frame.height) and
+               not gpuParticleRegion(system, frame).isEmpty()
+            {
+                fail Errors.BadParameterError{"GPU particles require ordered alpha capture at the view's internal resolution"}
             }
         }
 

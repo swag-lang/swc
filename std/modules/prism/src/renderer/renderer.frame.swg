@@ -32,6 +32,10 @@ impl Renderer
     mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
         => try .renderPickingPrepared(world, null, {camera: camera, target: target, settings: .settings, background: background, overlays: overlays})
 
+    // Uses an explicit host camera for the render and for the picking snapshot.
+    mtd renderPicking(world: *const RenderWorld, camera: RenderCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
+        => try .renderPickingPrepared(world, null, {explicitCamera: ref camera, target: target, settings: .settings, background: background, overlays: overlays})
+
     // Renders `request` as [[Prism.Renderer.render]] does, after `prepareWorld` brought `world` up
     // to date as the first job of the frame's graph. The frame takes the settings of `request`.
     //
@@ -66,12 +70,11 @@ impl Renderer
     // [[Prism.Renderer.renderPrepared]] runs them.
     internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false)->PickingBuffer fail
     {
-        let camera = request.camera
-        let desc   = try .device.targetDesc(request.target)
+        let desc = try .device.targetDesc(request.target)
         try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
         let reading = .frameProfiler.beginWait("picking readback")
         defer .frameProfiler.endJob(reading)
-        let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
+        let projection = .frameSlots[.frameSlot].camera.outputProjection
         var readback   = try .device.readTargetTexels(.pickingTarget)
         return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
                              generations: world.generations, inverseViewProjection: projection.inverted()}
@@ -221,7 +224,7 @@ internal impl Renderer
     {
         let body = func|request, frame, features, lighting|(_: Threading.TaskJob) fail
         {
-            frame.prepare(request.camera, ref request.settings, deref features, lighting)
+            try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera)
         }
 
         frame.gpuCulling   = filter.active
@@ -305,18 +308,17 @@ internal impl Renderer
     // camera of its light grid and the retention of its shadow views, leaving in `viewPreparation`
     // what the jobs of the preparation read. It reads the settings, and writes nothing the passes
     // of the frame before read.
-    mtd beginPreparation(request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
+    mtd beginPreparation(cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
     {
         let preparing = .frameProfiler.beginJob("Prepare camera and lighting")
         defer .frameProfiler.endJob(preparing)
 
         let neutral = .settings.neutralLighting
-        let camera  = request.camera
-        let eye     = camera.position()
+        let eye     = cameraFrame.eye
 
         // The headlight comes from above and to the left of the viewer, wherever it stands.
-        let forward = (camera.target - eye).normalized()
-        let right   = forward.cross({0, 1, 0}).normalized()
+        let forward = cameraFrame.forward
+        let right   = cameraFrame.right
         let up      = right.cross(forward)
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
 
@@ -333,9 +335,8 @@ internal impl Renderer
         frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0]
 
         prepared.lightingBounds = bounds ? deref bounds : Bounds{}
-        let range = camera.depthRange()
-        prepared.lightView = {view: cameraFrame.view, projection: cameraFrame.projection, nearPlane: range.nearPlane,
-                              farPlane: range.farPlane, width: cameraFrame.width, height: cameraFrame.height,
+        prepared.lightView = {view: cameraFrame.view, projection: cameraFrame.projection, nearPlane: cameraFrame.nearPlane,
+                              farPlane: cameraFrame.farPlane, width: cameraFrame.width, height: cameraFrame.height,
                               exposure: .settings.exposure.scale}
 
         prepared.fogShadows = cameraFrame.screenSpace and
@@ -413,7 +414,8 @@ internal impl Renderer
                                      .settings.exposure.scale,
                                      cameraFrame.jitter,
                                      cameraFrame.jitterPhases,
-                                     cameraFrame.lens)
+                                     cameraFrame.lens,
+                                     projectionShift(cameraFrame.projection))
             prepared.frame.lens.z = .temporal.previousLens.x
             prepared.frame.lens.w = .temporal.previousLens.y
             try .screenSpace.prepare(.device)
@@ -681,7 +683,7 @@ private impl Renderer
 
         // The preparation of the frame's draws begins once the frame before has declared its
         // passes: on the calling thread, which waits for that, when it may run beside them.
-        let beginPreparation = func|renderer, previous, slot, input, frame|(_: Threading.TaskJob) fail
+        let beginPreparation = func|renderer, previous, slot, frame|(_: Threading.TaskJob) fail
         {
             if slot.early
             {
@@ -696,7 +698,7 @@ private impl Renderer
                 renderer.shadows.retainedViews = 0
             }
 
-            renderer.beginPreparation(input, frame, ref slot.bounds)
+            renderer.beginPreparation(frame, ref slot.bounds)
         }
 
         let begin = slot.early ? graph.addCaller(beginPreparation) : jobs.device(beginPreparation)

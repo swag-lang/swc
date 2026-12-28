@@ -69,6 +69,25 @@ Submit producers before views that sample them. For a feed that shows its own mo
 two targets so the producer can sample the previous frame. A sampled output is also available
 to custom passes through a texture table entry, [[Prism.IDevice.createTargetDescriptor]].
 
+## Keep the projection of a host camera
+
+Set `explicitCamera` to a [[Prism.RenderCamera]] when the host owns the pose or projection.
+For example, pair the scene camera's projection with the inverse of its node's rigid pose.
+The target sets the raster size. Its dimensions do not change the supplied projection.
+Give Prism the unjittered projection so its own temporal effects can manage their jitter and
+previous matrices. Keep the same view handle across frames and reset it after a camera cut.
+
+```swag
+let camera = Prism.RenderCamera{view: cameraToWorld.inverted(),
+    projection: authoredCamera.projectionMatrix(viewportAspect)}
+let views: [1] Prism.RenderView = [{view: hostView, explicitCamera: ref camera,
+                                  target: target, settings: settings}]
+try renderer.renderViews(ref world, views)
+```
+
+Use the same explicit camera with [[Prism.Renderer.renderPicking]] to reconstruct picked
+surfaces from the unjittered projection.
+
 ## Recover a partially submitted batch
 
 Pass a writable slice of [[Prism.ViewSubmission]] entries to [[Prism.Renderer.renderViews]]

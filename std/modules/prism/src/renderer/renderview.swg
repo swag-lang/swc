@@ -19,7 +19,8 @@ impl RenderViewHandle
 // Renders one camera into a caller-owned target in [[Prism.Renderer.renderViews]].
 //
 // Reuse the handle for the same camera across frames to preserve its temporal history. The
-// target size defines the viewport and the camera's aspect ratio. A sampled target can be
+// target size defines the viewport and the orbit camera's aspect ratio. An explicit host
+// camera keeps its own projection. A sampled target can be
 // composed on screen, read by another view or read by custom passes through
 // [[Prism.IDevice.createTargetDescriptor]].
 struct RenderView
@@ -41,6 +42,7 @@ struct RenderView
         particleVolumes: [..] const ParticleVolume = [] // Volumetric particles borrowed for this draw.
         waterTime:   f64                               // Animation time in seconds, shared by its water bodies and finite at shader precision.
         wetnessFields: [..] const SurfaceWetnessField = []  // Extra wetness fields borrowed for this draw on the renderer's device.
+        explicitCamera: maybe *const RenderCamera         // Host camera borrowed for this draw. Null uses `camera`.
     }
 }
 

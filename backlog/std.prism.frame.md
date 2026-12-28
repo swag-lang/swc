@@ -31,7 +31,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   No mixed generations, missed removals or stale picks occur. Document when the game may
   overwrite CPU inputs and when each GPU allocation may be reused. Bound storage under
   sustained producer pressure and measure full-copy frequency and bytes per tick.
-- Related: std.prism.frame.001, std.prism.196, std.prism.geometry.033, std.prism.frame.019,
+- Related: std.prism.frame.001, std.prism.196, std.prism.frame.019,
   std.prism.frame.020, std.prism.frame.021, std.prism.frame.024
 
 ### std.prism.frame.003 — Drive visual time independently of simulation and presentation rate
@@ -46,7 +46,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Done when: At 30, 60 and 120 Hz, matched simulation samples agree within documented
   tolerances. Pause and slow motion preserve the chosen UI and streaming behavior. No effect
   advances twice for a second camera. Previous transforms follow each view's last valid frame.
-- Related: std.prism.058, std.prism.088, std.prism.geometry.033, std.prism.streaming.172
+- Related: std.prism.058, std.prism.088, std.prism.streaming.172
 
 ### std.prism.frame.004 — Compose Prism jobs with the host task graph
 
@@ -274,7 +274,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   Compare depth, exposure, velocity, LOD, shadows and deformation with serial rendering
   after skipping a view, a camera cut and cancellation. Verify a repeated HUD remains safe
   and the last valid history belongs to the correct camera.
-- Related: std.prism.088, std.prism.189, std.prism.frame.002, std.prism.geometry.033
+- Related: std.prism.088, std.prism.189, std.prism.frame.002
 
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 

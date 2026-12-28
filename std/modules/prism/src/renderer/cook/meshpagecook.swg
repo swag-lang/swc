@@ -77,7 +77,7 @@ namespace MeshPageCook
     const ClusterTriangles = 192_u64
     const NoGroup          = Swag.U32.Max
     const SharedPosition   = NoGroup - 1     // Owner of a position several groups of a pass hold: it is locked.
-    const LayoutVersion    = 8_u32           // Normal cones enclose the triangles that the pages decode to.
+    const LayoutVersion    = 9_u32           // Pages can keep the lengths of shading frame vectors.
 
     // Clusters a group merges: enough to reduce across inner boundaries, few enough to stay local.
     const GroupClusters    = 8_u64

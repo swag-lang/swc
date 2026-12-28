@@ -53,7 +53,7 @@ using Core, Core.Math
     let part = ref proxy.primitives[0]
     Swag.require(part.material == 0 and part.positions.count == 8 and part.indices.count == 12)
     Swag.require(part.indices[6] == 4 and part.indices[7] == 6 and part.indices[8] == 5)
-    Swag.require(part.tangents[4].x == -1 and part.tangents[4].w == -1)
+    Swag.require(part.tangents[4].x == -2 and part.tangents[4].w == -1)
     Swag.require(part.normals[4].z == 1 and part.colors[4].x == 1)
     Swag.require(part.texCoordSets[0].count == 8 and part.texCoordSets[0][4].y == 1)
 

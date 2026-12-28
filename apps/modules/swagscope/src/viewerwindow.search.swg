@@ -998,7 +998,10 @@ impl ViewerWindow
         if not inlineTrace
         {
             .searchShown = true
-            .searchBar.show()
+            if not .searchBar.isLocallyVisible()
+            {
+                discard .app().animator.arrive(.searchBar, {0, -.themeMetrics().motion_AnchorTravel})
+            }
         }
 
         if .searchComparison != .lineComparison()
@@ -1047,7 +1050,7 @@ impl ViewerWindow
             .refreshSearchHighlight()
         }
 
-        .searchBar.hide()
+        discard .app().animator.leave(.searchBar)
         .updateDocumentInsets()
         .documentHost.applyLayout()
         .layoutFloatingParts()

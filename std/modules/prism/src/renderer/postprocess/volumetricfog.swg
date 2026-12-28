@@ -361,12 +361,9 @@ impl ScreenSpaceLighting
         graph.write(composing, sceneColor)
         recorders.add(ref .fogCompose)
 
-        // The near depth of the volume, as the shaders find it: the camera's near plane, or a
-        // hundredth of the far depth.
-        let projection = camera.projection.m
-        let view       = camera.view.m
-        let nearPlane  = projection[2, 3] == 0 ? (projection[3, 2] + 1) / projection[2, 2] : projection[3, 2] / (projection[2, 2] - 1)
-        let near       = Math.max(nearPlane, far * 1e-2)
+        // Match the near plane used for volume bins and by the fog shaders.
+        let view = camera.view.m
+        let near = camera.nearPlane
         .fogBounds = {near, far}
         return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
                 view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}
@@ -446,13 +443,12 @@ impl ScreenSpaceLighting
 
         // A volume that ends at or before the near plane keeps a thin range past it, so that the
         // slices stay finite and the medium beyond starts there.
-        let projection = camera.projection.m
-        let nearPlane  = camera.lens.y != 0 ? camera.lens.x : projection[3, 2] / (projection[2, 2] - 1)
-        let far        = Math.max(Math.max(settings.maxDistance, 0.01), nearPlane * FogLeastRange)
-        let volume     = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
+        let nearPlane = camera.nearPlane
+        let far       = Math.max(Math.max(settings.maxDistance, 0.01), nearPlane * FogLeastRange)
+        let volume    = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
                                      format: .Rgba16Float, mipmaps: false, storage: true}
 
-        let grid = FogVolumeGrid{columns, rows, slices, Math.max(nearPlane, far * 0.01), far}
+        let grid = FogVolumeGrid{columns, rows, slices, nearPlane, far}
         let volumes = try .uploadFogVolumes(device, world, camera, grid, particles, settings.particleLimit)
         if not hasSceneFog and not volumes.particles
         {

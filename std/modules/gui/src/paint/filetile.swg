@@ -84,6 +84,9 @@ struct Options
         // borrows its arguments only for this call, and must restore any painter state it changes.
         // It is not called when captions are hidden or no leading metadata space remains.
         factsPainter: maybe func||(*Wnd, *Painter, Math.Rectangle)
+
+        hoverOpacity:     f32 = 1     // Strength of the hovered background, from zero to one.
+        selectionOpacity: f32 = 1     // Strength of the selection ring, from zero to one.
     }
 }
 
@@ -163,15 +166,18 @@ func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *c
     let cellRadius = radius + metrics.fileTile_CellPadding
     if options.selected
     {
-        painter.fillRoundRect(cell, cellRadius, cellRadius, options.hovered ? colors.fileTile_SelectedHotBk : colors.fileTile_SelectedBk)
+        let ground = options.hovered ? Color.lerp(colors.fileTile_SelectedBk, colors.fileTile_SelectedHotBk, options.hoverOpacity) : colors.fileTile_SelectedBk
+        painter.fillRoundRect(cell, cellRadius, cellRadius, ground)
         let line = metrics.fileTile_SelectionLine
         var edge = cell
         edge.inflate(-line * 0.5)
-        painter.drawRoundRect(edge, cellRadius - line * 0.5, cellRadius - line * 0.5, colors.fileTile_SelectedLine, line)
+        let ink = colors.fileTile_SelectedLine
+        painter.drawRoundRect(edge, cellRadius - line * 0.5, cellRadius - line * 0.5, fadeColor(ink, options.selectionOpacity), line)
     }
     else if options.hovered
     {
-        painter.fillRoundRect(cell, cellRadius, cellRadius, colors.fileTile_HotBk)
+        let hot = colors.fileTile_HotBk
+        painter.fillRoundRect(cell, cellRadius, cellRadius, fadeColor(hot, options.hoverOpacity))
     }
 
     if content.folder

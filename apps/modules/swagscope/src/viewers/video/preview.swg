@@ -156,7 +156,11 @@ impl TimelinePreview
         let height = mono.height + 8 + (.picture.y > 0 ? .picture.y + PreviewPadding : 0)
         .setPosition({Math.round(Math.clamp(center - width * 0.5, room.x, room.right() - width)),
                       Math.round(Math.max(bottom - height, room.y)), Math.ceil(width), Math.ceil(height)})
-        .show()
+        if not .isLocallyVisible()
+        {
+            discard .app().animator.fadeIn(me, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
+
         .invalidate()
     }
 }
@@ -334,7 +338,11 @@ impl Panel
         .previewWanted.store(place)
         if seconds < 0
         {
-            .preview?.hide()
+            if .preview and .preview.isLocallyVisible()
+            {
+                discard .app().animator.leave(.preview)
+            }
+
             return
         }
 

@@ -1,5 +1,47 @@
 using Core, Pixel, Gui.Properties
 
+// Single-axis sheets draw their own rows without a ScrollWnd. Keep their wheel
+// destination separate from the position currently used for paint and hit tests.
+internal struct RowGlide
+{
+    motion: AnimationHandle
+    target: f32
+}
+
+impl RowGlide
+{
+    mtd step!{T is Wnd}(host: *T, position, delta, limit: f32, smooth: bool, update: func||(*T, f32))
+    {
+        let wnd: *Wnd = host
+        let animator = ref wnd.app().animator
+        let running  = animator.isActive(.motion)
+        let forward  = running and smooth and (.target - position) * delta > 0
+        let next     = Math.clamp((forward ? .target : position) + delta, 0, limit)
+        if running and smooth and next == .target
+        {
+            return
+        }
+
+        if not smooth or next == position
+        {
+            animator.cancel(.motion)
+            if next != position
+            {
+                update(host, next)
+                wnd.invalidate()
+            }
+
+            return
+        }
+
+        .target = next
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(wnd.themeMetrics().motion_QuickSeconds)
+        options.easing   = .EaseOut
+        .motion = animator.animateF32(host, AnimationChannel.from("Gui.Rows.Scroll"), position, next, update, options)
+    }
+}
+
 // Configures scrollbar presentation and visibility.
 #[Swag.EnumFlags]
 public enum ScrollWndFlags
@@ -141,14 +183,7 @@ public impl IWnd for ScrollWnd
         switch evt.kind
         {
         case .Wheel:
-            if evt.modifiers & .Shift or not .needV
-            {
-                .setScrollPos(.view.scrollPos.x - (evt.delta.y * .horizontalScrollStep), .view.scrollPos.y)
-            }
-            else
-            {
-                .setScrollPos(.view.scrollPos.x, .view.scrollPos.y - (evt.delta.y * .verticalScrollStep))
-            }
+            .wheelStep(evt.delta.y, evt.modifiers & .Shift or not .needV)
 
         case .Leave:
             if .isMoving
@@ -209,6 +244,7 @@ public impl IWnd for ScrollWnd
             .hitTest(evt.surfacePos)
             if evt.button == .Middle
             {
+                .setScrollPos(.scrollPosition())
                 .isGrabbing      = true
                 .grabbingPos     = evt.surfacePos
                 .oldMouseCapture = .mouseCapture()
@@ -217,6 +253,7 @@ public impl IWnd for ScrollWnd
             }
             else if evt.button == .Left and (.isHotV or .isHotH or .isHotBarV or .isHotBarH)
             {
+                .setScrollPos(.scrollPosition())
                 .isMoving = true
                 if .isHotV
                 {
@@ -398,6 +435,49 @@ public impl IWnd for ScrollWnd
 
 impl ScrollWnd
 {
+    // Compose notches on the destination. On reversal, discard the untravelled
+    // distance on that axis so the first opposite notch moves back immediately.
+    internal mtd wheelStep(delta: f32, horizontal: bool)
+    {
+        if delta == 0 or .isMoving or .isGrabbing
+        {
+            return
+        }
+
+        let position = .scrollPosition()
+        let direct   = Math.trunc(delta) != delta
+        var target   = direct ? position : .scrollTarget()
+        if horizontal
+        {
+            let step = -delta * .horizontalScrollStep
+            if (target.x - position.x) * step < 0
+            {
+                target.x = position.x
+            }
+
+            target.x += step
+        }
+        else
+        {
+            let step = -delta * .verticalScrollStep
+            if (target.y - position.y) * step < 0
+            {
+                target.y = position.y
+            }
+
+            target.y += step
+        }
+
+        if direct
+        {
+            .setScrollPos(target)
+        }
+        else if target != .scrollTarget()
+        {
+            .smoothScrollTo(target)
+        }
+    }
+
     mtd barClientRect()->Math.Rectangle
     {
         var result = .paddedClientRect()

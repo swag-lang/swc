@@ -507,6 +507,8 @@ struct WaveformView
     inspection:       WaveformAxis       // A local time window, suspended while a scene supplies its own axis.
     detail:           WaveformDetail     // The bounded, decoded portion inside the current inspection.
     sourcePosition:   f32
+    seekPosition:     f32
+    seekPresence:     f32
     loopStart:        f64 = -1              // Source seconds, negative without a loop start.
     loopEnd:          f64 = -1              // Source seconds, negative while only the start is set.
     marks:            Array!{WaveMark}      // Markers of the recording, by time.
@@ -517,6 +519,23 @@ struct WaveformView
 
 impl WaveformView
 {
+    // Mark the point chosen by the reader. Playback continues on its own clock.
+    mtd indicateSeek(seconds: f32)
+    {
+        if not .isVisible() or .app().isReducedMotion()
+        {
+            return
+        }
+
+        .seekPosition = seconds
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_PanelSeconds)
+        options.easing   = .EaseIn
+        let channel = AnimationChannel.from("Scope.Sound.Seek")
+        discard .app().animator.animateF32(me, channel, 1, 0, func(wave, value) { wave.seekPresence = value }, options,
+            func|wave = me|(_) { wave.seekPresence = 0 })
+    }
+
     // Returns how many bars the wave stands as across its width.
     mtd barCount()->u64 => cast(u64, Math.max(Math.floor((.clientRect().width + BarGap) / (BarWidth + BarGap)), 1))
 
@@ -939,6 +958,17 @@ private impl IWnd for WaveformView
                 {
                     paintWaveBar(painter, bottomLane, x, peaks[1], color)
                 }
+            }
+        }
+
+        if .seekPresence > 0 and axis.span > 0 and bars.width > 0
+        {
+            let at = axis.fraction(.seekPosition)
+            if at >= 0 and at <= 1
+            {
+                let width = .themeMetrics().wnd_BorderSize
+                let x     = bars.x + at * Math.max(0, bars.width - width)
+                painter.fillRect({x, bars.y, width, bars.height}, colors.arc.withAlphaF32(.seekPresence))
             }
         }
 
@@ -2399,6 +2429,11 @@ impl Panel
         where ends .backHistory
     {
         .seekSeconds(seconds, remember)
+        if .waveform != null and .elapsed == Math.clamp(seconds, 0, .duration)
+        {
+            .waveform.indicateSeek(.elapsed)
+        }
+
         if .sceneSeek
         {
             .sceneSeek(seconds)

@@ -8,6 +8,7 @@ private struct SceneTabFrame
     rect:     Math.Rectangle
     label:    String
     glyph:    Icon
+    hover:    f32 = 1
     opacity:  f32 = 1
     more:     bool
     raised:   bool
@@ -20,6 +21,7 @@ private struct SceneTabFrame
 struct SceneTabsPresentation
 {
     using wnd:  Wnd
+    hoverOpacity: f32 = 1
     late tabs:  *SceneTabs
     origin:     Array!{SceneTabFrame}
     painted:    Array!{SceneTabFrame}
@@ -116,6 +118,7 @@ impl SceneTabsPresentation
         result.more     = more
         result.active   = not more and item.scene == tabs.workspace.active
         result.raised   = result.active or index == tabs.hovered
+        result.hover    = result.active ? 1 : .hoverOpacity
         result.close    = tabs.showsClose(index)
         result.closeHot = index == tabs.hovered and tabs.closeHot
         if more
@@ -150,7 +153,7 @@ impl SceneTabsPresentation
         if frame.raised
         {
             let ground = frame.active ? colors.tabItem_PushButtonSelected : colors.raised
-            painter.fillRoundRect(rect, corner, corner, ink(ground, frame.opacity))
+            painter.fillRoundRect(rect, corner, corner, ink(ground, frame.opacity * frame.hover))
         }
 
         let stroke = metrics.wnd_BorderSize

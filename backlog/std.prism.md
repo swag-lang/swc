@@ -453,7 +453,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   tolerances and 1,000 skinned characters meet a declared frame budget on named hardware.
   Publish the rig, view and pass configuration, CPU and GPU costs and frame p95.
 - Related: std.prism.animation.001, std.prism.animation.002, std.prism.animation.003,
-  std.prism.geometry.033, std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
+  std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
 
 ### std.prism.026 — Report the cost of every pass and job
 
@@ -727,9 +727,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
 - Tags: #feature #gpu #rendering #3d
-- Next: Combine the physical sky and local medium in Sponza and a valley with a lake. Start with
-  the transmission controls in std.prism.postprocess.009 and std.prism.postprocess.013, then
-  verify the clear atmosphere before adding local density. Lock exposure and capture noon and
+- Next: Combine the physical sky and local medium in Sponza and a valley with a lake.
+  Verify the clear atmosphere before adding local density. Lock exposure and capture noon and
   grazing light with and without clouds.
 - Evidence: The Preetham dome and the height profile have separate controls. Blended surfaces
   already read FogTail in blended.swg. Glass reflection, refraction and reflected sky each need

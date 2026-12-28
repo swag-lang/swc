@@ -956,8 +956,8 @@ internal impl RenderWorld
         }
     }
 
-    // Camera dithering draws both levels during a fade. Transport follows
-    // the majority representation, preferring detail at an exact tie.
+    // Camera dithering draws both levels during a fade. Ray tracing and
+    // shadow maps follow the majority representation, preferring detail at a tie.
     func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)
 
     // Publishes a new revision after adding, removing or moving instances. Disjoint writers
@@ -1478,14 +1478,14 @@ internal impl RenderWorld
     const MinCullBatch = CullBatch / 2
 
     // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
-    // seen through `planes`.
+    // seen through `planes`. With `shadows`, only the majority side of an HLOD fade casts.
     //
     // An instance crossing a plane tests each of its primitives, so a large mesh of many parts,
     // such as a building, draws only the parts in view.
-    mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem})
+    mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem}, shadows = false)
         where ends items
     {
-        for slot in first until end
+        for slot in first until end where not shadows or tracesCell(.cellFades[slot])
         {
             .cullSlot(planes, slot, items)
         }
@@ -1493,14 +1493,14 @@ internal impl RenderWorld
 
     // Appends to `items` the primitives of the instances in `slots` that may be seen through
     // `planes`, except, for an undeformed instance, those `gpuDrawn` marks: the GPU culls and
-    // draws those ([[GpuCulling]]). With `moving`, a moving instance keeps every primitive too:
-    // the GPU leaves it to the CPU in the shadow views.
-    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, moving = false)
+    // draws those ([[GpuCulling]]). Shadow views also leave moving instances on the CPU and
+    // select only the majority side of a fade.
+    mtd const cullSlots(planes: CullPlanes, slots: [..] const u32, gpuDrawn: [..] const bool, items: *Array!{DrawItem}, shadows = false)
         where ends items
     {
-        for slot in slots
+        for slot in slots where not shadows or tracesCell(.cellFades[slot])
         {
-            if .isDeformed(slot) or .cellFades[slot] != 0 or (moving and .isMoving(slot))
+            if .isDeformed(slot) or .cellFades[slot] != 0 or (shadows and .isMoving(slot))
             {
                 .cullSlot(planes, slot, items)
             }

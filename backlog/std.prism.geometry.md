@@ -739,21 +739,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   reduction in the cone test work.
 - Related: std.prism.geometry.006
 
-### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
-
-- Tags: #bug #rendering #3d
-- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
-  children visible with complementary camera coverage. Shadow
-  draws can submit both sets at full coverage. A proxy that fills
-  an opening therefore blocks light through that opening until
-  it is hidden, even when the detailed opening is already visible.
-- Next: switch the caster representation once per fade direction
-  at a defined coverage threshold. Exercise both directions with
-  a proxy covering an arch and verify retained shadows at the switch.
-- Done when: standard and cached shadow maps use the same selected
-  representation, and reversing the fade updates the caster choice.
-- Related: std.prism.geometry.003, std.prism.shadows.007
-
 ### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
 
 - Tags: #test #validate #rendering #3d #streaming
@@ -767,38 +752,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: A regression checks vertex separation, winding, identical decoded shared
   positions and raster coverage on both paths. Record the page size cost of exact storage.
 - Related: std.prism.geometry.009, std.prism.geometry.043
-
-### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
-
-- Tags: #bug #rendering #3d
-- Evidence: the HLOD builder normalizes transformed normals
-  and tangents before storing them. Instance rendering interpolates
-  those transformed vectors before normalization. At the midpoint
-  between +X and +Z normals with an X scale of four, the two
-  paths give normals about 31 degrees apart even at ratio one.
-- Next: compare an instanced smooth triangle with its ratio-one
-  proxy under nonuniform scale and shear. Preserve the same
-  interpolation through proxy cooking and publication.
-- Done when: equivalent proxy and detailed surfaces produce matching
-  normals and normal-mapped shading within the encoding tolerance.
-- Related: std.prism.geometry.003, std.prism.geometry.027
-
-### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
-
-- Tags: #bug #rendering #3d
-- Evidence: the cameras of one `renderViews` batch share the
-  poses of the batch and of the batch before. A view left out
-  of a batch keeps its older camera and transforms, but its
-  next deformed draws still start from the last uploaded poses.
-  Their motion then covers less time than the camera's.
-- Next: draw two views across consecutive poses, leave one out
-  of a batch and draw both again. Either keep the poses a view
-  last drew or treat its deformation as having no history.
-- Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses. Compare velocity with the last
-  image of that view after gaps of 1, 3 and 10 batches. Cover a paused clip, morph-only
-  motion and a reused slot with no valid previous occupant for this view.
-- Related: std.prism.animation.003, std.prism.animation.014
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -1270,7 +1223,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Report reserved and emitted entries, count and scatter cost, p99 shadow
   time and peak memory. Preserve shadow depth and filtered coverage against independent
   per-light culling, including cache invalidation and transitions between caster levels.
-- Related: std.prism.geometry.001, std.prism.geometry.021, std.prism.geometry.027
+- Related: std.prism.geometry.001, std.prism.geometry.021
 
 ### std.prism.geometry.110 — Cap late cluster test storage independently of dispatch size
 
@@ -1330,7 +1283,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Publish peak doubled triangles, shaded area, p95 GPU time, transition delay,
   single-pixel and block changes before and after temporal resolve. Bound starvation and
   verify consistent depth, velocity and selected-frame picks through a reversal.
-- Related: std.prism.geometry.027, std.prism.geometry.033, std.prism.geometry.035,
+- Related: std.prism.geometry.035,
   std.prism.geometry.037
 
 ### std.prism.geometry.114 — Bound visibility resolve storage at high internal resolutions
@@ -1405,7 +1358,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   bidirectional surface deviation and silhouette loss against original geometry.
   Reject a proxy that seals a visible opening, exposes a seam or loses coverage while
   mounting. Document when joint reduction is suitable and when to retain source groups.
-- Related: std.prism.geometry.003, std.prism.geometry.031, std.prism.geometry.043,
+- Related: std.prism.geometry.003, std.prism.geometry.043,
   std.prism.geometry.074, std.prism.geometry.084
 
 ### std.prism.geometry.119 — Choose the impostor handoff by angular and silhouette error
@@ -1419,7 +1372,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   mismatch and silhouette error alongside resident bytes, alpha overdraw and GPU time.
   Specify entry and exit distances per asset class at a declared output error and
   verify continuous coverage with a missing atlas and a reversed transition.
-- Related: std.prism.geometry.003, std.prism.geometry.027, std.prism.geometry.113
+- Related: std.prism.geometry.003, std.prism.geometry.113
 
 ### std.prism.geometry.120 — Scale traced geometry updates with changed placements
 

@@ -492,6 +492,7 @@ internal impl Renderer
         if keepsTemporal
         {
             .temporal.finish(world)
+            .previousPoseUpload = .deformation.frameArray().serial
             .temporal.wind = .viewPreparation.frame.wind
             .temporal.meshWindRevision = world.meshWindRevision
         }

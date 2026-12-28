@@ -167,6 +167,7 @@ impl HlodCook
         base.add("build", build.toSlice())
         base.add("geometry code generation", geometryCookCodegen())
         base.addNumber("simplifier", MeshSimplifier.CookVersion)
+        base.addNumber("affine shading frame", 1)
         base.addNumber("ratio", cast #bit (u32, ratio))
         base.addNumber("error", cast #bit (u32, maxError))
         var builders: Array!{Cook.KeyBuilder}

@@ -48,8 +48,9 @@ using Core, Gui
     Swag.require(explorer.shown.isEmpty() and explorer.emptyListingMessage() == appStrings().explore_OnlyHidden)
     Swag.require(not explorer.emptyClear.isLocallyVisible())
 
-    window.applyHiddenItems(true)
-    Swag.require(explorer.shown.count == 1)
+    Swag.require(explorer.emptyReveal.isLocallyVisible())
+    host.click(explorer.emptyReveal.surfaceRect().center())
+    Swag.require(explorer.shown.count == 1 and not explorer.emptyReveal.isLocallyVisible())
     let saved = saveViewerState(window)
     window.applyHiddenItems(false)
     loadViewerState(window, saved.toSlice())

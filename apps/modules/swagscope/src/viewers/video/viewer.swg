@@ -1957,7 +1957,11 @@ private impl Panel
         }
 
         .veilsShown = false
-        .helpLine?.hide()
+        if .helpLine
+        {
+            discard .app().animator.leave(.helpLine)
+        }
+
         .services.chromeChanged(me)
     }
 

@@ -288,7 +288,9 @@ struct AppStrings
     explore_Source:                string = "Source"
     explore_FileTags:              string = "File tags"
     explore_ReadFailed:            string = "The folder could not be read."           // Heading above a folder-listing error.
-    explore_Empty:                 string = "No files to show"                        // Exploration control or status.
+    explore_ShowHidden:            string = "Show hidden items"
+    explore_Renamed:               string = "Renamed to %"
+    explore_Empty:                 string = "This folder is empty."                        // Exploration control or status.
     explore_NoContents:            string = "This file holds nothing to explore."     // Empty contents of a document.
     explore_NoMatches:             string = "No files match this filter."             // Empty filtered folder.
     explore_Location:              string = "Location"                                // Column naming the folder of a search result.

@@ -24,9 +24,8 @@ struct FogSlices
 
 impl FogSlices
 {
-    // Returns the `count` slices of a view that end at the depth `far`. They start at the near plane, or further when it is so near that the
-    // slices would crowd in front of the camera.
-    func of(view: *const ScreenView, count: u32, far: f32)->FogSlices => .between(Swag.max(view.linearDepth(0), far * 0.01), count, far)
+    // Returns the logarithmic slices between the view's near plane and `far`.
+    func of(view: *const ScreenView, count: u32, far: f32)->FogSlices => .between(view.linearDepth(0), count, far)
 
     func between(near: f32, count: u32, far: f32)->FogSlices => {near, Swag.log(far / near) / cast(f32, count)}
 

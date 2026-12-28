@@ -84,9 +84,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let valid = sum or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref scalar)
-    if grid and (not valid or source.name != 0)
+    if grid and not valid
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 destination array for a grid"})
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input"})
         return
     }
 
@@ -134,8 +134,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     discard loadContext(program)
-    let entry  = grid ? "__parallelGridKernel" : affine ? "__parallelFill" : source.name != 0 ? "__parallelTransform" : "__parallelKernel"
-    let symbol = program.find(runtimeScope(program), program.names.intern(entry))
+    let transform  = source.name != 0
+    let rangeEntry = affine ? "__parallelFill" : transform ? "__parallelTransform" : "__parallelKernel"
+    let gridEntry  = transform ? "__parallelGridTransform" : "__parallelGridKernel"
+    let entry      = grid ? gridEntry : rangeEntry
+    let symbol     = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -158,20 +161,31 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if grid
+    if transform
+    {
+        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+        if input.isError()
+        {
+            return
+        }
+
+        let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
+        if grid
+        {
+            let columns = Operand.value(Native.U32, width)
+            let rows    = Operand.value(Native.U32, height)
+            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Void, {}, node, errorState(body))
+        }
+        else
+        {
+            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Void, {}, node, errorState(body))
+        }
+    }
+    else if grid
     {
         let columns = Operand.value(Native.U32, width)
         let rows    = Operand.value(Native.U32, height)
         discard emitCall(body, .Call, targetOf(program, index), [shader, values, columns, rows], Native.Void, {}, node, errorState(body))
-    }
-    else if source.name != 0
-    {
-        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
-        if not input.isError()
-        {
-            let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
-            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Void, {}, node, errorState(body))
-        }
     }
     else
     {
@@ -353,8 +367,10 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
-    let words = scalar != 0 ? 5_u32 : source != 0 ? 4_u32 : 3_u32
-    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: grid ? "ParallelGridPush" : scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"})
+    let words     = scalar != 0 ? 5_u32 : source != 0 ? 4_u32 : 3_u32
+    let rangePush = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
+    let gridPush  = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
+    device.layouts.add(IrLayout{kind: .Structure, size: words * 4, count: words, name: grid ? gridPush : rangePush})
     device.members.add(IrLayoutMember{"values", 0, 0})
     device.members.add(IrLayoutMember{grid ? "width" : "count", 4, 0})
     device.members.add(IrLayoutMember{grid ? "height" : "first", 8, 0})
@@ -436,7 +452,7 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
 
     if source != 0 and not inputs.used
     {
-        return body.reject(.SemaErrParallelGpu, node, {"what", "an access to the captured input at the loop index"})
+        return body.reject(.SemaErrParallelGpu, node, {"what", grid ? "an access to the captured input at cell.index" : "an access to the captured input at the loop index"})
     }
 
     let output = elementAddress(ref builder, push, offset, 0, 0)
@@ -533,9 +549,9 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     if tree.kindOf(node) == .IndexExpr and inputs.source != 0
     {
         if not named(body, tree.child(node, Slot.IndexExpr.Value), inputs.source) or
-           not named(body, tree.child(node, Slot.IndexExpr.Index), inputs.index)
+           not flatIndex(body, tree.child(node, Slot.IndexExpr.Index), inputs.index, inputs.y != NoValue)
         {
-            return refuseKernel(body, node, "an access to the captured input at the loop index")
+            return refuseKernel(body, node, inputs.y != NoValue ? "an access to the captured input at cell.index" : "an access to the captured input at the loop index")
         }
 
         inputs.used = true

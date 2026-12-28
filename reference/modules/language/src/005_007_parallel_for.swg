@@ -89,6 +89,12 @@ With '#gpu', capture one fixed array of 'u32' by reference. Write to
 checks both coordinates before computing the flat address. The number of
 cells must fit in 'u32' and in the destination array. A zero width or
 height succeeds even without a device.
+
+To transform a grid, add one 'const' input array of 'u32'. Use 'cell.index'
+for every read and for the single output write. The two views must cover
+the grid and their active regions must be disjoint. With an input, one
+additional 'u32' value can be captured. It is evaluated once on the host.
+The same arithmetic checks as for numeric ranges apply.
 */
 #test
 {
@@ -105,6 +111,28 @@ height succeeds even without a device.
     {
         pixels[cell.index] = 100 * cell.y + cell.x
     }
+}
+
+#test
+{
+    var input, output: [15] u32
+    let shape = Swag.grid2(5, 3)
+    let mask = 255_u32
+    input[14] = 257
+    catch parallel for #gpu |const input, ref output, mask| at in shape
+    {
+        output[at.index] = (input[at.index] & mask) ^ at.x ^ at.y
+    }
+    as error
+    {
+        Swag.require(error is Swag.ParallelComputeUnavailable)
+        parallel for #cpu |const input, ref output, mask| at in shape
+        {
+            output[at.index] = (input[at.index] & mask) ^ at.x ^ at.y
+        }
+    }
+
+    Swag.require(output[14] == 7 and input[14] == 257)
 }
 
 /**

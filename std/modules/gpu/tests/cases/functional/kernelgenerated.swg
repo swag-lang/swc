@@ -124,3 +124,58 @@ private func runGrid(shader: *const Swag.ShaderCode, values: [..] u32, width, he
         }
     }
 }
+
+private func runGridTransform(shader: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+{
+    let cpu = try CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    try parallelGridTransformOn(cpu, shader, values, source, width, height, scalar)
+}
+
+#test
+{
+    Swag.registerParallelGridTransformProvider(ref runGridTransform)
+    defer Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
+    var input: [101] u32
+    var actual, expected: [105] u32
+    for i in input.count
+    {
+        input[i] = cast(u32, i) * 7211 + 41
+    }
+
+    let shape = Swag.grid2(9, 11)
+    parallel for #cpu |const input, ref expected| at in shape
+    {
+        expected[at.index] = (input[at.index] & 255) + at.x + 100 * at.y
+    }
+
+    expect parallel for #gpu |ref actual, const input| at in shape
+    {
+        actual[at.index] = (input[at.index] & 255) + at.x + 100 * at.y
+    }
+
+    for value, i in actual
+    {
+        Swag.require(value == expected[i])
+    }
+
+    let scale = 0x9E3779B9_u32
+    parallel for #cpu |const input, scale, ref expected| at in shape
+    {
+        expected[at.index] = (input[at.index] * #wrap scale) ^ cast(u32, at.index)
+    }
+
+    expect parallel for #gpu |scale, const input, ref actual| at in shape
+    {
+        actual[at.index] = (input[at.index] * #wrap scale) ^ cast(u32, at.index)
+    }
+
+    for value, i in actual
+    {
+        Swag.require(value == expected[i])
+        if i < input.count
+        {
+            Swag.require(input[i] == cast(u32, i) * 7211 + 41)
+        }
+    }
+}

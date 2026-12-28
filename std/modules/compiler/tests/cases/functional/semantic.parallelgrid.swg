@@ -94,7 +94,7 @@
     let expected =
         """
             5:27 sema_err_cannot_cast: cannot cast from 'Grid2' to 'u64'
-            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 destination array for a grid
+            6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input
             7:46 sema_err_field_readonly: field 'x' of 'GridIndex2' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl GridIndex2' or through a public method
             """
     expectMessages(source, expected)
@@ -167,6 +167,67 @@
         """
             4:61 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at cell.index
             5:77 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            """
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        #raw """
+            var calls, reads: u32
+            func mask()->u32
+            {
+                reads += 1
+                return 17
+            }
+            func observe(shader: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+            {
+                calls += 1
+                Swag.require(width == 9 and height == 7 and values.count == 63 and source.count == 63)
+                Swag.require(shader.hasResourceInfo and shader.resources.count == 2)
+                for r in shader.resources { Swag.require(r.descriptorOffset == 12 ? r.access == .Read : r.descriptorOffset == 0 and r.access == .Write) }
+                Swag.print(shader.constantSize, " ", scalar, "\n")
+                if scalar != 0 { fail Swag.BaseError{"provider"} }
+            }
+            #main
+            {
+                var a: [70] u32
+                var b: [64] u32
+                let shape = Swag.grid2(9, 7)
+                expect parallel for #gpu |ref a, const b| at in Swag.grid2(0, 7) { a[at.index] = b[at.index] }
+                catch parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.index] }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                Swag.registerParallelGridTransformProvider(ref observe)
+                expect parallel for #gpu |const b, ref a| at in shape { a[at.index] = b[at.index] ^ at.y }
+                catch parallel for #gpu |ref a, bits = mask(), const b| at in shape { a[at.index] = b[at.index] ^ bits }
+                as e { Swag.require(e is Swag.BaseError); Swag.print("failure\n") }
+                catch parallel for #gpu |ref a, const src = a| at in shape { a[at.index] = src[at.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overlap\n") }
+                catch parallel for #gpu |ref a, const b| at in Swag.grid2(10, 7) { a[at.index] = b[at.index] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("bounds\n") }
+                Swag.require(calls == 2 and reads == 1)
+            }
+            """
+    expectOutput(source, "unavailable\n16 0\n20 17\nfailure\noverlap\nbounds\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, b: [70] u32
+                let shape = Swag.grid2(9, 7)
+                expect parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.x] }
+                expect parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.index] + 1 }
+            }
+            """
+    let expected =
+        """
+            5:75 sema_err_parallel_gpu: 'parallel for #gpu' needs an access to the captured input at cell.index
+            6:75 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
             """
     expectMessages(source, expected)
 }

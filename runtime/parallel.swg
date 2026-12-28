@@ -1507,6 +1507,18 @@ internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begi
     try provider(kernel, values[begin until past], cast(u32, begin))
 }
 
+// Both views cover the same number of u32 elements, checked to fit the device index.
+private func checkParallelTransform(read: [..] const u32, write: [..] u32) fail
+{
+    let readAddress  = cast(u64, read.buffer)
+    let writeAddress = cast(u64, write.buffer)
+    let distance = readAddress <= writeAddress ? writeAddress - readAddress : readAddress - writeAddress
+    if distance < read.count * #sizeof(u32)
+    {
+        fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
+    }
+}
+
 private alias ParallelTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32) fail
 private var g_ParallelTransformProvider: maybe ParallelTransformProvider
 
@@ -1531,13 +1543,7 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
 
     let read  = source[begin until past]
     let write = values[begin until past]
-    let readAddress  = cast(u64, read.buffer)
-    let writeAddress = cast(u64, write.buffer)
-    let distance = readAddress <= writeAddress ? writeAddress - readAddress : readAddress - writeAddress
-    if distance < (past - begin) * #sizeof(u32)
-    {
-        fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
-    }
+    try checkParallelTransform(read, write)
 
     g_ParallelComputeLock.lock()
     let provider = g_ParallelTransformProvider
@@ -1585,6 +1591,47 @@ internal func __parallelGridKernel(kernel: *const ShaderCode, values: [..] u32, 
     }
 
     try provider(kernel, values[until count], width, height)
+}
+
+private alias ParallelGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32, u32) fail
+private var g_ParallelGridTransformProvider: maybe ParallelGridTransformProvider
+
+// Registers the optional synchronous provider for a grid with separate input and output.
+#[Swag.NoDoc]
+public func registerParallelGridTransformProvider(provider: ParallelGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > source.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
+    }
+
+    let read  = source[until count]
+    let write = values[until count]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, width, height, scalar)
 }
 
 private alias ParallelSumProvider = func([..] const u32)->u64 fail

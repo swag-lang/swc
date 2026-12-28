@@ -145,6 +145,55 @@ func parallelGridHardware(kernel: *const Swag.Shader.Code, values: [..] u32, wid
     try parallelGridOn(device, kernel, values, width, height)
 }
 
+private struct ParallelGridTransformPush
+{
+    values: Canvas.Elements!{u32}
+    width:  u32
+    height: u32
+    source: Canvas.ConstElements!{u32}
+}
+
+private struct ParallelGridTransformScalarPush
+{
+    values: Canvas.Elements!{u32}
+    width:  u32
+    height: u32
+    source: Canvas.ConstElements!{u32}
+    scalar: u32
+}
+
+func parallelGridTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+    where waits
+{
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    if kernel.constantSize == #sizeof(ParallelGridTransformPush)
+    {
+        let bind = func|width, height|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelGridTransformPush
+        {
+            return {target, width, height, source}
+        }
+
+        try compute.dispatchTransform(kernel, source, values, bind, width, height)
+        return
+    }
+
+    let bind = func|width, height, scalar|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelGridTransformScalarPush
+    {
+        return {target, width, height, source, scalar}
+    }
+
+    try compute.dispatchTransform(kernel, source, values, bind, width, height)
+}
+
+func parallelGridTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelGridTransformOn(device, kernel, values, source, width, height, scalar)
+}
+
 private const ParallelSumGroup = 64_u32
 private groupshared var ParallelSumLow: [ParallelSumGroup] u32
 private groupshared var ParallelSumHigh: [ParallelSumGroup] u32
@@ -248,5 +297,6 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)
+    Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
     Swag.registerParallelSumProvider(ref parallelSumHardware)
 }

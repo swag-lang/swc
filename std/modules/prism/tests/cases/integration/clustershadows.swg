@@ -408,7 +408,7 @@ func seededShadowViews(renderer: *const Renderer)->struct {views: u32, pages: u3
 }
 
 // Compares caster coverage and depth before camera rasterization and shading.
-func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
+func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase = "settled")
 {
     Swag.require(cpu.viewCount == seeded.viewCount)
     var cpuDepth, seededDepth: Array!{u8}
@@ -427,7 +427,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
             let fromCpu    = ((expected.y + row) * cpu.atlasSize + expected.x) * #sizeof(f32)
             let fromSeeded = ((actual.y + row) * seeded.atlasSize + actual.x) * #sizeof(f32)
             Swag.require(Memory.compare(cpuBytes + fromCpu, seededBytes + fromSeeded, rowBytes) == 0,
-                         "the seeded shadow caster depth differs from the CPU cut")
+                         Format.toString("shadow cascade % differs from the CPU cut during %", index, phase))
         }
     }
 }
@@ -473,7 +473,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
-    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "settled")
     Console.printf("seeded cluster shadows: % shadow views seed their casters, % clusters and % classic casters drawn, % views of the cut queued, % CPU casters against % on the CPU, the same shadow depth as the CPU's cut\n",
                    views.views,
                    draws.clusters,
@@ -524,7 +524,53 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
     expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     let restored = seededShadowViews(ref onGpu)
     Swag.require(restored.views > 0 and restored.views == onGpu.shadows.viewCount and restored.cpuCasters == 0)
-    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "restored classic layout")
+
+    // Retire the root after the previous frame has published its seed filter.
+    // The classic level remains resident throughout the transition.
+    cpu.finishFrames()
+    onGpu.finishFrames()
+    let cpuStream = unwrap cpu.meshStreaming
+    let gpuStream = unwrap onGpu.meshStreaming
+    let cpuIndex  = cpuStream.byPrimitive[0]
+    let gpuIndex  = gpuStream.byPrimitive[0]
+    cpu.retireMeshClusters(cpuStream, cpuIndex)
+    onGpu.retireMeshClusters(gpuStream, gpuIndex)
+
+    // Hold page re-admission for the fallback comparison. The classic levels can still draw.
+    cpuStream.meshes[cpuIndex].clustersFailed = true
+    gpuStream.meshes[gpuIndex].clustersFailed = true
+    Swag.require(not onGpu.seedsClusterCut(0) and onGpu.primitives[0].indexCount > 0)
+
+    // Fix the fallback at the coarsest classic level, which is already resident in both renderers.
+    cpu.setMeshLevelError(1e6)
+    cpu.setMeshShadowLevelError(1e6)
+    onGpu.setMeshLevelError(1e6)
+    onGpu.setMeshShadowLevelError(1e6)
+    cpu.dropRetainedShadows = true
+    onGpu.dropRetainedShadows = true
+    expect cpu.render(ref world, camera, target, {0, 0, 0, 1})
+    let classic = expect Prism.readTarget(gpu, target)
+    expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    let evicted = expect Prism.readTarget(gpu, target)
+    let stale = unwrap onGpu.frameSlots[onGpu.frameSlot].camera.clusterSeeds
+    Swag.require(stale.seeds[0] and not onGpu.seedsClusterCut(0), "the fallback frame did not use the old seed")
+    Swag.require(onGpu.drawnTriangles > 0 and evicted.pixels.toSlice() == classic.pixels.toSlice(),
+                 "the camera lost coverage after the seeded root was retired")
+    Swag.require(seededShadowViews(ref onGpu).views == 0 and cpuCasters(ref onGpu) > 0,
+                 "the shadow views lost the classic casters of the retired root")
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "root retirement")
+
+    cpuStream.meshes[cpuIndex].clustersFailed = false
+    gpuStream.meshes[gpuIndex].clustersFailed = false
+    cpu.setMeshLevelError(1)
+    cpu.setMeshShadowLevelError(1)
+    onGpu.setMeshLevelError(1)
+    onGpu.setMeshShadowLevelError(1)
+    discard drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
+    Swag.require(seededShadowViews(ref onGpu).views > 0 and shadowCutDraws(gpu, ref onGpu).clusters > 0)
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, "root re-admission")
 }
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and

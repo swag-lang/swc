@@ -712,25 +712,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   motion. Include the frame that publishes a background rebuild in the large-world case.
 - Related: std.prism.geometry.007
 
-### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
+### std.prism.geometry.021 — Verify eviction of a seeded cluster root across overlapping frames
 
 - Tags: #bug #robustness #gpu #rendering #3d #streaming
-- Evidence: camera culling can reuse a previous `ClusterSeedSet`
-  after a streaming admission drops a root page. That seed set
-  excludes the instance from CPU draws. The later GPU cut omits
-  its no-longer-resident root and does not create its classic
-  fallback bucket, so a visible mesh can disappear for the
-  transition frame despite a drawable classic proxy. The camera
-  now restores the classic draw before building its lists. The
-  focused mesh-cut test evicts a root held by the previous seed
-  set and requires the CPU draw to return.
-- Next: verify continuous coverage in the full Vulkan frame and
-  apply the equivalent recovery to seeded shadow casters.
-  Delay replacement children independently of root retirement. Capture camera depth
-  and each cascade before, during and after eviction against a synchronous control.
-  Include an off-camera caster and a second view that retains the original seed.
-- Done when: coverage stays continuous through root eviction and
-  re-admission, including overlapped frames and shadow casters.
+- Evidence: a camera seed set can outlive a root page and exclude an instance from the CPU
+  lists. Camera draw preparation restores the classic draw, and the shadow plan checks
+  the current root before excluding CPU casters.
+- Progress: The Vulkan fixture retires a previously seeded grid while retaining its classic
+  geometry. The next frame reads the old seed. With replacement pages held, the camera image
+  and all four shadow cascades match the synchronous classic draws. The GPU resumes seeding
+  its casters after the pages return and again matches the CPU cut's cascade depths.
+- Next: Repeat with two overlapping frames and a second view holding the old seed. Capture
+  camera depth at the transition and delay the replacement children independently.
 - Related: std.prism.geometry.006, std.prism.streaming.014
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests

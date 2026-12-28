@@ -32,8 +32,14 @@ private func verifyVulkanAttention(hardware: bool) fail
         try verifyAttentionSmartCropDevice(device)
         if hardware
         {
+            // The native saliency expression can leave a small rounding residual on flat gray.
+            let reference = source.smartCropRect(1, .Attention)
             let outcome = try source.smartCropRect(1, .Attention, .Gpu, device, ref trace)
-            Swag.require(outcome.placement == .Gpu and outcome.rect == Math.Rectangle{13, 0, 13, 13})
+            if outcome.rect != reference
+            {
+                Console.println("Forced Attention crop on %: native %, GPU %.", caps.name, reference, outcome.rect)
+            }
+            Swag.require(outcome.placement == .Gpu and outcome.rect == reference)
             Swag.require(trace.stats.recordedDispatches == 1 and trace.stats.waits == 1)
         }
         Console.println("Attention blur bit parity verified on %.", caps.name)

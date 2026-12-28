@@ -278,10 +278,12 @@ internal func verifyAttentionSmartCropDevice(device: Gpu.IDevice) fail
 {
     var flat = Image.create(39, 13, .Gray8)
     flat.fill(Color.fromRgb(74, 74, 74))
+    var midGray = Image.create(39, 13, .Gray8)
+    midGray.fill(Color.fromRgb(128, 128, 128))
     let horizontal = patternForEntropy(39, 13, .RGBA8)
     let vertical = patternForEntropy(17, 35, .BGRA8)
     let scaled = patternForEntropy(59, 181, .RGBAF32)
-    for source in [flat, horizontal, vertical, scaled]
+    for source in [flat, midGray, horizontal, vertical, scaled]
     {
         for aspect in [1.0_f32, 0.625_f32]
         {
@@ -318,7 +320,7 @@ internal func verifyAttentionSmartCropDevice(device: Gpu.IDevice) fail
     let before = gpu.memoryStatus().heaps[0].usage
     expect verifyAttentionSmartCropDevice(device)
     let stats = device.stats()
-    Swag.require(stats.submissions == 8 and stats.dispatches == 8 and stats.copies == 8)
+    Swag.require(stats.submissions == 10 and stats.dispatches == 10 and stats.copies == 10)
     Swag.require(gpu.memoryStatus().heaps[0].usage == before)
 }
 

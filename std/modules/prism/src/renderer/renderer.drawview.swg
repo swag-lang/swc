@@ -180,7 +180,11 @@ internal impl Renderer
         }
 
         .viewState.gpuParticleStatsAvailable = false
-        d.gpuParticleRegion = gpuParticleRegion(d)
+        if let system = d.request.gpuParticles
+        {
+            d.gpuParticleRegion = gpuParticleRegion(system, d.cameraFrame)
+        }
+
         let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
                                not d.gpuParticleRegion.isEmpty()
         if not d.neutral
@@ -1760,10 +1764,7 @@ internal impl Renderer
             behindGlass.filteredGlass = {}
             transparentPass.keys      = transparent[d.transmission.backgroundDraws until transparent.count]
 
-            let orderedAlpha = not me.settings.neutralLighting and
-                               me.settings.samples == 1 and
-                               me.alphaClearPipeline.isValid() and
-                               AlphaResources.supports(me.device.features(), d.width, d.height)
+            let orderedAlpha = me.supportsOrderedAlpha(ref me.settings, me.device.features(), d.width, d.height)
 
             if hasGpuParticles and not orderedAlpha
             {
@@ -2315,7 +2316,8 @@ internal impl Renderer
     // Given the running job of the frame's graph, the parts of the passes record as jobs of that
     // graph and a device job submits them, so the device thread does not wait for them. Without
     // one, the passes record and submit before the call returns.
-    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle) fail
+    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle,
+                 submission: maybe *ViewSubmission = null) fail
     {
         defer #fail .shadows.retainedViews = 0
 
@@ -2403,9 +2405,9 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
             renderer.finishView(world, tracing, keepsTemporal)
         })
         let renderGraph = ref .graph

@@ -44,6 +44,24 @@ struct RenderView
     }
 }
 
+// Reports how far a view reached in a call to [[Prism.Renderer.renderViews]].
+enum ViewSubmissionStatus
+{
+    Skipped       // The draw did not start, including when batch validation rejected the inputs.
+    Failed        // The draw started but could not submit all passes. Its output is incomplete.
+    Submitted     // All passes submitted. The output is ready once its tickets complete.
+}
+
+// Describes the submission of one view, including work issued before a device error.
+struct ViewSubmission
+{
+    public
+    {
+        status:  ViewSubmissionStatus     // Whether the view submitted a complete output.
+        tickets: [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
+    }
+}
+
 // Binds the display color of a sampled target to a scene material for one view.
 //
 // The target uses the renderer's display encoding in an `Rgba8` attachment. Prism decodes its

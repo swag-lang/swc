@@ -546,17 +546,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   reconstruction, shadows, fog and motion vectors under jitter and resolution changes.
 - Related: std.prism.frame.032, std.prism.frame.037
 
-### std.prism.frame.039 — Report partial view batch submission to the host
+### std.prism.frame.039 — Preflight scene-dependent GPU particle and glass composition
 
 - Tags: #design #test #robustness #gpu #rendering #api #3d
-- Next: Preflight handles, target generations, capabilities, producer order and resource
-  bindings for A feeding B feeding C. Fail B first with unsupported GPU sprite composition
-  and then during recording after A submits. Include self reads and a stale source target.
-- Evidence: validateViews checks order and destination uniqueness. renderViews can fail
-  after earlier draws submit. A single batch error cannot describe each output's validity.
-- Done when: Predictable failures submit nothing. Later failures expose per-view status,
-  issued tickets and usable outputs. C never samples incomplete B. Retrying preserves
-  A's history and advances simulation exactly once per host tick.
+- Next: Determine during batch planning whether each view can compose its visible GPU sprites
+  with its transparent surfaces and glass partitions. Share that decision with draw preparation.
+- Evidence: The ordered-alpha requirement is validated from the view settings and internal
+  resolution. Whether the visible glass and blend draws support the needed alpha stages still
+  depends on the draw plan.
+- Done when: In a chain A feeding B feeding C, unsupported glass composition in B submits
+  none of the views. Compare the plan and the draw for visible and culled glass.
 - Related: std.prism.frame.007, std.prism.frame.016, std.prism.particles.001
 
 ### std.prism.frame.040 — Budget secondary views by cadence and output age

@@ -69,6 +69,21 @@ Submit producers before views that sample them. For a feed that shows its own mo
 two targets so the producer can sample the previous frame. A sampled output is also available
 to custom passes through a texture table entry, [[Prism.IDevice.createTargetDescriptor]].
 
+## Recover a partially submitted batch
+
+Pass a writable slice of [[Prism.ViewSubmission]] entries to [[Prism.Renderer.renderViews]]
+when the host needs to recover from backend or recording errors. Allocate one entry per request.
+The renderer clears the entries before validation and fills them in view order.
+
+A submitted entry describes a complete output. Its tickets tell the host when the device has
+finished with it. A failed view can still have outstanding tickets. Wait for them before reusing
+its target. A skipped view issued no draw. Later views are skipped after the first failed draw,
+so a consumer in the batch never samples an incomplete producer.
+
+On retry, keep the same view handles and submit the unfinished suffix. Completed producers can
+serve as external inputs to that suffix. Advance simulation on the host's tick, outside rendering
+and any retries of the same tick.
+
 ## Streaming across cameras
 
 A batch advances the shared streaming budgets once. Each camera contributes what its frustum

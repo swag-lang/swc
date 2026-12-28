@@ -65,6 +65,7 @@ struct RecordingDevice
     queueValues:    [3] u64                        // Last value submitted on each queue.
     queueDone:      [3] u64                        // Last value complete on each queue.
     holdQueues:     bool                           // Whether submissions stay incomplete until waited for.
+    submissionQuota: u64 = Swag.U64.Max            // Number of submissions to accept before reporting a device error.
     lenient:        bool                           // Whether a state violation is recorded instead of failing the test.
     violations:     Array!{string}                 // State violations seen while lenient.
     waited:         u32                            // Waits that had to block.
@@ -1163,6 +1164,11 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl submit(desc: Prism.SubmitDesc)->Prism.SubmitTicket fail
     {
+        if .batches.count >= .submissionQuota
+        {
+            fail Swag.SystemError{"recording device submission quota reached"}
+        }
+
         let queue = cast(u32, desc.queue)
         var batch = RecordedBatch{queue: desc.queue, first: cast(u32, .submissions.count), count: cast(u32, desc.lists.count)}
         for wait in desc.waits

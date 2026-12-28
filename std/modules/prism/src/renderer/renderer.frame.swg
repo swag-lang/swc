@@ -214,7 +214,7 @@ impl Renderer
 
 internal impl Renderer
 {
-    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter)->Threading.TaskNode
+    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false)->Threading.TaskNode
         where result from graph
         where frame.clusterSeeds keeps filter
         where ends graph
@@ -224,13 +224,17 @@ internal impl Renderer
             frame.prepare(request.camera, ref request.settings, deref features, lighting)
         }
 
-        let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
-        let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
         frame.gpuCulling   = filter.active
         frame.gpuClusters  = filter.clusters
         frame.clusterSeeds = filter.seeds
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
-        graph.precede(prepare, cull)
+        if not cameraPrepared
+        {
+            let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
+            let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+            graph.precede(prepare, cull)
+        }
+
         return cull
     }
 
@@ -519,7 +523,7 @@ internal impl Renderer
 
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
     // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
-    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot, submission: maybe *ViewSubmission = null) fail
         where ends .graph
     {
         var published = false
@@ -530,6 +534,11 @@ internal impl Renderer
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                if submission
+                {
+                    submission.tickets[cast(u32, ticket.queue)] = ticket
+                }
+
                 if ticket.queue == .Graphics
                 {
                     graphics = ticket
@@ -548,6 +557,10 @@ internal impl Renderer
         defer #fail .graph.release(.device)
         try .graph.endExecution(.device, recorders)
         published = true
+        if submission
+        {
+            submission.status = .Submitted
+        }
     }
 }
 

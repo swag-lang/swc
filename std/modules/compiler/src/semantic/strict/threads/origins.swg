@@ -679,7 +679,7 @@ private impl ThreadOrigins
         }
 
         // What has the address of a variable can put there a lane that another call gave.
-        if .lately != 0 and .isOpen(program, {.Slot, place.index, 0})
+        if .lately != 0 and .isOpen(program, {.Slot, place.index, 0}, signatures: signatures)
         {
             for ref item in result
             {
@@ -1064,8 +1064,9 @@ private impl ThreadOrigins
     }
 
     // Returns whether something that is not followed can change a variable of the stack, because it has its address. The instruction
-    // `without` gives it to code that only reads the variable.
-    mtd const isOpen(program: *const Program, place: ThreadPlace, without = NoValue)->bool
+    // `without` gives it to code that only reads the variable. With `signatures`, a call that finds there a type without any view does not
+    // count, since it can put no view there.
+    mtd const isOpen(program: *const Program, place: ThreadPlace, without = NoValue, signatures: maybe *const StrictSignatures = null)->bool
     {
         let code = unwrap .function
         for ref inst, i in code.code
@@ -1081,7 +1082,7 @@ private impl ThreadOrigins
                                 (isLaneMethod(program, info) or
                                  isMethodOf(program, info, "Rects") or
                                  isDropOfRects(program, info))
-                    if not isOwn and not readsArgument(program, inst, j)
+                    if not isOwn and not readsArgument(program, inst, j) and (signatures == null or canPutView(program, signatures, info, j))
                     {
                         return true
                     }

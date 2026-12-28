@@ -2,39 +2,6 @@
 
 using Swag, Core
 
-// Returns a one-level KTX2 file of UASTC blocks without supercompression, or with `supercompression`.
-func uastcFixture(blocks: [..] const u8, width, height: u32, supercompression: u32 = 0)->ConcatBuffer
-{
-    const DescriptorSize = 44_u32
-    const DataOffset     = 80_u64 + 24 + DescriptorSize
-    var result: #returntype
-    result.addBytes([171_u8, 75, 84, 88, 32, 50, 48, 187, 13, 10, 26, 10])
-    for value in [0_u32, 1, width, height, 0, 0, 1, 1, supercompression, 104, DescriptorSize, 0, 0]
-    {
-        result.addNative(value)
-    }
-
-    for value in [0_u64, 0, DataOffset, blocks.count, blocks.count]
-    {
-        result.addNative(value)
-    }
-
-    // A basic data format descriptor with one sample: color model 166 is UASTC.
-    for value in [DescriptorSize, 0, 2 | (40 << 16)]
-    {
-        result.addNative(value)
-    }
-
-    result.addBytes([166_u8, 1, 1, 0, 3, 3, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0])
-    for value in [0x7F_u32 << 16, 0, 0, 0xFFFFFFFF]
-    {
-        result.addNative(value)
-    }
-
-    result.addBytes(blocks)
-    return result
-}
-
 // Returns the UASTC solid-color block (mode 8, prefix code 0x17 on 5 bits) of `color`.
 func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 {
@@ -92,7 +59,7 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
         blocks.addBytes(uastcSolidBlock(10, 200, 30, 128))
     }
 
-    let file  = uastcFixture(nnBytes(blocks.toSlice()), 6, 5)
+    let file  = uastcPlacementFixture(nnBytes(blocks.toSlice()), 6, 5)
     let image = expect Image.decode("solid.ktx2", nnBytes(file.toSlice()))
     Swag.require(image.width == 6 and image.height == 5)
     for y in 5
@@ -110,11 +77,11 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 {
     var reserved = uastcSolidBlock(0, 0, 0, 0)
     reserved[0] = 0x45     // Mode 19: the 7-bit prefix code reserved for extensions.
-    let invalid = uastcFixture(reserved, 4, 4)
+    let invalid = uastcPlacementFixture(reserved, 4, 4)
     requireError(try Image.decode("reserved.ktx2", nnBytes(invalid.toSlice())), Errors.InvalidFormatError)
 
     let solid     = uastcSolidBlock(1, 2, 3, 4)
-    let truncated = uastcFixture(solid[until 8], 4, 4)
+    let truncated = uastcPlacementFixture(solid[until 8], 4, 4)
     requireError(try Image.decode("truncated.ktx2", nnBytes(truncated.toSlice())))
 }
 
@@ -122,6 +89,6 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 #test
 {
     let solid = uastcSolidBlock(1, 2, 3, 4)
-    let file  = uastcFixture(solid, 4, 4, supercompression: 1)
+    let file  = uastcPlacementFixture(solid, 4, 4, supercompression: 1)
     requireError(try Image.decode("etc1s.ktx2", nnBytes(file.toSlice())), Errors.InvalidFormatError)
 }

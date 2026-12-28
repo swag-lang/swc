@@ -474,11 +474,14 @@ ships; history lives in Git, not here.
   short transparency tables, odd rows, an incomplete palette and the large one-bit fast path.
   ASTC HDR prepares full endpoint words and logarithmic-channel masks on CPU and synthesizes
   exact RGBAF16 on GPU. Parity covers all HDR endpoint modes, mixed logarithmic and normalized
-  channels, both weight planes and raw half bits from void extents.
-- Next: prepare UASTC through the exact ASTC route or a direct shader and validate all modes.
-  The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks native
-  predictors, transforms, color conversion, animation and encoding. Measure ASTC CPU staging
-  separately from GPU synthesis and record physical-device evidence.
+  channels, both weight planes and raw half bits from void extents. KTX2 UASTC LDR now
+  prepares ASTC blocks with the exact CPU transcode and synthesizes GPU pixels. All 19 modes
+  match native texels, with both orientations, clipped blocks and unchanged alpha association.
+  Whole-file, reader and separate-level hardware tests include plain and Zstandard levels.
+- Next: reconstruct ETC1S texels exactly from CPU-resolved codebooks, including the alpha
+  plane. The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks
+  native predictors, transforms, color conversion, animation and encoding. Measure texture
+  transcode and CPU staging separately from GPU synthesis and record physical-device evidence.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

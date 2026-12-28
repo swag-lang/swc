@@ -228,7 +228,9 @@ First-generation PVRTC at two or four bits per pixel expands to RGBA8 in KTX and
 including wrapped neighboring blocks in textures whose dimensions are powers of two.
 ASTC parses and unpacks block weights, partitions and endpoints on the CPU.
 The selected GPU synthesizes RGBA8 for LDR or RGBAF16 for HDR, including linear and
-logarithmic channels with the native interpolation and packing rules.
+logarithmic channels with the native interpolation and packing rules. KTX2 UASTC LDR
+uses the exact CPU transcode to ASTC before GPU synthesis. Direct decoding, reader
+frames and separately loaded levels keep the same RGBA8 samples and alpha association.
 These conversions preserve the native decoder's exact sample bits.
 `.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
 Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.

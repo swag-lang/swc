@@ -3,7 +3,7 @@
 
 struct ParticleVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     clip:   F32x4
     place:  F32x3
     corner: F32x2
@@ -11,10 +11,10 @@ struct ParticleVertex
     effect: F32x3
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeParticle(push: ForwardPush)->ParticleVertex
 {
-    let id = cast(u32, Swag.Gpu.vertexIndex())
+    let id = cast(u32, Swag.Shader.vertexIndex())
     let record = id / 6
     if push.visibilityDraw != 0 and (bufferAt!{u32}(push.visibilityDraw)[record] & push.draw) == 0
     {
@@ -121,11 +121,11 @@ private func particleLighting(frame: *const FrameConstants, push: *const Forward
 
 private func shadeParticle(input: *const ParticleVertex, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
-    let dx = Swag.Gpu.dFdx(input.place)
-    let dy = Swag.Gpu.dFdy(input.place)
+    let dx = Swag.Shader.dFdx(input.place)
+    let dy = Swag.Shader.dFdy(input.place)
     if not isInLayer(frame, at)
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let radius   = input.effect.z > 0.5 ? input.corner.x * input.corner.x : Swag.vecDot(input.corner, input.corner)
@@ -133,7 +133,7 @@ private func shadeParticle(input: *const ParticleVertex, push: *const ForwardPus
     let alpha    = input.color.w * coverage * coverage * particleSoftFade(frame, at, push.material, input.effect.y)
     if alpha <= 0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let normal  = normalize(frame.towardCamera(input.place))
@@ -142,17 +142,17 @@ private func shadeParticle(input: *const ParticleVertex, push: *const ForwardPus
     return withAlpha(throughFog(frame, color, input.place, at) * frame.exposure.x, alpha)
 }
 
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func paintParticle(input: ParticleVertex, push: ForwardPush)->F32x4
 {
-    let shaded = shadeParticle(ref input, ref push, frameAt(push.frame), Swag.Gpu.fragmentPosition())
+    let shaded = shadeParticle(ref input, ref push, frameAt(push.frame), Swag.Shader.fragmentPosition())
     return withAlpha(storedLight(shaded.xyz * shaded.w), shaded.w)
 }
 
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func captureParticle(input: ParticleVertex, push: ForwardPush)->CapturedTail
 {
-    let at     = Swag.Gpu.fragmentPosition()
+    let at     = Swag.Shader.fragmentPosition()
     let frame  = frameAt(push.frame)
     let shaded = shadeParticle(ref input, ref push, frame, at)
     return captureBlended(frame, at, shaded)

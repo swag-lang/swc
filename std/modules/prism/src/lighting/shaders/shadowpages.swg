@@ -263,7 +263,7 @@ impl ShadowPages
             if .find(level, place, splat3(0), ref found)
             {
                 let f      = fraction(found.at.xy * shadow.limits.y - 0.5)
-                let depths = Swag.Gpu.gather(textureAt(shadow.pool), samplerAt(sampler), found.at.xy)
+                let depths = Swag.Shader.gather(textureAt(shadow.pool), samplerAt(sampler), found.at.xy)
                 deref lit = litWeight(splat4(found.at.z - 1e-4), depths, tapWeights(f))
                 return true
             }
@@ -297,7 +297,7 @@ impl PageMarks
         // same words.
         if (words[index / 32] & bit) == 0
         {
-            Swag.Gpu.atomicOr(ref words[index / 32], bit)
+            Swag.Shader.atomicOr(ref words[index / 32], bit)
         }
     }
 

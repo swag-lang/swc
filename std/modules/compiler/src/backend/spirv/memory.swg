@@ -35,6 +35,7 @@ struct SpirvPlace
     termCount:  u8
     index:      u32     // Table of the descriptor or of the variable, stack variable, or parameter of the entry point
     descriptor: u32     // Id of the index in the table
+    descriptorOffset: u32 = NoValue     // Byte offset of the descriptor in the push constants, if known
     offset:     s64     // Constant part
     terms:      [MaxPlaceTerms] PlaceTerm
 }
@@ -76,6 +77,7 @@ impl SpirvPlace
             .root       = other.root
             .index      = other.index
             .descriptor = other.descriptor
+            .descriptorOffset = other.descriptorOffset
             .isUniform  = other.isUniform
         }
 
@@ -135,6 +137,8 @@ struct SpirvMemory
         groupIds:   Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:     Array!{DataTable}
         constants:  u32             // Variable of the push constants, or zero
+        constantsAsWords: bool      // Access the host layout by words instead of typed fields.
+        parameterBuffer:  bool      // The sole physical push word indexes the logical arguments.
         payload:    u32             // Variable of what a task gives to its meshes, or zero
         choices:    Array!{u32}     // Constant of each word of the specialization, or zero
         choiceList: u32             // Variable with all of them, or zero
@@ -180,7 +184,7 @@ private struct KnownRecord
 impl SpirvMemory
 {
     // Starts a shader, whose entry point is `function`.
-    mtd start(module: *const IrModule, shader: *const IrShader, function: *IrFunction, stage: *SpirvStage, words: *SpirvWords)
+    mtd start(module: *const IrModule, shader: *const IrShader, function: *IrFunction, stage: *SpirvStage, words: *SpirvWords, parameterBuffer: bool)
         where .module keeps module
         where .shader keeps shader
         where .function keeps function
@@ -197,6 +201,14 @@ impl SpirvMemory
         .splitVectors = 0
         .layouts      = module.device.layouts
         .constants    = 0
+        let constants = shader.layoutOf(.Constants)
+        .parameterBuffer  = parameterBuffer
+        // A large logical argument can include byte fields, which a typed block omits.
+        // Its physical variant reads exactly the same host words from storage.
+        .constantsAsWords = parameterBuffer or
+                            constants != NoValue and
+                            (not .validBlockLayout(constants) or
+                             shader.stage == .Compute and .layouts[constants].size > PortablePushBytes and not .isWhole(constants))
         .payload      = 0
         .choiceList   = 0
         let choices = shader.layoutOf(.Specialization)
@@ -252,7 +264,7 @@ impl SpirvMemory
         let layout  = .layouts[element]
         if layout.kind != .Structure or
            layout.size > size * MaxUnused or
-           not .isWhole(element) or
+           not .isWhole(element) or not .validBufferElement(element) or
            .module.device.resources[place.index].kind == .CoherentBuffer or
            .recordAt(place)
         {
@@ -306,7 +318,7 @@ impl SpirvMemory
             {
                 if view.kind == .ReadBuffer
                 {
-                    .refuse("a write to a buffer that 'Gpu.readBuffer' gives")
+                    .refuse("a write to a buffer that 'Shader.readBuffer' gives")
                 }
 
                 continue
@@ -376,8 +388,8 @@ impl SpirvMemory
             return .loadNarrow(place, type)
         }
 
-        // The specialization is only words.
-        let isWords = place.root == .Specialization
+        // A specialization or a packed push block is read by words.
+        let isWords = place.root == .Specialization or (place.root == .Constants and .constantsAsWords)
         let path    = isWords ? AccessPath{} : .findPath(place, type)
         if path.isGap
         {
@@ -697,7 +709,7 @@ private impl SpirvMemory
     }
 
     // Tells whether the device can have a type in a memory that others see. It has no number of 8 or 16 bits there.
-    mtd canDeclare(layout: u32)->bool
+    mtd const canDeclare(layout: u32)->bool
     {
         let it = .layouts[layout]
         switch it.kind
@@ -786,7 +798,11 @@ private impl SpirvMemory
     // Returns the variable that a table of descriptors gives with elements of layout `layout`.
     mtd viewOf(table, layout: u32)->u32
     {
-        let resource = .module!.device.resources[table]
+        return .resourceView(.module!.device.resources[table], layout)
+    }
+
+    mtd resourceView(resource: IrResource, layout: u32)->u32
+    {
         for view, i in .views where view.kind == resource.kind and
                                     view.set == resource.set and
                                     view.binding == resource.binding and
@@ -813,13 +829,107 @@ private impl SpirvMemory
     {
         if .constants == 0
         {
-            let words = unwrap .words
-            let type  = .typeOf(.shader!.layoutOf(.Constants))
+            let words   = unwrap .words
+            let layout  = .shader!.layoutOf(.Constants)
+            var type: u32
+            if .parameterBuffer
+            {
+                type = words.newType(.TypeStruct, [words.uintType()])
+                words.decorateMember(type, 0, .Offset, [0])
+            }
+            else if .constantsAsWords
+            {
+                let count = (.layouts[layout].size + 3) / 4
+                let array = words.newType(.TypeArray, [words.uintType(), words.uint(count)])
+                words.decorate(array, .ArrayStride, [4])
+                type = words.newType(.TypeStruct, [array])
+                words.decorateMember(type, 0, .Offset, [0])
+            }
+            else
+            {
+                type = .typeOf(layout)
+            }
+
             words.decorate(type, .Block)
             .constants = words.newGlobal(.PushConstant, type)
         }
 
         return .constants
+    }
+
+    // A runtime array of buffer elements must preserve the host stride as well as member offsets.
+    mtd const validBufferElement(layout: u32)->bool
+    {
+        return .layouts[layout].size % .blockAlignment(layout) == 0 and .validBlockLayout(layout)
+    }
+
+    // Checks a typed block against Vulkan's relaxed layout rules. A vector member can start at
+    // scalar alignment when it fits inside one 16-byte region. Arrays and structures still need
+    // their base alignment, including each array stride.
+    mtd const validBlockLayout(layout: u32, at: u64 = 0)->bool
+    {
+        let it = .layouts[layout]
+        if not .canDeclare(layout) or it.kind == .Ray
+        {
+            return false
+        }
+
+        switch it.kind
+        {
+        case .Vector:
+            let width = sizeOf(it.type)
+            return at % width == 0 and (it.size <= 16 ? at % 16 + it.size <= 16 : at % 16 == 0)
+
+        case .Array:
+            let alignment = .blockAlignment(it.element)
+            return at % alignment == 0 and it.stride % alignment == 0 and .validBlockLayout(it.element, at)
+
+        case .Structure:
+            if at % .blockAlignment(layout) != 0
+            {
+                return false
+            }
+
+            for i in it.count
+            {
+                let member = .module!.device.members[it.first + i]
+                if .canDeclare(member.layout) and not .validBlockLayout(member.layout, at + member.offset)
+                {
+                    return false
+                }
+            }
+
+        default:
+            return at % .blockAlignment(layout) == 0
+        }
+
+        return true
+    }
+
+    mtd const blockAlignment(layout: u32)->u32
+    {
+        let it = .layouts[layout]
+        switch it.kind
+        {
+        case .Vector:
+            return sizeOf(it.type) * (it.count == 2 ? 2 : 4)
+        case .Array:
+            return .blockAlignment(it.element)
+        case .Structure:
+            var alignment = 4_u32
+            for i in it.count
+            {
+                let member = .module!.device.members[it.first + i]
+                if .canDeclare(member.layout)
+                {
+                    alignment = Math.max(alignment, .blockAlignment(member.layout))
+                }
+            }
+
+            return alignment
+        default:
+            return Math.max(sizeOf(it.type), 4)
+        }
     }
 
     // Returns the variable of the workgroup that a table gives.
@@ -852,7 +962,7 @@ private impl SpirvMemory
 
         case .Resource:
             let layout = .module!.device.resources[place.index].layout
-            return .canDeclare(layout) ? .followPath(.views[.viewOf(place.index, layout)].list, place, type, false) : {}
+            return .validBufferElement(layout) ? .followPath(.views[.viewOf(place.index, layout)].list, place, type, false) : {}
 
         default:
             return {}
@@ -1040,7 +1150,7 @@ private impl SpirvMemory
         let role   = .module!.device.fields[parameter.first + member].role
         if parameter.memory == .Inputs and .shader.stage == .Fragment and not hasLocation(role)
         {
-            .refuse("the position of a vertex in a fragment, where 'Gpu.fragmentPosition' gives the one of the fragment")
+            .refuse("the position of a vertex in a fragment, where 'Shader.fragmentPosition' gives the one of the fragment")
         }
 
         var held = .typeOf(field, isPlain: true)
@@ -1212,6 +1322,22 @@ private impl SpirvMemory
     mtd loadWord(place: SpirvPlace)->u32
     {
         let words = unwrap .words
+        if place.root == .Constants and .constantsAsWords
+        {
+            if .parameterBuffer
+            {
+                // Keep the index calculation in logical host bytes, including any padding.
+                let pointer = .chain(.PushConstant, .constantsId(), [words.uint(0)], words.uintType(), true)
+                let index   = words.compute(.Load, words.uintType(), [pointer])
+                let view    = .resourceView({kind: .ReadBuffer, set: 0, binding: 2}, .wordLayout())
+                let address = .chain(.StorageBuffer, .views[view].id, [index, words.uint(0), .wordOf(place)], words.uintType(), true)
+                return words.compute(.Load, words.uintType(), [address])
+            }
+
+            let pointer = .chain(.PushConstant, .constantsId(), [words.uint(0), .wordOf(place)], words.uintType(), true)
+            return words.compute(.Load, words.uintType(), [pointer])
+        }
+
         if place.root != .Specialization
         {
             return words.compute(.Load, words.uintType(), [.pointWord(place)])

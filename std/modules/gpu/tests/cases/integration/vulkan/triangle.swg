@@ -10,16 +10,16 @@ alias F32x4 = #simd [4] f32
 
 struct ScreenVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 }
 
 // Three vertices from the vertex index: no vertex buffer is bound.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeTriangle()->ScreenVertex
 {
     const Corners: [3] F32x2 = [[-0.8, -0.8], [0.8, -0.8], [0, 0.8]]
-    let corner = Corners[Swag.Gpu.vertexIndex()]
+    let corner = Corners[Swag.Shader.vertexIndex()]
     return {[corner.x, corner.y, 0, 1]}
 }
 
@@ -28,7 +28,7 @@ struct PaintPush
     color: F32x4
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintColor(push: PaintPush)->F32x4 => push.color
 
 // A vertex and a fragment shader compile with the program, their merged reflection gives the
@@ -255,4 +255,120 @@ func paintColor(push: PaintPush)->F32x4 => push.color
     Swag.require(covered > expected - 60 and covered < expected + 60)
     context.vkd.vkUnmapMemory(context.device, pixels.memory)
     context.requireValid()
+}
+
+// Reject malformed or unsupported indirect draws before any native draw can be recorded.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let arguments = expect gpu.createBuffer({size: 40, usage: .Indirect}, [])
+    let counts = expect gpu.createBuffer({size: 4, usage: .Indirect}, [])
+    let vertex = expect gpu.createBuffer({size: 40, usage: .Vertex}, [])
+
+    const BeyondBuffer = "the indirect arguments reach past their buffer"
+    const Misaligned = "the indirect argument offset needs four-byte alignment"
+    func reject(gpu: IDevice, commands: *CommandList, message: string)
+    {
+        let lists: [1] *const CommandList = [commands]
+        requireError(try gpu.submit({lists: lists}), Errors.BadParameterError, message)
+        commands.clear()
+    }
+
+    var commands: CommandList
+    commands.drawIndirect({}, Swag.U64.Max, 0)
+    commands.drawIndexedIndirect({}, 0, 0)
+    commands.drawIndexedIndirectCount({}, 0, {}, 0, 0)
+    let lists: [1] *const CommandList = [ref commands]
+    expect gpu.wait(expect gpu.submit({lists: lists}))
+    commands.clear()
+
+    device.multiDrawIndirect = false
+    commands.drawIndirect(arguments, 0, 2)
+    reject(gpu, ref commands, "the Vulkan device accepts one draw record per indirect command")
+    device.multiDrawIndirect = true
+    device.limits.maxDrawIndirectCount = 2
+    commands.drawIndexedIndirect(arguments, 0, 3)
+    reject(gpu, ref commands, "the indirect draw requests 3 records, exceeding the device limit of 2")
+
+    commands.drawIndirect(arguments, 2, 1)
+    reject(gpu, ref commands, Misaligned)
+    commands.drawIndirect(arguments, Swag.U64.Max - 3, 1)
+    reject(gpu, ref commands, BeyondBuffer)
+    commands.drawIndexedIndirect(arguments, 4, 2)
+    reject(gpu, ref commands, BeyondBuffer)
+    commands.drawIndirect(vertex, 0, 1)
+    reject(gpu, ref commands, "the indirect argument buffer was created without indirect usage")
+    commands.drawIndirect(arguments, 0, 2, 18)
+    reject(gpu, ref commands, "the indirect draw stride of 18 bytes needs at least 16 bytes and alignment to four bytes")
+
+    device.indirectCount = false
+    commands.drawIndexedIndirectCount(arguments, 0, counts, 0, 1)
+    reject(gpu, ref commands, "the Vulkan device has no counted indexed indirect draws")
+    device.indirectCount = true
+    commands.drawIndexedIndirectCount(arguments, 0, counts, 4, 1)
+    reject(gpu, ref commands, BeyondBuffer)
+    commands.drawIndexedIndirectCount(arguments, 0, counts, 2, 1)
+    reject(gpu, ref commands, Misaligned)
+    commands.drawIndexedIndirectCount(arguments, 0, counts, 0, 1, 16)
+    reject(gpu, ref commands, "the indirect draw stride of 16 bytes needs at least 20 bytes and alignment to four bytes")
+    Swag.require(device.stats().validationMessages == 0)
+}
+
+// A single indirect draw may ignore its stride. A counted draw clamps a larger GPU count.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect VulkanDevice.open({validation: true, shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: IDevice = device
+    let target = expect gpu.createTarget({width: ImageSize, height: ImageSize})
+    let pipeline = expect gpu.createPipeline({shaders: {Swag.shaderOf(placeTriangle), Swag.shaderOf(paintColor)},
+                                               cullMode: .None, depthTest: false,
+                                               attachments: {color: .Rgba8, samples: 1}})
+    let plain: [4] u32 = [3, 1, 0, 0]
+    let plainBytes = Swag.makeSlice(cast([*] const u8, plain.buffer), #sizeof(plain))
+    let arguments = expect gpu.createBuffer({size: plainBytes.count, usage: .Indirect}, plainBytes)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(arguments, .AnyRead, .IndirectArgument))
+    commands.beginPass(target, {0, 0, 1, 1})
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(PaintPush{[1, 0, 0, 1]})
+    commands.drawIndirect(arguments, 0, 1, 0)
+    commands.endPass()
+    let lists: [1] *const CommandList = [ref commands]
+    expect gpu.wait(expect gpu.submit({lists: lists}))
+    let readback = expect gpu.readTargetTexels(target)
+    let center = ((ImageSize / 2) * ImageSize + ImageSize / 2) * 4
+    Swag.require(readback.bytes[center] == 255 and readback.bytes[center + 2] == 0)
+
+    if gpu.features().indirectCount and device.limits.maxDrawIndirectCount >= 2
+    {
+        device.limits.maxDrawIndirectCount = 2
+        let indexed: [10] u32 = [3, 1, 0, 0, 0, 3, 1, 0, 0, 0]
+        let indices: [4] u16 = [0, 1, 2, 0]
+        let gpuCount: [1] u32 = [7]
+        let indexedBytes = Swag.makeSlice(cast([*] const u8, indexed.buffer), #sizeof(indexed))
+        let indexBytes = Swag.makeSlice(cast([*] const u8, indices.buffer), #sizeof(indices))
+        let countBytes = Swag.makeSlice(cast([*] const u8, gpuCount.buffer), #sizeof(gpuCount))
+        let indexedBuffer = expect gpu.createBuffer({size: indexedBytes.count, usage: .Indirect}, indexedBytes)
+        let indexBuffer = expect gpu.createBuffer({size: indexBytes.count, usage: .Index}, indexBytes)
+        let countBuffer = expect gpu.createBuffer({size: countBytes.count, usage: .Indirect}, countBytes)
+        commands.clear()
+        commands.barrier(Barrier.ofBuffer(indexedBuffer, .AnyRead, .IndirectArgument))
+        commands.barrier(Barrier.ofBuffer(countBuffer, .AnyRead, .IndirectArgument))
+        commands.beginPass(target, {0, 0, 1, 1})
+        commands.setPipeline(pipeline)
+        commands.setIndexBuffer(indexBuffer, .U16)
+        commands.setPushConstants(PaintPush{[0, 1, 0, 1]})
+        commands.drawIndexedIndirectCount(indexedBuffer, 0, countBuffer, 0, 2)
+        commands.endPass()
+        expect gpu.wait(expect gpu.submit({lists: lists}))
+        let counted = expect gpu.readTargetTexels(target)
+        Swag.require(counted.bytes[center + 1] == 255 and counted.bytes[center + 2] == 0)
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
 }

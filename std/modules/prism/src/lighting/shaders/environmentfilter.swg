@@ -41,13 +41,13 @@ private func cubeDirection(face: s32, uv: F32x2)->F32x3
 // Returns the direction of the fragment on the face drawn. The first row of the level is the row of `t` zero on every backend.
 private func drawnDirection(push: *const FilterPush)->F32x3
 {
-    return normalize(cubeDirection(push.face, Swag.Gpu.fragmentPosition().xy / push.size * 2 - 1))
+    return normalize(cubeDirection(push.face, Swag.Shader.fragmentPosition().xy / push.size * 2 - 1))
 }
 
 // Returns point `index` of the `count` points of Hammersley.
 private func hammersley(index, count: s32)->F32x2
 {
-    return [cast(f32, index) / cast(f32, count), cast(f32, Swag.Gpu.reverseBits(cast(u32, index))) * 2.3283064365386963e-10]
+    return [cast(f32, index) / cast(f32, count), cast(f32, Swag.Shader.reverseBits(cast(u32, index))) * 2.3283064365386963e-10]
 }
 
 // Returns the direction of the lobe around Z at an angle of `turn` revolutions.
@@ -96,7 +96,7 @@ private func footprintLevel(push: *const FilterPush, density: f32)->f32
 
 // Draws one face of a radiance cube from an equirectangular image whose first row is the zenith and whose center column looks toward
 // +X, as the glTF Sample Viewer reads panoramas.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func projectPanorama(given: FilterPush)->F32x4
 {
     let push      = ref given
@@ -110,7 +110,7 @@ func projectPanorama(given: FilterPush)->F32x4
 // Prefilters one face of one level of a specular cube: the radiance of the source cube, mipmapped, convolved with the GGX lobe of the
 // roughness of the level for a view along the normal. Samples that stand for a larger solid angle read a smaller mip of the source
 // (filtered importance sampling, Colbert and Krivanek 2007).
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func filterSpecular(given: FilterPush)->F32x4
 {
     let push = ref given
@@ -149,7 +149,7 @@ func filterSpecular(given: FilterPush)->F32x4
 // peaks at grazing half vectors: sampled whole, as the Sample Viewer samples it, it wastes most samples below the horizon (all but 2%
 // at a sheen roughness of a third). The half vectors are drawn from the lobe truncated at 45 degrees instead, so that every sample
 // counts, and each one reads the radiance one level finer than its footprint, as the specular samples do.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func filterSheen(given: FilterPush)->F32x4
 {
     // Sine of the widest half vector that reflects the normal above the horizon.
@@ -210,11 +210,11 @@ private func bandShare(index: u32)->f32 => index == 0 ? 1.0_f32 : index < 4 ? 2.
 // Projects the radiance of a cube on the nine real spherical harmonics of bands zero to two, one coefficient per fragment of a row of
 // nine texels. Each texel of the level read weighs its exact solid angle. The coefficient is then convolved with the clamped cosine
 // and divided by pi, so that `EnvironmentLight.diffuse` returns the radiance that a white Lambertian surface reflects.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func projectIrradiance(given: FilterPush)->F32x4
 {
     let push  = ref given
-    let index = cast(u32, Swag.Gpu.fragmentPosition().x)
+    let index = cast(u32, Swag.Shader.fragmentPosition().x)
     let size  = push.sourceSize
     var sum: F32x3
     for face in 6_s32
@@ -238,11 +238,11 @@ private groupshared var PartialSums: [9 * 64] F32x3
 //
 // One group owns the complete projection. Each lane samples a disjoint subsequence of the cube, sharing each sample across the nine
 // coefficients.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func projectIrradianceCube(given: FilterPush)
 {
     let push = ref given
-    let lane = Swag.Gpu.localInvocationIndex()
+    let lane = Swag.Shader.localInvocationIndex()
     let size = push.sourceSize
     let area = size * size
     var sums: [9] F32x3
@@ -267,7 +267,7 @@ func projectIrradianceCube(given: FilterPush)
     var stride = 32_u32
     while stride
     {
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if lane < stride
         {
             for i in 9_u32
@@ -279,10 +279,10 @@ func projectIrradianceCube(given: FilterPush)
         stride /= 2
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if lane < 9
     {
-        Swag.Gpu.store(push.output.image(), [cast(s32, lane), 0], withAlpha(PartialSums[lane * 64] * bandShare(lane), 1))
+        Swag.Shader.store(push.output.image(), [cast(s32, lane), 0], withAlpha(PartialSums[lane * 64] * bandShare(lane), 1))
     }
 }
 
@@ -294,11 +294,11 @@ func projectIrradianceCube(given: FilterPush)
 // - alpha: the directional albedo of the "Charlie" sheen lobe with the visibility of Estevez and Kulla, which scales the prefiltered
 //   sheen light and which the layers under a sheen lose. The fit of that visibility overshoots at low roughness and grazing angles:
 //   the albedo is clamped to one, so a sheen never reflects more light than it receives.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func integrateReflectance(given: FilterPush)->F32x4
 {
     let push           = ref given
-    let uv             = Swag.Gpu.fragmentPosition().xy / push.size
+    let uv             = Swag.Shader.fragmentPosition().xy / push.size
     let nv             = uv.x
     let roughness      = uv.y
     let alpha          = roughness * roughness

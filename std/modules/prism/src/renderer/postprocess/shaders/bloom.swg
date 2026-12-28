@@ -57,7 +57,7 @@ private func reflectTexel(p, size: S32x2)->S32x2 => Swag.min(Swag.max(p, -p - 1)
 
 private func downsample(push: *const BloomPush, texel: S32x2)->F32x3
 {
-    let local  = cast(S32x2, Swag.Gpu.localInvocationId().xy)
+    let local  = cast(S32x2, Swag.Shader.localInvocationId().xy)
     let origin = 2 * (texel - local) - 2
     let x      = 2 * local.x
     let wx     = boxWeights(texel.x, push.sizes.x, push.sizes.z)
@@ -80,7 +80,7 @@ private func downsample(push: *const BloomPush, texel: S32x2)->F32x3
         y += BloomGroup
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
 
     let row = 2 * local.y
     let wy  = boxWeights(texel.y, push.sizes.y, push.sizes.w)
@@ -138,10 +138,10 @@ private func upsample(push: *const BloomPush, texel: S32x2, scale: F32x2, firstB
 // A downsample halves a level with the 13-tap filter; an upsample adds the next coarser upsampled level, widened by a 3x3
 // tent, to a level. Both filters keep the average of what they read, so the sum of the upsampled levels divided by their
 // count keeps the energy of the frame. Level zero is the half-resolution source texture, read through the tables.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func spreadBloom(push: BloomPush)
 {
-    let texel = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let texel = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     var result: F32x3
     if push.tables.w == 0
     {
@@ -154,14 +154,14 @@ func spreadBloom(push: BloomPush)
     else
     {
         let scale     = cast(F32x2, push.sizes.xy) / cast(F32x2, push.sizes.zw)
-        let local     = cast(S32x2, Swag.Gpu.localInvocationId().xy)
+        let local     = cast(S32x2, Swag.Shader.localInvocationId().xy)
         let firstBase = cast(S32x2, Swag.floor((cast(F32x2, texel - local) + 0.5) * scale))
         if Swag.vecAll(local < TentSize)
         {
             Tent[local.y][local.x] = fetchLevel(ref push, push.offsets.x, push.sizes.xy, firstBase + local - 1)
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if Swag.vecAny(texel >= push.sizes.zw)
         {
             return

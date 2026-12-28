@@ -90,7 +90,7 @@ their push constants carry ([[Gpu.CommandList.setPushConstants]], at most 128 by
 constant blocks hold only 32-bit scalars, vectors of four and matrices of four columns. Index zero of the first three tables is a null entry; index zero of the storage texture
 and acceleration structure tables is empty and must not be read.
 
-Shaders are functions of Swag with `Swag.Shader`. A stage of [[Gpu.ShaderSources]] is a
+Shaders are functions of Swag with a shader stage attribute. A stage of [[Gpu.ShaderSources]] is a
 [[Gpu.StageSource]]: a function that is compiled with the program, or a text that the device compiles.
 
 ### Functions of the program
@@ -106,7 +106,7 @@ struct BlurPush
     height: u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func blur!{Radius: u32}(push: BlurPush) { ... }
 
 let shader   = Swag.shaderOf(blur!{4})
@@ -150,21 +150,21 @@ const Tint = """
         at: #simd [2] f32
     }
 
-    #[Swag.Shader(.Fragment)]
-    func tint(push: TintPush, #[Swag.StageInput] input: TintInput)->#simd [4] f32
+    #[Swag.Shader.Fragment]
+    func tint(push: TintPush, #[Swag.Shader.StageInput] input: TintInput)->#simd [4] f32
     {
-        let image = Swag.Gpu.texture2D(0, 0, push.image)
-        return Swag.Gpu.sample(image, Swag.Gpu.sampler(0, 1, push.sampler), input.at) * push.color
+        let image = Swag.Shader.texture2D(0, 0, push.image)
+        return Swag.Shader.sample(image, Swag.Shader.sampler(0, 1, push.sampler), input.at) * push.color
     }
     """
 ```
 
 ### What a shader reads
 
-A parameter with `Swag.StageInput` is what the stage before gives, and the other structure is the push constants. The functions of `Swag.Gpu` take the set, the binding and
+A parameter with `Swag.Shader.StageInput` is what the stage before gives, and the other structure is the push constants. The functions of `Swag.Shader` take the set, the binding and
 the index of an entry of a table:
 
-| Table | Set, binding | Functions of `Swag.Gpu` |
+| Table | Set, binding | Functions of `Swag.Shader` |
 |---|---|---|
 | sampled textures | 0, 0 | `texture2D`, `texture2DArray`, `texture2DMultisampled`, `texture2DInteger`, `texture3D`, `textureCube` |
 | samplers | 0, 1 | `sampler` |

@@ -390,10 +390,11 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.019 — Specify portable placement and recovery for parallel for
 
 - Tags: #feature #design #robustness #memory #concurrency #gpu #language
-- Next: Extend reference/modules/language/src/005_007_parallel_for.swg and runtime/parallel.swg with one
-  execution policy shared by Pixel. Prototype parallel for #cpu and try parallel for #gpu with the
-  existing explicit captures. Check the contextual meaning of the existing #cpu directive, try syntax and
-  formatter round trips.
+- Evidence: the optional provider handles 1D mutable destinations, disjoint read-only inputs and
+  scalar captures, rectangular outputs, and one checked unsigned reduction. These paths preserve
+  host writes until completion. Native and forced GPU meanings are documented in the reference.
+- Next: extend the typed capture ABI and test allocation, device loss and nested scheduling across
+  both implementations. Couple the generated loop to the opt-in cost policy only after parity tests.
 - Cpu runs natively and never initializes Vulkan. Gpu requires a compatible hardware adapter, gives a
   compile diagnostic for an illegal body and a typed runtime failure for unavailable hardware, capability
   or submission. Preserve a distinct explicit SoftGpu validation path. Auto chooses only legal variants.
@@ -407,14 +408,24 @@ of simplicity when every useful helper needs an unchecked contract.
 - Done when: tests cover absent provider, missing loader, no adapters, software-only driver, unsupported
   operation, OOM, lost device before and after submission, nested loops and abandoned calls. Cpu performs
   no probe, Auto produces valid CPU results without hardware, and Gpu never silently substitutes CPU.
-- Related: language.parallelism.014, language.parallelism.015, std.compiler.133, std.pixel.059
+- Related: language.parallelism.014, language.parallelism.015, std.compiler.133
 
 ### language.parallelism.020 — Select execution by cost and residency without probing user work twice
 
 - Tags: #optim #validate #robustness #concurrency #gpu
-- Next: Build on runtime/parallel.swg profiling after language.parallelism.019 and design.gpu.015. Start
-  behind an opt-in switch. Compare serial CPU, native pool and GPU for the full chain using fixed
-  synthetic cost inputs in tests.
+- Evidence: `Swag.chooseCompute` accepts measured rates and explicit transfer and residency costs.
+  Pixel ImageBatch exposes it through an opt-in profile and trace. A separate opt-in profile enables
+  unqualified proven affine fills. `Swag.setParallelComputeProfile` also covers exact pointwise
+  unsigned maps that copy or combine one disjoint input and an optional scalar with bitwise operations.
+  Rectangular maps accept same-index or immediate clamp, wrap or mirror reads with those operations.
+  Proven binary rectangular maps also opt in. Their estimate counts both input uploads and the
+  output readback. A separate Linux process checks that tiny work leaves Vulkan unmapped and that
+  an attempted selection with no ICD restarts on CPU from the original captures.
+  `#cpu` bypasses selection. A bounded scope reuses the device and exact cached pipelines and remembers
+  deterministic startup failures. A placement trace reports the reason, an attempted provider and any
+  fallback error. The loop default without a profile remains CPU.
+- Next: combine measured chain and affine workloads with runtime CPU profiling. Learn rates from
+  completed work and extend the no-probe and fallback checks to other provable kernel shapes.
 - Estimate setup, pipeline misses, transfer bytes and bandwidth, submission, work and final wait. Account
   for current data location, future consumers, memory budget and device capabilities. Avoid opening a
   device for tiny host inputs. Cache unavailable environments with explicit invalidation on device
@@ -431,9 +442,32 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.021 — Extend parallel reductions and collective algorithms to both targets
 
 - Tags: #feature #test #concurrency #gpu #simd #api
-- Next: Use the existing reduce captures and tests/native/runtime/parallel_reduce.swg. Implement
-  workgroup partials and a final merge for integer sum and min/max before adding scans, histograms,
-  compaction, stable sort and indexed gather/scatter.
+- Evidence: one checked `u32` sum over a read-only array emits exact two-word GPU workgroup partials
+  and merges them on the host. Tests cover carry, partial groups, overflow, aliased destinations and
+  no-provider behavior. Empty ranges keep the initial total and do not open a device.
+- Evidence: unsigned `min` and `max` use atomic partition merges on CPU and GPU workgroup partials.
+  The initial value participates once. An empty domain leaves it in place.
+- Evidence: `Core.Slice.minMax` returns both signed `s32` extrema from one native or device pass.
+  The checked seeded overload includes its initial bounds once, including for empty input. The GPU
+  path reads eight bytes per workgroup after one copy and wait. Tests distinguish the unseeded empty error from the seeded no-device case.
+- Evidence: `Core.Slice.gather` and `scatter` for `u32` snapshot overlapping
+  read views, reject invalid indices before duplicate scatter destinations, and preserve the
+  output on failure. Successful scatter preserves unselected cells. CPU and Auto run without a
+  driver. The Vulkan provider validates indices and claims destinations in one compute pass, with
+  one submission and one wait. The native, SoftGpu and Vulkan validation fixtures cover overlap,
+  malformed indices, duplicate targets across workgroups, and transactional publication.
+- Evidence: `Core.Slice.stableSortByKey` sorts equal-length disjoint `u32` key and value slices
+  in ascending unsigned order and preserves value order on ties. CPU and Auto run without a driver.
+  The Vulkan provider keeps 32 stable radix partitions resident and publishes both slices after
+  one submission, one wait, and a single readback of the pairs. Fixtures compare ties, unsigned boundaries,
+  partial workgroups and failure cleanup. Use the `sort` mode of the collective benchmark.
+- Evidence: `Core.Slice.histogram` replaces `u32` bin counts with checked exact-index counts.
+  The source length bounds each bin count. Overlap reads the original source. Invalid indices
+  and device failures preserve the bins. Empty input clears them without opening a device.
+  One Vulkan pass increments the private bins atomically and reads the counts and status together
+  after one submission and one wait. Use the histogram mode of the collective benchmark.
+- Next: generalize integer reductions, measure the new collectives physically, and compare
+  group-local accumulation with the current exact-index histogram on skewed data.
 - Specify identity, initial value, empty input, overflow, tie order, permitted floating point variation
   and collision handling per operation. Require explicit atomics or a defined merge for concurrent
   destinations. Support subgroup vote, shuffle and reduction by capability with portable alternatives.

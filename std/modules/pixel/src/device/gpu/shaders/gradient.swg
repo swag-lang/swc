@@ -179,7 +179,7 @@ private func spreadPosition(t: f32, spread: SpreadMode)->f32
     }
 }
 
-private func stopColor(stop: GradientStop)->F32x4 => Swag.Gpu.unpackUnorm4x8(stop.argb).zyxw
+private func stopColor(stop: GradientStop)->F32x4 => Swag.Shader.unpackUnorm4x8(stop.argb).zyxw
 
 private func mixStops(left, right: GradientStop, t, low, high: f32)->F32x4
 {
@@ -191,7 +191,7 @@ private func mixStops(left, right: GradientStop, t, low, high: f32)->F32x4
 
 func sampleGradient(buffer, index: u32, source: BrushSource, point: F32x2)->F32x4
 {
-    let gradients = Swag.Gpu.readBuffer!{GradientData}(DescriptorSet, BufferBinding, buffer)
+    let gradients = Swag.Shader.readBuffer!{GradientData}(DescriptorSet, BufferBinding, buffer)
     let gradient  = gradients[index]
     if gradient.count == 0
     {
@@ -205,7 +205,7 @@ func sampleGradient(buffer, index: u32, source: BrushSource, point: F32x2)->F32x
     }
 
     let t     = spreadPosition(position.position, gradient.spread)
-    let stops = Swag.Gpu.readBuffer!{GradientStop}(DescriptorSet, BufferBinding, gradient.stops)
+    let stops = Swag.Shader.readBuffer!{GradientStop}(DescriptorSet, BufferBinding, gradient.stops)
     let first = gradient.first
     let end   = first + gradient.count
     var low   = stops[first].offset

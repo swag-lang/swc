@@ -15,16 +15,16 @@ const DrawSource = """
 
     struct SolidPoint
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         color:    F32x3
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placeSolid(#[Swag.StageInput] corner: SolidCorner)->SolidPoint => {[corner.position.x, corner.position.y, 0, 1], corner.color}
+    #[Swag.Shader.Vertex]
+    func placeSolid(#[Swag.Shader.StageInput] corner: SolidCorner)->SolidPoint => {[corner.position.x, corner.position.y, 0, 1], corner.color}
 
-    #[Swag.Shader(.Fragment)]
-    func paintSolid(#[Swag.StageInput] point: SolidPoint)->F32x4 => withAlpha(point.color, 1)
+    #[Swag.Shader.Fragment]
+    func paintSolid(#[Swag.Shader.StageInput] point: SolidPoint)->F32x4 => withAlpha(point.color, 1)
 
     struct TexturedCorner
     {
@@ -34,13 +34,13 @@ const DrawSource = """
 
     struct TexturedPoint
     {
-        #[Swag.ShaderField(.Position)]
+        #[Swag.Shader.Position]
         position: F32x4
         place:    F32x2
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placeTextured(#[Swag.StageInput] corner: TexturedCorner)->TexturedPoint => {withAlpha(corner.position, 1), corner.place}
+    #[Swag.Shader.Vertex]
+    func placeTextured(#[Swag.Shader.StageInput] corner: TexturedCorner)->TexturedPoint => {withAlpha(corner.position, 1), corner.place}
 
     struct TexturedPush
     {
@@ -48,10 +48,10 @@ const DrawSource = """
         sampler: u32
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintTextured(#[Swag.StageInput] point: TexturedPoint, push: TexturedPush)->F32x4
+    #[Swag.Shader.Fragment]
+    func paintTextured(#[Swag.Shader.StageInput] point: TexturedPoint, push: TexturedPush)->F32x4
     {
-        return Swag.Gpu.sample(textureAt(push.texture), samplerAt(push.sampler), point.place)
+        return Swag.Shader.sample(textureAt(push.texture), samplerAt(push.sampler), point.place)
     }
 
     struct WordsPush
@@ -60,17 +60,17 @@ const DrawSource = """
         count: u32
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func writeWords(push: WordsPush)
     {
-        let at = Swag.Gpu.globalInvocationId().x
+        let at = Swag.Shader.globalInvocationId().x
         writableAt!{u32}(push.words)[at] = at * 3 + 1
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func writeRemainder(push: WordsPush)
     {
-        writableAt!{u32}(push.words)[Swag.Gpu.globalInvocationId().x % push.count] = 1
+        writableAt!{u32}(push.words)[Swag.Shader.globalInvocationId().x % push.count] = 1
     }
 
     """

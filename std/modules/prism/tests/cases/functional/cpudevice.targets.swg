@@ -93,10 +93,10 @@ using Core, Core.Math
     let vertex   = #run testStage("placeCorner", """
         struct Corner { position: F32x3 }
 
-        #[Swag.Shader(.Vertex)]
-        func placeCorner(#[Swag.StageInput] corner: Corner)->ScreenVertex => {withAlpha(corner.position, 1)}
+        #[Swag.Shader.Vertex]
+        func placeCorner(#[Swag.Shader.StageInput] corner: Corner)->ScreenVertex => {withAlpha(corner.position, 1)}
         """)
-    let fragment = #run testStage("paintWhite", "#[Swag.Shader(.Fragment)] func paintWhite()->F32x4 => splat4(1)\n")
+    let fragment = #run testStage("paintWhite", "#[Swag.Shader.Fragment] func paintWhite()->F32x4 => splat4(1)\n")
     let attributes: [1] VertexAttribute = [VertexAttribute{0, .Float3, 0, 0}]
     let desc     = PipelineDesc{shaders: {vertex, fragment, name: "test.cpudevice.targets"}, attributes: attributes}
     let pipeline = expect gpu.createPipeline(desc)
@@ -107,11 +107,11 @@ using Core, Core.Math
     unnamed.shaders.name = ""
     discard catch gpu.createPipeline(unnamed) into error
     Swag.require(failed(error))
-    discard catch gpu.createComputePipeline({shaders: {compute: #run testStage("doNothing", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func doNothing() {}\n")}}) into error
+    discard catch gpu.createComputePipeline({shaders: {compute: #run testStage("doNothing", "#[Swag.Shader.Compute(1)] func doNothing() {}\n")}}) into error
     Swag.require(failed(error))
 
     var bad = desc
-    bad.shaders.fragment = #run testStage("paintWrong", "#[Swag.Shader(.Fragment)] func paintWrong()->F32x4 => missing\n")
+    bad.shaders.fragment = #run testStage("paintWrong", "#[Swag.Shader.Fragment] func paintWrong()->F32x4 => missing\n")
     discard catch gpu.createPipeline(bad) into error
     Swag.require(failed(error))
     Swag.require(Utf8.contains(Errors.message(error.value()), "test.cpudevice.targets' (fragment)"))

@@ -128,8 +128,8 @@ namespace Ocean
         return light + vec3(16, 9, 4) * smoothstep(0.99955, 0.9998, toSun)
     }
 
-    #[Swag.Shader(.Fragment)]
-    func sea(push: SeaPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func sea(push: SeaPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time = push.frame.time
         let ray  = push.camera.directionAt(push.frame.place(at.uv))
@@ -189,7 +189,7 @@ namespace Ocean
         let float = swell(0, frame.time, 6)
         let ahead = swell([-sin(g_Yaw) * 6, -cos(g_Yaw) * 6], frame.time, 6)
         let pitch = g_Pitch + (ahead - float) * 0.12
-        canvas.draw({fragment: Swag.shaderOf(sea)},
+        canvas.draw(sea,
                     SeaPush{frame: frame, camera: Camera3.createLook([0, Depth * float + 1.1, 0], g_Yaw, pitch, 61_deg)})
     }
 }
@@ -277,8 +277,8 @@ namespace Hole
         return [light, dense * 0.92]
     }
 
-    #[Swag.Shader(.Fragment)]
-    func hole(push: HolePush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func hole(push: HolePush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let time  = push.frame.time
         let start = push.camera.position.length()
@@ -343,7 +343,7 @@ namespace Hole
         g_Yaw   -= move.x * 1.2
         g_Pitch = clamp(g_Pitch - move.y * 0.8, -1.4, 1.4)
         let distance = clamp(17 * exp(-frame.pointer.w * 0.1), 4.0, 60)
-        canvas.draw({fragment: Swag.shaderOf(hole)},
+        canvas.draw(hole,
                     HolePush{frame: frame, camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.03, g_Pitch, 55.5_deg)})
     }
 }
@@ -362,7 +362,7 @@ namespace Fluid
     const Rounds     = 24_u32       // Steps of the pressure; more is closer to a real fluid.
 
     // One step of the flow, which reads two images cell by cell.
-    struct FlowPush
+    struct FlowPush!{CountWrites: bool = false}
     {
         frame:  Frame
         width:  u32     // Cells written.
@@ -370,6 +370,26 @@ namespace Fluid
         source: ConstTexels!{.Rgba16F}
         other:  ConstTexels!{.Rgba16F}
         target: Texels!{.Rgba16F}
+
+        #static if CountWrites
+        {
+            visits:     Elements!{u32}
+            visitWidth: u32
+        }
+    }
+
+    impl FlowPush
+    {
+        mtd const store(at: S32x2, value: F32x4)
+        {
+            #static if CountWrites
+            {
+                let index = cast(u32, at.y) * .visitWidth + cast(u32, at.x)
+                discard Swag.Shader.atomicAdd(ref .visits[index], 1_u32)
+            }
+
+            .target.store(at, value)
+        }
     }
 
     struct CarryPush
@@ -404,19 +424,19 @@ namespace Fluid
     // Returns the cell of an invocation, held in the grid.
     func cellOf(width, height: u32, x: s32 = 0, y: s32 = 0)->S32x2
     {
-        let at = Swag.Gpu.globalInvocationId()
+        let at = Swag.Shader.globalInvocationId()
         return [min(max(cast(s32, at.x) + x, 0), cast(s32, width) - 1),
                 min(max(cast(s32, at.y) + y, 0), cast(s32, height) - 1)]
     }
 
     func isOutside(width, height: u32)->bool
     {
-        let at = Swag.Gpu.globalInvocationId()
+        let at = Swag.Shader.globalInvocationId()
         return at.x >= width or at.y >= height
     }
 
     // Moves an image with the flow: each cell takes the value that the flow brings to it.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func carry(push: CarryPush)
     {
         if isOutside(push.width, push.height)
@@ -432,7 +452,7 @@ namespace Fluid
     }
 
     // Adds a soft round push of speed or ink.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func splash(push: InkPush)
     {
         if isOutside(push.width, push.height)
@@ -450,8 +470,8 @@ namespace Fluid
     }
 
     // Measures how fast the fluid turns around each cell.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func turning(push: FlowPush)
+    #[Swag.Shader.Compute(8, 8)]
+    func turning!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -462,12 +482,12 @@ namespace Fluid
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
         let down  = push.source.load(cellOf(push.width, push.height, y: -1))
-        push.target.store(cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
+        push.store(cellOf(push.width, push.height), [right.y - left.y - (up.x - down.x), 0, 0, 0])
     }
 
     // Pushes the fluid around the whirls, then measures how much each cell gains or loses.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func whirl(push: FlowPush)
+    #[Swag.Shader.Compute(8, 8)]
+    func whirl!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -484,11 +504,11 @@ namespace Fluid
         let along = slope / (length(slope) + 0.001)
         let force = vec2(along.y, -along.x) * (here * 5 * push.frame.delta)
         let speed = push.source.load(at)
-        push.target.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
+        push.store(at, [speed.x + force.x, speed.y + force.y, 0, 0])
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func gain(push: FlowPush)
+    #[Swag.Shader.Compute(8, 8)]
+    func gain!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -499,12 +519,12 @@ namespace Fluid
         let left  = push.source.load(cellOf(push.width, push.height, x: -1))
         let up    = push.source.load(cellOf(push.width, push.height, y: 1))
         let down  = push.source.load(cellOf(push.width, push.height, y: -1))
-        push.target.store(cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0])
+        push.store(cellOf(push.width, push.height), [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0])
     }
 
     // Brings the pressure closer to the one that cancels these gains.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func press(push: FlowPush)
+    #[Swag.Shader.Compute(8, 8)]
+    func press!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -516,12 +536,12 @@ namespace Fluid
         let up    = push.source.load(cellOf(push.width, push.height, y: 1)).x
         let down  = push.source.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
-        push.target.store(at, [(right + left + up + down - push.other.load(at).x) * 0.25, 0, 0, 0])
+        push.store(at, [(right + left + up + down - push.other.load(at).x) * 0.25, 0, 0, 0])
     }
 
     // Removes the slope of the pressure from the speed.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
-    func settle(push: FlowPush)
+    #[Swag.Shader.Compute(8, 8)]
+    func settle!{CountWrites: bool = false}(push: FlowPush!{CountWrites})
     {
         if isOutside(push.width, push.height)
         {
@@ -534,12 +554,12 @@ namespace Fluid
         let down  = push.other.load(cellOf(push.width, push.height, y: -1)).x
         let at    = cellOf(push.width, push.height)
         let speed = push.source.load(at)
-        push.target.store(at, [speed.x - (right - left) * 0.5, speed.y - (up - down) * 0.5, 0, 0])
+        push.store(at, [speed.x - (right - left) * 0.5, speed.y - (up - down) * 0.5, 0, 0])
     }
 
     // Shows the ink as a wet surface: its thickness gives the slope that a light catches.
-    #[Swag.Shader(.Fragment)]
-    func show(push: ShowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: ShowPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let step   = vec2(1.5 / cast(f32, push.width), 1.5 / cast(f32, push.height))
         let ink    = push.ink.sample(push.frame.smooth, at.uv).xyz
@@ -553,12 +573,166 @@ namespace Fluid
         return displayColor(ink * (0.35 + light * 0.9) + shine * 0.5 + vec3(0.004, 0.005, 0.009))
     }
 
+    func solvePressure(canvas: *Gpu.Canvas.Context, pressure: *DoubleImage, push: FlowPush, rounds: u32) fail
+    {
+        var step = push
+        for _ in rounds
+        {
+            step.source = pressure.now.constTexels
+            step.target = pressure.next.texels
+            try canvas.dispatch(press, step, step.width, step.height)
+            pressure.swap()
+        }
+    }
+
+    // Measures the resident pressure stencil through queue completion.
+    func benchmarkPressure(gpu: IDevice, rounds: u32) fail
+    {
+        const Width   = 480_u32
+        const Height  = FlowHeight
+        const Cells   = Width * Height
+        const Samples = 20_u32
+
+        var canvas: Gpu.Canvas.Context
+        try canvas.open(gpu)
+        defer canvas.close()
+        let target = try gpu.createTarget({width: 1, height: 1, format: .Rgba8})
+        defer gpu.destroyTarget(target)
+        try canvas.begin(target, {})
+
+        let gain = try canvas.createImage!{.Rgba16F}(Width, Height)
+        var pressure: DoubleImage
+        pressure.now  = try canvas.createImage!{.Rgba16F}(Width, Height)
+        pressure.next = try canvas.createImage!{.Rgba16F}(Width, Height)
+        var gainTexels: Array!{[4] u16}
+        gainTexels.resize(Cells)
+        for ref texel, index in gainTexels
+        {
+            let divergence = cast(f32, (index * 13 + index / Width) % 7) - 3
+            (deref texel)[0] = cast(u16, Gpu.SoftGpu.Image.floatToHalf(divergence))
+        }
+        try gpu.writeTexture({texture: gain.texture}, Slice.asBytes(gainTexels.toSlice()))
+
+        // Make the initial texels visible before the first timed dispatch.
+        let setup = canvas.finish()
+        try gpu.wait(try gpu.submit({lists: [setup]}))
+
+        let timestamps = gpu.features().timestamps
+        var queries: QueryPoolHandle
+        var firstStamp, lastStamp: CommandList
+        if timestamps
+        {
+            queries = try gpu.createQueryPool(2)
+            firstStamp.resetQueries(queries, 0, 2)
+            firstStamp.writeTimestamp(queries, 0)
+            lastStamp.writeTimestamp(queries, 1)
+        }
+        defer if queries.isValid() { gpu.destroyQueryPool(queries) }
+
+        let push = FlowPush{width: Width, height: Height, other: gain.constTexels}
+        var hostWarm, gpuWarm: [Samples] u64
+        var hostFirst, gpuFirst, barriers: u64
+        var gpuFirstValid: bool
+        var gpuWarmCount: u32
+        for sample in Samples + 1
+        {
+            let started = Time.monotonicTicks()
+            try canvas.begin(target, {})
+            try solvePressure(ref canvas, ref pressure, push, rounds)
+            let list = canvas.finish()
+            if timestamps
+            {
+                try gpu.wait(try gpu.submit({lists: [ref firstStamp, list, ref lastStamp]}))
+            }
+            else
+            {
+                try gpu.wait(try gpu.submit({lists: [list]}))
+            }
+            let hostNs = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+
+            var gpuNs: u64
+            var gpuValid = false
+            if timestamps
+            {
+                var elapsed: [2] u64
+                try gpu.readTimestamps(queries, 0, elapsed)
+                if elapsed[1] >= elapsed[0]
+                {
+                    gpuNs    = elapsed[1] - elapsed[0]
+                    gpuValid = true
+                }
+            }
+
+            var dispatches = 0_u32
+            var copies = 0_u32
+            barriers = 0
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .Dispatch: dispatches += 1
+                case .Barrier:  barriers += list.barriersOf(deref command).count
+                case .CopyBuffer, .CopyBufferToTexture: copies += 1
+                default: break
+                }
+            }
+            Swag.require(dispatches == rounds and copies == 0)
+
+            if sample == 0
+            {
+                hostFirst     = hostNs
+                gpuFirst      = gpuNs
+                gpuFirstValid = gpuValid
+            }
+            else
+            {
+                hostWarm[sample - 1] = hostNs
+                if gpuValid
+                {
+                    gpuWarm[gpuWarmCount] = gpuNs
+                    gpuWarmCount += 1
+                }
+            }
+        }
+
+        // Check the final texture outside the timed interval.
+        let result = try gpu.readTextureTexels({texture: pressure.now.texture})
+        Swag.require(result.bytes.count == cast(u64, Cells) * 8)
+        let stored = unwrap result.bytes.buffer
+        var changed = false
+        for index in Cells
+        {
+            let value = Gpu.readTexel(result.format, stored, index)[0]
+            Swag.require(Math.isFinite(value))
+            changed = changed or value != 0
+        }
+        Swag.require(changed)
+
+        Slice.sort(hostWarm)
+        Slice.sort(gpuWarm[until gpuWarmCount])
+        let gpuP50 = gpuWarmCount != 0 ? gpuWarm[(gpuWarmCount - 1) / 2] : 0
+        let gpuP95 = gpuWarmCount != 0 ? gpuWarm[(95 * gpuWarmCount + 99) / 100 - 1] : 0
+        Console.printf("fluid_width=% fluid_height=% rounds=% host_first_ns=% host_p50_ns=% host_p95_ns=% host_warm_samples=% gpu_timestamps=% gpu_first_valid=% gpu_first_ns=% gpu_p50_ns=% gpu_p95_ns=% gpu_warm_samples=% barriers=% copies=0 submissions=1 waits=1\n",
+                       Width, Height, rounds, hostFirst, hostWarm[Samples / 2 - 1], hostWarm[95 * Samples / 100 - 1], Samples,
+                       timestamps, gpuFirstValid, gpuFirst, gpuP50, gpuP95, gpuWarmCount, barriers)
+    }
+
     var g_Speed:    DoubleImage
     var g_Pressure: DoubleImage
     var g_Ink:      DoubleImage
     var g_Whirl:    Gpu.Canvas.Image!{.Rgba16F}
     var g_Gain:     Gpu.Canvas.Image!{.Rgba16F}
     var g_Last:     F32x2
+
+    func resetSimulation()
+    {
+        g_Speed    = {}
+        g_Pressure = {}
+        g_Ink      = {}
+        g_Whirl    = {}
+        g_Gain     = {}
+        g_Last     = [0, 0]
+    }
 
     // Returns a color of the rainbow, as light.
     func hue(at: f32)->F32x3
@@ -595,14 +769,14 @@ namespace Fluid
         {
             let speeds = g_Speed.now
             let inks   = g_Ink.now
-            try canvas.dispatch(Swag.shaderOf(splash),
+            try canvas.dispatch(splash,
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, speeds.width), v * cast(f32, speeds.height), radius * cast(f32, speeds.height), 0],
                                         amount: [speedX, speedY, 0, 0],
                                         width: speeds.width, height: speeds.height, target: speeds.texels},
                                 speeds.width,
                                 speeds.height)
-            try canvas.dispatch(Swag.shaderOf(splash),
+            try canvas.dispatch(splash,
                                 InkPush{frame: frame,
                                         place: [u * cast(f32, inks.width), v * cast(f32, inks.height), radius * cast(f32, inks.height), 0],
                                         amount: [color, 0],
@@ -630,7 +804,7 @@ namespace Fluid
         g_Last = pointer
 
         // The fluid carries its own speed.
-        canvas.dispatch(Swag.shaderOf(carry),
+        canvas.dispatch(carry,
                         CarryPush{frame: frame, width: width, height: FlowHeight,
                                   source: g_Speed.now.sampled, speeds: g_Speed.now.sampled, target: g_Speed.next.texels,
                                   keep: 0.998},
@@ -642,41 +816,354 @@ namespace Fluid
         var push = FlowPush{frame: frame, width: width, height: FlowHeight}
         push.source = g_Speed.now.constTexels
         push.target = g_Whirl.texels
-        canvas.dispatch(Swag.shaderOf(turning), push, width, FlowHeight)
+        canvas.dispatch(turning, push, width, FlowHeight)
         push.other  = g_Whirl.constTexels
         push.target = g_Speed.next.texels
-        canvas.dispatch(Swag.shaderOf(whirl), push, width, FlowHeight)
+        canvas.dispatch(whirl, push, width, FlowHeight)
         g_Speed.swap()
 
         // The pressure keeps the amount of fluid of each cell. It starts from the one of the previous image.
         push.source = g_Speed.now.constTexels
         push.target = g_Gain.texels
-        canvas.dispatch(Swag.shaderOf(gain), push, width, FlowHeight)
+        canvas.dispatch(gain, push, width, FlowHeight)
         push.other = g_Gain.constTexels
-        for _ in Rounds
-        {
-            push.source = g_Pressure.now.constTexels
-            push.target = g_Pressure.next.texels
-            canvas.dispatch(Swag.shaderOf(press), push, width, FlowHeight)
-            g_Pressure.swap()
-        }
+        solvePressure(canvas, ref g_Pressure, push, Rounds)
 
         push.source = g_Speed.now.constTexels
         push.other  = g_Pressure.now.constTexels
         push.target = g_Speed.next.texels
-        canvas.dispatch(Swag.shaderOf(settle), push, width, FlowHeight)
+        canvas.dispatch(settle, push, width, FlowHeight)
         g_Speed.swap()
 
         // The fluid carries the ink, which fades slowly.
-        canvas.dispatch(Swag.shaderOf(carry),
+        canvas.dispatch(carry,
                         CarryPush{frame: frame, width: inkWidth, height: InkHeight,
                                   source: g_Ink.now.sampled, speeds: g_Speed.now.sampled, target: g_Ink.next.texels,
                                   keep: exp(-frame.delta * 0.28)},
                         inkWidth,
                         InkHeight)
         g_Ink.swap()
-        canvas.draw({fragment: Swag.shaderOf(show)},
+        canvas.draw(show,
                     ShowPush{frame: frame, width: inkWidth, height: InkHeight, ink: g_Ink.now.sampled})
+    }
+
+    #static if #command == Swag.CompilerCommand.Test
+    {
+        func referenceValue(x, y: s32)->F32x2
+        {
+            return [cast(f32, (x + 2 * y) % 4), cast(f32, (2 * x + y) % 4)]
+        }
+
+        func referenceStep(step: u64, x, y, width, height: s32)->F32x4
+        {
+            let at    = referenceValue(x, y)
+            let right = referenceValue(min(x + 1, width - 1), y)
+            let left  = referenceValue(max(x - 1, 0), y)
+            let up    = referenceValue(x, min(y + 1, height - 1))
+            let down  = referenceValue(x, max(y - 1, 0))
+            switch step
+            {
+            case 0: return [right.y - left.y - (up.x - down.x), 0, 0, 0]
+            case 1: return [at.x, at.y, 0, 0]
+            case 2: return [(right.x - left.x + up.y - down.y) * 0.5, 0, 0, 0]
+            case 3: return [(right.x + left.x + up.x + down.x - at.x) * 0.25, 0, 0, 0]
+            default: return [at.x - (right.x - left.x) * 0.5, at.y - (up.x - down.x) * 0.5, 0, 0]
+            }
+        }
+
+        func testDomain(gpu: IDevice, width, height: u32) fail
+        {
+            var canvas: Gpu.Canvas.Context
+            try canvas.open(gpu)
+            defer canvas.close()
+            let source = try canvas.createImage!{.Rgba16F}(width, height)
+            let pitch  = width + 7
+            let rows   = height + 7
+            let target = try canvas.createImage!{.Rgba16F}(pitch, rows)
+
+            // Small exact half-floats give both nontrivial borders and exact comparisons.
+            const Halves: [4] u16 = [0x0000, 0x3C00, 0x4000, 0x4200]
+            var values: Array!{[4] u16}
+            for y in height
+            {
+                for x in width
+                {
+                    let value = referenceValue(cast(s32, x), cast(s32, y))
+                    values.add([Halves[cast(u32, value.x)], Halves[cast(u32, value.y)], 0, 0])
+                }
+            }
+
+            try gpu.writeTexture({texture: source.texture}, cast([..] const u8, values.toSlice()))
+
+            let cells = cast(u64, pitch) * rows
+            let bytes = cells * #sizeof(u32)
+            let readback = try gpu.createBuffer({size: bytes, usage: .CopyDest, memory: .Readback}, [])
+            defer gpu.destroyBuffer(readback)
+
+            for shader, step in [Swag.shaderOf(turning!{true}), Swag.shaderOf(whirl!{true}), Swag.shaderOf(gain!{true}),
+                                 Swag.shaderOf(press!{true}), Swag.shaderOf(settle!{true})]
+            {
+                var visits = try canvas.createBuffer!{u32}(cells)
+                defer canvas.destroyBuffer(ref visits)
+                let pipeline = try gpu.createComputePipeline({shaders: {compute: shader}})
+                defer gpu.destroyPipeline(pipeline)
+
+                var commands: CommandList
+                commands.barrier(Barrier.ofTexture(target.texture, .ShaderRead, .ShaderWrite))
+                commands.barrier(Barrier.ofBuffer(visits.buffer, .AnyRead, .ShaderWrite))
+                commands.setPipeline(pipeline)
+                commands.setPushConstants(FlowPush!{true}{width: width, height: height,
+                                                   source: source.constTexels, other: source.constTexels, target: target.texels,
+                                                   visits: visits.elements, visitWidth: pitch})
+                commands.dispatchInvocations(shader, width, height)
+                commands.barrier(Barrier.ofTexture(target.texture, .ShaderWrite, .ShaderRead))
+                commands.barrier(Barrier.ofBuffer(visits.buffer, .ShaderWrite, .CopySource))
+                commands.copyBuffer(visits.buffer, 0, readback, 0, bytes)
+                try gpu.wait(try gpu.submit({lists: [ref commands]}))
+                try gpu.invalidateBuffer(readback, 0, bytes)
+                let counts = try gpu.mapBuffer(readback)
+                let output = try gpu.readTextureTexels({texture: target.texture})
+                for y in rows
+                {
+                    for x in pitch
+                    {
+                        let index  = cast(u64, y) * pitch + x
+                        let inside = x < width and y < height
+                        let count  = Slice.loadAt!{u32}(counts, index * #sizeof(u32))
+                        Swag.require(count == (inside ? 1 : 0), "each logical Fluid cell must have one writer")
+                        let expected: F32x4 = inside ? referenceStep(step, cast(s32, x), cast(s32, y), cast(s32, width), cast(s32, height)) : [0, 0, 0, 0]
+                        let texel    = Gpu.readTexel(output.format, unwrap output.bytes.buffer, index)
+                        for channel in 4
+                        {
+                            Swag.require(texel[channel] == expected[channel], "Fluid must match the bounded CPU stencil")
+                        }
+                    }
+                }
+            }
+        }
+
+        func testPartialWorkgroups(gpu: IDevice, exactHalf = true) fail
+        {
+            try testDomain(gpu, 1, 1)
+            try testDomain(gpu, 7, 9)
+            try testDomain(gpu, 8, 8)
+            try testDomain(gpu, 479, 270)
+            try testDomain(gpu, 480, 270)
+            try testPressureIterations(gpu, 1, exactHalf)
+            try testPressureIterations(gpu, 23, exactHalf)
+            try testPressureIterations(gpu, 24, exactHalf)
+        }
+
+        func testPressureIterations(gpu: IDevice, rounds: u32, exactHalf: bool) fail
+        {
+            const Width = 7_u32
+            const Height = 9_u32
+            const Cells = Width * Height
+
+            var canvas: Gpu.Canvas.Context
+            try canvas.open(gpu)
+            defer canvas.close()
+            let target = try gpu.createTarget({width: Width, height: Height, format: .Rgba8})
+            defer gpu.destroyTarget(target)
+            try canvas.begin(target, {})
+            let gain = try canvas.createImage!{.Rgba16F}(Width, Height)
+            var pressure: DoubleImage
+            pressure.now  = try canvas.createImage!{.Rgba16F}(Width, Height)
+            pressure.next = try canvas.createImage!{.Rgba16F}(Width, Height)
+            let unrelated = try canvas.createImage!{.Rgba16F}(Width, Height)
+
+            var gainTexels: [Cells] [4] u16
+            var divergence: [Cells] f32
+            for index in Cells
+            {
+                divergence[index] = cast(f32, (index * 13 + index / Width) % 7) - 3
+                gainTexels[index][0] = cast(u16, Gpu.SoftGpu.Image.floatToHalf(divergence[index]))
+            }
+
+            try gpu.writeTexture({texture: gain.texture}, cast([..] const u8, gainTexels))
+            try solvePressure(ref canvas, ref pressure, FlowPush{width: Width, height: Height, other: gain.constTexels}, rounds)
+            let list = canvas.finish()
+            for command in list.commands where command.kind == .Barrier
+            {
+                for barrier in list.barriersOf(deref command) where barrier.resource == .Texture
+                {
+                    Swag.require(barrier.texture != unrelated.texture, "pressure must not order unrelated textures")
+                }
+            }
+
+            try gpu.wait(try gpu.submit({lists: [list]}))
+            let result = try gpu.readTextureTexels({texture: pressure.now.texture})
+            let stored = unwrap result.bytes.buffer
+            enum Rounding { Nearest, Down, Up }
+
+            func referenceRounds(divergence: [..] const f32, rounds: u32, rounding: Rounding)->[Cells] f32
+            {
+                func storeHalf(value: f32, rounding: Rounding)->f32
+                {
+                    let bits    = Gpu.SoftGpu.Image.floatToHalf(value)
+                    let nearest = Gpu.SoftGpu.Image.halfToFloat(bits)
+                    if rounding == .Down and nearest > value
+                    {
+                        return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits + 1 : bits - 1)
+                    }
+
+                    if rounding == .Up and nearest < value
+                    {
+                        return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits - 1 : bits + 1)
+                    }
+
+                    return nearest
+                }
+
+                var current, next: [Cells] f32
+                for _ in rounds
+                {
+                    for y in Height
+                    {
+                        for x in Width
+                        {
+                            let at    = y * Width + x
+                            let right = current[y * Width + min(x + 1, Width - 1)]
+                            let left  = current[y * Width + (x ? x - 1 : 0)]
+                            let up    = current[min(y + 1, Height - 1) * Width + x]
+                            let down  = current[(y ? y - 1 : 0) * Width + x]
+                            let value = (right + left + up + down - divergence[at]) * 0.25
+                            next[at] = storeHalf(value, rounding)
+                        }
+                    }
+
+                    current = next
+                }
+
+                return current
+            }
+
+            // This stencil is monotone in the prior pressure values. Vulkan permits rounding to
+            // either neighboring representable texel, so propagate the two outward bounds at
+            // each store. SoftGpu specifies nearest-even storage and must agree exactly.
+            let minimum = referenceRounds(divergence, rounds, exactHalf ? .Nearest : .Down)
+            let maximum = exactHalf ? minimum : referenceRounds(divergence, rounds, .Up)
+            for lower, index in minimum
+            {
+                let actual = Gpu.readTexel(result.format, stored, index)[0]
+                Swag.require(actual >= lower and actual <= maximum[index], "the current pressure texture must match the stencil")
+            }
+        }
+
+        func testPressureCommands(gpu: IDevice, timestamps = false) fail
+        {
+            var canvas: Gpu.Canvas.Context
+            try canvas.open(gpu)
+            defer canvas.close()
+
+            // The untouched context has an empty frame. The draw must not allocate an image.
+            try draw(ref canvas)
+            Swag.require(g_Speed.now.width == 0 and g_Ink.now.width == 0)
+
+            let target = try gpu.createTarget({width: 1, height: 1024, format: .Rgba8})
+            defer gpu.destroyTarget(target)
+            try canvas.begin(target, {})
+            try draw(ref canvas)
+            defer resetSimulation()
+
+            // The speed width would truncate to zero for this positive aspect ratio.
+            Swag.require(g_Speed.now.width == 1 and g_Pressure.now.width == 1 and g_Ink.now.width == 1)
+
+            let list = canvas.finish()
+            var longest = 0_u32
+            var run = 0_u32
+            var pipeline, previous: PipelineHandle
+            var before, current, longestBarriers, copies: u64
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .Barrier:
+                    before += list.barriersOf(command).count
+                case .SetPipeline:
+                    pipeline = command.pipeline
+                case .Dispatch:
+                    if pipeline != previous
+                    {
+                        run = 0
+                        current = 0
+                    }
+
+                    run += 1
+                    current += before
+                    if run > longest
+                    {
+                        longest = run
+                        longestBarriers = current
+                    }
+
+                    previous = pipeline
+                    before = 0
+                case .CopyBuffer, .CopyBufferToTexture:
+                    copies += 1
+                default:
+                    break
+                }
+            }
+
+            // The only long run of the same compute pipeline is the pressure solver.
+            Swag.require(longest == Rounds and copies == 0)
+
+            // Include the frame's final draw in the timestamp measurement; report request counts separately.
+            if timestamps and gpu.features().timestamps
+            {
+                let queries = try gpu.createQueryPool(2)
+                defer gpu.destroyQueryPool(queries)
+                var start, stop: CommandList
+                start.resetQueries(queries, 0, 2)
+                start.writeTimestamp(queries, 0)
+                stop.writeTimestamp(queries, 1)
+                try gpu.wait(try gpu.submit({lists: [ref start, list, ref stop]}))
+                var elapsed: [2] u64
+                try gpu.readTimestamps(queries, 0, elapsed)
+                if elapsed[1] >= elapsed[0]
+                {
+                    Console.println("fluid frame GPU time (ns): ", elapsed[1] - elapsed[0])
+                }
+                else
+                {
+                    Console.println("fluid frame GPU timestamp wrapped across the command list")
+                }
+            }
+            else
+            {
+                try gpu.wait(try gpu.submit({lists: [list]}))
+            }
+
+            if Env.variable("SWAG_TEST_FLUID_TRACE") == "1"
+            {
+                Console.println("pressure dispatches: ", longest)
+                Console.println("barriers before and between pressure dispatches: ", longestBarriers)
+                Console.println("copies in Fluid command list: ", copies)
+                Console.println("Fluid command list submissions: 1")
+                Console.println("host waits for the Fluid frame: 1")
+            }
+        }
+
+        // Set SWAG_TEST_FLUID_VULKAN=1 to run the same fixture on a physical GPU with validation.
+        #test
+        {
+            if Env.variable("SWAG_TEST_FLUID_VULKAN") == "1"
+            {
+                let device = expect VulkanDevice.open({validation: true, requireHardwareCompute: true})
+                defer VulkanDevice.close(device)
+                expect testPartialWorkgroups(device, exactHalf: false)
+                expect testPressureCommands(device, timestamps: true)
+                Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+            }
+            else
+            {
+                let device = expect CpuDevice.open({checkShaders: true})
+                defer CpuDevice.close(device)
+                expect testPartialWorkgroups(device)
+                expect testPressureCommands(device)
+            }
+        }
     }
 }
 
@@ -719,10 +1206,10 @@ namespace Galaxies
     func random(star, which: u32)->f32 => Noise.random(star, which, 12)
 
     // Puts the stars of each galaxy in circles around its centre, in a disc that leans.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func birth(push: StarPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -751,10 +1238,10 @@ namespace Galaxies
     }
 
     // Moves each star in the pull of the two centres.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func fall(push: StarPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -775,10 +1262,10 @@ namespace Galaxies
         star.speed = [speed, 0]
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(256)]
+    #[Swag.Shader.Compute(256)]
     func darken(push: LightPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index < cast(u32, push.frame.width) * cast(u32, push.frame.height) * 3
         {
             push.light[index] = 0
@@ -786,10 +1273,10 @@ namespace Galaxies
     }
 
     // Adds the light of each star to the pixel that it covers.
-    #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+    #[Swag.Shader.Compute(64)]
     func shine(push: LightPush)
     {
-        let index = Swag.Gpu.globalInvocationId().x
+        let index = Swag.Shader.globalInvocationId().x
         if index >= Stars
         {
             return
@@ -813,9 +1300,9 @@ namespace Galaxies
         let color = gas * (rare > 0.9985 ? 18.0 : 0.75)
         let power = color * (LightScale * height * height / 518400 * 0.12)
         let pixel = (cast(u32, y) * cast(u32, width) + cast(u32, x)) * 3
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel], cast(u32, power.x))
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 1], cast(u32, power.y))
-        discard Swag.Gpu.atomicAdd(ref push.light[pixel + 2], cast(u32, power.z))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel], cast(u32, power.x))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel + 1], cast(u32, power.y))
+        discard Swag.Shader.atomicAdd(ref push.light[pixel + 2], cast(u32, power.z))
     }
 
     struct GlowPush
@@ -825,8 +1312,8 @@ namespace Galaxies
     }
 
     // Shows the light, with a soft glow around what is bright.
-    #[Swag.Shader(.Fragment)]
-    func show(push: GlowPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: GlowPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let width  = cast(s32, push.frame.width)
         let height = cast(s32, push.frame.height)
@@ -898,16 +1385,16 @@ namespace Galaxies
                             centers: [vec4(g_Centers[0], Masses[0]), vec4(g_Centers[1], Masses[1])],
                             drift: vec4(g_Speeds[0], 0),
                             stars: g_Stars.elements}
-        canvas.dispatch(isNew ? Swag.shaderOf(birth) : Swag.shaderOf(fall), push, Stars)
+        canvas.dispatchCode(isNew ? Swag.shaderOf(birth) : Swag.shaderOf(fall), push, Stars)
 
         let distance = 10 * exp(-frame.pointer.w * 0.1)
         let shown    = LightPush{frame: frame,
                                  camera: Camera3.createOrbit(0, distance, g_Yaw - frame.time * 0.04, g_Pitch, 53_deg),
                                  stars: g_Stars.elements,
                                  light: g_Light.elements}
-        canvas.dispatch(Swag.shaderOf(darken), shown, pixels * 3)
-        canvas.dispatch(Swag.shaderOf(shine), shown, Stars)
-        canvas.draw({fragment: Swag.shaderOf(show)}, GlowPush{frame: frame, light: g_Light.constElements})
+        canvas.dispatch(darken, shown, pixels * 3)
+        canvas.dispatch(shine, shown, Stars)
+        canvas.draw(show, GlowPush{frame: frame, light: g_Light.constElements})
     }
 }
 
@@ -947,10 +1434,10 @@ namespace Coral
     }
 
     // Two substances spread and react. The second one eats the first, and the recipe changes with the place.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func react(push: CoralPush)
     {
-        let cell = Swag.Gpu.globalInvocationId()
+        let cell = Swag.Shader.globalInvocationId()
         if cell.x >= push.width or cell.y >= Rows
         {
             return
@@ -992,8 +1479,8 @@ namespace Coral
     func depthAt(push: ReliefPush, u, v: f32)->f32 => smoothstep(0.02, 0.42, push.grid.sample(push.frame.tiled, [u, v]).y)
 
     // Shows the second substance as a relief under two lights.
-    #[Swag.Shader(.Fragment)]
-    func show(push: ReliefPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: ReliefPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let stepX  = 0.8 / cast(f32, push.width)
         let stepY  = 0.8 / cast(f32, Rows)
@@ -1031,16 +1518,292 @@ namespace Coral
             push.isNew = 1
         }
 
-        for _ in Steps
+        advance(canvas, ref g_Grid, push, Steps)
+        canvas.draw(show, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
+    }
+
+    #[Swag.Propagate]
+    func advance(canvas: *Gpu.Canvas.Context, grid: *DoubleImage, input: CoralPush, rounds: u32) fail
+    {
+        var push = input
+        for _ in rounds
         {
-            push.source = g_Grid.now.constTexels
-            push.target = g_Grid.next.texels
-            canvas.dispatch(Swag.shaderOf(react), push, width, Rows)
-            g_Grid.swap()
+            push.source = grid.now.constTexels
+            push.target = grid.next.texels
+            canvas.dispatch(react, push, push.width, Rows)
+            grid.swap()
             push.isNew = 0
         }
+    }
 
-        canvas.draw({fragment: Swag.shaderOf(show)}, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
+    const TestWidth = 9_u32
+
+    struct Stencil
+    {
+        center, cross, corners: F32x4
+    }
+
+    // Independent host indexing of the toroidal stencil, including the last row and column.
+    func neighbors(image: [..] const F32x4, x, y: u32)->Stencil
+    {
+        let left  = x == 0 ? TestWidth - 1 : x - 1
+        let right = x + 1 == TestWidth ? 0_u32 : x + 1
+        let above = (y == 0 ? Rows - 1 : y - 1) * TestWidth
+        let below = (y + 1 == Rows ? 0_u32 : y + 1) * TestWidth
+        let row   = y * TestWidth
+        return {image[row + x],
+                image[row + left] + image[row + right] + image[above + x] + image[below + x],
+                image[above + left] + image[above + right] + image[below + left] + image[below + right]}
+    }
+
+    #[Swag.StrictFloat]
+    func referenceCell(input: Stencil, feed, kill: f32)->F32x4
+    {
+        let laplacian = input.cross * 0.2 + input.corners * 0.05 - input.center
+        let a = input.center.x
+        let b = input.center.y
+        let reaction = a * b * b
+        let concentrationA = saturate(a + laplacian.x - reaction + feed * (1 - a))
+        let rawB = b + laplacian.y * 0.5 + reaction - (feed + kill) * b
+        return [concentrationA, saturate(rawB), input.center.z * 0.997 + rawB * 0.003, 0]
+    }
+
+    // Converts a finite endpoint to a half, directed out of the interval. Comparing in f64
+    // also accounts for the conversion to f32 on the way to the nearest-half helper.
+    func halfBound(value: f64, lower: bool)->f32
+    {
+        let bits = Gpu.SoftGpu.Image.floatToHalf(cast(f32, value))
+        let rounded = Gpu.SoftGpu.Image.halfToFloat(bits)
+        if lower and rounded > value
+        {
+            return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits + 1 : bits - 1)
+        }
+        if not lower and rounded < value
+        {
+            return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits - 1 : bits + 1)
+        }
+        return rounded
+    }
+
+    // Rearranging the real stencil gives nonnegative neighbor weights. Increasing either
+    // center component lowers A's update, so use the opposite endpoint for those terms.
+    // B's center coefficient (0.5 - feed - kill) is positive throughout the noise range.
+    // The test domain is A in [0,1] and dilute B/history in [0,1/16] at time zero with no
+    // pointer. At z=0, the noise uses two Hermite weights and two interpolation stages
+    // with values of magnitude at most four. The rate margin 2^-20 covers a zone error
+    // of 2^-16 scaled by the rate slopes (0.026 and 0.0043), plus the final lerp rounding.
+    // The stencil margin 2^-18 covers the remaining f32 products, sums and cancellation
+    // on those bounded inputs before the outward half store. Contraction fits the same bound.
+    func boundedCell(input: Stencil, opposite: F32x4, feed, kill: f32, lower: bool)->F32x4
+    {
+        const RateError = 1.0_f64 / 1048576
+        const StepError = 1.0_f64 / 262144
+        let rate = lower ? -RateError : RateError
+        let error = lower ? -StepError : StepError
+        let a = cast(f64, input.center.x)
+        let b = cast(f64, input.center.y)
+        let farA = cast(f64, opposite.x)
+        let farB = cast(f64, opposite.y)
+        let rawA = 0.2 * cast(f64, input.cross.x) + 0.05 * cast(f64, input.corners.x) +
+                   (cast(f64, feed) + rate) * (1 - farA) - farA * farB * farB
+        let rawB = 0.1 * cast(f64, input.cross.y) + 0.025 * cast(f64, input.corners.y) +
+                   (0.5 - cast(f64, feed) - cast(f64, kill) + 2 * rate) * b + a * b * b
+        let age = 0.997 * cast(f64, input.center.z) + 0.003 * rawB
+        return [halfBound(saturate(rawA + error), lower), halfBound(saturate(rawB + error), lower),
+                halfBound(age + error, lower), 0]
+    }
+
+    struct Chemistry
+    {
+        low, high: Array!{F32x4}
+    }
+
+    func referenceReaction(seed: [..] const F32x4, rounds: u32, exact: bool)->Chemistry
+    {
+        var current, next: Chemistry
+        current.low.add(seed)
+        next.low.resize(seed.count)
+        if not exact
+        {
+            current.high.add(seed)
+            next.high.resize(seed.count)
+        }
+        var rates: Array!{F32x2}
+        for at in seed.count
+        {
+            let zone = noise([cast(f32, at % TestWidth) * 0.007, cast(f32, at / TestWidth) * 0.007, 0])
+            rates.add([lerp(0.030_f32, 0.056, zone), lerp(0.0585_f32, 0.0628, zone)])
+        }
+
+        for _ in rounds
+        {
+            for y in Rows
+            {
+                for x in TestWidth
+                {
+                    let at = y * TestWidth + x
+                    let low = neighbors(current.low.toSlice(), x, y)
+                    let feed = rates[at].x
+                    let kill = rates[at].y
+                    if exact
+                    {
+                        let value = referenceCell(low, feed, kill)
+                        for channel in 4
+                        {
+                            next.low[at][channel] = Gpu.SoftGpu.Image.halfToFloat(Gpu.SoftGpu.Image.floatToHalf(value[channel]))
+                        }
+                    }
+                    else
+                    {
+                        let high = neighbors(current.high.toSlice(), x, y)
+                        next.low[at] = boundedCell(low, high.center, feed, kill, true)
+                        next.high[at] = boundedCell(high, low.center, feed, kill, false)
+                        const SmallestNormalHalf = 1.0_f32 / 16384
+                        Swag.require(next.low[at].x >= SmallestNormalHalf)
+                        Swag.require(next.low[at].y >= SmallestNormalHalf and next.high[at].y <= 1.0_f32 / 16)
+                        Swag.require(next.low[at].z >= SmallestNormalHalf and next.high[at].z <= 1.0_f32 / 16)
+                    }
+                }
+            }
+
+            let previous = #move current
+            current = #move next
+            next = #move previous
+        }
+        return #move current
+    }
+
+    func testReaction(gpu: IDevice, exact: bool) fail
+    {
+        if not gpu.features().storageTextures
+        {
+            fail Errors.BadParameterError{"Coral parity requires RGBA16F storage images"}
+        }
+
+        var canvas: Gpu.Canvas.Context
+        try canvas.open(gpu)
+        defer canvas.close()
+        let target = try gpu.createTarget({width: 1, height: 1, format: .Rgba8})
+        defer gpu.destroyTarget(target)
+        var grid: DoubleImage
+        grid.now  = try canvas.createImage!{.Rgba16F}(TestWidth, Rows)
+        grid.next = try canvas.createImage!{.Rgba16F}(TestWidth, Rows)
+        let first = grid.now
+        let second = grid.next
+
+        // Exact half values exercise both concentrations and the accumulated history.
+        // Each run starts from this same upload with natural seeding and pointer input disabled.
+        var seed: Array!{F32x4}
+        var upload: Array!{[4] u16}
+        for y in Rows
+        {
+            for x in TestWidth
+            {
+                let a = cast(f32, 96 + (29 * x + 7 * y) % 87) / 256
+                let b = cast(f32, 4 + (13 * x + 19 * y) % 8) / 1024
+                let age = cast(f32, 8 + (3 * y + x) % 16) / 512
+                seed.add([a, b, age, 0])
+                upload.add([cast(u16, Gpu.SoftGpu.Image.floatToHalf(a)),
+                            cast(u16, Gpu.SoftGpu.Image.floatToHalf(b)),
+                            cast(u16, Gpu.SoftGpu.Image.floatToHalf(age)), 0])
+            }
+        }
+
+        for rounds in [1_u32, 23, 24]
+        {
+            grid = {first, second}
+            try canvas.begin(target, {})
+            try gpu.writeTexture({texture: grid.now.texture}, cast([..] const u8, upload.toSlice()))
+            try advance(ref canvas, ref grid, {width: TestWidth, frame: canvas.frame}, rounds)
+            let list = canvas.finish()
+            let observed = rounds % 2 == 0 ? first.texture : second.texture
+            Swag.require(grid.now.texture == observed)
+            var dispatches, transitions, copies: u64
+            var pipeline: PipelineHandle
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .SetPipeline:
+                    Swag.require(not pipeline.isValid() or command.pipeline == pipeline)
+                    pipeline = command.pipeline
+                case .Dispatch:
+                    Swag.require(command.groups[0] == 2 and command.groups[1] == (Rows + 7) / 8 and command.groups[2] == 1)
+                    dispatches += 1
+                case .Barrier:
+                    for change in list.barriersOf(command) where change.resource == .Texture
+                    {
+                        Swag.require(change.texture == first.texture or change.texture == second.texture)
+                        transitions += 1
+                    }
+                case .CopyBuffer, .CopyBufferToTexture:
+                    copies += 1
+                default: break
+                }
+            }
+            Swag.require(dispatches == rounds and transitions == 2 * rounds and copies == 0)
+
+            // Canvas records the reaction as one batch. Only the terminal texture readback
+            // initiates another Vulkan transfer and wait.
+            try gpu.wait(try gpu.submit({lists: [list]}))
+            let result = try gpu.readTextureTexels({texture: observed})
+            Swag.require(result.width == TestWidth and result.height == Rows and result.format == .Rgba16Float)
+            Swag.require(result.bytes.count == seed.count * #sizeof([4] u16))
+            let texels = unwrap result.bytes.buffer
+            let expected = referenceReaction(seed.toSlice(), rounds, exact)
+            var widest: [3] f32
+            for lower, index in expected.low
+            {
+                let upper = exact ? lower : expected.high[index]
+                let value = Gpu.readTexel(result.format, texels, index)
+                for channel in 4
+                {
+                    let matches = exact ? cast #bit(u32, value[channel]) == cast #bit(u32, lower[channel]) :
+                                          value[channel] >= lower[channel] and value[channel] <= upper[channel]
+                    Swag.require(matches, Format.toString("Coral after % iterations at (%, %), channel %: got %, expected [% to %]",
+                                                 rounds, index % TestWidth, index / TestWidth, channel,
+                                                 value[channel], lower[channel], upper[channel]))
+                }
+                for channel in 3
+                {
+                    widest[channel] = max(widest[channel], upper[channel] - lower[channel])
+                }
+            }
+
+            if Env.variable("SWAG_TEST_CORAL_TRACE") == "1"
+            {
+                Console.printf("coral rounds=% dispatches=% texture_transitions=% batch_copies=% batch_submissions=1 batch_waits=1 uploads=1 uploaded_bytes=% terminal_observations=1 terminal_bytes=% nearest_half=% max_interval_width=%\n",
+                               rounds, dispatches, transitions, copies, upload.count * #sizeof([4] u16), result.bytes.count, exact, widest)
+            }
+        }
+    }
+
+    #test
+    {
+        let device = expect CpuDevice.open({checkShaders: true})
+        defer CpuDevice.close(device)
+        expect testReaction(device, exact: true)
+        Swag.require(device.stats().submissions == 3)
+    }
+
+    func testVulkanReaction(hardware: bool) fail
+    {
+        let device = try VulkanDevice.open({validation: true, requireHardwareCompute: hardware, shaderFallbacks: false})
+        defer VulkanDevice.close(device)
+        try testReaction(device, exact: false)
+        Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+    }
+
+    #[Swag.TestTag("integration.renderer.vulkan")]
+    #test
+    {
+        expect testVulkanReaction(false)
+    }
+
+    #[Swag.TestTag("integration.compute.parallel.hardware")]
+    #test
+    {
+        expect testVulkanReaction(true)
     }
 }
 
@@ -1176,10 +1939,10 @@ namespace Glass
     }
 
     // Follows one path of light from the eye, from surface to surface, and adds what it brings back.
-    #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+    #[Swag.Shader.Compute(8, 8)]
     func trace(push: GlassPush)
     {
-        let cell = Swag.Gpu.globalInvocationId()
+        let cell = Swag.Shader.globalInvocationId()
         if cell.x >= cast(u32, push.frame.width) or cell.y >= cast(u32, push.frame.height)
         {
             return
@@ -1265,8 +2028,8 @@ namespace Glass
         push.image.store(spot, sum + vec4(light.x, light.y, light.z, 1))
     }
 
-    #[Swag.Shader(.Fragment)]
-    func show(push: SumPush, #[Swag.StageInput] at: Gpu.Canvas.Point)->F32x4
+    #[Swag.Shader.Fragment]
+    func show(push: SumPush, #[Swag.Shader.StageInput] at: Gpu.Canvas.Point)->F32x4
     {
         let sum = push.image.sample(push.frame.nearest, at.uv)
         return displayColor(sum.xyz / max(sum.w, 1.0))
@@ -1355,9 +2118,9 @@ namespace Glass
 
         g_Camera = camera
         let push = GlassPush{frame: frame, camera: camera, balls: g_Balls.constElements, count: g_Count, image: g_Sum.texels, images: g_Images, focus: away * 0.93}
-        canvas.dispatch(Swag.shaderOf(trace), push, g_Sum.width, g_Sum.height)
+        canvas.dispatch(trace, push, g_Sum.width, g_Sum.height)
         g_Images += 1
-        canvas.draw({fragment: Swag.shaderOf(show)}, SumPush{frame: frame, image: g_Sum.sampled})
+        canvas.draw(show, SumPush{frame: frame, image: g_Sum.sampled})
     }
 }
 
@@ -1443,8 +2206,83 @@ func onViewEvent(view: *Wnd, evt: IEvent)->bool
     return false
 }
 
+func testScenes(gpu: IDevice) fail
+{
+    defer Fluid.resetSimulation()
+
+    var canvas: Gpu.Canvas.Context
+    try canvas.open(gpu)
+    defer canvas.close()
+
+    const Width  = 24_u32
+    const Height = 32_u32
+    let target   = try gpu.createTarget({width: Width, height: Height, format: .Rgba8})
+    defer gpu.destroyTarget(target)
+    for scene in Scenes
+    {
+        try canvas.begin(target, {time: 1, delta: 0.016})
+        try scene.draw(ref canvas)
+        let commands = canvas.finish()
+        try gpu.wait(try gpu.submit({lists: [commands]}))
+        let image = try gpu.readTargetTexels(target)
+        Swag.require(image.bytes.count == Width * Height * 4, scene.name)
+        var hasOpaque, hasColor: bool
+        for index in Width * Height
+        {
+            let at = cast(u64, index) * 4
+            hasOpaque = hasOpaque or image.bytes[at + 3] == 255
+            hasColor  = hasColor or (image.bytes[at] | image.bytes[at + 1] | image.bytes[at + 2]) != 0
+        }
+
+        Swag.require(hasOpaque and hasColor, scene.name)
+        if Env.variable("SWAG_TEST_FLUID_TRACE") == "1"
+        {
+            Console.println("scene=", scene.name)
+        }
+    }
+}
+
+// This offscreen smoke test includes the million-particle scene.
+#[Swag.TestTag("stress")]
+#test
+{
+    if Env.variable("SWAG_TEST_FLUID_VULKAN") == "1"
+    {
+        let device = expect VulkanDevice.open({validation: true, requireHardwareCompute: true})
+        defer VulkanDevice.close(device)
+        expect testScenes(device)
+        Swag.require(device.stats().validationMessages == 0)
+    }
+    else
+    {
+        let device = expect CpuDevice.open({checkShaders: true})
+        defer CpuDevice.close(device)
+        expect testScenes(device)
+    }
+}
+
 #main
 {
+    if Env.hasArgument("benchmark-fluid")
+    {
+        let rounds = try StrConv.toU32(Env.argument(2) orelse "24")
+        if rounds != 23 and rounds != 24
+        {
+            fail Errors.BadParameterError{"The Fluid pressure benchmark runs 23 or 24 rounds"}
+        }
+
+        let started = Time.monotonicTicks()
+        let device = try VulkanDevice.open({requireHardwareCompute: true})
+        let startup = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+        defer VulkanDevice.close(device)
+        let gpu: IDevice = device
+        let features = gpu.features()
+        Console.printf("device=\"%\" identity=\"%\" validation=false startup_ns=%\n", features.name, features.identity, startup)
+        try Fluid.benchmarkPressure(gpu, rounds)
+        Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+        return
+    }
+
     var app: Gui.Application
     var startup: maybe *Surface
     catch

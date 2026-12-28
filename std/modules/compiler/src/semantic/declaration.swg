@@ -8,6 +8,7 @@ func resolveAll(program: *Program)
 {
     flushPostponed(program)
     declareAnnounced(program)
+    resolveShaders(program)
     var i, j = 0_u64
 
     // A declaration can ask for an instance of a generic one, which adds others.

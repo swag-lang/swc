@@ -94,6 +94,79 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+struct FinalPublication
+{
+    handoff: *WorldHandoff
+    source:  *const RenderWorld
+    outcome: WorldDelivery
+    done:    u32
+}
+
+func deliverWorld(thread: *const Threading.Thread)
+{
+    let run = expect cast(*FinalPublication, thread.userParam)
+    run.outcome = run.handoff.deliver(run.source)
+    Swag.atomicStore(ref run.done, 1)
+}
+
+// The producer can stop after its final removal while both packets are occupied. The wait
+// returns only after the removal is applied, or when the view detaches.
+#test
+{
+    let scene = rowScene(1)
+    for detach in [false, true]
+    {
+        var source, mirror: RenderWorld
+        source.extract(ref scene)
+        let instance = source.instanceOf(0)
+        var handoff: WorldHandoff
+        var view: View
+        view.attachWorld(ref handoff)
+        let first = handoff.writer
+        Swag.require(handoff.publish(ref source))
+        let ready = Swag.atomicLoad(ref handoff.states[first])
+        source.setTransform(instance, Matrix4x4.createTranslation({1, 0, 0}))
+        Swag.require(handoff.publish(ref source))
+        source.remove(instance)
+        Swag.require(not handoff.publish(ref source))
+
+        var run = FinalPublication{handoff: ref handoff, source: ref source}
+        var writer: Threading.Thread
+        expect writer.init(ref deliverWorld, ref run)
+        expect writer.start()
+        Threading.waitUntil("the final publication waits for the reader",
+                            func|ref handoff|()->bool => Swag.atomicLoad(ref handoff.deliveryWaiting) != 0)
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+        if detach
+        {
+            view.detachWorld()
+            Swag.require(expect writer.waitFor(5_s))
+            Swag.require(run.outcome == .Cancelled and handoff.published == 2)
+            Swag.require(handoff.deliver(ref source) == .Cancelled)
+            continue
+        }
+
+        Swag.require(handoff.receive(ref mirror) == 2 and mirror.contains(instance))
+        Threading.waitUntil("the final packet is published", func|ref handoff, ready|()->bool
+        {
+            for index in 3_u32 where Swag.atomicLoad(ref handoff.states[index]) == ready
+            {
+                if handoff.packets[index].serial == 2
+                {
+                    return true
+                }
+            }
+
+            return false
+        })
+        Swag.require(Swag.atomicLoad(ref run.done) == 0)
+        Swag.require(handoff.receive(ref mirror) == 1 and not mirror.contains(instance))
+        Swag.require(expect writer.waitFor(5_s))
+        Swag.require(run.outcome == .Received)
+        view.detachWorld()
+    }
+}
+
 // Reused slot generations resolve only in the world that created the reference. Its
 // hand-off mirrors keep that identity even after a new change log forces a whole copy.
 #test
@@ -740,7 +813,7 @@ func changeWorld(thread: *const Threading.Thread)
         discard run.handoff.publish(ref run.source)
     }
 
-    Threading.waitUntil("the reader takes the last frame", func|run|()->bool => run.handoff.publish(ref run.source))
+    Swag.require(run.handoff.deliver(ref run.source) == .Received)
 
     Swag.atomicStore(ref run.done, 1_u32)
 }

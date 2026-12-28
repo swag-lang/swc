@@ -57,8 +57,11 @@ impl CpuDevice
         }
 
         let mesh      = try .loadStage(stageRequest(try requiredStage(desc.shaders.mesh), .Mesh, "mesh"), name)
+        try checkShaderFloat32Controls(mesh.toSlice(), .caps)
+        try checkShaderFloat32Controls(task.toSlice(), .caps)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
         var fragment  = try .loadFragment(desc)
+        try checkShaderFloat32Controls(fragment.toSlice(), .caps)
         var stages: Array!{Vulkan.Shader.Reflection}
         if not task.isEmpty()
         {
@@ -84,7 +87,7 @@ impl CpuDevice
         let meshPoint = ref result.mesh.entryPoints[result.meshEntry]
         try checkMeshGroup("mesh", meshPoint)
         try checkMeshInterface(meshPoint, ref result.fragment.entryPoints[result.fragmentEntry])
-        return {.pipelines.idOf(result)}
+        return {result.handleId}
     }
 
     // Checks the workgroup of a task or mesh stage against the features of the device. The compiler

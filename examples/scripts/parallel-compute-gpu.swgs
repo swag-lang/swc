@@ -1,0 +1,18 @@
+// Requires a supported hardware adapter for the explicit GPU placement.
+#import("gpu", location: "swag@std")
+
+#main
+{
+    var values: [13] u32
+    try parallel for #gpu |ref values| index in values.count
+    {
+        values[index] = 100 + 3 * cast(u32, index)
+    }
+
+    for value, index in values
+    {
+        Swag.require(value == 100 + 3 * cast(u32, index))
+    }
+
+    Swag.print("Computed and verified 13 values on the GPU.\n")
+}

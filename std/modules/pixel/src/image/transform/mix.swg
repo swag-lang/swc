@@ -2,6 +2,67 @@
 
 using Core
 
+internal struct ImageMixRegion
+{
+    dstX, dstY:    s32
+    srcX, srcY:    s32
+    width, height: s32
+}
+
+// Intersects rectangles in bottom-up buffer coordinates before narrowing their offsets.
+internal func clipImageMix(dstWidth, dstHeight, srcWidth, srcHeight, x, y: s32)->ImageMixRegion
+{
+    let x64     = cast(s64, x)
+    let y64     = cast(s64, y)
+    let left    = Math.max(x64, 0)
+    let lowRow  = Math.max(y64, 0)
+    let right   = Math.min(x64 + cast(s64, srcWidth), cast(s64, dstWidth))
+    let highRow = Math.min(y64 + cast(s64, srcHeight), cast(s64, dstHeight))
+    if left >= right or lowRow >= highRow
+    {
+        return {}
+    }
+
+    return {dstX: cast(s32, left), dstY: cast(s32, lowRow),
+            srcX: cast(s32, left - x64), srcY: cast(s32, lowRow - y64),
+            width: cast(s32, right - left), height: cast(s32, highRow - lowRow)}
+}
+
+#[Swag.Inline]
+private func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+{
+    let sourceByte = (source >> Shift) & 255
+    let behindByte = (behind >> Shift) & 255
+    let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
+    return ((numerator + alpha / 2) / alpha) << Shift
+}
+
+#[Swag.Inline]
+internal func blendRgba8Pixel(source, behind: u32)->u32
+{
+    let sourceAlpha = source >> 24
+    let behindAlpha = behind >> 24
+    if not sourceAlpha
+    {
+        return behindAlpha ? behind : 0
+    }
+
+    if sourceAlpha == 255 or not behindAlpha
+    {
+        return source
+    }
+
+    // The weights share a denominator of 255 squared. Cancel it for each color so
+    // exact half-byte values round up regardless of floating-point contraction.
+    let sourceWeight = sourceAlpha * 255
+    let behindWeight = behindAlpha * (255 - sourceAlpha)
+    let alpha        = sourceWeight + behindWeight
+    return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
+           blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
+           blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
+           (((alpha + 127) / 255) << 24)
+}
+
 impl Image
 {
     // Selects how source pixels are combined with a destination image.
@@ -18,33 +79,25 @@ impl Image
 
         Slice.copy(dstImage.pixels.toSlice()[until .byteCount], .pixels.toSlice()[until .byteCount])
 
-        let x64      = cast(s64, x)
-        let y64      = cast(s64, y)
-        let left64   = Math.max(x64, 0)
-        let top64    = Math.max(y64, 0)
-        let right64  = Math.min(x64 + cast(s64, srcImage.width), cast(s64, .width))
-        let bottom64 = Math.min(y64 + cast(s64, srcImage.height), cast(s64, .height))
-        if left64 >= right64 or top64 >= bottom64
+        let region = clipImageMix(.width, .height, srcImage.width, srcImage.height, x, y)
+        if region.width == 0
         {
             return
         }
 
-        let left   = cast(s32, left64)
-        let top    = cast(s32, top64)
-        let right  = cast(s32, right64)
-        let bottom = cast(s32, bottom64)
-
         var context = {
             dst: dstImage.geometry(),
             src: cast(*const Image, ref srcImage),
-            dstX: cast(u64, left),
-            srcX: cast(u64, (left64 - x64)),
-            srcY: cast(u64, (top64 - y64)),
-            width: right - left,
+            dstX: cast(u64, region.dstX),
+            srcX: cast(u64, region.srcX),
+            srcY: cast(u64, region.srcY),
+            width: region.width,
             mode: mode}
 
         let stride = cast(u64, dstImage.rowStride)
-        let rows   = Swag.partsOf(dstImage.pixels.toSlice()[cast(u64, top) * stride until cast(u64, bottom) * stride], stride)
+        let first = cast(u64, region.dstY) * stride
+        let last  = first + cast(u64, region.height) * stride
+        let rows  = Swag.partsOf(dstImage.pixels.toSlice()[first until last], stride)
         parallel for |const context, rows| row in rows.count()
         {
             let dst    = ref context.dst

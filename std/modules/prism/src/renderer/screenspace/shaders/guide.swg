@@ -13,10 +13,10 @@ struct GuidePush
 }
 
 // Writes the guide of the signals of one resolution, as [[readGuide]] reads it.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func writeGuide(push: GuidePush)
 {
-    let id = Swag.Gpu.globalInvocationId().xy
+    let id = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(id >= push.size)
     {
         return
@@ -29,10 +29,10 @@ func writeGuide(push: GuidePush)
     let guide  = push.destination.image()
     if stored >= 1
     {
-        Swag.Gpu.store(guide, cell, [0, 0.5, 0.5, 0])
+        Swag.Shader.store(guide, cell, [0, 0.5, 0.5, 0])
         return
     }
 
     let texel = push.normals.fetch(pixel)
-    Swag.Gpu.store(guide, cell, [view.linearDepth(stored), texel.x, texel.y, texel.z])
+    Swag.Shader.store(guide, cell, [view.linearDepth(stored), texel.x, texel.y, texel.z])
 }

@@ -206,7 +206,7 @@ impl CpuDevice
         where ends .textures
     {
         let shape  = try .textureShape(desc)
-        let result = .textures.take()
+        let result = try .textures.take()
         defer #fail .textures.release(result)
         result.desc    = desc
         result.levels  = shape.levels
@@ -464,7 +464,7 @@ impl CpuDevice
     // Creates the images of a target of `desc`, which has the sample count the device chose.
     mtd makeTarget(desc: TargetDesc)->*CpuTarget fail
     {
-        let result = .targets.take()
+        let result = try .targets.take()
         defer #fail .dropTarget(result)
         result.desc = desc
         for index in desc.colorCount
@@ -482,7 +482,7 @@ impl CpuDevice
         // A custom resolve reads the samples through the texture table.
         if desc.resolve.isValid()
         {
-            result.entry = try .takeIndex(.Texture, {source: .TargetSamples, id: .targets.idOf(result)})
+            result.entry = try .takeIndex(.Texture, {source: .TargetSamples, id: result.handleId})
         }
 
         return result

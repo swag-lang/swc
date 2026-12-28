@@ -21,7 +21,7 @@ const RecordVertices = 6_u32
 
 func transform(m: [4] F32x4, v: F32x4)->F32x4 => m[3] * v.w + m[2] * v.z + m[1] * v.y + m[0] * v.x
 
-func record(table, index: u32)->U32x4 => Gpu.readBuffer!{U32x4}(0, 2, table)[index]
+func record(table, index: u32)->U32x4 => Shader.readBuffer!{U32x4}(0, 2, table)[index]
 
 func outside(push: *const CullPush, low, high: F32x3, margin: F32x2)->bool
 {
@@ -59,10 +59,10 @@ func outside(push: *const CullPush, low, high: F32x3, margin: F32x2)->bool
     return all != 0
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cull(push: CullPush)
 {
-    let index = Gpu.globalInvocationId().x
+    let index = Shader.globalInvocationId().x
     if index >= push.buffers.w
     {
         return
@@ -99,5 +99,5 @@ func cull(push: CullPush)
         args.y = 0
     }
 
-    Gpu.buffer!{U32x4}(0, 2, push.buffers.z)[push.draw.x + index] = args
+    Shader.buffer!{U32x4}(0, 2, push.buffers.z)[push.draw.x + index] = args
 }

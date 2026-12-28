@@ -42,6 +42,62 @@ Start with the [device contract](../../../std/modules/gpu/help/01-device-contrac
 [standalone compute example](../../../examples/scripts/gpu-compute.swgs), or the
 [Canvas shader showcase](../../../examples/scripts/shaders.swgs).
 
+## Windowless compute
+
+[ComputeContext](../../../std/modules/gpu/src/computecontext.swg) records a named compute function
+against a borrowed device. The compiler checks the declared parameter type. Named synchronous
+helpers can automatically use read-only storage when a record exceeds the device's push budget.
+The helpers manage input transfer, run the shader and publish a private output after completion.
+[The typed example](../../../examples/scripts/gpu-compute-typed.swgs) uses SoftGpu by default
+and accepts `hardware` to require a physical adapter. The context counts recorded dispatches,
+pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.
+
+[ResidentCompute](../../../std/modules/gpu/src/residentcompute.swg) records a bounded sequence of
+passes on one graphics-queue list, orders their declared whole-resource dependencies and retains
+device data until observation. Submit and retire the ticket explicitly when the next consumer
+stays on device. Observe a buffer to copy once at the end and publish the completed host bytes.
+[The typed resident example](../../../examples/scripts/gpu-resident-compute.swgs) uploads a slice,
+allocates one intermediate, records two named passes and observes the final values. Typed resident
+buffers carry their element counts and ownership, and the two-buffer transform supplies descriptors,
+rounds the extent and derives the read/write dependencies.
+
+The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
+supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
+to supply the optional hardware provider.
+The GPU also supports checked unsigned sum, minimum and maximum reductions over one contiguous input,
+bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`.
+Rectangular kernels can read immediate neighbors with clamped, periodic, mirrored or constant
+borders. A forced unsigned map can use two independent read-only inputs. A missing provider or
+device fails the forced operation before it changes the destination. Each reduction includes the
+initial value once and publishes it after merging.
+
+`Swag.chooseCompute` compares native work, startup, pipeline creation, transfers, submission and
+visibility costs without opening a device. Pixel's `ImageBatch` accepts a workload-specific profile
+for opt-in Auto selection. A small host job or a batch without a profile uses CPU. The native and
+device variants read the same immutable input, so Auto may recover from a failed device attempt
+before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
+barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
+affine fills and bitwise pointwise maps into the same calculation. `#cpu` bypasses placement.
+`Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
+`Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to
+native execution. Without a selected provider the original loop runs on the native pool.
+
+Compare soft and physical execution separately. Use the checkout's Release compiler from the
+repository root. These commands exercise Fluid and all six scenes offscreen, the explicit
+parallel loop on hardware, and the Pixel compute fixtures.
+
+```text
+swc test -f examples/scripts/shaders.swgs -bc release -e native
+python tools/tool.py std test gpu -bc release --test-tag integration.compute.parallel.hardware
+python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
+```
+
+Set `SWAG_TEST_FLUID_VULKAN=1` for the first command to require a physical adapter and enable
+validation. Set `SWAG_TEST_FLUID_TRACE=1` to print the pressure dispatches, barriers, copies and
+waits. On a multi-adapter host, set `SWAG_VULKAN_ADAPTER` to a case-sensitive substring of the
+adapter name to run each test on the intended device. The [image compute benchmark](../../../bench/image-compute-benchmark/README.md) measures
+through completion and host visibility.
+
 The [parallel CPU example](../../../examples/scripts/parallel-compute.swgs) computes the same 13
 integers, `100 + 3*i`, as the standalone Vulkan example and checks the exact output. It uses only
 the runtime and can run without a display or Vulkan installation. The Vulkan example records the
@@ -49,7 +105,9 @@ device commands explicitly and uses a separate invocation.
 
 The [windowless Pixel example](../../../examples/scripts/pixel-compute.swgs) uses the CPU image
 operations to crop, resize, invert and count grayscale samples. It checks both the exact image
-and the histogram, so a change in a stage is visible at the point where host code reads it.
+and the histogram, so a change in a stage is visible at the point where host code reads it. The
+[resident Pixel batch](../../../examples/scripts/pixel-compute-batch.swgs) compares CPU and forced
+GPU placement for crop, resize, gamma and histogram.
 
 ## Validation
 
@@ -69,6 +127,9 @@ It checks the loader trace for each process and keeps the trace and command outp
 ```sh
 python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-headless-results
 ```
+
+On x86-64 Linux, add `--without-loader` to run a second pass in a Bubblewrap filesystem with the
+native executable and its glibc libraries. This exercises the missing `libvulkan.so.1` path.
 
 The [Fluid fixture](../../../tools/std/gpu/fluid.swgs) counts stores on SoftGpu, compares the
 five stages against CPU stencils, and records the Canvas pressure commands. The Vulkan selection

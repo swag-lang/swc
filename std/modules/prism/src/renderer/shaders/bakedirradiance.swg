@@ -106,7 +106,7 @@ func mappedReflection(direction: F32x3, roughness, strength: f32, from: U32x2, f
     }
 
     let at: F32x2 = [Swag.vecDot(first.xy, uv) + first.z, Swag.vecDot(second.xy, uv) + second.z]
-    let size       = Swag.Gpu.extent(textureAt(from.x))
+    let size       = Swag.Shader.extent(textureAt(from.x))
     let level      = roughness * Swag.log2(cast(f32, Swag.max(size.x, size.y)))
     return withAlpha(sampleTexture(from.x, from.y, at, level).xyz, Swag.abs(strength))
 }

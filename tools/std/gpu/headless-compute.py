@@ -3,7 +3,9 @@
 import argparse
 import os
 from pathlib import Path
+import platform
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -11,14 +13,32 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[3]
+GLIBC_INTERPRETER = '/lib64/ld-linux-x86-64.so.2'
+GLIBC_LIBC = re.compile(r'^\s*libc\.so\.6 => (/.+) \(', re.MULTILINE)
 VULKAN_LIBRARY = re.compile(r'\bfile=(?:[^;\n]*/)?libvulkan\.so(?:\.\d+)*(?=\s|$)')
-VULKAN_FAILURES = (
-    'No usable Vulkan driver could create a Vulkan 1.3 instance',
-    'The Vulkan loader libvulkan.so.1 is unavailable',
-)
+MISSING_DRIVER = 'No usable Vulkan driver could create a Vulkan 1.3 instance'
+MISSING_LOADER = 'The Vulkan loader libvulkan.so.1 is unavailable'
+NATIVE_RUNTIME_ERROR = 102
 
 
-def run_example(name, output, compiler, timeout, *, requires_vulkan=False):
+def run_logged(command, log, timeout, environment):
+    with log.open('wb') as stream:
+        process = subprocess.Popen(command, cwd=ROOT, env=environment,
+                                   stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            return process.wait(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+            if isinstance(error, KeyboardInterrupt):
+                raise
+            return None
+
+
+def run_example(name, output, compiler, timeout, bwrap, *, requires_vulkan=False):
     directory = output / name
     native = directory / 'out' / name
     for folder in ('out', 'work', 'tmp'):
@@ -43,20 +63,9 @@ def run_example(name, output, compiler, timeout, *, requires_vulkan=False):
                '-bc', 'release', '-e', 'native', '--out-dir', str(native.parent),
                '--work-dir', str(directory / 'work')]
     log = directory / 'run.log'
-    with log.open('wb') as stream:
-        process = subprocess.Popen(command, cwd=ROOT, env=environment,
-                                   stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
-        try:
-            code = process.wait(timeout=timeout)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-            if isinstance(error, KeyboardInterrupt):
-                raise
-            return report_failure(name, f'run timed out after {timeout} seconds', log)
+    code = run_logged(command, log, timeout, environment)
+    if code is None:
+        return report_failure(name, f'run timed out after {timeout} seconds', log)
 
     # LD_DEBUG also traces Python and the compiler. Identify the native executable's own record.
     traces = []
@@ -72,7 +81,7 @@ def run_example(name, output, compiler, timeout, *, requires_vulkan=False):
     if requires_vulkan:
         if code == 0 or 'error[cmd_err_native_artifact_failed]' not in output_text or not probed_vulkan:
             return report_failure(name, 'expected a native failure after probing Vulkan', log)
-        if not any(f'error: {message}' in output_text for message in VULKAN_FAILURES):
+        if not any(f'error: {message}' in output_text for message in (MISSING_DRIVER, MISSING_LOADER)):
             return report_failure(name, 'expected the missing Vulkan loader or driver diagnostic', log)
         print(f'{name} reported unavailable Vulkan after probing the loader')
     else:
@@ -81,6 +90,44 @@ def run_example(name, output, compiler, timeout, *, requires_vulkan=False):
         if probed_vulkan:
             return report_failure(name, 'the CPU run probed the Vulkan loader', log)
         print(f'{name} passed without probing Vulkan')
+    return bwrap is None or run_without_loader(native, bwrap, timeout, requires_vulkan=requires_vulkan)
+
+
+def run_without_loader(native, bwrap, timeout, *, requires_vulkan):
+    directory = native.parent.parent
+    name = native.name
+    environment = {key: value for key, value in os.environ.items() if not key.startswith('LD_')}
+    dependencies = directory / 'linked-libraries.log'
+    code = run_logged(['ldd', str(native)], dependencies, timeout, environment)
+    libc = GLIBC_LIBC.search(dependencies.read_text(errors='replace'))
+    if code != 0 or libc is None or not Path(libc[1]).is_file():
+        return report_failure(name, 'ldd could not locate libc.so.6 for the native executable', dependencies)
+
+    # Mount only the two glibc files and the executable.
+    command = [bwrap, '--unshare-user', '--unshare-pid', '--die-with-parent', '--clearenv',
+               '--dev', '/dev', '--proc', '/proc', '--chdir', '/',
+               '--ro-bind', GLIBC_INTERPRETER, GLIBC_INTERPRETER,
+               '--ro-bind', libc[1], '/lib/libc.so.6',
+               '--ro-bind', str(native), '/compute',
+               '--setenv', 'LD_LIBRARY_PATH', '/lib', '--setenv', 'LD_DEBUG', 'libs,files',
+               '--', '/compute', 'swag.sandbox']
+    log = directory / 'without-loader.log'
+    code = run_logged(command, log, timeout, environment)
+    if code is None:
+        return report_failure(name, f'loader-free run timed out after {timeout} seconds', log)
+
+    trace = log.read_text(errors='replace')
+    if 'needed by /compute [0]' not in trace:
+        return report_failure(name, 'expected a glibc loader trace inside the bubblewrap sandbox', log)
+    probed_vulkan = VULKAN_LIBRARY.search(trace) is not None
+    if requires_vulkan:
+        if code != NATIVE_RUNTIME_ERROR or not probed_vulkan or f'error: {MISSING_LOADER}' not in trace:
+            return report_failure(name, 'expected the native missing Vulkan loader diagnostic', log)
+        print(f'{name} reported the missing Vulkan loader inside bubblewrap (exit {code})')
+    else:
+        if code != 0 or probed_vulkan:
+            return report_failure(name, 'expected a successful sandbox run without a Vulkan probe', log)
+        print(f'{name} passed inside bubblewrap without probing Vulkan')
     return True
 
 
@@ -94,12 +141,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output-dir', type=Path, help='New directory outside the checkout for test evidence.')
     parser.add_argument('--compiler', type=Path, help='Override the checkout Release compiler.')
-    parser.add_argument('--timeout', type=int, default=120, help='Time limit in seconds for each example.')
+    parser.add_argument('--timeout', type=int, default=120, help='Time limit in seconds for each subprocess.')
+    parser.add_argument('--without-loader', action='store_true',
+                        help='Also run each native executable in bubblewrap without libvulkan (x86-64 Linux).')
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('the loader trace requires glibc Linux')
     if args.timeout <= 0:
         parser.error('--timeout must be positive')
+
+    bwrap = None
+    if args.without_loader:
+        if platform.machine() != 'x86_64' or not Path(GLIBC_INTERPRETER).is_file():
+            parser.error('--without-loader requires the x86-64 glibc interpreter')
+        bwrap = shutil.which('bwrap')
+        if bwrap is None or shutil.which('ldd') is None:
+            parser.error('--without-loader requires bubblewrap (bwrap) and ldd')
 
     if args.output_dir is None:
         output = Path(tempfile.mkdtemp(prefix='swag-headless-compute-')).resolve()
@@ -111,9 +168,9 @@ def main():
     print(f'Output in {output}', flush=True)
 
     compiler = args.compiler.resolve() if args.compiler is not None else None
-    results = [run_example('parallel-compute', output, compiler, args.timeout),
-               run_example('pixel-compute', output, compiler, args.timeout),
-               run_example('gpu-compute', output, compiler, args.timeout, requires_vulkan=True)]
+    results = [run_example('parallel-compute', output, compiler, args.timeout, bwrap),
+               run_example('pixel-compute', output, compiler, args.timeout, bwrap),
+               run_example('gpu-compute', output, compiler, args.timeout, bwrap, requires_vulkan=True)]
     return 0 if all(results) else 1
 
 

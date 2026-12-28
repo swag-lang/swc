@@ -534,6 +534,7 @@ impl Decoder
         where ends .dcmpBuf
         where ends .frameData
         where .input keeps buffer
+        where waits
     {
         .input     = buffer
         .cursor    = 0
@@ -1140,7 +1141,9 @@ impl Decoder
 
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
         where ends .dcmpBuf
+        where lends result
         where ends result.pixels
+        where waits
     {
         if previewFactor > 1
         {
@@ -1159,12 +1162,30 @@ impl Decoder
         let expandInResult = nativeDepth and
                              .seenTRSN and
                              (.header.colorType == .Grayscale or .header.colorType == .Color)
-        let oneBitPalette = .header.bitDepth == 1 and
+        let isPalette = .header.colorType & .Paletted
+        let gpuPalette = isPalette and .decOptions.palettePlacement == .Gpu
+        let hasKey = .seenTRSN and .inChannels != .outChannels and
+                     (.header.colorType == .Grayscale or .header.colorType == .Color)
+        let packedDepth = .header.bitDepth < 8 ? .header.bitDepth : 0_u8
+        let gpuSamples = not isPalette and (is16Bit or hasKey or packedDepth) and .decOptions.samplePlacement == .Gpu
+        let oneBitPalette = not gpuPalette and .header.bitDepth == 1 and
                             .header.colorType & .Paletted and
                             .header.interlaceMethod == .None and
                             .paletteCount == 2 and
                             samplesSize >= 64 * 1024
         try .inflateScanlines(compressed, .getExpectedDecompressedSize())
+        if gpuPalette and (packedDepth or .header.interlaceMethod == .Adam7)
+        {
+            try .renderPackedPaletteOnHardware(result)
+            return
+        }
+
+        if gpuSamples
+        {
+            try .renderSamplesOnHardware(result, samplesSize, hasKey, packedDepth)
+            return
+        }
+
         result.allocPixels()
         if oneBitPalette
         {
@@ -1229,6 +1250,12 @@ impl Decoder
             fail InvalidFormatError{"PNG pixel index exceeds the palette"}
         }
 
+        if gpuPalette
+        {
+            try .expandPaletteOnHardware(result, samples.toSlice())
+            return
+        }
+
         .convert8(result, samples.toSlice())
     }
 
@@ -1287,6 +1314,7 @@ impl Decoder
 
 // JNG supplies trusted geometry and bit depth separately from its noninterlaced PNG alpha payload.
 internal func decodeGrayscalePayload(compressed: [..] const u8, width, height: s32, bitDepth: u8)->Image fail
+    where waits
 {
     var decoder: Decoder
     decoder.header.width    = cast(u32, width)
@@ -1302,6 +1330,7 @@ internal func decodeGrayscalePayload(compressed: [..] const u8, width, height: s
 
 // MNG embeds a PNG datastream without a PNG signature.
 internal func decodeDatastream(buffer: [..] const u8, options: DecodeOptions)->Image fail
+    where waits
 {
     var decoder: Decoder
     decoder.decOptions = options

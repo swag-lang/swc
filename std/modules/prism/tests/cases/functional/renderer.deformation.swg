@@ -110,7 +110,7 @@ using Core, Core.Math, Gpu.Vulkan
 
     let start = device.submissions.count
     expect renderer.renderViews(ref world, views)
-    var shadowPipelines: HashSet!{u32}
+    var shadowPipelines: HashSet!{u64}
     for ref submission in device.submissions.toSlice()[start until device.submissions.count]
     {
         let commands = submission.commands
@@ -119,7 +119,7 @@ using Core, Core.Math, Gpu.Vulkan
             continue
         }
 
-        var pipeline = 0_u32
+        var pipeline = 0_u64
         var skin, range: bool
         for command in commands
         {
@@ -421,7 +421,7 @@ using Core, Core.Math, Gpu.Vulkan
 
     // The dispatch, one workgroup per record, precedes every deformed draw of the frame.
     var dispatched, deformed, drawn: bool
-    var pipeline = 0_u32
+    var pipeline = 0_u64
     for submission in device.submissions.toSlice()[start until device.submissions.count]
     {
         for command in submission.commands
@@ -599,7 +599,7 @@ func deformedDraws(device: *RecordingDevice, start: u64)->Array!{Shading.Deforme
         }
 
         var palettes = 0_u32
-        var pipeline = 0_u32
+        var pipeline = 0_u64
         for ref submission in device.submissions.toSlice()[start until device.submissions.count]
         {
             for command in submission.commands

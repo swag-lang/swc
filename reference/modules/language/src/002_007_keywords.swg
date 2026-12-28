@@ -101,6 +101,9 @@ attribute instead.
 #prom  #raw  #relocate  #simd  #unconst  #wrap
 ```
 
+Immediately after 'parallel for', '#cpu' chooses CPU execution and '#gpu'
+requests hardware compute. In an expression '#cpu' still names the target CPU.
+
 # Runtime and Compiler Intrinsics
 
 Intrinsic values:

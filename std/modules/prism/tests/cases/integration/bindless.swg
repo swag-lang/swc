@@ -20,7 +20,7 @@ const SampleFragment = #run testStage("sampleCenter", """
         unused:  U32x2
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func sampleCenter(push: SamplePush)->F32x4 => sampleTexture(push.texture, push.sampler, [0.5, 0.5])
     """)
 
@@ -34,10 +34,10 @@ const FillCompute = #run testStage("fillValues", """
         unused: U32x2
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(4)]
+    #[Swag.Shader.Compute(4)]
     func fillValues(push: FillPush)
     {
-        let at = Swag.Gpu.globalInvocationId().x
+        let at = Swag.Shader.globalInvocationId().x
         writableAt!{u32}(push.values)[at] = push.base + at
     }
     """)
@@ -210,6 +210,61 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
 
     gpu.destroyQueryPool(timer)
     gpu.destroyDescriptor(entry)
+}
+
+// A storage descriptor can expose only the aligned tail of a buffer larger than the device limit.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Offset = 256_u64
+    const Limit  = 64_u64
+    let device = openTestDevice({validation: true})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let fill         = expect gpu.createComputePipeline({shaders: {compute: FillCompute, name: "test.FillCompute"},
+                                                         pushConstantBytes: cast(u32, #sizeof(ExplicitConstants))})
+    defer gpu.destroyPipeline(fill)
+    let values = expect gpu.createBuffer(BufferDesc{size: Offset + Limit, usage: .Storage | .CopySource}, [])
+    defer gpu.destroyBuffer(values)
+    let readback = expect gpu.createBuffer(BufferDesc{size: 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    let previousLimit = gpu.features().maxStorageBufferBytes
+    Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+    requireError(try gpu.createBufferDescriptor(values, 0, Limit + 1), Errors.BadParameterError)
+    requireError(try gpu.createBufferDescriptor(values, 0, 0), Errors.BadParameterError)
+    requireError(try gpu.createBufferDescriptor(values, Offset + Limit, 0), Errors.BadParameterError)
+    requireError(try gpu.createBufferDescriptor(values, Offset, Swag.U64.Max), Errors.BadParameterError)
+    let smaller = expect gpu.createBufferDescriptor(values, Offset, Limit - 1)
+    defer gpu.destroyDescriptor(smaller)
+    let exact = expect gpu.createBufferDescriptor(values, Offset, Limit)
+    defer gpu.destroyDescriptor(exact)
+    let tail = expect gpu.createBufferDescriptor(values, Offset, 0)
+    defer gpu.destroyDescriptor(tail)
+
+    for entry, index in [exact, tail]
+    {
+        let base = cast(u32, (index + 1) * 100)
+        var commands: CommandList
+        commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
+        commands.setPipeline(fill)
+        commands.setPushConstants(ExplicitConstants{entry.index, base})
+        commands.dispatch(4)
+        commands.barrier(Barrier.ofBuffer(values, .ShaderWrite, .CopySource))
+        commands.copyBuffer(values, Offset + Limit - 4, readback, 0, 4)
+        commands.barrier(Barrier.ofBuffer(values, .CopySource, .AnyRead))
+
+        let ticket = expect submitList(gpu, ref commands)
+        expect gpu.wait(ticket)
+        expect gpu.invalidateBuffer(readback, 0, 4)
+        let bytes = expect gpu.mapBuffer(readback)
+        var last: u32
+        Memory.copy(ref last, bytes.buffer, 4)
+        Swag.require(last == base + 15)
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
 }
 
 // Bytes staged in an upload ring reach a texture through a copy, the path of streamed mips.

@@ -46,8 +46,8 @@ impl VisibilitySum
     mtd add(tap: F32x4, weight: f32)
     {
         let bits         = cast #bit (u32, tap.w)
-        let guide        = Swag.Gpu.unpackSnorm4x8(bits)
-        let contribution = weight * Swag.Gpu.roundEven(guide.w * 127)
+        let guide        = Swag.Shader.unpackSnorm4x8(bits)
+        let contribution = weight * Swag.Shader.roundEven(guide.w * 127)
         if contribution <= 0
         {
             return
@@ -92,11 +92,11 @@ private func encodeVisibility(result: VisibilityResult, isReflected: bool)->f32
     let ambient = result.ambient
     if isReflected
     {
-        let visibility = 1 + cast(u32, Swag.Gpu.roundEven(125 * ambient.w))
+        let visibility = 1 + cast(u32, Swag.Shader.roundEven(125 * ambient.w))
         return -cast #bit (f32, packTransparentEmission([ambient.x, ambient.y, ambient.z, result.coverage]) | (visibility << 24))
     }
 
-    return cast #bit (f32, Swag.Gpu.packSnorm4x8([ambient.x, ambient.y, ambient.z, (1 + 125 * ambient.w) / 127]))
+    return cast #bit (f32, Swag.Shader.packSnorm4x8([ambient.x, ambient.y, ambient.z, (1 + 125 * ambient.w) / 127]))
 }
 
 private func decodeVisibility(packed: f32)->VisibilityResult
@@ -109,7 +109,7 @@ private func decodeVisibility(packed: f32)->VisibilityResult
         return {[emission.x, emission.y, emission.z, visibility], emission.w}
     }
 
-    let blocked = Swag.Gpu.unpackSnorm4x8(bits)
+    let blocked = Swag.Shader.unpackSnorm4x8(bits)
     return {[blocked.x, blocked.y, blocked.z, visibility], 0}
 }
 
@@ -231,12 +231,12 @@ impl TransparentFilterPush
 }
 
 // Averages the visibility of each receiver over the cells around it and over the frames.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func filterTransparentVisibility(push: TransparentFilterPush)
 {
     let source      = push.source.texture()
-    let cell        = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-    let extent      = Swag.Gpu.extent(source, 0)
+    let cell        = cast(S32x2, Swag.Shader.globalInvocationId().xy)
+    let extent      = Swag.Shader.extent(source, 0)
     let size: S32x2 = [extent.x / 2, extent.y]
     if Swag.vecAny(cell >= size)
     {
@@ -244,8 +244,8 @@ func filterTransparentVisibility(push: TransparentFilterPush)
     }
 
     let layer: S32x2 = [size.x, 0]
-    let front        = Swag.Gpu.fetch(source, cell, 0)
-    let rear         = Swag.Gpu.fetch(source, cell + layer, 0)
+    let front        = Swag.Shader.fetch(source, cell, 0)
+    let rear         = Swag.Shader.fetch(source, cell + layer, 0)
     var frontSum     = VisibilitySum{lowest: 1}
     var rearSum      = VisibilitySum{lowest: 1}
     frontSum.add(front, 4)
@@ -262,8 +262,8 @@ func filterTransparentVisibility(push: TransparentFilterPush)
                     continue
                 }
 
-                let first  = Swag.Gpu.fetch(source, near, 0)
-                let second = Swag.Gpu.fetch(source, near + layer, 0)
+                let first  = Swag.Shader.fetch(source, near, 0)
+                let second = Swag.Shader.fetch(source, near + layer, 0)
                 let weight = x == 0 or y == 0 ? 2.0_f32 : 1.0_f32
                 frontSum.addNeighbor(front, first, second, weight, push.reach)
                 if rear.y > 0
@@ -277,9 +277,9 @@ func filterTransparentVisibility(push: TransparentFilterPush)
     let ndc         = 2 * (cast(F32x2, cell) + 0.5) / cast(F32x2, size) - 1
     let frontResult = push.withPast(ndc, size, front, ref frontSum)
     let rearResult  = push.withPast(ndc, size, rear, ref rearSum)
-    Swag.Gpu.store(push.destination.image(), cell, [encodeVisibility(frontResult, front.x < 0), front.y, encodeVisibility(rearResult, rear.x < 0), rear.y])
+    Swag.Shader.store(push.destination.image(), cell, [encodeVisibility(frontResult, front.x < 0), front.y, encodeVisibility(rearResult, rear.x < 0), rear.y])
     if push.placements.exists()
     {
-        Swag.Gpu.store(push.placements.image(), cell, [front.z, rear.z, 0, 0])
+        Swag.Shader.store(push.placements.image(), cell, [front.z, rear.z, 0, 0])
     }
 }

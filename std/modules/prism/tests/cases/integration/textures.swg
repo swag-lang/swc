@@ -9,8 +9,8 @@ const FaceFragment = #run testStage("paintRow", """
         color: F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
-    func paintRow(push: RowPush)->F32x4 => [push.color.x, push.color.y, Swag.Gpu.fragmentPosition().y, 1]
+    #[Swag.Shader.Fragment]
+    func paintRow(push: RowPush)->F32x4 => [push.color.x, push.color.y, Swag.Shader.fragmentPosition().y, 1]
     """)
 
 // Push constants of the sampling shader: the table entries of the texture and of its sampler.
@@ -28,10 +28,10 @@ const SampleFragment = #run testStage("sampleColumn", """
         sampler: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func sampleColumn(push: ColumnPush)->F32x4
     {
-        return sampleTexture(push.texture, push.sampler, [(Swag.Gpu.fragmentPosition().x - 0.5) * 0.5 - 0.25, 0.5])
+        return sampleTexture(push.texture, push.sampler, [(Swag.Shader.fragmentPosition().x - 0.5) * 0.5 - 0.25, 0.5])
     }
     """)
 

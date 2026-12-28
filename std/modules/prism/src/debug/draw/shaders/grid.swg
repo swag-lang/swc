@@ -22,7 +22,7 @@ struct GridPush { constants: ConstElements!{GridConstants} }
 // A corner of a strip of the ground.
 struct GridVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     worldRay: F32x3
 }
@@ -31,14 +31,14 @@ private func gridConstants(push: GridPush)->*const GridConstants => push.constan
 
 // Covers only the visible side of the horizon. Inside each strip, the window depth is linear in screen Y. Splitting at the two clip
 // limits lets fixed function depth testing handle the infinite grid, including its clamped ends.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeGrid(push: GridPush)->GridVertex
 {
     // The sides of the corners of the two triangles of a strip, a bit for each: (-1, 0), (1, 0), (1, 1), (-1, 0), (1, 1), (-1, 1).
     const Right = 0b010110_u32
     const Up    = 0b110100_u32
     let from   = gridConstants(push)
-    let index  = Swag.Gpu.vertexIndex()
+    let index  = Swag.Shader.vertexIndex()
     let strip  = index / 6
     let corner = index - strip * 6
     let x      = ((Right >> corner) & 1) != 0 ? 1.0_f32 : -1.0
@@ -62,7 +62,7 @@ private func gridCoverage(coordinate, pixelsPerUnit: F32x2, cell: f32)->f32
 {
     let scaled  = coordinate / cell
     let spacing = pixelsPerUnit * cell
-    let nearest = Swag.abs(scaled - Swag.Gpu.roundEven(scaled)) * spacing
+    let nearest = Swag.abs(scaled - Swag.Shader.roundEven(scaled)) * spacing
 
     // At grazing angles one family of lines can become too dense before the other.
     let coverage = strokeCoverage(nearest, 1) * clamp((spacing - 2) * 0.5, splat2(0), splat2(1))
@@ -76,7 +76,7 @@ private func overColor(below, above: F32x4, coverage: f32)->F32x4
 }
 
 // Draws the lines of the ground plane that a ray of the view meets.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintGrid(vertex: GridVertex, push: GridPush)->F32x4
 {
     let from       = gridConstants(push)
@@ -91,11 +91,11 @@ func paintGrid(vertex: GridVertex, push: GridPush)->F32x4
     let ground     = isParallel ? ray.xz : camera.xz + ray.xz * along
 
     // Take derivatives across the quad before rejecting sky or near-plane fragments.
-    let dx = Swag.Gpu.dFdx(ground)
-    let dy = Swag.Gpu.dFdy(ground)
+    let dx = Swag.Shader.dFdx(ground)
+    let dy = Swag.Shader.dFdy(ground)
     if not isParallel and (rayHeight < 1e-7 or along <= 0)
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     // Crossfade two nested pairs. The major lines of one pair are the minor lines of the next, so the pattern and its brightness agree
@@ -123,7 +123,7 @@ func paintGrid(vertex: GridVertex, push: GridPush)->F32x4
     color *= horizon
     if color.w <= 1.0 / 512.0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     return withAlpha(color.xyz * grid.z, color.w)

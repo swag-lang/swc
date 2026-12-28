@@ -5,9 +5,14 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.012 — Run the same Swag computation on a CPU or GPU, including the Pixel image pipeline
 
 - Tags: #feature #design #test #validate #robustness #concurrency #gpu #api #language #image
-- Next: Start with the three cases below in `examples/scripts`. Keep the
-  explicit gpu-compute.swgs as a low-level reference. Add the same 13 integers as one portable loop, then
-  a windowless Pixel chain. Use shaders.swgs for explicit stages.
+- Evidence: `examples/scripts` has the explicit, typed, portable and resident 13-value examples,
+  a headless Pixel chain and the six-scene shader showcase. The compiler emits guarded scalar and
+  SIMD maps, grids, volumes and checked reductions. Proven Auto rectangular maps account for one
+  or two input transfers and reuse a device by scope. Pixel tracks implemented operation, format,
+  alpha and codec cases in [its coverage matrix](../std/modules/pixel/tests/image-processing-coverage.md).
+- Next: Verify newer fixtures on Iris Xe and RTX 4050 Laptop, including the owned BC6H transfer
+  fix. Qualify support with device capabilities. Complete the remaining Pixel operations and codec
+  stages, expand resident scheduling and measure cold and warm useful work before changing defaults.
 - Contract: an agent writes one algorithm. A reader sees the domain, mutations, equations and
   dependencies. Derive bindings, work sizes, transfers and synchronization when unambiguous. Keep
   explicit device commands available. Use a single placement policy across loops and Pixel. Auto must run
@@ -16,9 +21,9 @@ The shared GPU architecture and its validation are documented in the [GPU design
   implementation.
 - Owners: [compiler](std.compiler.md), [parallel runtime](language.parallelism.md),
   [Pixel operations](std.pixel.md) and [codec stages](std.pixel.image.md).
-- Phase 0: establish reference outputs and access counts in design.gpu.013. Start the Pixel inventory in
-  std.pixel.059 immediately.
-- Phase 1: migrate shader symbols in std.compiler.131. Phase 2: preserve signatures in std.compiler.132
+- Phase 0: the Fluid stencil fixture and [physical baseline](../bench/parallel-compute-benchmark/README.md)
+  establish reference outputs and access counts. Use the Pixel image-processing coverage inventory.
+- Phase 2: complete signature and stage checks in std.compiler.132
   and use them for standalone and Canvas calls in design.gpu.014. Exercise the first Pixel filter without
   creating a window.
 - Phase 3: implement the placement contract in language.parallelism.019 and dual compilation in
@@ -27,7 +32,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
   Pixel work.
 - Phase 5: use language.parallelism.020 to enable measured Auto placement after the failure and parity
   tests. Phase 6: extend reductions and algorithms in language.parallelism.021 and optimize in
-  std.compiler.135. Carry Pixel through std.pixel.059 to std.pixel.064 and std.pixel.image.104, including
+  std.compiler.135. Carry Pixel through std.pixel.060 to std.pixel.064 and std.pixel.image.104, including
   less common formats and global operations.
 - Validation across phases: use design.gpu.016 from the first runnable example. Keep runnable examples,
   coverage matrices, contract documentation and measurements in examples, module tests, docs/design/gpu
@@ -36,33 +41,19 @@ The shared GPU architecture and its validation are documented in the [GPU design
   still work on their supported devices, Pixel exposes the same image operations with selectable
   execution, and traces demonstrate the actual choices, copies and waits. Window presentation retains its
   separate device requirements.
-- Related: design.gpu.013, design.gpu.014, design.gpu.015, design.gpu.016, language.parallelism.019,
-  std.pixel.059
-
-### design.gpu.013 — Give each Fluid output cell a single writer and measure the baseline
-
-- Tags: #test #validate #concurrency #gpu #rendering
-- Next: Add a regression fixture for turning, whirl, gain, press and settle in Fluid from
-  `examples/scripts/shaders.swgs`. Count writes after the logical domain guard. Include a zero-sized
-  frame and a positive aspect ratio that would truncate the simulation width to zero.
-- At 480 by 270 with groups of 8 by 8, dispatchInvocations covers 272 rows. Clamping destinations makes
-  rows 269 through 271 write row 269. Instrument a test variant with atomic visits per destination. Test
-  1 by 1, 7 by 9, 8 by 8, 479 and 480 by 270. Equal output colors alone can hide duplicate writers.
-- Record the eight tracked images and 24 pressure iterations in a command recording test.
-  Canvas.Context.order currently requests 2 times 8 times 24 barriers there before driver processing.
-  Record resources, submissions, copies and GPU timing separately. Do not freeze the old count as the
-  desired result.
-- Done when: each pass visits each valid destination once, never writes padding, and matches a bounded
-  CPU stencil including corners on SoftGpu and Vulkan with validation enabled. Keep the fixture for
-  comparing future scheduling.
-- Related: design.gpu.015, std.compiler.134
+- Related: design.gpu.014, design.gpu.015, design.gpu.016, language.parallelism.019,
+  std.pixel.064
 
 ### design.gpu.014 — Dispatch typed Swag functions without a window or manual resource bindings
 
 - Tags: #feature #refactor #robustness #memory #gpu #api
-- Next: Extract compute services from std/modules/gpu/src/canvas/context.swg and canvas/resources.swg so
-  recording needs neither Frame nor Target. Start with the typed descriptor from std.compiler.132 and a
-  borrowed IDevice. Support a lazily owned standalone device and keep GUI ownership unchanged.
+- Evidence: typed output-only dispatch infers its extent. A named typed transform carries disjoint
+  input and output descriptors. The named synchronous helpers automatically stage arguments over the
+  device push limit in read-only storage. One- and two-input transforms and in-place dispatch are
+  covered by the same test. The tests verify resource cleanup on parameter descriptor exhaustion,
+  the raw API's size check, pipeline reuse and traced parameter bytes.
+- Next: verify the current typed example and the parameter-buffer test on both hardware adapters.
+  Extend the convenience to Canvas while preserving explicit draw and command-list bindings.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a
@@ -75,14 +66,33 @@ The shared GPU architecture and its validation are documented in the [GPU design
 - Done when: the 13-value example computes 100 + 3*i through a typed call on CpuDevice and VulkanDevice
   without manual bindings, barriers or mapping. Repeated calls reuse pipelines. Failure injection leaves
   no live handles or premature frees. Canvas uses the same service and still supports explicit commands.
-- Related: std.compiler.132, design.gpu.015, std.pixel.059
+- Related: std.compiler.132, design.gpu.015
 
 ### design.gpu.015 — Schedule only dependent resources and retain intermediates across passes
 
 - Tags: #optim #safety #robustness #memory #concurrency #gpu
-- Next: Replace both full sweeps of Canvas.Context.order in std/modules/gpu/src/canvas/context.swg with a
-  tracker shared with standalone compute. Resolve per-entry accesses from std.compiler.132 against actual
-  handles and aliases. Compare the Prism graph rules in std/modules/gpu/help/01-device-contract.md.
+- Evidence: `Gpu.ResidentCompute` records bounded windowless passes with declared whole-resource
+  dependencies on a borrowed device. An asynchronous submission returns a ticket to retire explicitly.
+  `observeBuffer` publishes host bytes after one copy and wait. SoftGpu and Vulkan validation cover
+  alternating buffers, aliases, host updates between batches, failed dispatch and readback, and device
+  reuse after closing the recorder.
+  The typed two-buffer form derives descriptors, the output extent and dependency barriers.
+  Its example uses one upload, an intermediate and one host observation. The recorder owns the
+  allocations and rejects foreign, stale or aliased bindings before recording.
+  `ResidentCompute.bindMip` supplies checked storage descriptors and access declarations for one
+  mip across all of its layers, faces and slices. The tracker verifies the shader bindings and
+  orders hazards at mip scope. Whole-resource declarations keep conservative behavior. SoftGpu
+  and Vulkan software show three mip transitions replacing four whole-texture transitions for
+  write mip0, read mip1, write mip0, with identical texels and one copy, submission and wait.
+- Coral shares the rendered reaction recorder with an offscreen fixture for independent 1,
+  23 and 24 iteration runs. SoftGpu matches native half samples bit for bit. Software Vulkan
+  stays within propagated floating-point and half-store bounds. Each run records one batch
+  submit and wait with no intermediate copies, plus one distinct terminal texture observation.
+  Physical Coral evidence remains open.
+- Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
+  the crop/resize/filter chain in `examples/scripts/pixel-compute-batch.swgs`. Track versions and host
+  observation before extending the existing whole-resource graphics-queue contract to subresources
+  and multiple queues. Exercise resource aliases and the conservative fallback.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in
@@ -96,15 +106,38 @@ The shared GPU architecture and its validation are documented in the [GPU design
   copies or waits occur between dependent passes, pressure touches no unrelated ink resources, and Vulkan
   validation stays clean through resize, allocation failure, aliasing and queue changes. Test readback
   and host modification between batches.
-- Related: design.gpu.013, design.gpu.014, std.pixel.012, std.pixel.019, std.pixel.063
+- Related: design.gpu.014, std.pixel.012, std.pixel.019, std.pixel.063
 
 ### design.gpu.016 — Explain placement and compare native CPU, SoftGpu and physical devices
 
 - Tags: #feature #test #validate #robustness #gpu #tooling
-- Next: Extend the shader statistics and source locations documented in docs/design/shaders/README.md.
-  Add a machine-readable trace for requested and actual target, reason, source location, kernel, device
-  capabilities, cache hit, upload and download bytes, barriers by resource, submissions, waits and
-  timing. Expose runtime inspection via typed Core.Commands operations.
+- Evidence: Pixel batches report requested and actual target, reason, device, transfer bytes, dispatches,
+  barriers, submissions, waits and pipeline activity. Named synchronous dispatch identifies the
+  shader's source, adapter, stage and per-call transfer and command counts. Eligible portable loops
+  expose their cost choice and typed fallback error through `Swag.traceParallelPlacement`. The image
+  benchmark includes native Windows inversion and resident-chain measurements.
+- The shared `Gpu.ComputeCommandTrace` owns adapter identity and capabilities, recorded shader
+  source including the actual parameter variant, per-resource barriers, buffer copy byte ranges and
+  command counts. Details are bounded with explicit omission counts. SoftGpu and Vulkan software
+  checks distinguish dependencies from unrelated reads and verify that pipeline reuse preserves each
+  dispatch's source. A resident observation transitions directly from shader write to copy source,
+  reducing the tested three-kernel readback from seven to six barriers with one copy and wait.
+- `ComputeContext` and `ResidentCompute` can opt in to device timing with `measureGpu: true` and
+  a trace. Two queries bracket the existing Vulkan submission. The duration is read after the
+  usual wait and uses the actual graphics queue's timestamp width and period. The trace separates
+  unsupported, pending and unmeasurable cases. Tests cover wraparound, cleanup on failure and
+  Vulkan software execution. Default submissions emit no timestamp commands.
+- `ResidentCompute.observePair` copies two typed resident outputs into one readback, waits once
+  and publishes both host slices after validating the mapped size. Distinct resource states and
+  adjacent mixed-size ranges are covered on SoftGpu and Vulkan software, including an odd-byte
+  destination offset and rollback after a failed submission.
+- `bench/parallel-compute-benchmark/resident.py` measures synchronous and resident runs of the
+  same stencil in fresh processes. It reports cold and warm p50 and p95, queue intervals, peak
+  driver allocation and command counts. The separate validation run verifies output and checks
+  the device identity. At 8,193 elements and eight passes on software Vulkan, the resident path
+  used one copy, submission and wait. The synchronous path used eight of each.
+- Next: expose trace inspection and timing through typed Core.Commands operations and record
+  measured durations on integrated and discrete hardware.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical
   Vulkan. Report first differing index or pixel, channel, inputs, expected and actual values, tolerance
   and seed. Never report a software ICD as hardware. Keep no-driver tests mandatory in the normal

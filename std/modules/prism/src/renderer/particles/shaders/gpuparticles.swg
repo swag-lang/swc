@@ -63,7 +63,7 @@ private func liveParticleCount(descriptor: u32)->u32
     return counts[GpuParticleSurvivors] + counts[GpuParticleEmitted]
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+#[Swag.Shader.Compute(1)]
 func resetGpuParticlePool(push: GpuParticleReset)
 {
     let counts = writableAt!{u32}(push.counts)
@@ -75,10 +75,10 @@ func resetGpuParticlePool(push: GpuParticleReset)
     counts[GpuParticleSpawnRejected]    = 0
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
+#[Swag.Shader.Compute(GpuParticleGroup)]
 func stepGpuParticles(push: GpuParticleStep)
 {
-    let id = Swag.Gpu.globalInvocationId().x
+    let id = Swag.Shader.globalInvocationId().x
     let emitting = push.spawnCount != 0
     let counts   = writableAt!{u32}(push.outputCounts)
     var base: u32
@@ -135,16 +135,16 @@ func stepGpuParticles(push: GpuParticleStep)
     }
 
     let counter = emitting ? GpuParticleEmitted : GpuParticleSurvivors
-    let slot    = base + Swag.Gpu.atomicAdd(ref counts[counter], 1)
+    let slot    = base + Swag.Shader.atomicAdd(ref counts[counter], 1)
     writableAt!{GpuParticleState}(push.output)[slot] = particle
     if slot % GpuParticleGroup == 0
     {
         // One slot publishes the indirect size of each group the live list reaches.
-        discard Swag.Gpu.atomicMax(ref counts[GpuParticleDispatchWord], slot / GpuParticleGroup + 1)
+        discard Swag.Shader.atomicMax(ref counts[GpuParticleDispatchWord], slot / GpuParticleGroup + 1)
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+#[Swag.Shader.Compute(1)]
 func resetGpuParticleDraw(push: GpuParticleCull)
 {
     let args = writableAt!{u32}(push.arguments)
@@ -220,11 +220,11 @@ private func particlePixelCost(sphere: F32x4, view: Columns4x4, size: U32x2)->u3
 // Each slot stores its cost and exclusive local prefix. The tail stores one sum per group.
 private groupshared var ParticleCosts: [GpuParticleGroup] u32
 
-#[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
+#[Swag.Shader.Compute(GpuParticleGroup)]
 func measureGpuParticleCoverage(push: GpuParticleCull)
 {
-    let id   = Swag.Gpu.globalInvocationId().x
-    let lane = Swag.Gpu.localInvocationId().x
+    let id   = Swag.Shader.globalInvocationId().x
+    let lane = Swag.Shader.localInvocationId().x
     let live = liveParticleCount(push.counts)
     var cost: u32
     if id < live
@@ -237,7 +237,7 @@ func measureGpuParticleCoverage(push: GpuParticleCull)
     }
 
     ParticleCosts[lane] = cost <= push.budget ? cost : 0
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let scratch = writableAt!{u32}(push.scratch)
     if lane == 0
     {
@@ -252,7 +252,7 @@ func measureGpuParticleCoverage(push: GpuParticleCull)
         scratch[2 * push.capacity + id / GpuParticleGroup] = sum
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if id < live
     {
         scratch[2 * id]     = cost
@@ -260,7 +260,7 @@ func measureGpuParticleCoverage(push: GpuParticleCull)
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+#[Swag.Shader.Compute(1)]
 func prefixGpuParticleCoverage(push: GpuParticleCull)
 {
     let groups  = bufferAt!{u32}(push.counts)[GpuParticleDispatchWord]
@@ -275,10 +275,10 @@ func prefixGpuParticleCoverage(push: GpuParticleCull)
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(GpuParticleGroup)]
+#[Swag.Shader.Compute(GpuParticleGroup)]
 func compactGpuParticles(push: GpuParticleCull)
 {
-    let id = Swag.Gpu.globalInvocationId().x
+    let id = Swag.Shader.globalInvocationId().x
     if id >= liveParticleCount(push.counts)
     {
         return
@@ -299,17 +299,17 @@ func compactGpuParticles(push: GpuParticleCull)
         let previous = costs[2 * push.capacity + id / GpuParticleGroup]
         if cost > push.budget or local > push.budget - cost or previous > push.budget - cost - local
         {
-            discard Swag.Gpu.atomicAdd(ref args[GpuParticleDrawBudgetReject], 1)
+            discard Swag.Shader.atomicAdd(ref args[GpuParticleDrawBudgetReject], 1)
             return
         }
 
-        discard Swag.Gpu.atomicAdd(ref args[GpuParticleDrawCoverage], cost)
+        discard Swag.Shader.atomicAdd(ref args[GpuParticleDrawCoverage], cost)
     }
     else if not visibleGpuParticle(particle, push.projection)
     {
         return
     }
 
-    let vertex = Swag.Gpu.atomicAdd(ref args[0], 6)
+    let vertex = Swag.Shader.atomicAdd(ref args[0], 6)
     writableAt!{ParticleRecord}(push.records)[vertex / 6] = {particle.sphere, particle.color, [particle.effect.x, particle.effect.y, 0, 0]}
 }

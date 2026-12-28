@@ -16,7 +16,7 @@ private func nearVisibility(frame: *const FrameConstants, at: F32x4, isMirror: b
         return [0, 0, 0, 1]
     }
 
-    let size  = Swag.Gpu.extent(textureAt(map.x), 0)
+    let size  = Swag.Shader.extent(textureAt(map.x), 0)
     let cell  = at.xy / frame.viewport.xy * cast(F32x2, size) - 0.5
     let base  = Swag.floor(cell)
     let f     = cell - base
@@ -51,7 +51,7 @@ private func nearVisibility(frame: *const FrameConstants, at: F32x4, isMirror: b
         }
         else
         {
-            signal = Swag.Gpu.unpackSnorm4x8(packed).xyz
+            signal = Swag.Shader.unpackSnorm4x8(packed).xyz
         }
 
         sum   += withAlpha(signal, 1 - visible) * weight
@@ -140,7 +140,7 @@ impl GlassGrid
                 let delta      = cast(F32x2, offset) - f
                 let weight     = Swag.max(1 - 0.5 * Swag.abs(delta), splat2(0))
                 let expected   = .nearness + Swag.vecDot(.slope, delta)
-                let guide      = isTemporal ? Swag.Gpu.unpackHalf2x16(cast #bit (u32, tap.w)) : cast(F32x2, [-tap.w, -2])
+                let guide      = isTemporal ? Swag.Shader.unpackHalf2x16(cast #bit (u32, tap.w)) : cast(F32x2, [-tap.w, -2])
                 let compatible = clamp(1 - Swag.abs(decodeGuideDepth(guide.x) * expected - 1) / 0.02, 0.0_f32, 1.0_f32)
                 result += withAlpha(tap.xyz, -1 - guide.y) * (0.25 * weight.x * weight.y * compatible)
             }
@@ -159,7 +159,7 @@ impl GlassGrid
         }
 
         let uv       = (.cell - cast(F32x2, .origin) + 0.5) / cast(F32x2, .size)
-        let depths   = Swag.Gpu.gather(textureAt(layers.w), samplerAt(frame.transmissionDepth.y), uv).wzxy
+        let depths   = Swag.Shader.gather(textureAt(layers.w), samplerAt(frame.transmissionDepth.y), uv).wzxy
         let slope    = .slope
         let first    = .nearness - Swag.vecDot(slope, fraction(.cell))
         let expected = first + slope.x * cast(F32x4, [0, 1, 0, 1]) + slope.y * cast(F32x4, [0, 0, 1, 1])
@@ -187,8 +187,8 @@ private func glassReflection(frame: *const FrameConstants, at: F32x4, roughness:
     let origin   = cast(S32x2, cast(U32x2, [maps.z & 0xFFFF, maps.z >> 16]))
     let scale    = cast(F32x2, cells) / frame.viewport.xy
     let nearness = frame.nearness(at)
-    let slope    = cast(F32x2, [Swag.Gpu.dFdx(nearness), Swag.Gpu.dFdy(nearness)]) / scale
-    let grid     = GlassGrid{maps.x, origin, Swag.Gpu.extent(textureAt(maps.x), 0), cells, at.xy * scale - 0.5, nearness, slope}
+    let slope    = cast(F32x2, [Swag.Shader.dFdx(nearness), Swag.Shader.dFdy(nearness)]) / scale
+    let grid     = GlassGrid{maps.x, origin, Swag.Shader.extent(textureAt(maps.x), 0), cells, at.xy * scale - 0.5, nearness, slope}
     if roughness <= 0.1
     {
         return grid.sharp()
@@ -266,8 +266,8 @@ func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F
     let depth   = Swag.vecDot(away, frame.fogView.xyz)
     let slice   = Swag.min(slices * Swag.log(Swag.max(depth, near) / near) / Swag.log(far / near), slices)
     let uv      = at.xy / frame.viewport.xy
-    let texture = Swag.Gpu.texture3D(TableSet, TextureTable, volume.x)
-    var medium  = Swag.Gpu.sampleLevel(texture, samplerAt(volume.y), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / slices], 0)
+    let texture = Swag.Shader.texture3D(TableSet, TextureTable, volume.x)
+    var medium  = Swag.Shader.sampleLevel(texture, samplerAt(volume.y), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / slices], 0)
     if slice < 1
     {
         medium = mix(cast(F32x4, [0, 0, 0, 1]), medium, slice)
@@ -321,12 +321,12 @@ func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
 }
 
 // Shades a blended surface. The color has its opacity as a factor, so that the scene keeps its coverage in alpha.
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push  = ref given
     let frame = frameAt(push.frame)
-    let at    = Swag.Gpu.fragmentPosition()
+    let at    = Swag.Shader.fragmentPosition()
     if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
@@ -334,7 +334,7 @@ func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, 
 
     if not isInLayer(frame, at)
     {
-        Swag.Gpu.demoteFragment()
+        Swag.Shader.demoteFragment()
     }
 
     let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
@@ -343,13 +343,13 @@ func shadeBlended!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, 
 }
 
 // Shades a pane of glass that no blending mixes. It shows the scene behind it, which has its fog, and keeps its own color.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
     let push  = ref given
     let key   = SurfaceKey{Key}
     let frame = frameAt(push.frame)
-    let at    = Swag.Gpu.fragmentPosition()
+    let at    = Swag.Shader.fragmentPosition()
     let clip  = frame.transmissionDepth
     if key.has(SurfaceKey.LevelFade)
     {
@@ -362,7 +362,7 @@ func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, giv
         let nearest = paneDepth(clip.z, at)
         if clip.w != 2 ? at.z != nearest : second != 0 ? at.z != paneDepth(second, at) : at.z <= nearest
         {
-            Swag.Gpu.demoteFragment()
+            Swag.Shader.demoteFragment()
         }
     }
 
@@ -370,7 +370,7 @@ func shadePane!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, giv
     let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
     if key.alphaMode() == .Mask and shaded.w < materialReader!{Key, Options}(ref input, push, frame).alphaCutoff()
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     return withAlpha(storedLight(shaded.xyz * frame.exposure.x), 1)
@@ -399,8 +399,8 @@ private func packAlphaLayer(surface: F32x4, depth: f32)->u64
 
     let mantissa = cast(U32x3, clamp(Swag.floor(color * scale + 0.5), splat3(0), splat3(255)))
     let bits     = mantissa.x | (mantissa.y << 8) | (mantissa.z << 16) | (cast(u32, exponent) << 24)
-    let alpha    = cast(u32, Swag.Gpu.roundEven(Swag.sqrt(clamp(surface.w, 0.0_f32, 1.0_f32)) * 2047))
-    let place    = cast(u32, Swag.Gpu.roundEven(depth * 16777214))
+    let alpha    = cast(u32, Swag.Shader.roundEven(Swag.sqrt(clamp(surface.w, 0.0_f32, 1.0_f32)) * 2047))
+    let place    = cast(u32, Swag.Shader.roundEven(depth * 16777214))
     return (cast(u64, place) << 40) | (cast(u64, alpha) << 29) | cast(u64, bits)
 }
 
@@ -408,12 +408,12 @@ private func packAlphaLayer(surface: F32x4, depth: f32)->u64
 //
 // An insertion gives the sample that it replaces to the next place, so the two nearest ones stay in any order of the fragments. Each other
 // sample enters the tail exactly once.
-#[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+#[Swag.Shader.Fragment, Swag.Shader.EarlyDepthTest]
 func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->CapturedTail
 {
     let push  = ref given
     let frame = frameAt(push.frame)
-    let at    = Swag.Gpu.fragmentPosition()
+    let at    = Swag.Shader.fragmentPosition()
     if (SurfaceKey{Key}).has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
@@ -421,7 +421,7 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
 
     if not isInLayer(frame, at)
     {
-        Swag.Gpu.demoteFragment()
+        Swag.Shader.demoteFragment()
     }
 
     let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
@@ -434,21 +434,21 @@ func captureBlended(frame: *const FrameConstants, at, shaded: F32x4)->CapturedTa
 {
     if shaded.w <= 0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     let pixel  = cast(U32x2, at.xy)
     let layers = ref writableAt!{AlphaLayers}(frame.transparentLayers.x)[pixel.y * cast(u32, frame.viewport.x) + pixel.x]
     var sample = packAlphaLayer(shaded, at.z)
-    sample = Swag.max(Swag.Gpu.atomicMin(ref layers.nearest, sample), sample)
+    sample = Swag.max(Swag.Shader.atomicMin(ref layers.nearest, sample), sample)
     if sample != EmptyAlphaLayer
     {
-        sample = Swag.max(Swag.Gpu.atomicMin(ref layers.second, sample), sample)
+        sample = Swag.max(Swag.Shader.atomicMin(ref layers.second, sample), sample)
     }
 
     if sample == EmptyAlphaLayer
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     // Leave room for 64 layers of full brightness, even in a target of half floats.

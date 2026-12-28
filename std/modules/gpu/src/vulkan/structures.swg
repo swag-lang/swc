@@ -527,12 +527,12 @@ impl VulkanDevice
 
     mtd structure(handle: AccelerationStructureHandle)->*VulkanStructure fail
     {
-        if not handle.id or handle.id > .structures.count or not .structures[handle.id - 1].live
+        if let record = findResource(ref .structures, handle.id)
         {
-            fail Errors.BadParameterError{"the acceleration structure handle names no acceleration structure of this device"}
+            return record
         }
 
-        return ref .structures[handle.id - 1]
+        fail Errors.BadParameterError{"the acceleration structure handle names no structure of this device"}
     }
 
     // Returns the device address of `offset` bytes into a buffer created with `AccelerationInput`.
@@ -714,8 +714,9 @@ impl VulkanDevice
         structure.address = .vkd.vkGetAccelerationStructureDeviceAddressKHR!(.device, ref addressInfo)
         structure.live    = true
 
-        let id = allocate(ref .structures, func(s: *const VulkanStructure)->bool => not s.live)
-        .structures[id - 1] = #move structure
+        let id = try allocate(ref .structures, ref .freeStructures)
+        structure.handleId = id
+        .structures[resourceSlot(id) - 1] = #move structure
         return {id}
     }
 
@@ -747,6 +748,7 @@ impl VulkanDevice
         garbage.allocations.add(owned.scratchAllocation)
         .discardLater(#move garbage)
         deref owned = {}
+        .freeStructures.add(resourceSlot(handle.id))
     }
 }
 

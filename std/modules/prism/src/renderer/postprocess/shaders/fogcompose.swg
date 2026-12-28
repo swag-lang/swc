@@ -21,10 +21,10 @@ struct FogComposePush
 // Gives the light that the fog scatters in front of the surface of a pixel, and the share of this surface that it hides.
 //
 // Past the volume, the medium goes on as its height profile, to the surface or to the horizon.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func composeFog(push: FogComposePush)->F32x4
 {
-    let pixel   = Swag.min(cast(S32x2, Swag.Gpu.fragmentPosition().xy), push.size - 1)
+    let pixel   = Swag.min(cast(S32x2, Swag.Shader.fragmentPosition().xy), push.size - 1)
     let view    = screenView(push.view)
     let slices  = FogSlices.of(ref view, push.slices, push.far)
     let count   = cast(f32, push.slices)
@@ -34,8 +34,8 @@ func composeFog(push: FogComposePush)->F32x4
     let uv      = texelCenter(pixel, cast(F32x2, push.size))
 
     // A slice holds the medium up to its far end. In the first one, the medium appears from the camera on.
-    let volume = Swag.Gpu.texture3D(TableSet, TextureTable, push.fog)
-    var medium = Swag.Gpu.sampleLevel(volume, view.linear().sampler(), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
+    let volume = Swag.Shader.texture3D(TableSet, TextureTable, push.fog)
+    var medium = Swag.Shader.sampleLevel(volume, view.linear().sampler(), [uv.x, uv.y, (Swag.max(slice, 1) - 0.5) / count], 0)
     if slice < 1
     {
         medium = mix(cast(F32x4, [0, 0, 0, 1]), medium, slice)

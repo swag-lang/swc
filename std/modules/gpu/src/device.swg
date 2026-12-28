@@ -5,49 +5,49 @@ using Core
 // Names a GPU buffer created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct BufferHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampled GPU texture created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TextureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names an offscreen color and depth target created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TargetHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pipeline state created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct PipelineHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampler state created by an [[Gpu.IDevice]]; the zero value names the texture's default sampling.
 struct SamplerHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pool of GPU queries created by a device. The zero value names nothing.
 struct QueryPoolHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a ray tracing acceleration structure created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct AccelerationStructureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a heap of memory created by an [[Gpu.IDevice]], which placed resources share; the zero value names nothing.
 struct HeapHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 impl BufferHandle { mtd const isValid()->bool => .id != 0 }
@@ -58,6 +58,38 @@ impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
 impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
 impl HeapHandle { mtd const isValid()->bool => .id != 0 }
+
+// Keep the record lookup constant-time without using a slot as the resource identity.
+// The current record must match the full id. One stamp sequence covers every resource kind
+// and device, including devices that were closed and reopened. Exhaustion fails without wrapping.
+private const ResourceSlotBits = 24
+private const ResourceSlotMask = (1_u64 << ResourceSlotBits) - 1
+private var lastResourceStamp: u64
+
+internal func resourceSlot(id: u64)->u32 => cast(u32, id & ResourceSlotMask)
+
+internal func issueResourceId(slot: u64)->u64 fail
+{
+    if slot > ResourceSlotMask
+    {
+        fail Errors.OverflowError{"the GPU resource table has no remaining slots"}
+    }
+
+    var previous = Swag.atomicLoad(ref lastResourceStamp)
+    while previous < (Swag.U64.Max >> ResourceSlotBits)
+    {
+        let next   = previous + 1
+        let actual = Swag.atomicCompareExchange(ref lastResourceStamp, previous, next)
+        if actual == previous
+        {
+            return (next << ResourceSlotBits) | slot
+        }
+
+        previous = actual
+    }
+
+    fail Errors.OverflowError{"the process has exhausted GPU resource identities"}
+}
 
 // Resources a heap holds.
 //
@@ -554,11 +586,11 @@ struct VertexAttribute
 //
 // `Swag.shaderOf(f)` and a `string` convert to it, so the value goes straight in [[Gpu.ShaderSources]].
 //
-// - `code` is a function with `Swag.Shader` that was compiled with the program. Its mistakes are errors
+// - `code` is a function with a shader stage attribute that was compiled with the program. Its mistakes are errors
 //   of the build, it needs neither the compiler of the device nor a cook tier, and it knows its stage,
 //   its workgroup and the size of its push constants. Nothing copies the words: they stay valid as long
 //   as the device, as what `Swag.shaderOf` returns does. Its specialization constants are zero.
-// - `text` names a function with `Swag.Shader` and the bits of its generic arguments, then holds the
+// - `text` names a function with a shader stage attribute and the bits of its generic arguments, then holds the
 //   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
 //   baked set a program ships, loads without the compiler. It is borrowed during a call.
 struct StageSource
@@ -622,6 +654,16 @@ struct ShaderSources
     }
 }
 
+impl ShaderSources
+{
+    // A linked pair already names both stages of a vertex pipeline.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 internal impl ShaderSources
 {
     // Returns the name of a pipeline whose main stage is `main`.
@@ -648,6 +690,7 @@ internal impl ShaderSources
         let fragment = try .fragment.checkCode(.Fragment, name)
         let task     = try .task.checkCode(.Task, name)
         let mesh     = try .mesh.checkCode(.Mesh, name)
+        try checkGraphicsVaryings(.vertex.code, .fragment.code, name)
         return Math.max(Math.max(vertex, fragment), Math.max(task, mesh))
     }
 }
@@ -1104,7 +1147,9 @@ interface IDevice
 
     // Writes `size` bytes of a buffer from `offset` into the bindless buffer table.
     //
-    // A zero `size` reaches to the end of the buffer. Fails when the device has no storage buffers
+    // A zero `size` reaches to the end of the buffer. The range must be nonempty and fit within
+    // [[Gpu.DeviceFeatures.maxStorageBufferBytes]]. Fails when the offset is not aligned for the
+    // device, the range exceeds the buffer or the device has no storage buffers
     // ([[Gpu.DeviceFeatures.storageBuffers]]).
     mtd createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
 

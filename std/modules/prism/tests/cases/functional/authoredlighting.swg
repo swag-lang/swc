@@ -311,11 +311,11 @@ struct AtlasTracePush
     image: u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(2)]
+#[Swag.Shader.Compute(2)]
 func traceAtlas(push: AtlasTracePush)
 {
     using Shading
-    let index            = Swag.Gpu.globalInvocationId().x
+    let index            = Swag.Shader.globalInvocationId().x
     let origin:    F32x3 = [cast(f32, index) * 1.6 - 0.8, 0.12, 1]
     let direction: F32x3 = [0, 0, -1]
     var tracer           = Tracer!{TraceMode.None}{scene: push.scene}
@@ -327,7 +327,7 @@ func traceAtlas(push: AtlasTracePush)
         result = withAlpha(push.scene.indirectLight(ref surface, -direction, 0), surface.irradiance.w)
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], result)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], result)
 }
 
 #test
@@ -566,15 +566,15 @@ struct CaptureLookupPush
     image: u32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func lookupCapture(push: CaptureLookupPush)
 {
     using Shading
-    let index           = Swag.Gpu.globalInvocationId().x
+    let index           = Swag.Shader.globalInvocationId().x
     let points: [4] f32 = [-0.75, 0, 0.75, 2]
     let at:     F32x3   = [points[index], 0, 0]
     let value           = localReflection(push.table, at, [0, 0, 1], 0)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
 }
 
 #test
@@ -604,15 +604,15 @@ func lookupCapture(push: CaptureLookupPush)
     Swag.require(colors[2] == Vector4{0, 1, 0, 1} and colors[3] == Vector4{})
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func lookupSphereCapture(push: CaptureLookupPush)
 {
     using Shading
-    let index       = Swag.Gpu.globalInvocationId().x
+    let index       = Swag.Shader.globalInvocationId().x
     let xs: [4] f32 = [2, 2.75, 2.8, 1.25]
     let ys: [4] f32 = [0, 0, 0.8, 0]
     let value       = localReflection(push.table, [xs[index], ys[index], 0], [0, 0, 1], 0)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
 }
 
 #test
@@ -712,14 +712,14 @@ func lookupSphereCapture(push: CaptureLookupPush)
 
 // The second strongest capture changes across zero. Both outer colors must remain continuous,
 // and a set of unit-channel cubes must keep its full combined reflection at the handoff.
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func lookupCaptureHandoff(push: CaptureLookupPush)
 {
     using Shading
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     let points: [4] f32 = [-0.002, 0, 0.002, -2]
     let value = localReflection(push.table, [points[index], 0, 0], [0, 0, 1], 0.4)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
 }
 
 #test

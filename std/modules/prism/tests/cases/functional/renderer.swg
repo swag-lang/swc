@@ -20,12 +20,12 @@ using Core, Core.Math, Gpu.Vulkan
 // What one recorded draw binds and pushes.
 struct RecordedDraw
 {
-    pipeline:   u32                        // Pipeline id.
-    vertices:   u32                        // Vertex buffer id.
+    pipeline:   u64                        // Pipeline id.
+    vertices:   u64                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
     constants:  Shading.ForwardPush        // Push constants of the draw.
-    textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
-    samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
+    textures:   [TextureSlotCount] u64     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
+    samplers:   [TextureSlotCount] u64     // Sampler id read with each texture.
     indexCount: u32                        // Indices drawn.
 }
 
@@ -85,7 +85,7 @@ func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
 }
 
 // Returns the id of the resource of entry `index` of the table of `kind`, zero for the null entry.
-func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u32
+func entryId(device: RecordingDevice, kind: DescriptorKind, index: u32)->u64
 {
     return index ? device.tables[cast(u32, kind)][index].id : 0
 }
@@ -272,7 +272,7 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
     Swag.require(device.texture(secondColor).format == .Rgba8Srgb and device.texture(secondData).format == .Rgba8)
     Swag.require(device.texture(firstColor).levels == 1 and device.texture(firstColor).mipmaps)
 
-    var first, second: [TextureSlotCount] u32
+    var first, second: [TextureSlotCount] u64
     first[unit(.BaseColor)]  = firstColor
     first[unit(.Normal)]     = firstData
     first[unit(.Emissive)]   = secondColor
@@ -1250,7 +1250,7 @@ impl IOverlayRecorder for HoldingOverlay
 
 // Returns the buffers of the draw tables, or of the material tables, the draws of `submissions`
 // read, in order, each run of draws reading the same table once.
-func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission, materials: bool)->Array!{u32}
+func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmission, materials: bool)->Array!{u64}
 {
     var result: #returntype
     for submission in submissions
@@ -1383,7 +1383,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
 
 // Returns the buffers of the joint matrices, then of the previous frame's, that the deformed
 // draws of `submissions` read, in order, each run of draws reading the same arrays once.
-func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{struct {frame: u32, previous: u32}}
+func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{struct {frame: u64, previous: u64}}
 {
     var result: #returntype
     for submission in submissions
@@ -1457,7 +1457,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(overlay.overlapped)
     Swag.require(renderer.frameSlots[0].early and renderer.frameSlots[1].early)
 
-    var arrays: [3] u32
+    var arrays: [3] u64
     for array, index in renderer.deformation.arrays
     {
         arrays[index] = array.elements.buffer.id

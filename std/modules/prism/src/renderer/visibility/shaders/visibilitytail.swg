@@ -24,10 +24,10 @@ struct VisibilityTailPush
 
 struct VisibilityTailVertex!{IsMasked: bool}
 {
-    #[Swag.ShaderField(.StrictPosition)]
+    #[Swag.Shader.StrictPosition]
     position: F32x4
 
-    #[Swag.ShaderField(.Flat, 0)]
+    #[Swag.Shader.Flat(0)]
     draw:     u32     // Its position in the visibility pass, or the identifier of an instance or a cluster of a bucket.
     triangle: u32     // In the draw, the instance or the cluster.
     flags:    u32     // Of the draw.
@@ -36,17 +36,17 @@ struct VisibilityTailVertex!{IsMasked: bool}
     {
         material: u32
 
-        #[Swag.ShaderField(.Smooth, 4)]
+        #[Swag.Shader.Smooth(4)]
         texCoord: F32x2
     }
 }
 
 // Places a corner of a triangle of the tail where the visibility pass places it.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex!{IsMasked}
 {
     let push   = ref given
-    let vertex = Swag.Gpu.vertexIndex()
+    let vertex = Swag.Shader.vertexIndex()
     let place  = vertex / 3
     let slot   = IsMasked ? push.capacity - 1 - place : place
     let tailed = push.tail[VisibilityTailHeader + slot]
@@ -99,14 +99,14 @@ func placeTail!{IsMasked: bool}(given: VisibilityTailPush)->VisibilityTailVertex
 //
 // The tail draws both faces of its triangles: those that their draws would cull go, and so do the pixels that the mask of a material
 // cuts, which it reads as the visibility pass does. These draws have one set of coordinates and no color of vertices.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func identifyTail!{IsMasked: bool}(input: VisibilityTailVertex!{IsMasked}, given: VisibilityTailPush)->U32x2
 {
     let push    = ref given
-    let isFront = Swag.Gpu.isFrontFacing() != (input.flags & VisibilityDraw.Mirrored != 0)
+    let isFront = Swag.Shader.isFrontFacing() != (input.flags & VisibilityDraw.Mirrored != 0)
     if not isFront and input.flags & VisibilityDraw.DoubleSided == 0
     {
-        Swag.Gpu.discardFragment()
+        Swag.Shader.discardFragment()
     }
 
     #static if IsMasked
@@ -116,7 +116,7 @@ func identifyTail!{IsMasked: bool}(input: VisibilityTailVertex!{IsMasked}, given
         let reader   = MaterialReader{{0}, {SurfaceOptions.Fallback}, material, push.materialTable, push.frame[0].viewport.w, [at, at, at, at], splat4(1)}
         if reader.baseColor().w < reader.alphaCutoff()
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
     }
 

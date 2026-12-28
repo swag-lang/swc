@@ -2,62 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func ktx2AddU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(value)
-}
-
-func ktx2AddU64(result: *ConcatBuffer, value: u64)
-{
-    result.addNative(value)
-}
-
-func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, compression: u32 = 0, width: u32 = 4, height: u32 = 4)->ConcatBuffer
-{
-    const DataOffset = 136_u64
-    var result: #returntype
-    result.addBytes([171_u8, 75, 84, 88, 32, 50, 48, 187, 13, 10, 26, 10])
-    ktx2AddU32(ref result, vkFormat)
-    ktx2AddU32(ref result, 1)     // Type size.
-    ktx2AddU32(ref result, width)
-    ktx2AddU32(ref result, height)
-    ktx2AddU32(ref result, 0)     // Depth.
-    ktx2AddU32(ref result, 0)     // Layer count.
-    ktx2AddU32(ref result, 1)     // Face count.
-    ktx2AddU32(ref result, 1)     // Level count.
-    ktx2AddU32(ref result, compression)
-    ktx2AddU32(ref result, 104)     // Data format descriptor offset.
-    ktx2AddU32(ref result, 28)      // Data format descriptor length.
-    ktx2AddU32(ref result, 0)       // Key/value data offset.
-    ktx2AddU32(ref result, 0)       // Key/value data length.
-    ktx2AddU64(ref result, 0)       // Supercompression global data offset.
-    ktx2AddU64(ref result, 0)       // Supercompression global data length.
-    ktx2AddU64(ref result, DataOffset)
-    ktx2AddU64(ref result, blocks.count)
-    ktx2AddU64(ref result, blocks.count)
-
-    // The decoder consumes the descriptor length and alpha-association flag.
-    ktx2AddU32(ref result, 28)
-    for _ in 11
-    {
-        result.addNative(0_u8)
-    }
-
-    result.addNative(premultiplied ? 1_u8 : 0_u8)
-    for _ in 12
-    {
-        result.addNative(0_u8)
-    }
-
-    for _ in 4
-    {
-        result.addNative(0_u8)
-    }
-
-    result.addBytes(blocks)
-    return result
-}
-
 func ktx2Roundtrip(source: Image)->Image
 {
     let encoded = expect source.encode("memory.ktx2")

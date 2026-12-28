@@ -5,7 +5,7 @@ struct DepthCopyPush { depth: Sampled }     // Depth of the G-buffer.
 
 struct FragmentDepth
 {
-    #[Swag.ShaderField(.Depth)]
+    #[Swag.Shader.Depth]
     depth: f32
 }
 
@@ -13,8 +13,8 @@ struct FragmentDepth
 // draws the same opaque and masked draws with the same jittered transform and an invariant position, so the forward pass's test for
 // equality keeps exactly the fragments it would keep after a prepass. A stored depth is a 32-bit float on both sides, copied bit
 // for bit.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func copyDepth(push: DepthCopyPush)->FragmentDepth
 {
-    return {depth: push.depth.fetch(cast(S32x2, Swag.Gpu.fragmentPosition().xy)).x}
+    return {depth: push.depth.fetch(cast(S32x2, Swag.Shader.fragmentPosition().xy)).x}
 }

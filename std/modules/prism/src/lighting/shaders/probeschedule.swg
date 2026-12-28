@@ -122,12 +122,12 @@ private func foldSheets(field: *const ProbeField, edit, local: u32)
 // fixed rays only and costs those. The first probe that no longer fits ends the schedule; each sweep starts from where it
 // ended last, so every probe of a sweep takes its turn whatever the sweeps before it took. The pass then writes the dispatch
 // arguments of the trace, the relocation and the blends: see [[ProbePush]].
-#[Swag.Shader(.Compute), Swag.Workgroup(256)]
+#[Swag.Shader.Compute(256)]
 func scheduleProbes(push: ProbePush)
 {
     let field    = probePasses(ref push, isWritten: true).field
     let volume   = field.constants()
-    let local    = Swag.Gpu.localInvocationIndex()
+    let local    = Swag.Shader.localInvocationIndex()
     let data     = writableAt!{U32x4}(push.data)
     let schedule = writableAt!{U32x4}(volume.schedule.x)
 
@@ -172,8 +172,8 @@ func scheduleProbes(push: ProbePush)
             slot += ScheduleGroup
         }
 
-        Swag.Gpu.memoryBarrier(.Buffer)
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.memoryBarrier(.Buffer)
+        Swag.Shader.workgroupBarrier()
     }
 
     if volume.schedule.w != 0
@@ -201,7 +201,7 @@ func scheduleProbes(push: ProbePush)
         var start  = 0_u32
         while start < probes
         {
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
             if RejectedLane != ScheduleNone
             {
                 break
@@ -268,10 +268,10 @@ func scheduleProbes(push: ProbePush)
             ScanCounts[local] = prefix
             if sweep < 2 and item != 0
             {
-                Swag.Gpu.atomicOr(ref HasItems, 1)
+                Swag.Shader.atomicOr(ref HasItems, 1)
             }
 
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
             if sweep < 2 and HasItems == 0
             {
                 continue
@@ -299,7 +299,7 @@ func scheduleProbes(push: ProbePush)
                 ScanCounts[source + local] = prefix
                 if offset < ScheduleGroup / 4
                 {
-                    Swag.Gpu.workgroupBarrier()
+                    Swag.Shader.workgroupBarrier()
                 }
 
                 offset <<= 2
@@ -329,7 +329,7 @@ func scheduleProbes(push: ProbePush)
                 }
             }
 
-            Swag.Gpu.workgroupBarrier()
+            Swag.Shader.workgroupBarrier()
             if local == 0
             {
                 let accepted = Swag.min(RejectedLane, ScheduleGroup)
@@ -355,12 +355,12 @@ func scheduleProbes(push: ProbePush)
             }
             else if volume.cascades[0].origin.w != 0
             {
-                Swag.Gpu.memoryBarrier(.Buffer)
+                Swag.Shader.memoryBarrier(.Buffer)
             }
         }
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if local == 0
     {
         let full  = FullCount

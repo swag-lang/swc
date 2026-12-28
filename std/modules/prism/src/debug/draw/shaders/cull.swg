@@ -99,10 +99,10 @@ private func isOutside(push: *const CullPush, low, high: F32x3, margin: F32x2)->
 //
 // A block is culled when the box around its anchors, grown by the radius of its shapes, lies wholly past one side of the
 // view, past its margin in pixels, or wholly behind the clip depth. Blocks placed on the view are never culled.
-#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+#[Swag.Shader.Compute(64)]
 func cull(push: CullPush)
 {
-    let index = Swag.Gpu.globalInvocationId().x
+    let index = Swag.Shader.globalInvocationId().x
     if index >= push.count
     {
         return

@@ -24,14 +24,14 @@ struct HdrPush
 
 struct HdrPoint
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
 }
 
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func hdrVertex()->HdrPoint
 {
-    let index = Swag.Gpu.vertexIndex()
+    let index = Swag.Shader.vertexIndex()
     return {position: [index == 1 ? 3.0_f32 : -1.0_f32, index == 2 ? 3.0_f32 : -1.0_f32, 0, 1]}
 }
 
@@ -72,17 +72,17 @@ private func encodeHdrSrgb(light: F32x3)->F32x3
     return Swag.vecSelect(light <= [Threshold, Threshold, Threshold], 12.92 * light, above)
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func hdrFragment(push: HdrPush)->F32x4
 {
-    let place  = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    let luma   = Swag.Gpu.fetch(textureAt(push.luma), place).r * push.levels.x - push.levels.y
+    let place  = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    let luma   = Swag.Shader.fetch(textureAt(push.luma), place).r * push.levels.x - push.levels.y
     let chroma = chromaAt(textureAt(push.chromaB), textureAt(push.chromaR), place, push.halfAxes) * push.levels.z - push.levels.w
     let coded  = saturateColor(hdrTransform(push.toCoded, [luma, chroma]))
 
     let weights: F32x3 = [push.luminance[0], push.luminance[1], push.luminance[2]]
     let source         = push.systemGamma > 0 ? hlgLight(coded, weights, push.systemGamma) : pqLight(coded)
     let light          = saturateColor(hdrTransform(push.toSrgb, source))
-    let alpha          = push.opacityScale > 0 ? Swag.min(Swag.Gpu.fetch(textureAt(push.opacity), place).r * push.opacityScale, 1) : 1
+    let alpha          = push.opacityScale > 0 ? Swag.min(Swag.Shader.fetch(textureAt(push.opacity), place).r * push.opacityScale, 1) : 1
     return [encodeHdrSrgb(light), alpha]
 }

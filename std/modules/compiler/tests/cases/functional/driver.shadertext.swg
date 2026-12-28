@@ -5,11 +5,11 @@ using Core
 private const Common = """
     struct Push { count, target: u32 }
     enum Pass { Lit, Shadow }
-    func write(push: Push, value: u32) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[Swag.Gpu.globalInvocationId().x] = value }
+    func write(push: Push, value: u32) { Swag.Shader.buffer!{u32}(0, 2, push.target)[Swag.Shader.globalInvocationId().x] = value }
 """
 
 private const Trace = """
-    #[Swag.Shader(.Compute), Swag.Workgroup(8)]
+    #[Swag.Shader.Compute(8)]
     func trace!{Key: u64, Kind: Pass}(push: Push)
     {
         const Factor = cast(u32, Key >> 40)
@@ -17,10 +17,10 @@ private const Trace = """
         else { write(push, Kind == .Shadow ? 5_u32 : Factor * push.count) }
     }
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func fill(push: Push) { write(push, 7) }
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func climbAll(push: Push) { write(push, climb(push.count)) }
 
     func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)
@@ -56,13 +56,13 @@ private const Trace = """
 {
     var text: Driver.ShaderText
     text.load([{"common.swg", Common}, {"trace.swg", Trace}])
-    Swag.require(text.compile("nothing").failure == "no function 'nothing' has the attribute 'Swag.Shader'\n")
+    Swag.require(text.compile("nothing").failure == "no function 'nothing' has a shader stage attribute\n")
     let climbs = text.compile("climbAll").failure
     Swag.require(Utf8.startsWith(cast([..] const u8, climbs.toString()), "trace.swg:13:") and Utf8.contains(climbs, "a shader cannot have "), climbs.toString())
     let counts = text.compile("trace", [1]).failure
     Swag.require(counts == "trace.swg:2:10: a shader cannot have another number of generic arguments than its parameters\n", counts.toString())
 
-    text.load([{"a.swg", "#[Swag.Shader(.Compute)]\nfunc f() { let x: u32 = \"no\" }\n"}])
+    text.load([{"a.swg", "#[Swag.Shader.Compute]\nfunc f() { let x: u32 = \"no\" }\n"}])
     let types = text.compile("f").failure
     Swag.require(Utf8.startsWith(cast([..] const u8, types.toString()), "a.swg:2:"), types.toString())
 
@@ -87,11 +87,11 @@ private const Many = """
     const Table = #run tableOf(7)
     groupshared var g_Sums: [32] u32
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(32)]
+    #[Swag.Shader.Compute(32)]
     func light!{Count: u32, IsSoft: bool}(push: Push)
     {
-        let index = Swag.Gpu.globalInvocationId().x
-        let list  = Swag.Gpu.readBuffer!{Light}(0, 2, push.target + 1)
+        let index = Swag.Shader.globalInvocationId().x
+        let list  = Swag.Shader.readBuffer!{Light}(0, 2, push.target + 1)
         var sum: F32x3
         for i in Count
         {
@@ -101,12 +101,12 @@ private const Many = """
             sum += light.color.xyz * (1 / (size * size + 1)) * cast(f32, Table[(index + i) & 63])
         }
 
-        g_Sums[Swag.Gpu.localInvocationIndex()] = cast(u32, sum.x + sum.y)
-        Swag.Gpu.workgroupBarrier()
+        g_Sums[Swag.Shader.localInvocationIndex()] = cast(u32, sum.x + sum.y)
+        Swag.Shader.workgroupBarrier()
         write(push, g_Sums[0] + cast(u32, sum.z))
     }
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func wrongType(push: Push) { let value: u32 = "text"
         write(push, value) }
 """
@@ -212,9 +212,9 @@ private const Constants = """
         return Swag.vecMask(v == Swag.vecSplat(cast(u8, 'a')))
     }
 
-    const Packed = #run Swag.Gpu.packHalf2x16([1.5, -2]) == 0xC000_3E00 and Swag.Gpu.packUnorm4x8([0, 1, 0.5, 2]) == 0xFF80_FF00
+    const Packed = #run Swag.Shader.packHalf2x16([1.5, -2]) == 0xC000_3E00 and Swag.Shader.packUnorm4x8([0, 1, 0.5, 2]) == 0xFF80_FF00
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func constants(push: Push)
     {
         #assert(#run maths(1.5) == 25.552923)
@@ -225,7 +225,7 @@ private const Constants = """
         write(push, #run ints(5))
     }
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func runsBytes(push: Push) { write(push, bytes("abcaefghijklmnopq")) }
 """
 
@@ -241,11 +241,11 @@ private const Constants = """
 
 private const Divisions = """
     struct Push { value: #simd [4] f32, target: u32 }
-    #[Swag.Shader(.Compute)]
-    func free(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
+    #[Swag.Shader.Compute]
+    func free(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
 
-    #[Swag.Shader(.Compute), Swag.StrictFloat]
-    func strict(push: Push) { Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
+    #[Swag.Shader.Compute, Swag.StrictFloat]
+    func strict(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
 """
 
 // Returns how many instructions of a module have the operation `opcode`.
@@ -281,14 +281,14 @@ private const Variants = """
     struct Traits { bits: u32 }
     impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0 }
 
-    #[Swag.Shader(.Compute)]
+    #[Swag.Shader.Compute]
     func variant!{Bits: u32}(push: Push)
     {
         let traits = Traits{Bits}
         var result = push.value
         if traits.has(1) { result *= 3 }
         if traits.has(2) { result += push.value.y }
-        Swag.Gpu.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
+        Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
     }
 """
 

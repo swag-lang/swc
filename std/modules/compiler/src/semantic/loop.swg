@@ -466,7 +466,8 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
 
     if isNamed
     {
-        discard body.declareLocal(name, names[0], held)
+        let isGrid = body.gridWidth != NoValue and body.tree().node(node).flags & NodeFlag.LoopPartition != 0
+        discard body.declareLocal(name, names[0], isGrid ? gridPoint(body, held) : held)
     }
 
     lowerInside(body, node, ref loop, false)

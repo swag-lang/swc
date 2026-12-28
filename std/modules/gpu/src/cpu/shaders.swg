@@ -11,8 +11,7 @@ struct CpuPipeline
 {
     name:       String     // Name of the shaders in errors.
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     compute:    bool
 
     // The state of a graphics pipeline.
@@ -324,7 +323,7 @@ impl CpuDevice
     mtd makePipeline(desc: PipelineDesc)->*CpuPipeline fail
         where ends .pipelines
     {
-        let result = .pipelines.take()
+        let result = try .pipelines.take()
         with result
         {
             .name            = desc.shaders.name
@@ -375,6 +374,8 @@ impl CpuDevice
         let vertexStage = try requiredStage(desc.shaders.vertex)
         var vertex      = try .loadStage(stageRequest(vertexStage, .Vertex, "vertex"), desc.shaders.name)
         var fragment    = try .loadFragment(desc)
+        try checkShaderFloat32Controls(vertex.toSlice(), .caps)
+        try checkShaderFloat32Controls(fragment.toSlice(), .caps)
         let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
         try VulkanDevice.checkBindings(stages)
 
@@ -384,7 +385,7 @@ impl CpuDevice
         result.vertexPure  = not scanStage(vertex.toSlice()).stores
         result.vertexWords = #move vertex
         try .setFragment(result, #move fragment, stages[1].entryPoint)
-        return {.pipelines.idOf(result)}
+        return {result.handleId}
     }
 
     // Compiles the stage of a compute pipeline and creates it.
@@ -400,11 +401,12 @@ impl CpuDevice
     mtd createComputeOf(desc: ComputePipelineDesc, stageWords: #move StageWords)->PipelineHandle fail
         where ends .pipelines
     {
+        try checkShaderFloat32Controls(stageWords.toSlice(), .caps)
         let stage = try Vulkan.Shader.Reflection.parse(stageWords.toSlice())
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 
-        let result = .pipelines.take()
+        let result = try .pipelines.take()
         defer #fail .pipelines.release(result)
         result.name      = desc.shaders.name
         result.compute   = true
@@ -412,6 +414,6 @@ impl CpuDevice
         try parseStage(stageWords.toSlice(), stage.entryPoint, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
         result.compiledSplits = not scanStage(stageWords.toSlice()).atomics
         result.compiledWords  = #move stageWords
-        return {.pipelines.idOf(result)}
+        return {result.handleId}
     }
 }

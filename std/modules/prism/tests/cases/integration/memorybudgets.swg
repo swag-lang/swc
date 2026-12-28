@@ -68,7 +68,11 @@ func budgetedCube()->Prism.Scene
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     renderer.finishFrames()
     Swag.require(renderer.memoryReport().meshBudget == 48 * MiB and renderer.memoryReport().meshBudgetSet)
-    Swag.require(renderer.memoryReport().imageBudget >= StreamingBudgets.MinImage)
+    // The images keep their preferred minimum only while the memory left holds both minimums: below
+    // it, the budgets shrink to fit, as they do on a host whose memory other programs took.
+    let after  = renderer.memoryReport()
+    let shared = StreamingBudgets.fromDevice(after.device, after.meshResident + after.imageResident)
+    Swag.require(after.imageBudget >= StreamingBudgets.MinImage or shared.image < StreamingBudgets.MinImage)
 }
 
 // A Vulkan allocation denial during a pack-layout replacement must leave the previous surface

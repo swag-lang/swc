@@ -287,6 +287,15 @@ using Core, Core.Math
         Swag.require(write.buffer != bounds.id, "camera motion rebuilt the world light hierarchy")
     }
 
+    let beforeColor = device.bufferWrites.count
+    world.setLight(moving, {kind: .Point, color: {0, 1, 0}, intensity: 3, range: 2})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(renderer.rayScene.punctual.back().radiance.y == 3)
+    for write in device.bufferWrites[beforeColor until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != bounds.id, "changing a lamp's color rebuilt its spatial index")
+    }
+
     world.setLightTransform(moving, Matrix4x4.createTranslation({-20, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     let current = renderer.rayScene.punctualBounds.data.buffer

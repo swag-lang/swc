@@ -15,9 +15,23 @@ renderer.settings.solarSky.hour = 17.5
 ```
 
 `SolarAtmosphere.Clear`, `.Terrestrial`, and `.Hazy` vary the Perez sky distribution with
-atmospheric turbidity. The sun color tints its direct illumination. Directional scene lights are
-additional direct sources; their `Light.color` sets each source's linear RGB color. Prism keeps
-the four brightest directional sources for raster lighting, shadows, and global illumination.
+atmospheric turbidity. [[Prism.SolarSkySettings.sunColor]] tints both the direct light and the
+atmospheric dome.
+
+The procedural sun replaces the first live directional scene light. That light's horizontal
+bearing rotates the sky and sun together. When the scene has no live directional light, Prism
+adds the sun at its default bearing. The other directional lights retain their
+[[Prism.Light.color]] and direction.
+
+Prism keeps up to four directional sources for raster lighting, shadows, fog lighting, and
+global illumination. It ranks them by the sum of their linear RGB intensities after the solar
+replacement and breaks ties in scene slot order. Water uses the selected procedural sun
+when available, or the brightest selected directional light.
+
+Set [[Prism.RenderSettings.environmentIntensity]] to zero to turn off dome lighting while
+keeping the direct lights. Disable [[Prism.RenderSettings.solarSky]] to use the authored
+directional lights with the studio environment or a panorama set through
+[[Prism.Renderer.setEnvironment]].
 
 Set [[Prism.VolumetricFogSettings.inscattering]] to use [[Prism.FogInscattering]] colors in
 the fog. The ambient color appears with the opacity of the medium. The directional color

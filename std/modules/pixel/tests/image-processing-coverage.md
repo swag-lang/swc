@@ -52,7 +52,15 @@ all three offscreen shader tests. Both passed the separate Coral trace fixture. 
 76 Pixel hardware tests. Iris Xe passed 28 and stopped in the floating-point half-size fixture
 with a typed input-domain error. The exhaustive GrayF16 fixture left nonfinite-code positions
 uninitialized. The corrected test passed on Iris Xe at `50d380100b4d468ec7a7f64573dee624e826537d`
-with Vulkan validation enabled. Full hardware suites for later revisions remain pending.
+with Vulkan validation enabled.
+
+At `d1fecb3b3426ec895944093c456f46ca816714d5`, the same Windows host with Vulkan validation
+passed all 40 Gpu hardware tests and all three offscreen shader tests on both adapters.
+Both also passed the separate Coral trace fixture. RTX 4050 passed all 84 Pixel hardware tests,
+including typed capability refusals where the strict floating-point controls were unavailable.
+Iris Xe passed 28 and stopped at premultiplied grayscale. Full-strength grayscale on an RGBA8
+pixel with alpha 91 produced the stored red code 64 at pixel 20100. The native oracle produced 65.
+Physical coverage for this case remains open.
 
 ```text
 python tools/tool.py swc

@@ -216,6 +216,8 @@ struct Renderer
     streamFailure:                       Swag.Error
     settledStreaming:                    u64     // [[Renderer.streamingState]] that a step without a scheduler left as it was, zero when it changed.
     streamPending:                       bool
+    imageBudgetPending:                  bool     // A changed cap has not reached a published residency plan.
+    meshBudgetPending:                   bool
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          StreamTrim     // Reclamation still owed after a refused base upload.
     streamVisible:                       Array!{DrawItem}     // Camera draws whose bounds the feedback did not occlude.

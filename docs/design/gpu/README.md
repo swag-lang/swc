@@ -66,6 +66,8 @@ rounds the extent and derives the read/write dependencies. `bindLayer` exposes o
 2D storage array to `Swag.Shader.image2D` with local coordinates and orders transitions at
 that layer. `bindLayerRange` exposes a contiguous range to `Swag.Shader.image2DArray` when
 the range contains multiple layers. Nonidentical ranges that overlap use mip-wide barriers.
+The recorder rejects a known mismatch between the shader image dimension and the view
+before it records the pass.
 `Gpu.createStorageTextureLayers` offers the same restricted views through the optional
 `Gpu.IStorageTextureLayers` device interface.
 
@@ -87,7 +89,7 @@ device variants read the same immutable input, so Auto may recover from a failed
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
 barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
 affine fills, bitwise maps and strict scalar `f32` maps into the same calculation. The `f32`
-grid path accepts one immutable source and immediate clamp, wrap and mirror neighbors.
+grid path accepts one or two immutable sources and immediate clamp, wrap and mirror neighbors.
 `#cpu` bypasses placement.
 `Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
 `Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to

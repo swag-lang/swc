@@ -576,6 +576,7 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
             program.writeData(at + #offsetof(SpirvResource.format), 4, resource.format)
             program.writeData(at + #offsetof(SpirvResource.kind), 1, cast(u8, resource.kind))
             program.writeData(at + #offsetof(SpirvResource.access), 1, cast(u8, resource.access))
+            program.writeData(at + #offsetof(SpirvResource.dimension), 1, cast(u8, resource.dimension))
         }
 
         program.relocate(place + #offsetof(CodeRecord.resources), first)

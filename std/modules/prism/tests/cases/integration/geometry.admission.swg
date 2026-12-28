@@ -302,3 +302,62 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         Swag.require(renderer.meshAdmissionBytes() == fixed and streaming.reservedWholeBytes == 0)
     }
 }
+
+// A completed cluster plan can be the only pending streaming work. It must start its
+// first read, publish the page and let service return to idle without a draw or budget change.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let path = writeWavesDocument(ref files, 28, 0.025)
+    let eager = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref eager.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(primitive)
+    let geometry = streams.view(primitive.indices.toSlice())
+    let cooked = MeshPageCook.build(primitive, geometryHead(primitive, streams), geometry)
+    let root = cooked.groups.back().firstChild
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 0)
+    MeshPageCook.writeDag(ref writer, cooked)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    var source: Streaming.MemorySource
+    source.add("waves.pack", bytes.toSlice())
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("the renderer is idle before a cluster plan", idle)
+
+    let meshes = unwrap renderer.meshStreaming
+    let planner = ref meshes.planner!.clusters
+    let mesh = ref meshes.meshes[0]
+    mesh.clusters = readMeshClusters(ref index, cast(u32, primitive.indices.count))
+    mesh.stage    = .Levels
+    mesh.priority = 1
+    let pack = Memory.new!{Streaming.Pack.Source}()
+    mesh.pack = pack
+    pack.open(index, "waves.pack", ref source)
+    meshes.hasClusters = true
+    meshes.clusterRevision += 1
+    meshes.clusterDemand.add({0, root})
+    let page = ref mesh.clusters.clusters[root]
+    page.wanted = true
+    page.priority = 1
+    meshes.clusterBudget = page.poolBytes()
+
+    var spent = 0_u64
+    expect renderer.pumpClusterPlan(meshes, planner, unwrap renderer.streamScheduler, meshes.clusterBudget, ref spent)
+    planner.work.wait()
+    Swag.require(planner.running and planner.kept == 1 and meshes.loader.isIdle())
+    Swag.require(expect renderer.serviceStreaming(), "a completed cluster admission plan was ignored")
+    Threading.waitUntil("the cluster page is published and streaming returns to idle", idle)
+    Swag.require(page.resident and meshes.loadedRegions == 1 and renderer.isStreamingSettled())
+}

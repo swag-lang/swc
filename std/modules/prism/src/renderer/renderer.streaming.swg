@@ -32,7 +32,7 @@ impl Renderer
     // it joins the residency plans in flight.
     mtd isStreamingSettled()->bool
     {
-        if .hasFrameInFlight() or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None
+        if .hasFrameInFlight() or .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget()
         {
             return false
         }
@@ -93,15 +93,13 @@ impl Renderer
             {
                 plan.work.wait()
                 plan.clusters.work.wait()
-                let clusters = ref plan.clusters
-                if plan.nextDelivery < meshes.delivered.count or
+                if (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
+                   plan.nextDelivery < meshes.delivered.count or
                    plan.headers.work.isPending() or
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
                    plan.headers.next < plan.headers.batch.count or
-                   (clusters.running and
-                    clusters.revision == meshes.clusterRevision and
-                    (clusters.drop != clusters.order.count or clusters.raise < clusters.kept))
+                   plan.clusters.pending(meshes.clusterRevision)
                 {
                     return false
                 }
@@ -545,10 +543,16 @@ internal impl Renderer
                .rayStructures.proxyRecording != null
     }
 
+    mtd const hasPendingStreamingBudget()->bool
+    {
+        return (.imageBudgetPending and .imageStreaming and not .imageStreaming.active.items.isEmpty()) or
+               (.meshBudgetPending and .meshStreaming and not .meshStreaming.active.items.isEmpty())
+    }
+
     // Inspect the device and planner records only at a boundary where no frame job owns them.
     mtd streamingNeedsService()->bool
     {
-        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None
+        if .hasTracedStreamingWork() or .reflectionCaptureSources.pending or .streamTrim != .None or .hasPendingStreamingBudget()
         {
             return true
         }
@@ -603,11 +607,13 @@ internal impl Renderer
                 return true
             }
 
-            if let plan = meshes.planner where plan.nextDelivery < meshes.delivered.count or
+            if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
+                                               plan.nextDelivery < meshes.delivered.count or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or
-                                               plan.headers.next < plan.headers.batch.count
+                                               plan.headers.next < plan.headers.batch.count or
+                                               plan.clusters.pending(meshes.clusterRevision)
             {
                 return true
             }

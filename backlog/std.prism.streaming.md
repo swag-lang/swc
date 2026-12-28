@@ -949,24 +949,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   geometry under the existing mandatory-tail rules.
 - Related: std.prism.geometry.001, std.prism.streaming.001
 
-### std.prism.streaming.011 — Service pending residency plans without another draw
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: neither `setMeshMemoryBudget` nor
-  `setImageMemoryBudget` marks its planner pending. A lowered
-  cap on settled geometry or images can leave service idle with
-  fine levels still resident. The Vulkan idle check also omits
-  pending or unapplied mesh plans. A cluster plan can have new
-  page admissions with no reads queued until it is applied.
-- Next: lower each budget in a settled Vulkan scene and drive
-  only `serviceStreaming`. Hold a cluster plan with measured
-  demand and no budget change, then release it with all loaders
-  idle. Track useful work through plan application.
-- Done when: service-only operation applies budget changes and
-  issues planned page reads, retains mandatory bases and returns
-  to idle when no plan can change residency.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
 
 - Tags: #bug #memory #rendering #3d #streaming
@@ -1248,7 +1230,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Track each input until a residency plan processes it.
 - Done when: both changes can request and publish the appropriate
   detail, and service returns to idle once it settles.
-- Related: std.prism.streaming.003, std.prism.streaming.011
+- Related: std.prism.streaming.003, std.prism.streaming.086
 
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
@@ -1349,8 +1331,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   memory budget and the mesh and shadow error tolerances.
   Publishing checks membership, level revision, stage and
   priority, then immediately releases levels for each output
-  entry. Raising the budget before publication can still evict
-  a fine level that remains needed and fits the new budget.
+  entry. Manual budget edits now invalidate an older request.
+  Automatic budgets and error tolerances still need validation
+  at each publication batch.
 - Next: pause publication of a trim plan, raise the budget with
   the camera fixed and then let it finish. Revalidate the policy
   used by the plan before applying releases and publishing the
@@ -1358,7 +1341,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: neither eviction nor the reported cluster allowance
   can come from an earlier budget or error policy, including when
   the policy changes between two publication batches.
-- Related: std.prism.streaming.011, std.prism.streaming.045
+- Related: std.prism.streaming.045
 
 ### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
 

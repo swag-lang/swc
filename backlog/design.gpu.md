@@ -111,9 +111,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   extents in named shaders. `Gpu.createStorageTextureLayers` exposes restricted views through
   the optional `IStorageTextureLayers` interface. `ResidentCompute.bindLayerRange` tracks
   identical and disjoint intervals precisely. Partially overlapping ranges promote the
-  dependency to the entire mip before recording the pass.
+  dependency to the entire mip before recording the pass. Named dispatch checks reflected
+  image dimensions against restricted views before recording barriers. Tests preserve earlier
+  passes and support manually supplied metadata whose dimension is `Unknown`.
 - Next: verify the layer fixtures on both physical adapters before extending queue ownership
-  tracking. Reflect shader image dimensions to diagnose a mismatched declared view early.
+  tracking.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in

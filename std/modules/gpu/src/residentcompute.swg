@@ -191,10 +191,10 @@ impl ResidentCompute
     //
     // A one-layer range is a 2D storage image. Larger ranges are 2D array storage images
     // whose shader layer zero is `firstLayer`. Use the corresponding image dimension and
-    // texture format in the shader. Dependencies retain their range when disjoint or identical.
-    // Overlapping unequal ranges on the same mip can promote that pass's dependencies to the
-    // whole mip. The same binding budget, lifetime and shader metadata checks as
-    // [[Gpu.ResidentCompute.bindMip]] apply.
+    // texture format in the shader. A known mismatch in shader dimension is rejected before recording.
+    // Dependencies retain their range when disjoint or identical. Overlapping unequal ranges
+    // can promote that pass's dependencies to the whole mip. The same binding budget, lifetime
+    // and shader metadata checks as [[Gpu.ResidentCompute.bindMip]] apply.
     mtd bindLayerRange(texture: TextureHandle, level, firstLayer, layerCount: u32)->ResidentMipBinding fail
     {
         let device = try .storageBindingDevice()
@@ -736,6 +736,17 @@ private func checkResidentMipAccesses!{P}(shader: *const Swag.ShaderCode, push: 
         var declared = false
         for use in accesses where use.mipDescriptor.index == descriptor and use.mipDescriptor.isValid()
         {
+            // A restricted view proves its dimension. A whole mip can have any storage dimension.
+            let layers = use.change.faceCount
+            if layers and resource.dimension != .Unknown
+            {
+                let dimension = layers == 1 ? Swag.Shader.ImageDimension.Image2D : .Image2DArray
+                if resource.dimension != dimension
+                {
+                    fail Errors.BadParameterError{"The shader storage image dimension does not match the resident layer view"}
+                }
+            }
+
             if not writes or use.change.after.isWrite()
             {
                 declared = true

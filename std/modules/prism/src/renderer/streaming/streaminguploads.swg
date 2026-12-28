@@ -141,6 +141,10 @@ internal impl Renderer
             if published or ready.active.items.isEmpty()
             {
                 trim &= ~StreamTrim.Images
+                if not trimming
+                {
+                    .imageBudgetPending = false
+                }
             }
 
             if let planner = ready.planner
@@ -159,6 +163,10 @@ internal impl Renderer
             if .prepareMeshUploads(meshes, trimming)
             {
                 trim &= ~StreamTrim.Meshes
+                if not trimming
+                {
+                    .meshBudgetPending = false
+                }
             }
 
             let count = meshes.ready.count

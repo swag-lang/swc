@@ -19,7 +19,7 @@ using Core
 
 #test
 {
-    for format in [PixelFormat.BGRA8, .RGBA16]
+    for format in [PixelFormat.BGRA8, .RGBA16, .GrayAlpha8, .GrayAlpha16]
     {
         let source = premultipliedGrayscaleInput(format, 11, 5)
         var native = source
@@ -32,7 +32,7 @@ using Core
         }
     }
 
-    for format in [PixelFormat.GrayAlpha8, .RGBAF16]
+    for format in [PixelFormat.GrayAlphaF16, .RGBAF16]
     {
         var unsupported = Image.create(5, 3, format, alphaMode: .Premultiplied)
         Slice.fill(unsupported.pixels.toSlice(), 117_u8)
@@ -44,12 +44,30 @@ using Core
 
 #test
 {
-    let samples: [2] u16 = [17291, 0]
-    let source = Image.create(1, 1, .GrayAlpha16, Slice.asBytes(samples), .Premultiplied)
-    var native = source
-    native.grayscale(0.37)
-    Swag.require(Slice.loadAt!{u32}(native.pixels.toSlice(), 0) == 0)
-    var rejected = source
-    requireError(try rejected.grayscale(0.37, .Gpu), ImageProcessingError)
-    assertExpandedStorage(ref rejected, ref source)
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let bytes: [6] u8 = [251, 0, 255, 1, 79, 128]
+    let words: [6] u16 = [17291, 0, 65535, 1, 3853, 5000]
+    for format in [PixelFormat.GrayAlpha8, .GrayAlpha16]
+    {
+        let samples = format == .GrayAlpha8 ? Slice.asBytes(bytes) : Slice.asBytes(words)
+        let source = Image.create(3, 1, format, samples, .Premultiplied)
+        var actual = source
+        let storage = actual.pixels.storage()
+        let submitted = device.stats().submissions
+        expect actual.grayscaleGpu(device, 0)
+        assertExpandedStorage(ref actual, ref source)
+        Swag.require(actual.pixels.storage() == storage and device.stats().submissions == submitted)
+
+        var native = source
+        native.grayscale(0.37)
+        expect actual.grayscaleGpu(device, 0.37)
+        assertExpandedStorage(ref actual, ref native)
+        let first = actual.pixels.toSlice()[until actual.bytesPerPixel]
+        for sample in first
+        {
+            Swag.require(sample == 0)
+        }
+        Swag.require(actual.pixels.storage() == storage and actual.byteCount == source.byteCount)
+    }
 }

@@ -99,8 +99,9 @@ internal impl ViewSceneWork
 #[Swag.NoCopy]
 private struct ViewWorldSlot
 {
-    world: RenderWorld
-    relay: WorldHandoff     // Carries the changes of the producer's world since the slot's last frame.
+    world:  RenderWorld
+    serial: u64
+    relay:  WorldHandoff     // Carries the changes of the producer's world since the slot's last frame.
 }
 
 // The worlds the thread of a [[Prism.View]] draws, and what fills them.

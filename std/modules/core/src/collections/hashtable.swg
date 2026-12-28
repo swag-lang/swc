@@ -293,7 +293,7 @@ impl HashTable
     //
     // A later pair replaces the value of an earlier pair with the same key. Every pair is copied
     // in, so this only exists when both halves can be copied.
-    mtd opSet(slice: [..] const { k: K, v: V })
+    mtd opSet(slice: [..] const struct { k: K, v: V })
         when Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
         where me keeps slice
         where .table keeps slice

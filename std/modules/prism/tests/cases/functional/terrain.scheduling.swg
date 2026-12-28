@@ -85,7 +85,6 @@ using Core
     let cell = WorldCell{}
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 1,
                         {regionRadius: 0, maxTiles: 1, tessellation: {maxPatches: 1}})
-    Swag.require(not terrain.refinement.pipeline.isValid())
     var scatter = expect WorldStreaming.create(ref renderer, ref world)
     expect terrain.setScatterOrigin(ref scatter, 4)
     let authored = Core.Math.Matrix4x4.createTranslation({1.25, 0.3, 1.75})
@@ -105,10 +104,12 @@ using Core
                               {cellSize: 4, quads: 4, displacement: func||(_, _, spacing) fail => spacing > 1 ? 0.25_f32 : 0})
     var region = expect TerrainRegion.open(path, 4)
     expect terrain.mount(ref region)
-    Threading.waitUntil("the coarse terrain with no compute is drawable", func|renderer = ref renderer, terrain = ref terrain, cell|()->bool
+    let camera = OrbitCamera{target: {2, 0, 2}, distance: 4, halfHeight: 1, sceneRadius: 8}
+    Threading.waitUntil("the coarse terrain with no compute is drawable", func|renderer = ref renderer, terrain = ref terrain, cell, camera = ref camera|()->bool
     {
-        discard expect terrain.update(cell, 0.05)
+        let cut = expect terrain.updateView(deref camera, 32, 0.05)
         discard expect renderer.serviceStreaming()
+        Swag.require(cut.refinedBytes == 0 and not terrain.refinement.pipeline.isValid())
         return terrain.hasCoverage(cell, 1)
     })
     expect terrain.alignScatterCell(ref scatter, cell.id())

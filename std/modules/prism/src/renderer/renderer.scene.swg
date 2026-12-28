@@ -116,11 +116,11 @@ impl Renderer
                 }
             }
 
-            let cutoff = uses[index].cookMaskCutoff()
+            let cutoffs = uses[index].cookMaskCutoffs()
             let authoredLevels = index < scene.compressedImages.count and scene.compressedImages[index].levels != 0
-            if cutoff and not authoredLevels and .cooking.textures and .cooking.onDemand
+            if not cutoffs.isEmpty() and not authoredLevels and .cooking.textures and .cooking.onDemand
             {
-                try .uploadCutoutImage(index, image, cutoff)
+                try .uploadCutoutImage(index, image, cutoffs)
                 continue
             }
 
@@ -957,10 +957,10 @@ private impl Renderer
     internal mtd drawTable()->*DrawTable => ref .drawTables[.drawTableSlot]
 
     // Uploads generated mask levels without regenerating them by a device blit.
-    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoff: u32) fail
+    mtd uploadCutoutImage(index: u64, image: Pixel.Image, cutoffs: MaskCutoffs) fail
     {
         var cook = TextureCook.create(false, .Rgba8, linearLight: true)
-        cook.maskCutoff = cutoff
+        cook.maskCutoffs = cutoffs
         let cooked = try cook.cook(image)
         let desc = TextureDesc{width: cooked.width, height: cooked.height, levels: cast(u32, cooked.levels.count), mipmaps: false}
         let texture = try .createMaterialTexture(desc, [])
@@ -1111,7 +1111,7 @@ private func alphaCutoffCode(material: *const Material)->u32
     if material.alphaMode != .Mask or material.texture(.Opacity).isPresent() or
        not Math.isFinite(cutoff) or not Math.isFinite(factor) or cutoff <= 0 or cutoff > factor
     {
-        return ImageUsage.IncompatibleMask
+        return 0
     }
 
     var code = cast(u32, Math.clamp(Math.ceil(255 * (cutoff / factor)), 1, 255))
@@ -1150,7 +1150,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.color = true
                 let baseColor = slot == cast(u64, TextureSlot.BaseColor)
                 usage.alpha = usage.alpha or (baseColor and material.alphaMode != .Opaque)
-                usage.noteMask(baseColor and not varyingAlpha[index] ? alphaCutoffCode(material) : ImageUsage.IncompatibleMask)
+                usage.noteMask(baseColor and not varyingAlpha[index] ? alphaCutoffCode(material) : 0)
             }
             else
             {
@@ -1167,7 +1167,7 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
         {
             result[image].color      = true
             result[image].nonRed     = true
-            result[image].maskCutoff = ImageUsage.IncompatibleMask
+            result[image].varyingMask = true
         }
 
         let direction = scene.imageOf({texture: binding.direction.texture})

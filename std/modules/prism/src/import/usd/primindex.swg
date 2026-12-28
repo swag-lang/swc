@@ -129,7 +129,7 @@ private impl SiteWalk
 
     // Returns the authored arc that the specialized site `node` stands for, and how many layer stacks
     // carried it from there.
-    mtd const sourceOf(node: u32)->{node, distance: u32}
+    mtd const sourceOf(node: u32)->struct {node, distance: u32}
     {
         var result: #returntype = {node, 0}
         while .index.nodes[result.node].origin != NoIndexNode

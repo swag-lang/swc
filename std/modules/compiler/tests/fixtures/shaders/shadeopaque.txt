@@ -865,7 +865,7 @@ return [Swag.vecDot(row.xy, uv) + row.z, Swag.vecDot(next.xy, uv) + next.z]
 private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
 
 
-private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
+private mtd const steps(map: SurfaceMap)->struct {dx, dy: F32x2}
 {
 let place = cast(u32, map) * 2
 let row   = .material.mappings[place]
@@ -882,7 +882,7 @@ return {[Swag.vecDot(row.xy, dx), Swag.vecDot(next.xy, dx)], [Swag.vecDot(row.xy
 }
 
 
-mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
+mtd const placeSteps(place: F32x3)->struct {dx, dy: F32x3}
 {
 return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
 }

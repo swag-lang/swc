@@ -37,7 +37,7 @@ using Core, Pixel
     let nested     = view.elementById("nested")
     let parseCount = view.styles.sheet.parseCount
 
-    let cases: [4] { viewportWidth: u32, plainWidth: f32, nestedWidth: f32 } = [
+    let cases: [4] struct { viewportWidth: u32, plainWidth: f32, nestedWidth: f32 } = [
         {400, 40,  40},
         {520, 110, 220},
         {600, 110, 40},
@@ -82,7 +82,7 @@ using Core, Pixel
 // Generated text uses CSS escape and newline rules, even for private-use and invalid scalars.
 #test
 {
-    let cases: [7] { source: string, expected: string } = [
+    let cases: [7] struct { source: string, expected: string } = [
         {"'\\f104\\f105'",                  "\uF104\uF105"},
         {"\"\\000041B\\42\r\nC\\1F642\"",   "ABBC\U0001F642"},
         {"\"A\\\r\nB\\\nC\\\rD\\\u000CE\"", "ABCDE"},

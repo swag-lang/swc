@@ -83,7 +83,7 @@ impl HorizonForest
         }
     }
 
-    private mtd const rangeOf(axis: f32)->{first, end: u32}
+    private mtd const rangeOf(axis: f32)->struct {first, end: u32}
     {
         const Margin = TileBorder + RetainDistance
         let width = cast(f32, .width)

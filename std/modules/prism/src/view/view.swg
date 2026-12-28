@@ -355,7 +355,7 @@ impl View
     // Returns the settings the shown scene was uploaded with, and whether a scene was handed over.
     //
     // Settings marked [[Prism.AppliesOnLoad]] keep these values until the next scene is uploaded.
-    mtd uploadedSettings()->{settings: RenderSettings, valid: bool}
+    mtd uploadedSettings()->struct {settings: RenderSettings, valid: bool}
     {
         Sync.scopedLock(ref .mutex)
         return {.uploaded, .sceneUploaded}

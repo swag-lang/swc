@@ -322,7 +322,7 @@ public impl Event
 
     // Waits for a signal until `deadline`, or without limit when it is null, and consumes the
     // signal of an auto-reset event. Reaching the deadline is not an error.
-    private mtd waitSignal(deadline: maybe *const Linux.timespec)->{ error: s32, signaled: bool }
+    private mtd waitSignal(deadline: maybe *const Linux.timespec)->struct { error: s32, signaled: bool }
         where waits
     {
         if not .state

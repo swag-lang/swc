@@ -242,7 +242,7 @@ private impl BranchFlattener
     }
 
     // Finds the terms of the address of the load or of the store `inst`, and tells whether this could be done.
-    mtd addressOf(function: *IrFunction, inst: *const IrInst)->{isKnown: bool, address: FlatAddress}
+    mtd addressOf(function: *IrFunction, inst: *const IrInst)->struct {isKnown: bool, address: FlatAddress}
     {
         const MaxSteps  = 8
         const MaxOffset = 1_s64 << 40

@@ -24,7 +24,7 @@ private func finishPageSearch(host: *HeadlessHost, window: *ViewerWindow)
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, true)
     window.showSearch()
-    let cases: [6] { query: string, count: u64 } = [
+    let cases: [6] struct { query: string, count: u64 } = [
         {"strong", 0}, {"bold claim", 1}, {"cafés", 1}, {"&eacute;", 0}, {"привет", 1}, {"gone", 0}]
     for sample in cases
     {

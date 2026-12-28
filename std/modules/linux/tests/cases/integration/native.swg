@@ -170,7 +170,7 @@ alias UnaryDouble = func(f64)->f64
     let flushed = fsync(descriptor)
     Swag.require(flushed == 0)
 
-    var guarded: { before: u64, info: stat, after: u64 }
+    var guarded: struct { before: u64, info: stat, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
     let queried = fstat(descriptor, ref guarded.info)
@@ -433,7 +433,7 @@ alias UnaryDouble = func(f64)->f64
     const LargeSize = 4_294_967_297_s64
     let resized = ftruncate(descriptor, LargeSize)
     Swag.require(resized == 0)
-    var guarded: { before: u64, info: Structs.statx, after: u64 }
+    var guarded: struct { before: u64, info: Structs.statx, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
     let queried = statx(descriptor, "".buffer, AT_EMPTY_PATH, STATX_BASIC_STATS | STATX_BTIME, ref guarded.info)
@@ -544,7 +544,7 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
         }
     }
 
-    var guarded: { before: u64, mask: [1024] u8, after: u64 }
+    var guarded: struct { before: u64, mask: [1024] u8, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
     let affinity = sched_getaffinity(0, #sizeof(guarded.mask), ref guarded.mask[0])
@@ -605,7 +605,7 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
 #[Swag.TestTag("integration.native")]
 #test
 {
-    var guarded: { before: u64, entry: passwd, after: u64 }
+    var guarded: struct { before: u64, entry: passwd, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
     var buffer: [16384] u8
@@ -730,7 +730,7 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
     defer discard unlinkat(directory, "after".buffer, 0)
     let ready = poll(fds.buffer, fds.count, 1000)
     Swag.require(ready == 1 and (fds[0].revents & POLLIN) != 0 and fds[1].revents == 0)
-    var guarded: { before: u64, bytes: [32] u8, after: u64 }
+    var guarded: struct { before: u64, bytes: [32] u8, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
     let added = read(notification, guarded.bytes.buffer, guarded.bytes.count)
@@ -764,8 +764,8 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
 #[Swag.TestTag("integration.native")]
 #test
 {
-    var guardedActions:    { before: u64, value: posix_spawn_file_actions_t, after: u64 }
-    var guardedAttributes: { before: u64, value: posix_spawnattr_t, after: u64 }
+    var guardedActions:    struct { before: u64, value: posix_spawn_file_actions_t, after: u64 }
+    var guardedAttributes: struct { before: u64, value: posix_spawnattr_t, after: u64 }
     guardedActions.before    = 0x123456789ABCDEF0
     guardedActions.after     = 0xFEDCBA9876543210
     guardedAttributes.before = guardedActions.before
@@ -918,7 +918,7 @@ func pthreadProbeEntry(argument: maybe *void)->maybe *void
 #[Swag.TestTag("integration.native")]
 #test
 {
-    var guarded: { before: u64, bytes: [4097] u8, after: u64 }
+    var guarded: struct { before: u64, bytes: [4097] u8, after: u64 }
     guarded.before = 0x123456789ABCDEF0
     guarded.after  = 0xFEDCBA9876543210
 

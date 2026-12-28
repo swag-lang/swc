@@ -6,7 +6,7 @@ using Core
 // Finds the name that a program probably meant, for the errors about a name that nothing declares.
 
 // Types of other languages, with the ones that hold the same values.
-private const OtherNames: [?] {other: string, name: string} = [
+private const OtherNames: [?] struct {other: string, name: string} = [
     {"int",      "s32"},
     {"uint",     "u32"},
     {"short",    "s16"},

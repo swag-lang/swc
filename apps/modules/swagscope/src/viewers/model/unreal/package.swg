@@ -436,7 +436,7 @@ impl Package
         return true
     }
 
-    private mtd const readPropertyHeader(reader: *Archive, result: *Property)->{present: bool, size: u32} fail
+    private mtd const readPropertyHeader(reader: *Archive, result: *Property)->struct {present: bool, size: u32} fail
     {
         let name = try .readName(reader)
         if .name(name) == "None"

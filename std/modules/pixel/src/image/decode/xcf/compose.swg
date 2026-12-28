@@ -1563,7 +1563,7 @@ private func labInverseFour(value: Math.Simd.F32x4)->Math.Simd.F32x4
 }
 
 #[Swag.Inline]
-private func linearBytesFour(values, tolerance: Math.Simd.F32x4)->{bytes: Math.Simd.U32x4, nearBoundary: Math.Simd.U32x4}
+private func linearBytesFour(values, tolerance: Math.Simd.F32x4)->struct {bytes: Math.Simd.U32x4, nearBoundary: Math.Simd.U32x4}
 {
     using Math.Simd
     let clamped        = Math.saturate(values)

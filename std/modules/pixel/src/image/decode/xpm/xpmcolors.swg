@@ -64,7 +64,7 @@ private const Gray: [101] u8 = [
     204, 207, 209, 212, 214, 217, 219, 222, 224, 227, 229, 232, 235, 237, 240, 242,
     245, 247, 250, 252, 255]
 
-private const Colors: [474] {name: string, value: u32} = [
+private const Colors: [474] struct {name: string, value: u32} = [
     {"aliceblue",            0xFFFFF8F0},
     {"antiquewhite",         0xFFD7EBFA},
     {"antiquewhite1",        0xFFDBEFFF},
@@ -545,7 +545,7 @@ private const MaxNameBytes = 20
 #[Swag.Inline]
 private func packColor(red, green, blue: u32)->u32 => 0xFF00_0000 | (blue << 16) | (green << 8) | red
 
-private func namedColor(source: [..] const u8)->{value: u32, found: bool}
+private func namedColor(source: [..] const u8)->struct {value: u32, found: bool}
 {
     var word:   [MaxNameBytes] u8
     var length: u64

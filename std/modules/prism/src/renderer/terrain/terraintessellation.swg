@@ -10,14 +10,8 @@ struct TerrainTessellationOptions
         radius:      f32 = 48      // Radius in meters around the view, measured from each tile's box.
         relief:      f32 = 0.12    // Maximum added elevation in meters. Zero disables refinement.
         seconds:     f32 = 0.3     // Duration of the geometric blend when a patch enters or leaves.
-        subdivisions: u8 = 2      // One or two dyadic subdivisions per side.
-        maxPatches:  u8            // Maximum simultaneously allocated patches. Zero disables refinement.
-        materialHeight: bool       // Use the terrain layers' height maps as the source of relief.
-
-        // With two subdivisions, use factor four above this projected relief in pixels and factor
-        // two below it, with hysteresis and a factor-two fallback when the mesh budget is tight.
-        // Zero uses a fixed factor.
-        reliefPixelThreshold: f32
+        subdivisions: u8 = 2      // Maximum dyadic subdivisions per side. One caps the density at factor two.
+        maxPatches:  u8 = 4         // Maximum simultaneously allocated patches. Zero disables refinement.
     }
 }
 
@@ -30,6 +24,9 @@ internal const TerrainDetailShaders = ShaderSources{
     name: "terraintessellation.detail.comp"}
 
 private const PaintStride = 4_u64 * #sizeof(f32)
+private const TerrainPatchPixels = 0.5_f64
+private const TerrainDensePixels = 2.0_f64
+private const TerrainPatchHysteresis = 0.15_f64
 
 private func terrainReliefWeight(blend: f32)->f32 => blend * blend * (3 - 2 * blend)
 
@@ -301,7 +298,6 @@ internal struct TerrainRefinement
     patches:  Array!{TerrainPatch}
     retired:  Array!{TerrainPatchRetirement}
     topologies: Array!{TerrainPatchTopology}
-    adaptive: bool
     pipeline: PipelineHandle
     detailPipeline: PipelineHandle
     ticket:   SubmitTicket
@@ -313,16 +309,19 @@ internal struct TerrainRefinement
 
 internal impl TerrainRefinement
 {
-    func create(device: IDevice, options: TerrainTessellationOptions)->TerrainRefinement fail
+    private mtd prepare(device: IDevice) fail
     {
+        if .pipeline.isValid()
+        {
+            return
+        }
+
         let pipeline = try device.createComputePipeline({shaders: TerrainTessellationShaders,
                                                          pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
         defer #fail device.destroyPipeline(pipeline)
-        let detail = try device.createComputePipeline({shaders: TerrainDetailShaders,
-                                                       pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
-
-        return {pipeline: pipeline, detailPipeline: detail,
-                adaptive: options.subdivisions == 2 and options.reliefPixelThreshold > 0}
+        .detailPipeline = try device.createComputePipeline({shaders: TerrainDetailShaders,
+                                                           pushConstantBytes: #sizeof(Shading.TerrainTessellationPush)})
+        .pipeline = pipeline
     }
 
     private mtd const patchAt(tile: u64)->maybe *const TerrainPatch
@@ -529,31 +528,26 @@ internal impl TerrainRefinement
         let distance = dx * dx + dy * dy + dz * dz
         // Keep a patch across small camera moves at the radius or the allocation cutoff.
         let active = .patchAt(tile)
-        let limit  = cast(f64, options.radius) * (active ? 1.15 : 1)
+        let limit = cast(f64, options.radius) * (active ? 1 + TerrainPatchHysteresis : 1)
         if distance >= limit * limit
         {
             return
         }
 
-        var factor   = 1_u32 << options.subdivisions
-        var priority = active ? distance * 0.81 : distance
-        if .adaptive
+        let depth = view.orthographic ? 1.0_f64 : Math.max(Math.sqrt(distance), cast(f64, cellSize) * 0.01)
+        let pixels = cast(f64, options.relief) * view.pixelScale / depth
+        let minimum = TerrainPatchPixels * (active ? 1 - TerrainPatchHysteresis : 1)
+        if pixels < minimum
         {
-            let depth = view.orthographic ? 1.0_f64 : Math.max(Math.sqrt(distance), cast(f64, cellSize) * 0.01)
-            let pixels = cast(f64, options.relief) * view.pixelScale / depth
-            var threshold = cast(f64, options.reliefPixelThreshold)
-            if active
-            {
-                threshold *= active.request.factor == 4 ? 0.85 : 1.15
-            }
-
-            // The cooked height span gives a coarse slope estimate without reading terrain samples.
-            let slope = Math.min(1, (cast(f64, file.bounds.max.y) - file.bounds.min.y) / width)
-            let score = pixels * (1 + slope)
-            factor   = pixels >= threshold ? 4 : 2
-            priority = active ? -score / 0.81 : -score
+            return
         }
 
+        let densityThreshold = active ? (active.request.factor == 4 ? 1 - TerrainPatchHysteresis : 1 + TerrainPatchHysteresis) : 1
+        let factor = options.subdivisions == 2 and pixels >= TerrainDensePixels * densityThreshold ? 4_u32 : 2_u32
+        // The cooked height span gives a coarse slope estimate without reading terrain samples.
+        let slope = Math.min(1, (cast(f64, file.bounds.max.y) - file.bounds.min.y) / width)
+        let score = pixels * (1 + slope)
+        let priority = active ? -score / 0.81 : -score
         .wanted.add({tile, streamed.primitive, origin, priority, distance, factor, quads, width, file.bounds})
     }
 
@@ -603,7 +597,7 @@ internal impl TerrainRefinement
         .wanted.sort(ref closer)
         .wanted.resize(Math.min(.wanted.count, options.maxPatches))
         let renderer = unwrap cells.renderer
-        if .settled(options.maxPatches) and (not options.materialHeight or renderer.terrainHeightChanges.load() == .heightChanges)
+        if .settled(options.maxPatches) and renderer.terrainHeightChanges.load() == .heightChanges
         {
             return
         }
@@ -624,7 +618,7 @@ internal impl TerrainRefinement
             }
 
             let primitive = ref renderer.primitives[request.primitive]
-            let materialHeight = options.materialHeight and renderer.materialTable[primitive.material].terrainLayers[0] != 0
+            let materialHeight = renderer.materialTable[primitive.material].terrainLayers[0] != 0
             var layout = TerrainPatchLayout.of(request.quads, request.factor)
             var topology = .topologyAt(request.quads, request.factor)
             var buildTopology = topology == Swag.U64.Max
@@ -651,7 +645,7 @@ internal impl TerrainRefinement
                 continue
             }
 
-            if .adaptive and request.factor == 4 and not layout.fits(limit, budget, used, buildTopology)
+            if request.factor == 4 and not layout.fits(limit, budget, used, buildTopology)
             {
                 request.factor = 2
                 layout = TerrainPatchLayout.of(request.quads, request.factor)
@@ -664,6 +658,7 @@ internal impl TerrainRefinement
                 continue
             }
 
+            try .prepare(device)
             let index = try .acquireTopology(renderer, topology, request.quads, request.factor, layout.indices)
             defer #fail .releaseTopology(renderer, index)
             var patch = try TerrainPatch.create(device, primitive, deref request, layout, index, materialHeight)

@@ -136,7 +136,7 @@ impl Renderer
     // the slots in [[VirtualShadowMaps]]. Returns the buffer table entries the culling reads: the
     // culled buffer of the shadow views, the culling records of the instance slots and the cut
     // buffer, zero for those the slots do not draw from.
-    mtd planVirtualSlotDraws(d: *ViewDraw)->{culled: u32, boxes: u32, cut: u32} fail
+    mtd planVirtualSlotDraws(d: *ViewDraw)->struct {culled: u32, boxes: u32, cut: u32} fail
     {
         let virtual = ref .shadows.virtual
         let culling = ref .viewState.shadowCulling
@@ -177,7 +177,7 @@ impl Renderer
         }
 
         var output = 0_u32
-        var result: {culled: u32, boxes: u32, cut: u32}
+        var result: struct {culled: u32, boxes: u32, cut: u32}
         virtual.slotGates.resize(cast(u64, virtual.slots))
         for group in virtual.groups
         {
@@ -186,7 +186,7 @@ impl Renderer
             var moving:   [..] const u64 = []
             var clusters: [..] const ShadowClusterBucket = []
             var culled:   ShadowCulledDraws
-            var places:   {keys, filters, moving: u32}
+            var places:   struct {keys, filters, moving: u32}
             if group.view < d.shadowViews
             {
                 let view = ref .shadows.views[group.view]

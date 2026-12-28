@@ -76,7 +76,7 @@ impl PageEdges
     }
 
     // Returns the reach of the left and right zones.
-    mtd reach()->{left: f32, right: f32}
+    mtd reach()->struct {left: f32, right: f32}
     {
         let lane    = .stage.surfaceRect()
         let metrics = .stage.themeMetrics()

@@ -8,7 +8,7 @@ const DebugSize = 64_u32
 #[Swag.TestTag("integration.renderer.vulkan.hud")]
 #test
 {
-    const sizes: [?] {width, height: u32, scale, density: f32} = [
+    const sizes: [?] struct {width, height: u32, scale, density: f32} = [
         {640, 180, 1, 1}, {344, 148, 0.5, 1}, {568, 156, 0.85, 1.5}, {480, 212, 0.67, 2}]
 
     let device = openTestDevice()

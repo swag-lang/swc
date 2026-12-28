@@ -42,8 +42,8 @@ struct FileDlgOptions
         showLocationsPane              = true           // Whether to show the places row above the path field.
         showDrives                     = true           // Whether the places include mounted drives under More Places.
         mode:              FileDlgMode = SelectFile     // Accepted selection kind.
-        filters:           Array!{{ name: string, extensions: string }}     // Named extension filters; empty means all files.
-        shortcuts:         Array!{{ type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
+        filters:           Array!{struct { name: string, extensions: string }}     // Named extension filters; empty means all files.
+        shortcuts:         Array!{struct { type: Core.Env.SpecialDirectory, name: string }}     // Locations prioritized on the row; built-in user folders not listed here stay under More Places.
         state:             maybe *FileDlgState          // Optional borrowed state captured when the modal closes and on destruction.
     }
 }
@@ -272,7 +272,7 @@ impl FileDlg
 
     // Builds the form [[Gui.FileDlg.askNewFolderName]] asks with, the folder going to `place`,
     // its proposed name chosen, without running it.
-    internal func createNewFolderBox(from: *Surface, place: string)->{ dlg: *FormDlg, edit: *EditBox }
+    internal func createNewFolderBox(from: *Surface, place: string)->struct { dlg: *FormDlg, edit: *EditBox }
         where result from nothing
     {
         var options: FormDlgOptions

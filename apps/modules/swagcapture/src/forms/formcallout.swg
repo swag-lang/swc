@@ -77,7 +77,7 @@ impl FormCallout
     // inside the straight span between the two rounded corners, and centred under the
     // tip but pulled onto that straight span — so it never attaches past a corner arc,
     // which is what left a gap/overshoot when the tip pointed toward a corner.
-    func tailSpan(tipCoord, tailLen, edgeLo, edgeHi, minWH, cr: f32)->{ hb: f32, c: f32 }
+    func tailSpan(tipCoord, tailLen, edgeLo, edgeHi, minWH, cr: f32)->struct { hb: f32, c: f32 }
     {
         var result: #returntype
 
@@ -98,7 +98,7 @@ impl FormCallout
     // Base of the tail on the body edge nearest the tip, returned in form space with that
     // edge. `cornerR` is the rounded-corner radius (form space) so the base stays off the
     // corner arcs.
-    mtd tailBase(tip: Math.Vector2, cornerR: f32)->{ p0: Math.Vector2, p1: Math.Vector2, edge: TailEdge }
+    mtd tailBase(tip: Math.Vector2, cornerR: f32)->struct { p0: Math.Vector2, p1: Math.Vector2, edge: TailEdge }
     {
         var result: #returntype
         let b  = .rectFormBound()

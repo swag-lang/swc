@@ -2,7 +2,7 @@
 
 using Core, Pixel, Pdf
 
-func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, mode: TextBoundsMode)->{image: Image, vertices: u64}
+func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, mode: TextBoundsMode)->struct {image: Image, vertices: u64}
 {
     cpu.begin(128, 96, Color.fromArgb(Argb.White))
     let renderer: IRenderer = cpu

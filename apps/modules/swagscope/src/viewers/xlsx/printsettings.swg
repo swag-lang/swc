@@ -92,7 +92,7 @@ private func localPrintReference(source, sheet: string)->string fail
     return source[delimiter + 1 to]
 }
 
-private func printTitleEndpoint(source: string)->{row: bool, index: u32} fail
+private func printTitleEndpoint(source: string)->struct {row: bool, index: u32} fail
 {
     let value = source.count and source[0] == '$'_u8 ? source[1 to] : source
     if not value.count
@@ -121,7 +121,7 @@ private func printTitleEndpoint(source: string)->{row: bool, index: u32} fail
 }
 
 // Print_Titles can carry one row range and one column range separated by a comma.
-private func readPrintTitleRows(source, sheet: string)->{first: u32, end: u32}
+private func readPrintTitleRows(source, sheet: string)->struct {first: u32, end: u32}
 {
     var quoted  = false
     var columns = false

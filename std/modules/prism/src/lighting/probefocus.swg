@@ -111,7 +111,7 @@ impl ProbeFocus
     }
 }
 
-private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const Gpu.BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->{depth, height: f32}
+private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const Gpu.BvhNode, inverse: Matrix4x4, x, y, step, limit: f32)->struct {depth, height: f32}
 {
     let origin    = inverse.transformPoint({x, y, -1})
     let direction = (inverse.transformPoint({x, y, 0}) - origin) / step

@@ -152,7 +152,7 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
 
 // Returns two squares that stream their images, the second hidden behind the first, which is
 // twice as large, and a camera that frames the first.
-func hiddenSquare(first, second: String)->{scene: Prism.Scene, camera: Prism.OrbitCamera}
+func hiddenSquare(first, second: String)->struct {scene: Prism.Scene, camera: Prism.OrbitCamera}
 {
     var result: #returntype
     result.scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
@@ -396,7 +396,7 @@ func culledCubes(gpu: Prism.IDevice, renderer: *Prism.Renderer, bucket: Prism.Cu
 
 // Returns the waves of `writeWavesDocument`, streamed from `path`, with four small cubes over
 // them, which do not stream, and the mesh of the cubes.
-func wavesAndCubes(path: string)->{scene: Prism.Scene, mesh: u32}
+func wavesAndCubes(path: string)->struct {scene: Prism.Scene, mesh: u32}
 {
     var result: #returntype
     result.scene = expect Prism.Scene.load(path, {deferMeshBuffers: true})
@@ -540,7 +540,7 @@ func requireCutAndCulled(gpu: Prism.IDevice, renderer: *Prism.Renderer, mesh: u3
 }
 
 // Returns how many pixels of `a` and `b` differ, and the largest difference of one channel.
-func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
+func pixelDifference(a, b: Pixel.Image)->struct {pixels: u32, largest: s32}
 {
     var result: #returntype
     for y in a.height

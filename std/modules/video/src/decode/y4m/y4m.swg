@@ -244,7 +244,7 @@ private func framePayloadSize(width, height: s32, chromaMode: ChromaMode)->u64
 }
 
 #[Swag.Inline]
-private func convertRgb!{T, Full: bool}(y, u, v: T)->{r: T, g: T, b: T}
+private func convertRgb!{T, Full: bool}(y, u, v: T)->struct {r: T, g: T, b: T}
 {
     #static if Full
     {

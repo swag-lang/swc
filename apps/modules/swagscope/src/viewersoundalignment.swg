@@ -132,7 +132,7 @@ impl SceneSoundAlignment
     }
 }
 
-func estimateSoundOffset(first, second: [..] const f32, maximumLag: s32)->{samples: s32, reliable: bool}
+func estimateSoundOffset(first, second: [..] const f32, maximumLag: s32)->struct {samples: s32, reliable: bool}
 {
     var best: f64 = -2.0
     var lag       = 0_s32

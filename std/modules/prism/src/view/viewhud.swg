@@ -330,7 +330,7 @@ private const ResolutionKey = "resolution"
 
 // Returns the device memory the process uses against its budget, then the streamed geometry and
 // images against their budgets, the value of a line each.
-internal func memoryRuns(memory: RendererMemory)->{device, geometry, images: [1] DebugDraw.HudRun}
+internal func memoryRuns(memory: RendererMemory)->struct {device, geometry, images: [1] DebugDraw.HudRun}
 {
     let device = memory.device
     let vram   = Format.toString("% / %", formatBytes(device.localUsage()), formatBytes(device.localBudget()))

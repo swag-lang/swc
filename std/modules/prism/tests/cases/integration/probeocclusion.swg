@@ -50,7 +50,7 @@ func glowingCorridor()->Scene
 }
 
 // Returns the pixel of a square image `size` texels across where `camera` sees `point`.
-func corridorPixel(camera: OrbitCamera, point: Vector3, size: u32)->{x: s32, y: s32}
+func corridorPixel(camera: OrbitCamera, point: Vector3, size: u32)->struct {x: s32, y: s32}
 {
     let m = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
     let p = [point.x, point.y, point.z, 1_f32]
@@ -67,7 +67,7 @@ func corridorPixel(camera: OrbitCamera, point: Vector3, size: u32)->{x: s32, y: 
 }
 
 // Returns the mean linear red of the three by three pixels around `at`, decoded from sRGB.
-func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
+func corridorLinear(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 {
     var total = 0_f32
     for dy in 3
@@ -588,7 +588,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
     // the screen-space diffuse light when `diffuse`. A black material occlusion map simulates
     // a glTF surface whose baked visibility says it receives no ambient light. A negative
     // `materialOcclusion` omits the map, otherwise it sets the map's strength.
-    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32, blendFloor = false)->{middle: f32, corner: f32} fail
+    func renderCorridor(gpu: IDevice, target: TargetHandle, camera: OrbitCamera, middle, corner: struct {x: s32, y: s32}, occlusion, diffuse: bool, materialOcclusion = -1_f32, blendFloor = false)->struct {middle: f32, corner: f32} fail
     {
         var scene = glowingCorridor()
         if materialOcclusion >= 0

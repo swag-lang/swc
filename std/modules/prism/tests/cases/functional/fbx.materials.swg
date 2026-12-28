@@ -256,7 +256,7 @@ func encode(color: [..] const u8)->Array!{u8} fail
 
 // Returns the first texel of the metalness and roughness image, and the material, of a 3ds Max
 // material with the gray 64 connected to `map`.
-func maxMaterial(properties, map: string)->{material: Material, pixel: Color}
+func maxMaterial(properties, map: string)->struct {material: Material, pixel: Color}
 {
     let gray    = expect encode([64_u8, 64, 64, 255])
     let encoded = Base64.encode(gray.toSlice())
@@ -339,7 +339,7 @@ func maxMaterial(properties, map: string)->{material: Material, pixel: Color}
 
 // Returns the first texel of the metalness and roughness image, and the material, of a Phong
 // material with gray images connected to `maps`, written by Blender or not.
-func phongMaterial(properties: string, maps: [..] const string, isBlender: bool)->{material: Material, pixel: Color, ignored: Array!{String}}
+func phongMaterial(properties: string, maps: [..] const string, isBlender: bool)->struct {material: Material, pixel: Color, ignored: Array!{String}}
 {
     var others, links: String
     for name, index in maps

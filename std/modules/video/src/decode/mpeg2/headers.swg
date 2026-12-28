@@ -219,7 +219,7 @@ impl Sequence
     // The shape of one sample. MPEG-1 states it outright; MPEG-2 states the shape of the display,
     // clause 6.3.3, which covers the display size when that lies within the coded picture. A container can state
     // the part of the picture that is shown, `shownWidth` by `shownHeight`.
-    mtd const sampleAspect(shownWidth = 0_u32, shownHeight = 0_u32)->{ width, height: u32 }
+    mtd const sampleAspect(shownWidth = 0_u32, shownHeight = 0_u32)->struct { width, height: u32 }
     {
         if .isMpeg1
         {
@@ -231,7 +231,7 @@ impl Sequence
             return {1, 1}
         }
 
-        var shown: { width, height: u32 }
+        var shown: struct { width, height: u32 }
         switch .aspectCode
         {
         case 2:  shown = {4, 3}

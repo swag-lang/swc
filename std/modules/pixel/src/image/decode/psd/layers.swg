@@ -153,7 +153,7 @@ private func readBlend(key: string)->ImageLayerBlend
 }
 
 // Reads a rectangle as its top, left, bottom and right edges.
-private func readBounds(source: [..] const u8)->{ x, y, width, height: s32 } fail
+private func readBounds(source: [..] const u8)->struct { x, y, width, height: s32 } fail
 {
     let top    = cast #bit(s32, Math.readBigEndian!{u32}(source, 0))
     let left   = cast #bit(s32, Math.readBigEndian!{u32}(source, 4))
@@ -241,7 +241,7 @@ func readUnicode(bytes: [..] const u8)->String
 
 // Reads the name and effects at the end of a layer record, and stores its fill opacity in `state`. The Unicode name
 // replaces the short one.
-private func readLayerBlocks(state: *ImageLayerState, extra: [..] const u8, offset: u64, big: bool)->{ name: String, effects: Array!{LayerEffect} } fail
+private func readLayerBlocks(state: *ImageLayerState, extra: [..] const u8, offset: u64, big: bool)->struct { name: String, effects: Array!{LayerEffect} } fail
     where result from extra
 {
     var result: #returntype

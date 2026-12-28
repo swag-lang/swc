@@ -218,7 +218,7 @@ impl PacketTrack
 
     // Returns the packets to submit for the next displayed picture. `wanted` shows it, and
     // `restarts` tells that `first` is a key packet and not the successor of the last submission.
-    mtd const nextPackets()->{ first, wanted: u64, restarts: bool } fail
+    mtd const nextPackets()->struct { first, wanted: u64, restarts: bool } fail
     {
         if .next >= .displayed.count
         {

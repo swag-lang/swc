@@ -107,6 +107,21 @@ struct LightSample
     bakedShadowKey: u32
 }
 
+// Reuses visibility for consecutive contributing lamps casting the same ray from one hit.
+// Color, attenuation and the baked shadow key still belong to each lamp.
+struct LampVisibility
+{
+    direction: F32x3
+    distance:  f32
+    share:     F32x3
+}
+
+impl LampVisibility
+{
+    mtd const matches(direction: F32x3, distance: f32)->bool
+        => .distance == distance and Swag.vecAll(cast #bit (U32x3, .direction) == cast #bit (U32x3, direction))
+}
+
 private const Endless = 1e30_f32
 
 // A point drawn on a triangle that emits light.

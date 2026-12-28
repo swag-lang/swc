@@ -42,7 +42,7 @@ func makePair()->(s32, s32) => (runtimeValue(10), runtimeValue(20))
     Swag.require(pair.item0 == 20 and pair.item1 == 10)
 }
 
-func namedArgument(point: {x: s32, y: s32})->s32 => point.x * 100 + point.y
+func namedArgument(point: struct {x: s32, y: s32})->s32 => point.x * 100 + point.y
 
 #test
 {
@@ -52,21 +52,21 @@ func namedArgument(point: {x: s32, y: s32})->s32 => point.x * 100 + point.y
     Swag.require(namedArgument(point) == 1020)
 }
 
-func makeReorderedRecord()->{y: s32, x: s32} => {y: runtimeValue(60), x: runtimeValue(50)}
+func makeReorderedRecord()->struct {y: s32, x: s32} => {y: runtimeValue(60), x: runtimeValue(50)}
 
 #test
 {
     var point = {x: runtimeValue(10), y: runtimeValue(20)}
     point = makeReorderedRecord()
     Swag.require(point.x == 50 and point.y == 60)
-    var destination: {x: s32, y: s32} = makeReorderedRecord()
+    var destination: struct {x: s32, y: s32} = makeReorderedRecord()
     Swag.require(destination.x == 50 and destination.y == 60)
 }
 
 #test
 {
-    const original:  {x: s32, y: s32} = {x: 10, y: 20}
-    const reordered: {y: s32, x: s32} = original
+    const original:  struct {x: s32, y: s32} = {x: 10, y: 20}
+    const reordered: struct {y: s32, x: s32} = original
     Swag.require(reordered.x == 10 and reordered.y == 20)
 }
 
@@ -117,7 +117,7 @@ func loadFloat(value: *const f64)->f64 => deref value
 }
 
 #[Swag.NoInline]
-func evaluateRecord(calls: *s32)->{y: s32, x: s32}
+func evaluateRecord(calls: *s32)->struct {y: s32, x: s32}
 {
     deref calls += 1
     return {y: 20, x: 10}
@@ -134,7 +134,7 @@ func evaluateRecord(calls: *s32)->{y: s32, x: s32}
 }
 
 #[Swag.NoInline]
-func floatRecord(value: *const f64)->{value: f64} => {value: deref value}
+func floatRecord(value: *const f64)->struct {value: f64} => {value: deref value}
 
 #test
 {
@@ -174,7 +174,7 @@ func countRecords(counter: maybe *RecordCounter)->s32
 
 #test
 {
-    var point: {x: s32, y: s32}
+    var point: struct {x: s32, y: s32}
     (point,) = ({y: 20, x: 10},)
     Swag.require(point.x == 10 and point.y == 20)
 }
@@ -182,7 +182,7 @@ func countRecords(counter: maybe *RecordCounter)->s32
 #test
 {
     var calls: s32
-    var point: {x: s32, y: s32}
+    var point: struct {x: s32, y: s32}
     (point,) = (evaluateRecord(ref calls),)
     Swag.require(calls == 1 and point.x == 10 and point.y == 20)
 }

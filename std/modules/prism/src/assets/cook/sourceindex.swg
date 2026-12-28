@@ -156,7 +156,7 @@ impl SourceIndex
     }
 
     // Returns the digest recorded for `input` under `stamp`, if any.
-    mtd find(input: Input, stamp: SourceStamp)->{found: bool, digest: Hash.Md5.Digest}
+    mtd find(input: Input, stamp: SourceStamp)->struct {found: bool, digest: Hash.Md5.Digest}
     {
         .mutex.lock()
         defer .mutex.unlock()

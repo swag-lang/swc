@@ -433,7 +433,7 @@ namespace compiler2979
 // _compiler3029.swg
 namespace compiler3029
 {
-    func toto(x, y: s32)->{ x: s32, y: s32 }
+    func toto(x, y: s32)->struct { x: s32, y: s32 }
     {
         var result: #returntype
         result.x = x * x

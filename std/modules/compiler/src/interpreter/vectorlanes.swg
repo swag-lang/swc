@@ -513,7 +513,7 @@ private impl Lanes
 
 // Describes the processor that runs the compiler: what `cpuid` gives for `leaf`, and the registers the
 // system saves. Only the families of [[Swag.CpuFeature]] appear, and a leaf holds nothing else.
-private func processorOf(leaf: u32)->{ registers: [4] u32, saved: u32 }
+private func processorOf(leaf: u32)->struct { registers: [4] u32, saved: u32 }
 {
     func bit(feature: Swag.CpuFeature, place: u32)->u32 => Swag.hasCpuFeature(feature) ? 1_u32 << place : 0
 

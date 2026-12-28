@@ -208,7 +208,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
 
     // Renders the ground with the traced scene holding the level `proxyError` gives, the
     // instances carrying its error when `offsets`, and returns the frame and that error.
-    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->{image: Pixel.Image, error: f32}
+    func groundFrame(gpu: Prism.IDevice, scene: *const Prism.Scene, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, directory: string, proxyError: f32, offsets: bool)->struct {image: Pixel.Image, error: f32}
     {
         var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         renderer.settings.toneMapper                = .Clamp

@@ -59,7 +59,7 @@ private struct TileCutter
 }
 
 // Returns the cells that three or more coordinates cover, -1 and `TilesPerSide` for the outside.
-private func cellsOf(least, greatest: f32)->{ first: s32, last: s32 }
+private func cellsOf(least, greatest: f32)->struct { first: s32, last: s32 }
 {
     const Outside = cast(f32, TilesPerSide)
     let first = Math.clamp(Math.floor(least + BorderTolerance), -1, Outside)
@@ -345,7 +345,7 @@ private impl TileCutter
     }
 
     // Returns the cells that `polygon` covers on one axis.
-    mtd const cellsAlong(polygon: [..] const u32, isVertical: bool)->{ first: s32, last: s32 }
+    mtd const cellsAlong(polygon: [..] const u32, isVertical: bool)->struct { first: s32, last: s32 }
     {
         var least    = Swag.F32.Max
         var greatest = -Swag.F32.Max
@@ -725,7 +725,7 @@ impl MaterialAssembly
 
     // Returns how `read` places its texture: a tile is moved to the coordinates from zero to one,
     // and is not repeated.
-    mtd const placementOf(read: TextureRead)->{ transform: TextureTransform, wrapS: TextureWrap, wrapT: TextureWrap }
+    mtd const placementOf(read: TextureRead)->struct { transform: TextureTransform, wrapS: TextureWrap, wrapT: TextureWrap }
     {
         var transform = read.coordinates.toTextureTransform()
         let tile      = .tileOf(read)

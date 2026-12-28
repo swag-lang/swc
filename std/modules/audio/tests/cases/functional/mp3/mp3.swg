@@ -513,7 +513,7 @@ private func mp3ChunkTestSound(name: string)->SoundFile
     return expect SoundFile.openPacketStream(path.toString(), .Mp3, source.sampleRateHz(), source.numChannels(), frames, packets.toSlice(), source.decoderConfig.toSlice(), {leadingTrimFrames: 123, trailingTrimFrames: 76})
 }
 
-private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64)->{pcm: Array!{s16}, chunks: Array!{u64}}
+private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64)->struct {pcm: Array!{s16}, chunks: Array!{u64}}
 {
     let bytes    = expect File.readAllBytes(sound.sourcePath())
     var codec:   Mp3.Codec

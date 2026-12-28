@@ -26,7 +26,7 @@ private const HtmlResourceUrlLimit = 8 * 1024_u64
 
 // Returns the encoding a charset label names, among those `Core.Text` reads. The Latin-1 family
 // is code page 1252, as the HTML standard has it.
-internal func htmlEncodingOfLabel(label: string)->{ encoding: Text.Encoding, matched: bool }
+internal func htmlEncodingOfLabel(label: string)->struct { encoding: Text.Encoding, matched: bool }
 {
     var result: #returntype
     result.matched = true
@@ -65,7 +65,7 @@ internal func htmlSheetCharset(bytes: [..] const u8)->string
 
 // Decides how received bytes spell their characters: a byte-order mark, then the label of the
 // transport, then the one the content declares, and otherwise the content itself.
-internal func htmlResourceEncoding(bytes: [..] const u8, transport, declared: string)->{ encoding: Text.Encoding, source: HtmlEncodingSource }
+internal func htmlResourceEncoding(bytes: [..] const u8, transport, declared: string)->struct { encoding: Text.Encoding, source: HtmlEncodingSource }
 {
     var result: #returntype
     result.source   = .ByteOrderMark

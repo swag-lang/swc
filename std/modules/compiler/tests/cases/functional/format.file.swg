@@ -123,7 +123,7 @@ using Core
 #test
 {
     const Source = """
-        func run(point: {x, y: s32})
+        func run(point: struct {x, y: s32})
         {
          var first: s32
          var second: s32
@@ -141,7 +141,7 @@ using Core
         """
 
     const Expected = """
-        func run(point: {x, y: s32})
+        func run(point: struct {x, y: s32})
         {
             var first: s32
             var second: s32

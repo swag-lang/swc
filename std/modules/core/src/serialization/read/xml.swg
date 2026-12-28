@@ -738,7 +738,7 @@ public impl Xml
 
         default:
             .zapBlanks()
-            var parsed: {value: NT, eat: u32, ovf: bool}
+            var parsed: struct {value: NT, eat: u32, ovf: bool}
             #static switch NT
             {
             case u8:  parsed = try StrConv.parseU8(.stream.remainingString())

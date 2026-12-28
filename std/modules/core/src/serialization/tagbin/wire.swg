@@ -194,7 +194,7 @@ func finishDocument(output: *Array!{u8})
 
 // Checks the header and the checksum of a complete document, and returns its root type ID and
 // schema version. The payload starts after `HeaderSize` bytes.
-func readDocumentHeader(bytes: [..] const u8)->{ typeId: Guid128, version: u32 } fail
+func readDocumentHeader(bytes: [..] const u8)->struct { typeId: Guid128, version: u32 } fail
 {
     if bytes.count < HeaderSize or bytes.count > MaxDocumentBytes
     {

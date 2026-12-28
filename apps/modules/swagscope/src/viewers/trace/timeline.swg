@@ -709,7 +709,7 @@ impl Timeline
 
     mtd eventGap()->f32 => Math.ceil(TraceSpacing * 0.5)
 
-    mtd eventBand(row: DisplayRow, y: f32)->{top, height: f32}
+    mtd eventBand(row: DisplayRow, y: f32)->struct {top, height: f32}
     {
         let height = .eventHeight()
         let inset  = not row.row and .tracks[row.track].expanded ?
@@ -838,7 +838,7 @@ impl Timeline
         return duration < 0.001 ? Format.toString("%{g3} ns", duration * 1_000.0) : timeText(duration)
     }
 
-    private mtd measurementPreview(plot: Math.Rectangle)->{bounds: Math.Rectangle, label: String}
+    private mtd measurementPreview(plot: Math.Rectangle)->struct {bounds: Math.Rectangle, label: String}
     {
         let measure = .displayedMeasurement()
         if .drag != .Measure or not measure.hasDuration()

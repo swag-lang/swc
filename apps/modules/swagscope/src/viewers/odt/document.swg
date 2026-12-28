@@ -343,7 +343,7 @@ private func wrapText(html: string, perLine: f64)->Wrapped
 }
 
 // The tags that are open at `offset` of the paragraph markup: `closing` ends them and `reopening` starts them again.
-private func openTags(html: string, offset: u64)->{ closing: String, reopening: String }
+private func openTags(html: string, offset: u64)->struct { closing: String, reopening: String }
 {
     var result: #returntype
     var open:   Array!{String}

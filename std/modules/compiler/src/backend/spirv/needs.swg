@@ -118,7 +118,7 @@ impl ValueNeeds
     // Finds the lane that lane `lane` of `value` is a copy of, behind the operations that only move lanes.
     //
     // It stops at a variable, which can have changed since.
-    mtd sourceOf(value, lane: u32)->{value: u32, lane: u32}
+    mtd sourceOf(value, lane: u32)->struct {value: u32, lane: u32}
     {
         var at    = value
         var index = lane
@@ -143,7 +143,7 @@ impl ValueNeeds
 
     // Returns the vector and the number that a product on lanes multiplies, or `NoValue` as the number when both sides are
     // vectors.
-    mtd factorOf(inst: *const IrInst)->{vector: u32, lane: u32}
+    mtd factorOf(inst: *const IrInst)->struct {vector: u32, lane: u32}
     {
         for sides in [[inst.a, inst.b], [inst.b, inst.a]]
         {
@@ -218,7 +218,7 @@ impl ValueNeeds
     }
 
     // Returns which lane of its operands lane `lane` of an insertion, of a shuffle or of a filled vector is.
-    mtd laneIn(inst: *const IrInst, lane: u32)->{value: u32, lane: u32}
+    mtd laneIn(inst: *const IrInst, lane: u32)->struct {value: u32, lane: u32}
     {
         if inst.op == .Insert
         {

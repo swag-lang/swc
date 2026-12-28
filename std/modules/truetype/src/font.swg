@@ -208,7 +208,7 @@ public impl Face
 
     // Reads a validated pair of offsets for a glyph whose index the caller has checked.
     #[Swag.Inline]
-    internal mtd const glyphByteRange(glyphIndex: u32)->{ start: u32, stop: u32 }
+    internal mtd const glyphByteRange(glyphIndex: u32)->struct { start: u32, stop: u32 }
     {
         if .glyphLocations.isEmpty()
         {

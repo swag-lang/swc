@@ -17,7 +17,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
 | [Particles](std.prism.particles.md) | CPU and GPU simulation, emitters, sprites, ribbons, smoke, spray and coverage budgets. |
 | [Post-processing and display](std.prism.postprocess.md) | Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
-| [Shaders](std.prism.shaders.md) | Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing. |
+| [Shaders and GPU compiler](std.prism.shaders.md) | Shader quality, SPIR-V generation, variant coverage, offline cooking, pipeline scheduling and live editing. |
 | [Shadows and light shapes](std.prism.shadows.md) | Classic and virtual shadow maps, shadow-caster submission, projected light shapes and direct-light penumbrae. |
 | [Streaming and cooking](std.prism.streaming.md) | Mesh and texture residency, demand, virtual texturing, texture cooking, and background asset delivery. |
 | [Validation and benchmarks](std.prism.validation.md) | Reference images, benchmark scenes, software oracles, and renderer test coverage. |
@@ -300,9 +300,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.021 — Compile shaders and pipeline states without hitches
 
 - Tags: #optim #concurrency #gpu #startup #3d
-- Evidence: the renderer compiles one GLSL program per pipeline on the device thread. A material
-  model with extensions, skinning, morphing and alpha modes needs many permutations, and
-  compiling them on first use stalls a frame.
+- Evidence: Swag stage compilation and native Vulkan pipeline creation can run on pipeline
+  lanes. A stage cache hit does not ensure the native variant is ready for its first draw.
 - Progress: a pipeline is named by a 64-bit `ShaderKey` (`src/renderer/forward/pipelinecache.swg`): the
   texture slots a material reads, its feature bits, alpha mode, the primitive's vertex streams,
   double-sidedness, mirroring, the pass and multisampling. Material factors are not in the key;
@@ -421,16 +420,21 @@ window samples the scene texture directly. Headless callers can request CPU read
   native-warm entries. Change driver identity and one shader source separately. Count
   synchronous builds, neutral fallback frames and first correct material at each camera.
   Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
-  Verify a predictable failure or fallback without a wrapped sort key or wrong coverage.
+  Exercise 16,383, 16,384 and 16,385 entries in Release across zone changes with old lists in
+  flight. Verify admission failure or fallback before index overflow. Never reuse a live slot or
+  corrupt draw sorting, coverage or picking.
   Include actual attachment formats and sample counts in the manifest. Separate shader
   generation, native variant creation and binding. Inject truncated and read-only stores.
   Verify temporary pipelines preserve depth, shadows, alpha coverage and transparent
   ordering. Evaluate pipeline libraries or binaries only on supported
-  drivers where native creation dominates.
+  drivers where native creation dominates. When supported, collect creation feedback and try
+  fail-on-compile-required before entering the driver on a frame thread. Test wrong cache UUID
+  and driver upgrades with recovery from portable stages.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
 - Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003,
-  std.prism.gpu.006, std.prism.gpu.014
+  std.prism.gpu.006, std.prism.gpu.014, std.prism.shaders.084, std.prism.shaders.094,
+  std.prism.shaders.098, std.prism.shaders.108
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
@@ -717,7 +721,8 @@ window samples the scene texture directly. Headless callers can request CPU read
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them from its baked set.
 - Related: std.prism.010, std.prism.021, std.prism.gpu.006, std.prism.gpu.014,
-  std.prism.gpu.020, std.prism.gpu.023
+  std.prism.gpu.020, std.prism.gpu.023, std.prism.shaders.090, std.prism.shaders.095,
+  std.prism.shaders.096, std.prism.shaders.097
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 

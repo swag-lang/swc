@@ -60,7 +60,7 @@ func day6A()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day06.txt"))
 
-    var coords: Array!{{ x, y: s32 }}
+    var coords: Array!{struct { x, y: s32 }}
     for l in lines
     {
         let split = Tokenize.split(deref l, ','_u8)

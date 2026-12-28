@@ -1207,7 +1207,7 @@ private impl Writer
         => (cast #bit(Math.Simd.U32x4, value) << 1) ^ cast #bit(Math.Simd.U32x4, value >> 31)
 
     // Scores the exact size of a single Rice partition, including fixed warmup.
-    func selectRice(residuals: [..] const u32, foldedSum: u32, overhead, limitBits: u64)->{bits: u64, rice: u32}
+    func selectRice(residuals: [..] const u32, foldedSum: u32, overhead, limitBits: u64)->struct {bits: u64, rice: u32}
     {
         let count = cast(u32, residuals.count)
         let range = riceRange(foldedSum, count)
@@ -1264,7 +1264,7 @@ private impl Writer
     #[Swag.Inline]
     func foldDelta(delta: s32)->u32 => (cast #bit(u32, delta) << 1) ^ cast #bit(u32, delta >> 31)
 
-    func riceRange(foldedSum, count: u32)->{start: u32, stop: u32}
+    func riceRange(foldedSum, count: u32)->struct {start: u32, stop: u32}
     {
         let mean  = foldedSum / count
         let b     = mean ? 31 - cast(u32, Swag.leadingZeros(mean)) : 0

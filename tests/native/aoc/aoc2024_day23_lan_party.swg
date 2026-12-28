@@ -536,7 +536,7 @@ func solve(text: string)->SolveResult
 
 // Inline returning struct via #returntype (exercises day 20 fix)
 #[Swag.Inline]
-func makeIdx(a: u8, b: u8)->{ idx: u32 }
+func makeIdx(a: u8, b: u8)->struct { idx: u32 }
 {
     var result: #returntype
     result.idx = nameToIdx(a, b)

@@ -67,7 +67,7 @@ impl ChartStackLayout
         return result
     }
 
-    mtd segment(index: u64, value: f64)->{start: f64, end: f64}
+    mtd segment(index: u64, value: f64)->struct {start: f64, end: f64}
     {
         if .totals.isEmpty()
         {

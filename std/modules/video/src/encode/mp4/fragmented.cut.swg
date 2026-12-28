@@ -549,7 +549,7 @@ private func planAudioRanges(source: *FragmentedPacketCursor, ranges: [..] const
     return result
 }
 
-private func rebasedVideoTime(packet: FragmentedPacketInfo, sourceStart, outputBase: u64)->{decodeTime: u64, presentationTime: u64} fail
+private func rebasedVideoTime(packet: FragmentedPacketInfo, sourceStart, outputBase: u64)->struct {decodeTime: u64, presentationTime: u64} fail
 {
     let decodeDelta       = packet.decodeTime - sourceStart
     let presentationDelta = cast(u64, packet.presentationTime) - sourceStart

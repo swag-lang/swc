@@ -130,7 +130,7 @@ const MeshColorFragment = #run testStage("paintVertex", """
 
 // Draws into `target` after clearing it to blue, with `record` recording the draw, and returns
 // the colors of the left and right quarters of the middle row.
-func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, constants: MeshTestConstants, record: func||(*CommandList))->{left: u32, right: u32}
+func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, constants: MeshTestConstants, record: func||(*CommandList))->struct {left: u32, right: u32}
 {
     var commands: CommandList
     commands.beginPass(target, {0, 0, 1, 1})
@@ -247,7 +247,7 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshS
 
 // Draws one frame of `world` into `target` with `renderer` and returns it, with the draws the
 // device recorded for it.
-func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, draws: u64}
+func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->struct {image: Pixel.Image, draws: u64}
 {
     let gpu: IDevice = device
     let before       = device.stats().draws

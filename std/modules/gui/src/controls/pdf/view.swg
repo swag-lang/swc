@@ -356,7 +356,7 @@ internal impl PdfView
     }
 
     // Returns the band of the document the viewport shows, in document coordinates.
-    mtd const visibleBand()->{ top: f32, bottom: f32 }
+    mtd const visibleBand()->struct { top: f32, bottom: f32 }
     {
         let origin = .documentOrigin()
 
@@ -414,7 +414,7 @@ internal impl PdfView
     }
 
     // Returns the pages the viewport currently reaches, both ends included.
-    mtd const visibleRange()->{ first: u64, last: u64 }
+    mtd const visibleRange()->struct { first: u64, last: u64 }
     {
         var result: #returntype
         if not .hasDocument
@@ -430,7 +430,7 @@ internal impl PdfView
 
     // Returns the visible pages and those of the rows around them, which stay decoded so a scroll
     // step finds them ready.
-    mtd const keptRange()->{ first: u64, last: u64 }
+    mtd const keptRange()->struct { first: u64, last: u64 }
     {
         let visible = .visibleRange()
         let first   = .rowOfPage[visible.first]
@@ -443,7 +443,7 @@ internal impl PdfView
     }
 
     // Returns the page under a canvas point, and where in that page the point lands, in points.
-    mtd const documentPointAt(local: Math.Point)->{ pageIndex: u64, point: Math.Point }
+    mtd const documentPointAt(local: Math.Point)->struct { pageIndex: u64, point: Math.Point }
     {
         let origin = .documentOrigin()
         let scale  = .effectiveZoom()
@@ -1231,7 +1231,7 @@ internal impl PdfView
     }
 
     // Returns the byte range of one page the selection covers, which is empty when it covers none.
-    mtd selectionOnPage(index: u64, entry: *PdfResidentPage)->{ start: u64, end: u64 }
+    mtd selectionOnPage(index: u64, entry: *PdfResidentPage)->struct { start: u64, end: u64 }
     {
         var result: #returntype
         if not .hasSelection()
@@ -1273,7 +1273,7 @@ internal impl PdfView
     }
 
     // Uses the same displayed page geometry as text hit-testing, without indexing the text.
-    mtd linkAt(local: Math.Point, kind = Pdf.LinkTargetKind.Page)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
+    mtd linkAt(local: Math.Point, kind = Pdf.LinkTargetKind.Page)->struct {link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
     {
         var result: #returntype
         if (kind == .Page and .sigLocalLinkActivated.isEmpty()) or not .canvas.clientRect().contains(local)
@@ -1308,7 +1308,7 @@ internal impl PdfView
     }
 
     // Returns the position of the page text under a canvas point, if any.
-    mtd textPositionAt(local: Math.Point)->{ position: PdfTextPosition, distance: f32 }
+    mtd textPositionAt(local: Math.Point)->struct { position: PdfTextPosition, distance: f32 }
     {
         var result: #returntype
         if not .hasDocument
@@ -2033,7 +2033,7 @@ impl PdfView
     // `pictures` counts pages with no text layer, such as scans without recognized text.
     // `unreadable` counts pages whose text could not be decoded. While
     // [[Gui.PdfView.collectTextMatches]] is running, `complete` is false and both counts are zero.
-    mtd textCoverage()->{ complete: bool, pictures: u64, unreadable: u64 }
+    mtd textCoverage()->struct { complete: bool, pictures: u64, unreadable: u64 }
     {
         var result: #returntype
         if not .hasDocument or not .documentText.isComplete()
@@ -2293,7 +2293,7 @@ impl PdfView
     //
     // A host can place content in the margin beside the page. Returns zero width without a
     // document.
-    mtd pageColumn()->{ x: f32, width: f32 }
+    mtd pageColumn()->struct { x: f32, width: f32 }
     {
         var result: #returntype
         if not .hasDocument or .pageIndex >= .pageSizes.count

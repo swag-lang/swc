@@ -216,7 +216,7 @@ impl Builder
     private mtd selectCollection(placement: *Placement, address, owner: u64, visible: maybe *const HashTable!{u64, bool} = null) fail
     {
         // A collection can have several parents. Follow visible paths and expand each member once.
-        var pending:     Array!{{block: Block, closing: bool}}
+        var pending:     Array!{struct {block: Block, closing: bool}}
         var collections: HashTable!{u64, bool}
         var links:       HashTable!{u64, bool}
         pending.add({try .document.requireBlock(address, owner), false})

@@ -241,7 +241,7 @@ impl Affine
     // Splits the transform into a translation, a rotation and a scale. A mirroring transform
     // scales X negatively. `isExact` is false when the transform also shears: the rotation then
     // follows the X axis, then the XY plane, and the shear is lost.
-    mtd const decomposed()->{ placement: Placement, isExact: bool }
+    mtd const decomposed()->struct { placement: Placement, isExact: bool }
     {
         const Tolerance = 1e-5_f64
         var result: #returntype

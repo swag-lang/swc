@@ -53,7 +53,7 @@ impl ViewerRegexSearch
         }
     }
 
-    mtd nextMatch(source: string, start = 0_u64)->{found: bool, span: Parser.Span}
+    mtd nextMatch(source: string, start = 0_u64)->struct {found: bool, span: Parser.Span}
         where .expression keeps source
         where ends .expression
     {

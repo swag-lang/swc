@@ -46,7 +46,7 @@ private const P256OrderInverseExponent: [4] u64 = [
 private const P256OrderWordInverse = 0xCCD1C8AAEE00BC4F_u64
 
 #[Swag.Inline]
-private func p256MultiplyAdd(left, right, addend, carry: u64)->{word: u64, carry: u64}
+private func p256MultiplyAdd(left, right, addend, carry: u64)->struct {word: u64, carry: u64}
 {
     var high: u64
     let word = Swag.mulWide(left, right, addend, carry, ref high)
@@ -154,7 +154,7 @@ private func p256FromMontgomery(value: P256Field)->P256Field
 }
 
 #[Swag.Inline]
-private func p256AddWord(left, right, carry: u64)->{word: u64, carry: u64}
+private func p256AddWord(left, right, carry: u64)->struct {word: u64, carry: u64}
 {
     let sum  = left + right
     let word = sum + carry
@@ -162,7 +162,7 @@ private func p256AddWord(left, right, carry: u64)->{word: u64, carry: u64}
 }
 
 #[Swag.Inline]
-private func p256SubtractWord(left, right, borrow: u64)->{word: u64, borrow: u64}
+private func p256SubtractWord(left, right, borrow: u64)->struct {word: u64, borrow: u64}
 {
     let difference = left - right
     return {difference - borrow, cast(u64, left < right) | cast(u64, difference < borrow)}

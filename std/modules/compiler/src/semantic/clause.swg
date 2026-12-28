@@ -72,7 +72,7 @@ struct Clause
     isNew:      bool            // The result can be an object that the function made, which shows the places
 }
 
-private const EffectNames: [..] const {name: string, effect: Effects} = [
+private const EffectNames: [..] const struct {name: string, effect: Effects} = [
     {"panics",    .Panics},
     {"allocates", .Allocates},
     {"locks",     .Locks},
@@ -81,7 +81,7 @@ private const EffectNames: [..] const {name: string, effect: Effects} = [
     {"varies",    .Varies},
     {"writes",    .Writes}]
 
-private const TouchedNames: [..] const {name: string, effect: Effects} = [
+private const TouchedNames: [..] const struct {name: string, effect: Effects} = [
     {"disk",    .Disk},
     {"network", .Network},
     {"process", .Process}]

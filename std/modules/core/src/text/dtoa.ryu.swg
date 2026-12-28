@@ -86,7 +86,7 @@ func ryuShortest(d: *DecimalSlice, mant: u64, exp: s64)
         e2 += ((q * 108853) >> 15) - 127 + 119
 
         #[Swag.Inline]
-        func mul128(m, lo, hi: u64)->{ value: u64, exact: bool }
+        func mul128(m, lo, hi: u64)->struct { value: u64, exact: bool }
         {
             let {hi: l1, lo: l0} = Math.mulU64(m, lo)
             var {hi: h1, lo: h0} = Math.mulU64(m, hi)

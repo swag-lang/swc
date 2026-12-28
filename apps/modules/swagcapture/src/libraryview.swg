@@ -819,7 +819,7 @@ impl LibraryView
     // Returns the size of one grid cell. The cells of a row fill the width of the page, so the
     // last one ends on its edge, in line with the search and the chips above; every preview keeps
     // the 4:3 frame of a capture thumbnail.
-    mtd const getPreviewSize()->{ w: f32, h: f32 }
+    mtd const getPreviewSize()->struct { w: f32, h: f32 }
     {
         let columns = cast(f32, .numImagesPerLine())
         let width   = .paddedClientRect().width

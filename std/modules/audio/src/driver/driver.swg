@@ -44,7 +44,7 @@ struct Driver
     updateTh:            Threading.Thread
     wakeupUpdate:        Sync.Event
     mutexVoicesToUpdate: Swag.Mutex
-    voicesToUpdate:      Array!{{ voice: *Voice, command: UpdateCommand }}
+    voicesToUpdate:      Array!{struct { voice: *Voice, command: UpdateCommand }}
 
     mutexRecycleVoices:   Swag.Mutex
     activeVoices:         Array!{*Voice}

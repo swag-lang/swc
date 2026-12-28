@@ -471,7 +471,7 @@
 {
     let source =
         #raw """
-            struct Range { using bounds: union { signed: { low: s32, high: s32 } = {low: 1, high: 2}, word: u32 = 7 } }
+            struct Range { using bounds: union { signed: struct { low: s32, high: s32 } = {low: 1, high: 2}, word: u32 = 7 } }
             #main { var r: Range
                 let made = Range{}
                 Swag.print(r.word, " ", made.signed.low, " ", r.signed.high, "\n") }

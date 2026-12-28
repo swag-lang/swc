@@ -281,7 +281,7 @@ impl CompressedTextureSource
     // channel errors between the source converted to RGBA8 and the encoded colors.
     // Alpha and any texels replicated to fill edge blocks are excluded. An empty
     // image fails with [[Core.Errors.InvalidFormatError]].
-    func encodeBc1(image: Image)->{texture: CompressedTextureSource, maxChannelError: u8, squaredError: u64} fail
+    func encodeBc1(image: Image)->struct {texture: CompressedTextureSource, maxChannelError: u8, squaredError: u64} fail
     {
         var error:  TextureBlocks.Bc1Error
         var result: #returntype

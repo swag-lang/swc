@@ -745,7 +745,7 @@ impl IWnd for SceneComparison
     }
 }
 
-private func changedCharacters(first, second: string)->{start, end: u64}
+private func changedCharacters(first, second: string)->struct {start, end: u64}
 {
     var start: u64
     var end   = first.count

@@ -172,7 +172,7 @@ func nativeWithAssignedValueTarget()->s32
 
 func nativeWithAnonymous()->s32
 {
-    with var pair: { a, b: s32 }
+    with var pair: struct { a, b: s32 }
     {
         .a = 8
         .b = 13
@@ -181,7 +181,7 @@ func nativeWithAnonymous()->s32
     return pair.a * 100 + pair.b
 }
 
-func nativeWithRetval()->{ a, b: s32 }
+func nativeWithRetval()->struct { a, b: s32 }
 {
     with var result: #returntype
     {
@@ -192,7 +192,7 @@ func nativeWithRetval()->{ a, b: s32 }
     return result
 }
 
-func nativeWithRetvalUndefined()->{ a, b: s32 }
+func nativeWithRetvalUndefined()->struct { a, b: s32 }
 {
     with var result: #returntype
     {

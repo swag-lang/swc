@@ -565,7 +565,7 @@ private func noteAt(program: *Program, id: DiagnosticId, position: u32, name = "
 }
 
 // Returns the name of a stack variable, and where the source gives it.
-private func nameOfSlot(program: *Program, function, slot: u32)->{text: string, position: u32}
+private func nameOfSlot(program: *Program, function, slot: u32)->struct {text: string, position: u32}
 {
     let marks = program.marksOf(function)
     for ref inst in program.module.functions[function].code where slot != NoValue and inst.op == .SlotAddress and inst.a == slot

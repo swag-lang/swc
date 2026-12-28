@@ -1276,7 +1276,7 @@ impl PdfParser
     }
 
     // Reads one section of the chain, in whichever of the two forms it is written.
-    mtd readXrefSection(offset: u64)->{ ok, hasPrev: bool, prev: u64 }
+    mtd readXrefSection(offset: u64)->struct { ok, hasPrev: bool, prev: u64 }
         where ends .nodes
     {
         var result: #returntype
@@ -1339,7 +1339,7 @@ impl PdfParser
     }
 
     // Reads a classic cross-reference table and the trailer that follows it.
-    mtd readClassicXref()->{ ok, hasPrev: bool, prev: u64 }
+    mtd readClassicXref()->struct { ok, hasPrev: bool, prev: u64 }
         where ends .nodes
     {
         var result: #returntype
@@ -1426,7 +1426,7 @@ impl PdfParser
     }
 
     // Reads a cross-reference stream, the form every file with compressed objects uses.
-    mtd readXrefStreamSection(offset: u64)->{ ok, hasPrev: bool, prev: u64 }
+    mtd readXrefStreamSection(offset: u64)->struct { ok, hasPrev: bool, prev: u64 }
         where ends .nodes
     {
         var result: #returntype
@@ -1582,7 +1582,7 @@ impl PdfParser
     }
 
     // Fills in where the previous section of the chain starts, when the trailer names one.
-    mtd withPrevious(section: { ok, hasPrev: bool, prev: u64 }, dictId: u32)->{ ok, hasPrev: bool, prev: u64 }
+    mtd withPrevious(section: struct { ok, hasPrev: bool, prev: u64 }, dictId: u32)->struct { ok, hasPrev: bool, prev: u64 }
         where ends .nodes
     {
         var result: #returntype = section
@@ -2105,7 +2105,7 @@ impl PdfParser
 
     // Keep the first filter in a local value. A wrapper chain only needs compact
     // codes for the remaining filters instead of copies of their names.
-    private mtd readStreamFilters(nodeId: u32, rest: maybe *Array!{StreamFilter} = null)->{first: StreamFilter, count: u64}
+    private mtd readStreamFilters(nodeId: u32, rest: maybe *Array!{StreamFilter} = null)->struct {first: StreamFilter, count: u64}
     {
         var result: #returntype
         let filterId = .dict(nodeId, "Filter")

@@ -181,7 +181,7 @@ func decodeFails(source: [..] const u8, encoding: Meshopt.Encoding)->bool
 }
 
 // Returns the compressed bytes and encoding of the first generated view that uses `mode`.
-func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, encoding: Meshopt.Encoding}
+func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->struct {bytes: Array!{u8}, encoding: Meshopt.Encoding}
 {
     let json       = readFixture("meshopt-cube.gltf", loc)
     let compressed = readFixture("meshopt-cube-compressed.bin", loc)
@@ -324,7 +324,7 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
 // from none to every lane, so each group width meets each sentinel pattern. The deltas are known
 // before they are packed, which makes the expected elements independent of the decoder.
 #[Swag.Safety(.Overflow, false)]
-func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->{stream: Array!{u8}, expected: Array!{u8}}
+func encodeDeltas(count, stride: u64, version: u32, random: *Random.Generator)->struct {stream: Array!{u8}, expected: Array!{u8}}
 {
     const BitsV0: [4] u8 = [0, 2, 4, 8]
     const BitsV1: [5] u8 = [0, 1, 2, 4, 8]

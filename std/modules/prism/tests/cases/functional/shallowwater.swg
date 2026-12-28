@@ -126,12 +126,11 @@ using Core, Core.Math
         deref height = -0.60
     }
 
-    for reconstructWaves in [false, true]
+    for quality in [RenderQuality.High, RenderQuality.Reference]
     {
         var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
-                                                     reconstructWaves: reconstructWaves,
                                                      west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
-                                                    bed)
+                                                    bed, quality)
         var originalFoam   = 0.0_f32
         var originalMoment = 0.0_f32
         for ref cell, i in simulation.cells

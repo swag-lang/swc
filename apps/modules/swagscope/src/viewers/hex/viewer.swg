@@ -551,7 +551,7 @@ impl Panel
         return true
     }
 
-    private mtd analysisRange()->{range: AnalysisRange, selection: bool}
+    private mtd analysisRange()->struct {range: AnalysisRange, selection: bool}
     {
         var result: #returntype
         result.selection = .grid.hasSelection()

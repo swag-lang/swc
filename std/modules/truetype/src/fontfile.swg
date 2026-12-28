@@ -147,7 +147,7 @@ private func readCollectionMember(source: *FontInput, faceIndex, faceCount: u32)
     return try compactSfnt(source, memberOffset, header, collection: true)
 }
 
-func readFontFile(path: string, faceIndex: u32)->{ bytes: Array!{u8}, faceIndex: u32 } fail
+func readFontFile(path: string, faceIndex: u32)->struct { bytes: Array!{u8}, faceIndex: u32 } fail
     where waits
 {
     var stream = try File.openRead(path)

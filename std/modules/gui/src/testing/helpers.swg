@@ -177,7 +177,7 @@ func clearPendingRepaint(surface: *Surface)
 }
 
 // Returns whether `surface` has a repaint pending, and the surface region it covers.
-func pendingRepaint(surface: *const Surface)->{dirty: bool, rect: Math.Rectangle} => {surface.isDirty, surface.dirtyRect}
+func pendingRepaint(surface: *const Surface)->struct {dirty: bool, rect: Math.Rectangle} => {surface.isDirty, surface.dirtyRect}
 
 // Creates empty lens results for `query` and `prefix`.
 //

@@ -38,7 +38,7 @@ func day8A()
     let lines = readPuzzleLines("day08.txt")
 
     var instructions:    string = ""
-    var nodes:           Array!{{ left, right: u64 }}
+    var nodes:           Array!{struct { left, right: u64 }}
     var nodeIndexByName: HashTable!{string, u64}
 
     var startNodeIndex, endNodeIndex: u64

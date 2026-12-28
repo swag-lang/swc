@@ -61,7 +61,7 @@ impl ReloadWriter
     }
 
     // Returns an address in the memory, and sometimes hides where it is.
-    mtd address()->{base: u32, offset: u64}
+    mtd address()->struct {base: u32, offset: u64}
     {
         let offset = .dice.below(MemoryBytes / 8 - 1) * 8
         switch .dice.below(3)

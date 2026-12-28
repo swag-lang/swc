@@ -431,7 +431,7 @@ impl IWnd for Header
 
 private impl Header
 {
-    mtd hitTest(surfacePos: Math.Point)->{ idx: u32, sep: bool }
+    mtd hitTest(surfacePos: Math.Point)->struct { idx: u32, sep: bool }
     {
         let metrics = .themeMetrics()
         let pos     = .surfaceToLocal(surfacePos)

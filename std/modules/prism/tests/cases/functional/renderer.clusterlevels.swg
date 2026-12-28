@@ -237,7 +237,7 @@ func levelsSettled(renderer: *Renderer)->bool
 // second renderer. A primitive just below keeps the classic levels, one triangle below included.
 #test
 {
-    let cases: [4] {cells: u32, triangles: u32} = [{27, 0}, {28, 1535}, {28, 1536}, {28, 0}]
+    let cases: [4] struct {cells: u32, triangles: u32} = [{27, 0}, {28, 1535}, {28, 1536}, {28, 0}]
     for shape in cases
     {
         let cells     = shape.cells

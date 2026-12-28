@@ -1090,7 +1090,7 @@ impl Panel
     }
 
     // Returns the position being read: the caret while it is on screen, or else the top of the view.
-    mtd readingPlace()->{line, character: u64}
+    mtd readingPlace()->struct {line, character: u64}
     {
         let caret = .editor.cursorLogicalLineIndex()
         let top   = .editor.topLogicalLineNumber()

@@ -737,7 +737,7 @@ internal impl Page
     }
 
     // Resolves the fallback polygon only for a consumer that needs tessellated geometry.
-    mtd resolveClipPath(index: u32)->{path: *LinePathList, rule: PathFillRule}
+    mtd resolveClipPath(index: u32)->struct {path: *LinePathList, rule: PathFillRule}
     {
         let leaf = unwrap .clipPaths[index]
         if leaf.parent == InvalidClipPath

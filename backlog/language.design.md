@@ -653,8 +653,10 @@ propose language declarations where they can express facts that the compiler can
 - Implemented: each declaration or parameter takes one comma-separated attribute list. The parser
   reports adjacent lists with a source edit that the formatter applies. Module interface exports
   add their foreign binding to the same list.
-- Next: choose the canonical spelling for anonymous struct types and equivalent loop forms. Require
-  an explicit return type on public expression-bodied functions.
+- Implemented: anonymous struct types start with `struct`. The parser supplies the missing keyword
+  as an edit and the formatter applies it. Brace initializers use `{ ... }`.
+- Next: choose the canonical spelling for equivalent loop forms and require an explicit return type
+  on public expression-bodied functions.
 - Done when: the listed pairs have one accepted form.
 
 ### language.design.098 — `fail` after a function type binds to the inner type

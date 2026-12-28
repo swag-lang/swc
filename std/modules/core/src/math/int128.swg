@@ -12,7 +12,7 @@ using Swag
 
 // Returns the full 128-bit product of `x` and `y`, split into its high and low 64-bit halves.
 #[Swag.Inline]
-func mulU64(x, y: u64)->{ hi: u64, lo: u64 }
+func mulU64(x, y: u64)->struct { hi: u64, lo: u64 }
 {
     var high: u64
     let low = Swag.mulWide(x, y, ref high)

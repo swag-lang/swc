@@ -42,7 +42,7 @@ internal struct ViewDraw
     contactDirectionalSlot: u32                                // Slot of that light among the directional lights.
     blendVisibility:        TransmissionRegion                 // The region where blended draws share indirect visibility.
     glassBounds:            Bounds                             // Bounds of the glass that reflects.
-    transmission:           {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
+    transmission:           struct {needed: bool, backgroundDraws: u32, glossy: bool, farthest: f32}     // The transmissive draws of the frame.
     transmits:              bool                               // Whether the frame has transmissive draws.
     opaqueCopy:             bool                               // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                                // Sharpening of the resolved scene.
@@ -889,7 +889,7 @@ internal impl Renderer
         let recorders = ref passes.recorders
         let virtual   = ref .shadows.virtual
         let frame     = ref virtual.frames[d.virtualSlot]
-        var sources: {culled: u32, boxes: u32, cut: u32}
+        var sources: struct {culled: u32, boxes: u32, cut: u32}
         if frame.stats.slots
         {
             sources = try .planVirtualSlotDraws(d)

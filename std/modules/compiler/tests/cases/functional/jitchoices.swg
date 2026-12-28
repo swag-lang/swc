@@ -58,7 +58,7 @@ impl ChoiceWriter
         .b.enter(end)
     }
 
-    mtd start(counter: u32, first: u64)->{head: u32, done: u32}
+    mtd start(counter: u32, first: u64)->struct {head: u32, done: u32}
     {
         let head = .b.newBlock()
         let done = .b.newBlock()

@@ -105,7 +105,7 @@ func semaWithColorScore(c: SemaWithColor)->s32
     return 9
 }
 
-func semaWithRetval()->{ a, b: s32 }
+func semaWithRetval()->struct { a, b: s32 }
 {
     with var result: #returntype
     {
@@ -116,7 +116,7 @@ func semaWithRetval()->{ a, b: s32 }
     return result
 }
 
-func semaWithRetvalUndefined()->{ a, b: s32 }
+func semaWithRetvalUndefined()->struct { a, b: s32 }
 {
     with var result: #returntype
     {
@@ -221,7 +221,7 @@ func semaTest006()
 
 func semaTest007()
 {
-    with var pair: { a, b: s32 }
+    with var pair: struct { a, b: s32 }
     {
         .a = 8
         .b = 13

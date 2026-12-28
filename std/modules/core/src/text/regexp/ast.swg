@@ -369,7 +369,7 @@ impl Ast
 
     // Parses '{n}', '{n,}' or '{n,m}'. An opening brace that does not spell one of those is
     // not a repetition, and the caller turns it into a literal.
-    mtd parseCounted()->{ valid: bool, minCount: u32, maxCount: u32 } fail
+    mtd parseCounted()->struct { valid: bool, minCount: u32, maxCount: u32 } fail
     {
         var result: #returntype
         let start = .pos
@@ -1067,7 +1067,7 @@ impl Ast
     //
     // Only a run of literals directly inside the top-level concatenation qualifies: those are
     // the ones no repetition or alternation can make optional.
-    mtd extractInnerLiteral()->{ found: bool, bytes: Array!{u8}, prefixRoot: u32 }
+    mtd extractInnerLiteral()->struct { found: bool, bytes: Array!{u8}, prefixRoot: u32 }
         where ends .kids
         where ends .nodes
     {

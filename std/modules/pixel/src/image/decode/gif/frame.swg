@@ -125,7 +125,7 @@ impl Parser
     }
 
     // Reads the blocks up to the next frame, which is not valid after the last one.
-    mtd getFrame()->{ valid: bool, frame: IndexedFrame } fail
+    mtd getFrame()->struct { valid: bool, frame: IndexedFrame } fail
     {
         var result: #returntype
         .gce = {}

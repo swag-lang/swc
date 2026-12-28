@@ -145,7 +145,7 @@ impl ParameterUses
 
     // Returns what a call does with the address that it gives as argument `index`.
     #[Swag.Inline]
-    mtd const ofArgument(inst: *const IrInst, index: u64)->{isKept, isRead, isWritten: bool}
+    mtd const ofArgument(inst: *const IrInst, index: u64)->struct {isKept, isRead, isWritten: bool}
     {
         if inst.op != .Call or index >= MaxDescribed
         {

@@ -202,7 +202,7 @@ const Declarations = """
     func shortSizeOf(box: Box = {})->s32 => box.size
     var Kept: s32
     func keep(box: Box = {}) { Kept += box.size }
-    func bothOf(box: Box = {})->{first, second: s32} { return {box.size, box.size + 1} }
+    func bothOf(box: Box = {})->struct {first, second: s32} { return {box.size, box.size + 1} }
     func pass(box: #fwd Box)->s32 => box.size
 
     namespace First { func same()->s32 => 1 }
@@ -312,7 +312,7 @@ private func makeDeclarations()->DriverWorkspace
 #test
 {
     var work = makeWorkspace()
-    const Cases: [..] const {options, message: string} = [
+    const Cases: [..] const struct {options, message: string} = [
         {options: "--module consumer --import-api-dir none",                                  message: "cannot import module 'provider'"},
         {options: "-f consumer/src/consumer.swg --import-api-file consumer/src/consumer.swg", message: "it belongs to no interface"},
         {options: "-f source/provider/src/provider.swg --import-api-file none.swg",           message: "it belongs to no interface"},

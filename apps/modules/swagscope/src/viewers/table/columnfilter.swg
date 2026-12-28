@@ -27,7 +27,7 @@ struct ColumnFilter
 
 private const FilterPatternLimits = Parser.RegExpCompileLimits{patternBytes: 512, expansionSteps: 16 * 1024}
 
-private const FilterPrefixes: [7] {text: string, test: FilterTest} = [
+private const FilterPrefixes: [7] struct {text: string, test: FilterTest} = [
     {">=", .GreaterEqual},
     {"<=", .LessEqual},
     {"!=", .Differs},
@@ -39,7 +39,7 @@ private const FilterPrefixes: [7] {text: string, test: FilterTest} = [
 // Reads a filter as a reader types it: a comparison sign and its value, `!` and the text to leave
 // out, a regular expression between slashes, or plain text to look for. `=` and `!=` alone test
 // for an empty cell. A quantity or a date column only compares with a value of its own kind.
-func parseColumnFilter(column: u32, text: string, kind: ColumnKind)->{valid: bool, filter: ColumnFilter}
+func parseColumnFilter(column: u32, text: string, kind: ColumnKind)->struct {valid: bool, filter: ColumnFilter}
 {
     var filter = ColumnFilter{column, .Contains, text}
     if text.count > 2 and text[0] == '/' and text[text.count - 1] == '/'

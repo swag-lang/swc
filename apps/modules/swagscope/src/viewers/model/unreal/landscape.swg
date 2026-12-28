@@ -25,7 +25,7 @@ struct LandscapeReader
 
 impl LandscapeReader
 {
-    mtd readMesh(package: *const Package, object: ObjectExport, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->{mesh: Prism.Mesh, collisionReason: String, paintReason: String} fail
+    mtd readMesh(package: *const Package, object: ObjectExport, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->struct {mesh: Prism.Mesh, collisionReason: String, paintReason: String} fail
     {
         let tile = try readLandscapeTile(package, object)
         var part: Prism.Primitive

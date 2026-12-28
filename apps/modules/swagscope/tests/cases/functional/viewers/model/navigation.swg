@@ -76,7 +76,7 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
 }
 
 // Opens the scene fixture in the framed window and waits for its first frame.
-func openModel(host: *Testing.HeadlessHost)->{window: *ViewerWindow, view: *Viewers.Model.ModelView, frame: Image}
+func openModel(host: *Testing.HeadlessHost)->struct {window: *ViewerWindow, view: *Viewers.Model.ModelView, frame: Image}
 {
     let window = openFramedViewerWindow(host, scopeTestFixturePath("glb/scene.glb"), false)
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
@@ -95,7 +95,7 @@ func screenCenter(view: *Viewers.Model.ModelView)->Math.Point
 const GridSize = 19_u32
 
 // Returns point `index` of a grid of `GridSize` by `GridSize` points over `view`.
-func gridPoint(view: *Viewers.Model.ModelView, index: u32)->{x: s32, y: s32}
+func gridPoint(view: *Viewers.Model.ModelView, index: u32)->struct {x: s32, y: s32}
 {
     let rect   = view.surfaceRect()
     let column = index % GridSize + 1

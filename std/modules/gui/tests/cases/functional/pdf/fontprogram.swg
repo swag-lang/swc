@@ -68,7 +68,7 @@ private func reportPage(name: string, pageIndex: u64)->ProgramReport
 // up as a page that is subtly not the document, never as an error.
 #test
 {
-    const pages: [6] { name: string, page: u64 } = [
+    const pages: [6] struct { name: string, page: u64 } = [
         {name: "llvm-polly-impact-2011-paper.pdf",          page: 0},
         {name: "llvm-polly-impact-2011-paper.pdf",          page: 3},
         {name: "llvm-openmp-reference.pdf",                 page: 12},

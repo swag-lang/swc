@@ -66,7 +66,7 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
     var host:    Testing.HeadlessHost
     let window   = boardWindow(ref host, false, films: false, width: 1070, height: 330)
     let explorer = unwrap window.explorer
-    let samples: [6] {name, file: string} = [
+    let samples: [6] struct {name, file: string} = [
         {"Map.jpg",          "jpg/progressive.jpg"},
         {"Wide title.png",   "png/title.png"},
         {"Recording.y4m",    "y4m/sample.y4m"},

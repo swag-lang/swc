@@ -184,7 +184,7 @@ private impl TextParser
 }
 
 // Parses a whole word as a finite number.
-private func parseFinite(token: string)->{ value: f32, ok: bool }
+private func parseFinite(token: string)->struct { value: f32, ok: bool }
 {
     let plain = plainF32(token, 0)
     if plain.end and plain.end == token.count

@@ -89,7 +89,7 @@ func replaced(text, from, by: string)->String
     requireSame(ref work, Start, End)
     let kept = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/imports"), ".code")
     Swag.require(kept.count == 1)
-    let changes: [..] const {from, by: string} = [
+    let changes: [..] const struct {from, by: string} = [
         {"const Names", "\n\nconst Names"},             // The place of every function
         {"\"two\"", "\"twenty\""},                      // The place of the data
         {"\"three\"", "\"seven\""},                     // A text that only an address in the data leads to
@@ -279,7 +279,7 @@ func countWritten(work: *const DriverWorkspace, text: string, isMerged = false)-
 }
 
 // Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.
-func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64}
+func countReused(work: *const DriverWorkspace, text: string)->struct {made, reused: u64}
 {
     let file = SourceFile.fromText("test.swg", text)
     var unit: SyntaxUnit

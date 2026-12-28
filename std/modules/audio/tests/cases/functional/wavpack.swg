@@ -3,7 +3,7 @@
 using Core, Hash
 
 // The checksums of the PCM16 samples of the WavPack fixtures, as another decoder gives them.
-const Fixtures: [..] const {name: string, rate, channels: u32, frames: u64, crc: u32} = [
+const Fixtures: [..] const struct {name: string, rate, channels: u32, frames: u64, crc: u32} = [
     {name: "wavpack-stereo-44100.wv",       rate: 44_100, channels: 2, frames: 12_000, crc: 0x41C9E8E6},
     {name: "wavpack-mono8-22050.wv",        rate: 22_050, channels: 1, frames: 9000,   crc: 0x5FAA9834},
     {name: "wavpack-stereo24-96000.wv",     rate: 96_000, channels: 2, frames: 6000,   crc: 0x0739985E},

@@ -70,7 +70,7 @@ func terrainCenterHeight(renderer: *Renderer, world: *const RenderWorld, camera:
     renderer.setImagePriority(0, 1024)
     var world: RenderWorld
     world.extract(ref scene)
-    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0, {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.25, seconds: 0.1, maxPatches: 1, materialHeight: true}})
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 0, {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.25, seconds: 0.1, maxPatches: 1}})
     expect terrain.mount(ref region)
     let target = expect gpu.createTarget({width: HeightViewSide, height: HeightViewSide})
     defer gpu.destroyTarget(target)
@@ -164,7 +164,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 0,
-                        {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.2, radius: 8, seconds: 0.1, maxPatches: 1, materialHeight: true}})
+                        {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.2, radius: 8, seconds: 0.1, maxPatches: 1}})
     expect terrain.mount(ref region)
     let target = expect gpu.createTarget({width: HeightViewSide, height: HeightViewSide})
     defer gpu.destroyTarget(target)

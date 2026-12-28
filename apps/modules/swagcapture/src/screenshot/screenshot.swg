@@ -49,7 +49,7 @@ impl CaptureTarget
     }
 
     // Returns the current area and whether an attached window is visible or gone.
-    mtd const resolve()->{area: Math.Rectangle, visible: bool, exists: bool}
+    mtd const resolve()->struct {area: Math.Rectangle, visible: bool, exists: bool}
     {
         if not .window
         {
@@ -222,7 +222,7 @@ func createCaptureOverlay()->*Surface fail
 
 // Grabs the desktop and covers it with the overlay where the reader picks the area to capture.
 // Returns the grabbed image, the selected target and the overlay; a null overlay means cancel.
-func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, target: CaptureTarget } fail
+func performScreenCapture(main: *MainWnd)->struct { img: Image, sf: maybe *Surface, target: CaptureTarget } fail
     where ends any LinePathList
     where ends main
 {

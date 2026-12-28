@@ -103,7 +103,7 @@ func wrappingProducts(n: u32, stride: u32)->u32
 // The outer counter's product inside the inner loop, and the counter read after
 // the loop.
 #[Swag.Optimize(true)]
-func nestedProducts(base: [*] const u8, stride: u64, rows, cols: u64)->{ sum: u64, last: u64 }
+func nestedProducts(base: [*] const u8, stride: u64, rows, cols: u64)->struct { sum: u64, last: u64 }
 {
     var acc: u64
     var row: u64

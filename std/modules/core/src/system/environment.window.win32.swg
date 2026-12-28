@@ -333,7 +333,7 @@ public impl Window
                        FALSE)
     }
 
-    internal mtd clientSizeNative()->{width, height: s32} fail
+    internal mtd clientSizeNative()->struct {width, height: s32} fail
     {
         var clientRect: RECT
         if not GetClientRect(.win32Handle(), ref clientRect)

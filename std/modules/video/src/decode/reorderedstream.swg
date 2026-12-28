@@ -252,7 +252,7 @@ impl ReorderedStream
         }
     }
 
-    private mtd readSample(source: *ByteSource, entry: SampleEntry)->{bytes: [..] const u8, borrowed: bool} fail
+    private mtd readSample(source: *ByteSource, entry: SampleEntry)->struct {bytes: [..] const u8, borrowed: bool} fail
     {
         // AVI stores the complete sample. A memory source can lend it while the decoder reads it.
         if .slotTimestamps and not .prefix.count and not source.path().count

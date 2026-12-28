@@ -62,7 +62,7 @@ private struct SiblingGroup
 }
 
 // Maps a lexical qualified name to its prefix and local part.
-private func qualifiedName(name: string)->{prefix: string, local: string} fail
+private func qualifiedName(name: string)->struct {prefix: string, local: string} fail
 {
     let colon = Utf8.indexOf(name, ":")
     if colon == Swag.U64.Max

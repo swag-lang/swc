@@ -28,7 +28,7 @@ public struct PageLabel
     }
 }
 
-private const PageLabelStyles: [5] {name: string, style: PageLabelStyle} = [
+private const PageLabelStyles: [5] struct {name: string, style: PageLabelStyle} = [
     {name: "D", style: .Decimal},
     {name: "R", style: .UppercaseRoman},
     {name: "r", style: .LowercaseRoman},

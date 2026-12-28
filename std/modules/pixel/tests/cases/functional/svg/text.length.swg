@@ -9,7 +9,7 @@ private func rasterTextLengthFixture()->Image
     return drawing.rasterize(190, 150, 1)
 }
 
-private func measureTextLengthInk(image: *const Image, top: s32)->{width, widestGlyph: s32}
+private func measureTextLengthInk(image: *const Image, top: s32)->struct {width, widestGlyph: s32}
 {
     var first   = image.width
     var last    = -1_s32

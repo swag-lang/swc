@@ -745,7 +745,7 @@
 {
     let source =
         """
-            func f()->{x: s32, y: string} { return {x: 4, y: "k"} }
+            func f()->struct {x: s32, y: string} { return {x: 4, y: "k"} }
             #main
             {
                 let {x, y} = f()
@@ -1308,7 +1308,7 @@
 {
     let source =
         """
-            func parse(isWhole: bool)->{ count: s32, weight: f32 = -1, isDone: bool }
+            func parse(isWhole: bool)->struct { count: s32, weight: f32 = -1, isDone: bool }
             {
                 if isWhole
                 {

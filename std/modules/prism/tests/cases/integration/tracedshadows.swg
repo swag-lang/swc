@@ -36,7 +36,7 @@ func slabVisibility(x, top: f32, toward: Vector3, radius: f32)->f32
 
 // Returns the linear red of `image`, decoded from sRGB, at the pixel where `viewProjection` sees
 // the ground point `point`, and the ground point the center of that pixel shows.
-func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)->{red: f32, ground: Vector3}
+func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)->struct {red: f32, ground: Vector3}
 {
     let size = cast(f32, image.width)
     let ndc  = viewProjection.transformPoint(point)

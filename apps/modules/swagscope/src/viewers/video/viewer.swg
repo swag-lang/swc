@@ -151,7 +151,7 @@ struct Slot
     isDeep:   bool
     image:    Image     // Used only by a stream whose codec does not reconstruct planes.
     index:    u64
-    shown:    {width, height: s32}     // Size the picture is shown at.
+    shown:    struct {width, height: s32}     // Size the picture is shown at.
     position: FramePosition            // Where a picture past the indexed part stands, provisional then.
 }
 

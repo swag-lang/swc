@@ -22,7 +22,7 @@ func viewportTilePriority(bounds: Math.Rectangle, focus: Math.Point)->f32
 
 // Selects the row of requested tiles nearest the focus. Rendering it first leaves
 // the rows above and below available for contiguous batches.
-func viewportPriorityRow(tiles: [..] const Math.Rectangle, focus: Math.Point)->{first, end: u64}
+func viewportPriorityRow(tiles: [..] const Math.Rectangle, focus: Math.Point)->struct {first, end: u64}
 {
     if not tiles.count
     {

@@ -4,7 +4,7 @@
 #[Swag.NoCopy]
 struct NoCopyRing
 {
-    queue: [4] {lane: u32, rank: u64}
+    queue: [4] struct {lane: u32, rank: u64}
     head:  u32
 }
 
@@ -12,7 +12,7 @@ struct NoCopyRing
 struct NoCopyGenericRing!{T, N: u64}
 {
     item:  T
-    queue: [N] {lane: u32, rank: u64}
+    queue: [N] struct {lane: u32, rank: u64}
     head:  u32
     pair:  struct{ first, second: T }
 }

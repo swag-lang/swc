@@ -392,7 +392,7 @@ private struct CalculatorState
 {
     stack:  [MaxStack] CalculatorValue
     height: u64
-    blocks: [8] {start, end: u32}
+    blocks: [8] struct {start, end: u32}
     held:   u64
     failed: bool
 }

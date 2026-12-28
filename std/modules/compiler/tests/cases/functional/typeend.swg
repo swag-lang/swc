@@ -58,7 +58,7 @@ private func endedBy(program: *Semantic.Program, name: string)->String
     lowering.start([LoweringSource{ref file, ref unit}], {})
     let program = ref lowering.program
     Swag.require(program.errors == 0)
-    const Cases: [..] const {name, types: string} = [
+    const Cases: [..] const struct {name, types: string} = [
         {"Leaf",   "Leaf never panics"},
         {"Plain",  " never panics"},
         {"Holder", "Leaf never panics"},

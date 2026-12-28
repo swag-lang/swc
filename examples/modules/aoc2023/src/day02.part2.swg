@@ -34,7 +34,7 @@ func day2B()
         let gameRecord = Tokenize.split(deref l, ':'_u8)
         let reveals    = Tokenize.split(gameRecord[1], ';'_u8)
 
-        var maxCubes: { red, green, blue: s32 }
+        var maxCubes: struct { red, green, blue: s32 }
         for reveal in reveals
         {
             let revealedCubes = Tokenize.split(reveal, ','_u8)

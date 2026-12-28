@@ -15,6 +15,51 @@ private func traceProbes(trial: *StageTrial, shaders: ShaderSources, push: Shadi
     }, groups)
 }
 
+// Coincident lamps share visibility. Collinear lamps on opposite sides of a blocker and
+// lamps the same distance away in different directions still need separate queries.
+#test
+{
+    let device = TracedTrial.open(true)
+    defer CpuDevice.close(device)
+    var traced = TracedTrial.create(device)
+    const Coincident = 64_u32
+    var lights: Array!{TracedLight}
+    for Coincident
+    {
+        lights.add({kind: cast(u32, LightKind.Point), position: {0, 3.875, 0}, radiance: {1.0 / Coincident, 0, 0}})
+    }
+
+    lights.add({kind: cast(u32, LightKind.Point), position: {0, -1, 0}, radiance: {0, 25, 0}})
+    lights.add({kind: cast(u32, LightKind.Point), position: {-4, 1, 0}, radiance: {0, 0, 25}})
+    var frame = traced.renderer.rayScene.frame
+    frame.counts        = [0, cast(u32, lights.count), 0, 0]
+    frame.punctualBounds = 0
+    traced.trace.world.w = traced.buffer([frame])
+    traced.trace.lights.z = traced.buffer(lights.toSlice())
+
+    let down = Gpu.SoftGpu.Image.packSnorm2x16({0, -1})
+    let ones = Gpu.SoftGpu.Image.packHalf2x16({1, 1})
+    let hit  = cast #bit (Shading.U32x3, cast(Shading.F32x3, [0, 4, 0]))
+    let hits: [4] Shading.U32x4 = [[1, 1, 1, 1], [hit.x, hit.y, hit.z, 0],
+                                  [down, down, Shading.TraceNone, Shading.TraceNone], [ones, ones, ones, 0]]
+    var trial: StageTrial
+    trial.device = device
+    let constants: [1] Shading.ProbeConstants = [{}]
+    trial.add(constants)
+    trial.addEmpty(32)
+    for 3
+    {
+        trial.addEmpty(16)
+    }
+
+    trial.add(hits)
+    traceProbes(ref trial, GlobalIllumination.traceShaders(true, true, lights: true), {scene: traced.trace, hits: 1}, [1, 1, 1])
+    let result = cast([*] const Shading.F32x4, trial.results[1].toSlice().buffer)[0]
+    const Pi = ConstF32.Pi
+    Swag.require(Math.abs(result.x - cast(f32, Coincident) / Pi) < 1e-4 and result.y == 0 and Math.abs(result.z - 0.6 / Pi) < 1e-4,
+                 Format.toString("coincident and separate lamp contributions: %, %, %", result.x, result.y, result.z))
+}
+
 // A hit that a trace leaves: its place and the ray, its normals and its sheet, then its lobes.
 private struct LeftHit
 {

@@ -583,7 +583,7 @@ public impl Voice
     }
 
     // Returns the range that repeats, whose two ends are zero when there is none.
-    mtd loopRange()->{ start: u64, end: u64 } => {.loopStart, .loopEnd}
+    mtd loopRange()->struct { start: u64, end: u64 } => {.loopStart, .loopEnd}
 
     // Returns the decoded source sample frame currently heard at the output device.
     mtd playbackSampleFrame()->u64

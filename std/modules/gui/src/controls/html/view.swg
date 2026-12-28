@@ -49,7 +49,7 @@ private const HtmlCharsetProbeSize = 4 * 1024_u64
 // pure ASCII, so the content heuristic cannot see past it, and the declaration is the only
 // truth available. The label set maps the way the HTML standard maps it — the Latin-1 family
 // is code page 1252, and a UTF-16 label on bytes readable as ASCII means UTF-8.
-private func htmlDeclaredEncoding(probe: string)->{ encoding: Text.Encoding, matched: bool }
+private func htmlDeclaredEncoding(probe: string)->struct { encoding: Text.Encoding, matched: bool }
 {
     var result: #returntype
     var scan = 0_u64
@@ -648,7 +648,7 @@ internal impl HtmlView
         }
 
         // The addresses are copied: a host can answer at once, and even replace the page.
-        var wanted: Array!{{ url: String, kind: HtmlResourceKind }}
+        var wanted: Array!{struct { url: String, kind: HtmlResourceKind }}
         for entry in .resources.takeRequests()
         {
             wanted.add({entry.url, entry.kind})
@@ -1979,7 +1979,7 @@ internal impl HtmlView
     }
 
     // Returns the selection normalized to document order, with `has` false when it is empty.
-    mtd const selectionRange()->{ startNode: u32, startOffset: u64, endNode: u32, endOffset: u64, has: bool }
+    mtd const selectionRange()->struct { startNode: u32, startOffset: u64, endNode: u32, endOffset: u64, has: bool }
     {
         var result: #returntype
         if .selAnchorNode == HtmlNoNode or .selCaretNode == HtmlNoNode

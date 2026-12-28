@@ -659,7 +659,7 @@ internal func writeSampleFile()->String
     Swag.require(not f16Value.isEmpty(), "f16 inspector value missing")
     Swag.require(Clipboard.getString() == f16Value, Format.toString("copied %, expected %", Clipboard.getString(), f16Value))
 
-    let signedReadings: [2] {label, value: string} = [{"s8", "42"}, {"s16 LE", "11 050"}]
+    let signedReadings: [2] struct {label, value: string} = [{"s8", "42"}, {"s16 LE", "11 050"}]
     for reading in signedReadings
     {
         let title = Format.toString(Hex.texts().ui_CopyReading, reading.label)

@@ -18,7 +18,7 @@ func shallowWaterBlend(uv, inverseExtent: F32x2)->F32x3
 }
 
 // Differentiating the blend adds the displacement difference times the weight gradient.
-func shallowWaterTangents(dx, dz, difference: F32x3, gradient: F32x2)->{x, z: F32x3}
+func shallowWaterTangents(dx, dz, difference: F32x3, gradient: F32x2)->struct {x, z: F32x3}
 {
     return {dx + difference * gradient.x, dz + difference * gradient.y}
 }

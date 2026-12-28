@@ -3071,6 +3071,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   through a tinted pane and the other reflecting a screen-visible
   pattern directly. Cycle the cell's sample phase and follow the
   transmission decision through reconstruction.
+  First verify the active path in the current hybrid pipeline. Compare raw and reconstructed
+  hit ownership at each phase. Retire this issue if the old suppression branch is gone and
+  the paired-receiver test passes in both half and full resolution.
 - Done when: the direct reflector retains its valid screen
   reflection in every phase and the glass path still suppresses
   an incompatible screen result.
@@ -3390,6 +3393,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: Move a red emitter across a roughness ramp from 0.25 to 0.55 and through overlapping
   captures. Record the screen, scene, placed cube and sky weights and radiance separately.
   Repeat behind glass and across a second interface with a streamed proxy update.
+  Hold receiver, camera and emitter still in turn. Evict and restore a capture during motion.
+  Measure HDR error before Fresnel, FLIP at fixed exposure, frames to remove 90% of a step
+  change and residual energy after a cut. Compare history enabled and reset at matched seeds.
 - Evidence: The hybrid path fades near both current and previous raster edges, and transfers
   screen rays to the scene across the roughness cutoff when scene rays cover it. Three colored
   captures keep continuous, normalized coverage where the second strongest identity changes.
@@ -3537,3 +3543,98 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   including build and sort. Repeat three warmed runs of 600 frames, isolate cold starts and retain
   only gains above run variance with matching hits.
 - Related: std.prism.gi.005, std.prism.gi.015, std.prism.gi.161
+
+### std.prism.gi.170 — Stabilize ambient occlusion work across dynamic resolution changes
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Sweep the internal short edge from 900 to 1024 and back, including aligned host sizes.
+  Compare signalSize with fixed half rate and a continuous minimum grid with hysteresis. Check
+  depth and motion mapping at odd dimensions.
+- Evidence: MinSignalEdge is 480. High at 1920 × 958 schedules 1,839,360 AO cells versus 460,800
+  at 1920 × 959. The nominal GTAO search drops from 44,144,640 to 11,059,200 positions before
+  early exits.
+- Done when: Reducing resolution does not increase scheduled AO work at fixed policy. Record GPU
+  p99, reallocations, history resets, contact error and flicker in both directions. Verify the
+  independent reflection grid remains unchanged.
+- Related: std.prism.gi.171
+
+### std.prism.gi.171 — Expose the effective occlusion estimator and its history transitions
+
+- Tags: #test #validate #gpu #rendering #api #3d
+- Next: Toggle the last other tracing pass, preview and pipeline readiness while traced AO stays
+  requested. Exercise power other than one, a close wall, slats, a grazing camera and an offscreen
+  blocker. Compare to converged cosine rays at matched radius.
+- Evidence: The scene must already be prepared for another pass. GTAO caps projected radius at one
+  third of the frame height and applies power. Traced visibility averages rays over the requested
+  world radius. Switching estimators invalidates history.
+- Done when: Report requested and actual estimator, fallback reason, effective radius and history
+  reset per view. Specify power semantics and bound visibility error, bent-normal angle and
+  recovery frames across switches.
+- Related: std.prism.gi.170, std.prism.gi.175
+
+### std.prism.gi.172 — Allocate hybrid reflection rays by measured contribution near the cutoff
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Bin actual G-buffer roughness at 0.01 intervals from 0.25 to 0.55 on metal and dielectric
+  ramps. Count screen accepts, scene candidates, executed rays, neighbor reuse, cache publications
+  and final weights. Compare variance-aware tile budgets with the existing sampler, cache on and
+  off.
+- Evidence: At roughness 0.39 in High and UltraHigh, screenShare peaks at 0.028. The 0.1
+  composition fade and full probe coverage leave a dielectric hybrid multiplier near 0.0336 before
+  Fresnel. This does not account for reuse by neighbors or the cache.
+- Done when: Against exhaustive tracing, retain offscreen detail, constant-radiance closure and
+  probe convergence. Report critical-path GPU p50/p95/p99 and temporal error across three warmed
+  runs, separating hardware and software traversal.
+- Related: std.prism.gi.159, std.prism.gi.169, std.prism.gi.175
+
+### std.prism.gi.173 — Fit the reflection miss list into the device storage range
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Inject a 128 MiB descriptor range and sweep full-rate 3840 × 2160 through 4096 × 2160.
+  Compare paging, compact directions and deterministic regeneration from the original sample seed.
+  Exercise all-miss frames, resize and allocation failure.
+- Evidence: TracedReflections reserves 16 bytes per ray cell plus a 16-byte header regardless of
+  actual misses. UHD needs about 126.56 MiB and 4096 × 2160 needs 135 MiB plus the header.
+- Done when: Validate the range before binding. Preserve every eligible ray and its screen-tested
+  direction or report a bounded fallback before recording. Measure peak live graph bytes, retired
+  allocations, traffic and reconstruction time separately.
+- Related: std.prism.gi.117, std.prism.gi.174
+
+### std.prism.gi.174 — Reduce idle reflection invocations at the indirect dispatch boundary
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Replay zero, one, 4,194,240, 4,194,241 and 8,294,400 misses. Compare the current rectangle
+  with a final pass that derives balanced dispatch dimensions from the compacted count.
+- Evidence: At 64 lanes and 65,535 groups on X, one additional miss after the first full row
+  issues 8,388,480 invocations. The index guard avoids extra scene traversals.
+- Done when: Check one visit per miss and no out-of-range access with GPU validation. Report
+  issued lanes, occupancy and total compaction plus traversal time including synchronization. Keep
+  a change only if its gain exceeds run variance.
+- Related: std.prism.gi.172, std.prism.gi.173
+
+### std.prism.gi.175 — Verify energy conservation across indirect lighting sources
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Render uniform radiance with unit visibility and zero emission. Vary material AO, GTAO,
+  traced AO, diffuse gather, baked irradiance, local captures and probe coverage independently.
+  Log diffuse and specular contributions before Fresnel and tone mapping.
+- Evidence: lighting.swg uses different residual coverage rules for gathered and ordinary diffuse.
+  Specular fills uncovered signal from mapped light, captures, probes or sky after reducing the
+  traced share.
+- Done when: Verify constant radiance within sampling uncertainty across roughness and capture
+  boundaries. Compare masked corners against a converged reference and isolate duplicated
+  attenuation or missing energy per source.
+- Related: std.prism.gi.159, std.prism.gi.171, std.prism.gi.172
+
+### std.prism.gi.176 — Check hybrid screen hit filtering at discontinuous depths
+
+- Tags: #test #investigate #gpu #rendering #3d
+- Next: Move a thin red bar across a blue background. Hold the reflector still and vary only the
+  hit, then only the camera. Compare standalone SSR and hybrid acceptance at matched pixel
+  footprints, motion vectors and exposure.
+- Evidence: Hybrid screen hits check nearest previous depth with a relative tolerance of 0.005
+  before sampling bilinear light. Standalone SSR tests compatible base-level taps separately.
+- Done when: Measure cross-edge color leakage, rejected taps, extra scene rays and ghost duration.
+  Check a support-weighted reconstruction against full scene tracing without losing intentional
+  rough-lobe filtering.
+- Related: std.prism.gi.139, std.prism.gi.159

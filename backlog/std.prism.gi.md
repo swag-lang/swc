@@ -3468,8 +3468,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   reused handles, a new world and lost journal history take the full scan. The one-cube move among
   1,000,000 placements took about 1 µs median in the placement microbenchmark, before shading or
   GPU work. One 32-bit range start per tracked world slot permits the lookup.
-- Next: Extend direct updates to emissive and baked bindings, and compare 1%, 10% and 100% motion
-  with traversal cost on physical adapters.
+- Progress: An opaque receiver can move without rebuilding static mesh-light proposals.
+  A moved emitter still uses the full builder, and changing the scene bounds recomputes emitter
+  sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
+  57.6 ms before and 1.04 µs after in the CPU placement benchmark (median of three Release runs).
+  Vulkan readback verifies that the light table and the updated hierarchy stay consistent.
+- Next: Extend direct updates to retained baked bindings and moving emitters, and compare 1%,
+  10% and 100% motion with traversal cost on physical adapters.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.

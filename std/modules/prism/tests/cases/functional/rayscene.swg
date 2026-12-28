@@ -520,6 +520,66 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     Swag.require(Memory.compare(nodes.toSlice().buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
 }
 
+// Moving an opaque receiver preserves the mesh-emitter tables of other placements.
+// A large receiver move can change the sparsity of the emitters in the new scene bounds.
+#test
+{
+    var scene = screenCube()
+    let emittingMaterial = cast(u32, scene.materials.count)
+    scene.materials.add(Material{emissive: {1, 0.5, 0.25}})
+    var lamp = scene.meshes[0]
+    lamp.primitives[0].material = emittingMaterial
+    let lampMesh = cast(u32, scene.meshes.count)
+    scene.meshes.add(#move lamp)
+
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    let emitter = world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
+    for i in 1 until 128
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
+    }
+
+    let rays = ref renderer.rayScene
+    expect rays.preparePlacements(gpu, ref world)
+    let light = rays.lights[0]
+    let lightRevision = rays.lightRevision
+    let lightBuffer = rays.lightArray.buffer
+    let tableBuffer = rays.lightTableArray.buffer
+    Swag.require(rays.lightWeights.count == 12 and not rays.sparseEmitters)
+
+    let beforeMove = device.bufferWrites.count
+    world.setTransform(moved, Matrix4x4.createTranslation({-25000, 0, 0}))
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.sparseEmitters and rays.lightRevision == lightRevision)
+    Swag.require(Memory.bytesEqual(ref rays.lights[0], ref light))
+    for write in device.bufferWrites[beforeMove until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != lightBuffer.id and write.buffer != tableBuffer.id,
+                     "moving an opaque receiver uploaded the unchanged emitter table")
+    }
+
+    let beforeLamp = device.bufferWrites.count
+    world.setTransform(emitter, Matrix4x4.createTranslation({0, 0, 6}))
+    expect rays.preparePlacements(gpu, ref world)
+    Swag.require(rays.lights[0].translation == light.translation + Vector3{0, 0, 1})
+    Swag.require(rays.lightRevision == lightRevision)
+    var uploaded = false
+    for write in device.bufferWrites[beforeLamp until device.bufferWrites.count] where write.buffer == lightBuffer.id
+    {
+        uploaded = true
+    }
+
+    Swag.require(uploaded)
+}
+
 // Journal-driven placement produces the same dense records and bounds as a fresh build. A hole,
 // a slot reuse, a world copy and lost log history exercise the fallback to that full build.
 #test

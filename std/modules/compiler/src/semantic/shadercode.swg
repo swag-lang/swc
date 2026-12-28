@@ -26,6 +26,8 @@ private struct CodeRecord
     structures:         [..] const u64
     constantLayout:     u64
     specializationLayout: u64
+    resources:            [..] const SpirvResource
+    hasResourceInfo:      bool
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -330,6 +332,25 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
     writeNumbers(program, place + #offsetof(CodeRecord.structures), code.structures.toSlice())
     program.writeData(place + #offsetof(CodeRecord.constantLayout), 8, code.constantLayout)
     program.writeData(place + #offsetof(CodeRecord.specializationLayout), 8, code.specializationLayout)
+    program.writeData(place + #offsetof(CodeRecord.hasResourceInfo), 1, code.hasResourceInfo ? 1 : 0)
+    if code.resources.count != 0
+    {
+        let first = program.addData(code.resources.count * #sizeof(SpirvResource), 4)
+        for ref resource, i in code.resources
+        {
+            let at = first + i * #sizeof(SpirvResource)
+            program.writeData(at + #offsetof(SpirvResource.set), 4, resource.set)
+            program.writeData(at + #offsetof(SpirvResource.binding), 4, resource.binding)
+            program.writeData(at + #offsetof(SpirvResource.descriptorOffset), 4, resource.descriptorOffset)
+            program.writeData(at + #offsetof(SpirvResource.stride), 4, resource.stride)
+            program.writeData(at + #offsetof(SpirvResource.format), 4, resource.format)
+            program.writeData(at + #offsetof(SpirvResource.kind), 1, cast(u8, resource.kind))
+            program.writeData(at + #offsetof(SpirvResource.access), 1, cast(u8, resource.access))
+        }
+
+        program.relocate(place + #offsetof(CodeRecord.resources), first)
+        program.writeData(place + #offsetof(CodeRecord.resources) + 8, 8, code.resources.count)
+    }
 }
 
 // Writes some numbers in the module data, and a slice of them at `place`.

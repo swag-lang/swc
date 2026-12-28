@@ -224,6 +224,44 @@ enum ImageFormat: u32
     R16F
 }
 
+// Names the kind of descriptor used by a shader stage.
+enum ResourceKind: u8
+{
+    Buffer
+    ReadBuffer
+    CoherentBuffer
+    Texture
+    Sampler
+    Image
+}
+
+// Describes all operations that may reach a descriptor. An atomic update also sets Read and Write.
+#[Swag.EnumFlags]
+enum Access: u8
+{
+    Read   = 1
+    Write  = 2
+    Atomic = 4
+}
+
+// Describes a table access after shader specialization and inlining.
+//
+// Only use the list for scheduling when [[Swag.ShaderCode.hasResourceInfo]] is true. Read a u32 at
+// descriptorOffset in the actual push constants to find the descriptor. Two fields may resolve to the same storage.
+struct Resource
+{
+    public
+    {
+        set:              u32              // Descriptor set
+        binding:          u32              // Binding of the table
+        descriptorOffset: u32              // Byte offset of the descriptor index, or Swag.U32.Max for an indirect index
+        stride:           u32              // Bytes per buffer element, or zero for other resources
+        format:           ImageFormat      // Storage texel format, only meaningful for Image
+        kind:             ResourceKind     // Kind of the table
+        access:           Access           // Union of the possible operations
+    }
+}
+
 // Returns a texture that a table of descriptors holds.
 //
 // `set` and `binding` name the table, and are constants. `index` is the place of the texture in it.

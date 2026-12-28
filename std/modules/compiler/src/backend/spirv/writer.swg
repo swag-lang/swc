@@ -30,6 +30,9 @@ struct SpirvWriter
         places:  Array!{SpirvPlace}     // What each value adds up to, by `placeOf`
         placeOf: Array!{u32}
 
+        resources:  Array!{SpirvResource}
+        hasUnknown: bool     // A descriptor depends on data outside the push constants
+
         variables:  Array!{u32}     // Values that need merges
         variableOf: Array!{u32}     // Index of each one, or `NoValue`
         current:    Array!{u32}     // Id that each variable has here, or zero
@@ -75,6 +78,8 @@ impl SpirvWriter
         .module   = module
         .function = function
         .isEnded  = false
+        .resources.clear()
+        .hasUnknown = false
         .words.clear()
         .stage.start(module, shader, ref .words)
         .memory.start(module, shader, function, ref .stage, ref .words)
@@ -113,6 +118,8 @@ impl SpirvWriter
             return result
         }
 
+        result.resources       = #move .resources
+        result.hasResourceInfo = not .hasUnknown
         result.words      = .words.finish()
         result.statistics = {
             instructions: countInstructions(result.words.toSlice()),
@@ -708,7 +715,7 @@ private impl SpirvWriter
 
         if count > 1 and .variableOf[load.a] == NoValue
         {
-            .memory.loadRecord(.sumOf(load.a).moved(load.imm), size)
+            .memory.loadRecord(.accessed(.sumOf(load.a).moved(load.imm), .Read), size)
         }
     }
 
@@ -735,15 +742,15 @@ private impl SpirvWriter
 
         case .Store:
             let id = .needs.isBoolean[inst.b] ? .numberOf(inst.b) : .wholeOf(inst.b)
-            .memory.store(.sumOf(inst.a).moved(inst.imm), inst.type, id)
+            .memory.store(.accessed(.sumOf(inst.a).moved(inst.imm), .Write), inst.type, id)
             return
 
         case .MemZero:
-            .memory.clear(.sumOf(inst.a), inst.imm)
+            .memory.clear(.accessed(.sumOf(inst.a), .Write), inst.imm)
             return
 
         case .MemCopy:
-            .memory.copy(.sumOf(inst.a), .sumOf(inst.b), inst.imm)
+            .memory.copy(.accessed(.sumOf(inst.a), .Write), .accessed(.sumOf(inst.b), .Read), inst.imm)
             return
 
         case .Device:
@@ -815,6 +822,48 @@ private impl SpirvWriter
         }
     }
 
+    // A computed index, a merge or a load through a variable needs conservative synchronization.
+    mtd descriptorOffset(value: u32)->u32
+    {
+        let load = .needs.definitionOf(value)
+        if not load or load.op != .Load or load.type != .I32 or .placeOf[load.a] == NoValue
+        {
+            return NoValue
+        }
+
+        let address = .places[.placeOf[load.a]].moved(load.imm)
+        if address.root != .Constants or address.isUnknown or address.termCount != 0 or address.offset < 0 or address.offset >= Swag.U32.Max
+        {
+            return NoValue
+        }
+
+        return cast(u32, address.offset)
+    }
+
+    // Collect accesses where the writer emits them, after optimization has removed unused paths.
+    mtd accessed(place: SpirvPlace, access: SpirvAccess)->SpirvPlace
+    {
+        if place.root != .Resource
+        {
+            return place
+        }
+
+        let table = .module!.device.resources[place.index]
+        let stride = table.layout == NoValue ? 0_u32 : .module.device.layouts[table.layout].size
+        let format = cast(u32, table.format)
+        .hasUnknown = .hasUnknown or place.isUnknown or place.descriptorOffset == NoValue
+        for ref used in .resources where used.set == table.set and used.binding == table.binding and
+                                          used.kind == table.kind and used.descriptorOffset == place.descriptorOffset and
+                                          used.stride == stride and used.format == format
+        {
+            used.access |= access
+            return place
+        }
+
+        .resources.add({table.set, table.binding, place.descriptorOffset, stride, format, table.kind, access})
+        return place
+    }
+
     // Returns what the address that `inst` gives adds up to.
     mtd placeAt(inst: *IrInst)->SpirvPlace
     {
@@ -846,6 +895,7 @@ private impl SpirvWriter
             result.root       = .module!.device.resources[inst.detail].kind == .Workgroup ? .Workgroup : .Resource
             result.index      = inst.detail
             result.descriptor = .numberOf(inst.a)
+            result.descriptorOffset = .descriptorOffset(inst.a)
             result.isUniform  = .needs.sameness[inst.a] == .Always
 
         case .SlotAddress:
@@ -982,7 +1032,7 @@ private impl SpirvWriter
             return .needs.isBoolean[inst.a] ? .numberOf(inst.a) : .wholeOf(inst.a)
 
         case .Load:
-            return .memory.load(.sumOf(inst.a).moved(inst.imm), inst.type)
+            return .memory.load(.accessed(.sumOf(inst.a).moved(inst.imm), .Read), inst.type)
 
         case .Extract:
             let source = .needs.sourceOf(inst.a, inst.detail)
@@ -1301,7 +1351,7 @@ private impl SpirvWriter
     // Reads a texture, or what is known of it.
     mtd textureResultOf(inst: *const IrInst, call: IrDeviceCall, type: u32)->u32
     {
-        let texture = .sumOf(.argumentOf(inst, 0))
+        let texture = .accessed(.sumOf(.argumentOf(inst, 0)), .Read)
         if not .isDescriptor(texture)
         {
             return .words.constantOf(.ConstantNull, type)
@@ -1316,7 +1366,7 @@ private impl SpirvWriter
         default:           break
         }
 
-        let sampler = .sumOf(.argumentOf(inst, 1))
+        let sampler = .accessed(.sumOf(.argumentOf(inst, 1)), .Read)
         let at      = .wholeOf(.argumentOf(inst, 2))
         if not .isDescriptor(sampler)
         {
@@ -1439,18 +1489,19 @@ private impl SpirvWriter
 
             if call == .ImageLoad
             {
-                id = .images.read(image, at)
+                id = .images.read(.accessed(image, .Read), at)
             }
             else
             {
-                .images.write(image, at, .wholeOf(.argumentOf(inst, 2)))
+                .images.write(.accessed(image, .Write), at, .wholeOf(.argumentOf(inst, 2)))
             }
 
         default:
             let isCompared = call == .AtomicCompare
             let last       = .wholeOf(.argumentOf(inst, inst.imm - 1))
             let given      = [last, isCompared ? .wholeOf(.argumentOf(inst, 1)) : 0_u32]
-            id = .memory.change(atomicOf(call), .sumOf(.argumentOf(inst, 0)), inst.type, isCompared, given[0 until isCompared ? 2_u64 : 1])
+            let target = .accessed(.sumOf(.argumentOf(inst, 0)), .Read | .Write | .Atomic)
+            id = .memory.change(atomicOf(call), target, inst.type, isCompared, given[0 until isCompared ? 2_u64 : 1])
         }
 
         if inst.dst != NoValue and id != 0
@@ -1476,6 +1527,7 @@ private impl SpirvWriter
                 given.add(.wholeOf(.argumentOf(inst, i)))
             }
 
+            .hasUnknown = true     // Acceleration structures use their own table.
             .rays.begin(ray, given.toSlice())
             return 0
         }

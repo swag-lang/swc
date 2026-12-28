@@ -690,6 +690,10 @@ namespace Swag
         // Layout fingerprints of the push and specialization blocks. Zero denotes an absent block.
         constantLayout:       u64 = 0
         specializationLayout: u64 = 0
+
+        // When false, a descriptor may be reached outside this list. Order resources conservatively.
+        resources:       [..] const Swag.Shader.Resource = []
+        hasResourceInfo: bool = false
     }
 
     // Sets the alignment of a struct or a struct field, in bytes.

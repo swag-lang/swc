@@ -35,6 +35,7 @@ struct SpirvPlace
     termCount:  u8
     index:      u32     // Table of the descriptor or of the variable, stack variable, or parameter of the entry point
     descriptor: u32     // Id of the index in the table
+    descriptorOffset: u32 = NoValue     // Byte offset of the descriptor in the push constants, if known
     offset:     s64     // Constant part
     terms:      [MaxPlaceTerms] PlaceTerm
 }
@@ -76,6 +77,7 @@ impl SpirvPlace
             .root       = other.root
             .index      = other.index
             .descriptor = other.descriptor
+            .descriptorOffset = other.descriptorOffset
             .isUniform  = other.isUniform
         }
 

@@ -358,6 +358,9 @@ impl LiveShaders
                 live.code           = deref shader
                 live.code.words     = live.words.toSlice()
                 live.code.workgroup = next.workgroup
+                // The new words can access different resources with the same push layout.
+                live.code.resources       = []
+                live.code.hasResourceInfo = false
                 made.add(live)
                 break
             }

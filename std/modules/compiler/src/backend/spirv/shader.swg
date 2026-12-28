@@ -11,6 +11,27 @@ struct SpirvStatistics
     public exitFlags:    u32     // Variables that tell where an exit through several loops goes
 }
 
+// Access flags of a descriptor, with the values of Swag.Shader.Access.
+#[Swag.EnumFlags]
+enum SpirvAccess: u8
+{
+    Read   = 1
+    Write  = 2
+    Atomic = 4
+}
+
+// Mirrors Swag.Shader.Resource in a program compiled with this compiler.
+struct SpirvResource
+{
+    public set:              u32
+    public binding:          u32
+    public descriptorOffset: u32                // Byte offset in the push constants, or NoValue for indirect indexing
+    public stride:           u32                // Size of a buffer element
+    public format:           u32                // IrImageFormat for a storage image
+    public kind:             IrResourceKind
+    public access:           SpirvAccess
+}
+
 // Holds one compiled entry point.
 struct SpirvShader
 {
@@ -23,6 +44,8 @@ struct SpirvShader
     public structures:         Array!{u64}         // Structures that the program fills, as `Swag.ShaderCode` has them
     public constantLayout:     u64                 // Fingerprint of the push constant layout, or zero
     public specializationLayout: u64               // Fingerprint of the specialization layout, or zero
+    public resources:          Array!{SpirvResource}    // Descriptors reached by the emitted code
+    public hasResourceInfo:    bool                     // False when some accesses cannot be identified through the push constants
     public statistics:         SpirvStatistics     // What it costs
 }
 

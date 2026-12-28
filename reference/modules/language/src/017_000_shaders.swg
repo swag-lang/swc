@@ -61,6 +61,31 @@ the same size.
 }
 
 /**
+After specialization, 'code.resources' lists the descriptors reached by the stage. For a direct
+index, 'descriptorOffset' is the byte offset of the index in the push constants. Read the actual
+index before ordering accesses. Two parameters can name the same buffer. When 'hasResourceInfo'
+is false, some descriptors may be unknown and the list cannot justify skipping a barrier.
+*/
+#test
+{
+    let code = Swag.Shader.of(scaleValues)
+    Swag.require(code.hasResourceInfo and code.resources.count == 2)
+    for resource in code.resources
+    {
+        Swag.require(resource.stride == 4 * #sizeof(f32))
+        if resource.descriptorOffset == #offsetof(ScalePush.source)
+        {
+            Swag.require(resource.access == .Read)
+        }
+        else
+        {
+            Swag.require(resource.descriptorOffset == #offsetof(ScalePush.target))
+            Swag.require(resource.access == .Write)
+        }
+    }
+}
+
+/**
 A function that a shader calls is an ordinary function, so a test can check it on the
 processor.
 */

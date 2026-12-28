@@ -443,21 +443,18 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.023 — Measure shallow-water conservation, phase and damping independently
 
 - Tags: #test #validate #3d
-- Next: add a one-row native case to [shallowwater.swg](../std/modules/prism/tests/cases/functional/shallowwater.swg).
-  Use a flat 9.6 m closed basin, reflecting ends, 0.25 m mean depth, zero velocity and
-  drag, and a 1 mm cosine over the length sampled at cell centres. Run 16, 32, 64 and
-  128 cells at 60 Hz. End each period exactly at T = 9.6 / sqrt(9.80665 × 0.25)
-  seconds by shortening its final call. Record the signed cosine projection relative
-  to the initial amplitude at T, 2T and 3T. Measure phase separately from zero crossings.
-- Evidence: a double-precision Python restriction to one dimension retained 30.73%,
-  56.92%, 77.48% and 88.07% respectively at T. At 32 cells the linearized prediction
-  is 56.97% and the nonlinear probe retains 18.41% at 3T. These are comparison values,
-  not accuracy targets for a replacement scheme.
-- Done when: report native amplitude, phase, volume drift, substeps and runtime by spacing
-  and cadence. Check a resting stepped lake, wet and dry dam breaks, slope runup, an
-  emerged obstacle and axial versus diagonal flow. Account for inlet and outlet fluxes,
-  negative-depth corrections and losses below the 0.00001 m dry threshold. Include
-  constant foam transport and decay. Fail on nonfinite state or a broken balance tolerance.
+- Next: count CFL substeps and measure solver runtime separately from the native
+  [standing wave](../std/modules/prism/tests/cases/functional/shallowstandingwave.swg) at 24, 60 and 120 Hz.
+  Extend the wet and dry cases with independent accounting for the boundary and dry-cell terms.
+- Evidence: at 60 Hz with 16, 32, 64 and 128 cells the native 9.6 m basin retained
+  30.73%, 56.92%, 77.47% and 88.07% after one period. At 32 cells after three periods,
+  24, 60 and 120 Hz retained 19.18%, 18.41% and 16.98%. Across those three rates the
+  first zero-crossing error stayed below 0.62% of a period and relative mass drift
+  below 0.0000005. These are comparison values for the existing solver.
+- Done when: report substeps and runtime by spacing and cadence. Check a resting stepped
+  lake, wet and dry dam breaks, slope runup, an emerged obstacle and axial versus diagonal
+  flow. Account for inlet and outlet fluxes, negative-depth corrections and losses below
+  the 0.00001 m dry threshold. Include constant foam transport and decay.
 - Related: std.prism.materials.020, std.prism.materials.030, std.prism.materials.031,
   std.prism.materials.033, std.prism.materials.039
 

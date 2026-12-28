@@ -1393,11 +1393,11 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   with peak one at X = 16 or 17 m. Sweep grid steps 1, 2, 4 and 8 m. Compare a per-node
   paint error with independently streamed, area-filtered weight maps with shared borders.
   Keep vertex weights as fallback. Repeat on oblique riverbanks and slope-driven paint.
-- Evidence: at 2 m spacing the stripe integral doubles or vanishes by phase with zero
-  elevation error. A Python model of [flightSample](../bench/render-benchmark/terrain/flight.swg)
-  found 14.79% dominant-layer changes at 8 m versus 1 m before shading. Recheck natively
-  using 4,096 integer XZ pairs from Python Random(91), drawing X in [0,1024) then Z in
-  [0,2048), and the cooked triangle diagonal. These are uniform forced levels.
+- Evidence: a native cook of the flat stripe gives integrated weights of 1, 2, 4 and 8 m
+  at 1, 2, 4 and 8 m spacing when its peak lies at X = 16 m. A peak at 17 m gives
+  1, 0, 0 and 0 m at the same spacings. Elevation error stays zero in both cases.
+  The alpine flight changes dominant layer at 606 of 4,096 sampled points between
+  uniform 1 and 8 m cuts. [Terrain paint measurements](../bench/render-benchmark/reports/cooking.md#paint-at-forced-terrain-levels)
 - Done when: both stripe phases remain visible at 80 m depth, 1080p and 60° vertical FOV.
   Bound integrated weight loss and temporal drift against the finest reference at equal
   budgets. Check raster, traced lighting and scatter masks across page misses and rebases.
@@ -1493,7 +1493,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   with reduced double-precision phases. Preserve continuity per frequency and along
   negative world coordinates when shifting the grid origin.
 - Evidence: the public time is f64. The absolute f32 time in WaterPass.of leaves only
-  17 distinct samples after seven days. The inlet sweep also narrows unwrapped phases.
+  17 distinct samples after seven days.
 - Done when: phase increments track the double reference across day and wrap boundaries
   without repeated or skipped motion at 60 Hz. A rebase leaves the same world point at
   the same phase in the geometry, foam, capillary maps and caustics.

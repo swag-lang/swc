@@ -84,6 +84,22 @@ seeds, including pairs belonging to different cells.
 | 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
 | 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
 
+## Publishing streamed cell visibility
+
+Short Linux Release runs repeatedly showed and hid a prefetched cell containing one shared
+mesh. The program ran on a CPU device. Each result is the median of 27 timed visibility
+changes after warmup, with the two versions interleaved.
+
+| Placements | Add per instance revision | Add per cell revision | Remove per instance revision | Remove per cell revision |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 115 µs | 100 µs | 15 µs | 12 µs |
+| 10,000 | 1,794 µs | 1,176 µs | 154 µs | 123 µs |
+| 100,000 | 17,910 µs | 17,879 µs | 2,434 µs | 2,150 µs |
+
+The cell publishes one placement revision and trims free tail slots once per hide. Every slot
+still has its normal change record. A single cell at 100,000 placements exceeds the 16.67 ms
+frame budget during insertion, so this batch path leaves per-frame preparation budgeting open.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1151,3 +1167,22 @@ The catalogue column counts occupied primitive, descriptor and error records as 
 The 32 mounts took 16.8 ms in one run after opening their indexes. The first root drew again
 on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
 catalogues stayed mounted until renderer teardown.
+
+## Paint at forced terrain levels
+
+The native Release cook used a flat height field and a two-layer paint weight
+`max(1 - abs(x - peak), 0)`. The two stripe peaks were at 16 and 17 m in X. Integrating the
+interpolated vertex weight on X in [0, 32] yielded the following widths in metres.
+
+| Grid spacing | Peak at 16 m | Peak at 17 m |
+| --- | ---: | ---: |
+| 1 m | 1 | 1 |
+| 2 m | 2 | 0 |
+| 4 m | 4 | 0 |
+| 8 m | 8 | 0 |
+
+All cooked elevation errors were zero. On the [alpine flight packs](../terrain/README.md#continuous-flight-with-layered-terrain),
+the dominant paint layer changed at 606 of 4,096 positions, or 14.79%, between 1 m and 8 m
+uniform cuts. The positions came from Python `Random(91)`, drawing integer X in [0, 1024)
+then Z in [0, 2048). The probe decoded the tile for each point and interpolated paint on
+its cooked triangle diagonal before shading.

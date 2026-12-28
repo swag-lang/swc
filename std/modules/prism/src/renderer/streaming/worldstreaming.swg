@@ -21,6 +21,14 @@ internal impl StreamCellPlacement
     {
         return Swag.makeSlice(cast([*] const u8, placements.buffer), placements.count * #sizeof(StreamCellPlacement))
     }
+
+    mtd const translated(offset: Vector3)->Matrix4x4
+    {
+        var result = .transform
+        result.m[3, 0] += offset.x
+        result.m[3, 2] += offset.z
+        return result
+    }
 }
 
 // Chooses which texture failures can use placeholders when a world cell is otherwise ready.
@@ -102,14 +110,6 @@ private impl StreamCell
         let dx = cast(s64, .coordinate.x) - cast(s64, origin.x)
         let dz = cast(s64, .coordinate.z) - cast(s64, origin.z)
         return {cast(f32, dx) * cast(f32, size), 0, cast(f32, dz) * cast(f32, size)}
-    }
-
-    func translated(transform: Matrix4x4, offset: Vector3)->Matrix4x4
-    {
-        var result = transform
-        result.m[3, 0] += offset.x
-        result.m[3, 2] += offset.z
-        return result
     }
 }
 
@@ -432,7 +432,7 @@ impl WorldStreaming
             let offset = cell.offset(origin, cellSize)
             for instance, index in cell.instances where world.contains(instance)
             {
-                world.setTransform(instance, StreamCell.translated(cell.placements[index].transform, offset))
+                world.setTransform(instance, cell.placements[index].translated(offset))
             }
         }
     }
@@ -711,12 +711,7 @@ impl WorldStreaming
             .updateHandoff(cell, false)
             let world  = unwrap .world
             let offset = cell.offset(.origin, .cellSize)
-            cell.instances.reserve(cell.placements.count)
-            for placement in cell.placements
-            {
-                cell.instances.add(world.add(placement.mesh, StreamCell.translated(placement.transform, offset)))
-            }
-
+            world.addStreamPlacements(cell.placements.toSlice(), offset, ref cell.instances)
             cell.visible = true
         }
         else if not visible and cell.visible
@@ -792,7 +787,7 @@ impl WorldStreaming
             {
                 let placement = ref cell.placements[index]
                 let response  = .windResponses.tryFind(placement.mesh)
-                let rest      = StreamCell.translated(placement.transform, offset)
+                let rest      = placement.translated(offset)
                 let pivot     = rest.transformPoint(Vector3.Zero)
                 let distance  = (pivot - focus).length()
                 if response and distance < radius
@@ -1158,11 +1153,7 @@ impl WorldStreaming
     private mtd hide(cell: *StreamCell)
     {
         let world = unwrap .world
-        for instance in cell.instances where world.contains(instance)
-        {
-            world.remove(instance)
-        }
-
+        world.removeStreamPlacements(cell.instances.toSlice())
         cell.instances.clear()
         cell.visible   = false
         cell.windMoved = false

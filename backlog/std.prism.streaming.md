@@ -2264,6 +2264,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Activation calls `world.add` for every placement after prefetch. Compare one large cell
   with many small cells of equal total count, then queue preparation by instance and time
   budgets. Keep the previous representation visible until the incoming set can draw.
+- Evidence: a 100,000-placement single-mesh cell still takes about 18 ms to activate on the
+  Linux CPU replay after publishing one placement revision per cell. Budget the insertion work
+  itself as well as the publication.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

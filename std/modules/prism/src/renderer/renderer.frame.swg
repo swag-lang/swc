@@ -308,7 +308,7 @@ internal impl Renderer
     // camera of its light grid and the retention of its shadow views, leaving in `viewPreparation`
     // what the jobs of the preparation read. It reads the settings, and writes nothing the passes
     // of the frame before read.
-    mtd beginPreparation(cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
+    mtd beginPreparation(world: *const RenderWorld, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
     {
         let preparing = .frameProfiler.beginJob("Prepare camera and lighting")
         defer .frameProfiler.endJob(preparing)
@@ -348,11 +348,14 @@ internal impl Renderer
         // casters the streaming changed are drawn again ([[retainSettledShadows]]).
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
-        prepared.retainShadows   = .activeView.isValid() ? .shadows.retainsStaticWorld : .retainShadowAtlas
-        if not prepared.retainShadows
+        if not .activeView.isValid()
         {
-            .shadows.retainedViews = 0
+            // The frame now holds its final world. Compare it to the atlas before choosing this
+            // frame's shadow draws, including when a hand-off switched the world being drawn.
+            .shadows.retainStaticWorld(world, .retainShadowAtlas)
         }
+
+        prepared.retainShadows = .shadows.retainsStaticWorld
     }
 
     // Prepares the environment, the probe volume and the screen-space view of a view whose
@@ -683,7 +686,7 @@ private impl Renderer
 
         // The preparation of the frame's draws begins once the frame before has declared its
         // passes: on the calling thread, which waits for that, when it may run beside them.
-        let beginPreparation = func|renderer, previous, slot, frame|(_: Threading.TaskJob) fail
+        let beginPreparation = func|renderer, world, previous, slot, frame|(_: Threading.TaskJob) fail
         {
             if slot.early
             {
@@ -698,7 +701,7 @@ private impl Renderer
                 renderer.shadows.retainedViews = 0
             }
 
-            renderer.beginPreparation(frame, ref slot.bounds)
+            renderer.beginPreparation(world, frame, ref slot.bounds)
         }
 
         let begin = slot.early ? graph.addCaller(beginPreparation) : jobs.device(beginPreparation)

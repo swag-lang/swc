@@ -203,7 +203,7 @@ impl Renderer
 
                 renderer.enterView(input, state)
                 renderer.retainViewShadowAtlas(world, input)
-                renderer.beginPreparation(frame, region)
+                renderer.beginPreparation(world, frame, region)
                 try renderer.beginView(world, frame)
             })
             let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)

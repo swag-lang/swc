@@ -123,7 +123,6 @@ internal struct ViewWorlds
     pose:      AnimationInstance
     players:   Array!{AnimationPlayer}
     posed:     bool     // Whether `extracted` holds the pose of `players`.
-    mirrored:  bool     // Whether the last frame drew `mirror`.
     received:  u64      // Hand-offs applied to `mirror`.
 }
 
@@ -143,8 +142,7 @@ internal impl ViewWorlds
     // Brings the world of frame slot `slot` up to date, as the first job of the frame's graph:
     // applies to `mirror` what the hand-off attached to `view` carried since the frame before, or
     // poses `extracted` with the players when they changed, then relays that world into the
-    // slot's. A changed world, or a frame that draws the other one, drops the shadows the
-    // renderer retained.
+    // slot's.
     mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32)
         where .source keeps view
         where ends .mirror.casters
@@ -152,8 +150,6 @@ internal impl ViewWorlds
         where ends .pose.players
     {
         let profiler = renderer.profiler()
-        var changed  = mirrored != .mirrored
-        .mirrored = mirrored
         if mirrored
         {
             let receiving = profiler.beginJob("receive")
@@ -166,12 +162,9 @@ internal impl ViewWorlds
                 {
                     .mirror.clear()
                     .source = handoff
-                    changed = true
                 }
 
-                let count = handoff.receive(ref .mirror)
-                .received += count
-                changed   = changed or count != 0
+                .received += handoff.receive(ref .mirror)
             }
         }
         else if not .posed
@@ -182,8 +175,7 @@ internal impl ViewWorlds
             .pose.players.add(.players.toSlice())
             .pose.evaluate(ref .extracted)
             profiler.endJob(animating)
-            .posed  = true
-            changed = true
+            .posed = true
         }
 
         // The slot takes what the producer changed since the slot's last frame.
@@ -192,10 +184,5 @@ internal impl ViewWorlds
         discard target.relay.publish(.world(mirrored))
         discard target.relay.receive(ref target.world)
         profiler.endJob(relaying)
-
-        if changed
-        {
-            renderer.dropRetainedShadows = true
-        }
     }
 }

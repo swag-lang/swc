@@ -72,7 +72,8 @@ func messageOf(source: string)->String
     expectOutput(withForeign("""
         var g_Value = 5
         func choose()->Compare { return pid() > 0 ? ref backwards : ref backwards }
-        func place()->*s32 { discard pid(); return ref g_Value }
+        func place()->*s32 { discard pid()
+            return ref g_Value }
         const F = #run choose()
         const P = #run place()
         #main
@@ -93,10 +94,10 @@ func messageOf(source: string)->String
         ["const A = pid()", "sema_err_expr_not_const"],
         ["const A = #run missingOne()", "has no function 'missingOne'"],
         ["const A = #run far()", "the library 'swag_no_library' of the function 'far' cannot be loaded"],
-        ["func f(x: s32)->s32 { let p = pid(); return p / (x + p - p) }\nconst A = #run f(0)", "division by zero"],
+        ["func f(x: s32)->s32 { let p = pid()\n    return p / (x + p - p) }\nconst A = #run f(0)", "division by zero"],
         ["func f(x: s32)->s32 => f(x + 1) + pid()\nconst A = #run f(1)", "its calls nest too deeply"],
-        ["func f()->s32 { discard pid(); Swag.panic(\"told\", #curlocation) }\nconst A = #run f()", "told"],
-        ["func f()->*s32 { discard pid(); var x = 1_s32; return cast(*s32, cast(u64, ref x)) }\nconst A = #run f()", "sema_err_constant_storage_not_static"]]
+        ["func f()->s32 { discard pid()\n    Swag.panic(\"told\", #curlocation) }\nconst A = #run f()", "told"],
+        ["func f()->*s32 { discard pid()\n    var x = 1_s32\n    return cast(*s32, cast(u64, ref x)) }\nconst A = #run f()", "sema_err_constant_storage_not_static"]]
     for item in Cases
     {
         let message = messageOf(withForeign(String.join(item[0], "\n#main {}")))
@@ -120,16 +121,20 @@ func messageOf(source: string)->String
         struct Pick { get: func()->s32
         order: Compare }
         const Picks: [2] Pick = [{ref three, ref backwards}, {ref four, ref upwards}]
-        func area(shape: IShape)->s32 { discard pid(); return shape.area() + shape.double() }
-        func pick(i: u64)->Pick { discard pid(); return Picks[i] }
-        func call(i: u64)->s32 { discard pid(); return Picks[i].get() }
+        func area(shape: IShape)->s32 { discard pid()
+            return shape.area() + shape.double() }
+        func pick(i: u64)->Pick { discard pid()
+            return Picks[i] }
+        func call(i: u64)->s32 { discard pid()
+            return Picks[i].get() }
         func sortedBy(i: u64)->[3] s32
         {
         var values: [3] s32 = [2, 3, 1]
         qsort(ref values[0], 3, 4, Picks[i].order)
         return values
         }
-        const Area = #run { var a = Square{3}; return area(a) }
+        const Area = #run { var a = Square{3}
+            return area(a) }
         const Kept = #run pick(1)
         const Called = #run call(1) + call(0)
         const Down = #run sortedBy(0)

@@ -43,7 +43,12 @@ private func endedBy(program: *Semantic.Program, name: string)->String
         impl Tree { mtd opDrop() where never panics { .under = null } }
         struct Pool { bytes: maybe [*] u8 }
         impl Pool { mtd opDrop() where drops Bag where never panics { .bytes = null } }
-        #main { var a: Holder; var b: Row; var c: Tree; var d: Pool; discard a.plain.value + b.leaves[0].value + c.leaf.value; discard d.bytes }
+        #main { var a: Holder
+            var b: Row
+            var c: Tree
+            var d: Pool
+            discard a.plain.value + b.leaves[0].value + c.leaf.value
+            discard d.bytes }
         """
 
     var file = SourceFile.fromText("t.swg", Text)

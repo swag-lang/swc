@@ -165,7 +165,8 @@ const Provider = """
     #[Swag.CallingConvention(.C)]
     {
     func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
-    func addTo(value: s32)->s32 { total += abs(value); return total }
+    func addTo(value: s32)->s32 { total += abs(value)
+        return total }
     }
 
     """

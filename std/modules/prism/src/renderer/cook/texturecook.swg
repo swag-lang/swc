@@ -53,13 +53,6 @@ impl TextureCook
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
 
-    // Vulkan format numbers used by the streamed level index.
-    const VkFormatRgba8 = 37_u32
-    const VkFormatBc1   = 133_u32
-    const VkFormatBc4   = 139_u32
-    const VkFormatBc5   = 141_u32
-    const VkFormatBc7   = 145_u32
-
     func create(enabled: bool, format: TextureFormat, linearLight: bool)->TextureCook
     {
         return {enabled: enabled, cacheable: enabled, format: format, linearLight: linearLight}
@@ -99,18 +92,6 @@ impl TextureCook
         let build = buildIdentity()
         result.addParameter("build", build.toSlice())
         return result
-    }
-
-    func vkFormat(format: TextureFormat)->u32
-    {
-        switch format
-        {
-        case .Bc1: return VkFormatBc1
-        case .Bc4: return VkFormatBc4
-        case .Bc5: return VkFormatBc5
-        case .Bc7: return VkFormatBc7
-        default:   return VkFormatRgba8
-        }
     }
 
     // Returns whether `descriptor` describes a cooked texture this cook could have written.
@@ -1072,7 +1053,7 @@ internal impl ImageStreaming
         var descriptor: CookedTextureDescriptor
         Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
         let format = descriptor.format == cast(u32, image.cook.format) ? image.cook.format : image.cook.candidate
-        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, TextureCook.vkFormat(format), normalZ: format == .Bc5}
+        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format, normalZ: format == .Bc5}
         let first = descriptor.levels > 1 ? 1_u32 : 0_u32
         if index.partCount(resource) != descriptor.levels - first
         {

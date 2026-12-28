@@ -201,9 +201,9 @@
     let source =
         """
             #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
-            func take(count: s32, v: #simd [4] s32);
+            func take(count: s32, v: #simd [4] s32)
             #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
-            func give()->#simd [4] f32;
+            func give()->#simd [4] f32
             #main { }
             """
     let expected =
@@ -276,7 +276,7 @@
             func one(v: F32x3)->f32 => v.x + v.y + v.z
             func pick(_: F32x3)->string => "vector"
             func pick(_: f32)->string => "number"
-            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n"); }
+            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n") }
             #main
             {
                 let a: F32x3 = [1, 2, 2]
@@ -285,16 +285,36 @@
                 let run: F32x4 = x
                 let bytes: U8x32 = 7
                 const K: F32x4 = 0.25
-                show(half); Swag.print(run.w, bytes[31], K.w, "\\n")
-                show(a + [1, 1, 1]); show([x, 1, 1] - a); show(a * [x, x + 1, 0.5]); show([1, 1, 1] - a * 2)
-                var b = a; b = 0; show(b); b = x; show(b); b *= [1, 2, 3]; show(b)
+                show(half)
+                Swag.print(run.w, bytes[31], K.w, "\\n")
+                show(a + [1, 1, 1])
+                show([x, 1, 1] - a)
+                show(a * [x, x + 1, 0.5])
+                show([1, 1, 1] - a * 2)
+                var b = a
+                b = 0
+                show(b)
+                b = x
+                show(b)
+                b *= [1, 2, 3]
+                show(b)
                 let v: F32x3 = [1, 2, 3] + 2_f32
                 show(v)
-                show(clamp(a, 0, 1.5)); show(clamp(1.5, a, 2)); show(gray(x)); Swag.print(one(2), pick(1), pick(a), "\\n")
-                let l = Light{color: 1}; show(l.color); Swag.print(l.power.z, "\\n")
-                let both: [2] F32x3 = [0, 1]; show(both[1]); let many: [3] F32x2 = 4; Swag.print(many[2].y, "\\n")
-                show(x > 2 ? a : 0); show(x > 2 ? [1, 2, 3] : a)
-                show(cast(F32x3, x)); show((a + [1, 1, 1]) * [2, 2, 2])
+                show(clamp(a, 0, 1.5))
+                show(clamp(1.5, a, 2))
+                show(gray(x))
+                Swag.print(one(2), pick(1), pick(a), "\\n")
+                let l = Light{color: 1}
+                show(l.color)
+                Swag.print(l.power.z, "\\n")
+                let both: [2] F32x3 = [0, 1]
+                show(both[1])
+                let many: [3] F32x2 = 4
+                Swag.print(many[2].y, "\\n")
+                show(x > 2 ? a : 0)
+                show(x > 2 ? [1, 2, 3] : a)
+                show(cast(F32x3, x))
+                show((a + [1, 1, 1]) * [2, 2, 2])
             }
             """
     let expected =
@@ -339,13 +359,18 @@
             func lerp(x, y, factor: f32)->f32 => x + (y - x) * factor
             func lerp(x, y: F32x3, factor: f32)->F32x3 => x + (y - x) * factor
             func lerp(x, y, factor: F32x4)->F32x4 => x + (y - x) * factor
-            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n"); }
+            func show(v: F32x3) { Swag.print(v.x, " ", v.y, " ", v.z, "\\n") }
             #main
             {
                 let a: F32x3 = [1, -2, 2]
                 let q: F32x4 = [1, -2, 2, 0]
-                show(max(a, 0)); show(max(1.5, a)); Swag.print(max(1, 2), max(1_f32, 2.5), "\\n"); show(max(a, 0, 1))
-                show(lerp(a, 0, 0.5)); show(lerp(a, [1, 1, 1], 0.5)); Swag.print(lerp(q, 0, 0.5).z, lerp(1, 2, 0.5), "\\n")
+                show(max(a, 0))
+                show(max(1.5, a))
+                Swag.print(max(1, 2), max(1_f32, 2.5), "\\n")
+                show(max(a, 0, 1))
+                show(lerp(a, 0, 0.5))
+                show(lerp(a, [1, 1, 1], 0.5))
+                Swag.print(lerp(q, 0, 0.5).z, lerp(1, 2, 0.5), "\\n")
             }
             """
     let expected =

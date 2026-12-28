@@ -443,17 +443,16 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.024 — Verify water optics against controlled radiance references
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: extend the [surface tests](../std/modules/prism/tests/cases/functional/water.swg)
-  and [caustic tests](../std/modules/prism/tests/cases/functional/watercaustics.swg)
-  with a flat interface between uniform emitters. Disable glints, foam, exposure changes
-  and capillary slopes. Isolate reflected light, direct transmission and in-scattering
-  in linear HDR. Sweep incidence from both media and bracket the critical angle.
-- Evidence: index 1.333 gives 2.0373% normal-incidence reflectance and 48.6066° critical
-  incidence from water. A matched camera crossing also exercises the near-plane mask.
-- Done when: assert Fresnel, total internal reflection and RGB attenuation within declared
-  reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
-  opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
-  values and isolate radiance discontinuities from changes in sample coverage.
+- Next: sweep a camera through the near-plane mask with a fixed emitter behind the
+  surface and an opaque foreground edge. Compare per-pixel linear radiance and mask
+  coverage in a paired orthographic and perspective replay at MSAA 1× and 4×.
+- Evidence: the [flat-interface probes](../std/modules/prism/tests/helpers/water/helpers.swg)
+  isolate reflection, transmission and turbid in-scattering on CPU and Vulkan. The sweep
+  on either side resolves the 2.0373% normal-incidence reflectance and brackets the 48.6066°
+  critical angle. The measured-path probe also checks foreground extinction at the near plane.
+- Done when: the crossing replay isolates radiance discontinuities from changes in sample
+  coverage, with numerical tolerances for both. Reject nonfinite values in clear and turbid
+  water and record how the reference treats rays that miss the opaque foreground.
 - Related: std.prism.materials.008, std.prism.materials.019
 
 ### std.prism.validation.025 — Separate steady sky, animated environment and fog costs

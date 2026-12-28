@@ -191,7 +191,7 @@ private func errors(text: string)->String
 #test
 {
     // Any prefix of a source parses to its end, whatever it cuts.
-    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2], b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break; default: break } } } }\n"
+    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2], b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break\n    default: break } } } }\n"
     for length in text.count
     {
         let source = SourceFile.fromText("test.swg", text[0 until length])

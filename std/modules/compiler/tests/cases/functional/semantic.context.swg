@@ -230,7 +230,8 @@
         if x > 0 { return x }
         stop()
         }
-        #main { Swag.print(find(4), " "); Swag.print(find(-1)) }
+        #main { Swag.print(find(4), " ")
+            Swag.print(find(-1)) }
 
         """, "4 [panic at 6:1: stop]")
     expectOutput("""
@@ -482,7 +483,8 @@
                     var wanted = Swag.AllocatorRequest{size: sizes[at], alignment: at & 1 ? 4096 : 0}
                     heap.alloc(ref wanted)
                     blocks[at] = wanted.address
-                    if blocks[at] == null { bad += 1; continue }
+                    if blocks[at] == null { bad += 1
+                        continue }
                     if at & 1 and cast(u64, blocks[at]) & 4095 != 0 { bad += 1 }
                     let bytes = cast([*] u8, unwrap blocks[at])
                     bytes[0]             = cast(u8, at + 1)

@@ -50,7 +50,7 @@ func onlyError(source: string)->String
 // The functions of a host source become host functions of the module, called by name.
 #test
 {
-    let host   = SourceFile.fromText("host.swg", "namespace Game { func damage(target: s32, amount: f32)->bool; }")
+    let host   = SourceFile.fromText("host.swg", "namespace Game { func damage(target: s32, amount: f32)->bool }")
     let script = SourceFile.fromText("script.swg", "func hit(x: s32)->bool => Game.damage(x, 2.5)")
     var one, two: SyntaxUnit
     one.parse(ref host)

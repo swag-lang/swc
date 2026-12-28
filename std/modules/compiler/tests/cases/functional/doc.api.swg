@@ -608,7 +608,7 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
 {
     var known = KnownNames{}
     var sample: DocSample
-    sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other(); return a.count(.Fast) }")
+    sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other()\n    return a.count(.Fast) }")
     Swag.require(Doc.makeModel(ref sample.input).unknown == 2)
     requireNoPart(sample.makePage(), "\">count</a>")
 

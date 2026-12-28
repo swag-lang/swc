@@ -7,17 +7,24 @@
             struct O { v: s32, a: maybe *O }
             impl O {
               #[Swag.Implicit]
-              mtd opSet(k: s32) { .v = k; .a = me; Swag.print("set ") }
+              mtd opSet(k: s32) { .v = k
+                  .a = me
+                  Swag.print("set ") }
               mtd opDrop() { Swag.print("~", .v, " ") }
-              mtd opPostMove() { .a = me; Swag.print("move ") }
-              mtd opPostCopy() { .a = me; Swag.print("copy ") }
+              mtd opPostMove() { .a = me
+                  Swag.print("move ") }
+              mtd opPostCopy() { .a = me
+                  Swag.print("copy ") }
             }
             struct H { o: O }
-            func make()->O { let r: O = 7; return r }
+            func make()->O { let r: O = 7
+                return r }
             func go(f: bool) { var h: H
               h.o = f ? 3 : make()
               Swag.print("| ") }
-            #main { go(true); Swag.print("\\n"); go(false) }
+            #main { go(true)
+                Swag.print("\\n")
+                go(false) }
             """
     expectOutput(source, "set move ~0 move | ~3 \nset move move ~0 move | ~7 ")
 }
@@ -29,16 +36,23 @@
             struct O { v: s32, a: maybe *O }
             impl O {
               #[Swag.Implicit]
-              mtd opSet(k: s32) { .v = k; .a = me; Swag.print("set ") }
+              mtd opSet(k: s32) { .v = k
+                  .a = me
+                  Swag.print("set ") }
               mtd opDrop() { Swag.print("~", .v, " ") }
-              mtd opPostMove() { .a = me; Swag.print("move ") }
-              mtd opPostCopy() { .a = me; Swag.print("copy ") }
+              mtd opPostMove() { .a = me
+                  Swag.print("move ") }
+              mtd opPostCopy() { .a = me
+                  Swag.print("copy ") }
             }
-            func make()->O { let r: O = 7; return r }
+            func make()->O { let r: O = 7
+                return r }
             func go(f: bool) { var h = f ? make() : make()
               Swag.print("| ")
               let q: O = f ? 3 : 4 }
-            #main { go(true); Swag.print("\\n"); go(false) }
+            #main { go(true)
+                Swag.print("\\n")
+                go(false) }
             """
     expectOutput(source, "set move copy ~7 | set move ~3 ~7 \nset move copy ~7 | set move ~4 ~7 ")
 }

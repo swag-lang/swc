@@ -2285,15 +2285,15 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: exercise catalogue slot reuse on a native GPU with material changes and delayed
   proxy publication. Measure reserved and retiring geometry, images and traced proxies
   independently.
-  Extend the replacement control from 32 to 128 and 1,000 regions over three
-  laps with a fixed live window. Compare append-only and reused slots, tracking
-  catalogue, mapping, retained file and decode ownership after each lap. Hold a
-  reader past replacement and check the old generation cannot publish into the new one.
 - Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
   CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
   mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
   A sealed catalogue reuses two inactive slot ranges across two laps of the same
   route. It retains 682 primitive and stream rows while the active cut draws one root.
+  Three laps over 128 and 1,000 smaller regions retain two sealed slots, ten file
+  descriptors and 10,520 counted bytes. The append-only control reaches 5,260,000 bytes
+  at 1,000 regions. Each lap ends with zero outstanding decode owners. The old file
+  stays readable while the slot publishes the new material and vertex data.
   [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.
   If growth exceeds it, retire distant catalogues after the last reader and remount on

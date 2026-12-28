@@ -145,7 +145,7 @@ struct MethodConstShadowHolder!{T, N: s32} {}
 
 impl MethodConstShadowHolder
 {
-    func localUsesMethodConst!{N: s32}(const me)->bool
+    mtd const localUsesMethodConst!{N: s32}()->bool
     {
         struct Local
         {

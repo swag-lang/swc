@@ -159,14 +159,14 @@ struct RefWindow!{T, Count: s32}
 
 impl RefWindow
 {
-    func at!{Index: s32}(const me)->T
+    mtd const at!{Index: s32}()->T
         when Index >= 0
         when Index < Count
     {
         return me.values[Index]
     }
 
-    func sameSample!{U = T}(const me, other: U)->U
+    mtd const sameSample!{U = T}(other: U)->U
         when Count > 0
         when T == U
     {

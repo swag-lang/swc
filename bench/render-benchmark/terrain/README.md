@@ -128,14 +128,27 @@ messages.
 
 ### Align ground cover to relief
 
-The flight aligns both meshes and directional impostors to the same published terrain relief.
-The nearest patches retain their scalar height samples. Each representation keeps the original
-scatter height for use after the patch fades away.
+The flight aligns meshes and directional impostors to the same published terrain surface.
+Visible terrain tiles retain their base height lattices and the generated patches retain their
+scalar relief samples. As a patch fades, both representations return to the base triangles of the
+visible tile.
 
 In one native Release fixture with 1,000 visible placements on an 8 m tile, the first alignment
 took 109 µs. The four calls that moved instances during the retreat took 97–137 µs each.
 The measurement covers the CPU placement update after terrain publication and excludes drawing and
 the height readback. A call with the same published patch skips the placement loop.
+
+A 40-frame descent at 160 × 90 on SoftGpu CPU with coarse anchors enabled reached 3,327
+detailed instances and 4,382 impostors. The whole scatter update took 0.763 ms at the median,
+3.022 ms at p95 and 8.322 ms at the maximum. These samples include requests, visibility
+handoffs and alignment. The cut completed eight splits and twelve merges and stayed within
+the geometry and image budgets. The run started with an empty shader cache and excluded
+camera warm-up from the timings.
+
+```text
+ea46090b2fe8b818d9ee914497489fea7d5e5df04a50ffe4f25e2a5a9b2da459  flight-macro-0.terrain
+90b95acd63c30c99c7cf875aeb9bf882a8533abcd00c74907b14de9b99ee12c8  flight-macro-1.terrain
+```
 
 ### Measure streaming in flight
 

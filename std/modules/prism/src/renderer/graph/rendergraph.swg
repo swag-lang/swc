@@ -53,7 +53,7 @@ enum GraphUsage
 impl GraphUsage
 {
     // Reports whether the usage writes the resource.
-    func isWrite(me)->bool => me == .ColorTarget or
+    mtd isWrite()->bool => me == .ColorTarget or
                               me == .StorageWrite or
                               me == .CopyDest or
                               me == .DepthTarget or

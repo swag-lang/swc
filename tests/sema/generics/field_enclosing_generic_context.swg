@@ -175,7 +175,7 @@ struct AnonymousUnionFieldHolder!{T}
 
 impl MethodBufferContext
 {
-    func makeWithDistinctName!{X}(const me)->Buffer
+    mtd const makeWithDistinctName!{X}()->Buffer
     {
         var data: Buffer
         return data

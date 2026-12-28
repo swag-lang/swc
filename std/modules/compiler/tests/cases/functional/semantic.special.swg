@@ -2039,7 +2039,7 @@ using Core
     let source =
         """
             struct Point { x: s32 }
-            impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }
+            impl Point { mtd opUnary!{op: Swag.Operator}()->Point => {-me.x} }
             #main { let a = Point{4}
              Swag.print(a.x) }
             """

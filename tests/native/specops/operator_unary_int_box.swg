@@ -11,7 +11,7 @@ struct IntUnaryBox!{T}
 
 impl IntUnaryBox
 {
-    func opUnary!{op: Swag.Operator}(const me)->IntUnaryBox!{T}
+    mtd const opUnary!{op: Swag.Operator}()->IntUnaryBox!{T}
         when op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op

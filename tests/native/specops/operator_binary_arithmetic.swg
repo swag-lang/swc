@@ -35,7 +35,7 @@ impl GenBinaryPair
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->GenBinaryPair!{T}
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->GenBinaryPair!{T}
         when op == .Add or op == .Sub or op == .Mul or op == .Div or op == .Mod
     {
         #static switch op

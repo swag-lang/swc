@@ -39,7 +39,7 @@ enum ResourceState
 impl ResourceState
 {
     // Reports whether the state lets the GPU write the resource.
-    func isWrite(me)->bool
+    mtd isWrite()->bool
     {
         switch me
         {

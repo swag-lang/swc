@@ -209,45 +209,48 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null, lightView: maybe *const LightView = null, pickOnly = false) fail
     {
-        // Coverage and the set of light integrals select the forward pipelines.
-        let multisample     = .settings.samples > 1
-        let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
-        var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
-        var pointLightsOnly = .lighting and
-                              not .settings.neutralLighting and
-                              not .settings.shadows.enabled and
-                              not hasSun and
-                              world.lightCount() > 0
-        let viewport = pointLightsOnly and lightView ? LightViewport.from(deref lightView, world) : LightViewport{}
-        for ref light in world.lights.records where light.live
+        .multisample = .settings.samples > 1
+        if not pickOnly
         {
-            let area = light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
-            punctualOnly = punctualOnly and not area
-            if pointLightsOnly and (area or light.kind != .Point)
+            // Coverage and the set of light integrals select the forward pipelines.
+            let hasSun          = .settings.solarSky.enabled and not .settings.neutralLighting and .solarSun.live
+            var punctualOnly    = .settings.environmentIntensity == 0 and not hasSun
+            var pointLightsOnly = .lighting and
+                                  not .settings.neutralLighting and
+                                  not .settings.shadows.enabled and
+                                  not hasSun and
+                                  world.lightCount() > 0
+            let viewport = pointLightsOnly and lightView ? LightViewport.from(deref lightView, world) : LightViewport{}
+            for ref light in world.lights.records where light.live
             {
-                // Use the same conservative bound as the cluster lists the shader reads.
-                pointLightsOnly = lightView and light.kind != .Directional and not viewport.boundOf(deref light).onScreen
+                let area = light.extentX > 0 or light.kind == .Tube or light.kind == .Rect or light.kind == .Disk
+                punctualOnly = punctualOnly and not area
+                if pointLightsOnly and (area or light.kind != .Point)
+                {
+                    // Use the same conservative bound as the cluster lists the shader reads.
+                    pointLightsOnly = lightView and light.kind != .Directional and not viewport.boundOf(deref light).onScreen
+                }
+
+                if not punctualOnly and not pointLightsOnly
+                {
+                    break
+                }
             }
 
-            if not punctualOnly and not pointLightsOnly
-            {
-                break
-            }
+            .punctualOnly    = punctualOnly
+            .pointLightsOnly = pointLightsOnly
         }
 
-        .multisample                   = multisample
-        .punctualOnly                  = punctualOnly
-        .pointLightsOnly               = pointLightsOnly
         .visibilityFrame               = false
         .visibilityInGBuffer           = false
         .visibilityRaster.active       = false
         .visibilityRaster.countedFrame = false
-        .meshFrame                     = .meshClustersFor(ref .settings)
-        try .expandClusterDraws(world, viewProjection, screenSpace, frame)
+        .meshFrame                     = not pickOnly and .meshClustersFor(ref .settings)
+        try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
 
-        .visibilityFrame = .supportsVisibilityBuffer() and
+        .visibilityFrame = not pickOnly and .supportsVisibilityBuffer() and
                            VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
 
         // A fog-only view can keep its depth and fog passes alongside a separate visibility
@@ -312,8 +315,8 @@ internal impl Renderer
 
             // A cluster of the camera's cut draws its packed page through the paged pipelines.
             let paged     = pageLevel != NoLevel and .meshLevels[pageLevel].packed
-            let pipelines = try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
-            if not try .cameraPipelinesReady(pipelines)
+            let pipelines = pickOnly ? CameraPipelines{} : try .cameraPipelines(gpu, mirrored, deformed, cellFade != 0, screenSpace, paged)
+            if not pickOnly and not try .cameraPipelinesReady(pipelines)
             {
                 continue
             }
@@ -403,7 +406,7 @@ internal impl Renderer
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
             if fading
             {
-                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, incomingMask, key})
+                .fadeDraws.add({source: cast(u32, kept), level: choice.next, fade: incomingMask, transparent: transparent, key: key})
                 .drawnTriangles += .meshLevels[choice.next].indexCount / 3
             }
 
@@ -422,7 +425,7 @@ internal impl Renderer
             let item = .drawItems[fade.source]
             .drawItems.add(item)
             .drawPipelines.add(state)
-            if state.depth == PipelineCache.Missing
+            if fade.transparent
             {
                 .transparentKeys.add(fade.key | index)
             }

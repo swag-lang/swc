@@ -135,7 +135,8 @@ impl Renderer
                           targetHeight,
                           picking: true,
                           screenSpace: false,
-                          advanceLevels: false)
+                          advanceLevels: false,
+                          pickOnly: true)
         try .preparePickingTarget(targetWidth, targetHeight)
         try .uploadDrawTable(world)
 

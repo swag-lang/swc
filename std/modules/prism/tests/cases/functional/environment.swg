@@ -15,7 +15,7 @@ func countCommands(device: *const RecordingDevice, kind: Prism.CommandKind)->u32
 }
 
 // Returns a small equirectangular image of one radiance.
-func constantImage(radiance: Vector3)->Pixel.Image
+internal func constantImage(radiance: Vector3)->Pixel.Image
 {
     var result = Pixel.Image.create(16, 8, .RGBF32)
     let texels = cast([*] f32, result.pixels.storage())

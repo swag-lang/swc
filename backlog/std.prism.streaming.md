@@ -2283,6 +2283,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: across 120 Release arrivals with the updated code, the table upload measured
   3.79 ms at p50, 15.14 ms at p95 and 23.80 ms at p99. Five arrivals exceeded 18 ms.
   A separate diagnostic found CPU mirror and upload work in the remaining outliers.
+- Evidence: reusing the hierarchy over unchanged slots during a burst reduced the llvmpipe
+  culling median from 19.50 to 10.34 ms and its p95 from 36.75 to 21.05 ms. The GPU scans
+  the new slots alongside the tree and switches to a full scan if the old prefix changes.
+  The paired replay kept all 40 draw-table uploads under 18 ms after this change.
 - Next: reduce the remaining publication outliers. Measure fallback culling, GPU handoff
   and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation

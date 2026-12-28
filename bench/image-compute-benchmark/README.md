@@ -31,6 +31,65 @@ run full-image parity, including all 256 input byte values for gamma and contras
 python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
 ```
 
+## Eleven host operations on a 4096 × 4096 image
+
+Run `pixelperf.swgs` from the repository root in a fresh process for each device.
+The CPU path skips Vulkan. The optional `quick` argument changes only the side length to 256.
+On Linux with a checkout-local release compiler, run the following commands.
+
+```sh
+swc=tools/compiler/swc/.output/release/swc
+script=bench/image-compute-benchmark/pixelperf.swgs
+"$swc" run -f "$script" -e native -bc release --run-arg quick
+"$swc" run -f "$script" -e native -bc release
+"$swc" run -f "$script" -e native -bc release --run-arg gpu
+```
+
+Set `SWAG_VULKAN_ADAPTER` to a case-sensitive substring of the Vulkan adapter name to select a card.
+For example, with `swc` on PATH in PowerShell, run each adapter separately.
+
+```powershell
+$env:SWAG_VULKAN_ADAPTER = "Iris"
+swc run -f bench/image-compute-benchmark/pixelperf.swgs -e native -bc release --run-arg gpu
+$env:SWAG_VULKAN_ADAPTER = "RTX 4050"
+swc run -f bench/image-compute-benchmark/pixelperf.swgs -e native -bc release --run-arg gpu
+```
+
+The source is straight RGBA8. Byte `i` starts at `(i * 31 + i / 7) & 255` using integer division,
+then every alpha byte becomes 255. Each round copies the original into a fresh target before
+starting the clock. The timer includes the operation through its return to the host, including
+any compute context, pipeline and buffer setup, transfers and waits. The Vulkan device is shared
+across the run. Its startup time and peak allocated device bytes are reported separately.
+
+Each operation reports its first call and nearest-rank p50 and p95 in microseconds over seven
+subsequent calls (the fourth and seventh sorted durations). A device startup refusal reports
+the error type and exits unsuccessfully. An operation refusal reports its type and round
+(0 for the first call) and skips to the next operation without substituting CPU timings.
+
+### Historical Windows measurements
+
+Revision `86045f1078e6bb18301912a90175082b3417352e`, native release, 4096 × 4096 RGBA8.
+The original run reported the median of seven warm calls in **milliseconds**. Dashes mark
+unreported measurements. The follow-up report rounded GPU times for gamma and fade to whole milliseconds.
+The reports omitted first-call times, p95 and the reason for the RTX refusal.
+
+| Operation | CPU | Intel Iris Xe | NVIDIA RTX 4050 Laptop |
+| --- | ---: | ---: | ---: |
+| Invert | 1.9 | 42.5 | 41.4 |
+| Grayscale, factor 1 | 2.0 | 42.0 | 41.3 |
+| Gamma 2.2 | 2.1 | 44 | 41 |
+| Contrast 0.3 | — | — | — |
+| Lightness 0.2 | — | — | — |
+| Fill red | 1.3 | 26.2 | 24.2 |
+| Fade to red, factor 0.4 | 2.1 | 28 | 40 |
+| Gaussian blur 5 × 5 | 196 | 57 | 51 |
+| Bilinear resize to 2048 × 2048 | 14 | 56 | Refused |
+| Nearest resize to 2048 × 2048 | 1.0 | 16.9 | 24.8 |
+| Histogram, default options | 214 | 59 | 28 |
+
+In this run GPU placement shortened the Gaussian blur and histogram. The CPU finished each
+of the other measured operations sooner, with the input and result both in host memory.
+
 ## Physical inversion baseline
 
 Revision `a8d55dc0ec6ebab1833a2c4374c3ede63c17e607` on Windows 11 build 26300, native Release.

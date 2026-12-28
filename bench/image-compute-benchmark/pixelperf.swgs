@@ -1,0 +1,149 @@
+#import("core", location: "swag@std")
+#import("gpu", location: "swag@std")
+#import("pixel", location: "swag@std")
+
+using Core, Gpu, Pixel
+
+const Side      = 4096
+const WarmCount = 7
+
+func elapsedUs(start: u64)->u64 => (Time.monotonicTicks() - start) * 1_000_000 / Time.monotonicFrequency()
+
+func makeSource(side: s32)->Image
+{
+    var image = Image.create(side, side, .RGBA8)
+    for index in image.pixels.count
+    {
+        image.pixels[index] = cast(u8, (index * 31 + index / 7) & 255)
+    }
+
+    for index in image.pixels.count / 4
+    {
+        image.pixels[index * 4 + 3] = 255
+    }
+
+    return #move image
+}
+
+enum Operation
+{
+    Invert
+    Grayscale
+    Gamma
+    Contrast
+    Lightness
+    Fill
+    Fade
+    Gaussian5x5
+    ResizeHalfBilinear
+    ResizeHalfNearest
+    Histogram
+}
+
+func apply(op: Operation, target: *Image, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice)->Swag.ComputePlacement fail
+{
+    switch op
+    {
+    case .Invert:      return try target.invert(placement, device)
+    case .Grayscale:   return try target.grayscale(1.0, placement, device)
+    case .Gamma:       return try target.gamma(2.2, placement, device)
+    case .Contrast:    return try target.contrast(0.3, placement, device)
+    case .Lightness:   return try target.lightness(0.2, placement, device)
+    case .Fill:        return try target.fill(Color.fromArgb(Argb.Red), placement, device)
+    case .Fade:        return try target.fade(Color.fromArgb(Argb.Red), 0.4, placement, device)
+    case .Gaussian5x5: return try target.applyKernel(.GaussianBlur5x5, placement, device)
+    case .ResizeHalfBilinear:
+        return try target.resize(target.width / 2, target.height / 2, .Bilinear, placement, device)
+    case .ResizeHalfNearest:
+        return try target.resize(target.width / 2, target.height / 2, .Nearest, placement, device)
+    case .Histogram:
+        let result = try target.histogram({}, placement, device)
+        return result.placement
+    }
+}
+
+func reportFailure(error: any)
+{
+    Console.print(" error=", Swag.kindOf(error).fullname)
+    if error is Gpu.VulkanStartupError as startup
+    {
+        Console.print(" reason=", startup.reason)
+    }
+    else if error is ImageProcessingError as refused
+    {
+        Console.print(" message=", refused.message)
+    }
+    else if error is Errors.BadParameterError as invalid
+    {
+        Console.print(" message=", invalid.message)
+    }
+    Console.print("\n")
+}
+
+func measure(op: Operation, source: *const Image, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice)
+{
+    var first: u64
+    var samples: [WarmCount] u64
+    for round in WarmCount + 1
+    {
+        // Preserve the original benchmark boundary. The fresh image copy precedes the timer.
+        var target = deref source
+        let started = Time.monotonicTicks()
+        var failure: Swag.Error
+        let actual = catch apply(op, ref target, placement, device) into failure orelse .Auto
+        if not failure.isEmpty()
+        {
+            Console.printf("op=% request=% refused=true round=%", op, placement, round)
+            reportFailure(unwrap failure.value())
+            return
+        }
+
+        let duration = elapsedUs(started)
+        Swag.require(actual == placement)
+        if round == 0
+        {
+            first = duration
+        }
+        else
+        {
+            samples[round - 1] = duration
+        }
+    }
+
+    Slice.sort(samples)
+    Console.printf("op=% actual=% first_us=% p50_us=% p95_us=% samples=%\n",
+                   op, placement, first, samples[WarmCount / 2], samples[WarmCount - 1], WarmCount)
+}
+
+#main
+{
+    let side = Env.hasArgument("quick") ? 256 : Side
+    let placement: Swag.ComputePlacement = Env.hasArgument("gpu") ? .Gpu : .Cpu
+    let source = makeSource(side)
+    Console.printf("width=% height=% format=RGBA8 request=%\n", side, side, placement)
+    var device: maybe *Gpu.VulkanDevice
+    if placement == .Gpu
+    {
+        let started = Time.monotonicTicks()
+        catch { device = try Gpu.VulkanDevice.open({requireHardwareCompute: true}) } as error
+        {
+            Console.printf("startup_us=% refused=true", elapsedUs(started))
+            reportFailure(error)
+            Env.exit(1)
+        }
+        let startup = elapsedUs(started)
+        let adapter: Gpu.IDevice = unwrap device
+        Console.printf("device=\"%\" startup_us=%\n", adapter.features().name, startup)
+    }
+    defer if let opened = device { Gpu.VulkanDevice.close(opened) }
+
+    for op in [Operation.Invert, .Grayscale, .Gamma, .Contrast, .Lightness, .Fill, .Fade,
+               .Gaussian5x5, .ResizeHalfBilinear, .ResizeHalfNearest, .Histogram]
+    {
+        measure(op, ref source, placement, device)
+    }
+    if let opened = device
+    {
+        Console.printf("peak_device_bytes=%\n", opened.stats().peakAllocatedBytes)
+    }
+}

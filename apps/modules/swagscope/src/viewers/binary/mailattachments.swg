@@ -63,7 +63,7 @@ func extractMailAttachments(report: *const Report, folder: string)->MailExtractR
         let original = attachmentFileName(attachment.name.toString(), index)
         var name     = original
         var copy     = 1_u32
-        while true
+        for
         {
             var duplicate = false
             for other in used where Utf8.compare(other.toString(), name.toString(), .Latin1NoCase) == 0

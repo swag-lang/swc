@@ -21,7 +21,7 @@ func flushPostponed(program: *Program)
     program.isFlushing = true
     var block, condition, checked = 0_u64
     var isLast = false
-    while true
+    for
     {
         applyUsings(program, isLast)
         while block < program.postponed.count and not isBlock(program, program.postponed[block])

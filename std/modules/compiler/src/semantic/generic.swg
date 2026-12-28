@@ -1141,7 +1141,7 @@ private func nameNode(body: *Body, node: NodeId)->NodeId
 {
     let tree = body.tree()
     var name = node
-    while true
+    for
     {
         switch tree.kindOf(name)
         {

@@ -48,7 +48,7 @@ const LinuxText = #raw """
     if file < 0 { return 0 }
     var rest:  [512] u8
     var total: u64
-    while true
+    for
     {
     let isKept = total < capacity
     let count  = System.read(cast(s32, file), isKept ? buffer + total : cast(u64, ref rest[0]), isKept ? capacity - total : 512)
@@ -379,7 +379,7 @@ const WindowsText = #raw """
 
     if isQuoted and line[at] != 0 { at += 1 }
     addByte(ref text, 0)
-    while true
+    for
     {
     while line[at] == Space or line[at] == Tab { at += 1 }
     if line[at] == 0 { break }
@@ -679,7 +679,7 @@ const NativeText = #raw """
     {
     var at    = from
     var shift = 0_u32
-    while true
+    for
     {
     let byte = at[0]
     deref number |= (cast(u32, byte) & 127) << shift

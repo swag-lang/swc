@@ -129,7 +129,7 @@ impl Container
             }
 
             // Consecutive placements can reuse their decoded source without changing layer order.
-            while true
+            for
             {
                 compositeOverlay(ref result, ref source, overlay.offsets[index])
                 index += 1

@@ -145,7 +145,7 @@ func collectFbx(path: string, collector: *ContentsCollector) fail
 
     let wide = readContentsNumber(bytes, 23, 4) >= 7500
     var at   = HeaderSize
-    while true
+    for
     {
         let root = readFbxNode(bytes, at, wide)
         if not root.end
@@ -160,7 +160,7 @@ func collectFbx(path: string, collector: *ContentsCollector) fail
         }
 
         var objectAt = root.children
-        while true
+        for
         {
             let object = readFbxNode(bytes, objectAt, wide)
             if not object.end
@@ -177,7 +177,7 @@ func collectFbx(path: string, collector: *ContentsCollector) fail
             var name: string = ""
             var data         = cast([..] const u8, "")
             var fieldAt      = object.children
-            while true
+            for
             {
                 let one = readFbxNode(bytes, fieldAt, wide)
                 if not one.end

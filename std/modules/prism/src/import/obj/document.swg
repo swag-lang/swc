@@ -384,7 +384,7 @@ impl Document
         var fields: [3] s64
         var field  = 0
         var offset = 0_u64
-        while true
+        for
         {
             let number = parseIndex(token, offset)
             fields[field] = number.value

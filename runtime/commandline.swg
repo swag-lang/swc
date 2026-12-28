@@ -53,7 +53,7 @@ func __splitWindowsCommandLine(commandLine: string, storage: *void)->[..] const 
         offset += 1
     }
 
-    while true
+    for
     {
         // Close the argument just read, then look for the next one.
         arguments[count] = Swag.makeString(start, cast(u64, target - start))

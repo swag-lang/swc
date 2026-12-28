@@ -443,7 +443,7 @@ impl PageLayout
         var token:  Package.Token
         var inSection = false
         var inFormer  = false     // Inside the properties a tracked change replaced.
-        while true
+        for
         {
             if not inSection and not inFormer
             {

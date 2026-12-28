@@ -1379,7 +1379,7 @@ private impl PacketDecoder
             var sizes: [2] u64
             for index in 2
             {
-                while true
+                for
                 {
                     if offset >= config.count
                     {

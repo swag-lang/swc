@@ -644,7 +644,7 @@ impl RichEditCtrl
             firstBlank = false
             var scanIndex = cp.lineIndex
             var scanPos   = cp.charPosInLine
-            while true
+            for
             {
                 let scanLine = unwrap .lines[scanIndex]
                 while scanPos

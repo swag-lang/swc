@@ -534,7 +534,7 @@ private func decodeTiles(state: *FrameState, spans: [..] [..] const u8) fail
     {
         let state  = tile.state
         let layout = ref state.header.tiles
-        while true
+        for
         {
             let index = Atomic.add(nextTile, 1)
             if index >= spans.count

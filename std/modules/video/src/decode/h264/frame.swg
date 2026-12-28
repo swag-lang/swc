@@ -396,7 +396,7 @@ impl Frame
 
         .progressLock.lock()
         .progressWaiters += 1
-        while true
+        for
         {
             value = Atomic.get(progress)
             if value >= rows or value == FrameProgressFailed

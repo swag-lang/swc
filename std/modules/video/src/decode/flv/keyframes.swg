@@ -185,7 +185,7 @@ func readKeyframes(bytes: [..] const u8)->Array!{Keyframe} fail
         return result
     }
 
-    while true
+    for
     {
         let name = try reader.nextProperty()
         if not name.count
@@ -207,7 +207,7 @@ func readKeyframes(bytes: [..] const u8)->Array!{Keyframe} fail
     }
 
     var times, positions: Array!{f64}
-    while true
+    for
     {
         let name = try reader.nextProperty()
         if not name.count

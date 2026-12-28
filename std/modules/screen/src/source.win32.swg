@@ -518,7 +518,7 @@ impl NativeSource
         if allowDeferred and .hasLast
         {
             let deadline = readbackStart + 12_000
-            while true
+            for
             {
                 mapStatus = context.lpVtbl.Map(context, resource, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, ref mapped)
                 if mapStatus != DXGI_ERROR_WAS_STILL_DRAWING or

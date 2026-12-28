@@ -464,7 +464,7 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
         reader.at      += 4
         streams        += 1
         block.capacity = level * 100000
-        while true
+        for
         {
             let high = try reader.read(24)
             let low  = try reader.read(24)

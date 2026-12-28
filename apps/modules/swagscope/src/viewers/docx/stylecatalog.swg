@@ -321,7 +321,7 @@ impl StyleCatalog
         var result: #returntype
         var chain:  Array!{u64}
         var current = index
-        while true
+        for
         {
             var repeated = false
             for previous in chain where previous == current

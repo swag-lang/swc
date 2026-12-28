@@ -31,7 +31,7 @@ using Core
     expect renderer.upload(ref scene)
     let streaming = unwrap renderer.meshStreaming
     Swag.require(streaming.meshes.count == 1 and streaming.meshes[0].cook.paged)
-    while true
+    for
     {
         // The guard of [[Core.Threading.waitUntil]] against a draw that never comes.
         Swag.require(watch.elapsedMilliseconds() < 600_000, "the cold paged mesh did not draw")

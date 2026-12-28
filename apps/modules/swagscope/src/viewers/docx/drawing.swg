@@ -151,7 +151,7 @@ private func slideMarkup(source: string, width, height: s64)->String
     var boxes          = 0_u64
     var hasBox         = false
     var tag:    string = "p:sp"
-    while true
+    for
     {
         let before = scan.offset
         if not scan.next(ref token)

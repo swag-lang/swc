@@ -373,7 +373,7 @@ private impl SbrBands
             // Take the highest border that the bands below the source end can reach.
             var index = last
             var odd   = 0_s32
-            while true
+            for
             {
                 border = master.borders[index]
                 odd    = (border - 2 + start) & 1

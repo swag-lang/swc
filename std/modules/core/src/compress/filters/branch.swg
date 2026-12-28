@@ -45,7 +45,7 @@ public func x86(data: [..] u8)
         {
             var source = Math.readLittleEndian!{u32}(data, at + 1)
             var dest   = 0_u32
-            while true
+            for
             {
                 dest = source - #wrap (here + #wrap 5)
                 if previousMask == 0

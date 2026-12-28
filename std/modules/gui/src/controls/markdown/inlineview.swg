@@ -334,7 +334,7 @@ impl InlineView
         let source = .text()
         var count: u64
         var from:  u64
-        while true
+        for
         {
             let match = Utf8.indexOf(source.toString(), text, from, .Latin1NoCase)
             if match == Swag.U64.Max

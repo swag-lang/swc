@@ -773,7 +773,7 @@ private impl Decoder
         }
 
         var size = ShortMarkerSize
-        while true
+        for
         {
             let value = try source.readByte()
             size += 1

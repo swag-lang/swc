@@ -1015,7 +1015,7 @@ impl BorrowInvIndexedOwner
 
     mtd slotBeforeBreak(condition: bool)->u8
     {
-        while true
+        for
         {
             let slot = .readSlot()
             if condition
@@ -1031,7 +1031,7 @@ impl BorrowInvIndexedOwner
     mtd slotAfterBreak()->u8
     {
         let slot = .readSlot()     // swc-expected-note {{sema_note_borrow_taken_here}}
-        while true
+        for
         {
             .grow()     // swc-expected-error {{sanity_err_borrow_invalidated}}
             break

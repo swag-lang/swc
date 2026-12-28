@@ -576,7 +576,7 @@ func changeWorld(thread: *const Threading.Thread)
         expect thread.init(ref changeWorld, run)
         expect thread.start()
         var seen = 0_f32
-        while true
+        for
         {
             let finished = Swag.atomicLoad(ref run.done) != 0
             let count    = run.handoff.receive(ref mirror)

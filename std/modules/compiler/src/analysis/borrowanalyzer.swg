@@ -147,7 +147,7 @@ impl BorrowAnalyzer
         .level   = level
         .isLeaky = false
         .prepare(function, false)
-        while true
+        for
         {
             if .table.hasMerged
             {

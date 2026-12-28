@@ -257,7 +257,7 @@ internal impl Layout
             fail UnsupportedFormatError{"XCF canvas row exceeds the packed image limit"}
         }
 
-        while true
+        for
         {
             let property = try input.prop()
             if not property.kind
@@ -303,7 +303,7 @@ private impl Layer
         result.height = try dimension(try input.word())
         result.kind   = try input.word()
         try input.skipName()
-        while true
+        for
         {
             let property = try input.prop()
             if not property.kind
@@ -476,7 +476,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
 
     let source   = ref layers[floating - 1]
     var channels = directory
-    while true
+    for
     {
         let offset = try channels.offset(layout.offsetBytes)
         if not offset
@@ -487,7 +487,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
         var channel: Input = {directory.bytes, offset}
         discard try channel.take(8)
         try channel.skipName()
-        while true
+        for
         {
             let property = try channel.prop()
             if not property.kind
@@ -562,7 +562,7 @@ internal impl IImageDecoder for Decoder
 
         var directory: Input = {buffer, layout.layerTable}
         var layers:    Array!{Layer}
-        while true
+        for
         {
             let offset = try directory.offset(layout.offsetBytes)
             if not offset

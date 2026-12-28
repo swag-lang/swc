@@ -807,7 +807,7 @@ impl MemoryChecker
         seen.start(.graph.regions.count)
         var region = .graph.find(place.region)
         var step   = 0_u64
-        while true
+        for
         {
             var word = .graph.regions[region].firstWord
             while word != NoValue

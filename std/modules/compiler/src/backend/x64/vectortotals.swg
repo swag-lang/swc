@@ -198,7 +198,7 @@ private impl Vectorizer
     mtd rootOf(index: u32, least: u8, isSigned: *bool)->u32
     {
         var at = index
-        while true
+        for
         {
             let op = ref .body().vectorOps[at]
             if op.shape != .Widen or sizeLog2(.body().vectorOps[op.a].type) < least

@@ -18,7 +18,7 @@ func sliceTestFirstMb(nal: [..] const u8)->u32
     Swag.require(nal.count >= 2)
     var bitPosition = 0_u64
     var zeroCount   = 0_u32
-    while true
+    for
     {
         Swag.require(1 + bitPosition / 8 < nal.count)
         let bit = (nal[1 + bitPosition / 8] >> cast(u8, 7 - bitPosition % 8)) & 1

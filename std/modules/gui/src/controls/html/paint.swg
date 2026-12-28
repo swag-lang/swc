@@ -1684,7 +1684,7 @@ impl HtmlPainter
         let children = .layout.constBox(box).children
         var previous:    s32
         var hasPrevious: bool
-        while true
+        for
         {
             let next = .nextStackingLevel(box, previous, hasPrevious, positive, true)
             if not next.found
@@ -2073,7 +2073,7 @@ impl HtmlPainter
         let children = .layout.constBox(box).children
         var previous:    s32
         var hasPrevious: bool
-        while true
+        for
         {
             let next = .nextStackingLevel(box, previous, hasPrevious, positive, false)
             if not next.found
@@ -2199,7 +2199,7 @@ impl HtmlPainter
         let children = .layout.constBox(box).children
         var previous:    s32
         var hasPrevious: bool
-        while true
+        for
         {
             let next = .nextStackingLevel(box, previous, hasPrevious, positive, false)
             if not next.found
@@ -2395,7 +2395,7 @@ impl HtmlPainter
         let children = .layout.constBox(box).children
         var previous:    s32
         var hasPrevious: bool
-        while true
+        for
         {
             let next = .nextStackingLevel(box, previous, hasPrevious, positive, false)
             if not next.found

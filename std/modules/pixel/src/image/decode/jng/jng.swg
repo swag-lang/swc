@@ -216,7 +216,7 @@ func readDatastream(bytes: [..] const u8, options: DecodeOptions)->Datastream fa
     var separated:            bool
     var hasHighPrecisionData: bool
     var hasAlphaData:         bool
-    while true
+    for
     {
         let chunk = try readChunk(bytes, cursor)
         cursor = chunk.end

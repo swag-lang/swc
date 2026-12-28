@@ -310,7 +310,7 @@ private func appendSheet(result: *Sheet,
     var kind:        String
     var value:       String
     var formula:     String
-    while true
+    for
     {
         let at = scan.offset
         if not scan.next(ref token)

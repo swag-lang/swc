@@ -71,7 +71,7 @@ internal func decodeHuffmanDictionary(input: *ByteStream, flags: u16, pixelBudge
 
         let first = bitmaps.count
         var width, totalWidth: s64
-        while true
+        for
         {
             let delta = try widths.read(ref bits)
             if delta == OutOfBand
@@ -296,7 +296,7 @@ public func decodeHuffmanTextRegion(segment: [..] const u8, width, height: u32, 
         strip  += try requiredHuffman(ref strips, ref bits)
         firstX += try requiredHuffman(ref firstColumns, ref bits)
         var x = firstX
-        while true
+        for
         {
             let row = cast(s64, try bits.read(rowBits))
             let id  = cast(u64, try requiredHuffman(ref ids, ref bits))

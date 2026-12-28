@@ -615,7 +615,7 @@ impl HtmlParser
                 let valueStart    = index + 1
                 var stops: [2] u8 = [quote, '&'_u8]
                 var closing       = valueStart
-                while true
+                for
                 {
                     let next = Utf8.indexOfAny(source, Swag.makeSlice(ref stops[0], 2), closing)
                     if next == Swag.U64.Max
@@ -979,7 +979,7 @@ impl HtmlParser
         let closing = Format.toString("</%", HtmlDocument.tagName(.rawTag))
         var search  = index
         var end: u64
-        while true
+        for
         {
             end = Utf8.indexOf(source, closing.toString(), search, .Latin1NoCase)
             if end == Swag.U64.Max
@@ -1142,7 +1142,7 @@ impl HtmlParser
             // need decoding: a run of a page's text is then read once, not twice.
             var end = index
             var hasReference = false
-            while true
+            for
             {
                 let next = Utf8.indexOfAny(source, Swag.makeSlice(ref HtmlTextStops[0], 2), end)
                 if next == Swag.U64.Max

@@ -133,7 +133,7 @@ impl ValueAnalyzer
 
         .prepare(function, marks)
         var visits = 0
-        while true
+        for
         {
             .isChanged = false
             .findings.clear()

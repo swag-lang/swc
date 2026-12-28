@@ -1931,7 +1931,7 @@ private impl ThreadEffects
         let isOne = .opened.back() == function
         let whole = isOne ? item.effect : .of(program, function)
         .items[function].isAlone = isOne and not item.isCircle
-        while true
+        for
         {
             let last  = .opened.popBack()
             let known = .items.opIndexPtr(last)

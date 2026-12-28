@@ -154,7 +154,7 @@ func readBlocks(bytes: [..] const u8, blocks: [*] s16, blockCount: u32, targets:
     var position   = blockMask
     var run        = 4_u32
     var level      = 2_u32
-    while true
+    for
     {
         var window = reader.window()
         if not window

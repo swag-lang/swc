@@ -397,7 +397,7 @@ private func decodePam(buffer: [..] const u8, options: DecodeOptions)->Image fai
 
     var width, height, depth, maxValue: u32
     var tuple: string = ""
-    while true
+    for
     {
         var line  = Input{try input.readLine(), 0}
         let field = line.readWord()

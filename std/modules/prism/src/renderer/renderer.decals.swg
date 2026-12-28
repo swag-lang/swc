@@ -55,7 +55,7 @@ internal impl Renderer
         var ranges: Array!{DecalRange}
         ranges.resize(boxes.count)
         var scale: Vector3
-        while true
+        for
         {
             scale = {cast(f32, nx) / Math.max(span.x, 0.001),
                      cast(f32, ny) / Math.max(span.y, 0.001),

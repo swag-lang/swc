@@ -30,7 +30,7 @@ func assertChapters(reader: *const Reader, expected: [..] const ExpectedChapter)
 func hideTag(bytes: *Array!{u8}, tag: [..] const u8)
 {
     var from = 0_u64
-    while true
+    for
     {
         let offset = Utf8.indexOf(bytes.toSlice(), cast(string, tag), from)
         if offset == Swag.U64.Max

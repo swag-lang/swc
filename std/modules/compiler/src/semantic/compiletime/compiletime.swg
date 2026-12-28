@@ -542,7 +542,7 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     body.builder.start("", .Void)
 
     var extent: ImageExtent
-    while true
+    for
     {
         let result = runImage(body, value, node, ref code, ref place, ref extent)
         if not extent.isShort
@@ -1672,7 +1672,7 @@ private func includeHeld(body: *Body, image: *Image, first: u64, node: NodeId)->
 private func usesTableInProgress(program: *Program, offset: u64)->bool
 {
     var place = offset + 8
-    while true
+    for
     {
         let relocation = program.relocationAt(place)
         if relocation == null or not relocation.isFunction

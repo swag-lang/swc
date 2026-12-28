@@ -5026,8 +5026,52 @@ private impl SyntaxParser
     {
         let token = .consume()
         let test  = .parseTest()
+        if not test.isBinding and .kind == .SymLeftCurly
+        {
+            .reportUnconditionalWhile(token, test.node)
+        }
+
         let inner = .parseControlBlock()
         return test.isBinding ? .tree.addWide(.WhileVarDecl, token, 0, 0, test.node, test.constraint, inner) : .add(.WhileStmt, token, test.node, inner)
+    }
+
+    // Replaces a literal true condition with the unconditional form, preserving comments.
+    mtd reportUnconditionalWhile(token: TokenId, condition: NodeId)
+    {
+        var value = condition
+        while value != 0 and .tree.nodes[value].kind == .ParenExpr
+        {
+            value = .tree.slot(value, cast(u32, Slot.ParenExpr.Value))
+        }
+
+        if value == 0 or .tree.nodes[value].kind != .BoolLiteral or .kindAt(.tree.nodes[value].token) != .KwdTrue
+        {
+            return
+        }
+
+        .error(.ParserErrUnconditionalWhile, token)
+        if .silenced
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        var start = .removeTokenWithBlanks(token)
+        var next  = start.start + start.length
+        for at in token + 1 until .index
+        {
+            let removed = .removeTokenWithBlanks(at)
+            if next == removed.start
+            {
+                next += removed.length
+            }
+
+            edits.add(removed)
+        }
+
+        let after = .source.text()[next]
+        start.text = after == '\n' or after == '\r' ? "for" : "for "
+        edits.add(start)
     }
 
     // Reads what an `if` or a `while` tests: a condition, or the declaration of a name.

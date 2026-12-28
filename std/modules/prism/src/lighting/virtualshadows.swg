@@ -1866,7 +1866,7 @@ private impl VirtualShadowMaps
 
             // The full slots are shared evenly between the levels that want them, the coarsest
             // first when they do not divide, so that no level waits for all the others.
-            while true
+            for
             {
                 let budget  = round & 1 ? remaining : Math.min(remaining, full)
                 var wanting = 0_u32

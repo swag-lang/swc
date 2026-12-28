@@ -100,7 +100,7 @@ internal func maskHierarchy(bytes: [..] const u8, offset, offsetBytes: u64, widt
     }
 
     try input.skipName()
-    while true
+    for
     {
         let property = try input.prop()
         if not property.kind

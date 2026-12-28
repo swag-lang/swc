@@ -283,7 +283,7 @@ private func extentOnLine(program: *const Program, unit: u32, node: NodeId)->Ext
     for isLast in [false, true]
     {
         var current = node
-        while true
+        for
         {
             children.clear()
             tree.children(current, ref children)
@@ -329,7 +329,7 @@ private func functionAround(body: *const Body)->String
     var index   = body.expansion != 0 ? body.expansions[body.expansion].function : body.function
     var holder  = body.parent
     var run     = NoValue
-    while true
+    for
     {
         if index != NoValue
         {

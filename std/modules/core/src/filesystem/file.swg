@@ -345,7 +345,7 @@ private func readTranscodedText(stream: *FileStream, encoding: Text.Encoding, le
         result.reserve(inputHint / unitBytes * outputPerUnit + 4)
     }
 
-    while true
+    for
     {
         let storage  = buffer.toSlice()
         let content  = storage[start until]
@@ -493,7 +493,7 @@ internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, p
 
     // Read a block first: some zero-size pseudo-files expose their contents only when the
     // caller's initial buffer can hold the complete response.
-    while true
+    for
     {
         let count = output.toSlice().count
         if count == limit

@@ -173,7 +173,7 @@ private func readMask(reader: *Reader, header: Header, valid: *Array!{u8}) fail
     var bits: Array!{u8}
     let byteCount = (pixels + 7) / 8
     bits.reserve(byteCount)
-    while true
+    for
     {
         let run = try source.read!{s16}()
         if run == EndOfRuns

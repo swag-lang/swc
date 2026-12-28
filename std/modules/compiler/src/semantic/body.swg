@@ -442,7 +442,7 @@ impl Body
     {
         var i       = .locals.count
         var current = .view
-        while true
+        for
         {
             let first = current == 0 ? 0_u64 : .views[current - 1].first
             while i > first

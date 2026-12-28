@@ -275,7 +275,7 @@ impl DetailRows
     {
         let count = cast(s64, .owner.page.rows.count)
         var index = .chosen == NoRow ? (step > 0 ? -1_s64 : count) : cast(s64, .chosen)
-        while true
+        for
         {
             index += step
             if index < 0 or index >= count

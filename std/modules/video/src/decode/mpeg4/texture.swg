@@ -170,7 +170,7 @@ func readCoefficients!{Level}(reader: *BitReader, inter: bool, scan: [*] const u
     let data     = reader.data
     var bitPos   = reader.bitPos
     var at       = first
-    while true
+    for
     {
         // This inner loop calls nothing, so its state stays in registers.
         while bitPos + 64 <= bitEnd
@@ -416,7 +416,7 @@ func readReversibleCoefficients(reader: *BitReader, inter: bool, scan: [*] const
     let events: [..] const ReversibleEvent = inter ? ReversibleInter : ReversibleIntra
     let tree:   [..] const s16 = inter ? ReversibleInterTree : ReversibleIntraTree
     var at = first
-    while true
+    for
     {
         let entry = reader.decode(tree)
         if entry < 0

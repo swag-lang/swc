@@ -31,7 +31,7 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
         {
             let end    = length & ~7_u64
             var cursor = 0_u64
-            while true
+            for
             {
                 result ^= Math.readLittleEndian!{u64}(data, cursor)
                 result *= Mix2

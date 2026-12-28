@@ -189,7 +189,7 @@ private func splitWords(model: *Model, run: [..] const u32, limit: u32, lines: *
     {
         let source = model.pieces[piece].text
         var at     = 3_u32
-        while true
+        for
         {
             while at < source.length and isBlankByte(model.byteAt(source, at))
             {

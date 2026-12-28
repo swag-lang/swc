@@ -80,7 +80,7 @@ using Core, Viewers
     let html  = result.html.toString()
     var cells = 0_u64
     var at    = 0_u64
-    while true
+    for
     {
         let found = Utf8.indexOf(html[at to], "<td")
         if found == Swag.U64.Max

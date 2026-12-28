@@ -233,7 +233,7 @@ private func scanBooleanPrefix(bytes: [..] const u8, start: u64)->struct {next, 
 {
     var next  = start
     var count = 0_u64
-    while true
+    for
     {
         let width = StrConv.booleanLiteralWidth(bytes[next until])
         if not width
@@ -790,7 +790,7 @@ public impl Json
             }
         }
 
-        while true
+        for
         {
             let width = depth < 64 ? jsonScalarWidth(bytes, next) : 0
             if width
@@ -905,7 +905,7 @@ public impl Json
 
         // Nested objects push and pop their own properties above this object's.
         let base = .pendingProperties.count
-        while true
+        for
         {
             var key: string
             let keyWidth = next < bytes.count and bytes[next] == '"' ? jsonScalarWidth(bytes, next) : 0

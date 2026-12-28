@@ -71,7 +71,7 @@ impl Decoder
         var pos   = at + (.words[at] >> 16)
         var block = 0_u32
         var ord   = 0_u32
-        while true
+        for
         {
             let opcode = cast(SpvOp, .words[pos] & 0xFFFF)
             if opcode == SpvOp.FunctionEnd
@@ -119,7 +119,7 @@ impl Decoder
         var pos   = at + (.words[at] >> 16)
         var block = 0_u32
         var ord   = 0_u32
-        while true
+        for
         {
             let len    = .words[pos] >> 16
             let opcode = cast(SpvOp, .words[pos] & 0xFFFF)

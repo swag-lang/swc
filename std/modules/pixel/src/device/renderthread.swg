@@ -154,7 +154,7 @@ private impl RenderThread
     func worker(thread: *const Threading.Thread)
     {
         let owner = cast(*RenderThread, unwrap thread.userParam)
-        while true
+        for
         {
             owner.requested.wait()
             if owner.stopping

@@ -47,7 +47,7 @@ impl SlideGroup
         var scaleX            = 1.0_f32
         var scaleY            = 1.0_f32
 
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

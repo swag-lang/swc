@@ -151,7 +151,7 @@ private impl Raster
             fail InvalidFormatError{"PICT picture frame is empty"}
         }
 
-        while true
+        for
         {
             try cursor.alignWord()
             let opcode = try cursor.readWord()

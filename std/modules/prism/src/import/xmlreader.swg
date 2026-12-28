@@ -179,7 +179,7 @@ impl XmlReader
     mtd nextChild(parentDepth: u64)->bool fail
         where ends .texts
     {
-        while true
+        for
         {
             switch try .next()
             {
@@ -237,7 +237,7 @@ impl XmlReader
             return .End
         }
 
-        while true
+        for
         {
             let start     = .offset
             var hasEntity = false
@@ -410,7 +410,7 @@ private impl XmlReader
         .attributes.clear()
 
         // Until the whole tag is read, attributes keep their qualified name and encoded value.
-        while true
+        for
         {
             let start = .offset
             .skipSpaces()

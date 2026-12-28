@@ -330,7 +330,7 @@ private func walkStitches!{Draw: bool}(pattern: *const Pattern, bounds: *Bounds,
     var thread:      u32
     var autoConnect: bool
     var work:        u64
-    while true
+    for
     {
         let stitch = try reader.read()
         switch stitch.kind

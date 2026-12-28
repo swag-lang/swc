@@ -330,7 +330,7 @@ impl Lines
         .offset += 1
         .scratch.clear()
         var start = .offset
-        while true
+        for
         {
             .offset = findCStringByte(source, .offset)
             if .offset == source.count
@@ -372,7 +372,7 @@ impl Lines
     {
         if .plain
         {
-            while true
+            for
             {
                 let line = try .readNaturalLine(source)
                 if line.count and line[0] != '!'

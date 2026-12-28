@@ -682,7 +682,7 @@ impl Slice
         var binState: s64
         var ctx   = .lastQpDelta != 0 ? 1_u32 : 0_u32
         var count = 0_s32
-        while true
+        for
         {
             .binDecision(60 + ctx)
             if (binState & 1) == 0
@@ -721,7 +721,7 @@ impl Slice
         var low       = .cabac.low
         var binState: s64
         var codeRange = 0_u32
-        while true
+        for
         {
             .binDecision(54 + ctx)
             if (binState & 1) == 0
@@ -849,7 +849,7 @@ impl Slice
             {
                 // Exp-Golomb suffix of order three, in bypass bins.
                 var k = 3_u32
-                while true
+                for
                 {
                     .binBypass()
                     if bin == 0
@@ -1068,7 +1068,7 @@ impl Slice
             {
                 // Exp-Golomb order zero suffix in bypass bins.
                 var zeros = 0_u32
-                while true
+                for
                 {
                     .binBypass()
                     if bin == 0 or zeros >= 23

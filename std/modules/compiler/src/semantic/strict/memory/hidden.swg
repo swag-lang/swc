@@ -475,7 +475,7 @@ impl MemoryChecker
             return {}
         }
 
-        while true
+        for
         {
             let index = fieldAt(types, ref step)
             if index == NoValue

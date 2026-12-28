@@ -123,7 +123,7 @@ impl SlidePage
         var skippingAlternateChoice   = false
         var alternateChoiceDepth      = 0_u32
         let frames                    = SlideFrameContent{charts, diagrams, tableStyles}
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

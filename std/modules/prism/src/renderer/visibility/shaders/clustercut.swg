@@ -1425,7 +1425,7 @@ private impl ClusterCutPush
     {
         let outputs = .outputs.items()
         var taken   = Swag.Gpu.atomicAdd(ref outputs[run], 0)
-        while true
+        for
         {
             discard Swag.Gpu.atomicMax(asked, taken + count)
             if taken + count > room

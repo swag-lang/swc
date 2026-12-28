@@ -686,7 +686,7 @@ impl Machine
         var steps = 0_u64
         defer .retired += steps * cnt
 
-        while true
+        for
         {
             steps += 1
             switch cast(Ins, code[pc])

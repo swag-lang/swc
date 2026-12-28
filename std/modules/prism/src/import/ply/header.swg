@@ -520,7 +520,7 @@ impl Header
         var bareReturns: bool
         var offset = 0_u64
         let limit  = Math.min(bytes.count, MaxHeaderBytes)
-        while true
+        for
         {
             var end = offset
             while end < limit and bytes[end] != '\n' and bytes[end] != '\r'

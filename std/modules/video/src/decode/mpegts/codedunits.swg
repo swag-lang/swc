@@ -45,7 +45,7 @@ impl CodedUnitSplitter
     {
         var input  = deref bytes
         var offset = 0_u64
-        while true
+        for
         {
             let relative = Slice.findLinear(input[offset until input.count], 1_u8)
             if relative == Swag.U64.Max

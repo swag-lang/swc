@@ -641,7 +641,7 @@ private func fillRegions(data: string, evenOdd: bool)->Array!{String}
     var reader = DrawPathReader{source: data}
     var list:   Pixel.LinePathList
     var path:   maybe *Pixel.LinePath = null
-    while true
+    for
     {
         reader.skipSeparators()
         if reader.offset >= data.count

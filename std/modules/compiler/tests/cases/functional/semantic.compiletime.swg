@@ -267,7 +267,7 @@
     let source =
         """
             func f()->s32 { var i = 0
-             while true { i ^= 1 }
+             for { i ^= 1 }
              return i }
             const A = f()
             #main { Swag.print(A) }

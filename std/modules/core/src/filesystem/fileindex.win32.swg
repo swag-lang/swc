@@ -779,7 +779,7 @@ func volumeLinksNative(path: string, names: *Array!{String})->bool
     let handle = catch FindFirstFileNameW(name.buffer, 0, ref length, buffer.buffer) { return false }
     defer closeNames(handle)
     names.clear()
-    while true
+    for
     {
         var count: u64
         while count < buffer.count and buffer[count]

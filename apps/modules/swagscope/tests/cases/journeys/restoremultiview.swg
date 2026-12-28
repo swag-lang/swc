@@ -20,7 +20,7 @@ internal func waitForWorkspace(app: *Application, workspace: *ViewerWorkspace)
     let surface = unwrap workspace.surface
     var watch: Time.Stopwatch
     watch.start()
-    while true
+    for
     {
         app.runFrame()
         var ready = workspace.documentCount() > 0

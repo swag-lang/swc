@@ -23,7 +23,7 @@ func putNumber(number: u32)
     var digits: [10] u8
     var n = 0
     var x = number
-    while true
+    for
     {
         digits[n] = cast(u8, '0' + x % 10)
         n += 1

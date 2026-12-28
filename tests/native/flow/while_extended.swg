@@ -15,7 +15,7 @@
 #test
 {
     var count = 0
-    while true
+    for
     {
         count += 1
         if count == 5
@@ -48,7 +48,7 @@
 {
     var sum = 0
     var i   = 0
-    while true
+    for
     {
         i += 1
         if i > 10

@@ -214,7 +214,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 
         var coefficient = first
         var probability = probabilities[firstProbability until firstProbability + VP8_TOKEN_PROBS]
-        while true
+        for
         {
             let preceding = coefficient
 

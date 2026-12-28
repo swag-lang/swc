@@ -617,7 +617,7 @@ impl Drawing
         var device = painter.contentScale()
         var scale: Vector2
         var halo:  Vector2
-        while true
+        for
         {
             scale = axes * device
             halo  = filter.reach(scale)

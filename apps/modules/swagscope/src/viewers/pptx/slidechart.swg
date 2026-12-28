@@ -1129,7 +1129,7 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
     var scan = Package.Scanner.create(source)
     var token:    Package.Token
     var chartIds: Array!{String}
-    while true
+    for
     {
         scan.skipToTag("chart")
         if not scan.next(ref token)

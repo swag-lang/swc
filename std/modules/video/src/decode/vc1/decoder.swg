@@ -282,7 +282,7 @@ impl PictureDecoder
         .beginPicture()
         var row   = 0_s32
         var index = first
-        while true
+        for
         {
             // A slice ends where the next one starts.
             var next       = index + 1

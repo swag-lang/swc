@@ -238,7 +238,7 @@ private func textOccurrenceCount(source, text: string)->u64
 
     var result: u64
     var from:   u64
-    while true
+    for
     {
         let match = Utf8.indexOf(source, text, from, .Latin1NoCase)
         if match == Swag.U64.Max
@@ -317,7 +317,7 @@ private impl Source
         let text = block.text.toString()
         var resolved:    String
         var copiedUntil: u64
-        while true
+        for
         {
             let found = Utf8.indexOf(text, Marker, copiedUntil)
             if found == Swag.U64.Max

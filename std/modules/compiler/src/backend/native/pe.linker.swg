@@ -492,7 +492,7 @@ private impl Linker
             try .need("exit")
         }
 
-        while true
+        for
         {
             while not .waiting.isEmpty()
             {

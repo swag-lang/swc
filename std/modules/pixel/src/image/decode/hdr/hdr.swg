@@ -259,7 +259,7 @@ private func decodeScanline(input: *Input, first: [4] u8, row: [..] f32, width: 
 {
     var pixel = first
     var index, shift: u64
-    while true
+    for
     {
         if pixel[0] == 1 and pixel[1] == 1 and pixel[2] == 1
         {
@@ -528,7 +528,7 @@ impl IImageDecoder for Decoder
 
         var metadata:  Array!{ImageMetadata}
         var rgbFormat: bool
-        while true
+        for
         {
             let line = try input.readLine()
             if not line.count

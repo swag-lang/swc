@@ -98,7 +98,7 @@ impl CaptureJourney
     {
         .watch.restart()
         Console.println("Swag Capture journey: ", stage)
-        while true
+        for
         {
             .app.runFrame()
             Swag.require(.surface.renderFailure.isEmpty(), .surface.renderFailure.toString())

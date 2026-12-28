@@ -215,7 +215,7 @@ impl DrawTable
         var rowLook:  String
         var cell:     DrawCell
         var cellLook: String
-        while true
+        for
         {
             let at = scan.offset
             if not scan.next(ref token)

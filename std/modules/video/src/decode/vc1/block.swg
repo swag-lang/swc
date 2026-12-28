@@ -251,7 +251,7 @@ impl SliceDecoder
         let step  = cast(s32, .macro.step)
         let extra = .header.isUniform ? 0_s32 : cast(s32, .macro.quantizer)
         var at    = first
-        while true
+        for
         {
             let event = table.codes.read(ref .bits)
             if event < 0

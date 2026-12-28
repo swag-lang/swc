@@ -652,7 +652,7 @@ impl LosslessHuffmanTree
     private mtd nextNode(reader: *LosslessBitReader, startNode: u32)->u32 fail
     {
         var node = startNode
-        while true
+        for
         {
             if node >= .nodeCount
             {

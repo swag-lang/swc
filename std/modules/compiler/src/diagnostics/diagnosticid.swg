@@ -83,6 +83,7 @@ enum DiagnosticId: u16
     ParserErrShortDeclaration
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
+    ParserErrUnconditionalWhile
     ParserErrForeignFunctionKeyword
     ParserErrAssignInCondition
     ParserErrGenericParamsBeforeName
@@ -741,6 +742,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrSliceSpelling,                      "parser_err_slice_spelling",                          .Error,   "a slice needs 'until' or 'to' between its bounds; [help] write '[first until last]' to exclude the last index"},
     {.ParserErrShortDeclaration,                  "parser_err_short_declaration",                       .Error,   "a variable declaration needs 'let' or 'var'; [help] write 'let name = value' or 'var name = value', or use '=' for an existing variable"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
+    {.ParserErrUnconditionalWhile,                 "parser_err_unconditional_while",                  .Error,   "a loop with a literal true condition uses 'for'; [help] write 'for { ... }' for an unconditional loop"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},
     {.ParserErrAssignInCondition,                  "parser_err_assign_in_condition",                    .Error,   "'=' assigns a value and cannot end a condition; [help] use '==' to compare"},

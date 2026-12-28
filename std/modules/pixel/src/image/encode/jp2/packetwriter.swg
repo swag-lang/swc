@@ -114,7 +114,7 @@ internal impl WriteTagTree
         var width  = columns
         var height = rows
         var count: u32
-        while true
+        for
         {
             .offsets[.levels] = count
             .widths[.levels]  = width

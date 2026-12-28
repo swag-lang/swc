@@ -1174,7 +1174,7 @@ internal impl CeltDecoder
         }
 
         var codedBands = end
-        while true
+        for
         {
             j = codedBands - 1
             if j <= skipStart
@@ -1446,7 +1446,7 @@ internal impl CeltDecoder
         if len >= 2 * stride + 1
         {
             var j = len - 2 * stride - 1
-            while true
+            for
             {
                 let x1 = x[j]
                 let x2 = x[j + stride]
@@ -2398,7 +2398,7 @@ internal impl CeltDecoder
                 let target = M * cast(u32, CeltBands[lowbandOffset])
                 effectiveLowband = target >= normOffset + n ? target - normOffset - n : 0
                 var foldStart = lowbandOffset
-                while true
+                for
                 {
                     foldStart -= 1
                     if M * cast(u32, CeltBands[foldStart]) <= effectiveLowband + normOffset
@@ -2408,7 +2408,7 @@ internal impl CeltDecoder
                 }
 
                 var foldEnd = lowbandOffset - 1
-                while true
+                for
                 {
                     foldEnd += 1
                     if not (foldEnd < i and M * cast(u32, CeltBands[foldEnd]) < effectiveLowband + normOffset + n)
@@ -2417,7 +2417,7 @@ internal impl CeltDecoder
                     }
                 }
 
-                while true
+                for
                 {
                     foldEnd += 1
                     if M * cast(u32, CeltBands[foldEnd]) >= effectiveLowband + normOffset + n

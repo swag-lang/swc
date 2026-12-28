@@ -31,7 +31,7 @@ func pop()->u64
     g_Count -= 1
     let v = g_Heap[g_Count]
     var i = 0_s64
-    while true
+    for
     {
         var k = 2 * i + 1
         if k >= g_Count

@@ -276,7 +276,7 @@ impl ReorderedStream
     {
         var start = .decodeStartRank(.nextRank)
         .crossesSync = false
-        while true
+        for
         {
             .decoder.reset()
             .damage.reset()
@@ -332,7 +332,7 @@ impl ReorderedStream
             .startAtRank(source)
         }
 
-        while true
+        for
         {
             // A failed sample may have changed the reference pictures before reporting an error.
             .started = false

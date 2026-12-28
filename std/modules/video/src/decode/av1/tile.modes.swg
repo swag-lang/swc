@@ -1308,7 +1308,7 @@ impl Tile
         var base: u32
         var width  = widthLog2
         var value  = 0_u32
-        while true
+        for
         {
             if count <= base + (3_u32 << width)
             {

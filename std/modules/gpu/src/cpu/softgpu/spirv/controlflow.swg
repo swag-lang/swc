@@ -107,7 +107,7 @@ impl Decoder
         .beginLoops(at)
 
         var pos = at + (.words[at] >> 16)
-        while true
+        for
         {
             let first  = .words[pos]
             let len    = first >> 16

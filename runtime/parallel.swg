@@ -2359,25 +2359,33 @@ public func registerParallelBinaryGridTransformProvider(provider: ParallelBinary
     g_ParallelBinaryGridTransformProvider = provider
 }
 
-#[Swag.NoDoc]
-internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32, width, height: u32) fail
+// Two reads may share storage. Neither may overlap the written prefix.
+// Complete the checks before looking up or opening a device.
+private func checkedBinaryGridCount!{T}(values: [..] T, left, right: [..] const T, width, height: u32)->u64 fail
 {
     let count = cast(u64, width) * height
-    if count == 0
-    {
-        return
-    }
-
     if count > values.count or count > left.count or count > right.count or count > U32.Max
     {
         fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
     }
 
-    let readLeft  = left[until count]
-    let readRight = right[until count]
-    let write = values[until count]
-    try checkParallelTransform(readLeft, write)
-    try checkParallelTransform(readRight, write)
+    if count != 0
+    {
+        let write = values[until count]
+        try checkParallelTransform(left[until count], write)
+        try checkParallelTransform(right[until count], write)
+    }
+    return count
+}
+
+#[Swag.NoDoc]
+internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32, width, height: u32) fail
+{
+    let count = try checkedBinaryGridCount(values, left, right, width, height)
+    if count == 0
+    {
+        return
+    }
 
     g_ParallelComputeLock.lock()
     let provider = g_ParallelBinaryGridTransformProvider
@@ -2387,7 +2395,39 @@ internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
     }
 
-    try provider(kernel, write, readLeft, readRight, width, height)
+    try provider(kernel, values[until count], left[until count], right[until count], width, height)
+}
+
+private alias ParallelFloatBinaryGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, u32) fail
+private var g_ParallelFloatBinaryGridTransformProvider: maybe ParallelFloatBinaryGridTransformProvider
+
+// Supplies the optional hardware provider for strict f32 grids with two immutable inputs.
+#[Swag.NoDoc]
+public func registerParallelFloatBinaryGridTransformProvider(provider: ParallelFloatBinaryGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatBinaryGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatBinaryGridTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32, width, height: u32) fail
+{
+    let count = try checkedBinaryGridCount(values, left, right, width, height)
+    if count == 0
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatBinaryGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], left[until count], right[until count], width, height)
 }
 
 private alias ParallelFloatGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, f32) fail

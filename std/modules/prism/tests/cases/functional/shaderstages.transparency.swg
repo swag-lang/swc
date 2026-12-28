@@ -21,40 +21,67 @@ private func isLightClose(left, right: f32, isReflected: bool)->bool
     return Swag.vecAll(Swag.abs(a - b) <= Swag.max(Swag.max(Swag.abs(a), Swag.abs(b)), 0.2) * 0.07)
 }
 
-// The visibility of the two blended surfaces that each cell sees first.
+// The visibility of the two blended surfaces that each cell sees first, in each shader mode.
 #test
 {
     let device = TracedTrial.open(true)
     defer CpuDevice.close(device)
-    let traced = TracedTrial.create(device, .Stacks)
-    for kind in 2_u32
+    var traced = TracedTrial.create(device, .Stacks)
+    let scene = ref traced.renderer.rayScene
+    for mode in [Shading.TransparentVisibilityMode.Emissive, .Metallic, .Diffuse]
     {
-        var trial: StageTrial
-        trial.device = device
-        trial.addImage(2 * Width, Height, .Rgba32Float)
-        let push = Shading.TransparentVisibilityPush{scene: traced.trace, reach: 0.8, low: 1 | (2 << 16), high: Width | ((Height - 1) << 16), size: [Width, Height], frame: 7, flags: kind == 0 ? 0_u32 : 3}
-        trial.run!{Shading.TransparentVisibilityPush}(TransparentVisibilityPass.pipelineDesc().shaders, push, func(push: *Shading.TransparentVisibilityPush, tables: [..] const u32)
+        if mode == .Metallic
         {
-            push.destination = tables[0]
-        }, [Width / 8, Height / 8, 1])
+            scene.frame.counts.x = 0
+            expect scene.writeFrame(device, scene.frame.top)
+        }
+        else if mode == .Diffuse
+        {
+            for index in scene.materials.count
+            {
+                var material = scene.materials[index]
+                if material.flags & RayScene.BlendedFlag and material.surface.x >= 1
+                {
+                    material.surface.x = 0
+                    scene.replaceTracedMaterial(cast(u32, index), material)
+                }
+            }
 
-        let cells = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
-        var fronts, rears, metals, lit, partial: u32
-        for i in 2 * Width * Height
-        {
-            let a           = cells[i]
-            let isReflected = a.x < 0
-            let isRear      = i % (2 * Width) >= Width
-            let visibility  = isReflected ? -1 - a.x : a.x
-            fronts  += a.y > 0 and not isRear ? 1 : 0
-            rears   += a.y > 0 and isRear ? 1 : 0
-            metals  += isReflected ? 1 : 0
-            lit     += isReflected and decodeLight(cast #bit (u32, a.w), true).x > 0.05 ? 1 : 0
-            partial += visibility > 0.02 and visibility < 0.98 ? 1 : 0
+            expect scene.writeMaterials(device)
         }
 
-        let seen = Format.toString("% fronts, % rears, % metals, % with an emitter, % between", fronts, rears, metals, lit, partial)
-        Swag.require(fronts > 500 and rears > 100 and metals > 100 and lit > 20 and partial > 50, seen)
+        Swag.require(TransparentVisibilityPass.modeOf(scene) == mode)
+        for kind in 2_u32
+        {
+            var trial: StageTrial
+            trial.device = device
+            trial.addImage(2 * Width, Height, .Rgba32Float)
+            let push = Shading.TransparentVisibilityPush{scene: traced.trace, reach: 0.8, low: 1 | (2 << 16), high: Width | ((Height - 1) << 16), size: [Width, Height], frame: 7, flags: kind == 0 ? 0_u32 : 3}
+            trial.run!{Shading.TransparentVisibilityPush}(TransparentVisibilityPass.pipelineDesc(mode).shaders, push, func(push: *Shading.TransparentVisibilityPush, tables: [..] const u32)
+            {
+                push.destination = tables[0]
+            }, [Width / 8, Height / 8, 1])
+
+            let cells = cast([*] const Shading.F32x4, trial.results[0].toSlice().buffer)
+            var fronts, rears, metals, lit, partial: u32
+            for i in 2 * Width * Height
+            {
+                let a           = cells[i]
+                let isReflected = a.x < 0
+                let isRear      = i % (2 * Width) >= Width
+                let visibility  = isReflected ? -1 - a.x : a.x
+                fronts  += a.y > 0 and not isRear ? 1 : 0
+                rears   += a.y > 0 and isRear ? 1 : 0
+                metals  += isReflected ? 1 : 0
+                lit     += isReflected and decodeLight(cast #bit (u32, a.w), true).x > 0.05 ? 1 : 0
+                partial += visibility > 0.02 and visibility < 0.98 ? 1 : 0
+            }
+
+            let seen = Format.toString("% fronts, % rears, % metals, % with an emitter, % between", fronts, rears, metals, lit, partial)
+            Swag.require(fronts > 500 and rears > 100 and partial > 50, seen)
+            Swag.require(mode == .Diffuse ? metals == 0 : metals > 100, seen)
+            Swag.require(mode == .Emissive ? lit > 20 : lit == 0, seen)
+        }
     }
 }
 

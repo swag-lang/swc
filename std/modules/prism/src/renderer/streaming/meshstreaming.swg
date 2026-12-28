@@ -2379,7 +2379,7 @@ internal impl Renderer
             .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null,
                                                   .cooking.onDemand,
                                                   .streamingScheduler(),
-                                                  .meshDecodeBudget)
+                                                  .assetDecodeBudget)
             .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }

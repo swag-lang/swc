@@ -439,3 +439,35 @@ func verifyFloatChannelWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDe
         }
     }
 }
+
+func verifyAssociatedAlphaWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    for format in [PixelFormat.RGBA8, .BGRA8, .GrayAlpha8]
+    {
+        var input = associatedAdjustmentRamp(format).resized(257, 257, .Nearest)
+        input.metadata.add({tag: "alpha input", value: "kept", signature: 97})
+        for value in [0_u8, 73, 255]
+        {
+            var expected = input
+            expected.setAlpha(value)
+            var actual = input
+            let pixels = actual.pixels.buffer
+            if let borrowed = hardware
+            {
+                Swag.require((try actual.setAlpha(value, .Gpu, borrowed)) == .Gpu)
+            }
+            else
+            {
+                try actual.setChannelGpu(.Alpha, .Color, value, device)
+            }
+            assertExpandedStorage(ref actual, ref expected)
+            Swag.require(actual.pixels.buffer == pixels)
+        }
+
+        var rejected = input
+        var failure: Swag.Error
+        discard catch rejected.setChannelGpu(.RGB, .Color, 93, device) into failure
+        Swag.require(failure.value() is ImageProcessingError)
+        assertExpandedStorage(ref rejected, ref input)
+    }
+}

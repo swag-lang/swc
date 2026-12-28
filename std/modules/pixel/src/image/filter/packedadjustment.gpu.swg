@@ -91,7 +91,9 @@ internal func associatedAdjustmentTable(ramp: *const Image, perChannel = false)-
     {
         for index in Samples
         {
-            colors[channel * Samples + index] = bytes[index * channels + channel]
+            let at = index * channels
+            let alpha = cast(u32, bytes[at + channels - 1])
+            colors[channel * Samples + index] = cast(u32, bytes[at + channel]) | (alpha << 16)
         }
     }
     return #move colors

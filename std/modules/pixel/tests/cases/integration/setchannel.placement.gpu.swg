@@ -20,6 +20,7 @@ using Core
     }
     expect verifyPackedChannelWrites(device, device)
     expect verifyFloatChannelWrites(device, device)
+    expect verifyAssociatedAlphaWrites(device, device)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 
@@ -30,5 +31,6 @@ using Core
     defer Gpu.VulkanDevice.close(device)
     expect verifyPackedChannelWrites(device)
     expect verifyFloatChannelWrites(device)
+    expect verifyAssociatedAlphaWrites(device)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

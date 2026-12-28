@@ -14,6 +14,8 @@ internal func verifyVectorDevice(device: IDevice)
 {
     VectorDevice = device
     defer VectorDevice = null
+    verifyUnsignedPair()
+    verifyUnsignedTriple()
     Swag.registerParallelU32x4TransformProvider(ref runVectorShader)
     defer Swag.registerParallelU32x4TransformProvider(ref parallelU32x4TransformHardware)
 
@@ -44,5 +46,69 @@ internal func verifyVectorDevice(device: IDevice)
         gpu[i] = input[i]
     }
     Swag.require(Slice.equals(Slice.asBytes(gpu[5 until 64]), Slice.asBytes(input[5 until 64])))
+    Swag.require(Slice.equals(Slice.asBytes(input), Slice.asBytes(snapshot)))
+}
+
+func runVectorPairShader(shader: *const Swag.Shader.Code, result: [..] U32x2, input: [..] const U32x2,
+                     first: u32, scalar: U32x2) fail
+{
+    try parallelU32x2TransformOn(unwrap VectorDevice, shader, result, input, first, scalar)
+}
+
+private func verifyUnsignedPair()
+{
+    Swag.registerParallelU32x2TransformProvider(ref runVectorPairShader)
+    defer Swag.registerParallelU32x2TransformProvider(ref parallelU32x2TransformHardware)
+    var input, native, target: [71] U32x2
+
+    let mask: U32x2 = [0x9696_5555, 0x7AAA_0001]
+    for i in input.count
+    {
+        let n = cast(u32, i)
+        input[i] = [n, 0xFFFF_FFFF - n]
+        native[i] = [81, 19]
+        target[i] = native[i]
+    }
+    let snapshot = input
+    parallel for #cpu |const input, ref native, mask| i in 3 to 67 { native[i] = (input[i] ^ mask) | (input[i] & mask) }
+    expect parallel for #gpu |const input, ref target, mask| i in 3 to 67 { target[i] = (input[i] ^ mask) | (input[i] & mask) }
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+
+    expect parallel for #gpu |const input, ref target| i in 4 until 61 { target[i] = input[i] }
+    Swag.require(Slice.equals(Slice.asBytes(target[4 until 61]), Slice.asBytes(input[4 until 61])))
+    Swag.require(Slice.equals(Slice.asBytes(input), Slice.asBytes(snapshot)))
+}
+
+func runVectorTripleShader(shader: *const Swag.Shader.Code, result: [..] U32x3, input: [..] const U32x3,
+                     first: u32, scalar: U32x3) fail
+{
+    Swag.require(shader.hasResourceInfo and shader.resources.count == 2)
+    for resource in shader.resources { Swag.require(resource.stride == 12) }
+    try parallelU32x3TransformOn(unwrap VectorDevice, shader, result, input, first, scalar)
+}
+
+private func verifyUnsignedTriple()
+{
+    Swag.registerParallelU32x3TransformProvider(ref runVectorTripleShader)
+    defer Swag.registerParallelU32x3TransformProvider(ref parallelU32x3TransformHardware)
+    var input, native, target: [71] U32x3
+
+    let mask: U32x3 = [0x9696_5555, 0x7AAA_0001, 0x0044_FE1C]
+    for i in input.count
+    {
+        let n = cast(u32, i)
+        input[i] = [n, 0xFFFF_FFFF - n, 5 + n * 3]
+        native[i] = [81, 19, 53]
+        target[i] = native[i]
+    }
+    let snapshot = input
+    parallel for #cpu |const input, ref native, mask| i in 3 to 67 { native[i] = input[i] ^ mask }
+    expect parallel for #gpu |const input, ref target, mask| i in 3 to 67 { target[i] = input[i] ^ mask }
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+
+    // 66 and 67 straddle a group boundary, 68 is outside the dispatch.
+    Swag.require(target[66].z == native[66].z and target[67].x == native[67].x and target[68].x == 81)
+    expect parallel for #gpu |const input, ref target| i in 4 until 61 { target[i] = input[i] }
+    Swag.require(Slice.equals(Slice.asBytes(target[4 until 61]), Slice.asBytes(input[4 until 61])))
     Swag.require(Slice.equals(Slice.asBytes(input), Slice.asBytes(snapshot)))
 }

@@ -8,8 +8,9 @@ internal struct ImageGraphJoin
 
 internal impl ImageGraphJoin
 {
+    // Both branches keep the source format and alpha association.
     mtd const supportsGpu(source: *const Image)->bool
-        => .mode == .Copy or (source.hasFastByteAdjustment() and source.alphaMode == .Straight)
+        => .mode == .Copy or source.hasFastByteAdjustment()
 }
 
 // Two immutable image branches that share one input and rejoin by compositing their results.
@@ -48,8 +49,8 @@ public impl ImageGraph
     // Auto defaults to Cpu and may retry there after a failed profiled GPU run.
     // Gpu uploads the input once, keeps the shared result on the device and reads back only the final image.
     // All stages must support the requested placement. Batch precision
-    // follows [[Pixel.ImageBatch.run]]. Copy is byte-exact. GPU SourceOver needs
-    // straight RGBA8 or BGRA8 and keeps exact alpha with at most one byte of color deviation.
+    // follows [[Pixel.ImageBatch.run]]. Copy is byte-exact. GPU SourceOver supports straight
+    // or premultiplied RGBA8 and BGRA8, with exact alpha and at most one byte of color deviation.
     mtd const run(source: *const Image, placement = Swag.ComputePlacement.Auto,
                   device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
                   trace: maybe *ImageBatchTrace = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
@@ -70,7 +71,7 @@ internal impl ImageGraph
     {
         if not .join.supportsGpu(source)
         {
-            fail ImageProcessingError{"GPU SourceOver in an image graph requires straight RGBA8 or BGRA8"}
+            fail ImageProcessingError{"GPU SourceOver in an image graph requires RGBA8 or BGRA8"}
         }
         var result = try .base.evaluatePairOnComputeDevice(source, ref .overlay, device, trace, ref .join, ref .shared)
         return #move result.first

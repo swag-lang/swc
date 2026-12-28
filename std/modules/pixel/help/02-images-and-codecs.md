@@ -32,7 +32,8 @@ native rounding and alpha. Fade can use a separate curve for each color channel.
 
 [[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement. Straight RGBF16,
 RGBAF16, RGBF32 and RGBAF32 support Color and Alpha channel sources on GPU. Binary16 NaNs
-follow the native rounding, and binary32 writes preserve stored sample bits.
+follow the native rounding, and binary32 writes preserve stored sample bits. Premultiplied RGBA8,
+BGRA8 and GrayAlpha8 can replace alpha on GPU using native rounding for the associated colors.
 GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
 RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
 unselected samples and use the native rounding for channel means.
@@ -206,8 +207,9 @@ images after one submission and wait. Auto uses the combined workload when a mea
 is supplied. If that device attempt fails, both branches restart from the original source on CPU.
 
 Use `ImageGraph.mix(base, overlay, x, y).run(ref image, .Auto)` to run two batches and copy
-the overlay result onto the base. Set `mode: .SourceOver` to blend straight RGBA8 or BGRA8
-with exact alpha and at most one unit of color error on GPU. The graph owns both recipes.
+the overlay result onto the base. Set `mode: .SourceOver` to blend RGBA8 or BGRA8
+with exact alpha and at most one unit of color error on GPU. Both images must use the same
+alpha association, either straight or premultiplied. The graph owns both recipes.
 Its GPU branches share the input, keep intermediate pixels on device and download only the
 joined image. Supply `shared: prefix` to run a batch once before both branches, for example
 when both paths need the same blurred crop. Auto can run the entire graph on CPU.

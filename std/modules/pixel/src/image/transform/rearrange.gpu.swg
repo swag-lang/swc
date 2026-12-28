@@ -673,7 +673,7 @@ impl Image
             if mode == .SourceOver
             {
                 try recordSourceOverGpu(ref commands, ref compute, firstResult.buffer, secondResult.buffer,
-                                        target, region, left.width, left.height, right.width)
+                                        target, region, left.width, left.height, right.width, .alphaMode)
             }
             else
             {

@@ -423,23 +423,25 @@ same file. A kernel accepts up to four active helper bodies and 16 calls in tota
 rejected. A block body can initialize up to eight
 immutable scalar 'let' bindings before one return. Each initializer can read the
 parameters and earlier bindings. Initializers and the return expression share a
-32-node expression limit. Each kernel can expand at most 16 calls, and a helper
-body cannot call another function.
+32-node expression limit per helper body.
 */
 
 /**
-# A Four-Lane Unsigned SIMD Map
+# A Fixed-Size SIMD Map
 
-Use a fixed array of 'Core.Math.Simd.U32x4' values, the alias for
-'#simd [4] u32', for the source and destination. The source and destination
-slices must be disjoint. A forced GPU body can copy 'input[i]' or combine
+Use fixed arrays of 'Core.Math.Simd.U32x2', 'U32x3' or 'U32x4' for the source and
+destination. These aliases use '#simd [2] u32', '#simd [3] u32' and '#simd [4] u32'
+and occupy eight, twelve or sixteen bytes per element. For three lanes, the GPU
+addresses each component at its four-byte offset, including in adjacent elements.
+The active range is limited to 'U32.Max / 3' elements for that layout. Both arrays use the same lane count and
+their active parts must be disjoint. A forced GPU body can copy 'input[i]' or combine
 its lanes with '&', '^' and '|', using an optional immutable vector mask.
 
 Capture the mask as 'const mask' or by value with the same list on CPU and
 GPU. A value expression initializes its immutable snapshot once before the
 turns start. Each turn still writes only 'output[i]'.
 
-'Core.Math.Simd.F32x4' works with the same direct reads and writes for copy,
+'Core.Math.Simd.F32x2', 'F32x3' and 'F32x4' work with the same direct reads and writes for copy,
 addition, subtraction and multiplication. Use 'Swag.StrictFloat' when comparing
 a native result with the strict GPU result. The provider needs rounding-to-nearest,
 denormal handling and signed-zero, infinity and NaN preservation.

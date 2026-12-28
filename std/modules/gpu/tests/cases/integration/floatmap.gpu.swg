@@ -3,18 +3,29 @@
 
 using Core
 
-#[Swag.TestTag("integration.compute.parallel.hardware")]
-#test
+func verifyVulkanFloatMap(hardware: bool) fail
 {
-    let device = expect VulkanDevice.open({requireHardwareCompute: true, validation: true})
+    let device = try VulkanDevice.open({requireHardwareCompute: hardware, validation: true})
     defer VulkanDevice.close(device)
     if verifyFloatMapDevice(device)
     {
-        Console.println("Strict F32x4 GPU parity verified.")
+        Console.println("Strict F32x2, F32x3 and F32x4 GPU parity verified.")
     }
     else
     {
-        Console.println("Strict F32x4 GPU capability rejection verified.")
+        Console.println("Strict F32x2, F32x3 and F32x4 GPU capability rejection verified.")
     }
     Swag.require(device.stats().validationMessages == 0)
+}
+
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    expect verifyVulkanFloatMap(false)
+}
+
+#[Swag.TestTag("integration.compute.parallel.hardware")]
+#test
+{
+    expect verifyVulkanFloatMap(true)
 }

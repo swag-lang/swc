@@ -414,7 +414,7 @@ impl IDevice for CpuDevice
 
     mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
     {
-        return .structures.find(structure.id) ? CpuStructureBase + structure.id * CpuStructureAlignment : 0
+        return .structures.find(structure.id) ? (structure.id | CpuStructureAddressBit) : 0
     }
 
     mtd impl createQueryPool(count: u32)->QueryPoolHandle fail

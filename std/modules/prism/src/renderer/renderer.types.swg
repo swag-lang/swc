@@ -108,7 +108,7 @@ struct CookOptions
         sharedCompression: Cook.SharedCompression = .None          // Format of packs published to the shared tier.
         adaptiveLocal:     bool     // Reclaims confirmed shared copies and compacts cold local packs under disk pressure.
         copyShared:        bool                   = true           // Whether a result found in the shared tier is copied to the local one, or read where it lies.
-        cookMemoryBudget:  u64                    = Cook.DefaultMemoryBudget     // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
+        cookMemoryBudget:  u64                    = Cook.DefaultMemoryBudget     // Estimated CPU workspace for cooks and streamed decodes. Concurrent work shares the smallest active configured budget.
         localBudget:       u64                    = 0              // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
         sharedTimeout:     u32                    = 2000           // Milliseconds a shared operation may wait without progress.
         racyWindow:        u32                    = 2000           // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.

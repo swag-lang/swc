@@ -83,6 +83,12 @@ the native resize modes and format support. [[Pixel.Image.fitInside]] and
 [[Pixel.Image.fittedInside]] select a supported resize mode. [[Pixel.Image.cover]] and
 [[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device.
 
+[[Pixel.Image.halve]] and [[Pixel.Image.halved]] support GPU 2-by-2 box filtering on RGBA8
+and BGRA8. The filter uses complete boxes starting at the bottom-left pixel. Premultiplied
+samples round down and match the CPU exactly. Straight samples weight colors by alpha
+and stay within one sample unit of the CPU. Straight alpha matches exactly away from
+half-byte rounding ties.
+
 Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
 input while it runs and owns no device. Gpu placement can keep crops, nearest resize, gamma and
 a terminal histogram resident until the result is needed. Gamma and histogram use straight

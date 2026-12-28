@@ -393,6 +393,81 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     requireMatrix(state.previousTransform(ref world, replacement.slot), before, 0)
 }
 
+// A view releases its dense snapshot when only high-numbered instances remain.
+#test
+{
+    var world = oneMeshWorld()
+    let identity = Matrix4x4.createIdentity()
+    let projection = viewProjectionAt({0, 0, 5})
+    var slots: [4096] InstanceHandle
+    for ref slot in slots
+    {
+        deref slot = world.add(0, identity)
+    }
+
+    var state: TemporalState
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.count == slots.count)
+
+    let high = slots[slots.count - 1]
+    for slot in slots[1 until slots.count - 1]
+    {
+        world.remove(slot)
+    }
+
+    var moved = Matrix4x4.createTranslation({1, 2, 0})
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    requireMatrix(state.previousTransform(ref world, high.slot), identity, 0)
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.capacity == 0 and state.previousGenerations.capacity == 0)
+    Swag.require(state.sparseTransforms.count == 2)
+
+    let prior = moved
+    let low = slots[0]
+    world.remove(low)
+    let reused = world.add(0, moved)
+    Swag.require(reused.slot == low.slot and reused.generation != low.generation)
+    moved = Matrix4x4.createTranslation({2, 3, 0})
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    Swag.require(not state.hadInstance(ref world, reused.slot))
+    requireMatrix(state.previousTransform(ref world, reused.slot), prior, 0)
+    requireMatrix(state.previousTransform(ref world, high.slot), prior, 0)
+    state.finish(ref world)
+
+    // Losing the journal rebuilds the same sparse snapshot from the current world.
+    world.restartChanges()
+    let latest = Matrix4x4.createTranslation({3, 4, 0})
+    world.setTransform(high, latest)
+    state.finish(ref world)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    Swag.require(state.hadInstance(ref world, reused.slot))
+    requireMatrix(state.previousTransform(ref world, high.slot), latest, 0)
+
+    // Growing above the sparse exit threshold restores the dense representation.
+    for _ in slots.count / 8
+    {
+        discard world.add(0, identity)
+    }
+
+    state.finish(ref world)
+    Swag.require(state.sparseTransforms.capacity == 0 and state.previousTransforms.count == slots.count)
+    world.setTransform(high, moved)
+    discard state.begin(projection, 8, 8, 8, 8, 1, false)
+    requireMatrix(state.previousTransform(ref world, high.slot), latest, 0)
+
+    while world.slotCount()
+    {
+        let slot = cast(u32, world.slotCount() - 1)
+        world.remove({slot, world.generations[slot]})
+    }
+
+    state.finish(ref world)
+    Swag.require(state.previousTransforms.capacity == 0 and state.previousGenerations.capacity == 0)
+}
+
 // Large temporal updates keep each slot's latest transform and generation across repeated edits,
 // reuse and growth. A later update starts with no marks from the earlier one.
 #test

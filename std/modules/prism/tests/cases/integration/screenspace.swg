@@ -553,9 +553,6 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
     expect renderer.upload(ref scene)
     renderer.settings.screenSpace.debugView   = .MotionVectors
     renderer.settings.screenSpace.motionRange = 0.05
-    var world: Prism.RenderWorld
-    world.extract(ref scene)
-
     var camera: Prism.OrbitCamera
     camera.target      = {0, 0.4, 0}
     camera.distance    = 4
@@ -564,19 +561,44 @@ func checkCornerOcclusion(gpu: Prism.IDevice, probes: bool)
 
     let target = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(target)
-    let moving = world.instanceOf(1)
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    world.setTransform(moving, Matrix4x4.createTranslation({0.1, 0, 0}))
-    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let image = expect Prism.readTarget(gpu, target)
-
     let onCube  = pixelOf(camera, {0.1, 0.4, 0.4}, 96, 64)
     let onFloor = pixelOf(camera, {2, 0, 1.5}, 96, 64)
-    let moved   = image.pixelColor(onCube.x, onCube.y)
-    let still   = image.pixelColor(onFloor.x, onFloor.y)
-    Console.printf("screen-space motion: cube % %, floor % %\n", moved.r, moved.g, still.r, still.g)
-    Swag.require(moved.r > 150, "the cube moves toward +X")
-    Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
+
+    for sparse in [false, true]
+    {
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+        var moving = world.instanceOf(1)
+        if sparse
+        {
+            var retired: [4096] InstanceHandle
+            world.remove(moving)
+            let identity = Matrix4x4.createIdentity()
+            for ref handle in retired
+            {
+                deref handle = world.add(1, identity)
+            }
+
+            moving = world.add(1, identity)
+            for handle in retired
+            {
+                world.remove(handle)
+            }
+
+            Swag.require(world.instanceCount() == 2 and moving.slot >= retired.count)
+        }
+
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.temporal.sparseSnapshot == sparse)
+        world.setTransform(moving, Matrix4x4.createTranslation({0.1, 0, 0}))
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let image = expect Prism.readTarget(gpu, target)
+        let moved = image.pixelColor(onCube.x, onCube.y)
+        let still = image.pixelColor(onFloor.x, onFloor.y)
+        Console.printf("screen-space motion: sparse %, cube % %, floor % %\n", sparse, moved.r, moved.g, still.r, still.g)
+        Swag.require(moved.r > 150, "the cube moves toward +X")
+        Swag.require(Math.abs(cast(s32, still.r) - 128) <= 3 and Math.abs(cast(s32, still.g) - 128) <= 3, "the floor does not move")
+    }
 }
 
 // The contact-shadow pass reads the G-buffer and feeds the selected directional light in the

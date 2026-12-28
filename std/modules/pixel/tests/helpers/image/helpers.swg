@@ -181,3 +181,5 @@ func assertHistogramsMatch(actual, reference: *const ImageHistogram)
         Swag.require(channel.shadows == compared.shadows and channel.highlights == compared.highlights)
     }
 }
+
+const NearestTestExtents = [[1, 1], [17, 9], [0, 1], [23, 0], [7, 29], [19, 13]]

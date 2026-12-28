@@ -40,6 +40,19 @@ The forced GPU path counts straight RGBA8 or BGRA8 pixels with the same luma bin
 thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
 without publishing partial counts.
 
+The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
+overloads support forced GPU placement for nearest-neighbor sampling. A zero width or height
+still derives that dimension from the source aspect ratio. Nearest sampling preserves the
+packed source bytes, including alpha and high-precision sample representations.
+
+The headless `pixel-compute.swgs` example combines crop, nearest resize, gamma correction and
+histogram using one placement policy. Run it in Auto or require a compatible hardware adapter.
+
+```text
+python tools/tool.py scripts run pixel-compute -bc release
+python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
+```
+
 ## Load, transform, save
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,

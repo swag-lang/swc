@@ -3,13 +3,18 @@
 using Core
 
 // Resolves one aspect-preserving dimension, keeping a positive request at least one pixel.
-private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
+internal func scaledImageAspect(sourceSize, sourceBase, targetBase: s32)->s64
 {
     // A product of two positive s32 dimensions fits in s64, preserving the exact floor.
     let scaled = cast(s64, sourceSize) * cast(s64, targetBase) / cast(s64, sourceBase)
-    Swag.assert(scaled < 2_147_483_648,
-                "resized dimension is outside the supported range")
-    return Math.max(cast(s32, scaled), 1)
+    return Math.max(scaled, 1_s64)
+}
+
+private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
+{
+    let scaled = scaledImageAspect(sourceSize, sourceBase, targetBase)
+    Swag.assert(scaled < 2_147_483_648, "resized dimension is outside the supported range")
+    return cast(s32, scaled)
 }
 
 public impl Image

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Gpu.Vulkan
 
 // Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
 const PaintFragment = #run testStage("paintSquare", """
@@ -59,14 +59,9 @@ func paintPipeline(gpu: IDevice)->PipelineHandle
 
 // Paints a square scene color, runs the post-processing `settings` asks for and the output
 // pass with the clamp curve into `display`, as a frame of the renderer does.
-func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64)
+func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display: TargetHandle, paint: PaintPass, settings: RenderSettings, size: u32 = 64, deferred: maybe *VulkanDevice = null)
 {
-    if not renderer.post.isCreated()
-    {
-        renderer.post = expect PostProcess.create(gpu)
-    }
-
-    renderer.post.prepare(size, size, settings.bloom)
+    expect renderer.post.prepareFrame(gpu, size, size, settings, deferred)
 
     var painter = paint
     var output:    ToneMapPass
@@ -110,6 +105,134 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     graph.write(mapped, shown)
     recorders.add(ref output)
     expect graph.execute(gpu, recorders.toSlice())
+}
+
+// A delayed stage leaves the painted frame available. Metering, bloom and local
+// exposure enter the graph separately as the pipelines they need become ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu) or not Swag.workerCount()
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let display = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline: pipeline, constants: {inside: {0.8, 0.8, 0.8, 1}, outside: {0.25, 0.25, 0.25, 1}, rect: {24, 24, 40, 40}}}
+    var settings: RenderSettings
+    let stages = [ComputePipelineDesc{shaders: PostProcess.HistogramShaders, pushConstantBytes: cast(u32, #sizeof(Shading.HistogramPush))},
+                  ComputePipelineDesc{shaders: PostProcess.ResolveShaders, pushConstantBytes: cast(u32, #sizeof(Shading.ExposurePush))},
+                  ComputePipelineDesc{shaders: PostProcess.BloomShaders, pushConstantBytes: cast(u32, #sizeof(Shading.BloomPush))},
+                  ComputePipelineDesc{shaders: PostProcess.LocalShaders, pushConstantBytes: cast(u32, #sizeof(Shading.LocalExposurePush))}]
+
+    // Disable workers before the cold activation, including the shared graphics stage.
+    device.waitForShaderCooks()
+    let lanes = device.pipelineConcurrency()
+    scope
+    {
+        device.setPipelineConcurrency(0)
+        defer device.setPipelineConcurrency(lanes)
+        let before = device.stats()
+        settings.bloom = {intensity: 0.5, levels: 4}
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        let pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+        Swag.require(Math.abs(cast(s32, pixel.r) - srgbCode(0.25)) <= 2)
+        Swag.require(not renderer.post.sourcePipeline.isValid() and not renderer.post.sampler.isValid())
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+    device.waitForShaderCooks()
+
+    for desc, held in stages
+    {
+        renderer.post.release(gpu)
+        settings.bloom.intensity = 0.5
+        settings.autoExposure = {enabled: true, localStrength: 1, adaptationSpeed: 0}
+        var gate = Sync.Event.create()
+        let job  = Gpu.Diagnostics.startGatedCompute(device, desc, ref gate)
+        scope
+        {
+            defer
+            {
+                gate.signal()
+                Gpu.Diagnostics.waitForGatedCompute(job)
+            }
+
+            let before = device.stats()
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            var pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+            Swag.require(pixel.r > 0)
+
+            // Wait only for the stages ready to run. The held stage stays outside the graph.
+            let post = ref renderer.post
+            let active = ref settings
+            Threading.waitUntil("the unblocked post pipelines finish", func|post, gpu, device, held, active|()->bool
+            {
+                expect post.prepareFrame(gpu, 64, 64, deref active, device)
+                return post.sourcePipeline.isValid() and
+                       (held == 0 or post.histogramPipeline.isValid()) and
+                       (held == 1 or post.resolvePipeline.isValid()) and
+                       (held == 2 or post.bloomPipeline.isValid()) and
+                       (held == 3 or post.localPipeline.isValid())
+            })
+
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            pixel = (expect Prism.readTarget(gpu, display)).pixelColor(4, 4)
+            Swag.require(pixel.r > 0)
+            Swag.require(renderer.post.sourcePipeline.isValid())
+            Swag.require(renderer.post.bloomPipeline.isValid() == (held != 2))
+            Swag.require(renderer.post.exposure.isValid() == (held >= 2))
+            Swag.require(renderer.post.localPipeline.isValid() == (held != 3))
+            if held < 2
+            {
+                Swag.require(renderer.post.meteredFrames == 0)
+            }
+
+            let after = device.stats()
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+        }
+
+        if held == 1
+        {
+            // A completed build with no adoptable result keeps the same fallback.
+            Gpu.Diagnostics.setComputeBuilt(device, job, false)
+            defer Gpu.Diagnostics.setComputeBuilt(device, job, true)
+            let before = device.stats()
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+            Swag.require(not renderer.post.exposure.isValid() and renderer.post.bloomPipeline.isValid())
+            Swag.require((expect Prism.readTarget(gpu, display)).pixelColor(4, 4).r > 0)
+            let after = device.stats()
+            Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+        }
+
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.bloomPipeline.isValid() and renderer.post.localPipeline.isValid())
+        let state = readFloats(gpu, renderer.post.exposure, 0, 4)
+        Swag.require(state[1] > 0 and Math.isFinite(state[1]))
+        Swag.require(renderer.post.meteredFrames > 0)
+
+        let warm = device.stats()
+        settings.bloom.intensity = 0
+        settings.autoExposure.enabled = false
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.meteredFrames == 0)
+        settings.bloom.intensity = 0.5
+        settings.autoExposure.enabled = true
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, deferred: device)
+        Swag.require(renderer.post.meteredFrames == 1)
+        let after = device.stats()
+        Swag.require(after.adoptedPipelines == warm.adoptedPipelines and after.blockingCompiles == warm.blockingCompiles and after.awaitedPipelines == warm.awaitedPipelines)
+    }
 }
 
 // Bloom moves light from a bright square to its surroundings and keeps its energy: the chain's
@@ -301,11 +424,11 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
     for allBlack in [true, false]
     {
-        var post = expect PostProcess.create(gpu)
-        defer post.release(gpu)
-
         const Width  = 35_u32
         const Height = 21_u32
+        var post: PostProcess
+        defer post.release(gpu)
+        expect post.prepareFrame(gpu, Width, Height, {autoExposure: {enabled: true}})
         var texels:   [Width * Height] Vector4
         var expected: [PostProcess.HistogramBins] u32
         let counting = countingPush(Width, Height)

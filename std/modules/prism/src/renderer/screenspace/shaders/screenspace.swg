@@ -332,6 +332,27 @@ impl ScreenView
         return Swag.vecAll(Swag.abs(previous - inside) <= 2 * edge) ? inside : previous
     }
 
+    // Reports whether a stationary receiver was behind a nearer surface that now moves away.
+    // Stationary outlines keep their history when jitter shifts samples from one side to the other.
+    mtd const isUncovered(depths, previousDepths, motions: Sampled, center: S32x2, uv: F32x2, depth, expected, tolerance: f32)->bool
+    {
+        let stored = Swag.Shader.gather(previousDepths.texture(), .nearest().sampler(), uv)
+        if Swag.vecAll(stored >= expected * (1 - tolerance))
+        {
+            return false
+        }
+
+        var nearest = NearestDepth{depth, center}
+        nearest.considerNeighbors(me, depths, center)
+        if .linearDepth(nearest.depth) >= .linearDepth(depth) * (1 - tolerance)
+        {
+            return false
+        }
+
+        let motion = motions.fetch(nearest.at).xy * .viewport.xy
+        return Swag.vecAny(Swag.abs(motion) > 0.25)
+    }
+
     // Returns how much of the bilinear footprint of the previous depth could see a receiver at depth `expected`.
     //
     // A single previous depth tap alternates between foreground and background along a moving silhouette. The previous render

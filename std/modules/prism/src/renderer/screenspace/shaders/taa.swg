@@ -248,7 +248,14 @@ func antiAlias(push: AntiAliasingPush)
        Swag.vecAll(previousDepthUv >= 0) and
        Swag.vecAll(previousDepthUv < 1)
     {
-        visible = isReprojected ? view.visibleSupport(push.previousDepth, previousDepthUv, motion, expectedDepth, push.depthTolerance) : 1.0_f32
+        if isReprojected
+        {
+            visible = view.visibleSupport(push.previousDepth, previousDepthUv, motion, expectedDepth, push.depthTolerance)
+        }
+        else if contrast == 0 or not view.isUncovered(push.depth, push.previousDepth, push.motion, p, previousDepthUv, centerDepth, expectedDepth, push.depthTolerance)
+        {
+            visible = 1
+        }
     }
 
     if visible > 0.1

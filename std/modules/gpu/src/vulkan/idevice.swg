@@ -1999,3 +1999,8 @@ impl ISubmissionTicketValidation for VulkanDevice
 {
     mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool => .ownsTicket(ticket)
 }
+
+impl ISubmissionTicketPolling for VulkanDevice
+{
+    mtd impl pollSubmissionTicket(ticket: SubmitTicket)->bool fail => try .pollTicket(ticket)
+}

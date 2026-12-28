@@ -88,6 +88,8 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     g_ViewCompleted = completed.value
     Swag.require(not (expect view.drawBorrowedRequest()))
     Swag.require(device.graphicsCompleted() == completed.value and pending.value > completed.value)
+    let report = ViewSubmission{status: .Submitted, tickets: [pending, {}, {}], serial: 1}
+    Swag.require(not (expect report.pollReady(gpu)))
 
     g_ViewPollResult = .VK_ERROR_DEVICE_LOST
     var error: Swag.Error
@@ -99,5 +101,16 @@ func resolveViewInstance(instance: VkInstance, name: [*] const u8)->maybe *const
     else
     {
         Swag.require(false, "the borrowed view did not report device loss while polling")
+    }
+
+    var pollError: Swag.Error
+    discard catch report.pollReady(gpu) into pollError
+    if pollError.value() is ResultError as native
+    {
+        Swag.require(native.result == .VK_ERROR_DEVICE_LOST)
+    }
+    else
+    {
+        Swag.require(false, "the submission report did not report device loss while polling")
     }
 }

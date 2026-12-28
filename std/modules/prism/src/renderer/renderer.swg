@@ -72,6 +72,7 @@ struct Renderer
     graph:                  RenderGraph     // Shared transient resources and pass recording.
     views:                  Array!{RenderViewSlot}
     activeView:             RenderViewHandle
+    acceptedViewSerial:     u64     // Last draw accepted by renderViews.
     sharedViewFrame:        bool     // A batch without overlays takes one slot in the frame ring.
     compositionPipeline:    PipelineHandle
     targetTextures:         [..] const ViewTexture = []     // Material overrides of the current view.

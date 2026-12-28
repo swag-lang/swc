@@ -106,7 +106,7 @@ struct TracedInstance
     toWorld:      [3] Vector4     // Rows of the affine transform to the world, for column vectors.
     toObject:     [3] Vector4     // Rows of its inverse.
     primitive:    u32
-    coverageSeed: u32     // Identity of a blended placement before the hierarchy orders its leaves.
+    coverageSeed: u32     // Coverage seed for blended geometry, world slot plus one for closed glass.
     offset:       f32     // How far the traced surface may lie from the drawn one, in world units: the error of a proxy level times the instance's largest scale.
     lightAndPose: u32     // Bit zero skips deforming geometry in probes. Upper bits hold the first emissive triangle plus one.
 }
@@ -512,6 +512,7 @@ struct RayScene
     brdfDescriptor:        Descriptor
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
+    hasClosedGlass:        bool
     metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
     complexProbeMaterials: u32      // Materials that need the full probe surface and visibility shaders.
     animated:              Array!{bool}     // Whether a clip changes each material.
@@ -684,6 +685,7 @@ impl RayScene
         .emits.clear()
         .materialRevision      = 0
         .hasBlendedMaterials   = false
+        .hasClosedGlass        = false
         .metallicBlendMaterials = 0
         .complexProbeMaterials = 0
         .hasDiffuseSheets      = false
@@ -1212,12 +1214,17 @@ internal impl RayScene
         return {affineRows(transform), toObject, skin | morph}
     }
 
-    private mtd const instanceOfPlacement(primitive: u32, transform: Matrix4x4, placement: *const TracedPlacementTransform)->TracedInstance
+    private mtd const instanceOfPlacement(primitive, slot: u32, transform: Matrix4x4, placement: *const TracedPlacementTransform)->TracedInstance
     {
         var instance = TracedInstance{toWorld: placement.toWorld, toObject: placement.toObject, primitive: primitive}
         if .offsets and .errors[primitive] > 0
         {
             instance.offset = .errors[primitive] * largestScale(transform)
+        }
+
+        if .hasClosedGlass and (.materials[.primitives[primitive].material].flags & ClosedGlassFlag) != 0
+        {
+            instance.coverageSeed = slot + 1
         }
 
         instance.lightAndPose = cast(u32, (.deformation[primitive] & placement.deformation) != 0)
@@ -1357,7 +1364,7 @@ internal impl RayScene
                 let previous  = ref .instances[index]
                 let primitive = previous.primitive
                 let light     = previous.lightAndPose >> 1
-                var instance  = .instanceOfPlacement(primitive, transform, ref placement)
+                var instance  = .instanceOfPlacement(primitive, slot, transform, ref placement)
                 instance.lightAndPose |= light << 1
                 if not Memory.bytesEqual(previous, ref instance)
                 {
@@ -1506,7 +1513,7 @@ internal impl RayScene
             let irradiance = hasIrradiance ? world.bakedIrradianceOf(cast(u32, slot)) : 0
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                var instance = .instanceOfPlacement(cast(u32, primitive), transform, ref placement)
+                var instance = .instanceOfPlacement(cast(u32, primitive), cast(u32, slot), transform, ref placement)
                 if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
                 {
                     if coverageSeeds.isEmpty()
@@ -2654,6 +2661,7 @@ private impl RayScene
                material.dispersion == 0 and
                not material.texture(.Thickness).isPresent()
             {
+                .hasClosedGlass = true
                 result.flags |= ClosedGlassFlag
                 let color    = material.volume.attenuationColor
                 let distance = material.volume.attenuationDistance

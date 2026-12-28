@@ -179,6 +179,11 @@ count the Entropy candidate strip histograms or blur the Attention map, with str
 controls required for the blur. The host prepares the thumbnail and applies the original score and
 tie rules. Center and None use geometric placement without opening a device.
 
+Use `first.runPair(ref image, ref second, .Gpu)` to run two independent batches on one source.
+The GPU uploads the source once, reuses temporary buffers across branches and returns both output
+images after one submission and wait. Auto uses the combined workload when a measured profile
+is supplied. If that device attempt fails, both branches restart from the original source on CPU.
+
 An explicit processor choice on `Image.convertIccToSrgb` and `Image.convertToDisplayColors`
 can apply a grayscale ICC profile to straight Gray8, GrayAlpha8, Gray16 and GrayAlpha16.
 The CPU prepares the native transfer table. The GPU applies the table to the grayscale samples

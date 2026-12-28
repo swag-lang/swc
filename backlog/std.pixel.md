@@ -728,6 +728,9 @@ ships; history lives in Git, not here.
   failure. A trace reports placement and actual device work.
 - Next: implement graph branches and versioned host and device observations. Keep single eager calls
   synchronous.
+- An explicit `ImageBatch.runPair` now records two branches from one immutable upload, reuses their
+  alternate image slots and publishes both results after a single submit, readback and wait. CPU,
+  software Vulkan and a no-driver Auto retry validate the shared-source contract.
 - Track host and device versions, borrowed textures, row pitch, dirty regions and last use. A host read
   waits only for the required output. A host write invalidates stale device regions. Reuse compatible
   textures across painter and image processing on the same device. Do not require a render target for

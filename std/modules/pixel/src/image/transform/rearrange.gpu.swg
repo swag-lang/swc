@@ -141,9 +141,10 @@ internal struct ImageComputeBuffer
     descriptor: Gpu.Descriptor
 }
 
-internal func createImageComputeBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [])->ImageComputeBuffer fail
+internal func createImageComputeBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [],
+                                       usage: Gpu.BufferUsage = .Storage | .CopySource)->ImageComputeBuffer fail
 {
-    let handle = try device.createBuffer({size: size, usage: .Storage | .CopySource}, data)
+    let handle = try device.createBuffer({size: size, usage: usage}, data)
     defer #fail device.destroyBuffer(handle)
     let descriptor = try device.createBufferDescriptor(handle, 0, size)
     return {handle, descriptor}
@@ -201,7 +202,222 @@ internal struct ImageBatchReadback
     downloadedHistogramBytes:    u64
     computeStats:                 Gpu.ComputeContextStats
     barriers:                    u64
+    copies:                      u64
     deviceMemoryBytes:           u64  // Live heap usage immediately before submit, when tracing.
+}
+
+internal struct ImageBatchPairReadback
+{
+    first, second:      Image
+    uploadedBytes:      u64
+    downloadedBytes:    u64
+    computeStats:       Gpu.ComputeContextStats
+    barriers, copies:   u64
+    deviceMemoryBytes:  u64
+}
+
+private struct ImagePassPlan
+{
+    width, height: s32
+    outputBytes:   u64
+    slots:         ImageMapSlots
+}
+
+private func planImagePasses(source: *const Image, passes: [..] const ImageComputePass, device: Gpu.IDevice,
+                              readOnlyInput: bool)->ImagePassPlan fail
+{
+    let bytes = source.byteCount
+    var slots: ImageMapSlots
+    if not readOnlyInput
+    {
+        slots.setInput(bytes)
+    }
+    var width       = source.width
+    var height      = source.height
+    var outputBytes = bytes
+    for pass, index in passes
+    {
+        switch pass.kind
+        {
+        case .Map:
+            width  = pass.map.width
+            height = pass.map.height
+            if width <= 0 or height <= 0
+            {
+                fail ImageProcessingError{"GPU image rearrangement needs a positive output extent"}
+            }
+            let pixels = cast(u64, width) * cast(u64, height)
+            if pixels > ImageMapStorageBytes / source.bytesPerPixel
+            {
+                fail ImageProcessingError{"Rearranged image exceeds the compute buffer limit"}
+            }
+            outputBytes = pixels * source.bytesPerPixel
+            slots.addOutput(outputBytes)
+
+        case .ColorTable:
+            try source.checkStraightByteColorFormat()
+            if readOnlyInput and index == 0
+            {
+                slots.addOutput(bytes)
+            }
+
+        case .Convolve:
+            try source.checkStraightByteColorFormat()
+            try checkByteKernel(pass.kernel, width, height)
+            slots.addOutput(outputBytes)
+
+        case .WeightedResize:
+            try source.checkStraightByteColorFormat()
+            if not supportsWeightedResizeFloat(device)
+            {
+                fail ImageProcessingError{"GPU weighted resize needs strict 32-bit floating-point controls"}
+            }
+            if not validWeightedResizeExtent(width, height, pass.map.width, pass.map.height, source.bytesPerPixel)
+            {
+                fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
+            }
+            width  = pass.map.width
+            height = pass.map.height
+            outputBytes = cast(u64, width) * cast(u64, height) * source.bytesPerPixel
+            slots.addOutput(outputBytes)
+        }
+    }
+    return {width, height, outputBytes: outputBytes, slots: slots}
+}
+
+private struct ImagePassStorage
+{
+    input:         ImageComputeBuffer
+    writable:      [2] ImageComputeBuffer
+    readOnlyInput: bool
+}
+
+private func keepImageComputeBuffer(device: Gpu.IDevice, buffers: *Array!{ImageComputeBuffer}, size: u64,
+                                   data: [..] const u8 = [], usage: Gpu.BufferUsage = .Storage | .CopySource)->ImageComputeBuffer fail
+    where ends buffers
+{
+    let buffer = try createImageComputeBuffer(device, size, data, usage)
+    buffers.add(buffer)
+    return buffer
+}
+
+private func releaseImageComputeBuffers(device: Gpu.IDevice, buffers: [..] const ImageComputeBuffer)
+{
+    for buffer in buffers
+    {
+        releaseImageComputeBuffer(device, deref buffer)
+    }
+}
+
+private func recordImagePasses(source: *const Image, passes: [..] const ImageComputePass, storage: ImagePassStorage,
+                                device: Gpu.IDevice, compute: *Gpu.ComputeContext, tracker: *Gpu.ComputeResourceTracker,
+                                commands: *Gpu.CommandList, buffers: *Array!{ImageComputeBuffer})
+    ->{buffer: ImageComputeBuffer, tableBytes: u64} fail
+    where ends buffers
+    where ends tracker
+    where ends commands.commands
+    where ends commands.barrierData
+    where commands.commands apart from passes
+    where commands.barrierData apart from passes
+    where buffers apart from passes
+    where tracker apart from passes
+{
+    var latest = storage.input
+    var next = 1
+    var width = source.width
+    var height = source.height
+    var tableBytes: u64
+    if storage.readOnlyInput and passes.count != 0 and passes[0].kind == .ColorTable
+    {
+        // A leading in-place color operation needs a private writable copy.
+        let target = storage.writable[next]
+        commands.barrier(Gpu.Barrier.ofBuffer(storage.input.handle, .AnyRead, .CopySource))
+        commands.barrier(Gpu.Barrier.ofBuffer(target.handle, .AnyRead, .CopyDest))
+        commands.copyBuffer(storage.input.handle, 0, target.handle, 0, source.byteCount)
+        commands.barrier(Gpu.Barrier.ofBuffer(storage.input.handle, .CopySource, .AnyRead))
+        commands.barrier(Gpu.Barrier.ofBuffer(target.handle, .CopyDest, .AnyRead))
+        latest = target
+        next ^= 1
+    }
+    for ref pass in passes
+    {
+        if pass.kind == .ColorTable
+        {
+            let data = Slice.asBytes(pass.table)
+            let binding = try keepImageComputeBuffer(device, buffers, data.count, data)
+            tableBytes += data.count
+            tracker.transition(commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
+            try recordColorTableGpu(commands, compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
+            continue
+        }
+
+        let target = storage.writable[next]
+        if pass.kind == .WeightedResize
+        {
+            let resize = WeightedResizePass{sourceWidth: width, sourceHeight: height, width: pass.map.width, height: pass.map.height,
+                                            region: {width: pass.map.width, height: pass.map.height}, mode: pass.mode,
+                                            bytePixels: true, straightAlpha: true}
+            tableBytes += try recordWeightedResizeGpu(commands, compute, tracker, device,
+                                                      buffers, latest, target, resize)
+            width  = pass.map.width
+            height = pass.map.height
+        }
+        else
+        {
+            tracker.transition(commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
+            if pass.kind == .Map
+            {
+                let map = pass.map
+                let outputBytes = cast(u64, map.width) * cast(u64, map.height) * source.bytesPerPixel
+                try recordImageMap(commands, compute, latest, target, map, width, height, source.bytesPerPixel, outputBytes)
+                width  = map.width
+                height = map.height
+            }
+            else
+            {
+                try recordByteKernelGpu(commands, compute, latest.descriptor, target.descriptor, pass.kernel, width, height)
+            }
+        }
+        latest = target
+        next ^= 1
+    }
+    return {latest, tableBytes}
+}
+
+private func recordPairOutput(commands: *Gpu.CommandList, tracker: *Gpu.ComputeResourceTracker,
+                              source, readback: Gpu.BufferHandle, offset, size: u64)
+    where ends commands.commands
+    where ends commands.barrierData
+    where ends tracker
+{
+    tracker.restore(commands)
+    commands.barrier(Gpu.Barrier.ofBuffer(source, .AnyRead, .CopySource))
+    commands.copyBuffer(source, 0, readback, offset, size)
+    commands.barrier(Gpu.Barrier.ofBuffer(source, .CopySource, .AnyRead))
+}
+
+private func observeImageCommands(device: Gpu.IDevice, commands: *const Gpu.CommandList, trace: bool)
+    ->{barriers, copies, memory: u64}
+{
+    var result: #returntype
+    if trace
+    {
+        let memory = device.memoryStatus()
+        for heap in memory.heaps[until memory.heapCount]
+        {
+            result.memory += heap.usage
+        }
+        for command in commands.commands
+        {
+            switch command.kind
+            {
+            case .Barrier:    result.barriers += 1
+            case .CopyBuffer: result.copies += 1
+            default: break
+            }
+        }
+    }
+    return result
 }
 
 impl Image
@@ -249,70 +465,14 @@ impl Image
             }
         }
 
+        let plan = try planImagePasses(me, passes, device, false)
         let bytes = .byteCount
-        var slots: ImageMapSlots
-        slots.setInput(bytes)
-        var width       = .width
-        var height      = .height
-        var outputBytes = bytes
-        for pass in passes
-        {
-            switch pass.kind
-            {
-            case .Map:
-                width  = pass.map.width
-                height = pass.map.height
-                if width <= 0 or height <= 0
-                {
-                    fail ImageProcessingError{"GPU image rearrangement needs a positive output extent"}
-                }
-                let pixels = cast(u64, width) * cast(u64, height)
-                if pixels > ImageMapStorageBytes / .bytesPerPixel
-                {
-                    fail ImageProcessingError{"Rearranged image exceeds the compute buffer limit"}
-                }
-                outputBytes = pixels * .bytesPerPixel
-                slots.addOutput(outputBytes)
-
-            case .ColorTable:
-                try .checkStraightByteColorFormat()
-
-            case .Convolve:
-                try .checkStraightByteColorFormat()
-                try checkByteKernel(pass.kernel, width, height)
-                slots.addOutput(outputBytes)
-
-            case .WeightedResize:
-                try .checkStraightByteColorFormat()
-                if not supportsWeightedResizeFloat(device)
-                {
-                    fail ImageProcessingError{"GPU weighted resize needs strict 32-bit floating-point controls"}
-                }
-                if not validWeightedResizeExtent(width, height, pass.map.width, pass.map.height, .bytesPerPixel)
-                {
-                    fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
-                }
-                width  = pass.map.width
-                height = pass.map.height
-                outputBytes = cast(u64, width) * cast(u64, height) * .bytesPerPixel
-                slots.addOutput(outputBytes)
-            }
-        }
-
-        var boundBuffers: Array!{ImageComputeBuffer}
-        defer
-        {
-            for entry in boundBuffers
-            {
-                releaseImageComputeBuffer(device, entry)
-            }
-        }
-
+        var buffers: Array!{ImageComputeBuffer}
+        defer releaseImageComputeBuffers(device, buffers.toSlice())
         let inputBytes = (bytes + 3) & ~3_u64
         let pixels     = .pixels.toSlice()
         let fullWords  = bytes & ~3_u64
-        let input      = try createImageComputeBuffer(device, slots.capacity[0], pixels[until fullWords])
-        boundBuffers.add(input)
+        let input      = try keepImageComputeBuffer(device, ref buffers, plan.slots.capacity[0], pixels[until fullWords])
         var uploadCount = fullWords ? 1_u32 : 0_u32
         if fullWords < bytes
         {
@@ -322,11 +482,11 @@ impl Image
             uploadCount += 1
         }
 
-        var alternate: ImageComputeBuffer
-        if slots.capacity[1] != 0
+        var writable: [2] ImageComputeBuffer
+        writable[0] = input
+        if plan.slots.capacity[1] != 0
         {
-            alternate = try createImageComputeBuffer(device, slots.capacity[1])
-            boundBuffers.add(alternate)
+            writable[1] = try keepImageComputeBuffer(device, ref buffers, plan.slots.capacity[1])
         }
 
         var compute: Gpu.ComputeContext
@@ -334,56 +494,12 @@ impl Image
         defer compute.close()
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
-        var latest = input
-        var swapOnWrite = false
-        var tableBytes: u64
-        width       = .width
-        height      = .height
-        outputBytes = bytes
-        for ref pass in passes
-        {
-            if pass.kind == .ColorTable
-            {
-                let data = Slice.asBytes(pass.table)
-                let binding = try createImageComputeBuffer(device, data.count, data)
-                boundBuffers.add(binding)
-                tableBytes += data.count
-                tracker.transition(ref commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
-                try recordColorTableGpu(ref commands, ref compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
-                continue
-            }
-
-            let target = swapOnWrite ? input : alternate
-            if pass.kind == .WeightedResize
-            {
-                let resize = WeightedResizePass{sourceWidth: width, sourceHeight: height, width: pass.map.width, height: pass.map.height,
-                                                region: {width: pass.map.width, height: pass.map.height}, mode: pass.mode,
-                                                bytePixels: true, straightAlpha: true}
-                tableBytes += try recordWeightedResizeGpu(ref commands, ref compute, ref tracker, device,
-                                                          ref boundBuffers, latest, target, resize)
-                width  = pass.map.width
-                height = pass.map.height
-                outputBytes = cast(u64, width) * cast(u64, height) * .bytesPerPixel
-            }
-            else
-            {
-                tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
-                if pass.kind == .Map
-                {
-                    let map = pass.map
-                    outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-                    try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
-                    width  = map.width
-                    height = map.height
-                }
-                else
-                {
-                    try recordByteKernelGpu(ref commands, ref compute, latest.descriptor, target.descriptor, pass.kernel, width, height)
-                }
-            }
-            latest = target
-            swapOnWrite = not swapOnWrite
-        }
+        let result = try recordImagePasses(me, passes, ImagePassStorage{input, writable, false}, device,
+                                             ref compute, ref tracker, ref commands, ref buffers)
+        let latest = result.buffer
+        let width  = plan.width
+        let height = plan.height
+        let outputBytes = plan.outputBytes
 
         var histogram: ImageHistogram
         var histogramBuffer: Gpu.BufferHandle
@@ -397,12 +513,10 @@ impl Image
             {
                 let ties = byteLumaTies()
                 let tieData = Slice.asBytes(ties)
-                let tieBinding = try createImageComputeBuffer(device, tieData.count, tieData)
-                boundBuffers.add(tieBinding)
+                let tieBinding = try keepImageComputeBuffer(device, ref buffers, tieData.count, tieData)
                 var counters: [ByteHistogramCounterCount] u32
                 let counterData = Slice.asBytes(counters)
-                let stats = try createImageComputeBuffer(device, counterData.count, counterData)
-                boundBuffers.add(stats)
+                let stats = try keepImageComputeBuffer(device, ref buffers, counterData.count, counterData)
                 histogramBuffer = stats.handle
                 histogramBytes = counterData.count
                 histogramStateBytes = counterData.count + tieData.count
@@ -426,16 +540,7 @@ impl Image
             commands.copyBuffer(histogramBuffer, 0, readback, storageBytes, histogramBytes)
         }
 
-        var deviceMemoryBytes: u64
-        if trace
-        {
-            let memory = device.memoryStatus()
-            for heap in memory.heaps[until memory.heapCount]
-            {
-                deviceMemoryBytes += heap.usage
-            }
-        }
-
+        let observed = observeImageCommands(device, ref commands, trace)
         try device.wait(try device.submit({lists: [ref commands]}))
         if histogramOptions and Swag.isCancelled()
         {
@@ -453,17 +558,80 @@ impl Image
             histogram.setByteCounts(ref counters, histogramPixels)
         }
 
-        var barriers = 0_u64
-        if trace
+        return {image: #move image, histogram: #move histogram, imageUploads: uploadCount, uploadedImageBytes: inputBytes,
+                uploadedTableBytes: result.tableBytes, uploadedHistogramStateBytes: histogramStateBytes,
+                downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes,
+                computeStats: compute.stats(), barriers: observed.barriers, copies: observed.copies,
+                deviceMemoryBytes: observed.memory}
+    }
+
+    internal mtd const executeImagePassPairGpu(first, second: [..] const ImageComputePass, device: Gpu.IDevice,
+                                              trace = false)->ImageBatchPairReadback fail
+    {
+        try .checkPixelMapCompute()
+        let left  = try planImagePasses(me, first, device, true)
+        let right = try planImagePasses(me, second, device, true)
+        let inputBytes = (.byteCount + 3) & ~3_u64
+        let leftBytes  = (left.outputBytes + 3) & ~3_u64
+        let rightBytes = (right.outputBytes + 3) & ~3_u64
+        let download   = leftBytes + rightBytes
+
+        var buffers: Array!{ImageComputeBuffer}
+        defer releaseImageComputeBuffers(device, buffers.toSlice())
+        var input: ImageComputeBuffer
+        if inputBytes == .byteCount
         {
-            for command in commands.commands where command.kind == .Barrier
+            input = try keepImageComputeBuffer(device, ref buffers, inputBytes, .pixels.toSlice())
+        }
+        else
+        {
+            var padded: Array!{u8}
+            padded.resize(inputBytes)
+            Slice.copy(padded.toSlice()[until .byteCount], .pixels.toSlice())
+            input = try keepImageComputeBuffer(device, ref buffers, inputBytes, padded.toSlice())
+        }
+        var writable: [2] ImageComputeBuffer
+        for slot in 2
+        {
+            let capacity = Math.max(left.slots.capacity[slot], right.slots.capacity[slot])
+            if capacity != 0
             {
-                barriers += 1
+                writable[slot] = try keepImageComputeBuffer(device, ref buffers, capacity, usage: .Storage | .CopySource | .CopyDest)
             }
         }
-        return {image: #move image, histogram: #move histogram, imageUploads: uploadCount, uploadedImageBytes: inputBytes,
-                uploadedTableBytes: tableBytes, uploadedHistogramStateBytes: histogramStateBytes,
-                downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes,
-                computeStats: compute.stats(), barriers: barriers, deviceMemoryBytes: deviceMemoryBytes}
+
+        let readback = try device.createBuffer({size: download, usage: .CopyDest, memory: .Readback}, [])
+        defer device.destroyBuffer(readback)
+        var compute: Gpu.ComputeContext
+        try compute.open(device)
+        defer compute.close()
+        var tracker: Gpu.ComputeResourceTracker
+        var commands: Gpu.CommandList
+
+        let storage = ImagePassStorage{input, writable, true}
+        let firstResult = try recordImagePasses(me, first, storage, device, ref compute, ref tracker, ref commands, ref buffers)
+        recordPairOutput(ref commands, ref tracker, firstResult.buffer.handle, readback, 0, leftBytes)
+        let secondResult = try recordImagePasses(me, second, storage, device, ref compute, ref tracker, ref commands, ref buffers)
+        recordPairOutput(ref commands, ref tracker, secondResult.buffer.handle, readback, leftBytes, rightBytes)
+        let observed = observeImageCommands(device, ref commands, trace)
+
+        try device.wait(try device.submit({lists: [ref commands]}))
+        try device.invalidateBuffer(readback, 0, download)
+        let mapped = try device.mapBuffer(readback)
+        if mapped.count < download
+        {
+            fail ImageProcessingError{"The paired image readback is incomplete"}
+        }
+        var leftImage  = .createSimilar(left.width, left.height)
+        var rightImage = .createSimilar(right.width, right.height)
+        Slice.copy(leftImage.pixels.toSlice(), mapped[until left.outputBytes])
+        Slice.copy(rightImage.pixels.toSlice(), mapped[leftBytes until leftBytes + right.outputBytes])
+        leftImage.metadata = .metadata
+        rightImage.metadata = .metadata
+
+        return {first: #move leftImage, second: #move rightImage,
+                uploadedBytes: inputBytes + firstResult.tableBytes + secondResult.tableBytes, downloadedBytes: download,
+                computeStats: compute.stats(), barriers: observed.barriers, copies: observed.copies,
+                deviceMemoryBytes: observed.memory}
     }
 }

@@ -511,18 +511,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and `ShadowMaps.cull` built with bounds checks, until it fails, then read the faulting batch.
 - Done when: the cause is fixed and the stress test passes a hundred times in a row under load.
 
-### std.prism.geometry.005 — Make cooked mesh pages independent of the program configuration
-
-- Tags: #bug #robustness #build #3d #streaming
-- Evidence: `MeshPageCook` pack and cluster byte sizes differ between a Release and a DevMode
-  build (3,801,896 against 3,802,040 total) while cluster counts and residency steps match.
-  The cooker's floating-point results depend on the program configuration, and the cook cache key
-  may not.
-- Next: find the expressions whose result depends on fused multiply-add (`Swag.mulAdd`) and decide
-  whether the cook output must be identical or the key must include the configuration.
-- Done when: both configurations cook identical bytes, or a cache cannot mix them.
-- Related: std.compiler.085, std.softgpu.007
-
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 
 - Tags: #optim #gpu #rendering #3d #streaming
@@ -811,7 +799,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   encoded result before attributing any remaining loss to the initial grid.
 - Done when: A regression checks vertex separation, winding, identical decoded shared
   positions and raster coverage on both paths. Record the page size cost of exact storage.
-- Related: std.prism.geometry.005, std.prism.geometry.009, std.prism.geometry.043
+- Related: std.prism.geometry.009, std.prism.geometry.043
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 
@@ -1470,7 +1458,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   duplication, bytes per triangle, retained classic bytes, first drawable time and
   traversal cost. Check shared borders and compare committed pool bytes after churn.
   Identify which admission or packing changes pay for their extra storage.
-- Related: std.prism.geometry.005, std.prism.geometry.028, std.prism.geometry.051,
+- Related: std.prism.geometry.028, std.prism.geometry.051,
   std.prism.streaming.010
 
 ### std.prism.geometry.118 — Compare HLOD simplification across whole city blocks

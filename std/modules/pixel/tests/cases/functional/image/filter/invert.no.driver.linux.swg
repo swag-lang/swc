@@ -63,6 +63,15 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let pngProbe = expect Image.decode("indexed.png", pngBytes.toSlice(), {palettePlacement: .Gpu, decodePixels: false})
         Swag.require(pngProbe.width == 27 and pngProbe.height == 9 and pngProbe.pixels.count == 0)
 
+        let pngSampleInput = pngSampleFixtureImage(.RGB16)
+        let pngSamples = expect pngSampleFixture(ref pngSampleInput, true, true)
+        let samplesCpu = expect Image.decode("samples.png", pngSamples.toSlice(), {samplePlacement: .Cpu})
+        let samplesAuto = expect Image.decode("samples.png", pngSamples.toSlice())
+        assertExpandedStorage(ref samplesAuto, ref samplesCpu)
+        let samplesProbe = expect Image.decode("samples.png", pngSamples.toSlice(),
+                                             {samplePlacement: .Gpu, decodePixels: false})
+        Swag.require(samplesProbe.pixelFormat == .RGBA16 and not samplesProbe.pixels.count)
+
         let basis = expect clippedEtc1sPlacementFixture()
         let basisCpu = expect Image.decode("basis.ktx2", basis.toSlice(), {blockPlacement: .Cpu})
         let basisAuto = expect Image.decode("basis.ktx2", basis.toSlice())
@@ -127,6 +136,8 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         discard catch Image.decode("indexed.png", pngBytes.toSlice(), {palettePlacement: .Gpu}) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
+        discard catch Image.decode("samples.png", pngSamples.toSlice(), {samplePlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         discard catch basisReader.read(0) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 

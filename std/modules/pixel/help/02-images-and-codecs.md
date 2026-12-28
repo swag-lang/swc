@@ -216,6 +216,12 @@ indices into RGB8 or RGBA8. Defiltering, Adam7 layout, packed index expansion an
 on the CPU. The GPU maps the validated indices to the same colors and alpha as native decoding.
 Auto and Cpu run the full decode on the CPU. Metadata-only reads need no device.
 
+Set `DecodeOptions.samplePlacement` to choose the processor for PNG and APNG 16-bit
+byte order and grayscale or RGB transparency keys. Keyed conversion preserves the native
+color samples and uses the complete 16-bit key where present. The CPU still validates,
+unfilters, expands packed grayscale and places the Adam7 rows. Strict GPU placement needs
+hardware when a sample conversion is required. Auto and Cpu also work without a driver.
+
 Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 and BC7 blocks in
 DDS, KTX, KTX2 and PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
 `Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped

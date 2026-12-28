@@ -288,6 +288,10 @@ public struct DecodeOptions
         // Selects the processor for mapping PNG palette indices to RGB8 or RGBA8.
         // Scanline decoding and validation stay on the CPU. Auto uses the CPU for both stages.
         palettePlacement = Swag.ComputePlacement.Auto
+
+        // Selects the processor for PNG and APNG 16-bit byte order and non-palette transparency keys.
+        // Auto uses the CPU. Metadata and samples already in native order need no device.
+        samplePlacement = Swag.ComputePlacement.Auto
     }
 
     // A decoder leaves out a color profile that it cannot read, instead of failing.

@@ -1162,13 +1162,23 @@ impl Decoder
         let expandInResult = nativeDepth and
                              .seenTRSN and
                              (.header.colorType == .Grayscale or .header.colorType == .Color)
-        let gpuPalette = .header.colorType & .Paletted and .decOptions.palettePlacement == .Gpu
+        let isPalette = .header.colorType & .Paletted
+        let gpuPalette = isPalette and .decOptions.palettePlacement == .Gpu
+        let hasKey = .seenTRSN and .inChannels != .outChannels and
+                     (.header.colorType == .Grayscale or .header.colorType == .Color)
+        let gpuSamples = not isPalette and (is16Bit or hasKey) and .decOptions.samplePlacement == .Gpu
         let oneBitPalette = not gpuPalette and .header.bitDepth == 1 and
                             .header.colorType & .Paletted and
                             .header.interlaceMethod == .None and
                             .paletteCount == 2 and
                             samplesSize >= 64 * 1024
         try .inflateScanlines(compressed, .getExpectedDecompressedSize())
+        if gpuSamples
+        {
+            try .renderSamplesOnHardware(result, samplesSize, hasKey)
+            return
+        }
+
         result.allocPixels()
         if oneBitPalette
         {

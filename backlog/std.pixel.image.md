@@ -482,8 +482,13 @@ ships; history lives in Git, not here.
   unfilters and expands packed indices, including the Adam7 layout. The GPU expands those indices
   to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include depths 1, 2, 4 and 8,
   short transparency tables, odd rows, an incomplete palette and the large one-bit fast path.
-- Next: isolate non-palette sample reconstruction and animation stages from native container
-  decode. The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks
+  `DecodeOptions.samplePlacement` selects PNG/APNG 16-bit byte-order conversion and exact gray or
+  RGB transparency keys. Validation, row filters, packed grayscale expansion and Adam7 scatter
+  use the native decoder. Tests cover low-bit grayscale, keyed and native 16-bit layouts, odd
+  packed tails, invalid filters, metadata reads and typed failure without a graphics driver.
+- Next: isolate packed sample reconstruction, scanline prediction and animation composition
+  stages from native container decode. The codec stage table in
+  `std/modules/pixel/tests/image-processing-coverage.md` tracks
   native predictors, transforms, color conversion, animation and encoding. Measure texture
   transcode, codebook decoding and CPU staging separately from GPU synthesis. Record physical
   device timings and transfer counts under std.pixel.064.

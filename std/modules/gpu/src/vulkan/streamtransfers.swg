@@ -6,6 +6,7 @@ using Core, Vulkan
 enum VulkanStreamCopyKind
 {
     Buffer
+    ClearBuffer
     BufferPrefix
     Image
     Preserve
@@ -119,6 +120,9 @@ impl VulkanStreamBatch
             case .Buffer:
                 let region = VkBufferCopy{srcOffset: copy.staging.offset, dstOffset: copy.offset, size: copy.size}
                 vk.vkd.vkCmdCopyBuffer(.commands, copy.staging.buffer, copy.buffer, 1, ref region)
+
+            case .ClearBuffer:
+                vk.vkd.vkCmdFillBuffer(.commands, copy.buffer, copy.offset, copy.size, 0)
 
             case .BufferPrefix:
                 let region = VkBufferCopy{size: copy.size}
@@ -369,6 +373,14 @@ impl VulkanDevice
         batch.copies.add(VulkanStreamCopy{kind: .Buffer, buffer: buffer.buffer, offset: offset, size: data.count,
                                           ordered: buffer.lastStream == batch.sequence,
                                           bytes: data, staging: staging.stage, flush: .memory.streamFlushRange(staging.allocation, staging.stage.offset, data.count)})
+        buffer.lastStream = batch.sequence
+    }
+
+    mtd captureStreamBufferClear(buffer: *VulkanBuffer, offset, size: u64) fail
+    {
+        let batch = try .streamBatch()
+        batch.copies.add(VulkanStreamCopy{kind: .ClearBuffer, buffer: buffer.buffer, offset: offset, size: size,
+                                          ordered: buffer.lastStream == batch.sequence})
         buffer.lastStream = batch.sequence
     }
 

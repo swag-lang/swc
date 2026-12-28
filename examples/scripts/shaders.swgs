@@ -810,19 +810,19 @@ namespace Fluid
             }
         }
 
-        func testPartialWorkgroups(gpu: IDevice) fail
+        func testPartialWorkgroups(gpu: IDevice, exactHalf = true) fail
         {
             try testDomain(gpu, 1, 1)
             try testDomain(gpu, 7, 9)
             try testDomain(gpu, 8, 8)
             try testDomain(gpu, 479, 270)
             try testDomain(gpu, 480, 270)
-            try testPressureIterations(gpu, 1)
-            try testPressureIterations(gpu, 23)
-            try testPressureIterations(gpu, 24)
+            try testPressureIterations(gpu, 1, exactHalf)
+            try testPressureIterations(gpu, 23, exactHalf)
+            try testPressureIterations(gpu, 24, exactHalf)
         }
 
-        func testPressureIterations(gpu: IDevice, rounds: u32) fail
+        func testPressureIterations(gpu: IDevice, rounds: u32, exactHalf: bool) fail
         {
             const Width = 7_u32
             const Height = 9_u32
@@ -862,30 +862,59 @@ namespace Fluid
             try gpu.wait(try gpu.submit({lists: [list]}))
             let result = try gpu.readTextureTexels({texture: pressure.now.texture})
             let stored = unwrap result.bytes.buffer
-            var current, next: [Cells] f32
-            for rounds
+            enum Rounding { Nearest, Down, Up }
+
+            func referenceRounds(divergence: [..] const f32, rounds: u32, rounding: Rounding)->[Cells] f32
             {
-                for y in Height
+                func storeHalf(value: f32, rounding: Rounding)->f32
                 {
-                    for x in Width
+                    let bits    = Gpu.SoftGpu.Image.floatToHalf(value)
+                    let nearest = Gpu.SoftGpu.Image.halfToFloat(bits)
+                    if rounding == .Down and nearest > value
                     {
-                        let at    = y * Width + x
-                        let right = current[y * Width + min(x + 1, Width - 1)]
-                        let left  = current[y * Width + (x ? x - 1 : 0)]
-                        let up    = current[min(y + 1, Height - 1) * Width + x]
-                        let down  = current[(y ? y - 1 : 0) * Width + x]
-                        let value = (right + left + up + down - divergence[at]) * 0.25
-                        next[at] = Gpu.SoftGpu.Image.halfToFloat(Gpu.SoftGpu.Image.floatToHalf(value))
+                        return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits + 1 : bits - 1)
                     }
+
+                    if rounding == .Up and nearest < value
+                    {
+                        return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits - 1 : bits + 1)
+                    }
+
+                    return nearest
                 }
 
-                current = next
+                var current, next: [Cells] f32
+                for rounds
+                {
+                    for y in Height
+                    {
+                        for x in Width
+                        {
+                            let at    = y * Width + x
+                            let right = current[y * Width + min(x + 1, Width - 1)]
+                            let left  = current[y * Width + (x ? x - 1 : 0)]
+                            let up    = current[min(y + 1, Height - 1) * Width + x]
+                            let down  = current[(y ? y - 1 : 0) * Width + x]
+                            let value = (right + left + up + down - divergence[at]) * 0.25
+                            next[at] = storeHalf(value, rounding)
+                        }
+                    }
+
+                    current = next
+                }
+
+                return current
             }
 
-            for expected, index in current
+            // This stencil is monotone in the prior pressure values. Vulkan permits rounding to
+            // either neighboring representable texel, so propagate the two outward bounds at
+            // each store. SoftGpu specifies nearest-even storage and must agree exactly.
+            let minimum = referenceRounds(divergence, rounds, exactHalf ? .Nearest : .Down)
+            let maximum = exactHalf ? minimum : referenceRounds(divergence, rounds, .Up)
+            for lower, index in minimum
             {
                 let actual = Gpu.readTexel(result.format, stored, index)[0]
-                Swag.require(actual == expected, "the current pressure texture must match the stencil")
+                Swag.require(actual >= lower and actual <= maximum[index], "the current pressure texture must match the stencil")
             }
         }
 
@@ -984,7 +1013,7 @@ namespace Fluid
             {
                 let device = expect VulkanDevice.open({validation: true, requireHardwareCompute: true})
                 defer VulkanDevice.close(device)
-                expect testPartialWorkgroups(device)
+                expect testPartialWorkgroups(device, exactHalf: false)
                 expect testPressureCommands(device, timestamps: true)
                 Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
             }

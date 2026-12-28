@@ -137,6 +137,7 @@ struct SpirvMemory
         groupIds:   Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:     Array!{DataTable}
         constants:  u32             // Variable of the push constants, or zero
+        constantsAsWords: bool      // The host layout is incompatible with a typed Vulkan block.
         payload:    u32             // Variable of what a task gives to its meshes, or zero
         choices:    Array!{u32}     // Constant of each word of the specialization, or zero
         choiceList: u32             // Variable with all of them, or zero
@@ -199,6 +200,8 @@ impl SpirvMemory
         .splitVectors = 0
         .layouts      = module.device.layouts
         .constants    = 0
+        let constants = shader.layoutOf(.Constants)
+        .constantsAsWords = constants != NoValue and not .validBlockLayout(constants)
         .payload      = 0
         .choiceList   = 0
         let choices = shader.layoutOf(.Specialization)
@@ -378,8 +381,8 @@ impl SpirvMemory
             return .loadNarrow(place, type)
         }
 
-        // The specialization is only words.
-        let isWords = place.root == .Specialization
+        // A specialization or a packed push block is read by words.
+        let isWords = place.root == .Specialization or (place.root == .Constants and .constantsAsWords)
         let path    = isWords ? AccessPath{} : .findPath(place, type)
         if path.isGap
         {
@@ -699,7 +702,7 @@ private impl SpirvMemory
     }
 
     // Tells whether the device can have a type in a memory that others see. It has no number of 8 or 16 bits there.
-    mtd canDeclare(layout: u32)->bool
+    mtd const canDeclare(layout: u32)->bool
     {
         let it = .layouts[layout]
         switch it.kind
@@ -815,13 +818,75 @@ private impl SpirvMemory
     {
         if .constants == 0
         {
-            let words = unwrap .words
-            let type  = .typeOf(.shader!.layoutOf(.Constants))
+            let words   = unwrap .words
+            let layout  = .shader!.layoutOf(.Constants)
+            var type: u32
+            if .constantsAsWords
+            {
+                let count = (.layouts[layout].size + 3) / 4
+                let array = words.newType(.TypeArray, [words.uintType(), words.uint(count)])
+                words.decorate(array, .ArrayStride, [4])
+                type = words.newType(.TypeStruct, [array])
+                words.decorateMember(type, 0, .Offset, [0])
+            }
+            else
+            {
+                type = .typeOf(layout)
+            }
+
             words.decorate(type, .Block)
             .constants = words.newGlobal(.PushConstant, type)
         }
 
         return .constants
+    }
+
+    // Uses base alignment for a typed block. A scalar word block also works on devices that do
+    // not enable scalar block layout, and keeps Swag's packed byte offsets unchanged.
+    mtd const validBlockLayout(layout: u32)->bool
+    {
+        let it = .layouts[layout]
+        switch it.kind
+        {
+        case .Array:
+            return it.stride % .blockAlignment(it.element) == 0 and .validBlockLayout(it.element)
+        case .Structure:
+            for i in it.count
+            {
+                let member = .module!.device.members[it.first + i]
+                if member.offset % .blockAlignment(member.layout) != 0 or not .validBlockLayout(member.layout)
+                {
+                    return false
+                }
+            }
+
+        default:
+            break
+        }
+
+        return .canDeclare(layout)
+    }
+
+    mtd const blockAlignment(layout: u32)->u32
+    {
+        let it = .layouts[layout]
+        switch it.kind
+        {
+        case .Vector:
+            return sizeOf(it.type) * (it.count == 2 ? 2 : 4)
+        case .Array:
+            return .blockAlignment(it.element)
+        case .Structure:
+            var alignment = 4_u32
+            for i in it.count
+            {
+                alignment = Math.max(alignment, .blockAlignment(.module!.device.members[it.first + i].layout))
+            }
+
+            return alignment
+        default:
+            return Math.max(sizeOf(it.type), 4)
+        }
     }
 
     // Returns the variable of the workgroup that a table gives.
@@ -1214,6 +1279,12 @@ private impl SpirvMemory
     mtd loadWord(place: SpirvPlace)->u32
     {
         let words = unwrap .words
+        if place.root == .Constants and .constantsAsWords
+        {
+            let pointer = .chain(.PushConstant, .constantsId(), [words.uint(0), .wordOf(place)], words.uintType(), true)
+            return words.compute(.Load, words.uintType(), [pointer])
+        }
+
         if place.root != .Specialization
         {
             return words.compute(.Load, words.uintType(), [.pointWord(place)])

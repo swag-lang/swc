@@ -75,7 +75,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
     return target.name != 0 and (scalar.name == 0 or source.name != 0)
 }
 
-// Probe the typed native closure first. Only total, independent u32 maps may
+// Probe the typed native closure first. Only total, independent maps may
 // generate a second implementation. A failed match emits no shader or diagnostic.
 private enum AutoOperand: u8
 {
@@ -92,6 +92,7 @@ private struct AutoMap
     partition:                     u32
     locals:                        HashTable!{NameId, bool}
     sourceRead, secondRead:        bool
+    floating:                      bool
 }
 
 // Accept only the runtime neighbor methods resolved in this closure and
@@ -136,7 +137,7 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
 
     let tree = body.tree()
     var literal: Operand
-    if coefficient(body, node, ref literal)
+    if not map.floating and coefficient(body, node, ref literal)
     {
         return .Literal
     }
@@ -175,7 +176,11 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
 
     case .BinaryExpr:
         let op = body.operatorOf(node)
-        if tree.node(node).modifiers != 0 or (op != .SymAmpersand and op != .SymPipe and op != .SymCircumflex)
+        // The native closure inherits its enclosing function's arithmetic contract.
+        // Copies need no annotation. An expression must round after each operation.
+        let allowed = map.floating ? body.isStrictFloat and (op == .SymPlus or op == .SymMinus or op == .SymAsterisk)
+                      : op == .SymAmpersand or op == .SymPipe or op == .SymCircumflex
+        if tree.node(node).modifiers != 0 or not allowed
         {
             return .Invalid
         }
@@ -196,10 +201,12 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     return .Invalid
 }
 
-private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid: bool, partition: u32)->bool
+private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid: bool, partition: u32, floating: bool)->bool
 {
     let tree = body.tree()
     var map  = AutoMap{index, source, second, scalar, grid, partition}
+    map.floating = floating
+    let lane = floating ? TokenKind.TypeF32 : TokenKind.TypeU32
     for node in bindings
     {
         if tree.kindOf(node) != .SingleVarDecl or
@@ -210,7 +217,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
         }
 
         // Every inferred local must depend on an input element, so it remains
-        // u32 even when combined with an unsuffixed integer literal.
+        // the expected type. Floating maps admit no implicit literal conversions.
         let name = body.program.nameOf(body.unit, tree.child(node, Slot.SingleVarDecl.Name))
         let type = tree.child(node, Slot.SingleVarDecl.Type)
         let init = tree.child(node, Slot.SingleVarDecl.Init)
@@ -221,7 +228,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
            name == source or
            name == second or
            map.locals.contains(name) or
-           (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32)) or
+           (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != lane)) or
            init == 0 or
            autoOperand(body, init, ref map) != .Element
         {
@@ -242,8 +249,12 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 {
     var target, source, second, scalar: RangeCapture
     let grid = width != NoValue
-    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar) or
-       (second.name != 0 and not grid)
+    let floating = not grid and captured.count != 0 and
+                   (captured[0].type == Native.F32 or
+                    (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
+    let element = floating ? Native.F32 : Native.U32
+    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
+       (second.name != 0 and not grid and not floating) or (floating and source.name == 0)
     {
         return NoValue
     }
@@ -275,7 +286,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     {
         if program.quiet != 0 or
            program.machine.isDevice or
-           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, second.name, scalar.name, grid, partition)
+           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, second.name, scalar.name, grid, partition, floating)
         {
             return NoValue
         }
@@ -286,7 +297,9 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     discard loadContext(program)
-    let service = second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
+    let service = floating and second.name != 0 ? "__parallelTryAutoFloatBinaryTransform"
+                  : floating ? "__parallelTryAutoFloatTransform"
+                  : second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
                   : grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
     let symbol = program.find(runtimeScope(program), program.names.intern(service))
     if symbol == 0 or program.symbols[symbol].kind != .Function
@@ -296,7 +309,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 
     let index = program.symbols[symbol].index
     resolveSignature(program, index)
-    let values = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
+    let values = convert(body, target.value, program.types.sliceOf(element), target.node)
     if values.isError()
     {
         return NoValue
@@ -305,36 +318,44 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
     if transform
     {
-        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+        let input = convert(body, source.value, program.types.sliceOf(element, .Const), source.node)
         if input.isError()
         {
             return NoValue
         }
 
-        var inputs = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name}
+        var inputs = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
         let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, false)
         if shader.isError()
         {
             return NoValue
         }
 
-        let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
+        let argument = scalar.name == 0 ? Operand.constant(element, 0) : scalar.value
+        if second.name != 0
+        {
+            let other = convert(body, second.value, program.types.sliceOf(element, .Const), second.node)
+            if other.isError()
+            {
+                return NoValue
+            }
+
+            if floating
+            {
+                let call = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Bool, {}, node)
+                return body.scalar(call)
+            }
+
+            let columns = Operand.value(Native.U32, width)
+            let rows    = Operand.value(Native.U32, height)
+            let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Bool, {}, node)
+            return body.scalar(placed)
+        }
+
         if grid
         {
             let columns = Operand.value(Native.U32, width)
             let rows    = Operand.value(Native.U32, height)
-            if second.name != 0
-            {
-                let other = convert(body, second.value, program.types.sliceOf(Native.U32, .Const), second.node)
-                if other.isError()
-                {
-                    return NoValue
-                }
-
-                let result = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Bool, {}, node)
-                return body.scalar(result)
-            }
-
             let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
             return body.scalar(placed)
         }
@@ -407,7 +428,10 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let vector  = lanes != 1
-    let lane    = floating ? Native.F32 : Native.U32
+    let signedWord = not grid and not vector and reduction == .Invalid and captured.count != 0 and
+                     (captured[0].type == Native.S32 or
+                      (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.S32))
+    let lane    = floating ? Native.F32 : signedWord ? Native.S32 : Native.U32
     let element = vector ? program.types.arrayOf(lane, lanes, .Simd) : lane
     let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element)
     if vector and (not valid or source.name == 0 or second.name != 0)
@@ -415,6 +439,12 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         let what = floating ? Format.toString("one 'ref' and one 'const' array of '#simd [%] f32' and optionally one vector of that type", lanes)
                    : Format.toString("one 'ref' and one 'const' array of '#simd [%] u32' and optionally one mask of that type", lanes)
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
+        return
+    }
+
+    if signedWord and (not valid or source.name == 0)
+    {
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' s32 array and either two 'const' s32 inputs or one input and an optional s32 value"})
         return
     }
 
@@ -485,7 +515,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
 
     discard loadContext(program)
     let transform      = source.name != 0
-    let transformEntry = second.name != 0 and floating ? "__parallelFloatBinaryTransform"
+    let transformEntry = signedWord and second.name != 0 ? "__parallelSignedBinaryTransform"
+                         : signedWord ? "__parallelSignedTransform"
+                         : second.name != 0 and floating ? "__parallelFloatBinaryTransform"
                          : second.name != 0 ? "__parallelBinaryTransform"
                          : lanes == 2 and floating ? "__parallelF32x2Transform"
                          : lanes == 2 ? "__parallelU32x2Transform"
@@ -520,7 +552,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
     let count      = body.typeOf(target.value.type).count
-    var inputs     = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, lanes: lanes}
+    var inputs     = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, signedWord: signedWord, lanes: lanes}
     inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
     let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
@@ -807,7 +839,10 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
     let floatVolumePush = scalar != 0 ? "ParallelFloatVolumeTransformScalarPush" : "ParallelFloatVolumeTransformPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
-    let name            = binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
+    let signedPush      = scalar != 0 ? "ParallelSignedTransformScalarPush" : "ParallelSignedTransformPush"
+    let name            = inputs.signedWord and binary ? "ParallelSignedBinaryTransformPush"
+                          : inputs.signedWord ? signedPush
+                          : binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
                           : binary and grid ? "ParallelBinaryGridTransformPush"
                           : binary and floating ? "ParallelFloatBinaryTransformPush"
                           : binary ? "ParallelBinaryTransformPush"
@@ -1018,6 +1053,7 @@ private struct KernelInputs
     y:          IrValue = NoValue
     z:          IrValue = NoValue
     floating:   bool
+    signedWord: bool
     lanes:      u32 = 1
     active:     [4] u32     // Callee indices on this path, after evaluating actual arguments.
     level:      u32
@@ -1059,10 +1095,12 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
         return false
     }
 
-    let scalarType = inputs.floating ? TokenKind.TypeF32 : TokenKind.TypeU32
+    let scalarType = inputs.floating ? TokenKind.TypeF32 : inputs.signedWord ? TokenKind.TypeS32 : TokenKind.TypeU32
     if init == 0 or (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != scalarType))
     {
-        discard refuseKernel(body, node, inputs.floating ? "an initialized 'let' binding of type f32" : "an initialized 'let' binding of type u32")
+        discard refuseKernel(body, node, inputs.floating ? "an initialized 'let' binding of type f32"
+                             : inputs.signedWord ? "an initialized 'let' binding of type s32"
+                             : "an initialized 'let' binding of type u32")
         return false
     }
 
@@ -1482,7 +1520,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
             return refuseKernel(body, node, "an f32 literal")
         }
     }
-    else if inputs.lanes == 1 and coefficient(body, node, ref literal)
+    else if not inputs.signedWord and inputs.lanes == 1 and coefficient(body, node, ref literal)
     {
         return {builder.constant(.I32, literal.bits), literal.bits, true}
     }
@@ -1493,7 +1531,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     if inputs.lanes == 1 and
-       not inputs.floating and
+       not inputs.floating and not inputs.signedWord and
        tree.kindOf(node) == .CastExpr and
        tree.node(node).modifiers == 0
     {
@@ -1554,7 +1592,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return neighborValue(body, builder, node, inputs, sample: true)
     }
 
-    if inputs.lanes == 1 and tree.kindOf(node) == .CallExpr and
+    if not inputs.signedWord and inputs.lanes == 1 and tree.kindOf(node) == .CallExpr and
        tree.kindOf(tree.child(node, Slot.CallExpr.Callee)) == .Identifier
     {
         return kernelHelper(body, builder, node, inputs, depth)
@@ -1587,6 +1625,23 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     let modifiers = tree.node(node).modifiers
+    // Signed and unsigned words have the same low bits for these operations.
+    // Never use the unsigned range proof to remove a signed overflow check.
+    if inputs.signedWord
+    {
+        let operator = tree.kindOf(node) == .BinaryExpr ? body.operatorOf(node) : TokenKind.Invalid
+        let bits = operator == .SymAmpersand or operator == .SymPipe or operator == .SymCircumflex
+        let math = operator == .SymPlus or operator == .SymMinus or operator == .SymAsterisk
+        if math and modifiers != NodeModifier.Wrap
+        {
+            return refuseKernel(body, node, "an explicit '#wrap' on each s32 arithmetic operator")
+        }
+        if not math and (not bits or modifiers != 0)
+        {
+            return refuseKernel(body, node, "s32 input elements, a captured s32 value, bitwise '&', '|' or '^', or wrapped '+', '-' or '*'")
+        }
+    }
+
     if inputs.lanes > 1 and
        not inputs.floating and
        (tree.kindOf(node) != .BinaryExpr or

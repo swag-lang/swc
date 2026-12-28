@@ -59,6 +59,7 @@ struct RecordingDevice
     descriptorUses: Array!{Prism.Descriptor}       // Every entry a draw or dispatch indexed, in order.
     bufferDescs:    Array!{Prism.BufferDesc}       // Description of each buffer, at index id - 1.
     flushes:        u32                            // Upload ranges flushed.
+    lastFlush:      RecordedBufferWrite            // Range of the most recent upload flush.
     timestamps:     u32                            // Timestamps written.
     gpuClock:       u64                            // Time the recorded work has taken, in nanoseconds.
     queryValues:    Array!{Array!{u64}}            // Queries of each pool, at index id - 1; `QueryReset` once reset.
@@ -944,6 +945,7 @@ impl Prism.IDevice for RecordingDevice
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is flushed")
         Swag.require(.bufferDescs[buffer.id - 1].memory == .Upload and offset + size <= .bufferDescs[buffer.id - 1].size, "the flushed range is not upload memory")
         .flushes += 1
+        .lastFlush = {buffer.id, offset, size}
     }
 
     mtd impl writeBuffer(buffer: Prism.BufferHandle, offset: u64, data: [..] const u8) fail

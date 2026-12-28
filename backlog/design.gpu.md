@@ -87,7 +87,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
   allocations and rejects foreign, stale or aliased bindings before recording.
   Typed range observations copy only the requested elements. Quiescent typed updates replace a
   range without changing neighboring data. Software Vulkan verifies odd byte offsets and device-
-  scoped tickets. An empty observation retires pending work without a transfer.
+  scoped tickets. An empty observation retires pending work without a transfer. The typed
+  `observePair` range overload copies two source ranges to one readback buffer and publishes
+  them after one submit and wait. They may overlap in the same source buffer. In that case the
+  tracker transitions the resource once in each direction. Host destinations must be disjoint.
   `ResidentCompute.bindMip` supplies checked storage descriptors and access declarations for one
   mip across all of its layers, faces and slices. The tracker verifies the shader bindings and
   orders hazards at mip scope. Whole-resource declarations keep conservative behavior. SoftGpu
@@ -98,10 +101,13 @@ The shared GPU architecture and its validation are documented in the [GPU design
   stays within propagated floating-point and half-store bounds. Each run records one batch
   submit and wait with no intermediate copies, plus one distinct terminal texture observation.
   Physical Coral evidence remains open.
-- Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
-  the crop/resize/filter chain in `examples/scripts/pixel-compute-batch.swgs`. Track versions and host
-  observation before extending the existing whole-resource graphics-queue contract to subresources
-  and multiple queues. Exercise resource aliases and the conservative fallback.
+- Next: extend the version and observation contract beyond the resident Pixel chain and the
+  single-mip texture binding. The backends can represent per-layer barriers. Layer-scoped hazards
+  also need a storage view that limits which layers the shader can address. Expose a restricted
+  view for array textures on Vulkan and SoftGpu. Validate the resource, mip, first layer and
+  layer count, and keep the descriptor alive through its final submission. Use the same view to
+  resolve shader bindings and tracker ranges. Test disjoint, overlapping and invalid layer views,
+  including whole-resource fallback, before extending queue ownership tracking.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in

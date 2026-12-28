@@ -87,6 +87,12 @@ A provable bitwise map may read the cell or an immediate clamped, wrapped
 neighbor or its mirror. A rectangular bitwise map can read two immutable
 arrays. The output must still be written at its own index.
 
+A one-dimensional 'f32' map can copy from one input or combine two inputs at
+the same index. For '+', '-' and '*', use '#[Swag.StrictFloat]' on the surrounding
+function. The operands can read the captured arrays, a captured value of type
+'f32', or immutable bindings derived from those reads. GPU floating-point capability
+checks still apply.
+
 The runtime compares costs including setup, input upload and readback.
 A missing provider or a failed device attempt runs the original CPU loop.
 The range bounds and captures are evaluated once. Wrap calls in
@@ -408,6 +414,17 @@ bounds as for a single input.
 
     Swag.require(output[0] == 0 and output[1] == 0x0602 and output[3] == 0x0804)
 }
+
+/**
+# A Signed Integer Map
+
+A forced '#gpu' range can read one or two fixed 's32' arrays and write a separate
+'s32' output array. Each access uses the loop index. The inputs may share storage.
+Use '&', '^' or '|', or mark each addition, subtraction and multiplication with
+'#wrap' to compute modulo 2³². For example, 'output[i] = input[i] + #wrap bias'
+uses a captured 's32' value as the bias. Capture constants as values. For two inputs,
+use the second array in place of the scalar. Unqualified signed maps stay on CPU.
+*/
 
 /**
 # Calling a Pure Helper from a GPU Loop

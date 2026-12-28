@@ -238,7 +238,7 @@ func assertWeightedResize(actual, reference: *const Image)
     {
         let a = Slice.loadAt!{f32}(samples, index * 4)
         let b = Slice.loadAt!{f32}(expected, index * 4)
-        let exact = reference.pixelFormat == .RGBF32 or index % 4 == 3 or reference.alphaMode == .Premultiplied
+        let exact = reference.pixelFormat == .RGBF32 or reference.pixelFormat == .GrayF32 or index % 4 == 3 or reference.alphaMode == .Premultiplied
         let agrees = exact ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
         if not agrees
         {

@@ -6,6 +6,7 @@ private func verifyVulkanObservePair(hardware: bool) fail
     let device = try VulkanDevice.open({requireHardwareCompute: hardware, validation: true})
     defer VulkanDevice.close(device)
     try verifyResidentObservePair(device)
+    try verifyResidentRangePairs(device)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

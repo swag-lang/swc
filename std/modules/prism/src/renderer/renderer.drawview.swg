@@ -452,7 +452,6 @@ internal impl Renderer
     {
         with let graph = ref .graph
         {
-            .reserveRecords()
             .itemsPerList = me.settings.drawsPerList
             .balancing    = me.settings.balanceLists
             .aliasing     = me.settings.aliasTransients
@@ -508,7 +507,7 @@ internal impl Renderer
                     pickingPass.markView = MarkView.from(d.outputViewProjection, d.eye, d.outputWidth, d.outputHeight)
                 }
 
-                let pass = .addPass("picking")
+                let pass = .addPass("picking", recordSlots: 1)
                 readViewTextures(graph, pass, d.inputs.toSlice())
                 .write(pass, pickingPass.target)
                 recorders.add(pickingPass)
@@ -560,7 +559,7 @@ internal impl Renderer
                         // The filter pass uses the spare pair for the layer to peel.
                         lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
                         lightFrame.emissiveLighting[3] = me.clampEntry.index
-                        let pass = .addPass("shadow transmission")
+                        let pass = .addPass("shadow transmission", recordSlots: view.filterKeys.count ? 1 : 0)
                         readViewTextures(graph, pass, d.inputs.toSlice())
                         if layer != 0
                         {
@@ -592,7 +591,7 @@ internal impl Renderer
                 for ref pass in shadowPasses where pass.group == VirtualShadowMaps.NoGroup
                 {
                     pass.atlas = d.atlas
-                    let shadow = .addPass("shadow")
+                    let shadow = .addPass("shadow", recordSlots: 1)
                     readViewTextures(graph, shadow, d.inputs.toSlice())
                     readCulledDraws(graph, shadow, shadowCulled)
                     if pass.clusters.count
@@ -747,7 +746,7 @@ internal impl Renderer
             {
                 d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3, me.visibilityInGBuffer), true)
                 gbufferPass.gbuffer = d.gbuffer
-                let gbufferWrite = .addPass("g-buffer")
+                let gbufferWrite = .addPass("g-buffer", recordSlots: 1)
                 readViewTextures(graph, gbufferWrite, inputTextures)
                 readViewTextures(graph, gbufferWrite, d.wetnessInputs.toSlice())
                 readCulledDraws(graph, gbufferWrite, d.culled)
@@ -760,7 +759,7 @@ internal impl Renderer
                 {
                     deref secondGBufferPass  = deref gbufferPass
                     secondGBufferPass.second = true
-                    let second = .addPass("g-buffer, second phase")
+                    let second = .addPass("g-buffer, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readViewTextures(graph, second, d.wetnessInputs.toSlice())
                     readCulledDraws(graph, second, d.culled)
@@ -785,7 +784,7 @@ internal impl Renderer
                 d.raster              = try me.declareVisibilityRaster(graph, recorders, ref passes.visibilityRaster, d.frame, d.culled, inputTextures, d.width, d.height)
                 visibilityPass.target = d.visibility
                 visibilityPass.tail   = d.raster.tail
-                let drawn = .addPass("visibility")
+                let drawn = .addPass("visibility", recordSlots: 1)
                 readViewTextures(graph, drawn, inputTextures)
                 readCulledDraws(graph, drawn, d.culled)
                 .write(drawn, d.visibility)
@@ -800,7 +799,7 @@ internal impl Renderer
                     deref secondVisibilityPass  = deref visibilityPass
                     secondVisibilityPass.second = true
                     secondVisibilityPass.tail   = try me.declareVisibilitySecondRaster(graph, recorders, ref passes.visibilityRaster, d.culled, d.raster, inputTextures)
-                    let second = .addPass("visibility, second phase")
+                    let second = .addPass("visibility, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     if secondVisibilityPass.tail.isValid()
@@ -1273,7 +1272,7 @@ internal impl Renderer
             else
             {
                 depthPass.color = d.sceneColor
-                let prepass = .addPass("depth prepass")
+                let prepass = .addPass("depth prepass", recordSlots: 1)
                 readViewTextures(graph, prepass, inputTextures)
                 readCulledDraws(graph, prepass, d.culled)
                 .write(prepass, d.sceneColor)
@@ -1285,7 +1284,7 @@ internal impl Renderer
                 {
                     deref secondDepthPass  = deref depthPass
                     secondDepthPass.second = true
-                    let second = .addPass("depth prepass, second phase")
+                    let second = .addPass("depth prepass, second phase", recordSlots: 1)
                     readViewTextures(graph, second, inputTextures)
                     readCulledDraws(graph, second, d.culled)
                     .read(second, d.sceneColor)
@@ -1540,7 +1539,7 @@ internal impl Renderer
             forwardPass.visibilityTiles  = d.tiles
             forwardPass.pyramid          = me.meshFrame and me.meshRuns ? me.gpuCulling.depthPyramid : {}
             forwardPass.occlusion        = {0, me.clampEntry.index, me.gpuCulling.pyramidLevels, me.gpuCulling.pyramidSize}
-            let shaded = .addPass("forward")
+            let shaded = .addPass("forward", recordSlots: 1)
             readViewTextures(graph, shaded, d.inputs.toSlice())
             readViewTextures(graph, shaded, d.wetnessInputs.toSlice())
             readCulledDraws(graph, shaded, d.culled)
@@ -1790,7 +1789,7 @@ internal impl Renderer
                     paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
                     paneDepthPass.depth = paneDepth
-                    let paneDepthDecl = .addPass("transmission depth")
+                    let paneDepthDecl = .addPass("transmission depth", recordSlots: 1)
                     readViewTextures(graph, paneDepthDecl, d.inputs.toSlice())
                     .use(paneDepthDecl, paneDepth, .DepthTarget)
                     recorders.add(paneDepthPass)
@@ -1841,7 +1840,7 @@ internal impl Renderer
                     deref rearDepthPass   = deref paneDepthPass
                     rearDepthPass.depth   = rearDepth
                     rearDepthPass.nearest = paneDepth
-                    let rearDepthDecl = .addPass("second transmission depth")
+                    let rearDepthDecl = .addPass("second transmission depth", recordSlots: 1)
                     readViewTextures(graph, rearDepthDecl, d.inputs.toSlice())
                     .read(rearDepthDecl, paneDepth)
                     .use(rearDepthDecl, rearDepth, .DepthTarget)
@@ -2047,7 +2046,7 @@ internal impl Renderer
                     stage.capture = capture
                 }
 
-                let blended = .addPass(capturesAlpha ? captureNames[index] : stageNames[index])
+                let blended = .addPass(capturesAlpha ? captureNames[index] : stageNames[index], recordSlots: stage.unclipped.count ? 2 : 1)
                 if capturesAlpha
                 {
                     .use(blended, d.sceneColor, .DepthRead)

@@ -23,19 +23,21 @@ impl WaterPipelines
 {
     const Cells         = 32_u32
     const ShallowCells  = 64_u32
-    const PlaceSwag     = #run swagShader("placeWater", "water.swg", #include("shaders/water.swg"))
-    const PaintSwag     = #run swagShader("paintWater", "water.swg", #include("shaders/water.swg"))
-    const MaskPlace     = #run swagShader("placeWaterlineMask", "water.swg", #include("shaders/water.swg"))
-    const MaskPaint     = #run swagShader("paintWaterlineMask", "water.swg", #include("shaders/water.swg"))
-    const MediumCover   = #run swagShader("coverWaterMedium", "water.swg", #include("shaders/water.swg"))
-    const MediumPaint   = #run swagShader("paintWaterMedium", "water.swg", #include("shaders/water.swg"))
+    const BlendFile     = #run swagFile("shallowblend.swg", #include("shaders/shallowblend.swg"))
+    const SurfaceFile   = #run swagFile("water.swg", #include("shaders/water.swg"))
+    const PlaceSwag     = #run kept(swagStage("placeWater", [SwagCommon, BlendFile, SurfaceFile]))
+    const PaintSwag     = #run kept(swagStage("paintWater", [SwagCommon, BlendFile, SurfaceFile]))
+    const MaskPlace     = #run kept(swagStage("placeWaterlineMask", [SwagCommon, BlendFile, SurfaceFile]))
+    const MaskPaint     = #run kept(swagStage("paintWaterlineMask", [SwagCommon, BlendFile, SurfaceFile]))
+    const MediumCover   = #run kept(swagStage("coverWaterMedium", [SwagCommon, BlendFile, SurfaceFile]))
+    const MediumPaint   = #run kept(swagStage("paintWaterMedium", [SwagCommon, BlendFile, SurfaceFile]))
     const CaptureFiles  = #run swagFile("watercapture.swg", #include("shaders/watercapture.swg"))
-    const CaptureSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 0]))
-    const CaptureMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 0]))
-    const CombineSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [0, 1]))
-    const CombineMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, CaptureFiles], [1, 1]))
-    const CausticSwag   = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [0]))
-    const CausticMsSwag = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, CaptureFiles], [1]))
+    const CaptureSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0, 0]))
+    const CaptureMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1, 0]))
+    const CombineSwag   = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0, 1]))
+    const CombineMsSwag = #run kept(swagStage("captureWaterScene", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1, 1]))
+    const CausticSwag   = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [0]))
+    const CausticMsSwag = #run kept(swagStage("projectWaterCaustics", [SwagCommon, SwagLightShadows, BlendFile, CaptureFiles], [1]))
 
     mtd prepareSurface(device: IDevice, samples: u32)->PipelineHandle fail
     {

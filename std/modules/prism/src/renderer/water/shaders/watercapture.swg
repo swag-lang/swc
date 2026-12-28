@@ -43,11 +43,7 @@ private struct CausticProjection
 
 private impl WaterCausticBody
 {
-    mtd const shallowWeight(uv: F32x2)->f32
-    {
-        let edge = Swag.min(uv, 1 - uv) / .shallowDomain.zw
-        return smoothstep(0.0, 2.2, Swag.min(edge.x, edge.y))
-    }
+    mtd const shallowWeight(uv: F32x2)->f32 => shallowWaterBlend(uv, .shallowDomain.zw).x
 
     mtd const coverage(world: F32x2, simulated: f32)->f32
     {

@@ -3365,15 +3365,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   given path. Check silhouettes and screen exits for both opaque and blended surfaces.
 - Related: std.prism.gi.018, std.prism.gi.135, std.prism.validation.030
 
-### std.prism.gi.159 — Preserve reflected energy through changes of reflection source
+### std.prism.gi.159 — Compare moving reflection handoffs with an exhaustive trace
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: Move a red emitter across the viewport on a roughness ramp from 0.25 to 0.55 across
-  overlapping captures. Record SSR, scene trace, placed cube and sky weights and radiance
-  separately. Repeat behind glass and across a second interface with a streamed proxy update.
-- Evidence: High and UltraHigh configure 3 half-resolution and 5 full-resolution samples with a
-  0.4 roughness threshold. The potential sample count differs by 6.67× at equal internal
-  resolution before pixel selection.
+- Next: Move a red emitter across a roughness ramp from 0.25 to 0.55 and through overlapping
+  captures. Record the screen, scene, placed cube and sky weights and radiance separately.
+  Repeat behind glass and across a second interface with a streamed proxy update.
+- Evidence: The hybrid path fades near both current and previous raster edges, and transfers
+  screen rays to the scene across the roughness cutoff when scene rays cover it. Three colored
+  captures keep continuous, normalized coverage where the second strongest identity changes.
+  The half and full-resolution presets still have different ray and spatial sample counts.
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.

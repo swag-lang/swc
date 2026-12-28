@@ -100,7 +100,9 @@ The shared GPU architecture and its validation are documented in the [GPU design
   23 and 24 iteration runs. SoftGpu matches native half samples bit for bit. Software Vulkan
   stays within propagated floating-point and half-store bounds. Each run records one batch
   submit and wait with no intermediate copies, plus one distinct terminal texture observation.
-  Physical Coral evidence remains open.
+  The same offscreen fixture passed on Iris Xe and RTX 4050 Laptop at `ca2f473c23`, with 1, 23
+  and 24 dispatches and 2, 46 and 48 texture transitions. Each run uploaded 38,880 bytes once and
+  observed 38,880 terminal bytes. The Vulkan validation runs reported clean completion.
 - Layer-scoped storage views of 2D arrays restrict shader access on Vulkan and SoftGpu.
   `bindLayer` exposes one layer as `Swag.Shader.image2D` with local coordinates. The tracker
   orders hazards at layer scope and restores pending writes before promoting to mip or whole

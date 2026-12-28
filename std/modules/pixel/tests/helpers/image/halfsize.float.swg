@@ -92,11 +92,13 @@ func verifyFloatHalfDevice(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevic
     }
 
     // A one-row chain boxes every finite half-float code with itself, including both zeros.
+    // Positions for infinities and NaNs contain zero.
     var gray = Image.create(65536 * 2, 2, .GrayF16)
     let row = gray.pixels.toSlice()
-    for code in 65536_u32 where (code & 0x7C00) != 0x7C00
+    for code in 65536_u32
     {
-        let word = code | (code << 16)
+        let sample = (code & 0x7C00) == 0x7C00 ? 0_u32 : code
+        let word = sample | (sample << 16)
         Slice.storeAt(row, code * 4, word)
         Slice.storeAt(row, code * 4 + gray.rowStride, word)
     }

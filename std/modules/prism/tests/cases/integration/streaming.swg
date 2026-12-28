@@ -760,3 +760,70 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
     Swag.require(renderer.imageStreamingStats().complete == 1 and renderer.isStreamingSettled())
     requireLevels(gpu, ref renderer, 0, 0, 0)
 }
+
+// A single camera change or a priority edit can request detail with every loader idle.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let path = writeLevelsFile()
+    defer catch File.delete(path)
+    let target = expect gpu.createTarget({width: 384, height: 384})
+    defer gpu.destroyTarget(target)
+    let scene = streamedSquare(path)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var near: Prism.OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance    *= 32
+    far.sceneRadius *= 32
+
+    for moveCamera in [false, true]
+    {
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+        expect renderer.upload(ref scene)
+        renderer.setImageStreamingActive(0, true)
+        let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming(viewDemandOnly: true))
+        Threading.waitUntil("the texture tail settles without a view", quiet)
+        let planner = unwrap renderer.imageStreaming!.planner
+        for _ in 3
+        {
+            expect renderer.render(ref world, far, target, {})
+            renderer.finishFrames()
+            planner.work.wait()
+        }
+
+        Threading.waitUntil("the distant view needs only the texture tail", quiet)
+        let tail = renderer.imageStreamingStats()
+        Swag.require(tail.drawable == 1 and tail.complete == 0 and tail.visible == 1)
+
+        if moveCamera
+        {
+            expect renderer.render(ref world, near, target, {})
+            renderer.finishFrames()
+            planner.work.wait()
+        }
+        else
+        {
+            renderer.setImagePriority(0, 256)
+        }
+
+        Swag.require(expect renderer.serviceStreaming(viewDemandOnly: true), "new image demand was ignored while streaming was idle")
+        Threading.waitUntil("the texture reaches mip zero without another draw", quiet)
+        Swag.require(renderer.imageStreamingStats().complete == 1)
+
+        let camera = moveCamera ? near : far
+        expect renderer.render(ref world, camera, target, {})
+        renderer.finishFrames()
+        planner.work.wait()
+        Swag.require(renderer.isStreamingSettled(), "an identical view must stay settled")
+    }
+}

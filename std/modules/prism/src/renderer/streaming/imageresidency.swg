@@ -92,6 +92,7 @@ internal impl ImageStreaming
         if let planner = .planner
         {
             planner.demandFrame += 1
+            planner.demanded.clear()
             return
         }
 
@@ -831,6 +832,7 @@ impl ImageStreaming
             if sample.frame != planner.demandFrame
             {
                 deref sample = {planner.demandFrame, scale, coverage}
+                planner.demanded.add(index)
             }
             else
             {

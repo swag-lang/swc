@@ -284,27 +284,22 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.019 — Carry baked irradiance bindings through incremental world transfers
 
 - Tags: #test #conformance #gpu #rendering #3d
-- Next: Publish a red atlas binding and keep a second slot alive. Replace the first occupant
-  with an unbound instance, then show one with a green binding. Inspect source, mirror and two
-  frame relays before forcing a full copy as a control.
-- Evidence: RenderWorld updates irradianceSlots on placement and removal. SlotRecord and
-  applySlot do not transfer that sparse binding explicitly.
-- Done when: Verify zero clears, slot reuse, tail truncation and binding-only changes. Match
-  DrawConstants, traced hits, resident textures and rendered color against full extraction.
+- Progress: Incremental packets carry the baked binding and clear it on removal, unbound
+  reuse and tail truncation. Binding-only edits reach both relays and the draw table. The
+  red/green atlas fixture renders the same pixels after incremental transfer and full extraction.
+- Next: Verify resident texture demand and traced hits with the same relays on native Vulkan.
   Measure sparse versus per-record transfer overhead.
 - Related: std.prism.frame.002, std.prism.frame.020
 
 ### std.prism.frame.020 — Scope game entity references to a world lifetime
 
 - Tags: #feature #test #robustness #api #3d
-- Next: Wrap each InstanceHandle with the host world identity, extraction epoch and entity
-  generation. Delay moves, removals and picks across two live worlds, clear, re-extraction and
-  replacement of the same level.
-- Evidence: clear empties generations. A slot and generation pair can recur after
-  reconstruction. CullRecord packs only 24 generation bits.
-- Done when: Reject obsolete commands before they reach a different entity. Resolve picks
-  against the displayed revision. Test equal slot generations, dimensions and wind revisions
-  across world switches and require no inherited motion vectors, history or selection.
+- Progress: InstanceReference pairs the handle with a world lifetime that survives hand-off
+  relays and change-ring resets. Independent worlds, copies and re-extraction reject the old
+  reference even when the slot and generation match. Picking records the reference at capture,
+  and reusing a view for another world restarts its histories.
+- Next: Run the same delayed references through a host command queue and presented-frame picks.
+  Exercise CullRecord's 24-bit generation field at wrap.
 - Related: std.prism.frame.002, std.prism.frame.017, std.prism.import.033
 
 ### std.prism.frame.021 — Deliver or cancel the final world update under reader pressure
@@ -347,11 +342,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.024 — Batch effective transform changes from the entity store
 
 - Tags: #optim #test #concurrency #api #3d
-- Next: Replay 100,000 unchanged transforms and then 1%, 10% and 100% real changes. Compare
-  setTransform with a column batch that validates generations, resolves duplicate edits and
-  commits one revision after disjoint jobs finish.
-- Evidence: setTransform marks movement and logs placement even for identical input. placeItem
-  compares matrices and streamed placements already batch revisions.
+- Progress: RenderWorld.setTransform skips identical matrices. A 100,000-write replay now
+  leaves the journal, revisions and motion state intact and publishes no packet. Ten effective
+  changes among a thousand slots, each repeated once, carry ten records, including mirrored
+  and singular placements.
+- Next: Compare 1%, 10% and 100% real changes with a column batch that validates generations,
+  resolves duplicate edits and commits one revision after disjoint jobs finish.
 - Done when: No-op batches leave bounds, revisions, motion classification and shadow work
   unchanged. Check mirrored and singular transforms, removal races and teleport semantics.
   Report journal writes, atomics, throughput and p99 with simulation active.
@@ -373,11 +369,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.026 — Retain valid shadow maps across unrelated world changes
 
 - Tags: #optim #test #gpu #rendering #3d
-- Next: Isolate color, fog, light, cutout, transform and caster removal updates in
-  ViewWorlds.prepare. Trace dropRetainedShadows through actual redraws. Test a settled object
-  returning to the static path after motion.
-- Evidence: Receipt of a packet requests shadow invalidation. isMoving can retain the moving
-  classification after a single edit.
+- Progress: The frame checks the received world's caster inputs before planning shadow draws.
+  Fog and light color changes retain identical tiles through alternating mirrors. A moved
+  caster redraws on the frame that receives the new placement and matches a forced redraw.
+- Next: Measure the remaining invalidation from material updates and settle moved casters
+  back to the static path. Compare cutout and caster removal cases on native Vulkan.
 - Done when: Compare with forced redraws in motion and at rest. No stale shadow survives
   visibility, wind, deformation or alpha changes. Show fewer redraws on unrelated changes with
   lower total frame cost.
@@ -399,10 +395,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.028 — Reduce lighting copies when only fog or a few lights change
 
 - Tags: #optim #memory #concurrency #rendering #3d
-- Next: Measure light-only and fog-only edits on a world with 10,000 lights and four
-  view relays. Compare separate revisions, dirty ranges and immutable blocks.
-- Evidence: Light and fog edits share a revision. A delta with a lighting edit still carries
-  both tables through each relay.
+- Progress: Direct lights and fog have separate revisions. Placement-only and fog-only edits
+  copy no light records or generations in a 10,000-light fixture across two relays.
+- Next: Bound the payload of sparse light edits, then measure copied bytes and p99 with four
+  relays and sustained edits.
 - Done when: Fog-only edits carry no light records, sparse light edits carry work proportional
   to the changes, and full copies recover after dropped publications. Compare bytes and p99
   against full snapshots and check removals and first use of every packet.
@@ -531,13 +527,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.038 — Render an explicit host camera without losing its projection
 
 - Tags: #feature #gpu #rendering #api #3d
-- Next: Accept a rigid pose and explicit projection alongside OrbitCamera. Specify handedness,
-  depth range, current and previous matrices, jitter ownership and cuts. Reject non-finite
-  and singular inputs before submitting. Test roll, vertical views, shifted lenses, infinite
-  perspective, independent orthographic extents and portrait resize.
-- Evidence: OrbitCamera.lookThrough clamps pitch to 89 degrees and retains world Y as up.
-  Camera.xShift of 0.1 changes the optical center by 96 pixels at width 1920. RenderView
-  derives its aspect from the target and the orbit conversion loses this shift.
+- Progress: RenderCamera accepts a rigid host pose and a shifted perspective or orthographic
+  projection, including infinite perspective. Prism keeps the authored aspect, validates the
+  matrices before batch submission, and reconstructs picks from the unjittered transform.
+  Release fixtures cover rolled and vertical views, portrait output, off-axis light clusters
+  and shadow planning, and Vulkan perspective with jitter and fog.
+- Next: Measure corner and motion-vector accuracy during output resize with shifted lenses,
+  and exercise cluster LOD and world overlays under a rolled host camera.
 - Done when: Compare projected corners and interior points against the authored matrices
   within 0.25 pixel without jitter in a local fixture. Verify culling, picking, LOD, depth
   reconstruction, shadows, fog and motion vectors under jitter and resolution changes.
@@ -546,6 +542,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.039 — Preflight scene-dependent GPU particle and glass composition
 
 - Tags: #design #test #robustness #gpu #rendering #api #3d
+- Progress: Batch preflight validates the views and GPU sprite prerequisites before issuing
+  any draw. Optional per-view submission records report the accepted queues and the outcome
+  when a backend error stops a later view.
 - Next: Determine during batch planning whether each view can compose its visible GPU sprites
   with its transparent surfaces and glass partitions. Share that decision with draw preparation.
 - Evidence: The ordered-alpha requirement is validated from the view settings and internal

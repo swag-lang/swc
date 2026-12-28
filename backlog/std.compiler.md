@@ -1055,10 +1055,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 
 - Tags: #feature #test #safety #concurrency #gpu #language #compiler
-- Next: Extend the generated single-output kernel in semantic/parallelgpu.swg to read a
-  separate contiguous array and capture scalar constants. Form the kernel from typed operations
-  and prove that the two views are disjoint or the accesses are independent by index. Share bindings
-  and failure behavior with the windowless compute path.
+- Evidence: generated one-dimensional transforms accept one or two contiguous u32 inputs, or one
+  strict f32 input, with a separate output and bounded scalar and local expressions. The runtime
+  checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
+- Next: generalize typed kernel construction to additional scalar and vector arrays and pure typed
+  calls, keeping index independence, exact numerical contracts and checked failure.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify
   specialized calls, mutable aliases and effects. Admit contiguous scalar and vector arrays, immutable
   scalar captures and disjoint indexed updates. Prove or guard overlapping byte ranges with checked
@@ -1078,10 +1079,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.134 — Lower logical grids and verify collective participation
 
 - Tags: #feature #safety #concurrency #gpu #language #compiler
-- Next: Extend the 1D lowering to rectangular 2D and 3D domains with typed coordinates and checked
-  extents. Prototype iteration over destination.grid and disjoint elements by reference. Keep shape and
-  border sampling separate. Build fixtures from Fluid.cellOf and Coral.load in
-  examples/scripts/shaders.swgs.
+- Evidence: Swag.grid2 and Swag.grid3 have typed coordinates and a row-major index for CPU and GPU.
+  The rectangular transform can read a disjoint array at the same logical index. Partial groups
+  guard every output coordinate before writing.
+- Next: add bounded neighbor sampling on a separate read-only image, then support other border
+  modes and verify collective participation. Use fixtures from Fluid.cellOf and Coral.load.
 - Guard logical output coordinates before access. Support clamped, periodic and constant neighbor views
   without clamping writes. Preserve raw globalInvocationId semantics for explicit shaders. Check barrier
   uniformity through helper calls. For partial groups require all lanes to participate with masked memory

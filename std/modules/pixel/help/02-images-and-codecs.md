@@ -47,10 +47,15 @@ same bottom-left placement and clipping as the eager calls. Copy and pixels outs
 region match exactly. SourceOver matches CPU alpha exactly and stays within one color
 sample unit of the CPU.
 
+[[Pixel.Image.colorize]] uses the same hue and saturation palette and byte rounding on
+both processors for straight RGBA8 and BGRA8. Finite hue, saturation and strength values
+are clamped to [0, 1]. Both full and fractional strengths preserve alpha exactly.
+
 [[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
 same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
 and fractional blends for those formats with the same byte weights and rounding as the CPU.
-Both operations preserve alpha.
+Both operations preserve alpha. [[Pixel.Image.convertAlphaTo]] and [[Pixel.Image.convertedAlphaTo]]
+can change alpha association on RGBA8 and BGRA8 with the same byte rounding as the native conversion.
 
 [[Pixel.Image.fill]] and [[Pixel.Image.clear]] also accept placement for all packed image
 formats. Their GPU path uses the original color encoding and writes the new samples without
@@ -81,7 +86,8 @@ association. The GPU uses the CPU weights and rounding order and requires strict
 floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain
 the native resize modes and format support. [[Pixel.Image.fitInside]] and
 [[Pixel.Image.fittedInside]] select a supported resize mode. [[Pixel.Image.cover]] and
-[[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device.
+[[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device
+and weighted modes that compute only the final box.
 
 [[Pixel.Image.expand]] and [[Pixel.Image.expanded]] can change any packed image's margins
 on the GPU. They use the eager fill color encoding and preserve every retained sample

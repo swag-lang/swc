@@ -104,3 +104,20 @@ func assertOriented(actual, reference: *const Image)
     Swag.require(actual.metadata.count == 1 and reference.metadata.count == 1)
     Swag.require(Slice.equals(actual.metadata[0].value.toSlice(), reference.metadata[0].value.toSlice()))
 }
+
+const ContrastTestFactors: [7] f32 = [-2, -1, -0.5, 0, 0.5, 1, 2]
+const GammaTestLevels: [7] f32 = [-1, 0, 0.3, 1, 2.2, 5, 10]
+
+func colorTableInput(format: PixelFormat)->Image
+{
+    var image = Image.create(17, 17, format)
+    for i in image.pixels.count / 4
+    {
+        let index = 4 * i
+        image.pixels[index]     = cast #wrap(u8, 151 * i + 37)
+        image.pixels[index + 1] = cast #wrap(u8, 191 * i + 77)
+        image.pixels[index + 2] = cast #wrap(u8, 229 * i + 93)
+        image.pixels[index + 3] = cast #wrap(u8, 177 * i + 53)
+    }
+    return image
+}

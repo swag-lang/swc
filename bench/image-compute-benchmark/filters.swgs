@@ -1,0 +1,88 @@
+#import("pixel", location: "swag@std")
+
+using Core, Pixel, Swag
+
+enum Filter
+{
+    Invert
+    Gamma
+    Contrast
+}
+
+func applyFilter(image: *Image, filter: Filter, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice)->ComputePlacement fail
+{
+    switch filter
+    {
+    case .Gamma:    return try image.gamma(2.2, placement, device)
+    case .Contrast: return try image.contrast(0.5, placement, device)
+    default:        return try image.invert(placement, device)
+    }
+}
+
+func measure(filter: Filter, width, height: s32, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice) fail
+{
+    let color = Color.fromArgb(29_u8, 33_u8, 116_u8, 201_u8)
+    var reference = Image.create(1, 1, .RGBA8)
+    reference.fill(color)
+    discard try applyFilter(ref reference, filter, .Cpu, null)
+    let expected = reference.pixelColor(0, 0)
+    var image = Image.create(width, height, .RGBA8)
+    image.fill(color)
+    const Samples = 20
+    var samples: [Samples] u64
+    var watch: Time.Stopwatch
+
+    // The first operation creates its pipeline and completes the readback before returning.
+    watch.start()
+    let actual = try applyFilter(ref image, filter, placement, device)
+    watch.stop()
+    let first = watch.elapsedMicroseconds()
+    Swag.require(image.pixelColor(0, 0) == expected and image.pixelColor(width - 1, height - 1) == expected)
+
+    for index in samples.count
+    {
+        image.fill(color)
+        watch = {}
+        watch.start()
+        let ran = try applyFilter(ref image, filter, placement, device)
+        watch.stop()
+        samples[index] = watch.elapsedMicroseconds()
+        Swag.require(ran == actual)
+        Swag.require(image.pixelColor(0, 0) == expected and image.pixelColor(width - 1, height - 1) == expected)
+    }
+
+    Slice.sort(samples)
+    Console.printf("filter=% width=% height=% request=% actual=% first_us=% p50_us=% p95_us=% samples=%\n",
+                   filter, width, height, placement, actual, first, samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples)
+}
+
+#main
+{
+    let filter: Filter = Env.hasArgument("gamma") ? .Gamma : Env.hasArgument("contrast") ? .Contrast : .Invert
+    let placement: ComputePlacement = Env.hasArgument("gpu") ? .Gpu : Env.hasArgument("auto") ? .Auto : .Cpu
+    var watch: Time.Stopwatch
+    watch.start()
+    let device = placement == .Gpu ? try Gpu.VulkanDevice.open({requireHardwareCompute: true}) : null
+    watch.stop()
+    defer
+    {
+        if let opened = device
+        {
+            Gpu.VulkanDevice.close(opened)
+        }
+    }
+
+    if let opened = device
+    {
+        let adapter: Gpu.IDevice = opened
+        Console.printf("device=\"%\" startup_us=%\n", adapter.features().name, watch.elapsedMicroseconds())
+    }
+
+    try measure(filter, 1, 1, placement, device)
+    try measure(filter, 1920, 1080, placement, device)
+    try measure(filter, 3840, 2160, placement, device)
+    if let opened = device
+    {
+        Console.printf("peak_device_bytes=%\n", opened.stats().peakAllocatedBytes)
+    }
+}

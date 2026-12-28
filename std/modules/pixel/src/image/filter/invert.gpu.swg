@@ -20,7 +20,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkInvertGpu()
+        try .checkStraightColorCompute()
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -67,24 +67,6 @@ private func invertImageShader(push: InvertImagePush)
 
 impl Image
 {
-    private mtd const checkInvertGpu() fail
-    {
-        if not .isValid()
-        {
-            fail ImageProcessingError{"Image inversion needs valid packed pixels"}
-        }
-        if .alphaMode != .Straight or (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8)
-        {
-            fail ImageProcessingError{"GPU image inversion supports straight RGBA8 and BGRA8"}
-        }
-
-        // Stay within Vulkan's guaranteed minimum storage range and dispatch dimensions.
-        if .byteCount > 128_u64 * 1024 * 1024 or .width > 8 * 65535 or .height > 8 * 65535
-        {
-            fail ImageProcessingError{"Image inversion exceeds the supported compute extent"}
-        }
-    }
-
     internal mtd invertGpu(device: Gpu.IDevice) fail
         where lends me
         where waits

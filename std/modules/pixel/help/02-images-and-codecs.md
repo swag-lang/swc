@@ -22,6 +22,10 @@ With `.Gpu`, the operation can borrow an open [[Gpu.VulkanDevice]] or open one f
 It requires a hardware compute device. If the device is unavailable or the operation fails,
 the image keeps its input pixels.
 
+[[Pixel.Image.gamma]] and [[Pixel.Image.contrast]] also support
+a forced GPU call for straight RGBA8 and BGRA8 images. Both use the same byte lookup tables
+on the CPU and GPU.
+
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
 pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions

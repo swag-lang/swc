@@ -73,6 +73,7 @@ struct RayProxyBuild
     positions: BufferHandle
     indices:   BufferHandle
     triangles: u32
+    retried:   bool
 }
 
 // Queue entries consumed by a batch once recording starts. The retained order of
@@ -485,22 +486,35 @@ impl RayTracingScene
         }
 
         let vulkan = assume cast(*VulkanDevice, device)
-        defer #fail .finishProxyBuilds(device, false)
-        if not try vulkan.proxyRecordingComplete(recording)
+        let complete = catch vulkan.proxyRecordingComplete(recording) as error
+        {
+            let retry = recording.hasRetryableFailure()
+            let exhausted = .finishProxyBuilds(device, false, retry)
+            if not retry or exhausted
+            {
+                fail error
+            }
+
+            return
+        }
+
+        if not complete
         {
             return
         }
 
+        defer #fail discard .finishProxyBuilds(device, false)
         for build in .proxyBuilding
         {
             try vulkan.markAccelerationBuilt(build.bottom)
         }
 
         .proxyPace.observe(recording.measurements())
-        .finishProxyBuilds(device, true)
+        discard .finishProxyBuilds(device, true)
     }
 
-    mtd finishProxyBuilds(device: IDevice, publish: bool)
+    // Keeps a still-resident build eligible for one retry. Returns whether a retry was exhausted.
+    mtd finishProxyBuilds(device: IDevice, publish: bool, retry = false)->bool
     {
         if device is VulkanDevice as vulkan where .proxyRecording
         {
@@ -508,29 +522,39 @@ impl RayTracingScene
             .proxyRecording = null
         }
 
+        var exhausted = false
         for build in .proxyBuilding
         {
             let inputs = ref .proxyInputs[build.primitive]
-            if publish and inputs.pending == build.bottom
+            let current = inputs.pending == build.bottom
+            if current and publish
             {
                 device.destroyAccelerationStructure(.bottoms[build.primitive])
                 .bottoms[build.primitive] = build.bottom
                 inputs.pending = {}
                 .placements.clear()
             }
+            else if current and retry and not build.retried
+            {
+                var queued: RayProxyBuild = build
+                queued.retried = true
+                .proxyBuilds.add(queued)
+            }
             else
             {
                 device.destroyAccelerationStructure(build.bottom)
                 device.destroyBuffer(build.positions)
                 device.destroyBuffer(build.indices)
-                if inputs.pending == build.bottom
+                if current
                 {
                     deref inputs = {}
+                    exhausted = exhausted or retry
                 }
             }
         }
 
         .proxyBuilding.clear()
+        return exhausted
     }
 
     // Starts builds whose inputs are resident and whose estimated time fits the GPU budget.

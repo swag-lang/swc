@@ -1137,22 +1137,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   still use hardware traversal.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures
+### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures (done)
 
 - Tags: #bug #robustness #gpu #3d #streaming
-- Evidence: a proxy leaves the waiting queue when recording
-  starts. If the worker then fails to allocate its command
-  buffer, completion cleanup destroys that proxy's bottom
-  level and inputs. The software scene has already published
-  the arrival, and normal service has no pending build to retry.
-- Next: fail one command-buffer allocation after the proxy
-  leaves the queue. Preserve or reconstruct current inputs
-  for a bounded retry, and check cancellation if the region
-  leaves before that retry.
-- Done when: a resident proxy reaches hardware tracing after
-  a transient failure without reloading the region, while
-  withdrawn proxies release their inputs and stay withdrawn.
-- Related: std.prism.streaming.097
+- Outcome: If Vulkan refuses memory before submitting a proxy batch, each still-resident
+  proxy can retry once with its existing geometry and bottom level. Withdrawn or replaced
+  builds retire with the failed recording. A second refusal for the same proxy releases its
+  inputs and reports the original typed Vulkan result.
+- Validation: A native command-pool allocation failure leaves a queued proxy eligible and
+  releases a withdrawn neighbor. The next batch publishes the original bottom level. Two
+  consecutive failures retire the exhausted build while the published neighbor stays usable.
+- Related: std.prism.streaming.097, std.prism.gi.164
 
 
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads

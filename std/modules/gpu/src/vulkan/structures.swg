@@ -32,7 +32,7 @@ public struct VulkanProxyRecording
     inputs:      Array!{VulkanBuildInput}
     builds:      Array!{VkAccelerationStructureBuildGeometryInfoKHR}
     scratch:     VulkanBuildScratch
-    error:       String
+    error:       Swag.Error
     retired:     Array!{VulkanProxyResources}
 }
 
@@ -78,6 +78,22 @@ impl VulkanProxyRecording
     public mtd keepGeometry(bottom: AccelerationStructureHandle, positions, indices: BufferHandle)
     {
         .retired.add({bottom, positions, indices})
+    }
+
+    // Reports a memory refusal during recording or submission, before the GPU accepted work.
+    public mtd const hasRetryableFailure()->bool
+    {
+        if .work.isPending() or .submitted
+        {
+            return false
+        }
+
+        if .error.value() is ResultError as native
+        {
+            return native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+        }
+
+        return false
     }
 
     public mtd const measurements()->ProxyBuildSample => .sample
@@ -171,7 +187,7 @@ impl VulkanDevice
             defer worker.finish()
             catch device.buildProxies(recording, profile) as error
             {
-                recording.error = Errors.message(error)
+                recording.error.capture(error)
             }
         },
                               executor: ref .proxyExecutor)
@@ -291,10 +307,8 @@ impl VulkanDevice
             return false
         }
 
-        if not recording.error.isEmpty()
-        {
-            fail Swag.SystemError{Errors.mkString(recording.error)}
-        }
+        defer #fail recording.profile.finish()
+        try recording.error.raise()
 
         let status = .proxyFenceStatus(recording.fence)
         if status == .VK_NOT_READY

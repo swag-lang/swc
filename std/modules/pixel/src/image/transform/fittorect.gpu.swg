@@ -24,9 +24,10 @@ public impl Image
         return try .resized(extent.width, extent.height, mode, placement, device)
     }
 
-    // Covers a box, center-crops and returns the processor used. Gpu accepts nearest sampling
-    // on packed images and keeps the resized intermediate on the device until the crop finishes.
-    // Cpu and Auto use the eager modes. Failed processing leaves the image intact.
+    // Covers a box, center-crops and returns the processor used. Gpu supports nearest sampling
+    // on packed images and the weighted formats of [[Pixel.Image.resize]]. Weighted GPU passes
+    // compute only the visible columns and rows. Cpu and Auto use the native modes.
+    // Failed processing leaves the image intact.
     mtd cover(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement,
               device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -81,14 +82,43 @@ impl Image
                                         device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        if mode != .Nearest
+        let cropX = (scaledWidth - width) / 2
+        let cropY = (scaledHeight - height) / 2
+        if mode == .Nearest
         {
-            fail ImageProcessingError{"GPU image cover currently needs nearest sampling"}
+            var batch: ImageBatch
+            batch.resize(scaledWidth, scaledHeight, .Nearest)
+            batch.crop(cropX, cropY, width, height)
+            var result = try batch.run(me, .Gpu, device)
+            return #move result.image
         }
-        var batch: ImageBatch
-        batch.resize(scaledWidth, scaledHeight, .Nearest)
-        batch.crop((scaledWidth - width) / 2, (scaledHeight - height) / 2, width, height)
-        var result = try batch.run(me, .Gpu, device)
-        return #move result.image
+
+        switch mode
+        {
+        case .Bilinear, .Bicubic, .Gaussian, .Quadratic, .Hermite, .Hamming, .CatmullRom, .Area:
+            try .checkWeightedResizeFormat()
+        default:
+            fail ImageProcessingError{"Unknown GPU image resampling mode"}
+        }
+
+        let region = WeightedResizeRegion{left: cropX, bottom: scaledHeight - height - cropY,
+                                           width: width, height: height}
+        var image: Image
+        if let borrowed = device
+        {
+            if not borrowed.hasHardwareCompute()
+            {
+                fail ImageProcessingError{"Image covering needs a hardware compute device"}
+            }
+            image = try .weightedResizeGpu(scaledWidth, scaledHeight, mode, borrowed, region)
+        }
+        else
+        {
+            let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
+            defer Gpu.VulkanDevice.close(owned)
+            image = try .weightedResizeGpu(scaledWidth, scaledHeight, mode, owned, region)
+        }
+        image.metadata = .metadata
+        return #move image
     }
 }

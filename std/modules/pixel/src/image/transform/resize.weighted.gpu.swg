@@ -13,6 +13,14 @@ private struct WeightedResizePush
     width, height:  u32
     packedBytes:    u32
     straightAlpha:  u32
+    targetStart:    u32
+}
+
+// A rectangle in the resized image's bottom-up storage coordinates.
+internal struct WeightedResizeRegion
+{
+    left, bottom:  s32
+    width, height: s32
 }
 
 // Serializes the CPU's contributions in their original accumulation order.
@@ -47,7 +55,7 @@ private func weightedResizeRows(push: WeightedResizePush)
     }
 
     let table = Swag.Shader.readBuffer!{u32}(0, 2, push.weights)
-    let column = 3 * at.x
+    let column = 3 * (at.x + push.targetStart)
     let first  = at.y * push.sourceWidth + table[column]
     let start  = table[column + 1]
     let count  = table[column + 2]
@@ -93,7 +101,7 @@ private func weightedResizeColumns(push: WeightedResizePush)
 
     let table = Swag.Shader.readBuffer!{u32}(0, 2, push.weights)
     let pixels = Swag.Shader.readBuffer!{F32x4}(0, 2, push.source)
-    let row    = 3 * at.y
+    let row    = 3 * (at.y + push.targetStart)
     let first  = table[row]
     let start  = table[row + 1]
     let count  = table[row + 2]
@@ -191,16 +199,24 @@ impl Image
         }
     }
 
-    internal mtd const weightedResizeGpu(width, height: s32, mode: ResizeMode, device: Gpu.IDevice)->Image fail
+    internal mtd const weightedResizeGpu(width, height: s32, mode: ResizeMode, device: Gpu.IDevice,
+                                         crop: WeightedResizeRegion = {})->Image fail
     {
         try .checkWeightedResizeGpu(width, height)
+        let region = crop.width != 0 ? crop : WeightedResizeRegion{width: width, height: height}
+        if region.left < 0 or region.bottom < 0 or region.width <= 0 or region.height <= 0 or
+           region.left > width - region.width or region.bottom > height - region.height
+        {
+            fail ImageProcessingError{"The requested weighted resize rectangle exceeds the resized image"}
+        }
         if not supportsWeightedResizeFloat(device)
         {
             fail ImageProcessingError{"GPU weighted resize needs strict 32-bit floating-point controls"}
         }
         if width == .width and height == .height
         {
-            return try .rearrangedGpu({width: width, height: height, rowStep: .width}, device)
+            return try .rearrangedGpu({width: region.width, height: region.height,
+                                       origin: region.bottom * .width + region.left, rowStep: .width}, device)
         }
 
         let input = try createImageComputeBuffer(device, .byteCount, .pixels.toSlice())
@@ -214,9 +230,9 @@ impl Image
         let rows = try createImageComputeBuffer(device, verticalBytes.count, verticalBytes)
         defer releaseImageComputeBuffer(device, rows)
 
-        let between = try createImageComputeBuffer(device, cast(u64, width) * cast(u64, .height) * 16)
+        let between = try createImageComputeBuffer(device, cast(u64, region.width) * cast(u64, .height) * 16)
         defer releaseImageComputeBuffer(device, between)
-        let outputBytes = cast(u64, width) * cast(u64, height) * .bytesPerPixel
+        let outputBytes = cast(u64, region.width) * cast(u64, region.height) * .bytesPerPixel
         let output = try createImageComputeBuffer(device, outputBytes)
         defer releaseImageComputeBuffer(device, output)
         let readback = try device.createBuffer({size: outputBytes, usage: .CopyDest, memory: .Readback}, [])
@@ -241,8 +257,8 @@ impl Image
         defer compute.close()
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
-        let dstWidth  = cast(u32, width)
-        let dstHeight = cast(u32, height)
+        let dstWidth  = cast(u32, region.width)
+        let dstHeight = cast(u32, region.height)
         let sourceHeight = cast(u32, .height)
         let packedBytes   = bytePixels ? 1_u32 : 0_u32
         let straightAlpha = .alphaMode == .Straight ? 1_u32 : 0_u32
@@ -250,13 +266,14 @@ impl Image
                                           Gpu.ComputeAccess.read(normalized.handle), Gpu.ComputeAccess.write(between.handle)])
         try compute.dispatch(ref commands, weightedResizeRows,
                              WeightedResizePush{input.descriptor.index, between.descriptor.index, columns.descriptor.index,
-                                                normalized.descriptor.index, cast(u32, .width), dstWidth, sourceHeight, packedBytes, straightAlpha},
+                                                normalized.descriptor.index, cast(u32, .width), dstWidth, sourceHeight, packedBytes, straightAlpha,
+                                                cast(u32, region.left)},
                              dstWidth, sourceHeight)
         tracker.transition(ref commands, [Gpu.ComputeAccess.read(between.handle), Gpu.ComputeAccess.read(rows.handle),
                                           Gpu.ComputeAccess.write(output.handle)])
         try compute.dispatch(ref commands, weightedResizeColumns,
                              WeightedResizePush{between.descriptor.index, output.descriptor.index, rows.descriptor.index,
-                                                0, dstWidth, dstWidth, dstHeight, packedBytes, straightAlpha},
+                                                0, dstWidth, dstWidth, dstHeight, packedBytes, straightAlpha, cast(u32, region.bottom)},
                              dstWidth, dstHeight)
         tracker.restore(ref commands)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .CopySource))
@@ -264,7 +281,7 @@ impl Image
         try device.wait(try device.submit({lists: [ref commands]}))
         try device.invalidateBuffer(readback, 0, outputBytes)
 
-        var result = .createSimilar(width, height)
+        var result = .createSimilar(region.width, region.height)
         let mapped = try device.mapBuffer(readback)
         Slice.copy(result.pixels.toSlice(), mapped[until outputBytes])
         return #move result

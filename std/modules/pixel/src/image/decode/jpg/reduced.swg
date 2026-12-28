@@ -196,12 +196,12 @@ impl Decoder
                         }
                         else
                         {
-                            let cb = mcu[base1 + columnOffsets[column][1]]
-                            let cr = mcu[base2 + columnOffsets[column][2]]
-                            let bgr = chromaBgr8(sample, cb, cr)
-                            out[0] = cast(u8, bgr & 255)
-                            out[1] = cast(u8, (bgr >> 8) & 255)
-                            out[2] = cast(u8, bgr >> 16)
+                            let cb   = cast(s32, mcu[base1 + columnOffsets[column][1]]) - 128
+                            let cr   = cast(s32, mcu[base2 + columnOffsets[column][2]]) - 128
+                            let luma = cast(s32, sample)
+                            out[0] = clamp(luma + descale(cb * (2 * FixCbToB), 16))
+                            out[1] = clamp(luma + descale(cb * FixCbToG + cr * FixCrToG, 15))
+                            out[2] = clamp(luma + descale(cr * (2 * FixCrToR), 16))
                         }
 
                         out += image.bytesPerPixel

@@ -306,34 +306,3 @@ internal func convertImageToSrgb(image: *Image, profile: *const Transform) fail
         convertSamples!{u8}(image, profile)
     }
 }
-
-// Uses the native path that would apply to the image, so GPU lookup preserves
-// both the direct color transform and the large-image quantization.
-internal func grayComputeTable!{T}(profile: *const Transform, pixels: u64)->Array!{u32}
-{
-    const Levels = SampleTables!{T}.Levels
-    var words: #returntype
-    words.resize(Levels)
-    if pixels >= Levels
-    {
-        var tables: SampleTables!{T}
-        tables.prepare(profile)
-        for value, i in tables.grays
-        {
-            words[i] = cast(u32, value)
-        }
-        return words
-    }
-
-    var samples = Image.create(cast(s32, Levels), 1, T == u8 ? .Gray8 : .Gray16)
-    for i in Levels
-    {
-        Slice.storeAt(samples.pixels.toSlice(), i * #sizeof(T), cast(T, i))
-    }
-    convertPixels(ref samples, profile)
-    for i in Levels
-    {
-        words[i] = cast(u32, Slice.loadAt!{T}(samples.pixels.toSlice(), i * #sizeof(T)))
-    }
-    return words
-}

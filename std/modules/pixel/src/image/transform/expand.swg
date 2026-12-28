@@ -4,41 +4,44 @@ using Core
 
 impl Image
 {
-    internal mtd const expandedDimensions(l, t, r, b: s32)->struct { width, height: s64 }
-    {
-        return {cast(s64, .width) + l + r, cast(s64, .height) + t + b}
-    }
-
     mtd const expandedSize(l, t, r, b: s32)->struct { w, h: s32 }
     {
-        let size = .expandedDimensions(l, t, r, b)
-        Swag.assert(size.width > 0 and
-                    size.width <= Swag.S32.Max and
-                    size.height > 0 and
-                    size.height <= Swag.S32.Max)
-        return {w: cast(s32, size.width), h: cast(s32, size.height)}
+        let width  = cast(s64, .width) + l + r
+        let height = cast(s64, .height) + t + b
+        Swag.assert(width > 0 and
+                    width <= Swag.S32.Max and
+                    height > 0 and
+                    height <= Swag.S32.Max)
+        return {w: cast(s32, width), h: cast(s32, height)}
     }
 
-    mtd const doExpand(dstImage: *Image, left, bottom: s32, color: Color)
+    mtd const doExpand(dstImage: *Image, l, t, r, b: s32, color: Color)
         where lends dstImage
     {
         dstImage.fill(color)
 
-        // The bottom margin places the source in the bottom-up destination buffer.
-        let region = clipImageMix(dstImage.width, dstImage.height, .width, .height, left, bottom)
-        if region.width == 0
+        // Rows are stored bottom-up, so the first buffer rows are the bottom of the picture: the
+        // vertical offset comes from the bottom margin.
+        let retainedWidth  = .width + Math.min(l, 0) + Math.min(r, 0)
+        let retainedHeight = .height + Math.min(t, 0) + Math.min(b, 0)
+        if retainedWidth <= 0 or retainedHeight <= 0
         {
             return
         }
 
+        let dstX = l < 0 ? 0 : l
+        let dstY = b < 0 ? 0 : b
+        let srcX = l < 0 ? -l : 0
+        let srcY = b < 0 ? -b : 0
+
         let pixelBytes   = cast(u64, .bytesPerPixel)
         let sourceStride = cast(u64, .rowStride)
         let targetStride = cast(u64, dstImage.rowStride)
-        let copyBytes    = cast(u64, region.width) * pixelBytes
-        let source       = cast(u64, region.srcY) * sourceStride + cast(u64, region.srcX) * pixelBytes
-        let target       = cast(u64, region.dstY) * targetStride + cast(u64, region.dstX) * pixelBytes
+        let copyBytes    = cast(u64, retainedWidth) * pixelBytes
+        let source       = cast(u64, srcY) * sourceStride + cast(u64, srcX) * pixelBytes
+        let target       = cast(u64, dstY) * targetStride + cast(u64, dstX) * pixelBytes
 
-        for row in cast(u64, region.height)
+        for row in cast(u64, retainedHeight)
         {
             let from = source + row * sourceStride
             let into = target + row * targetStride
@@ -57,7 +60,7 @@ impl Image
     {
         let {w: cw, h: ch} = .expandedSize(l, t, r, b)
         var result         = .takeWorkingImage(cw, ch, .pixelFormat)
-        .doExpand(ref result, l, b, color)
+        .doExpand(ref result, l, t, r, b, color)
         .applyWorkingImage(ref result)
     }
 
@@ -66,7 +69,7 @@ impl Image
     {
         let {w: cw, h: ch}      = .expandedSize(l, t, r, b)
         var result: #returntype = .createSimilar(cw, ch)
-        .doExpand(ref result, l, b, color)
+        .doExpand(ref result, l, t, r, b, color)
         result.metadata = .metadata
         return result
     }

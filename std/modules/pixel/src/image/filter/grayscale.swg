@@ -2,10 +2,6 @@
 
 using Core
 
-internal const GrayRedWeight   = 54_u32
-internal const GrayGreenWeight = 183_u32
-internal const GrayBlueWeight  = 19_u32
-
 private const GrayChannel0_32 = [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
 private const GrayChannel1_32 = [1_u8, 5, 9, 13, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
 private const GrayChannel2_32 = [2_u8, 6, 10, 14, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]
@@ -40,7 +36,10 @@ public impl Image
             .transformLogicalPixels(ref context)
             {
                 let blend = deref cast(*const f32, unwrap userData)
-                deref value = blendLogicalGrayscale(deref value, blend)
+                let gray  = value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722
+                value.r = Math.lerp(value.r, gray, blend)
+                value.g = Math.lerp(value.g, gray, blend)
+                value.b = Math.lerp(value.b, gray, blend)
             }
 
             return
@@ -54,10 +53,10 @@ public impl Image
             {
                 let rowPixels = rows[row]
                 let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
-                let weight0   = blueFirst ? cast(u16, GrayBlueWeight) : cast(u16, GrayRedWeight)
-                let weight2   = blueFirst ? cast(u16, GrayRedWeight) : cast(u16, GrayBlueWeight)
+                let weight0   = blueFirst ? 19_u16 : 54_u16
+                let weight2   = blueFirst ? 54_u16 : 19_u16
                 let weights0  = Math.Simd.splat(weight0)
-                let weights1  = Math.Simd.splat(cast(u16, GrayGreenWeight))
+                let weights1  = Math.Simd.splat(183_u16)
                 let weights2  = Math.Simd.splat(weight2)
                 let zeros     = Math.Simd.splat(0_s16)
                 var x         = 0
@@ -109,8 +108,9 @@ public impl Image
                 while x < image.width
                 {
                     let pixel    = rowPixels[cast(u64, x) * image.bytesPerPixel to][until image.bytesPerPixel]
-                    let weighted = cast(s32, pixel[0]) * cast(s32, weight0) + cast(s32, pixel[1]) * cast(s32, GrayGreenWeight) +
-                                   cast(s32, pixel[2]) * cast(s32, weight2)
+                    let weighted = pixel[0] * cast(s32, weight0) +
+                                   pixel[1] * 183_s32 +
+                                   pixel[2] * cast(s32, weight2)
                     let gray = cast(u8, ((weighted >> 8) & 0xFF))
                     pixel[0] = gray
                     pixel[1] = gray
@@ -127,54 +127,13 @@ public impl Image
         {
             let blueFirst = layout.pixelFormat == .BGR8 or layout.pixelFormat == .BGRA8
             let blend     = deref cast(*const f32, unwrap userData)
-            let weight0   = blueFirst ? cast(s32, GrayBlueWeight) : cast(s32, GrayRedWeight)
-            let weight2   = blueFirst ? cast(s32, GrayRedWeight) : cast(s32, GrayBlueWeight)
-            let weighted  = cast(s32, pix[0]) * weight0 + cast(s32, pix[1]) * cast(s32, GrayGreenWeight) +
-                            cast(s32, pix[2]) * weight2
-            let gray      = cast(u8, weighted >> 8)
-            pix[0] = blendPackedGray(pix[0], gray, blend)
-            pix[1] = blendPackedGray(pix[1], gray, blend)
-            pix[2] = blendPackedGray(pix[2], gray, blend)
+            let weight0   = blueFirst ? 19_s32 : 54_s32
+            let weight2   = blueFirst ? 54_s32 : 19_s32
+            let weighted  = (pix[0] * weight0) + (pix[1] * 183_s32) + (pix[2] * weight2)
+            let gray      = cast(f32, ((weighted >> 8) & 0xFF))
+            pix[0] = cast(u8, Math.lerp(cast(f32, pix[0]), gray, blend))
+            pix[1] = cast(u8, Math.lerp(cast(f32, pix[1]), gray, blend))
+            pix[2] = cast(u8, Math.lerp(cast(f32, pix[2]), gray, blend))
         }
     }
-}
-
-
-#[Swag.Inline]
-internal func logicalGrayscaleLuminance(red, green, blue: f32)->f32
-    => red * 0.2126 + green * 0.7152 + blue * 0.0722
-
-#[Swag.Inline]
-private func grayscaleLerp!{Signed: bool}(sample, gray, amount: f32)->f32
-{
-    #static if Signed and #arch == Swag.TargetArch.SpirV
-    {
-        // For finite inputs of opposite sign the native lerp uses two weighted products.
-        if (sample < 0 and gray > 0) or (sample > 0 and gray < 0)
-        {
-            return (1.0_f32 - amount) * sample + amount * gray
-        }
-    }
-
-    return Math.lerp(sample, gray, amount)
-}
-
-#[Swag.Inline]
-internal func blendLogicalGrayscale!{Signed: bool = false}(value: PixelValue, amount: f32)->PixelValue
-{
-    let gray = logicalGrayscaleLuminance(value.r, value.g, value.b)
-    // The full blend keeps the endpoint exact even when shader lerp lowers
-    // to the interior formula.
-    if amount == 1
-    {
-        return {gray, gray, gray, value.a}
-    }
-
-    return {grayscaleLerp!{Signed}(value.r, gray, amount), grayscaleLerp!{Signed}(value.g, gray, amount),
-            grayscaleLerp!{Signed}(value.b, gray, amount), value.a}
-}
-
-internal func blendPackedGray(sample, gray: u8, amount: f32)->u8
-{
-    return cast(u8, Math.lerp(cast(f32, sample), cast(f32, gray), amount))
 }

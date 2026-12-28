@@ -545,6 +545,41 @@ impl ImageReader
                (roundedAlpha << 24)
     }
 
+    #[Swag.Inline]
+    func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+    {
+        let sourceByte = (source >> Shift) & 255
+        let behindByte = (behind >> Shift) & 255
+        let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
+        return ((numerator + alpha / 2) / alpha) << Shift
+    }
+
+    #[Swag.Inline]
+    func blendRgba8Pixel(source, behind: u32)->u32
+    {
+        let sourceAlpha = source >> 24
+        let behindAlpha = behind >> 24
+        if not sourceAlpha
+        {
+            return behindAlpha ? behind : 0
+        }
+
+        if sourceAlpha == 255 or not behindAlpha
+        {
+            return source
+        }
+
+        // The weights share a denominator of 255 squared. Cancel it for each color so
+        // exact half-byte values round up regardless of floating-point contraction.
+        let sourceWeight = sourceAlpha * 255
+        let behindWeight = behindAlpha * (255 - sourceAlpha)
+        let alpha        = sourceWeight + behindWeight
+        return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
+               blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
+               blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
+               (((alpha + 127) / 255) << 24)
+    }
+
     func blendRgba8Row(source: [..] const u8, target: [..] u8, width: u64)
     {
         let zero    = Math.Simd.splat(0_u32)
@@ -596,21 +631,9 @@ impl ImageReader
         }
     }
 
-    mtd composite!{AllowFrameComposition: bool}(frame: ImageFrameInfo, image: Image, composition: *FrameCompositionDevice,
-                                                transparentBackground = false) fail
-        where ends .canvas.pixels
+    mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
     {
         try .validateDecodedFrame(frame, image)
-        #static if AllowFrameComposition
-        {
-            if .options.frameCompositionPlacement == .Gpu and
-               (.decoderType == #typeof(Png.Decoder) or .decoderType == #typeof(Webp.Decoder))
-            {
-                try .composeFrameOnGpu(frame, ref image, composition)
-                return
-            }
-        }
-
         let linear  = image.colorEncoding == .Linear
         let encodes = linear and not .canvas.pixelFormat.isFloat()
         if linear and not encodes
@@ -1055,7 +1078,7 @@ public impl ImageReader
         return result
     }
 
-    internal mtd readFrame!{AllowFrameComposition: bool = true}(index: u32, composeAnimation: bool, compositionDevice: maybe Gpu.IDevice = null)->Image fail
+    internal mtd readFrame(index: u32, composeAnimation: bool)->Image fail
     {
         if not .decoder or index >= .info.frames.count
         {
@@ -1094,15 +1117,6 @@ public impl ImageReader
             result.init(.info.canvasWidth, .info.canvasHeight, .animationCanvasFormat())
             result.metadata = frame.metadata
             return result
-        }
-
-        var composition = FrameCompositionDevice{borrowed: compositionDevice}
-        defer
-        {
-            #static if AllowFrameComposition
-            {
-                composition.close()
-            }
         }
 
         var succeeded = false
@@ -1157,7 +1171,7 @@ public impl ImageReader
                 var image = try multiple.readFrame(cast(u32, replay), .options)
                 try .checkDecodedFrame(ref image)
                 .colors.finishColors(ref image)
-                try .composite!{AllowFrameComposition}(.info.frames[replay], image, ref composition)
+                try .composite(.info.frames[replay], image)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
                 try .checkDecodedFrame(ref image)
@@ -1208,7 +1222,7 @@ public impl ImageReader
                 var image = try multiple.readFrame(current, .options)
                 try .checkDecodedFrame(ref image)
                 .colors.finishColors(ref image)
-                try .composite!{AllowFrameComposition}(deref descriptor, image, ref composition, transparentBackground)
+                try .composite(deref descriptor, image, transparentBackground)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
                 try .checkDecodedFrame(ref image)
@@ -1217,8 +1231,8 @@ public impl ImageReader
             .lastIndex += 1
         }
 
-        try .checkAdditionalRetainedBytes(0)
         succeeded = true
+        try .checkAdditionalRetainedBytes(0)
         return .canvas
     }
 }

@@ -3,29 +3,13 @@
 using Core
 
 // Resolves one aspect-preserving dimension, keeping a positive request at least one pixel.
-internal func scaledImageAspect(sourceSize, sourceBase, targetBase: s32)->s64
+private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
 {
     // A product of two positive s32 dimensions fits in s64, preserving the exact floor.
     let scaled = cast(s64, sourceSize) * cast(s64, targetBase) / cast(s64, sourceBase)
-    return Math.max(scaled, 1_s64)
-}
-
-private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
-{
-    let scaled = scaledImageAspect(sourceSize, sourceBase, targetBase)
-    Swag.assert(scaled < 2_147_483_648, "resized dimension is outside the supported range")
-    return cast(s32, scaled)
-}
-
-#[Swag.Inline]
-internal func accumulateResizeSample(sum, value, weight: f32)->f32 => sum + value * weight
-
-#[Swag.Inline]
-internal func accumulateResizeRgb(sum, value: Math.Simd.F32x3, weight: f32)->Math.Simd.F32x3
-{
-    return [accumulateResizeSample(sum.x, value.x, weight),
-            accumulateResizeSample(sum.y, value.y, weight),
-            accumulateResizeSample(sum.z, value.z, weight)]
+    Swag.assert(scaled < 2_147_483_648,
+                "resized dimension is outside the supported range")
+    return Math.max(cast(s32, scaled), 1)
 }
 
 public impl Image
@@ -525,20 +509,17 @@ namespace ResizeTools
         let source = rowOf(imgSrc, row)
         if format == .RGBAF32
         {
-            #[Swag.StrictFloat]
+            for ref contribution, x in contrib.row
             {
-                for ref contribution, x in contrib.row
+                var sum     = splat(0_f32)
+                let weights = contribution.used()
+                let pixels  = source[contribution.left * 16 to][until weights.count * 16]
+                for weight, i in weights
                 {
-                    var sum     = splat(0_f32)
-                    let weights = contribution.used()
-                    let pixels  = source[contribution.left * 16 to][until weights.count * 16]
-                    for weight, i in weights
-                    {
-                        sum += Slice.loadAt!{F32x4}(pixels, i * 16) * splat(cast(f32, weight))
-                    }
-
-                    Slice.storeAt(target, x * 16, sum)
+                    sum += Slice.loadAt!{F32x4}(pixels, i * 16) * splat(cast(f32, weight))
                 }
+
+                Slice.storeAt(target, x * 16, sum)
             }
 
             return
@@ -552,8 +533,10 @@ namespace ResizeTools
             {
                 let value  = readPixelValue(source[(cast(u64, contribution.left) + i) * size to][until size], format)
                 let factor = cast(f32, weight)
-                let rgb = accumulateResizeRgb([sum.r, sum.g, sum.b], [value.r, value.g, value.b], factor)
-                sum = {rgb.x, rgb.y, rgb.z, sum.a + value.a * factor}
+                sum.r += value.r * factor
+                sum.g += value.g * factor
+                sum.b += value.b * factor
+                sum.a += value.a * factor
             }
 
             writePixelValue(target[x * size to][until size], format, sum)
@@ -561,7 +544,6 @@ namespace ResizeTools
     }
 
     // Sums the premultiplied float pixels of the column pass that start at the byte `start` of each contributing row.
-    #[Swag.StrictFloat]
     func sumColFloats(sums: [..] Math.Simd.F32x4, imgSrc: *const Image, start: u64, crow: *const Contribution)
     {
         for ref sum in sums
@@ -607,8 +589,10 @@ namespace ResizeTools
             {
                 let value  = readPixelValue(rowOf(imgSrc, cast(u64, contribution.left) + i)[col * size to][until size], imgSrc.pixelFormat)
                 let factor = cast(f32, weight)
-                let rgb = accumulateResizeRgb([sum.r, sum.g, sum.b], [value.r, value.g, value.b], factor)
-                sum = {rgb.x, rgb.y, rgb.z, sum.a + value.a * factor}
+                sum.r += value.r * factor
+                sum.g += value.g * factor
+                sum.b += value.b * factor
+                sum.a += value.a * factor
             }
 
             writePixelValue(target[y], imgSrc.pixelFormat, sum)
@@ -709,7 +693,6 @@ namespace ResizeTools
     }
 
     // Premultiplies row `row` of the source as floats and filters it along the row.
-    #[Swag.StrictFloat]
     func widenRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
         using Math.Simd

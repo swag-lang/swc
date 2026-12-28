@@ -91,46 +91,6 @@ public impl Image
         {
             return
         }
-        .rememberDisplayConversion()
-    }
-
-    // Applies the display color transform using the selected processor and reports the placement.
-    // Gpu applies the exact native grayscale table, preserving the original pixels and profile
-    // if validation or the device operation fails. File descriptions are parsed on the host.
-    mtd convertToDisplayColors(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
-        where lends me
-        where ends .metadata
-        where ends .pixels
-        where ends .workingBuffer
-        where waits
-    {
-        if placement != .Gpu
-        {
-            .convertToDisplayColors()
-            return .Cpu
-        }
-        if not .isValid() or .pixelFormat.isFloat() or .metadata.isEmpty()
-        {
-            return .Cpu
-        }
-
-        let transform = catch displayTransform(.metadata.toSlice())
-        {
-            return .Cpu
-        }
-        if transform.isSrgb()
-        {
-            return .Cpu
-        }
-
-        try .applyGrayProfileOnHardware(ref transform, device)
-        .rememberDisplayConversion()
-        return .Gpu
-    }
-
-    private mtd rememberDisplayConversion()
-        where ends .metadata
-    {
         for ref record in .metadata where record.isTag(CodePointsTag)
         {
             record.tag = ConvertedPointsTag

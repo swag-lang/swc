@@ -8,8 +8,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
 - Evidence: `examples/scripts` has the explicit, typed, portable and resident 13-value examples,
   a headless Pixel chain and the six-scene shader showcase. The compiler emits guarded scalar and
   SIMD maps, grids, volumes and checked reductions. Proven Auto rectangular maps account for one
-  or two input transfers and reuse a device by scope. Pixel tracks implemented operation, format,
-  alpha and codec cases in [its coverage matrix](../std/modules/pixel/tests/image-processing-coverage.md).
+  or two input transfers and reuse a device by scope.
 - Next: Verify newer fixtures on Iris Xe and RTX 4050 Laptop, including the owned BC6H transfer
   fix. Qualify support with device capabilities. Complete the remaining Pixel operations and codec
   stages, expand resident scheduling and measure cold and warm useful work before changing defaults.

@@ -266,40 +266,9 @@ public struct DecodeOptions
         useDisplayColors    = false     // Convert integer samples to sRGB when their file describes other colors, as [[Pixel.Image.convertToDisplayColors]] does.
         useDisplayRange     = false     // Map the finite measurements of grayscale FITS and TIFF files linearly to [0, 1] for display. By default, return physical values.
 
-        // Selects the processor for turning decoded TIFF and JPEG XL pixels upright.
-        // Metadata-only reads and frames already upright do not need a device.
-        orientationPlacement = Swag.ComputePlacement.Auto
-
-        // Selects the processor for converting DDS YUY2/UYVY, standard eight-bit JPEG YCbCr and WebP VP8 to color pixels.
-        // JPEG and WebP decode and reconstruct samples on the CPU. Auto uses the CPU for conversion.
-        yuvPlacement = Swag.ComputePlacement.Auto
-
-        // Selects the processor for expanding BC1 through BC7, ETC2, EAC, first-generation PVRTC, ASTC or Basis Universal blocks.
-        // ASTC parses the block on the CPU and synthesizes texels on the selected processor.
-        // UASTC LDR uses an exact CPU transcode to ASTC before GPU synthesis.
-        // BasisLZ ETC1S decodes codebooks and slices on the CPU before GPU synthesis.
-        // Decoded channel formats and bits match native decoding.
-        // Auto uses the CPU for block expansion. Metadata and compressed reads need no device.
-        blockPlacement = Swag.ComputePlacement.Auto
-
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
         // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7
-
-        // Selects the processor for mapping PNG palette indices to RGB8 or RGBA8.
-        // The CPU validates and unfilters the scanlines. The GPU also unpacks 1/2/4-bit indices, including Adam7.
-        // Auto uses the CPU for all stages.
-        palettePlacement = Swag.ComputePlacement.Auto
-
-        // Selects the processor for PNG and APNG packed grayscale, 16-bit byte order,
-        // and non-palette transparency keys.
-        // Auto uses the CPU. Metadata and samples already in native order need no device.
-        samplePlacement = Swag.ComputePlacement.Auto
-
-        // Selects the processor for compositing APNG and WebP frame rectangles in ImageReader.
-        // GPU Replace takes straight RGBA8 or BGRA8 into RGBA8. Over takes straight RGBA8 into RGBA8.
-        // Auto uses the CPU.
-        frameCompositionPlacement = Swag.ComputePlacement.Auto
     }
 
     // A decoder leaves out a color profile that it cannot read, instead of failing.

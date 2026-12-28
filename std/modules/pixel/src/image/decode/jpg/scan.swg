@@ -366,39 +366,34 @@ impl Decoder
         }
     }
 
-    mtd decodeSampleMcuRow() fail
-        where ends .metadata
-    {
-        if .progressiveFlag
-        {
-            try checkDecodeCancellation()
-            if let lanes = .rowLanes
-            {
-                .renderLaneRow(lanes, unwrap .rowSource)
-            }
-            else
-            {
-                .decodeProgressiveRow()
-            }
-        }
-        else
-        {
-            try .decodeNextRow!{1}()
-        }
-
-        if .totalLinesLeft <= .maxMcuSizeY
-        {
-            try .findEoi()
-        }
-    }
-
     mtd decodeScanLine!{Rgb: bool}(destination: maybe [*] u8 = null)->[*] u8 fail
         where result from me or destination
         where ends .metadata
     {
         if .mcuLinesLeft == 0
         {
-            try .decodeSampleMcuRow()
+            if .progressiveFlag
+            {
+                try checkDecodeCancellation()
+                if let lanes = .rowLanes
+                {
+                    .renderLaneRow(lanes, unwrap .rowSource)
+                }
+                else
+                {
+                    .decodeProgressiveRow()
+                }
+            }
+            else
+            {
+                try .decodeNextRow!{1}()
+            }
+
+            if .totalLinesLeft <= .maxMcuSizeY
+            {
+                try .findEoi()
+            }
+
             .mcuLinesLeft = .maxMcuSizeY
         }
 

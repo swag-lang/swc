@@ -2,97 +2,13 @@
 
 using Core
 
-internal struct ImageMixRegion
-{
-    dstX, dstY:    s32
-    srcX, srcY:    s32
-    width, height: s32
-}
-
-// Intersects rectangles in bottom-up buffer coordinates before narrowing their offsets.
-internal func clipImageMix(dstWidth, dstHeight, srcWidth, srcHeight, x, y: s32)->ImageMixRegion
-{
-    let x64     = cast(s64, x)
-    let y64     = cast(s64, y)
-    let left    = Math.max(x64, 0)
-    let lowRow  = Math.max(y64, 0)
-    let right   = Math.min(x64 + cast(s64, srcWidth), cast(s64, dstWidth))
-    let highRow = Math.min(y64 + cast(s64, srcHeight), cast(s64, dstHeight))
-    if left >= right or lowRow >= highRow
-    {
-        return {}
-    }
-
-    return {dstX: cast(s32, left), dstY: cast(s32, lowRow),
-            srcX: cast(s32, left - x64), srcY: cast(s32, lowRow - y64),
-            width: cast(s32, right - left), height: cast(s32, highRow - lowRow)}
-}
-
-#[Swag.Inline]
-private func blendRgba8Channel!{Shift: u32, Saturate: bool}(source, behind, sourceWeight, behindWeight, divisor: u32)->u32
-{
-    let sourceByte = (source >> Shift) & 255
-    let behindByte = (behind >> Shift) & 255
-    let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
-    let color = (numerator + divisor / 2) / divisor
-    return (Saturate ? Math.min(color, 255) : color) << Shift
-}
-
-#[Swag.Inline]
-private func blendRgba8Colors!{Saturate: bool}(source, behind, sourceWeight, behindWeight, divisor: u32)->u32
-{
-    return blendRgba8Channel!{0, Saturate}(source, behind, sourceWeight, behindWeight, divisor) |
-           blendRgba8Channel!{8, Saturate}(source, behind, sourceWeight, behindWeight, divisor) |
-           blendRgba8Channel!{16, Saturate}(source, behind, sourceWeight, behindWeight, divisor)
-}
-
-#[Swag.Inline]
-internal func blendRgba8Pixel(source, behind: u32)->u32
-{
-    let sourceAlpha = source >> 24
-    let behindAlpha = behind >> 24
-    if not sourceAlpha
-    {
-        return behindAlpha ? behind : 0
-    }
-
-    if sourceAlpha == 255 or not behindAlpha
-    {
-        return source
-    }
-
-    // The weights share a denominator of 255 squared. Cancel it for each color so
-    // exact half-byte values round up regardless of floating-point contraction.
-    let sourceWeight = sourceAlpha * 255
-    let behindWeight = behindAlpha * (255 - sourceAlpha)
-    let alpha        = sourceWeight + behindWeight
-    return blendRgba8Colors!{false}(source, behind, sourceWeight, behindWeight, alpha) |
-           (((alpha + 127) / 255) << 24)
-}
-
-#[Swag.Inline]
-internal func blendPremultipliedRgba8Pixel(source, behind: u32)->u32
-{
-    let sourceAlpha = source >> 24
-    let behindAlpha = behind >> 24
-    let transmission = 255 - sourceAlpha
-    let alpha = (sourceAlpha * 255 + behindAlpha * transmission + 127) / 255
-
-    // Unassociation and the final reassociation cancel when the input has
-    // coverage. Zero-alpha inputs contribute zero even with hidden colors.
-    // Malformed colors keep their stored magnitude until the final saturation.
-    let sourceWeight = sourceAlpha ? 255_u32 : 0_u32
-    let behindWeight = behindAlpha ? transmission : 0_u32
-    return blendRgba8Colors!{true}(source, behind, sourceWeight, behindWeight, 255) | (alpha << 24)
-}
-
 impl Image
 {
     // Selects how source pixels are combined with a destination image.
     public enum MixMode
     {
         Copy           // Replace destination pixels with source pixels.
-        SourceOver     // Composite source pixels over the destination.
+        SourceOver     // Composite straight-alpha source pixels over the destination.
     }
 
     mtd const doMix(dstImage: *Image, srcImage: Image, x, y: s32, mode = MixMode.Copy)
@@ -102,25 +18,33 @@ impl Image
 
         Slice.copy(dstImage.pixels.toSlice()[until .byteCount], .pixels.toSlice()[until .byteCount])
 
-        let region = clipImageMix(.width, .height, srcImage.width, srcImage.height, x, y)
-        if region.width == 0
+        let x64      = cast(s64, x)
+        let y64      = cast(s64, y)
+        let left64   = Math.max(x64, 0)
+        let top64    = Math.max(y64, 0)
+        let right64  = Math.min(x64 + cast(s64, srcImage.width), cast(s64, .width))
+        let bottom64 = Math.min(y64 + cast(s64, srcImage.height), cast(s64, .height))
+        if left64 >= right64 or top64 >= bottom64
         {
             return
         }
 
+        let left   = cast(s32, left64)
+        let top    = cast(s32, top64)
+        let right  = cast(s32, right64)
+        let bottom = cast(s32, bottom64)
+
         var context = {
             dst: dstImage.geometry(),
             src: cast(*const Image, ref srcImage),
-            dstX: cast(u64, region.dstX),
-            srcX: cast(u64, region.srcX),
-            srcY: cast(u64, region.srcY),
-            width: region.width,
+            dstX: cast(u64, left),
+            srcX: cast(u64, (left64 - x64)),
+            srcY: cast(u64, (top64 - y64)),
+            width: right - left,
             mode: mode}
 
         let stride = cast(u64, dstImage.rowStride)
-        let first = cast(u64, region.dstY) * stride
-        let last  = first + cast(u64, region.height) * stride
-        let rows  = Swag.partsOf(dstImage.pixels.toSlice()[first until last], stride)
+        let rows   = Swag.partsOf(dstImage.pixels.toSlice()[cast(u64, top) * stride until cast(u64, bottom) * stride], stride)
         parallel for |const context, rows| row in rows.count()
         {
             let dst    = ref context.dst

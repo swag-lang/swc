@@ -731,7 +731,6 @@ impl Decoder
     // Decodes the pixels. `inkProfile` converts the four inks of a file whose container holds their profile.
     mtd renderImage(buffer: [..] const u8, inkProfile: maybe *const Icc.Transform = null)->Image fail
         where ends .metadata
-        where waits
     {
         let options = .decOptions
         var inks    = inkProfile
@@ -772,13 +771,6 @@ impl Decoder
         result.init(.imageSizeX, .imageSizeY, format)
         if not options.decodePixels
         {
-            result.metadata = #move .metadata
-            return result
-        }
-
-        if options.yuvPlacement == .Gpu and .usesChromaMcus()
-        {
-            try .reconstructChromaOnHardware(ref result)
             result.metadata = #move .metadata
             return result
         }

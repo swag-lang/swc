@@ -83,11 +83,9 @@ device fails the forced operation before it changes the destination. Each reduct
 initial value once and publishes it after merging.
 
 `Swag.chooseCompute` compares native work, startup, pipeline creation, transfers, submission and
-visibility costs without opening a device. Pixel's `ImageBatch` accepts a workload-specific profile
-for opt-in Auto selection. A small host job or a batch without a profile uses CPU. The native and
+visibility costs without opening a device. A small host job uses CPU. The native and
 device variants read the same immutable input, so Auto may recover from a failed device attempt
-before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
-barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
+before returning any output. `Swag.setParallelComputeProfile` opts proven
 affine fills, bitwise maps and strict scalar `f32` maps into the same calculation. The `f32`
 grid path accepts one or two immutable sources and immediate neighbors with clamp, wrap,
 mirror or a literal `sampleOr` border. A pointwise `Swag.grid3` map may use one or two
@@ -99,7 +97,7 @@ native execution. Without a selected provider the original loop runs on the nati
 
 Compare soft and physical execution separately. Use the checkout's Release compiler from the
 repository root. These commands exercise Fluid and all six scenes offscreen, the explicit
-parallel loop on hardware, and the Pixel compute fixtures.
+parallel loop on hardware, and the Pixel convolution and histogram fixtures.
 
 ```text
 swc test -f examples/scripts/shaders.swgs -bc release -e native
@@ -110,19 +108,12 @@ python tools/tool.py std test pixel -bc release --test-tag integration.image.com
 Set `SWAG_TEST_FLUID_VULKAN=1` for the first command to require a physical adapter and enable
 validation. Set `SWAG_TEST_FLUID_TRACE=1` to print the pressure dispatches, barriers, copies and
 waits. On a multi-adapter host, set `SWAG_VULKAN_ADAPTER` to a case-sensitive substring of the
-adapter name to run each test on the intended device. The [image compute benchmark](../../../bench/image-compute-benchmark/README.md) measures
-through completion and host visibility.
+adapter name to run each test on the intended device.
 
 The [parallel CPU example](../../../examples/scripts/parallel-compute.swgs) computes the same 13
 integers, `100 + 3*i`, as the standalone Vulkan example and checks the exact output. It uses only
 the runtime and can run without a display or Vulkan installation. The Vulkan example records the
 device commands explicitly and uses a separate invocation.
-
-The [windowless Pixel example](../../../examples/scripts/pixel-compute.swgs) uses the CPU image
-operations to crop, resize, invert and count grayscale samples. It checks both the exact image
-and the histogram, so a change in a stage is visible at the point where host code reads it. The
-[resident Pixel batch](../../../examples/scripts/pixel-compute-batch.swgs) compares CPU and forced
-GPU placement for crop, resize, gamma and histogram.
 
 ## Validation
 
@@ -136,13 +127,9 @@ semantic checks cover the native presentation path. Wine runs the Windows offscr
 startup tests. Active DirectComposition presentation needs a native Windows driver with compatible
 D3D11 texture and fence imports.
 
-The [Pixel coverage matrix](../../../std/modules/pixel/tests/image-processing-coverage.md) lists the CPU oracles and the device evidence
-required for each operation family.
-
 Run the [headless compute check](../../../tools/std/gpu/headless-compute.py) on glibc Linux to
 exercise the compute examples in separate native processes without a usable Vulkan ICD.
-It verifies that the Pixel batch selects CPU in Auto and that the forced GPU loop reports the
-unavailable device. It keeps the loader trace and output for each process.
+It verifies that the forced GPU loop reports the unavailable device. It keeps the loader trace and output for each process.
 
 ```sh
 python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-headless-results

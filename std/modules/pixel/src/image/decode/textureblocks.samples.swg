@@ -20,19 +20,18 @@ func isSampleFormat(format: Format)->bool
 
 func isTwoChannelSampleFormat(format: Format)->bool => format == .BC5Signed or format == .EacRg11 or format == .EacRg11Signed
 
+// The lowest code duplicates the value of its successor, which keeps the range symmetric.
 #[Swag.Inline]
-func signedBlockByte(code: u32)->s32 => cast(s32, code ^ 128) - 128
+func readSignedByte(source: [..] const u8)->s32 => Math.max(cast(s32, cast #bit(s8, source[0])), -127)
 
 // Computes the eight values of a signed BC4 block as half floats.
 func signedAlphaPalette(source: [..] const u8)->[8] u16
 {
-    let firstCode  = signedBlockByte(cast(u32, source[0]))
-    let secondCode = signedBlockByte(cast(u32, source[1]))
-    let first = Math.max(firstCode, -127_s32)
-    let second = Math.max(secondCode, -127_s32)
+    let first  = readSignedByte(source)
+    let second = readSignedByte(source[1 to])
 
     // The stored codes select the layout, so -127 followed by -128 still uses eight levels.
-    let steps = firstCode > secondCode ? 7_s32 : 5
+    let steps = cast #bit(s8, source[0]) > cast #bit(s8, source[1]) ? 7_s32 : 5
     let scale = cast(f32, 127 * steps)
     var result: [8] u16
     result[0] = floatToHalf(cast(f32, first) / 127)
@@ -51,28 +50,15 @@ func signedAlphaPalette(source: [..] const u8)->[8] u16
     return result
 }
 
-#[Swag.Inline]
-func eacSampleBase(code: u32, signed: bool)->s32 =>
-    signed ? Math.max(signedBlockByte(code), -127_s32) * 8 : cast(s32, code) * 8 + 4
-
-// The stored multiplier zero stands for one eighth.
-#[Swag.Inline]
-func eacSampleScale(info: u32)->s32
-{
-    let multiplier = cast(s32, info >> 4)
-    return multiplier != 0 ? multiplier * 8 : 1
-}
-
-#[Swag.Inline]
-func eacUnorm16(value: s32)->u32 => (cast(u32, Math.clamp(value, 0, 2047)) * 65535 + 1023) / 2047
-
 // Computes the eight values of an EAC block, as half floats when signed and as UNORM16 otherwise.
 func eacPalette!{Signed: bool}(source: [..] const u8)->[8] u16
 {
-    let info  = cast(u32, source[1])
-    let table = info & 15
-    let scale = eacSampleScale(info)
-    let base  = eacSampleBase(cast(u32, source[0]), Signed)
+    let multiplier = cast(s32, source[1] >> 4)
+    let table      = source[1] & 15
+
+    // A zero multiplier stands for one eighth.
+    let scale = multiplier ? multiplier * 8 : 1
+    let base  = Signed ? readSignedByte(source) * 8 : cast(s32, source[0]) * 8 + 4
     var result: [8] u16
     for i in 8
     {
@@ -83,7 +69,7 @@ func eacPalette!{Signed: bool}(source: [..] const u8)->[8] u16
         }
         else
         {
-            result[i] = cast(u16, eacUnorm16(value))
+            result[i] = cast(u16, (cast(u32, Math.clamp(value, 0, 2047)) * 65535 + 1023) / 2047)
         }
     }
 

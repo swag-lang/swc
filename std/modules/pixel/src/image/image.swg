@@ -265,7 +265,7 @@ internal func writePixelValue(destination: [..] u8, format: PixelFormat, value: 
         }
 
     case .GrayF32, .GrayAlphaF32:
-        Slice.storeAt(destination, 0, pixelLuminance(value))
+        Slice.storeAt(destination, 0, value.r * 0.2126 + value.g * 0.7152 + value.b * 0.0722)
         if format == .GrayAlphaF32
         {
             Slice.storeAt(destination, 4, value.a)

@@ -7,7 +7,7 @@ using Core
 //
 // Raise it with every change that gives other words to a shader, an optimization as well as a correction: the caches then
 // compile their shaders again. The test of the reference shaders in `driver.shadertext.swg` fails when it is forgotten.
-const ShaderVersion = 2_u32
+const ShaderVersion = 3_u32
 
 // Holds one source of a [[Compiler.Driver.ShaderText]].
 struct ShaderPiece

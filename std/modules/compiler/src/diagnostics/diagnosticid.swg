@@ -61,6 +61,9 @@ enum DiagnosticId: u16
     ParserErrReturnTypeNeedsArrow
     ParserErrSpacedPostfix
     ParserErrNumericDotNeedsMember
+    ParserErrScopeSpelling
+    ParserErrSliceSpelling
+    ParserErrShortDeclaration
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
     ParserErrForeignFunctionKeyword
@@ -699,6 +702,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
     {.ParserErrNumericDotNeedsMember,              "parser_err_numeric_dot_needs_member",               .Error,   "'.' after an integer has no member name; [help] add a member name, or write '.0' to make a floating-point literal"},
+    {.ParserErrScopeSpelling,                      "parser_err_scope_spelling",                          .Error,   "a qualified name needs '.' between its parts; [help] replace '::' with '.'"},
+    {.ParserErrSliceSpelling,                      "parser_err_slice_spelling",                          .Error,   "a slice needs 'until' or 'to' between its bounds; [help] write '[first until last]' to exclude the last index"},
+    {.ParserErrShortDeclaration,                  "parser_err_short_declaration",                       .Error,   "a variable declaration needs 'let' or 'var'; [help] write 'let name = value' or 'var name = value', or use '=' for an existing variable"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},
@@ -1339,6 +1345,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{sym}' can show storage that '{what}' ended, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or read the value before '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "this view can show storage that '{what}' ended, as far as the signature says; [help] add 'where {tok}' when the callers can prove it, or read the value before '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{field}' still shows storage that '{what}' ended when the function ends or calls another one; [help] give '{field}' another value before"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{sym}' shows storage that '{call}' ended, as far as its signature says; [help] add 'where never writes' to '{call}' if it ends nothing, or take the view again after '{call}'"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "this view shows storage that '{call}' ended, as far as its signature says; [help] add 'where never writes' to '{call}' if it ends nothing, or take the view again after '{call}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                             .Error,   "'opDrop' cannot use a '{owner}' that can own its object: it can be ending too; [help] do this in the end of '{owner}'"},

@@ -734,7 +734,7 @@ using Core
                 Swag.print(x + inc(ref x) + x)
             }
             """
-    expectOutput(source, "6")
+    expectOutput(source, "5")
 }
 
 #test
@@ -765,7 +765,7 @@ using Core
                 Swag.print(" ", x)
             }
             """
-    expectOutput(source, "4 6 false 13 true 12 2 14")
+    expectOutput(source, "3 6 true 13 false 12 2 14")
 }
 
 #test

@@ -882,10 +882,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.105 — Name the fix for the habits of other languages
 
 - Tags: #feature #robustness #language #compiler #tooling
-- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>`, `x := 3`
-  and `a as s32`. Others cascade or name an unrelated token: `i++`, `a[1:2]`, `orelse return`,
-  `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`, `func f(const x: s32)`, `E::A`, and `/*` inside a
-  comment, such as in `path/*.swg`, which only reports an unclosed comment.
+- Evidence: `expected ';' to separate statements` obscures forms such as `S<s32>` and `a as s32`.
+  Others cascade or name an unrelated token: `i++`, `orelse return`, `case 1 {`, `var a, b = 1, 2`,
+  `elif`, `#if`, `func f(const x: s32)`, and `/*` inside a comment, such as in `path/*.swg`, which
+  only reports an unclosed comment.
 - Next: report the foreign spelling, recover at its logical end, and offer an edit when the repair is unique.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
 

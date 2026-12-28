@@ -3169,6 +3169,12 @@ internal impl Renderer
         return resident
     }
 
+    // Page payload already counts in admission. The pool also commits memory for unused runs.
+    mtd const meshCommittedBytes()->u64
+    {
+        return .meshAdmissionBytes() + (.clusterPages.committedBytes - .clusterPages.payloadBytes)
+    }
+
     mtd const meshUploadFits(bytes: u64)->bool
     {
         let used = .meshAdmissionBytes()

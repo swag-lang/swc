@@ -1400,6 +1400,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and poles under rotating light. Compare the last geometric level with the default
   42 views at 128 pixels per side, fewer views and higher atlas resolution. Vary depth
   and relighting independently, then evict the atlas during an approach.
+- The relit baker fits the captured depth locally at each vertex to keep a sloped silhouette
+  from pulling inward. In a 61-frame 0–45° backlit orbit, the mossy rock's mean mask IoU at
+  384 × 384 rose from 0.919 to 0.952 against the original mesh, with the worst pose improving
+  from 0.856 to 0.918. The nearer Emerald crown rose from 0.621 to 0.633 on average. At twice
+  the camera scale the crown gained mean overlap (0.646 to 0.660) and had a larger peak
+  frame-to-frame error (0.422 to 0.458). The two atlases and 32 triangles per view are the
+  same for each bake. The sloped cutout regression checks the baked vertex depths directly.
+  On a 768 × 432 Vulkan grid of 1,024 impostors, four alternating lavapipe runs (48 timed
+  frames per variant) measured a frame median of 64.17 to 68.11 ms with automatic mip
+  demand, and 645,888 to 2,199,552 resident image bytes. With a 256 KiB image budget,
+  both versions used 257,472 bytes and the frame medians were 68.61 and 64.98 ms.
 - Done when: Record angle-to-angle color and normal changes, parallax, depth, shadow
   mismatch and silhouette error alongside resident bytes, alpha overdraw and GPU time.
   Specify entry and exit distances per asset class at a declared output error and

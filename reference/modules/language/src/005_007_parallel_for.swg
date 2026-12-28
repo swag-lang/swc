@@ -129,22 +129,28 @@ arrays cover the requested range and that the input and output ranges are
 disjoint. A shorter input or overlapping views raise
 'Swag.ParallelComputeRangeError' before the provider runs. Only the selected
 part of each array is passed to the device.
+
+A transform can also capture one 'u32' by value. List its name alongside
+the two arrays, or use a named capture such as 'mask = nextMask()'.
+The host evaluates that initializer once. The compiler checks arithmetic
+for the whole range of 'u32' values that the parameter can carry.
 */
 #test
 {
     var input:  [4] u32 = [12, 24, 36, 48]
     var output: [6] u32
 
-    catch parallel for #gpu |const input, ref output| i in 1 until 4
+    let mask = 255_u32
+    catch parallel for #gpu |const input, ref output, mask| i in 1 until 4
     {
-        output[i] = input[i] ^ 255
+        output[i] = input[i] ^ mask
     }
         as error
     {
         Swag.require(error is Swag.ParallelComputeUnavailable)
-        parallel for #cpu |const input, ref output| i in 1 until 4
+        parallel for #cpu |const input, ref output, mask| i in 1 until 4
         {
-            output[i] = input[i] ^ 255
+            output[i] = input[i] ^ mask
         }
     }
 

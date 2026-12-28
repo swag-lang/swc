@@ -40,11 +40,11 @@ private func runKernel(shader: *const Swag.ShaderCode, values: [..] u32, first: 
     }
 }
 
-private func runTransform(shader: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, first: u32) fail
+private func runTransform(shader: *const Swag.ShaderCode, values: [..] u32, source: [..] const u32, first, scalar: u32) fail
 {
     let cpu = try CpuDevice.open({checkShaders: true})
     defer CpuDevice.close(cpu)
-    try parallelTransformOn(cpu, shader, values, source, first)
+    try parallelTransformOn(cpu, shader, values, source, first, scalar)
 }
 
 #test
@@ -72,5 +72,22 @@ private func runTransform(shader: *const Swag.ShaderCode, values: [..] u32, sour
         {
             Swag.require(input[i] == original)
         }
+    }
+
+    let scale = 0x9E3779B9_u32
+    var expected: [79] u32
+    parallel for #cpu |ref expected, const input, scale| i in 76
+    {
+        expected[i] = input[i] * #wrap scale
+    }
+
+    expect parallel for #gpu |scale, const input, ref output| i in 76
+    {
+        output[i] = input[i] * #wrap scale
+    }
+
+    for value, i in output
+    {
+        Swag.require(value == expected[i])
     }
 }

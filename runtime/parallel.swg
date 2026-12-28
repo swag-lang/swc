@@ -1483,7 +1483,7 @@ internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begi
     try provider(kernel, values[begin until past], cast(u32, begin))
 }
 
-private alias ParallelTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32) fail
+private alias ParallelTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32) fail
 private var g_ParallelTransformProvider: maybe ParallelTransformProvider
 
 // Registers the optional synchronous provider for a kernel with separate input and output arrays.
@@ -1496,7 +1496,7 @@ public func registerParallelTransformProvider(provider: ParallelTransformProvide
 }
 
 #[Swag.NoDoc]
-internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, begin, end: u64, inclusive: bool, scalar: u32) fail
 {
     let count = values.count < source.count ? values.count : source.count
     let past = try parallelComputeEnd(count, begin, end, inclusive)
@@ -1523,5 +1523,5 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
     }
 
-    try provider(kernel, write, read, cast(u32, begin))
+    try provider(kernel, write, read, cast(u32, begin), scalar)
 }

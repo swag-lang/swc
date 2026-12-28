@@ -78,27 +78,47 @@ private struct ParallelTransformPush
     source: Canvas.ConstElements!{u32}
 }
 
+private struct ParallelTransformScalarPush
+{
+    values: Canvas.Elements!{u32}
+    count:  u32
+    first:  u32
+    source: Canvas.ConstElements!{u32}
+    scalar: u32
+}
+
 func parallelTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32,
-                         source: [..] const u32, first: u32) fail
+                         source: [..] const u32, first: u32, scalar: u32 = 0) fail
     where waits
 {
     let count = cast(u32, values.count)
-    let bind = func|count, first|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelTransformPush
-    {
-        return {target, count, first, source}
-    }
-
     var compute: ComputeContext
     try compute.open(device)
     defer compute.close()
+    if kernel.constantSize == #sizeof(ParallelTransformPush)
+    {
+        let bind = func|count, first|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelTransformPush
+        {
+            return {target, count, first, source}
+        }
+
+        try compute.dispatchTransform(kernel, source, values, bind, count)
+        return
+    }
+
+    let bind = func|count, first, scalar|(source: Canvas.ConstElements!{u32}, target: Canvas.Elements!{u32})->ParallelTransformScalarPush
+    {
+        return {target, count, first, source, scalar}
+    }
+
     try compute.dispatchTransform(kernel, source, values, bind, count)
 }
 
-func parallelTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32, first: u32) fail
+func parallelTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32, first, scalar: u32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)
-    try parallelTransformOn(device, kernel, values, source, first)
+    try parallelTransformOn(device, kernel, values, source, first, scalar)
 }
 
 #premain

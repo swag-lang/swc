@@ -18,6 +18,9 @@ struct DeviceFeatures
         float32Rte:                        bool            // Round-to-nearest-even execution mode for 32-bit shader floats.
         float32DenormPreserve:             bool            // Preservation of 32-bit shader subnormal values.
         float32SignedZeroInfNanPreserve:   bool            // Preservation of signed zero, infinities and NaNs in 32-bit shader floats.
+        shaderInt64:                       bool            // 64-bit integer computations in shaders.
+        bufferInt64Atomics:                bool            // 64-bit atomic operations on shader storage buffers.
+        sharedInt64Atomics:                bool            // 64-bit atomic operations in workgroup memory.
         fragmentInt64Atomics:              bool            // 64-bit atomic operations on storage buffers in fragment shaders.
         fragmentStores:                    bool            // Writes and 32-bit atomic operations on storage buffers in fragment shaders.
         primitiveIds:                      bool            // Fragment shaders read the index of their triangle in its draw, `gl_PrimitiveID`.

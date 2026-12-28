@@ -461,6 +461,9 @@ internal impl CpuDevice
             .float32SignedZeroInfNanPreserve   = hostFloatAdd(0x80000000, 0x80000000) == 0x80000000 and
                                                  hostFloatAdd(0x7F800000, 0x3F800000) == 0x7F800000 and
                                                  (hostFloatAdd(0x7FC00000, 0x3F800000) & 0x7FFFFFFF) > 0x7F800000
+            .shaderInt64                       = true
+            .bufferInt64Atomics                = true
+            .sharedInt64Atomics                = true
             .fragmentInt64Atomics              = true
             .fragmentStores                    = true
             .primitiveIds                      = true

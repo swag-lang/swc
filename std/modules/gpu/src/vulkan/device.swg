@@ -8,6 +8,15 @@ internal const MaxVertexSlots = 8_u32
 // Largest push constant block, the minimum every Vulkan device offers.
 internal const MaxPushConstantBytes = 128_u32
 
+// The optional 64-bit integer capabilities are enabled individually on the logical device.
+internal func readVulkanShaderIntegerFeatures(caps: *DeviceFeatures, core: *const VkPhysicalDeviceFeatures, features12: *const VkPhysicalDeviceVulkan12Features)
+{
+    caps.shaderInt64          = core.shaderInt64 != 0
+    caps.bufferInt64Atomics   = caps.shaderInt64 and features12.shaderBufferInt64Atomics != 0
+    caps.sharedInt64Atomics   = caps.shaderInt64 and features12.shaderSharedInt64Atomics != 0
+    caps.fragmentInt64Atomics = caps.bufferInt64Atomics and core.fragmentStoresAndAtomics != 0
+}
+
 // Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
 internal const MaxTableEntries = 16384_u32
 
@@ -140,7 +149,6 @@ struct VulkanDevice
     physical:                   VkPhysicalDevice
     device:                     VkDevice
     vkd:                        DeviceTable
-    fragmentInt64Atomics:       bool
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:                     VkPhysicalDeviceLimits
@@ -914,9 +922,7 @@ internal impl VulkanDevice
         .indirectCount       = probe12.drawIndirectCount != 0 and
                                supported.multiDrawIndirect != 0 and
                                supported.drawIndirectFirstInstance != 0
-        .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
-                                probe.features.fragmentStoresAndAtomics != 0 and
-                                probe12.shaderBufferInt64Atomics != 0
+        readVulkanShaderIntegerFeatures(ref .caps, ref probe.features, ref probe12)
         .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
                          probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
                          probe12.shaderStorageImageArrayNonUniformIndexing != 0
@@ -987,7 +993,8 @@ internal impl VulkanDevice
             .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
             .drawIndirectCount                             = me.indirectCount ? VK_TRUE : VK_FALSE
-            .shaderBufferInt64Atomics                      = me.fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderBufferInt64Atomics                      = me.caps.bufferInt64Atomics ? VK_TRUE : VK_FALSE
+            .shaderSharedInt64Atomics                      = me.caps.sharedInt64Atomics ? VK_TRUE : VK_FALSE
         }
 
         if .storageImages
@@ -1031,7 +1038,7 @@ internal impl VulkanDevice
         .caps.fragmentStores                                = supported.fragmentStoresAndAtomics != 0
         features.features.geometryShader                    = supported.geometryShader
         .primitiveIds                                       = supported.geometryShader != 0
-        features.features.shaderInt64                       = .fragmentInt64Atomics ? VK_TRUE : VK_FALSE
+        features.features.shaderInt64                       = .caps.shaderInt64 ? VK_TRUE : VK_FALSE
         features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
         features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
         features.features.textureCompressionBC              = supported.textureCompressionBC
@@ -1261,7 +1268,6 @@ internal impl VulkanDevice
             .float32DenormPreserve = floatControls.shaderDenormPreserveFloat32 != 0
             .float32SignedZeroInfNanPreserve = floatControls.shaderSignedZeroInfNanPreserveFloat32 != 0
             .storageBuffers        = true
-            .fragmentInt64Atomics  = me.fragmentInt64Atomics
             .primitiveIds          = me.primitiveIds
             .maxStorageBufferBytes = me.limits.maxStorageBufferRange
             .indirect              = true

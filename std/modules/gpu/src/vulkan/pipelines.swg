@@ -181,6 +181,7 @@ impl VulkanDevice
     // of Vulkan objects when the instance has VK_EXT_debug_utils.
     mtd createModule(words: [..] const u32, name: string)->VkShaderModule fail
     {
+        try checkShaderIntegerCapabilities(words, .caps)
         try checkShaderFloat32Controls(words, .caps)
         var info = VkShaderModuleCreateInfo{codeSize: words.count * 4, pCode: words.buffer}
         var result: VkShaderModule

@@ -1516,6 +1516,11 @@ internal impl Renderer
 
                 recorders.add(ref me.tracedReflections.clearMisses)
                 recorders.add(ref me.tracedReflections.screenTrace)
+                if me.tracedReflections.finalizeMisses.pipeline.isValid()
+                {
+                    recorders.add(ref me.tracedReflections.finalizeMisses)
+                }
+
                 recorders.add(ref me.tracedReflections.trace)
                 for ref dispatch in me.tracedReflections.dispatches
                 {

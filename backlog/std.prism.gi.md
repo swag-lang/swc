@@ -3639,10 +3639,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.174 — Reduce idle reflection invocations at the indirect dispatch boundary
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Replay zero, one, 4,194,240, 4,194,241 and 8,294,400 misses. Compare the current rectangle
-  with a final pass that derives balanced dispatch dimensions from the compacted count.
-- Evidence: At 64 lanes and 65,535 groups on X, one additional miss after the first full row
-  issues 8,388,480 invocations. The index guard avoids extra scene traversals.
+- Progress: When the ray image exceeds one dispatch row, a final pass derives the smallest
+  valid row count and balances the workgroups across those rows. Smaller images size one row
+  during compaction. A validated Vulkan replay checks zero, one, the old row boundary and full
+  UHD, counting each compacted cell exactly once.
+- Evidence: At 4,194,241 misses the grid issues 4,194,304 lanes instead of 8,388,480. In a
+  Lavapipe replay with 21 warm runs, the median for compaction, synchronization and an indirect
+  index consumer was 32.3 ms before and 22.6 ms after. At 8,294,400 misses the medians were
+  46.7 and 47.6 ms, within run variance.
+- Next: Measure occupancy and full scene traversal on a physical GPU at the same boundaries.
 - Done when: Check one visit per miss and no out-of-range access with GPU validation. Report
   issued lanes, occupancy and total compaction plus traversal time including synchronization. Keep
   a change only if its gain exceeds run variance.

@@ -65,6 +65,7 @@ struct TracedReflections
     record:          Shading.ReflectionParameters
     clearMisses:     ScreenDispatch
     screenTrace:     ScreenDispatch
+    finalizeMisses:  ScreenDispatch
     trace:           TracedReflectionTrace
     dispatches:      Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
 }
@@ -222,7 +223,8 @@ impl TracedReflections
     mtd prepare(device: IDevice, settings: TracedReflectionSettings, screen: ScreenSpaceSettings, width, height: u32, hardware, adopted: bool, materials = TraceMaterials.Panes) fail
     {
         let size = reflectionSignalSize(settings.resolution, width, height)
-        if missBufferBytes(size.width, size.height) > device.features().maxStorageBufferBytes
+        if cast(u64, size.width) * size.height > Swag.U32.Max or
+           missBufferBytes(size.width, size.height) > device.features().maxStorageBufferBytes
         {
             fail Errors.BadParameterError{"traced reflection miss list exceeds the device's storage buffer range"}
         }
@@ -346,7 +348,8 @@ impl TracedReflections
         let clear = graph.addPass("clear reflection misses", .Compute)
         graph.write(clear, misses)
 
-        .screenTrace = ScreenDispatch.of(.screenPipeline, Shading.ReflectionScreenPush{view: view, parameters: parameters}, raySize.x, raySize.y)
+        let finalize = cast(u64, raySize.x) * raySize.y > Shading.ReflectionSingleRowCapacity
+        .screenTrace = ScreenDispatch.of(.screenPipeline, Shading.ReflectionScreenPush{view: view, parameters: parameters, finalize: cast(u32, finalize)}, raySize.x, raySize.y)
         .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.depth), gbuffer, .Depth)
         .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.normals), gbuffer, .Color, 0)
         .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.rays), rays, .Storage)
@@ -372,6 +375,16 @@ impl TracedReflections
 
         graph.write(candidates, rays)
         graph.write(candidates, radiance)
+
+        .finalizeMisses = {}
+        if finalize
+        {
+            .finalizeMisses = ScreenDispatch.of(.clearPipeline, Shading.ReflectionClearPush{finalize: 1}, 1, 1)
+            .finalizeMisses.bind(#offsetof(Shading.ReflectionClearPush.misses), misses, .Buffer)
+            let shape = graph.addPass("size reflection miss dispatch", .Compute)
+            graph.read(shape, misses)
+            graph.write(shape, misses)
+        }
 
         .trace = TracedReflectionTrace{pipeline: .traceFor(top.isValid()), constants: {scene: scene, view: view, parameters: parameters, probeVolume: probeVolume}, gbuffer: gbuffer, misses: misses, rays: rays, radiance: radiance, cache: cache}
         let traced = graph.addPass("traced reflection trace", .Compute)

@@ -410,6 +410,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     const Bytes  = 16 + cast(u64, Width) * Height * 4
     renderTracedCube(ref device, ref renderer, 1, height: Height, width: Width)
     Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "size reflection miss dispatch") == 1)
 
     var checked = false
     for resource in renderer.graph.resources where resource.name == "reflection screen misses"
@@ -427,6 +428,12 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     }
 
     Swag.require(refused)
+
+    device.featureSet.maxStorageBufferBytes = 128 * 1024 * 1024
+    renderer.settings.tracedReflections.resolution = .Half
+    renderTracedCube(ref device, ref renderer, 1, height: Height, width: Width)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+    Swag.require(tracedPasses(ref renderer, "size reflection miss dispatch") == 0)
 }
 
 // Without hardware ray queries the compute BVH traces from the first frame.

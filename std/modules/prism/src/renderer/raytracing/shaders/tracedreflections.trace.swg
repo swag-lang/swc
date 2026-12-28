@@ -29,7 +29,7 @@ private const BroadDraws  = 8_u32
 // Follows one of the rays that the screen has missed, and returns what the cache of the probes learns from it.
 private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)->CacheObservation
 {
-    let index = Swag.Shader.workgroupId().y * Swag.Shader.workgroupCount().x * 64 + Swag.Shader.globalInvocationId().x
+    let index = reflectionMissLane()
     if index >= bufferAt!{ReflectionMissHeader}(push.misses)[0].count
     {
         return {}
@@ -114,7 +114,7 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
 //
 // A hit gets the emission of its material, the punctual lights with traced shadows and the light of the probes. A miss gets the
 // light of the surroundings.
-#[Swag.Shader.Compute(64)]
+#[Swag.Shader.Compute(ReflectionSceneGroupSize)]
 func traceReflections!{Mode: TraceMode}(push: ReflectionTracePush)
 {
     let seen = traceReflection!{Mode}(ref push)

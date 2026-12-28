@@ -70,6 +70,45 @@ struct ReflectionMissHeader
 // Offset of the cell indices after the header, in u32 elements.
 const ReflectionMissOffset = cast(u32, #sizeof(ReflectionMissHeader) / #sizeof(u32))
 
+const ReflectionSceneGroupSize     = 64_u32
+private const ReflectionMaxDispatch = 65535_u32
+const ReflectionSingleRowCapacity   = ReflectionSceneGroupSize * ReflectionMaxDispatch
+
+// Reserves `count` consecutive misses. When every possible miss fits in one dispatch row,
+// grow that row here so small signals need no grid calculation after compaction.
+func reserveReflectionMisses(buffer, count, finalize: u32)->u32
+{
+    let header = writableAt!{ReflectionMissHeader}(buffer)
+    let base   = Swag.Shader.atomicAdd(ref header[0].count, count)
+    if finalize == 0
+    {
+        let groups = (base + count - 1) / ReflectionSceneGroupSize + 1
+        discard Swag.Shader.atomicMax(ref header[0].groupsX, groups)
+    }
+
+    return base
+}
+
+// Finishes the grid from the compacted count, with fewer idle groups than dispatch rows.
+func finishReflectionMisses(header: *ReflectionMissHeader)
+{
+    if header.count == 0
+    {
+        return
+    }
+
+    let groups = (header.count - 1) / ReflectionSceneGroupSize + 1
+    let rows = (groups - 1) / ReflectionMaxDispatch + 1
+    header.groupsX = (groups - 1) / rows + 1
+    header.groupsY = rows
+}
+
+// Index in the compact list, flattened across the grid passed to dispatchIndirect.
+func reflectionMissLane()->u32
+{
+    return Swag.Shader.workgroupId().y * Swag.Shader.workgroupCount().x * ReflectionSceneGroupSize + Swag.Shader.globalInvocationId().x
+}
+
 // Smallest GGX alpha traced, so that densities stay within half floats in the resolve.
 const TracedMinAlpha = 0.005_f32
 

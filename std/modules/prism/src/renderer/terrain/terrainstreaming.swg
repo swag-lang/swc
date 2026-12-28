@@ -207,10 +207,10 @@ impl TerrainStreaming
     // Rebases visible terrain without changing absolute coordinates or releasing any requests.
     //
     // Shift other systems and the camera to the same origin. History resets follow
-    // [[Prism.WorldStreaming.setGridOrigin]].
-    mtd setGridOrigin(origin: WorldCell) fail
+    // [[Prism.WorldStreaming.setGridOrigin]], including the option to preserve exposure.
+    mtd setGridOrigin(origin: WorldCell, preserveExposure = false) fail
     {
-        try .cells.setGridOrigin(origin, .cellSize)
+        try .cells.setGridOrigin(origin, .cellSize, preserveExposure)
         .gridOrigin = origin
     }
 
@@ -220,7 +220,8 @@ impl TerrainStreaming
     // or view histories change. Fails with BadParameterError for a different renderer or world,
     // a duplicate streamer, an unaligned cell width or an origin outside a grid's signed range.
     // The host can move its camera and other objects once this call succeeds.
-    mtd setGridOrigin(origin: WorldCell, grids: [..] const TerrainOriginGrid) fail
+    // Use `preserveExposure` for continuous camera views as in [[Prism.WorldStreaming.setGridOrigin]].
+    mtd setGridOrigin(origin: WorldCell, grids: [..] const TerrainOriginGrid, preserveExposure = false) fail
     {
         var seen: HashSet!{*WorldStreaming}
         discard seen.add(ref .cells)
@@ -247,7 +248,7 @@ impl TerrainStreaming
 
         if not changes.isEmpty()
         {
-            .cells.prepareGridRebase()
+            .cells.prepareGridRebase(preserveExposure)
             var moved = false
             for change in changes
             {

@@ -443,7 +443,11 @@ impl WorldStreaming
     // Visible grid instances keep their handles and resources. Hidden ones use the new
     // origin when shown. Placements registered with [[Prism.WorldStreaming.prefetch]]
     // stay in render space. Move cameras, lights and other objects separately.
-    mtd setGridOrigin(origin: WorldCell, cellSize: u32) fail
+    //
+    // Use `preserveExposure` for a coordinate shift with the same physical camera positions.
+    // The meter and its adaptation clock carry over. Spatial histories restart with the new grid.
+    // Call [[Prism.Renderer.resetView]] for a view that also makes a camera cut.
+    mtd setGridOrigin(origin: WorldCell, cellSize: u32, preserveExposure = false) fail
     {
         if not cellSize
         {
@@ -452,7 +456,7 @@ impl WorldStreaming
 
         if not .matchesGridOrigin(origin, cellSize)
         {
-            .prepareGridRebase()
+            .prepareGridRebase(preserveExposure)
             if .applyGridOrigin(origin, cellSize)
             {
                 (unwrap .world).notePlacementChange(depthChanged: true)
@@ -464,14 +468,14 @@ impl WorldStreaming
         => .origin.id() == origin.id() and .cellSize == cellSize
 
     // Joins frame preparation and resets each view's histories once before a shared rebase.
-    internal mtd const prepareGridRebase()
+    internal mtd const prepareGridRebase(preserveExposure: bool)
     {
         let renderer = unwrap .renderer
         renderer.finishFrames()
-        renderer.viewState.restart()
+        renderer.viewState.restart(preserveExposure)
         for slot in renderer.views where slot.state
         {
-            slot.state.restart()
+            slot.state.restart(preserveExposure)
         }
     }
 

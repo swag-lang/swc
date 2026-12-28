@@ -76,14 +76,18 @@ impl RenderViewState
         .screenSpace.fogSeconds  = timing ? timing.simulationSeconds : elapsed
     }
 
-    mtd restart()
+    mtd restart(preserveExposure = false)
     {
         .histories.reset()
         .gpuParticleStatsAvailable = false
         .temporal.reset()
         .previousPoseUpload = 0
         .emissiveLighting.restart()
-        .post.resetExposure()
+        if not preserveExposure
+        {
+            .post.resetExposure()
+        }
+
         .levelFades.clear()
         .shadows.resetCascadeEye()
         .occlusion.reset()

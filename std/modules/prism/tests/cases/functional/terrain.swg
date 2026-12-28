@@ -509,8 +509,10 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
     }
 
     let cursor = world.changeCursor()
-    expect terrain.setGridOrigin(start, grids)
-    Swag.require(world.windRevision == wind + 1 and renderer.viewState.post.meteredFrames == 0)
+    renderer.viewState.temporal.finished = true
+    expect terrain.setGridOrigin(start, grids, preserveExposure: true)
+    Swag.require(world.windRevision == wind + 1 and renderer.viewState.post.meteredFrames == 17)
+    Swag.require(not renderer.viewState.temporal.finished)
     Swag.require(world.depthRevision == depth + 1)
     var changed: Array!{u32}
     Swag.require(world.changedSlots(cursor, ref changed) and changed.toSlice() == [tile.slot, detail.slot, proxy.slot])
@@ -519,4 +521,7 @@ func terrainPlateau(x: f64, z: f64)->TerrainSample fail
         Swag.require(world.contains(handle))
         requireMatrix(world.transform(handle), shifted, 0)
     }
+
+    expect terrain.setGridOrigin(edge, grids)
+    Swag.require(renderer.viewState.post.meteredFrames == 0)
 }

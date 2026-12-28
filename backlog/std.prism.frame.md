@@ -577,7 +577,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   origins in each view. Compare restart with translating previous matrices and retaining
   exposure where compatible. Include a stationary second view.
 - Evidence: RenderViewState.restart clears temporal state, exposure, level fades and occlusion
-  history on a grid change.
+  history on a grid change by default.
+- Progress: The host can preserve exposure during a coordinate-only rebase. The meter and its
+  clock carry forward while spatial histories restart. Vulkan verifies continued adaptation
+  beside a camera cut with immediate metering, and a default rebase still resets the meter.
 - Done when: Check velocity, luminance, disocclusion, cascade stability, LOD transitions and
   time to reconverge. Avoid inherited history after a cut and invalid occlusion reuse. Quantify
   any full resets still required.

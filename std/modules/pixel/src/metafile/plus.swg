@@ -187,6 +187,13 @@ impl PlusPlayer
         where ends device.canvas
         where ends device.fallbacks
         where ends device.fonts
+        where .objects apart from record, device
+        where .pending apart from record, device
+        where .saved apart from record, device
+        where device.canvas apart from record, me
+        where device.fallbacks apart from record, me
+        where device.fonts apart from record, me
+        where waits
     {
         let used = Math.min(cast(u64, record.readU32()), record.remaining())
         if used < 4 or record.readU32() != CommentMark
@@ -315,7 +322,8 @@ impl PlusPlayer
         }
 
         device.canvas.spend(.pending.count / 16)
-        .objects[index] = readPlusObject(ObjectKinds[Math.min(cast(u64, kind), ObjectKinds.count - 1)], #move .pending)
+        var object = readPlusObject(ObjectKinds[Math.min(cast(u64, kind), ObjectKinds.count - 1)], #move .pending)
+        .objects[index] = #move object
         .pending        = {}
         if .objects[index].kind == .Empty
         {
@@ -546,6 +554,7 @@ impl PlusPlayer
 
     private mtd readRegion(device: *Device, reader: *RecordReader, depth: u32)->Clip
         where ends device.canvas
+        where device.canvas apart from reader
     {
         const DepthLimit = 64
 

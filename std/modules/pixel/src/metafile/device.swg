@@ -1,5 +1,6 @@
 #global internal
 #global namespace Metafile
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -269,6 +270,7 @@ impl Device
     // the paper when it draws.
     mtd tileBrush(tile: *const Dib, stencil = false)->Brush
         where ends .canvas
+        where .canvas apart from tile
     {
         if not tile.isValid() or .tiles >= TileLimit
         {
@@ -785,6 +787,7 @@ impl Device
     // corners that match the top left, the top right and the bottom left of the part.
     mtd transfer(bitmap, mask: *const Dib, x, y, width, height: f64, corners: [3] Spot, paint: *const Transfer)
         where ends .canvas
+        where .canvas apart from bitmap, mask
     {
         if not bitmap.isValid() or not width or not height
         {
@@ -844,6 +847,7 @@ impl Device
     // Copies a part of a bitmap into a box.
     mtd transferBox(bitmap, mask: *const Dib, x, y, width, height: f64, box: Box, paint: *const Transfer)
         where ends .canvas
+        where .canvas apart from bitmap, mask
     {
         .transfer(bitmap, mask, x, y, width, height, [{box.left, box.top}, {box.right, box.top}, {box.left, box.bottom}], paint)
     }

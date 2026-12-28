@@ -1,5 +1,6 @@
 #global internal
 #global namespace Metafile
+#global #[Swag.StrictSafety]
 
 using Core
 
@@ -151,6 +152,7 @@ func playEmf(device: *Device, bytes: [..] const u8, plus: maybe *PlusPlayer = nu
     where ends device.path.verbs
     where ends device.saved
     where ends device.state
+    where waits
 {
     let header = readHeader(bytes)
     if not header.present

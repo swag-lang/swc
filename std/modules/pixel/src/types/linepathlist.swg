@@ -1,4 +1,5 @@
 #global public
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -758,6 +759,17 @@ impl LinePathList
         }
     }
 
+    // Returns a new list with the region of this one under `rule`, without overlaps.
+    private mtd const cleanedCopy(rule: Clipper.PolyFillType)->*LinePathList
+        where result from nothing
+    {
+        let copy = Memory.new!{LinePathList}()
+        copy.paths = .paths
+        copy.setBounds(.minBounds, .maxBounds)
+        copy.clean(rule)
+        return copy
+    }
+
     // Returns the geometry a fill can triangulate directly under `rule`, normalizing at most
     // once per geometry change.
     //
@@ -800,11 +812,7 @@ impl LinePathList
 
         if not direct
         {
-            let cache = Memory.new!{LinePathList}()
-            cache.paths = .paths
-            cache.setBounds(.minBounds, .maxBounds)
-            cache.clean(rule)
-            .fillCache = cache
+            .fillCache = .cleanedCopy(rule)
         }
 
         .storeFillCacheRevisions()

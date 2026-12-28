@@ -1,5 +1,6 @@
 #global internal
 #global namespace Metafile
+#global #[Swag.StrictSafety]
 
 using Core, Swag
 
@@ -313,7 +314,16 @@ private func decodeCompressed(header: [..] const u8, headerEnd: u64, pixels: [..
     options.maxInputBytes   = 64 * 1024 * 1024
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
-    var image = catch decoder.decode(file.count ? file.toSlice() : pixels, options) orelse Image{}
+    var image: Image
+    if file.count
+    {
+        image = catch decoder.decode(file.toSlice(), options) orelse Image{}
+    }
+    else
+    {
+        image = catch decoder.decode(pixels, options) orelse Image{}
+    }
+
     if image.isValid()
     {
         image.convertTo(.RGBA8)

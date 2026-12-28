@@ -835,6 +835,7 @@ private func widen(value, bits: u32)->u32
 }
 
 func readPlusObject(kind: PlusObjectKind, bytes: #move Array!{u8})->PlusObject
+    where result from nothing
     where waits
 {
     var result = PlusObject{kind: kind}

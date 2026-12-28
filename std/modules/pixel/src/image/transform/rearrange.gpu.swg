@@ -110,6 +110,31 @@ private func rearrangeImageShader(push: RearrangeImagePush)
     target[index] = word
 }
 
+// Even-numbered maps can reuse the input slot after their preceding pass reads it.
+internal struct ImageMapSlots
+{
+    capacity:  [2] u64
+    nextIndex: u32 = 1
+}
+
+internal impl ImageMapSlots
+{
+    mtd setInput(bytes: u64)
+    {
+        .capacity  = [(bytes + 3) & ~3_u64, 0]
+        .nextIndex = 1
+    }
+
+    mtd addOutput(bytes: u64)
+    {
+        let rounded = (bytes + 3) & ~3_u64
+        .capacity[.nextIndex] = Math.max(.capacity[.nextIndex], rounded)
+        .nextIndex ^= 1
+    }
+
+    mtd const totalBytes()->u64 => .capacity[0] + .capacity[1]
+}
+
 internal struct ImageComputeBuffer
 {
     handle:     Gpu.BufferHandle
@@ -159,6 +184,7 @@ internal struct ImageBatchReadback
     downloadedHistogramBytes:    u64
     computeStats:                 Gpu.ComputeContextStats
     barriers:                    u64
+    deviceMemoryBytes:           u64  // Live heap usage immediately before submit, when tracing.
 }
 
 impl Image
@@ -191,6 +217,25 @@ impl Image
             fail ImageProcessingError{"Image histogram was cancelled"}
         }
 
+        let bytes = .byteCount
+        var slots: ImageMapSlots
+        slots.setInput(bytes)
+        for map in maps
+        {
+            if map.width <= 0 or map.height <= 0
+            {
+                fail ImageProcessingError{"GPU image rearrangement needs a positive output extent"}
+            }
+
+            let pixels = cast(u64, map.width) * cast(u64, map.height)
+            if pixels > ImageMapStorageBytes / .bytesPerPixel
+            {
+                fail ImageProcessingError{"Rearranged image exceeds the compute buffer limit"}
+            }
+
+            slots.addOutput(pixels * .bytesPerPixel)
+        }
+
         var boundBuffers: Array!{ImageComputeBuffer}
         defer
         {
@@ -200,19 +245,25 @@ impl Image
             }
         }
 
-        let bytes      = .byteCount
         let inputBytes = (bytes + 3) & ~3_u64
         let pixels     = .pixels.toSlice()
         let fullWords  = bytes & ~3_u64
-        var latest     = try createImageComputeBuffer(device, inputBytes, pixels[until fullWords])
-        boundBuffers.add(latest)
+        let input      = try createImageComputeBuffer(device, slots.capacity[0], pixels[until fullWords])
+        boundBuffers.add(input)
         var uploadCount = fullWords ? 1_u32 : 0_u32
         if fullWords < bytes
         {
             var tail: [4] u8
             Slice.copy(tail[until bytes - fullWords], pixels[fullWords to])
-            try device.writeBuffer(latest.handle, fullWords, tail)
+            try device.writeBuffer(input.handle, fullWords, tail)
             uploadCount += 1
+        }
+
+        var alternate: ImageComputeBuffer
+        if slots.capacity[1] != 0
+        {
+            alternate = try createImageComputeBuffer(device, slots.capacity[1])
+            boundBuffers.add(alternate)
         }
 
         var compute: Gpu.ComputeContext
@@ -220,14 +271,14 @@ impl Image
         defer compute.close()
         var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
+        var latest      = input
         var width       = .width
         var height      = .height
         var outputBytes = bytes
-        for map in maps
+        for map, index in maps
         {
             outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-            let target = try createImageComputeBuffer(device, (outputBytes + 3) & ~3_u64)
-            boundBuffers.add(target)
+            let target = (index & 1) != 0 ? input : alternate
             tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
             try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
             latest = target
@@ -287,6 +338,16 @@ impl Image
             commands.copyBuffer(histogramBuffer, 0, readback, storageBytes, histogramBytes)
         }
 
+        var deviceMemoryBytes: u64
+        if trace
+        {
+            let memory = device.memoryStatus()
+            for heap in memory.heaps[until memory.heapCount]
+            {
+                deviceMemoryBytes += heap.usage
+            }
+        }
+
         try device.wait(try device.submit({lists: [ref commands]}))
         if histogramOptions and Swag.isCancelled()
         {
@@ -315,6 +376,6 @@ impl Image
         return {image: #move image, histogram: #move histogram, imageUploads: uploadCount, uploadedImageBytes: inputBytes,
                 uploadedTableBytes: tableBytes, uploadedHistogramStateBytes: histogramStateBytes,
                 downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes,
-                computeStats: compute.stats(), barriers: barriers}
+                computeStats: compute.stats(), barriers: barriers, deviceMemoryBytes: deviceMemoryBytes}
     }
 }

@@ -44,9 +44,9 @@ func measure(width, height: s32, placement: ComputePlacement, device: maybe *Gpu
     Console.printf("width=% height=% request=% actual=% reason=% first_us=% p50_us=% p95_us=% samples=%\n",
                    width, height, placement, trace.decision.placement, trace.decision.reason, first,
                    samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples)
-    Console.printf("upload_bytes=% readback_bytes=% dispatches=% barriers=% submits=% waits=% pipeline_creates=% pipeline_reuses=%\n",
+    Console.printf("upload_bytes=% readback_bytes=% dispatches=% barriers=% submits=% waits=% pipeline_creates=% pipeline_reuses=% pre_submit_device_bytes=%\n",
                    trace.uploadBytes, trace.readbackBytes, trace.dispatches, trace.barriers, trace.submissions,
-                   trace.waits, trace.pipelinesCreated, trace.pipelineReuses)
+                   trace.waits, trace.pipelinesCreated, trace.pipelineReuses, trace.deviceMemoryBytes)
 }
 
 #main

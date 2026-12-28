@@ -42,6 +42,7 @@ public struct ImageBatchTrace
         waits:              u64
         pipelinesCreated:   u64
         pipelineReuses:     u64
+        deviceMemoryBytes:  u64     // Live device heap usage immediately before submit, including borrowed allocations.
     }
 }
 
@@ -229,12 +230,13 @@ impl ImageBatch
         var hasGamma = false
         var hasMap = false
         var work: Swag.ComputeWork
+        var slots: ImageMapSlots
         let inputBytes = source.byteCount
         if estimate and inputBytes <= ImageMapStorageBytes
         {
             work.gpuLegal = true
             work.uploadBytes = (inputBytes + 3) & ~3_u64
-            work.deviceBytes = work.uploadBytes
+            slots.setInput(inputBytes)
         }
         for step, index in .steps
         {
@@ -321,7 +323,7 @@ impl ImageBatch
                 {
                     hasMap = true
                     work.gpuUnits += pixels
-                    work.deviceBytes += (pixels * source.bytesPerPixel + 3) & ~3_u64
+                    slots.addOutput(pixels * source.bytesPerPixel)
                 }
             }
         }
@@ -362,7 +364,7 @@ impl ImageBatch
             {
                 work.pipelineMisses += 1
             }
-            work.deviceBytes += work.uploadBytes - ((inputBytes + 3) & ~3_u64) + work.downloadBytes
+            work.deviceBytes = slots.totalBytes() + work.uploadBytes - ((inputBytes + 3) & ~3_u64) + work.downloadBytes
             plan.work = work
         }
 
@@ -394,7 +396,7 @@ private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const I
                         readbackBytes: result.downloadedBytes + result.downloadedHistogramBytes,
                         dispatches: result.computeStats.recordedDispatches, barriers: result.barriers,
                         submissions: 1, waits: 1, pipelinesCreated: result.computeStats.pipelinesCreated,
-                        pipelineReuses: result.computeStats.pipelineReuses}
+                        pipelineReuses: result.computeStats.pipelineReuses, deviceMemoryBytes: result.deviceMemoryBytes}
     }
     result.image.metadata = source.metadata
     return {#move result.image, #move result.histogram, .Gpu}

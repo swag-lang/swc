@@ -1035,15 +1035,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   while the program of the script runs.
 - Done when: Ctrl+C and `SIGTERM` end a running script with a window.
 
-### std.compiler.124 — Keep `const` on the elements of an array of `const any`
-
-- Tags: #bug #language #compiler
-- Evidence: with `let values: [2] const any = [10_s32, 20_s32]`, the test `values[0] is s32` holds, but
-  `if values[0] is s32 as number` does not: it asks for a view that can be written, which a literal refuses. The same
-  value in `let one: const any = values[0]` is found. Seen on 2026-12-26, in `devmode`.
-- Next: compare the type of `values[0]` with the one of `one` in `testDynamic` of `semantic/failure.swg`.
-- Done when: the three forms agree, and a test holds them.
-
 ### std.compiler.126 — Let the borrow check judge what a call does, not how its body is cut
 
 - Tags: #bug #safety #compiler
@@ -1056,14 +1047,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   last step of the migration (design.safety.004).
 - Done when: the strict checker replaces it, or both cases have the right answer whatever the shape of the callee.
 - Related: design.safety.004, design.safety.008
-
-### std.compiler.127 — The formatter leaves the comments of a struct out of line
-
-- Tags: #bug #format
-- Evidence: `tool.py format` on `f4f42ef77a` (release 0.1.1202): in `Voice` of `std/modules/audio/src/voice.swg` the trailing comments of the
-  fields lose their common column around a field that carries an attribute. A second pass changes nothing.
-- Next: reduce to a struct with one attributed field and see how `src/format/align.swg` cuts the run of lines.
-- Done when: the trailing comments of one block of fields stay in one column, with an attribute on one of them.
 
 ### std.compiler.128 — Keep the names of a program out of the runtime
 

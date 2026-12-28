@@ -584,7 +584,7 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
     let record    = deref types.get(isJoined ? types.flatten(value.type) : value.type)
     let inner     = body.tree().slot(node, 3)
     let flags     = body.tree().kindOf(node) == .ForeachStmt ? body.tree().node(node).flags : 0_u8
-    let element   = record.kind == .String ? Native.U8 : record.element
+    let element   = sequenceElement(body, record)
     let size      = body.sizeOf(element)
     let mark      = openScope(body)
     let isArray   = record.kind == .Array

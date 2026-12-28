@@ -571,7 +571,8 @@ internal impl MeshStreaming
             planner.headers.clear()
             planner.clusters.running = false
             planner.clearPlan()
-            planner.appliedLayout    = planner.layoutRevision
+            planner.cameraDemand.clear()
+            planner.appliedResidency = planner.residencyRevision
             planner.requestsToVisit = 0
             planner.nextRequest     = 0
             planner.nextDelivery    = 0
@@ -1385,7 +1386,7 @@ internal impl MeshStreaming
         mesh.stage = .Levels
         if let planner = .planner
         {
-            planner.layoutRevision += 1
+            planner.residencyRevision += 1
         }
 
         // The rotating demand slice may skip this mesh on the last service
@@ -1565,7 +1566,7 @@ internal impl MeshStreaming
         mesh.levelRevision += 1
         if let planner = .planner
         {
-            planner.layoutRevision += 1
+            planner.residencyRevision += 1
         }
     }
 
@@ -1616,6 +1617,37 @@ internal impl MeshStreaming
             streamed.scale    = 0
             streamed.coverage = 0
             streamed.seen     = false
+        }
+    }
+
+    mtd addInstanceDemand(primitive: u64, sample: CullDemand, weight: f32)
+    {
+        let index = .byPrimitive[primitive]
+        if index != NotStreamed
+        {
+            let mesh = ref .meshes[index]
+            mesh.coverage = Math.min(mesh.coverage + sample.coverage * weight, 1)
+            mesh.scale    = Math.max(mesh.scale, sample.scale)
+            mesh.seen     = true
+        }
+    }
+
+    mtd restoreCameraDemand(planner: *const MeshPlanner)
+    {
+        for index in .active.items
+        {
+            let mesh = ref .meshes[index]
+            mesh.seen     = false
+            mesh.scale    = 0
+            mesh.coverage = 0
+        }
+
+        for sample in planner.cameraDemand where .active.positions[sample.mesh]
+        {
+            let mesh = ref .meshes[sample.mesh]
+            mesh.seen     = true
+            mesh.scale    = sample.scale
+            mesh.coverage = sample.coverage
         }
     }
 
@@ -2551,6 +2583,7 @@ internal impl Renderer
             return
         }
 
+        let planner = .instanceDemand.meshes ? streaming.planner : null
         for item in items where item.primitive < streaming.byPrimitive.count
         {
             let index = item.primitive < streaming.byPrimitive.count ? streaming.byPrimitive[item.primitive] : MeshStreaming.NotStreamed
@@ -2566,6 +2599,11 @@ internal impl Renderer
             }
 
             let streamed = ref streaming.meshes[index]
+            if planner and not streamed.seen and streaming.active.positions[index]
+            {
+                planner.cameraDemand.add({mesh: index})
+            }
+
             streamed.coverage = Math.min(streamed.coverage + view.coverage * weight, 1)
             streamed.seen     = true
 

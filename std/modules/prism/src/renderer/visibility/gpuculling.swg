@@ -375,10 +375,10 @@ struct GpuCulling
     measured:      bool
     seedsMeasured: bool
 
-    imageDemandBatch:   u64
-    imageDemandWeight:  f32
-    imageDemandSlots:   Array!{u64}     // Material slots overridden by the view that measured demand.
-    finalImageSample:   bool            // This batch's readback is complete and available to the device thread.
+    demandBatch:       u64
+    demandWeight:      f32
+    imageDemandSlots:  Array!{u64}     // Material slots overridden by the view that measured demand.
+    finalDemandSample: bool            // This batch's readback is complete and available to the device thread.
 
     treeCulling: bool = true     // Whether the pass tests the hierarchy of boxes over the slots before the slots; off only to measure what it saves.
 }
@@ -414,8 +414,8 @@ struct GpuCullBuffer
     demandRevision:   u64      // Revision of the culling filter of that frame.
     imageDemand:      bool     // Whether that frame measured for the streamed images,
     seedDemand:       bool     // and for the meshes of the instances it seeded the cut's views of ([[ClusterSeeding]]).
-    imageBatch:       u64
-    imageTicket:      SubmitTicket
+    demandBatch:      u64
+    demandTicket:     SubmitTicket
 }
 
 impl GpuCulling
@@ -555,8 +555,8 @@ impl GpuCulling
         .seedsMeasured  = false
         .demand.clear()
         .imageDemandSlots.clear()
-        .imageDemandBatch = 0
-        .finalImageSample = false
+        .demandBatch       = 0
+        .finalDemandSample = false
         .releaseVisibility(device)
         .cut.release(device)
         .clusters = false
@@ -1459,7 +1459,7 @@ impl Renderer
         try .prepareInstanceCullPipelines(occludes)
 
         // The demand goes back through the readback buffer of the slot.
-        buffer.imageBatch       = 0
+        buffer.demandBatch      = 0
         buffer.demandPrimitives = 0
         if demands
         {

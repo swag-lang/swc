@@ -240,6 +240,13 @@ struct MeshPlanEntry
     needed: u32
 }
 
+struct CameraMeshDemand
+{
+    mesh:     u32
+    scale:    f32
+    coverage: f32
+}
+
 // Snapshots only the demand and level metadata needed to make a plan. The worker does not
 // borrow live mesh records, since draws and cluster feedback read and update them.
 #[Swag.NoCopy]
@@ -262,20 +269,31 @@ struct MeshPlanner
     budget:        u64
     clusterBudget: u64
 
-    layoutRevision: u64     // Headers change the LOD layout. Decoding can change its budget costs.
-    capturedLayout: u64
-    appliedLayout:  u64
+    residencyRevision: u64     // Changes to the LOD layout, decoded costs or final camera demand.
+    capturedResidency: u64
+    appliedResidency:  u64
+    cameraDemand:      Array!{CameraMeshDemand}   // CPU demand before adding the batch's GPU samples.
 
     nextDelivery:    u64
     nextRequest:     u64
-    requestsToVisit: u64     // Active meshes to revisit after applying a new budget or layout.
+    requestsToVisit: u64     // Active meshes to revisit after applying a new budget or residency input.
     nextUpload:      u64
     nextCleanup:     u64
 }
 
 impl MeshPlanner
 {
-    mtd const hasPendingResidency()->bool => .requestsToVisit != 0 or .appliedLayout != .layoutRevision
+    mtd const hasPendingResidency()->bool => .requestsToVisit != 0 or .appliedResidency != .residencyRevision
+
+    mtd captureCameraDemand(streaming: *const MeshStreaming)
+    {
+        for ref sample in .cameraDemand
+        {
+            let mesh = ref streaming.meshes[sample.mesh]
+            sample.scale    = mesh.scale
+            sample.coverage = mesh.coverage
+        }
+    }
 
     mtd clearPlan()
     {
@@ -301,7 +319,7 @@ impl MeshPlanner
 
         if not .input
         {
-            .capturedLayout = .layoutRevision
+            .capturedResidency = .residencyRevision
         }
 
         let active = streaming.active.items.toSlice()
@@ -410,12 +428,12 @@ impl Renderer
             {
                 published = true
                 streaming.clusterBudget = planner.clusterBudget
-                if budgetChanged or planner.appliedLayout != planner.capturedLayout
+                if budgetChanged or planner.appliedResidency != planner.capturedResidency
                 {
                     planner.requestsToVisit = streaming.active.items.count
                 }
 
-                planner.appliedLayout = planner.capturedLayout
+                planner.appliedResidency = planner.capturedResidency
                 planner.clearPlan()
             }
         }

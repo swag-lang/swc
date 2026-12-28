@@ -21,6 +21,21 @@ struct PublishedImageStatus
     format:         TextureFormat
 }
 
+enum ImageEditKind: u8
+{
+    Activation
+    Priority
+    Handoff
+}
+
+struct ImageEdit
+{
+    image:    u32
+    kind:     ImageEditKind
+    enabled:  bool
+    priority: f32
+}
+
 // The device thread owns the demand buffer and the worker owns its sample. While planning,
 // the worker borrows the image records and loader. GPU handles remain published until the
 // device thread takes the plan. No frame waits for the worker to return the records.
@@ -34,6 +49,7 @@ struct ImagePlanner
     demandFrame: u64
     sample:      Array!{ImageDemand}
     sampleFrame: u64
+    edits:       Array!{ImageEdit}   // The device thread queues edits while the worker owns the image records.
 
     ready:          bool
     budget:         u64
@@ -257,6 +273,97 @@ impl ImageStreaming
 
 impl Renderer
 {
+    // An edit can cancel requests or replace a published texture. Apply it on the device thread
+    // once the worker releases the image records.
+    mtd editStreamedImage(edit: ImageEdit)
+    {
+        let images = .imageStreaming
+        if not images or edit.image >= images.images.count
+        {
+            return
+        }
+
+        if let planner = images.planner where planner.work.isPending() or planner.ready or not planner.edits.isEmpty()
+        {
+            if edit.kind == .Activation and planner.edits.isEmpty()
+            {
+                let active = edit.image < images.active.positions.count and images.active.positions[edit.image] != 0
+                if active == edit.enabled
+                {
+                    return
+                }
+            }
+
+            planner.edits.add(edit)
+            return
+        }
+
+        .applyImageEdit(images, edit)
+    }
+
+    private mtd applyImageEdit(images: *ImageStreaming, edit: ImageEdit)
+    {
+        switch #complete edit.kind
+        {
+        case .Activation:
+            .setImageActivity(images, edit.image, edit.enabled)
+        case .Priority:
+            images.setPriority(edit.image, edit.priority)
+        case .Handoff:
+            let image = ref images.images[edit.image]
+            image.handoffRefs = edit.enabled ? image.handoffRefs + 1 : image.handoffRefs - 1
+            images.refreshPriorities(image)
+        }
+    }
+
+    private mtd publishImageEdits(images: *ImageStreaming, planner: *ImagePlanner, hasPlan: bool)
+    {
+        if planner.edits.isEmpty()
+        {
+            return
+        }
+
+        var edited: HashSet!{u32}
+        for edit in planner.edits
+        {
+            .applyImageEdit(images, edit)
+            discard edited.add(edit.image)
+        }
+
+        planner.edits.clear()
+        if not hasPlan
+        {
+            return
+        }
+
+        // A plan may still publish work on the untouched images. Skip every operation whose
+        // image changed so that no delivery borrows a request that an edit released.
+        func omitEdited(indices: *Array!{u32}, edited: *const HashSet!{u32})
+        {
+            var kept = 0_u64
+            for index in deref indices where not edited.contains(index)
+            {
+                indices[kept] = index
+                kept         += 1
+            }
+
+            indices.resize(kept)
+        }
+
+        omitEdited(ref planner.mapped, ref edited)
+        omitEdited(ref planner.drops, ref edited)
+        var kept = 0_u64
+        planner.baseReady = false
+        for upload in planner.uploads where not edited.contains(images.raises[upload.index].image)
+        {
+            planner.uploads[kept] = upload
+            planner.baseReady     = planner.baseReady or upload.urgent
+            kept                 += 1
+        }
+
+        planner.uploads.resize(kept)
+    }
+
     // Takes a completed plan. Mapped staging allocations and descriptor changes belong to the
     // device thread. Their admission limits are checked between operations.
     //
@@ -273,6 +380,7 @@ impl Renderer
                     planner.uploadBudget <= uploadBudget and
                     (planner.viewDemandOnly or not viewDemandOnly)
         images.discardImagePlan(planner)
+        .publishImageEdits(images, planner, valid)
         if not valid
         {
             images.raises.clear()

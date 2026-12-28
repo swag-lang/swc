@@ -726,15 +726,9 @@ impl WorldStreaming
             }
         }
 
-        if let streaming = renderer.imageStreaming where not cell.images.isEmpty()
+        for use in cell.images
         {
-            streaming.invalidatePlan()
-            for use in cell.images
-            {
-                let image = ref streaming.images[use.index]
-                image.handoffRefs = enabled ? image.handoffRefs + 1 : image.handoffRefs - 1
-                streaming.refreshPriorities(image)
-            }
+            renderer.editStreamedImage({image: use.index, kind: .Handoff, enabled: enabled})
         }
     }
 

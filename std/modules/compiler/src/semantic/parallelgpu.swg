@@ -253,8 +253,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
     let element = floating ? Native.F32 : Native.U32
-    // Binary Auto providers exist only for u32 grids and f32 ranges.
-    let supportsPair = grid ? not floating : floating
+    let supportsPair = grid or floating
     if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
        (second.name != 0 and not supportsPair) or
        (floating and source.name == 0)
@@ -300,7 +299,8 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     discard loadContext(program)
-    let service = floating and grid ? "__parallelTryAutoFloatGridTransform"
+    let service = floating and grid and second.name != 0 ? "__parallelTryAutoFloatBinaryGridTransform"
+                  : floating and grid ? "__parallelTryAutoFloatGridTransform"
                   : floating and second.name != 0 ? "__parallelTryAutoFloatBinaryTransform"
                   : floating ? "__parallelTryAutoFloatTransform"
                   : second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
@@ -344,7 +344,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
                 return NoValue
             }
 
-            if floating
+            if not grid
             {
                 let call = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, low, high, inclusive], Native.Bool, {}, node)
                 return body.scalar(call)

@@ -29,6 +29,10 @@ using Core
         try Swag.traceParallelPlacement(ref trace, grid)
         Swag.require(not trace.attempted and trace.decision.reason == .NoProfile)
 
+        let grids = func||() fail { autoFloatBinaryGridFixture(17, 13) }
+        try Swag.traceParallelPlacement(ref trace, grids)
+        Swag.require(not trace.attempted and trace.decision.reason == .NoProfile)
+
         var profile = mapFixtureProfile()
         profile.deviceBudgetBytes = 65 * 12
         Swag.setParallelComputeProfile(ref profile)
@@ -42,6 +46,9 @@ using Core
         Swag.require(not trace.attempted and trace.decision.reason == .MemoryBudget)
         let small = func||() fail { autoFloatGridFixture(3, 3) }
         try Swag.traceParallelPlacement(ref trace, small)
+        Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
+        let smallPair = func||() fail { autoFloatBinaryGridFixture(3, 3) }
+        try Swag.traceParallelPlacement(ref trace, smallPair)
         Swag.require(not trace.attempted and trace.decision.reason == .SmallHostWork)
         Swag.require(parallelAutoComputeStats().state == .Cold)
 
@@ -71,6 +78,23 @@ using Core
         let bytes = 4 * (17 * 13 + 19 + 23)
         Swag.require(after.compute.uploadBytes - stats.compute.uploadBytes == bytes)
         Swag.require(after.compute.readbackBytes - stats.compute.readbackBytes == bytes)
+
+        // One input fits at twelve bytes per cell. The second requires another upload.
+        profile.deviceBudgetBytes = 17 * 13 * 12
+        Swag.setParallelComputeProfile(ref profile)
+        try Swag.traceParallelPlacement(ref trace, grids)
+        Swag.require(not trace.attempted and trace.decision.reason == .MemoryBudget)
+        profile.deviceBudgetBytes = 17 * 13 * 16
+        Swag.setParallelComputeProfile(ref profile)
+        try Swag.traceParallelPlacement(ref trace, grids)
+        Swag.require(trace.attempted and trace.decision.reason == .GpuCost)
+        autoFloatBinaryGridFixture(1, 19)
+        autoFloatBinaryGridFixture(23, 1)
+        let binary = parallelAutoComputeStats()
+        Swag.require(binary.compute.pipelinesCreated == 4 and binary.compute.pipelineReuses == 5)
+        Swag.require(binary.compute.submissions == 9 and binary.compute.waits == 9)
+        Swag.require(binary.compute.uploadBytes - after.compute.uploadBytes == 2 * bytes)
+        Swag.require(binary.compute.readbackBytes - after.compute.readbackBytes == bytes)
     }
 
     expect withParallelAutoScope(acquire, run)

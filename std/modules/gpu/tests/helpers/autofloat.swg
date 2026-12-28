@@ -68,3 +68,31 @@ internal func autoFloatGridFixture(width, height: u32)
     Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
     Swag.require(Slice.equals(Slice.asBytes(input), Slice.asBytes(original)))
 }
+
+internal func autoFloatBinaryGridFixture(width, height: u32)
+{
+    var a, b, native, target: [226] f32
+    for i in a.count
+    {
+        a[i]      = cast(f32, i) * 0.125 - 13
+        b[i]      = 100 - cast(f32, i)
+        native[i] = 81
+        target[i] = 81
+    }
+    a[0] = cast #bit(f32, 0x8000_0000_u32)
+    a[1] = cast #bit(f32, 1_u32)
+    a[2] = cast #bit(f32, 0x3F80_0001_u32)
+    b[0] = cast #bit(f32, 0x3F80_0001_u32)
+    let grid = Swag.grid2(width, height)
+    parallel for #cpu |ref native, const a, const b| at in grid
+    {
+        let pair = a[at.clampedIndex(-1, 0)] * b[at.wrappedIndex(1, -1)]
+        native[at.index] = pair - a[at.mirroredIndex(0, 1)]
+    }
+    parallel for |const b, ref target, const a| at in grid
+    {
+        let pair = a[at.clampedIndex(-1, 0)] * b[at.wrappedIndex(1, -1)]
+        target[at.index] = pair - a[at.mirroredIndex(0, 1)]
+    }
+    Swag.require(Slice.equals(Slice.asBytes(native), Slice.asBytes(target)))
+}

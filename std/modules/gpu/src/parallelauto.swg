@@ -224,6 +224,19 @@ func parallelAutoBinaryGrid(shader: *const Swag.Shader.Code, values: [..] u32, l
     try parallelBinaryGridTransformHardware(shader, values, left, right, width, height)
 }
 
+func parallelAutoFloatBinaryGrid(shader: *const Swag.Shader.Code, values: [..] f32, left, right: [..] const f32,
+                                 width, height: u32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        try parallelBinaryGridWithContext(ref session.compute, shader, values, left, right, width, height)
+        return
+    }
+
+    try parallelFloatBinaryGridTransformHardware(shader, values, left, right, width, height)
+}
+
 func parallelAutoFloatTransform(shader: *const Swag.Shader.Code, values: [..] f32, left, right: [..] const f32,
                                 first: u32, scalar: f32) fail
 {

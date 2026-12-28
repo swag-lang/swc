@@ -316,9 +316,28 @@ private impl TurnChecker
                 size *= program.types.sizeOf(program.types.get(type).element)
             }
 
-            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type) or .behind.writes(function, callee, i))
+            let isBehind = .behind.writes(function, callee, i)
+            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type) or isBehind)
+            if isBehind or canWrite(program, type) and not (info.never & .Writes) and leadsToWrites(program, function.signatures, program.types.get(program.types.plainOf(type)).element)
+            {
+                .addBehind(at, places.argumentOf(inst, first))
+            }
+
             .addShown(at, places.argumentOf(inst, first), true)
-            .addHeld(at, places.argumentOf(inst, first), writesBelow(program, type, TypeTable.isAddress(kind) ? 1 : 0))
+            .addHeld(at, places.argumentOf(inst, first), writesBelow(program, type, TypeTable.isAddress(kind) ? 1 : 0), kind == .Pointer ? program.types.get(type).element : 0)
+        }
+    }
+
+    // Adds what an element of a captured storage shows, when a call that receives this element can write there. Two elements can show the
+    // same thing.
+    mtd addBehind(at: u32, address: IrValue)
+    {
+        let function = unwrap .function
+        var form     = .formOf(address)
+        if form.isStorage and not isSharedCapture(function, form.capture)
+        {
+            form.isShown = true
+            .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
         }
     }
 
@@ -346,8 +365,9 @@ private impl TurnChecker
         }
     }
 
-    // Adds what a variable of the turn shows, when a call receives this variable. A closure that is known tells what it writes.
-    mtd addHeld(at: u32, address: IrValue, isWrite: bool)
+    // Adds what a variable of the turn shows, when a call receives this variable. A closure that is known tells what it writes. `type` is what
+    // the call finds at the address, or zero: a field that only lets read stays so for the call.
+    mtd addHeld(at: u32, address: IrValue, isWrite: bool, type: TypeId = 0)
         where ends .holders
     {
         let function = unwrap .function
@@ -374,6 +394,7 @@ private impl TurnChecker
         while next < .holders.count
         {
             let holder = .holders[next]
+            let start  = type == 0 ? NoValue : .startIn(holder, place, program.types.sizeOf(type))
             next += 1
             for ref inst in function.code.code where inst.op == .Store or inst.op == .MemCopy or inst.op == .Call
             {
@@ -440,7 +461,10 @@ private impl TurnChecker
                     // A number that has not the size of an address shows nothing.
                     if inst.type == .I64
                     {
-                        .add(at, inst.b, 0, size, canWrite)
+                        let isRead = start != NoValue and
+                                     offset >= start and
+                                     onlyReadsAt(program, function.signatures, type, offset - start)
+                        .add(at, inst.b, 0, size, canWrite and not isRead)
                     }
 
                     continue
@@ -464,6 +488,35 @@ private impl TurnChecker
                 }
             }
         }
+    }
+
+    // Returns where a variable of the turn has a value of `size` bytes that is at `place`, or that is copied there as a whole. It is `NoValue`
+    // when nothing tells it.
+    mtd const startIn(slot: u32, place: ThreadPlace, size: u64)->u32
+    {
+        if place.root != .Slot or slot == place.index
+        {
+            return place.root == .Slot ? cast(u32, place.offset) : NoValue
+        }
+
+        var result = NoValue
+        for ref inst in .function!.code.code where inst.op == .MemCopy
+        {
+            let source = .origins.places.placeOf(inst.b)
+            if source.root != .Slot or source.index != slot
+            {
+                continue
+            }
+
+            if result != NoValue or inst.imm != size or not .origins.places.placeOf(inst.a).isSame(place)
+            {
+                return NoValue
+            }
+
+            result = cast(u32, source.offset)
+        }
+
+        return result
     }
 
     // Returns the place that a value is the address of, or the start of the variable `slot` when it can be the address of several ones.
@@ -1387,6 +1440,51 @@ func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)
+
+// Returns whether the word at `offset` in a value belongs to a field that is a `const` view, which leads to nothing that can be written.
+private func onlyReadsAt(program: *const Program, signatures: *const StrictSignatures, type: TypeId, offset: u64)->bool
+{
+    const MaxDepth = 8
+    let types = ref program.types
+    var inner = types.plainOf(type)
+    var place = offset
+    for MaxDepth
+    {
+        if types.kindOf(inner) != .Struct and types.kindOf(inner) != .Record
+        {
+            return isConstView(program, inner) and not leadsToWrites(program, signatures, inner)
+        }
+
+        // Several fields are at one place in a union.
+        let layout = types.structOf(inner)
+        var found  = 0_u32
+        var start  = 0_u64
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref types.fields[i]
+            if place >= field.offset and place - field.offset < types.sizeOf(field.type)
+            {
+                if found != 0
+                {
+                    return false
+                }
+
+                found = field.type
+                start = field.offset
+            }
+        }
+
+        if found == 0
+        {
+            return false
+        }
+
+        inner  = isConstView(program, found) ? found : types.plainOf(found)
+        place -= start
+    }
+
+    return false
+}
 
 // Returns whether a captured value is only read, and shows nothing that can be written.
 private func isConstCapture(function: *const StrictFunction, offset: u64)->bool

@@ -2843,6 +2843,47 @@ internal func __parallelFloatVolumeTransform(kernel: *const ShaderCode, values: 
     try provider(kernel, values[until count], source[until count], width, height, depth, scalar)
 }
 
+private alias ParallelFloatBinaryVolumeTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, u32, u32) fail
+private var g_ParallelFloatBinaryVolumeTransformProvider: maybe ParallelFloatBinaryVolumeTransformProvider
+
+// Registers the optional synchronous provider for a strict f32 volume with two read-only inputs.
+#[Swag.NoDoc]
+public func registerParallelFloatBinaryVolumeTransformProvider(provider: ParallelFloatBinaryVolumeTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatBinaryVolumeTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatBinaryVolumeTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                                  width, height, depth: u32) fail
+{
+    let count = try checkedVolumeTransformCount(values, left, width, height, depth)
+    if count == 0
+    {
+        return
+    }
+    if count > right.count
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds its second input"}
+    }
+
+    // Only the output is written. The read-only inputs may share storage.
+    let output = values[until count]
+    let second = right[until count]
+    try checkParallelTransform(second, output)
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatBinaryVolumeTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, output, left[until count], second, width, height, depth)
+}
+
 private alias ParallelSumProvider = func([..] const u32)->u64 fail
 private var g_ParallelSumProvider: maybe ParallelSumProvider
 

@@ -46,7 +46,8 @@
                 deref unwrap b.cursor = 2
             }
 
-            #main { discard read() + readRelocated() + readInside() + readThrough(); write() }
+            #main { discard read() + readRelocated() + readInside() + readThrough()
+                write() }
             """
     let expected =
         """

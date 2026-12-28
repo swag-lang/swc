@@ -48,7 +48,8 @@ const Lines = """
         internal mtd clearInside() { .items.clear() }
         #[Swag.Trusted("The items come back before the call returns")]
         mtd swap() { .items.clear() }
-        mtd swapTwice() { .swap(); .swap() }
+        mtd swapTwice() { .swap()
+            .swap() }
         #[Swag.Trusted("The clause says it all")]
         private mtd reload()
             where ends .items {}
@@ -147,9 +148,14 @@ const Missing = [
         func closeWindow() where ends any Window {}
         func closeTheme() where ends any Theme {}
         func closeTimer() where ends any Timer {}
-        func three() { closeWindow(); closeTheme(); closeTimer() }
-        func two() { closeWindow(); closeTheme() }
-        func said() where ends released { closeWindow(); closeTheme(); closeTimer() }
+        func three() { closeWindow()
+            closeTheme()
+            closeTimer() }
+        func two() { closeWindow()
+            closeTheme() }
+        func said() where ends released { closeWindow()
+            closeTheme()
+            closeTimer() }
         """
 
     var work: DriverWorkspace

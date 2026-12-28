@@ -55,7 +55,7 @@
             #[ConstExpr]
             func h(t: maybe typeinfo)->bool => t and (t.flags & Swag.TypeInfoFlags.HasDynamicStorage) ? true : false
             #[ConstExpr]
-            func g(t: typeinfo)->bool { return t.flags & Swag.TypeInfoFlags.HasDynamicStorage != .Zero; }
+            func g(t: typeinfo)->bool { return t.flags & Swag.TypeInfoFlags.HasDynamicStorage != .Zero }
             #main { Swag.print(h(D), g(D), #typeof(D).flags & .HasDynamicStorage != .Zero) }
             """
     expectOutput(source, "truetruetrue")
@@ -167,7 +167,7 @@
             struct E { using d: D }
             func make(v: s32)->E { var e: E
              e.value = v
-             return e; }
+             return e }
             #main { let e = make(4)
              Swag.print(ref e.d is E, e.value) }
             """
@@ -476,7 +476,7 @@
     let source =
         """
             func f(v: maybe *s32)->*s32 { let q = cast(*s32, v)
-             return q; }
+             return q }
             #main { var a = 5
              Swag.print(deref f(ref a)) }
             """
@@ -522,7 +522,7 @@
 {
     let source =
         """
-            func f(v: maybe [*] u8)->u8 { return deref (assume cast(*u8, v)); }
+            func f(v: maybe [*] u8)->u8 { return deref (assume cast(*u8, v)) }
             #main { var a = [3_u8, 4]
              discard a
              Swag.print(5) }

@@ -26,11 +26,17 @@
             namespace N
             {
                 struct S!{T} { x: T }
-                impl S { mtd g()->string { var r = ""; mix(ref r); Swag.print(mac(), " "); return r } }
+                impl S { mtd g()->string { var r = ""
+                    mix(ref r)
+                    Swag.print(mac(), " ")
+                    return r } }
                 func f()->string
                 {
                     func k()->string => #scopename
-                    var r = ""; mix(ref r); Swag.print(mac(), " ", k(), " "); return r
+                    var r = ""
+                    mix(ref r)
+                    Swag.print(mac(), " ", k(), " ")
+                    return r
                 }
             }
             #main { let s = N.S!{s32}{1}

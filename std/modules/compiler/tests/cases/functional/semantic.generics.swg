@@ -960,7 +960,8 @@
                 struct Encoder!{T, N: u32 = 3} { value: T, count: u32 = N }
             }
             struct Server { first: Store.Encoder!{Store.Kind.Json}, second: Store.Encoder!{s32, 5} }
-            #main { var s: Server; Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }
+            #main { var s: Server
+                Swag.print(s.first.count, " ", s.second.count, " ", #typeof(s.second).name) }
             """
     expectOutput(source, "3 5 Encoder!{s32, 5}")
 }
@@ -971,8 +972,12 @@
     let source =
         """
             struct List!{T} { count: u64 }
-            func swap!{T}(a, b: *List!{T}) { let t = a.count; a.count = b.count; b.count = t }
-            namespace Lib { func swap!{T}(a, b: *T) { let t = deref a; deref a = deref b; deref b = t } }
+            func swap!{T}(a, b: *List!{T}) { let t = a.count
+                a.count = b.count
+                b.count = t }
+            namespace Lib { func swap!{T}(a, b: *T) { let t = deref a
+                deref a = deref b
+                deref b = t } }
             using Lib
             #main
             {
@@ -1002,10 +1007,16 @@
                 {
                     #[Swag.Mixin]
                     mtd inner!{K: PF}() { Swag.print(K == .A ? 1 : 2) }
-                    switch .p { case .A: .inner!{A}(); .go!{B}(); default: .inner!{B}(); .go!{.A}() }
+                    switch .p { case .A: .inner!{A}()
+                        .go!{B}()
+                        default: .inner!{B}()
+                        .go!{.A}() }
                 }
             }
-            #main { var s: S; s.run(); s.p = .B; s.run() }
+            #main { var s: S
+                s.run()
+                s.p = .B
+                s.run() }
             """
     expectOutput(source, "1120")
 }
@@ -1047,10 +1058,13 @@
     // The alias can be declared before its function is used, in a function or in a namespace.
     let source =
         """
-            func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T; for i in N { r[i] = v }; return r }
+            func rep!{T, N: s32}(v: T)->[N] T { var r: [N] T
+                for i in N { r[i] = v }
+                return r }
             alias R4 = rep!{u8, 4}
             alias R5 = rep!{s32}
-            #main { let b = R4(5); Swag.print(b[3], b.count, #typeof(b)) }
+            #main { let b = R4(5)
+                Swag.print(b[3], b.count, #typeof(b)) }
             """
     expectOutput(source, "54[4] u8")
 }
@@ -1059,9 +1073,11 @@
 {
     let source =
         """
-            func two!{T, U}(v: T, u: U)->T { discard u; return v }
+            func two!{T, U}(v: T, u: U)->T { discard u
+                return v }
             alias R5 = two!{u8}
-            #main { let b = R5(5, "a"); Swag.print(b, #typeof(b)) }
+            #main { let b = R5(5, "a")
+                Swag.print(b, #typeof(b)) }
             """
     expectOutput(source, "5u8")
 }

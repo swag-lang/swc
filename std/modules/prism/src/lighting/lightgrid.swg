@@ -43,7 +43,8 @@ internal struct LightBound
     plane:      Vector4     // Normal toward the lit side and offset of the plane; zero for none.
     firstSlice: u32
     lastSlice:  u32
-    visible:    bool     // Whether some slice of the view may see it.
+    visible:    bool     // Whether the sphere overlaps the depth span used to plan shadows.
+    onScreen:   bool     // Whether its range can overlap a screen tile.
     rangeBound: bool     // The sphere encloses the full authored range, including the zero falloff.
 }
 
@@ -682,8 +683,18 @@ internal impl LightGrid
         result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
         if result.visible
         {
-            result.firstSlice = .sliceOf(nearest, logarithmicRange)
-            result.lastSlice  = .sliceOf(farthest, logarithmicRange)
+            let spread = .spread(Math.min(farthest, .view.farPlane))
+            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
+            // margin for the rounding of slice depths and for the per-slice perspective divide.
+            let xLimit = .tanX * spread * (1 + 1e-6)
+            let yLimit = .tanY * spread * (1 + 1e-6)
+            result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
+                              Math.abs(result.center.y) - result.radius <= yLimit
+            if result.onScreen
+            {
+                result.firstSlice = .sliceOf(nearest, logarithmicRange)
+                result.lastSlice  = .sliceOf(farthest, logarithmicRange)
+            }
         }
 
         return result
@@ -703,7 +714,7 @@ internal impl LightGrid
 
         let tileSlope = Math.min(.tanX / TilesX, .tanY / TilesY)
         var visible   = 0_u32
-        for bound in .bounds where bound.visible
+        for bound in .bounds where bound.onScreen
         {
             let nearDepth = bound.center.z - bound.radius
             if not bound.rangeBound or bound.radius > .spread(nearDepth) * tileSlope
@@ -730,7 +741,7 @@ internal impl LightGrid
             slice.lights.clear()
         }
 
-        for bound, index in .bounds where bound.visible
+        for bound, index in .bounds where bound.onScreen
         {
             for slice in bound.firstSlice to bound.lastSlice
             {

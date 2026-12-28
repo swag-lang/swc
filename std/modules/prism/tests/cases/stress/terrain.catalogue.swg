@@ -15,6 +15,14 @@ func drawCatalogueRoot(renderer: *Renderer, terrain: *TerrainStreaming, world: *
     })
 }
 
+func requireCatalogueVertex(device: *const RecordingDevice, handle: BufferHandle, height: f32)
+{
+    let bytes = device.contents[handle.id - 1].toSlice()
+    Swag.require(bytes.count >= #sizeof(Vertex))
+    let vertices = cast([*] const Vertex, bytes.buffer)
+    Swag.require(vertices[0].position.y == height)
+}
+
 const CatalogueRegions = 32_u32
 const CatalogueLevel   = 4_u8
 
@@ -180,6 +188,7 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
         let file = unwrap tile.file
         Swag.require(file.ranges[0].path == paths[index % CatalogueRegions] and file.bounds.max.y == cast(f32, index % CatalogueRegions))
         Swag.require(renderer.primitives[tile.primitive].material == (index % CatalogueRegions) % 2)
+        requireCatalogueVertex(ref device, renderer.primitives[tile.primitive].vertices, cast(f32, index % CatalogueRegions))
         peakGeometry = Math.max(peakGeometry, renderer.meshStreamingStats().residentBytes)
     }
 
@@ -203,4 +212,169 @@ func measureReusedCatalogueRoute(scene: *const Scene, paths: [..] const String)
     measureTerrainCatalogueRoute(ref scene, paths.toSlice(), false)
     measureTerrainCatalogueRoute(ref scene, paths.toSlice(), true)
     measureReusedCatalogueRoute(ref scene, paths.toSlice())
+}
+
+
+const LongCatalogueLevel = 1_u8
+const LongCatalogueCell  = 4_u32
+
+func longCatalogueOrigin(index: u32)->WorldCell => {(cast(s32, index) - 500) * 2, 0}
+
+func requireCatalogueLap(renderer: *Renderer, terrain: *TerrainStreaming, regions, lap: u32, sealed: bool)
+{
+    let retained = sealed ? 2 : regions
+    let records = retained * terrainTileCount(LongCatalogueLevel)
+    let streaming = unwrap renderer.meshStreaming
+    Swag.require(terrain.trees.count == retained and renderer.primitives.count == records and streaming.meshes.count == records)
+    let world = unwrap terrain.cells.world
+    Swag.require(world.meshBoxes.count == records and world.primitiveBoxes.count == records)
+    var errors, mappings, files, fileOwners: u64
+    for _, tree in terrain.trees
+    {
+        errors   += tree.errors.count * #sizeof(TerrainTileError)
+        mappings += tree.meshes.count * #sizeof(u32)
+    }
+
+    for ref mesh in streaming.meshes
+    {
+        files += cast(u64, mesh.terrainFile.hasValue())
+        fileOwners += mesh.terrainFile.ownerCount()
+    }
+
+    Swag.require(errors == records * #sizeof(TerrainTileError) and mappings == 0)
+    Swag.require(files == records and fileOwners == files)
+    Swag.require(streaming.owners.count == 0 and streaming.ready.isEmpty())
+    let recordBytes = records * (#sizeof(GpuPrimitive) + #sizeof(StreamedMesh))
+    Console.printf("catalogue long regions=% sealed=% lap=% records=% record_bytes=% error_bytes=% mapping_bytes=% files=% file_owners=% decode_owners=% resident_bytes=%\n",
+                   regions, sealed, lap, records, recordBytes, errors, mappings, files, fileOwners,
+                   streaming.owners.count, renderer.meshStreamingStats().residentBytes)
+}
+
+func runLongCatalogueRoute(scene: *const Scene, paths: [..] const String, sealed: bool)
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    var terrain = expect TerrainStreaming.create(ref renderer, ref world, {}, LongCatalogueCell, LongCatalogueLevel,
+                                                  {regionRadius: 0, maxTiles: 1})
+    let count = cast(u32, paths.count)
+    var slots: [2] WorldCell = [longCatalogueOrigin(0), longCatalogueOrigin(1)]
+    if sealed
+    {
+        for slot in 2
+        {
+            var region = expect TerrainRegion.open(paths[slot], LongCatalogueCell)
+            expect terrain.mount(ref region)
+        }
+        terrain.sealCatalog()
+    }
+
+    let capacity = terrain.trees.capacity
+    var last: InstanceHandle
+    var firstReader: Shared!{PrimitiveFile}
+    for lap in 3_u32
+    {
+        for index in count
+        {
+            let origin = longCatalogueOrigin(index)
+            let slot   = index % 2
+            if sealed and slots[slot] != origin
+            {
+                let previous = slots[slot]
+                let previousId = (unwrap terrain.trees.tryFind(previous.id())).value.first
+                var region = expect TerrainRegion.open(paths[index], LongCatalogueCell)
+                Threading.waitUntil("the old catalogue root releases its slot", func|renderer = ref renderer, terrain = ref terrain,
+                                    previous, region = ref region|()->bool
+                {
+                    if expect terrain.replaceRegion(previous, region)
+                    {
+                        return true
+                    }
+
+                    discard expect renderer.serviceStreaming()
+                    return false
+                })
+                slots[slot] = origin
+                Swag.require(terrain.trees.capacity == capacity and not terrain.trees.contains(previous.id()))
+                Swag.require(not terrain.cells.cells.contains(previousId))
+                Swag.require(previousId != (unwrap terrain.trees.tryFind(origin.id())).value.first)
+            }
+            else if not sealed and lap == 0
+            {
+                var region = expect TerrainRegion.open(paths[index], LongCatalogueCell)
+                expect terrain.mount(ref region)
+            }
+
+            Threading.waitUntil("the current root is drawable", func|renderer = ref renderer, terrain = ref terrain, origin|()->bool
+            {
+                let cut = expect terrain.update(origin, 0.1)
+                discard expect renderer.serviceStreaming()
+                Swag.require(cut.requested <= 1)
+                return terrain.hasCoverage(origin, LongCatalogueLevel)
+            })
+            Swag.require(not world.contains(last))
+
+            let tree = unwrap terrain.trees.tryFind(origin.id())
+            let root = unwrap terrain.cells.cells.tryFind(tree.value.first)
+            let stream = renderer.streamedPrimitivesOf(tree.value.firstMesh)[0]
+            let tile = ref (unwrap renderer.meshStreaming).meshes[stream]
+            let file = unwrap tile.file
+            Swag.require(world.instanceCount() == 1 and tile.whole)
+            Swag.require(file.ranges[0].path == paths[index] and file.bounds.max.y == cast(f32, index))
+            Swag.require(renderer.primitives[tile.primitive].material == index % 2)
+            requireCatalogueVertex(ref device, renderer.primitives[tile.primitive].vertices, cast(f32, index))
+            last = root.value.instances[0]
+            if sealed and lap == 0 and index == 0
+            {
+                firstReader = tile.terrainFile
+            }
+            else if sealed and lap == 0 and index == 2
+            {
+                let held = unwrap firstReader.get()
+                Swag.require(firstReader.ownerCount() == 1 and held.ranges[0].path == paths[0] and held.bounds.max.y == 0)
+                firstReader = {}
+            }
+        }
+
+        Threading.waitUntil("catalogue loads have retired", func|renderer = ref renderer|()->bool
+        {
+            discard expect renderer.serviceStreaming()
+            return renderer.isStreamingSettled()
+        })
+        requireCatalogueLap(ref renderer, ref terrain, count, lap + 1, sealed)
+    }
+
+    terrain.clear()
+    Swag.require(renderer.meshStreamingStats().residentBytes == 0 and world.instanceCount() == 0)
+}
+
+// Compare append-only and sealed catalogues at fixed live coverage over three laps.
+#[Swag.TestTag("stress")]
+#test
+{
+    var files = documentFiles()
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {0.35, 0.40, 0.22, 1}})
+    scene.materials.add(Material{baseColor: {0.40, 0.32, 0.20, 1}})
+    var paths: Array!{String}
+    for i in 1000_u32
+    {
+        let name = Format.toString("long-catalogue-%.terrain", i)
+        files.names.add(name)
+        let path = Path.combine(files.directory, name)
+        expect scene.writeTerrain(path, longCatalogueOrigin(i), LongCatalogueLevel,
+                                  func|i|(_, _) fail => TerrainSample{height: cast(f32, i)},
+                                  {cellSize: LongCatalogueCell, quads: 2, material: i % 2})
+        paths.add(#move path)
+    }
+
+    for count in [128, 1000]
+    {
+        let route = paths.toSlice()[until count]
+        runLongCatalogueRoute(ref scene, route, false)
+        runLongCatalogueRoute(ref scene, route, true)
+    }
 }

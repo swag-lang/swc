@@ -253,32 +253,32 @@ impl TokenKind
     #[Swag.Inline]
     {
         // Returns whether the kind is a literal, its suffix excluded.
-        func isLiteral(me)->bool => me >= .StringLine and me <= .NumberFloat
+        mtd isLiteral()->bool => me >= .StringLine and me <= .NumberFloat
 
         // Returns whether the kind is a punctuation mark or an operator.
-        func isSymbol(me)->bool => me >= .SymLiteralSuffixStart and me <= .SymAttrStart
+        mtd isSymbol()->bool => me >= .SymLiteralSuffixStart and me <= .SymAttrStart
 
         // Returns whether the kind is a reserved word written without `#`.
-        func isKeyword(me)->bool => me >= .KwdMe and me <= .KwdGlobal
+        mtd isKeyword()->bool => me >= .KwdMe and me <= .KwdGlobal
 
         // Returns whether the kind is a control or logic word, from `if` to `is`.
-        func isLogic(me)->bool => me >= .KwdIf and me <= .KwdIs
+        mtd isLogic()->bool => me >= .KwdIf and me <= .KwdIs
 
         // Returns whether the kind names a native type.
-        func isType(me)->bool => me >= .TypeAny and me <= .TypeTypeInfo
+        mtd isType()->bool => me >= .TypeAny and me <= .TypeTypeInfo
 
         // Returns whether the kind is a `#` word, user words included and modifiers excluded.
-        func isCompiler(me)->bool => me == .SharpIdentifier or (me >= .CompilerGlobal and me <= .CompilerSanity)
+        mtd isCompiler()->bool => me == .SharpIdentifier or (me >= .CompilerGlobal and me <= .CompilerSanity)
 
         // Returns whether the kind is one of the `#uniq` names.
-        func isCompilerUniq(me)->bool => me >= .CompilerUniq0 and me <= .CompilerUniq9
+        mtd isCompilerUniq()->bool => me >= .CompilerUniq0 and me <= .CompilerUniq9
 
         // Returns whether the kind is a `#` modifier.
-        func isModifier(me)->bool => me >= .ModifierPromote and me <= .ModifierSimd
+        mtd isModifier()->bool => me >= .ModifierPromote and me <= .ModifierSimd
     }
 
     // Returns the source spelling of a fixed token, or an empty string when the text varies.
-    func spelling(me)->string => TokenSpellings.at(me) orelse ""
+    mtd spelling()->string => TokenSpellings.at(me) orelse ""
 }
 
 private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKind.count}

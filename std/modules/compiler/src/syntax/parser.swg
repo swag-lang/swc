@@ -3323,18 +3323,24 @@ private impl SyntaxParser
             return
         }
 
-        let start = .items[access].start
-        var stop  = start + .tokens.lengthOf(access)
-        let next  = .items[access + 1].start
+        let edits = ref .diagnostics.items.backPtr().edits
+        edits.add({.items[first].start, 0, String.join(.textOf(access), " ")})
+        edits.add(.removeTokenWithBlanks(access))
+    }
+
+    // Removes one token and its trailing horizontal blanks, leaving comments and line breaks.
+    mtd const removeTokenWithBlanks(token: TokenId)->DiagnosticEdit
+    {
+        let start = .items[token].start
+        var stop  = start + .tokens.lengthOf(token)
+        let next  = .items[token + 1].start
         let text  = .source.text()
         while stop < next and (text[stop] == ' ' or text[stop] == '\t')
         {
             stop += 1
         }
 
-        let edits = ref .diagnostics.items.backPtr().edits
-        edits.add({.items[first].start, 0, String.join(.textOf(access), " ")})
-        edits.add({start, stop - start, {}})
+        return {start, stop - start, {}}
     }
 
     mtd parseStorage()->u16
@@ -3580,7 +3586,7 @@ private impl SyntaxParser
         .forwardSeen = false
         let inMethod = .inMethodParams
         .inMethodParams = (flags & NodeFlag.FuncMethod) != 0
-        let params = .parseFunctionParams()
+        let params = .parseFunctionParams(keyword)
         .inMethodParams = inMethod
         if .forwardSeen and not .abandoned
         {
@@ -3649,10 +3655,45 @@ private impl SyntaxParser
         return 0
     }
 
-    mtd parseFunctionParams()->NodeId
+    mtd parseFunctionParams(keyword = NoToken)->NodeId
     {
         let token = .index
+        if keyword != NoToken and not .inMethodParams and .kind == .SymLeftParen
+        {
+            let first = token + 1
+            if .kindAt(first) == .KwdMe or (.kindAt(first) == .KwdConst and .kindAt(first + 1) == .KwdMe)
+            {
+                .reportExplicitReceiver(keyword, first)
+            }
+        }
+
         return .add(.FunctionParamList, token, .parseList(.FunctionParams, .SymLeftParen))
+    }
+
+    // A receiver in the first position can move to the declaration without reordering arguments.
+    mtd reportExplicitReceiver(keyword, first: TokenId)
+    {
+        let isConst = .kindAt(first) == .KwdConst
+        let spelling = isConst ? "mtd const" : "mtd"
+        .error(.ParserErrExplicitReceiver, first, {value: spelling})
+        if .silenced or .kindAt(keyword) != .KwdFunc or .kindAt(keyword + 1) == .KwdConst
+        {
+            return
+        }
+
+        let receiver = first + (isConst ? 1_u32 : 0_u32)
+        let next     = receiver + 1
+        if .kindAt(next) != .SymComma and .kindAt(next) != .SymRightParen
+        {
+            return
+        }
+
+        let edits = ref .diagnostics.items.backPtr().edits
+        edits.add({.items[keyword].start, .tokens.lengthOf(keyword), spelling})
+        for token in first until next + (.kindAt(next) == .SymComma ? 1_u32 : 0_u32)
+        {
+            edits.add(.removeTokenWithBlanks(token))
+        }
     }
 
     mtd parseFunctionParam()->NodeId
@@ -3662,40 +3703,37 @@ private impl SyntaxParser
             .error(.ParserErrConstParameter, .consume())
         }
 
-        switch .kind
+        if .kind == .KwdMe or (.kind == .KwdConst and .nextIs(.KwdMe))
         {
-        case .SymAttrStart:
+            let first   = .index
+            let isConst = .accept(.KwdConst)
+            let meToken = .consume()
+            if .inMethodParams
+            {
+                .error(.ParserErrMeAlreadyDeclared, meToken)
+            }
+            else
+            {
+                .error(.ParserErrExplicitReceiver, first, {value: isConst ? "mtd const" : "mtd"})
+            }
+
+            return 0
+        }
+
+        if .kind == .SymAttrStart
+        {
             let token = .index
             let list  = .parseList(.Attributes, .SymAttrStart)
             return .add(.AttributeList, token, list, .parseFunctionParam())
-
-        case .KwdConst:
-            let token    = .consume()
-            let receiver = .index
-            discard .expectToken(.KwdMe, .ParserErrExpectedTokenBefore)
-            if .inMethodParams
-            {
-                .error(.ParserErrMeAlreadyDeclared, receiver)
-            }
-
-            return .add(.FunctionParamMe, token, 0, 0, NodeFlag.MeConst)
-
-        case .KwdMe:
-            if .inMethodParams
-            {
-                .error(.ParserErrMeAlreadyDeclared, .index)
-            }
-
-            return .add(.FunctionParamMe, .consume())
-
-        default:
-            let context = .context
-            .context |= .FunctionParam
-            let result = .parseVar(true)
-            .context = context
-            return result
         }
+
+        let context = .context
+        .context |= .FunctionParam
+        let result = .parseVar(true)
+        .context = context
+        return result
     }
+
 
     mtd parseConstraints(isFunction = false)->u32
     {

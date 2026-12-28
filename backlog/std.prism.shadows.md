@@ -637,7 +637,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) shows
   that an equal share of the exposed error budget removes the 2.367 lux coincident step and
   the 1.352 lux spread step for 10,000 unbounded lamps. It keeps all 10,000 in the receiving
-  cluster. Views covered by all of their visible unbounded lights share an exact list.
+  cluster. Depth slices covered by all their visible lights without an authored range share
+  one exact list, including in views with shorter-ranged lights in other slices.
 - Next: Compare candidate work with a spatial residual bound and with sampling omitted sources,
   against exhaustive traced illumination. Include mixed views where a shared list cannot serve
   all receivers.
@@ -651,6 +652,9 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Evidence: The GPU reservation still counts whole rectangle areas. At 10,000 full-grid
   rectangles this is 131.84 MiB of indices alone. Under pressure, tiles share candidate lists,
   which raises shader work and can include unbounded lights below the ordinary cutoff in that tile.
+  The [mixed-depth fixture](../std/modules/prism/tests/cases/integration/lightgrid.swg) reserves and
+  writes 167,002 indices with shared slices, compared with at least 3,456,000 repeated wide-light
+  indices with separate tile lists. The Vulkan and CPU lists agree for each tile.
 - Next: Track reserved and written indices, input words, peak CPU allocation and retained GPU
   bytes per view. Compare the shared-list path with a compact count and scan on crowded and
   sparse depth slices and two simultaneous views.

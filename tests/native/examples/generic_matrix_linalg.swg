@@ -17,13 +17,13 @@ struct Vec2!{T}
 
 impl Vec2
 {
-    func opUnary!{op: Swag.Operator}(const me)->Vec2
+    mtd const opUnary!{op: Swag.Operator}()->Vec2
         when op == .Neg
     {
         return {x: -me.x, y: -me.y}
     }
 
-    func opBinary!{op: Swag.Operator}(const me, other: Vec2)->Vec2
+    mtd const opBinary!{op: Swag.Operator}(other: Vec2)->Vec2
         when op == .Add or op == .Sub
     {
         #static switch op
@@ -37,7 +37,7 @@ impl Vec2
         }
     }
 
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vec2
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Vec2
         when op == .Mul
     {
         return {x: me.x * scalar, y: me.y * scalar}
@@ -48,13 +48,13 @@ impl Vec2
         return a.x * b.x + a.y * b.y
     }
 
-    func lengthSq(const me)->T
+    mtd const lengthSq()->T
     {
         return me.x * me.x + me.y * me.y
     }
 
     // 90-degree counter-clockwise rotation
-    func perp(const me)->Vec2
+    mtd const perp()->Vec2
     {
         return {x: -me.y, y: me.x}
     }
@@ -78,56 +78,56 @@ struct Mat2!{T}
 
 impl Mat2
 {
-    func trace(const me)->T
+    mtd const trace()->T
     {
         return me.a + me.d
     }
 
-    func det(const me)->T
+    mtd const det()->T
     {
         return me.a * me.d - me.b * me.c
     }
 
-    func transpose(const me)->Mat2
+    mtd const transpose()->Mat2
     {
         return {a: me.a, b: me.c, c: me.b, d: me.d}
     }
 
-    func row0(const me)->Vec2
+    mtd const row0()->Vec2
     {
         return {x: me.a, y: me.b}
     }
 
-    func row1(const me)->Vec2
+    mtd const row1()->Vec2
     {
         return {x: me.c, y: me.d}
     }
 
-    func col0(const me)->Vec2
+    mtd const col0()->Vec2
     {
         return {x: me.a, y: me.c}
     }
 
-    func col1(const me)->Vec2
+    mtd const col1()->Vec2
     {
         return {x: me.b, y: me.d}
     }
 
     // Linear transform: M * v
-    func transform(const me, v: Vec2)->Vec2
+    mtd const transform(v: Vec2)->Vec2
     {
         return {x: me.a * v.x + me.b * v.y,
                 y: me.c * v.x + me.d * v.y}
     }
 
-    func opUnary!{op: Swag.Operator}(const me)->Mat2
+    mtd const opUnary!{op: Swag.Operator}()->Mat2
         when op == .Neg
     {
         return {a: -me.a, b: -me.b, c: -me.c, d: -me.d}
     }
 
     // Mat2 +/- Mat2, Mat2 * Mat2
-    func opBinary!{op: Swag.Operator}(const me, other: Mat2)->Mat2
+    mtd const opBinary!{op: Swag.Operator}(other: Mat2)->Mat2
         when op == .Add or op == .Sub or op == .Mul
     {
         #static switch op
@@ -150,7 +150,7 @@ impl Mat2
     }
 
     // Mat2 * scalar
-    func opBinary!{op: Swag.Operator}(const me, scalar: T)->Mat2
+    mtd const opBinary!{op: Swag.Operator}(scalar: T)->Mat2
         when op == .Mul
     {
         return {a: me.a * scalar, b: me.b * scalar,
@@ -203,7 +203,7 @@ impl AffineMap
         return {mat: {a: sx, b: zx, c: zy, d: sy}, offset: {x: zx, y: zy}}
     }
 
-    func apply(const me, p: Vec2)->Vec2
+    mtd const apply(p: Vec2)->Vec2
     {
         let transformed = me.mat.transform(p)
         return transformed + me.offset
@@ -217,7 +217,7 @@ impl AffineMap
         return {mat: newMat, offset: rotatedOff + a.offset}
     }
 
-    func det(const me)->T
+    mtd const det()->T
     {
         return me.mat.det()
     }

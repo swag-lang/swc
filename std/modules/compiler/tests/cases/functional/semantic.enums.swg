@@ -580,7 +580,7 @@
             impl Color
             {
                 const Best = Green
-                func isRed(me) => me == Red
+                mtd isRed() => me == Red
                 mtd isGreen()->bool => me == Green
                 func own()->s32 { let Green = 3
                  return Green }

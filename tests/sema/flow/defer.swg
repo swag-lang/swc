@@ -32,7 +32,7 @@ var DropCount: u32 = 0
 
 impl DeferDropTracker
 {
-    func opDrop(me)
+    mtd opDrop()
     {
         DropCount += 1
     }

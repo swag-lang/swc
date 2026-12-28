@@ -76,7 +76,7 @@ impl Box
 {
     mtd const get()->T => .value
 
-    func zipWith!{U}(const me, other: Box!{U})->Pair!{T, U}
+    mtd const zipWith!{U}(other: Box!{U})->Pair!{T, U}
     {
         return {first: me.value, second: other.value}
     }

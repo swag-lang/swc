@@ -55,7 +55,7 @@ private struct NamedValue
 
 impl NamedValue
 {
-    func opEquals(me, other: NamedValue)->bool
+    mtd opEquals(other: NamedValue)->bool
     {
         return .name == other.name and
                .offset == other.offset and
@@ -292,7 +292,7 @@ struct ReleaseSummary
 
 impl ReleasePath
 {
-    func opEquals(me, other: ReleasePath)->bool
+    mtd opEquals(other: ReleasePath)->bool
     {
         if .param != other.param or .count != other.count or .isOwned != other.isOwned
         {
@@ -310,17 +310,17 @@ impl ReleasePath
 
 impl PathWrite
 {
-    func opEquals(me, other: PathWrite)->bool => .path == other.path and .offset == other.offset and .size == other.size
+    mtd opEquals(other: PathWrite)->bool => .path == other.path and .offset == other.offset and .size == other.size
 }
 
 impl HeldWord
 {
-    func opEquals(me, other: HeldWord)->bool => .path == other.path and .offset == other.offset and .after == other.after
+    mtd opEquals(other: HeldWord)->bool => .path == other.path and .offset == other.offset and .after == other.after
 }
 
 impl StaleWord
 {
-    func opEquals(me, other: StaleWord)->bool => .path == other.path and .offset == other.offset and .state == other.state
+    mtd opEquals(other: StaleWord)->bool => .path == other.path and .offset == other.offset and .state == other.state
 }
 
 impl ReleaseSummary

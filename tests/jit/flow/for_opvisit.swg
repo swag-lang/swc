@@ -12,7 +12,7 @@ struct JitFieldVisits
 impl JitFieldVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
         when not ptr
     {
 
@@ -39,7 +39,7 @@ struct JitBufferVisits
 impl JitBufferVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(me, stmt: #code(item, index: u64))
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         #static if ptr
         {
@@ -214,7 +214,7 @@ struct JitCallSourceVisits
 impl JitCallSourceVisits
 {
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         for idx in .count
         {

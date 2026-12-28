@@ -646,7 +646,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Tags: #refactor #design #language
 - Evidence: `#[A, B]` and `#[A] #[B]` compile, as do
-  `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
+  `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
 - Proposed contract: one spelling for each, the others reported with the edit that writes it. A public
   function states its return type instead of inferring it from `=>`.

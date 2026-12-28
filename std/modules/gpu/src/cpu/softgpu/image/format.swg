@@ -50,7 +50,7 @@ enum Format
 impl Format
 {
     // Returns the size of one texel in bytes, or zero for a block-compressed format.
-    func bytesPerTexel(me)->u32
+    mtd bytesPerTexel()->u32
     {
         switch me
         {
@@ -68,7 +68,7 @@ impl Format
     }
 
     // Returns the size of one four-by-four block in bytes, or zero for a format stored texel by texel.
-    func bytesPerBlock(me)->u32
+    mtd bytesPerBlock()->u32
     {
         switch me
         {
@@ -83,10 +83,10 @@ impl Format
     }
 
     // Reports whether the format stores four-by-four blocks rather than texels.
-    func isCompressed(me)->bool => me.bytesPerBlock() != 0
+    mtd isCompressed()->bool => me.bytesPerBlock() != 0
 
     // Reports whether the format holds sRGB-encoded color that reads back as linear light.
-    func isSrgb(me)->bool
+    mtd isSrgb()->bool
     {
         switch me
         {
@@ -99,13 +99,13 @@ impl Format
     }
 
     // Reports whether the format holds unsigned integers, read with [[Gpu.SoftGpu.Image.Texture.fetchUint]].
-    func isInteger(me)->bool => me == .R32Uint or me == .Rg32Uint
+    mtd isInteger()->bool => me == .R32Uint or me == .Rg32Uint
 
     // Reports whether the format is a depth format.
-    func isDepth(me)->bool => me == .Depth32Float
+    mtd isDepth()->bool => me == .Depth32Float
 
     // Returns the number of channels the format stores, from one to four.
-    func channelCount(me)->u32
+    mtd channelCount()->u32
     {
         switch me
         {
@@ -117,7 +117,7 @@ impl Format
     }
 
     // Returns the bytes of one `width` by `height` image of the format: its texels, or its blocks.
-    func byteCount(me, width, height: u32)->u64
+    mtd byteCount(width, height: u32)->u64
     {
         let block = me.bytesPerBlock()
         if block
@@ -136,7 +136,7 @@ impl Format
     // An sRGB format decodes its color to linear light, and an integer format converts its
     // integers to floats. `texel` points to the first of `bytesPerTexel` bytes. A compressed
     // format has no texel layout and reads as transparent black.
-    func decode(me, texel: [*] const u8)->Math.Vector4
+    mtd decode(texel: [*] const u8)->Math.Vector4
     {
         switch me
         {
@@ -200,7 +200,7 @@ impl Format
     // the sRGB transfer function. A channel the format lacks is dropped. Packed unsigned
     // floats clamp negative values and NaN to zero and saturate overflow to their largest finite value.
     // A compressed format ignores the write.
-    func encode(me, texel: [*] u8, value: Math.Vector4)
+    mtd encode(texel: [*] u8, value: Math.Vector4)
     {
         switch me
         {
@@ -283,7 +283,7 @@ impl Format
     //
     // An integer format returns its channels, a missing channel is zero and alpha is one. Any
     // other format returns the bit patterns of the floats [[Gpu.SoftGpu.Image.Format.decode]] reads.
-    func decodeUint(me, texel: [*] const u8)->[4] u32
+    mtd decodeUint(texel: [*] const u8)->[4] u32
     {
         switch me
         {
@@ -307,7 +307,7 @@ impl Format
     //
     // An integer format stores its channels. Any other format takes the integers as float bit
     // patterns and stores them as [[Gpu.SoftGpu.Image.Format.encode]] does.
-    func encodeUint(me, texel: [*] u8, value: [4] u32)
+    mtd encodeUint(texel: [*] u8, value: [4] u32)
     {
         switch me
         {

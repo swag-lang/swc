@@ -1326,6 +1326,24 @@ peak of resident geometry. The sealed route rejects extra mounts, cancels a retu
 request before reusing its range, and checks the source, elevation and shared material of each
 drawn root. The counts exclude files held by cancelled loader requests until retirement.
 
+The three-lap control uses two-quad tiles in five-tile regions and streams one root at a time.
+It compares append-only mounts and a sealed two-slot catalogue over 128 and 1,000 unique packs.
+The counts stayed the same across all three laps.
+
+| Packs visited | Catalogue policy | Primitive and stream row pairs | Row and error bytes | Retained file descriptors |
+| --- | --- | ---: | ---: | ---: |
+| 128 | Append | 640 | 673,280 | 640 |
+| 128 | Sealed | 10 | 10,520 | 10 |
+| 1,000 | Append | 5,000 | 5,260,000 | 5,000 |
+| 1,000 | Sealed | 10 | 10,520 | 10 |
+
+The byte counts cover occupied primitive, stream and error records. Every region's IDs were
+contiguous and needed zero mapping bytes. Resident geometry was 1,632 bytes at the end of
+each lap and zero after clearing. At the lap boundaries every retained descriptor had one
+owner and no decode request still owned a file. The control held a reader of the first pack
+through publication of its replacement and checked the material and uploaded vertex height
+on every visit. The 32-region control also checks cancellation while a frame holds the old slot.
+
 ## Paint at forced terrain levels
 
 The native Release cook used a flat height field and a two-layer paint weight

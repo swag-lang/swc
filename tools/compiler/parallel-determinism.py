@@ -39,7 +39,7 @@ def generate(workspace):
                                    '    cfg.moduleNamespace = "Provider"\n}\n')
     write(provider / 'src' / 'common.swg',
           'struct Cell!{T}\n{\n    value: T\n}\n\n'
-          'impl Cell\n{\n    func doubled(me)->T => .value + .value\n}\n\n'
+          'impl Cell\n{\n    mtd doubled()->T => .value + .value\n}\n\n'
           'func twice!{T}(value: T)->T\n{\n    let cell: Cell!{T} = {value: value}\n    return cell.doubled()\n}\n\n'
           'func generatedScale!{T}(value: T, factor: T)->T => (value ^ factor) | factor\n\n'
           '#[Swag.NoInline]\n'

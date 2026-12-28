@@ -13,7 +13,7 @@ impl ContextStaticVec2
         return {x: x, y: y}
     }
 
-    func doubled(const me)->ContextStaticVec2
+    mtd const doubled()->ContextStaticVec2
     {
         return ContextStaticVec2.make(me.x + me.x, me.y + me.y)
     }
@@ -28,12 +28,12 @@ struct ContextStaticBox!{T}
 
 impl ContextStaticBox
 {
-    func expanded(const me)->ContextStaticVec2
+    mtd const expanded()->ContextStaticVec2
     {
         return ContextStaticVec2.make(me.value.x + 1, me.value.y + 1)
     }
 
-    func expandedViaAlias(const me)->ContextStaticVec2
+    mtd const expandedViaAlias()->ContextStaticVec2
     {
         return ContextStaticAlias.make(me.value.x + 2, me.value.y + 2)
     }

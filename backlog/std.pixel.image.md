@@ -468,6 +468,10 @@ ships; history lives in Git, not here.
   ASTC LDR decodes block modes, partitions, endpoints and weights on the CPU. It uploads compact
   records, then synthesizes exact RGBA8 on the GPU for all supported 2D footprints. Tests cover
   legal color blocks, dual-plane weights, constant and invalid blocks, and clipped edge texels.
+- PNG and APNG indexed frames accept `DecodeOptions.palettePlacement`. The CPU validates,
+  unfilters and expands packed indices, including the Adam7 layout. The GPU expands those indices
+  to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include depths 1, 2, 4 and 8,
+  short transparency tables, odd rows, an incomplete palette and the large one-bit fast path.
   ASTC HDR prepares full endpoint words and logarithmic-channel masks on CPU and synthesizes
   exact RGBAF16 on GPU. Parity covers all HDR endpoint modes, mixed logarithmic and normalized
   channels, both weight planes and raw half bits from void extents.

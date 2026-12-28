@@ -208,6 +208,11 @@ validates and unpacks the source rows on the CPU. The default `.Auto` converts t
 without loading a graphics driver. `.Gpu` requires a hardware compute device when decoding
 pixels in either of those formats.
 
+Set `DecodeOptions.palettePlacement` to choose the processor for turning PNG and APNG palette
+indices into RGB8 or RGBA8. Defiltering, Adam7 layout, packed index expansion and validation run
+on the CPU. The GPU maps the validated indices to the same colors and alpha as native decoding.
+Auto and Cpu run the full decode on the CPU. Metadata-only reads need no device.
+
 Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 and BC7 blocks in
 DDS, KTX, KTX2 and PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
 `Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped

@@ -282,6 +282,10 @@ public struct DecodeOptions
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
         // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7
+
+        // Selects the processor for mapping PNG palette indices to RGB8 or RGBA8.
+        // Scanline decoding and validation stay on the CPU. Auto uses the CPU for both stages.
+        palettePlacement = Swag.ComputePlacement.Auto
     }
 
     // A decoder leaves out a color profile that it cannot read, instead of failing.

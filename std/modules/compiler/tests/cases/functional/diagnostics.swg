@@ -35,6 +35,16 @@ private func requireMessage(id: DiagnosticId, args: [..] const DiagnosticArgumen
     Swag.require(list.items.isEmpty() and not list.hasErrors())
 }
 
+#test
+{
+    var list: DiagnosticList
+    list.report(.LexErrNotUtf8, 3, 1)
+    var replacement = String.from("first replacement")
+    list.edit(1, replacement)
+    replacement[0] = 'F'
+    Swag.require(list.items[0].edits[0].text == "first replacement")
+}
+
 // Every message has a template, a unique stable name and a severity that agrees with the name.
 #test
 {

@@ -7,6 +7,7 @@
 enum DiagnosticId: u16
 {
     LexErrNotUtf8
+    LexErrUnclosedNestedComment
     LexErrUnclosedComment
     LexErrStringEol
     LexErrUnclosedString
@@ -57,6 +58,15 @@ enum DiagnosticId: u16
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
+    ParserErrHashIfSpelling
+    ParserErrAngleGeneric
+    ParserErrInfixCastSpelling
+    ParserErrPostfixUpdate
+    ParserErrOrElseReturn
+    ParserErrCaseBrace
+    ParserErrMultipleInitializers
+    ParserErrElifSpelling
+    ParserErrConstParameter
     ParserErrRangeSpelling
     ParserErrReturnTypeNeedsArrow
     ParserErrSpacedPostfix
@@ -634,6 +644,7 @@ internal struct DiagnosticTemplate
 // Lists the templates of one message from the most to the least specific.
 internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrNotUtf8,                               "lex_err_not_utf8",                                  .Error,   "source file is not valid UTF-8; [help] save the file using UTF-8 encoding"},
+    {.LexErrUnclosedNestedComment,                 "lex_err_unclosed_nested_comment",                     .Error,   "block comment needs another '*/' because this '/*' opens a nested comment; [help] close the outer comment, or separate '/' and '*' if they are comment text"},
     {.LexErrUnclosedComment,                       "lex_err_unclosed_comment",                          .Error,   "unclosed block comment; [help] add '*/' to close it before the end of the file"},
     {.LexErrStringEol,                             "lex_err_string_eol",                                .Error,   "newline inside a single-line string literal; [help] close the string with '\"' on the same line, or use a multi-line string '\"\"\" ... \"\"\"'"},
     {.LexErrUnclosedString,                        "lex_err_unclosed_string",                           .Error,   "unclosed string literal; [help] add the closing quote"},
@@ -698,6 +709,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
+    {.ParserErrHashIfSpelling,                     "parser_err_hash_if_spelling",                         .Error,   "'#if' does not start a compile-time branch; [help] write '#static if'"},
+    {.ParserErrAngleGeneric,                       "parser_err_angle_generic",                            .Error,   "generic arguments need '!{...}'; [help] write 'Name!{Type}'"},
+    {.ParserErrInfixCastSpelling,                  "parser_err_infix_cast_spelling",                      .Error,   "'as' does not convert an expression; [help] write 'cast(Type, value)'"},
+    {.ParserErrPostfixUpdate,                      "parser_err_postfix_update",                           .Error,   "postfix updates need an assignment; [help] write '{value}' after the destination"},
+    {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
+    {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
+    {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},
+    {.ParserErrElifSpelling,                       "parser_err_elif_spelling",                            .Error,   "'elif' does not continue an 'if' statement; [help] write 'else if'"},
+    {.ParserErrConstParameter,                     "parser_err_const_parameter",                          .Error,   "'const' can only precede the 'me' receiver in a parameter list; [help] write 'name: Type', or 'name: const Type' to qualify the type"},
     {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
     {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
     {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},

@@ -72,6 +72,7 @@ ui_ClipNumber     Séquence %
 ui_Bounds         Boîtes englobantes
 ui_Normals        Normales
 ui_Wireframe      Fil de fer
+ui_WireframeOnly  Fil de fer seul
 cmd_ShowBounds    Afficher les boîtes englobantes
 cmd_HideBounds    Masquer les boîtes englobantes
 cmd_ShowNormals   Afficher les normales

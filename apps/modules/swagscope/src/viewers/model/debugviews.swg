@@ -96,6 +96,9 @@ impl DebugViews
     const NormalColor:    Vector4 = {0.35, 0.7, 1, 0.9}
     const WireframeColor: Vector4 = {0.85, 0.85, 0.85, 0.7}
 
+    // Display color under a wireframe with no surface: dark in every theme, as its edges are light.
+    const WireframeGround: Vector4 = {0.09, 0.1, 0.11, 1}
+
     // Draws through `overlay`.
     mtd attach(overlay: *Prism.DebugDraw.Overlay)
         where .overlay keeps overlay

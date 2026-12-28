@@ -1647,8 +1647,8 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         Swag.require(culling.seeded and culling.instanced)
         let buffer = ref culling.buffers[culling.current]
         Swag.require(buffer.seedDemand and buffer.demandPrimitives == 1)
-        expect gpu.invalidateBuffer(buffer.readback, 0, GpuCulling.DemandWords * #sizeof(u32))
-        let measured = buffer.demandOf(0)
+        expect buffer.sampleDemand(gpu)
+        let measured = buffer.samples[0]
 
         let streaming = unwrap renderer.meshStreaming
         let mesh = ref streaming.meshes[0]

@@ -987,21 +987,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   residency is published.
 - Related: std.prism.streaming.001, std.prism.streaming.003
 
-### std.prism.streaming.017 — Read back only measured instance demand
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: GPU instance culling allocates, clears and copies three
-  demand words per scene primitive for each measured view.
-  `GpuCulling.readDemand` then scans every record, including ones left
-  at zero. A catalog of one million primitives copies 12 MB per view
-  even if only a few hundred primitives contribute demand.
-- Next: benchmark compacting nonzero primitive IDs and their accumulated
-  demand against the dense path on sparse and dense views. Preserve
-  coverage across both culling phases and the existing per-view weights.
-- Done when: sparse views transfer and scan fewer records, with the same
-  texture and geometry priorities as the dense path.
-- Related: std.prism.streaming.003, std.prism.geometry.001
-
 ### std.prism.streaming.018 — Measure separate residency for color and data uses
 
 - Tags: #optim #rendering #image #3d #streaming

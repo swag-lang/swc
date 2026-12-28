@@ -93,3 +93,11 @@ impl Image
         try compute.dispatchBufferBytes(Swag.shaderOf(applyColorTableShader, ColorTablePush), .pixels.toSlice(), bind, width, height)
     }
 }
+
+internal func recordColorTableGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                  pixels, table: Gpu.Descriptor, width, height: u32) fail
+    where ends commands.commands
+{
+    let elements = try Gpu.Canvas.Elements!{u32}.fromDescriptor(pixels)
+    try compute.dispatch(commands, applyColorTableShader, ColorTablePush{elements, table.index, width, height}, width, height)
+}

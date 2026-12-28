@@ -21,3 +21,26 @@ using Core
     Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
     assertHistogramsMatch(ref histogram, ref expectedHistogram)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    let input = colorTableInput(.RGBA8)
+    let crop  = expect input.cropPixelMap(2, 1, 12, 7)
+    let grid  = expect nearestPixelMapOf(crop.width, crop.height, input.bytesPerPixel, 19, 11)
+    let before = device.stats()
+    let table = imageGammaColorTable(2.2)
+    let actual = expect input.rearrangedBatchGpu([crop, grid], device, ref table)
+    let after  = device.stats()
+
+    var reference = input.cropped(2, 1, 12, 7)
+    reference.resize(19, 11, .Nearest)
+    reference.gamma(2.2)
+    Swag.require(actual.image.width == reference.width and actual.image.height == reference.height)
+    Swag.require(Slice.equals(actual.image.pixels.toSlice(), reference.pixels.toSlice()))
+    Swag.require(actual.imageUploads == 1 and actual.uploadedImageBytes == input.byteCount)
+    Swag.require(actual.uploadedTableBytes == 256 and actual.downloadedBytes == reference.byteCount)
+    Swag.require(after.dispatches == before.dispatches + 3)
+    Swag.require(after.submissions == before.submissions + 1 and after.copies == before.copies + 1)
+}

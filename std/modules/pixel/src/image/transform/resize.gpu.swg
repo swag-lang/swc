@@ -106,18 +106,23 @@ impl Image
     internal mtd const nearestPixelMap(width, height: s32)->ImagePixelMap fail
     {
         try .checkPixelMapCompute()
-        if width < 0 or height < 0 or (width == 0 and height == 0)
-        {
-            fail ImageProcessingError{"Image resizing needs at least one positive dimension"}
-        }
-
-        let nw = width != 0 ? cast(s64, width) : scaledImageAspect(.width, .height, height)
-        let nh = height != 0 ? cast(s64, height) : scaledImageAspect(.height, .width, width)
-        if nw > Swag.S32.Max or nh > Swag.S32.Max or cast(u64, nw) * cast(u64, nh) > ImageMapStorageBytes / .bytesPerPixel
-        {
-            fail ImageProcessingError{"Resized image exceeds the compute buffer limit"}
-        }
-
-        return {width: cast(s32, nw), height: cast(s32, nh), nearest: true}
+        return try nearestPixelMapOf(.width, .height, .bytesPerPixel, width, height)
     }
+}
+
+internal func nearestPixelMapOf(sourceWidth, sourceHeight: s32, pixelBytes: u8, width, height: s32)->ImagePixelMap fail
+{
+    if width < 0 or height < 0 or (width == 0 and height == 0)
+    {
+        fail ImageProcessingError{"Image resizing needs at least one positive dimension"}
+    }
+
+    let nw = width != 0 ? cast(s64, width) : scaledImageAspect(sourceWidth, sourceHeight, height)
+    let nh = height != 0 ? cast(s64, height) : scaledImageAspect(sourceHeight, sourceWidth, width)
+    if nw > Swag.S32.Max or nh > Swag.S32.Max or cast(u64, nw) * cast(u64, nh) > ImageMapStorageBytes / pixelBytes
+    {
+        fail ImageProcessingError{"Resized image exceeds the compute buffer limit"}
+    }
+
+    return {width: cast(s32, nw), height: cast(s32, nh), nearest: true}
 }

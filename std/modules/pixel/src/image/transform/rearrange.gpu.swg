@@ -110,11 +110,50 @@ private func rearrangeImageShader(push: RearrangeImagePush)
     target[index] = word
 }
 
+private struct PixelBatchBuffer
+{
+    handle:     Gpu.BufferHandle
+    descriptor: Gpu.Descriptor
+}
+
+private func createPixelBatchBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [])->PixelBatchBuffer fail
+{
+    let handle = try device.createBuffer({size: size, usage: .Storage | .CopySource}, data)
+    defer #fail device.destroyBuffer(handle)
+    let descriptor = try device.createBufferDescriptor(handle, 0, size)
+    return {handle, descriptor}
+}
+
+private func recordImageMap(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                            source, target: PixelBatchBuffer, map: ImagePixelMap,
+                            inputWidth, inputHeight: s32, pixelBytes: u8, outputBytes: u64) fail
+    where ends commands.commands
+{
+    let wordCount  = cast(u32, (outputBytes + 3) / 4)
+    let gridWidth  = Math.min(wordCount, 4096_u32)
+    let gridHeight = (wordCount + gridWidth - 1) / gridWidth
+    let push = RearrangeImagePush{source: source.descriptor.index, target: target.descriptor.index,
+                                  width: cast(u32, map.width), height: cast(u32, map.height),
+                                  inputWidth: cast(u32, inputWidth), inputHeight: cast(u32, inputHeight),
+                                  nearest: map.nearest ? 1_u32 : 0_u32, pixelBytes: cast(u32, pixelBytes),
+                                  bytes: cast(u32, outputBytes), gridWidth: gridWidth,
+                                  origin: map.origin, columnStep: map.columnStep, rowStep: map.rowStep}
+    try compute.dispatch(commands, rearrangeImageShader, push, gridWidth, gridHeight)
+}
+
+internal struct ImageBatchReadback
+{
+    image:               Image
+    imageUploads:        u32
+    uploadedImageBytes:  u64
+    uploadedTableBytes:  u64
+    downloadedBytes:    u64
+}
+
 impl Image
 {
     internal mtd const checkPixelMapCompute() fail
     {
-        // This keeps signed pixel indices in range and fits the guaranteed Vulkan storage range.
         if not .isValid() or .byteCount > ImageMapStorageBytes
         {
             fail ImageProcessingError{"GPU image rearrangement needs valid packed pixels within the compute buffer limit"}
@@ -123,53 +162,86 @@ impl Image
 
     internal mtd const rearrangedGpu(map: ImagePixelMap, device: Gpu.IDevice)->Image fail
     {
-        let bytes = .byteCount
+        var result = try .rearrangedBatchGpu([map], device)
+        return #move result.image
+    }
+
+    internal mtd const rearrangedBatchGpu(maps: [..] const ImagePixelMap, device: Gpu.IDevice, colorTable: maybe *const ([256] u8) = null)->ImageBatchReadback fail
+    {
+        try .checkPixelMapCompute()
+        if colorTable
+        {
+            try .checkStraightColorCompute()
+        }
+
+        var boundBuffers: Array!{PixelBatchBuffer}
+        defer
+        {
+            for entry in boundBuffers
+            {
+                device.destroyDescriptor(entry.descriptor)
+                device.destroyBuffer(entry.handle)
+            }
+        }
+
+        let bytes      = .byteCount
         let inputBytes = (bytes + 3) & ~3_u64
-        let pixels = .pixels.toSlice()
-        let fullWords = bytes & ~3_u64
-        let input = try device.createBuffer({size: inputBytes, usage: .Storage}, pixels[until fullWords])
-        defer device.destroyBuffer(input)
+        let pixels     = .pixels.toSlice()
+        let fullWords  = bytes & ~3_u64
+        var latest     = try createPixelBatchBuffer(device, inputBytes, pixels[until fullWords])
+        boundBuffers.add(latest)
+        var uploadCount = fullWords ? 1_u32 : 0_u32
         if fullWords < bytes
         {
             var tail: [4] u8
             Slice.copy(tail[until bytes - fullWords], pixels[fullWords to])
-            try device.writeBuffer(input, fullWords, tail)
+            try device.writeBuffer(latest.handle, fullWords, tail)
+            uploadCount += 1
         }
-
-        let outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-        let storageBytes = (outputBytes + 3) & ~3_u64
-        let output = try device.createBuffer({size: storageBytes, usage: .Storage | .CopySource}, [])
-        defer device.destroyBuffer(output)
-        let readback = try device.createBuffer({size: storageBytes, usage: .CopyDest, memory: .Readback}, [])
-        defer device.destroyBuffer(readback)
-        let source = try device.createBufferDescriptor(input, 0, inputBytes)
-        defer device.destroyDescriptor(source)
-        let target = try device.createBufferDescriptor(output, 0, storageBytes)
-        defer device.destroyDescriptor(target)
 
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()
-        let wordCount  = cast(u32, storageBytes / 4)
-        let gridWidth  = Math.min(wordCount, 4096_u32)
-        let gridHeight = (wordCount + gridWidth - 1) / gridWidth
-        let push = RearrangeImagePush{source: source.index, target: target.index,
-                                      width: cast(u32, map.width), height: cast(u32, map.height),
-                                      inputWidth: cast(u32, .width), inputHeight: cast(u32, .height),
-                                      nearest: map.nearest ? 1_u32 : 0_u32, pixelBytes: cast(u32, .bytesPerPixel),
-                                      bytes: cast(u32, outputBytes), gridWidth: gridWidth,
-                                      origin: map.origin, columnStep: map.columnStep, rowStep: map.rowStep}
+        var tracker: Gpu.ComputeResourceTracker
         var commands: Gpu.CommandList
-        commands.barrier(Gpu.Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
-        try compute.dispatch(ref commands, rearrangeImageShader, push, gridWidth, gridHeight)
-        commands.barrier(Gpu.Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
-        commands.copyBuffer(output, 0, readback, 0, storageBytes)
+        var width       = .width
+        var height      = .height
+        var outputBytes = bytes
+        for map in maps
+        {
+            outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
+            let target = try createPixelBatchBuffer(device, (outputBytes + 3) & ~3_u64)
+            boundBuffers.add(target)
+            tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
+            try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
+            latest = target
+            width  = map.width
+            height = map.height
+        }
+
+        var tableBytes: u64
+        if let table = colorTable
+        {
+            let data = Slice.asBytes(deref table)
+            let binding = try createPixelBatchBuffer(device, data.count, data)
+            boundBuffers.add(binding)
+            tableBytes = data.count
+            tracker.transition(ref commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
+            try recordColorTableGpu(ref commands, ref compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
+        }
+
+        tracker.restore(ref commands)
+        let storageBytes = (outputBytes + 3) & ~3_u64
+        let readback = try device.createBuffer({size: storageBytes, usage: .CopyDest, memory: .Readback}, [])
+        defer device.destroyBuffer(readback)
+        commands.barrier(Gpu.Barrier.ofBuffer(latest.handle, .AnyRead, .CopySource))
+        commands.copyBuffer(latest.handle, 0, readback, 0, storageBytes)
         try device.wait(try device.submit({lists: [ref commands]}))
         try device.invalidateBuffer(readback, 0, storageBytes)
         let mapped = try device.mapBuffer(readback)
 
-        var result = .createSimilar(map.width, map.height)
-        Slice.copy(result.pixels.toSlice(), mapped[until outputBytes])
-        return #move result
+        var image = .createSimilar(width, height)
+        Slice.copy(image.pixels.toSlice(), mapped[until outputBytes])
+        return {image: #move image, imageUploads: uploadCount, uploadedImageBytes: inputBytes, uploadedTableBytes: tableBytes, downloadedBytes: storageBytes}
     }
 }

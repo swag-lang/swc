@@ -50,7 +50,7 @@ public impl Image
             return .Cpu
         }
 
-        let table = gammaColorTable(inverseImageGamma(level))
+        let table = imageGammaColorTable(level)
         try .applyColorTableOnHardware(ref table, device)
         return .Gpu
     }
@@ -67,6 +67,8 @@ impl Image
         try .applyColorTableGpu(device, ref table)
     }
 }
+
+internal func imageGammaColorTable(level: f32)->[256] u8 => gammaColorTable(inverseImageGamma(level))
 
 private func inverseImageGamma(level: f32)->f32 => 1.0 / Math.clamp(level, Math.ConstF32.Epsilon, 5.0)
 

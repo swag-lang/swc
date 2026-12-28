@@ -61,6 +61,8 @@ private struct TerrainLodView
     eye:          Vector3
     pixelScale:   f64
     orthographic: bool
+    hasFrustum:   bool
+    frustum:      CullPlanes
 }
 
 private struct TerrainLodCandidate
@@ -352,10 +354,12 @@ impl TerrainStreaming
     // Chooses terrain levels using geometric error and the camera's pixel scale.
     //
     // Pass the camera relative to the render origin and the actual viewport height in pixels.
+    // A nonzero `viewportWidth` in pixels gives visible detail priority when tiles compete
+    // for the budget. Coarse coverage and offscreen candidates still enter the plan.
     // The cut switches only after the replacement is ready. Set geomorphSeconds to move between surfaces.
     // Packs cooked without a geometric error index use the cell-distance policy.
     // Invalid view or time reports `BadParameterError` without changing requests.
-    mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32)->TerrainStreamingStats fail
+    mtd updateView(camera: OrbitCamera, viewportHeight: u32, elapsedSeconds: f32, viewportWidth: u32 = 0)->TerrainStreamingStats fail
     {
         let eye          = camera.position()
         let orthographic = camera.isOrthographic()
@@ -377,7 +381,23 @@ impl TerrainStreaming
             fail Errors.BadParameterError{"terrain view is outside the finest grid"}
         }
 
-        let view = TerrainLodView{eye, cast(f64, viewportHeight) * 0.5 / halfHeight, orthographic}
+        var view = TerrainLodView{eye, pixelScale: cast(f64, viewportHeight) * 0.5 / halfHeight, orthographic}
+        if viewportWidth
+        {
+            let depth = camera.depthRange()
+            let aspect = cast(f32, viewportWidth) / viewportHeight
+            if camera.distance <= 0 or camera.target == eye or
+               Math.abs(camera.pitch.radians) >= ConstF32.Pi * 0.5 or
+               not Math.isFinite(depth.farPlane) or depth.nearPlane <= 0 or depth.nearPlane >= depth.farPlane or
+               not Math.isFinite(halfHeight * aspect)
+            {
+                fail Errors.BadParameterError{"terrain view needs a valid viewport projection"}
+            }
+
+            view.frustum = CullPlanes.from(camera.viewMatrix().multiplied(camera.projectionMatrix(aspect)))
+            view.hasFrustum = true
+        }
+
         return try .updateCut({cast(s32, x), cast(s32, z)}, elapsedSeconds, ref view)
     }
 
@@ -571,6 +591,19 @@ impl TerrainStreaming
         return cast(f64, Math.max(x, z)) < cast(f64, width) * (cast(f64, .options.refineDistance) + cast(f64, extra))
     }
 
+    private func terrainViewWeight(view: *const TerrainLodView, bounds: Bounds, guardMeters: f32)->f64
+    {
+        var box = WorldBox.from(bounds)
+        if view.frustum.classify(box) != .Outside
+        {
+            return 1
+        }
+
+        // Keep a margin for turns. A farther offscreen tile can still earn detail by error.
+        box.extent += Vector3{guardMeters, guardMeters, guardMeters}
+        return view.frustum.classify(box) == .Outside ? 0.5 : 0.75
+    }
+
     private mtd enqueueView(tree: *const TerrainTree, index: u64, origin, focus: WorldCell,
                                  level: u8, view: *const TerrainLodView)
     {
@@ -594,8 +627,10 @@ impl TerrainStreaming
         let tile  = tree.errors[index]
         let size  = cast(f64, .cellSize)
         let width = size * cast(f64, 1_u32 << level)
-        let x     = cast(f64, cast(s64, origin.x) - .gridOrigin.x) * size - view.eye.x
-        let z     = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size - view.eye.z
+        let west  = cast(f64, cast(s64, origin.x) - .gridOrigin.x) * size
+        let north = cast(f64, cast(s64, origin.z) - .gridOrigin.z) * size
+        let x     = west - view.eye.x
+        let z     = north - view.eye.z
         let dx    = Math.max(0, Math.max(x, -x - width))
         let dz    = Math.max(0, Math.max(z, -z - width))
         let dy    = Math.max(0,
@@ -608,10 +643,20 @@ impl TerrainStreaming
         // compare the projected errors of branches in every mounted region.
         let nearEye = distance < size / retention
         let divisor = view.orthographic ? 1 : Math.max(distance, size * 0.01)
-        let score   = cast(f64, tile.meters) * view.pixelScale / (retention * divisor)
-        if nearEye or score > .options.pixelError
+        let error = cast(f64, tile.meters) * view.pixelScale / (retention * divisor)
+        if nearEye or error > .options.pixelError
         {
-            .viewQueue.push({region, index, origin, level, nearEye, nearEye ? -distance * retention : score})
+            var score = nearEye ? -distance * retention : error
+            if view.hasFrustum and not nearEye
+            {
+                let lowY = Math.max(-cast(f64, Swag.F32.Max), cast(f64, tile.minY) - tile.meters)
+                let highY = Math.min(cast(f64, Swag.F32.Max), cast(f64, tile.maxY) + tile.meters)
+                let bounds = Bounds{min: {cast(f32, west), cast(f32, lowY), cast(f32, north)},
+                                    max: {cast(f32, west + width), cast(f32, highY), cast(f32, north + width)}}
+                score *= terrainViewWeight(view, bounds, cast(f32, Math.max(size, distance * 0.125)))
+            }
+
+            .viewQueue.push({region, index, origin, level, nearEye, score})
         }
     }
 

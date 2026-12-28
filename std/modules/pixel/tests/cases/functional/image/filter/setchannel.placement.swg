@@ -29,3 +29,10 @@ using Core
         Swag.require(Slice.equals(explicit.pixels.toSlice(), reference.pixels.toSlice()))
     }
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedChannelWrites(device)
+}

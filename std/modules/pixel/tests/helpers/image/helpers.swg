@@ -259,3 +259,74 @@ func packedInvertTestImage(format: PixelFormat, alphaMode: AlphaMode, width, hei
     }
     return image
 }
+
+func verifyPackedChannelWrites(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    const Formats = [PixelFormat.RGB8, .BGR8, .RGB16, .RGBA16, .GrayAlpha8, .GrayAlpha16]
+    const Masks = [Image.ChannelMode.Red, .Green, .Blue, .Alpha, .RGB, .RGBA]
+    for format in Formats
+    {
+        let bits = format.bitDepth()
+        let channels = cast(u32, format.channels())
+        let height = bits == 16 ? 257 : 17
+        var input = Image.create(bits == 16 ? 257 : 17, height, format)
+        input.setColorEncoding(.Srgb)
+        input.metadata.add({tag: "packed channels", signature: 37})
+        let pixels = input.pixels.toSlice()
+        for pixel in cast(u32, input.width * input.height)
+        {
+            for channel in channels
+            {
+                let code = pixel * (151 + channel * 12) + channel * 2771
+                let index = pixel * channels + channel
+                if bits == 16
+                {
+                    Slice.storeAt(pixels, 2 * index, cast #wrap(u16, code))
+                }
+                else
+                {
+                    pixels[index] = cast #wrap(u8, code)
+                }
+            }
+        }
+
+        for mask in Masks where not format.isGrayscale() or mask == .Alpha
+        {
+            for source in #typeof(Image.ChannelValueMode)
+            {
+                var expected = input
+                expected.setChannel(mask, source, 173)
+                var actual = input
+                let before = cast(u64, actual.pixels.buffer)
+                if let adapter = hardware
+                {
+                    Swag.require((try actual.setChannel(mask, source, 173, .Gpu, adapter)) == .Gpu)
+                }
+                else
+                {
+                    try actual.setChannelGpu(mask, source, 173, device)
+                }
+                Swag.require(cast(u64, actual.pixels.buffer) == before)
+                assertRearrangedImage(ref actual, ref expected)
+                Swag.require(actual.metadata[0].signature == 37)
+            }
+        }
+
+        if format.hasAlpha()
+        {
+            var expected = input
+            expected.setAlpha(133)
+            var actual = input
+            if let adapter = hardware
+            {
+                Swag.require((try actual.setAlpha(133, .Gpu, adapter)) == .Gpu)
+            }
+            else
+            {
+                try actual.setChannelGpu(.Alpha, .Color, 133, device)
+            }
+            assertRearrangedImage(ref actual, ref expected)
+            Swag.require(actual.metadata[0].signature == 37)
+        }
+    }
+}

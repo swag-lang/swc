@@ -42,6 +42,15 @@ internal struct WorldBox
     extent: Vector3     // Half the edge lengths; negative for an empty box.
 }
 
+// The transform and culling data of a static placement, computed before assigning a live slot.
+internal struct PreparedStreamPlacement
+{
+    normalMatrix: Matrix4x4
+    box:          WorldBox
+    mirrored:     bool
+    singular:     bool
+}
+
 internal impl WorldBox
 {
     // Returns the box of `bounds`, empty when it is.
@@ -744,6 +753,79 @@ internal impl RenderWorld
             handles.add(.appendInstance(placement.mesh, placement.translated(offset), 0, 0))
         }
 
+        .notePlacementChange()
+    }
+
+    // Computes placement data without adding an instance, for a cell prepared over several frames.
+    mtd const prepareStreamPlacement(placement: *const StreamCellPlacement, offset: Vector3)->PreparedStreamPlacement
+    {
+        let transform   = placement.translated(offset)
+        let determinant = transform.determinant()
+        let box         = .meshBoxes[placement.mesh]
+        let local       = .windBoxOf(box, placement.mesh)
+        return {rasterNormalMatrix(transform, determinant), local.transformed(transform), determinant < 0, determinant == 0}
+    }
+
+    // Writes the complete cell at once. The only work here is claiming slots and copying
+    // their prepared records. Reserve one range in the change ring for all of the new slots.
+    mtd addPreparedStreamPlacements(placements: [..] const StreamCellPlacement, offset: Vector3, prepared: [..] const PreparedStreamPlacement, handles: *Array!{InstanceHandle})
+    {
+        let count = prepared.count
+        if not count
+        {
+            return
+        }
+
+        Swag.assert(placements.count == count and handles.isEmpty())
+        handles.reserve(count)
+        var tail = .meshes.count
+        for ref pose, index in prepared
+        {
+            var slot: u32
+            if tail == .meshes.count
+            {
+                slot = .popFreeSlot()
+                if slot == NoSlot
+                {
+                    // Grow all columns once after the last reusable slot.
+                    .resizeSlots(tail + count - index)
+                }
+            }
+
+            if tail < .meshes.count
+            {
+                slot = cast(u32, tail)
+                tail += 1
+            }
+
+            let placement = ref placements[index]
+            let mesh      = placement.mesh
+            .meshes[slot]         = mesh
+            .transforms[slot]     = placement.translated(offset)
+            .normalMatrices[slot] = pose.normalMatrix
+            .boxes[slot]          = pose.box
+            .localBoxes[slot]     = .meshBoxes[mesh]
+            .mirrored[slot]       = pose.mirrored
+            .singular[slot]       = pose.singular
+            .moving[slot]         = false
+            .jointCounts[slot]    = 0
+            .jointSkins[slot]     = NoSkin
+            .weightCounts[slot]   = 0
+            handles.add({slot, .generations[slot] + 1})
+            .generations[slot] += 1
+        }
+
+        .reserveChanges()
+        let first = Swag.atomicAdd(ref .changeEnd, count)
+        let mask  = .changeRing.count - 1
+        for handle, index in deref handles
+        {
+            .changeRing[(first + index) & mask] = handle.slot
+        }
+
+        .instancesRevision += count
+        .liveCount         += count
+        .depthRevision     += count
         .notePlacementChange()
     }
 

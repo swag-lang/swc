@@ -264,7 +264,7 @@ impl Writer
         let encoded = payloads.storage()
         parallel for |sources, table, encoded| i in inputs.count
         {
-            storeChunk(ref table[i], ref encoded[i], sources[i])
+            storePackChunk(ref table[i], ref encoded[i], sources[i].bytes, sources[i].raw)
         }
 
         // Compute final offsets before copying the tables. Even a pack with
@@ -274,11 +274,11 @@ impl Writer
         let partBytes     = Swag.makeSlice(cast([*] const u8, parts.storage()), parts.count * #sizeof(Range))
         let chunkBytes    = Swag.makeSlice(cast([*] const u8, chunks.storage()), chunks.count * #sizeof(ChunkEntry))
         let indexSize     = HeaderSize + sectionBytes.count + resourceBytes.count + partBytes.count + chunkBytes.count + strings.count
-        var position      = alignUp(indexSize)
+        var position      = alignPackChunk(indexSize)
         for ref chunk in chunks
         {
             chunk.fileOffset = position
-            position         = alignUp(position + chunk.storedSize)
+            position         = alignPackChunk(position + chunk.storedSize)
         }
 
         let fileSize = chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize
@@ -363,32 +363,28 @@ impl Writer
     }
 }
 
-private impl Writer
+// Returns `position` rounded up to the next chunk boundary.
+internal func alignPackChunk(position: u64)->u64 => (position + Alignment - 1) & ~(Alignment - 1)
+
+// Keep an encoded buffer only when it saves space. Raw chunks borrow
+// the original resource bytes for both hashing and assembly.
+internal func storePackChunk(chunk: *ChunkEntry, payload: *Array!{u8}, bytes: [..] const u8, raw: bool)
 {
-    // Returns `position` rounded up to the next chunk boundary.
-    func alignUp(position: u64)->u64 => (position + Alignment - 1) & ~(Alignment - 1)
-
-    // Keep an encoded buffer only when it saves space. Raw chunks borrow
-    // the original resource bytes for both hashing and assembly.
-    func storeChunk(chunk: *ChunkEntry, payload: *Array!{u8}, input: ChunkInput)
+    chunk.outputSize = cast(u32, bytes.count)
+    if not raw
     {
-        let bytes = input.bytes
-        chunk.outputSize = cast(u32, bytes.count)
-        if not input.raw
+        var stored = Compress.Zstd.compress(bytes)
+        if stored.count < bytes.count
         {
-            var stored = Compress.Zstd.compress(bytes)
-            if stored.count < bytes.count
-            {
-                chunk.storedSize = cast(u32, stored.count)
-                chunk.codec      = cast(u32, Codec.Zstd)
-                chunk.hash       = Hash.xxHash64(stored.toSlice())
-                deref payload    = #move stored
-                return
-            }
+            chunk.storedSize = cast(u32, stored.count)
+            chunk.codec      = cast(u32, Codec.Zstd)
+            chunk.hash       = Hash.xxHash64(stored.toSlice())
+            deref payload    = #move stored
+            return
         }
-
-        chunk.storedSize = chunk.outputSize
-        chunk.codec      = cast(u32, Codec.None)
-        chunk.hash       = Hash.xxHash64(bytes)
     }
+
+    chunk.storedSize = chunk.outputSize
+    chunk.codec      = cast(u32, Codec.None)
+    chunk.hash       = Hash.xxHash64(bytes)
 }

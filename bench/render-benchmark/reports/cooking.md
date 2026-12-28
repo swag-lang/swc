@@ -10,6 +10,22 @@ directory. The runs used a temporary copy with the selected test sources and hel
 under the module source root. The test runner reused unchanged dependencies. No graphics
 device was involved. Timings exclude compilation of the test programs.
 
+## Incremental forest world packs
+
+Native Linux Release cooks used the same generated GLB, seed and density at both sizes.
+Each pair produced byte-identical packs and crown files. Peak RSS includes the process,
+catalog, index and allocator. The live placement and crown arrays reserved at most 23,884
+bytes in the incremental cook at either size. The index is tracked separately.
+
+| Cells per side | Placements | Pack index | Buffered peak RSS | Incremental peak RSS | Buffered elapsed | Incremental elapsed |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24 | 97,645 | 83,043 B | 183.6 MiB | 147.7 MiB | 1.45 s | 0.64 s |
+| 128 | 2,777,785 | 1,964,195 B | 850.3 MiB | 147.8 MiB | 6.29 s | 4.66 s |
+
+The incremental writer compresses each chunk as it arrives and holds the payload on disk
+while assembling the index. The final file replaces its target in a single rename. The elapsed
+times are single runs with three runtime workers on a Linux cloud host.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

@@ -34,6 +34,9 @@ For bounded residency, work one cell at a time. Generate the list with [[Prism.S
 from cell-local triangles and use a stable seed for each cell and layer. During cooking, pass the
 lists as [[Prism.WorldPack.Cell]] values to [[Prism.WorldPack.write]]. The GLB catalog, its geometry
 and its textures stay shared. Each placement list is an independently indexed resource.
+For a large offline cook, pass each completed cell to [[Prism.WorldPackWriter.add]] and release
+its placements before preparing the next one. [[Prism.WorldPackWriter.publish]] installs the
+completed pack after all cells have been added.
 
 ```swag
 // Loading thread, after mounting the pack and obtaining its first mesh index.

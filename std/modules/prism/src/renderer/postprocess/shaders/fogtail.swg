@@ -19,6 +19,9 @@ impl FogTail
 {
     mtd const hasAuthoredInscattering()->bool => (.lights.z & FogAuthoredInscattering) != 0
 
+    // Stops a visible ray at the horizon, keeping all fog already covered by the grid.
+    mtd const endOfRay(gridEnd, visibleEnd: f32)->f32 => Swag.min(visibleEnd, Swag.max(gridEnd, .extra.w))
+
     // Adds the authored radiance once, after integrating the grid and any analytic continuation.
     mtd const scatterAuthored(medium: F32x4, origin, ray: F32x3, distance: f32)->F32x4
     {

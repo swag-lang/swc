@@ -43,9 +43,15 @@ swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
 depth, discharge and transported foam between the last two solved states. Wet marks update on
 the physical clock. The interpolated texture needs 16 additional CPU bytes per cell while in use.
 Breaker shots also fit the crest, entrain foam and update spray once per completed substep with
-this option. The fitted crest and live sprites use the latest solved poses. To capture the spray
-along with the surface, select `spray-detail` and add `--run-arg=--spray`. The `water-spray` row
-reports emitted and live droplet counts for a snapshot.
+this option. The fitted crest and spray sprites use the surface's display fraction. Sprites born
+at the step end appear at that endpoint. Expiring sprites follow their fading path up to their
+lifetime. Wet marks keep the last physical sample, within 33.4 ms behind or one solver step
+(at most 22.3 ms) ahead of the displayed surface during cadence-independent stepping.
+
+To capture spray along with the surface, select `spray-detail` and add `--run-arg=--spray`.
+The `water-spray` row reports emitted, physically active and displayed droplet counts. At frame 39
+of Tern Inlet, the solver had emitted 595 drops and kept 24 active at its latest step. The surface's
+earlier display time showed 26.
 
 ## Shallow-water solver baseline
 

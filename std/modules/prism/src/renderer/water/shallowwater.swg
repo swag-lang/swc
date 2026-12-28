@@ -651,10 +651,12 @@ impl ShallowWater
     // while the solver catches up after a long frame.
     mtd const displayTime()->f64
     {
-        return .hasFramePair ? Math.lerp(.previousTime, .clock, .frameBlend()) : .clock
+        return .hasFramePair ? Math.lerp(.previousTime, .clock, .displayFraction()) : .clock
     }
 
-    internal mtd const frameBlend()->f64 => .hasFramePair ? Math.saturate(.queuedTime() / .stableStep()) : 1
+    // Returns the interpolation fraction of [[Prism.ShallowWater.displayTime]] between the
+    // last two completed solver states. Returns one when there is no previous display state.
+    mtd const displayFraction()->f64 => .hasFramePair ? Math.saturate(.queuedTime() / .stableStep()) : 1
 
     // Returns the elapsed simulation time, in seconds.
     mtd const time()->f64 => .clock
@@ -662,6 +664,14 @@ impl ShallowWater
     // Returns the cell at zero-based indices X and Z.
     // Fails when either index is outside the grid.
     mtd const sample(x, z: u32)->ShallowWaterSample fail
+        => try .sampleState(x, z, 1)
+
+    // Returns the cell at zero-based indices X and Z at [[Prism.ShallowWater.displayTime]].
+    // Residual wetness uses the latest physical sample. Fails if either index is outside the grid.
+    mtd const sampleInterpolated(x, z: u32)->ShallowWaterSample fail
+        => try .sampleState(x, z, cast(f32, .displayFraction()))
+
+    private mtd const sampleState(x, z: u32, blend: f32)->ShallowWaterSample fail
     {
         if x >= .desc.width or z >= .desc.height
         {
@@ -669,7 +679,13 @@ impl ShallowWater
         }
 
         let i       = cast(u64, z) * .desc.width + x
-        let cell    = .cells[i]
+        var cell    = .cells[i]
+        if blend < 1
+        {
+            let previous = .next[i]
+            cell = previous + (cell - previous) * blend
+        }
+
         let wetness = .wetness.count ? .wetness[i].y : 0.0_f32
         return {.bed[i] + cell.x, cell.x, velocity(cell), cell.w / Math.max(cell.x, Dry), wetness}
     }

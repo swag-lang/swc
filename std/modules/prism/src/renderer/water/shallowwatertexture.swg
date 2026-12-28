@@ -134,7 +134,7 @@ impl ShallowWaterTexture
     // The grid and wetness configuration must match creation.
     mtd updateInterpolated(simulation: *const ShallowWater) fail
     {
-        try .updateSurface(simulation, cast(f32, simulation.frameBlend()))
+        try .updateSurface(simulation, cast(f32, simulation.displayFraction()))
     }
 
     private mtd updateSurface(simulation: *const ShallowWater, blend: f32) fail

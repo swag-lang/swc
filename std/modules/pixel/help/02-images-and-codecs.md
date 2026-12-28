@@ -35,6 +35,11 @@ The fallible overloads of [[Pixel.Image.crop]] and [[Pixel.Image.cropped]] take 
 placement policy. They use the same clamped rectangle on both processors. The copied form
 returns the image and the placement used. Cropping preserves the encoded samples and metadata.
 
+The fallible overload of [[Pixel.Image.histogram]] returns the histogram and the placement used.
+The forced GPU path counts straight RGBA8 or BGRA8 pixels with the same luma bins, clipping
+thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
+without publishing partial counts.
+
 ## Load, transform, save
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,

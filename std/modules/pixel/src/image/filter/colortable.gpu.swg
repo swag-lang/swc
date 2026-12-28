@@ -43,7 +43,7 @@ impl Image
         }
         if .alphaMode != .Straight or (.pixelFormat != .RGBA8 and .pixelFormat != .BGRA8)
         {
-            fail ImageProcessingError{"This GPU color filter supports straight RGBA8 and BGRA8"}
+            fail ImageProcessingError{"This GPU image operation supports straight RGBA8 and BGRA8"}
         }
 
         // Stay within Vulkan's guaranteed minimum storage range and dispatch dimensions.

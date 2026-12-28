@@ -239,7 +239,7 @@ impl Transform
         where result from .points => ref .points[id - 1]
 
     // Returns a zeroed output point.
-    private mtd newOutPt()->PointId
+    mtd newOutPt()->PointId
         where ends .points
     {
         .points.add(OutPt{})
@@ -247,7 +247,7 @@ impl Transform
     }
 
     // Returns a zeroed output record.
-    private mtd newOutRec()->RecordId
+    mtd newOutRec()->RecordId
         where ends .records
     {
         .records.add(OutRec{})

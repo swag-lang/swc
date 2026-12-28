@@ -5,15 +5,16 @@ using Core, Core.Math, Pixel.Clipper
 // A top-level contour has no owner; empty intermediate records are skipped when finding one.
 #test
 {
-    Swag.require(Transform.parseFirstLeft(null) == null)
-    var point: OutPt
-    var outer: OutRec
-    outer.pts = ref point
-    var empty: OutRec
-    empty.firstLeft = ref outer
-    Swag.require(Transform.parseFirstLeft(ref empty) == ref outer)
-    empty.firstLeft = null
-    Swag.require(Transform.parseFirstLeft(ref empty) == null)
+    var trf: Transform
+    Swag.require(trf.parseFirstLeft(0) == 0)
+    let point = trf.newOutPt()
+    let outer = trf.newOutRec()
+    let empty = trf.newOutRec()
+    trf.record(outer).pts       = point
+    trf.record(empty).firstLeft = outer
+    Swag.require(trf.parseFirstLeft(empty) == outer)
+    trf.record(empty).firstLeft = 0
+    Swag.require(trf.parseFirstLeft(empty) == 0)
 }
 
 // How one operation is set up: the two fill rules and whether self-touching contours are split.

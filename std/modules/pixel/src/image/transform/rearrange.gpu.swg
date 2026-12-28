@@ -110,13 +110,13 @@ private func rearrangeImageShader(push: RearrangeImagePush)
     target[index] = word
 }
 
-private struct PixelBatchBuffer
+internal struct ImageComputeBuffer
 {
     handle:     Gpu.BufferHandle
     descriptor: Gpu.Descriptor
 }
 
-private func createPixelBatchBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [])->PixelBatchBuffer fail
+internal func createImageComputeBuffer(device: Gpu.IDevice, size: u64, data: [..] const u8 = [])->ImageComputeBuffer fail
 {
     let handle = try device.createBuffer({size: size, usage: .Storage | .CopySource}, data)
     defer #fail device.destroyBuffer(handle)
@@ -124,8 +124,14 @@ private func createPixelBatchBuffer(device: Gpu.IDevice, size: u64, data: [..] c
     return {handle, descriptor}
 }
 
+internal func releaseImageComputeBuffer(device: Gpu.IDevice, buffer: ImageComputeBuffer)
+{
+    device.destroyDescriptor(buffer.descriptor)
+    device.destroyBuffer(buffer.handle)
+}
+
 private func recordImageMap(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
-                            source, target: PixelBatchBuffer, map: ImagePixelMap,
+                            source, target: ImageComputeBuffer, map: ImagePixelMap,
                             inputWidth, inputHeight: s32, pixelBytes: u8, outputBytes: u64) fail
     where ends commands.commands
 {
@@ -183,13 +189,12 @@ impl Image
             fail ImageProcessingError{"Image histogram was cancelled"}
         }
 
-        var boundBuffers: Array!{PixelBatchBuffer}
+        var boundBuffers: Array!{ImageComputeBuffer}
         defer
         {
             for entry in boundBuffers
             {
-                device.destroyDescriptor(entry.descriptor)
-                device.destroyBuffer(entry.handle)
+                releaseImageComputeBuffer(device, entry)
             }
         }
 
@@ -197,7 +202,7 @@ impl Image
         let inputBytes = (bytes + 3) & ~3_u64
         let pixels     = .pixels.toSlice()
         let fullWords  = bytes & ~3_u64
-        var latest     = try createPixelBatchBuffer(device, inputBytes, pixels[until fullWords])
+        var latest     = try createImageComputeBuffer(device, inputBytes, pixels[until fullWords])
         boundBuffers.add(latest)
         var uploadCount = fullWords ? 1_u32 : 0_u32
         if fullWords < bytes
@@ -219,7 +224,7 @@ impl Image
         for map in maps
         {
             outputBytes = cast(u64, map.width) * cast(u64, map.height) * .bytesPerPixel
-            let target = try createPixelBatchBuffer(device, (outputBytes + 3) & ~3_u64)
+            let target = try createImageComputeBuffer(device, (outputBytes + 3) & ~3_u64)
             boundBuffers.add(target)
             tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.write(target.handle)])
             try recordImageMap(ref commands, ref compute, latest, target, map, width, height, .bytesPerPixel, outputBytes)
@@ -232,7 +237,7 @@ impl Image
         if let table = colorTable
         {
             let data = Slice.asBytes(deref table)
-            let binding = try createPixelBatchBuffer(device, data.count, data)
+            let binding = try createImageComputeBuffer(device, data.count, data)
             boundBuffers.add(binding)
             tableBytes = data.count
             tracker.transition(ref commands, [Gpu.ComputeAccess.read(binding.handle), Gpu.ComputeAccess.write(latest.handle)])
@@ -251,11 +256,11 @@ impl Image
             {
                 let ties = byteLumaTies()
                 let tieData = Slice.asBytes(ties)
-                let tieBinding = try createPixelBatchBuffer(device, tieData.count, tieData)
+                let tieBinding = try createImageComputeBuffer(device, tieData.count, tieData)
                 boundBuffers.add(tieBinding)
                 var counters: [ByteHistogramCounterCount] u32
                 let counterData = Slice.asBytes(counters)
-                let stats = try createPixelBatchBuffer(device, counterData.count, counterData)
+                let stats = try createImageComputeBuffer(device, counterData.count, counterData)
                 boundBuffers.add(stats)
                 histogramBuffer = stats.handle
                 histogramBytes = counterData.count

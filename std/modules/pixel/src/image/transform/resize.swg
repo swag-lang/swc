@@ -514,17 +514,20 @@ namespace ResizeTools
         let source = rowOf(imgSrc, row)
         if format == .RGBAF32
         {
-            for ref contribution, x in contrib.row
+            #[Swag.StrictFloat]
             {
-                var sum     = splat(0_f32)
-                let weights = contribution.used()
-                let pixels  = source[contribution.left * 16 to][until weights.count * 16]
-                for weight, i in weights
+                for ref contribution, x in contrib.row
                 {
-                    sum += Slice.loadAt!{F32x4}(pixels, i * 16) * splat(cast(f32, weight))
-                }
+                    var sum     = splat(0_f32)
+                    let weights = contribution.used()
+                    let pixels  = source[contribution.left * 16 to][until weights.count * 16]
+                    for weight, i in weights
+                    {
+                        sum += Slice.loadAt!{F32x4}(pixels, i * 16) * splat(cast(f32, weight))
+                    }
 
-                Slice.storeAt(target, x * 16, sum)
+                    Slice.storeAt(target, x * 16, sum)
+                }
             }
 
             return
@@ -549,6 +552,7 @@ namespace ResizeTools
     }
 
     // Sums the premultiplied float pixels of the column pass that start at the byte `start` of each contributing row.
+    #[Swag.StrictFloat]
     func sumColFloats(sums: [..] Math.Simd.F32x4, imgSrc: *const Image, start: u64, crow: *const Contribution)
     {
         for ref sum in sums
@@ -698,6 +702,7 @@ namespace ResizeTools
     }
 
     // Premultiplies row `row` of the source as floats and filters it along the row.
+    #[Swag.StrictFloat]
     func widenRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
         using Math.Simd

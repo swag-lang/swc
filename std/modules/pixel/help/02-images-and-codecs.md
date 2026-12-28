@@ -45,9 +45,12 @@ thresholds and clamped regions as the eager CPU path. A cancelled GPU call retur
 without publishing partial counts.
 
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
-overloads support forced GPU placement for nearest-neighbor sampling. A zero width or height
-still derives that dimension from the source aspect ratio. Nearest sampling preserves the
-packed source bytes, including alpha and high-precision sample representations.
+overloads support forced GPU placement for nearest-neighbor and bilinear sampling. A zero
+width or height derives that dimension from the source aspect ratio. Nearest preserves all
+packed source bytes. Bilinear supports straight RGBA8 and RGBAF32 with RGB in [-1, 1] and
+alpha in [0, 1]. It shares the CPU weights, rounds each product and sum separately, and
+requires hardware support for strict 32-bit floating-point controls. Unsupported GPU modes,
+formats or capabilities give an error. Cpu and Auto retain the native resize modes.
 
 The headless `pixel-compute.swgs` example combines crop, nearest resize, gamma correction and
 histogram using one placement policy. Run it in Auto or require a compatible hardware adapter.

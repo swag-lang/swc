@@ -183,3 +183,55 @@ func assertHistogramsMatch(actual, reference: *const ImageHistogram)
 }
 
 const NearestTestExtents = [[1, 1], [17, 9], [0, 1], [23, 0], [7, 29], [19, 13]]
+
+func weightedResizeInput(format: PixelFormat)->Image
+{
+    if format == .RGBA8
+    {
+        return colorTableInput(format)
+    }
+
+    var image = Image.create(17, 9, format)
+    image.setColorEncoding(.Linear)
+    for i in image.byteCount / 16
+    {
+        let red   = (cast(f32, (37 * i) % 257) - 128.0) / 128.0
+        let green = (cast(f32, (101 * i) % 257) - 128.0) / 128.0
+        let blue  = (cast(f32, (151 * i) % 257) - 128.0) / 128.0
+        let alpha = i < 3 ? cast #bit(f32, cast(u32, i)) : cast(f32, (97 * i) % 257) / 256.0
+        Slice.storeAt(image.pixels.toSlice(), i * 16, cast(Math.Simd.F32x4, [red, green, blue, alpha]))
+    }
+
+    return image
+}
+
+func assertWeightedResize(actual, reference: *const Image)
+{
+    Swag.require(actual.width == reference.width and actual.height == reference.height)
+    Swag.require(actual.pixelFormat == reference.pixelFormat and actual.alphaMode == reference.alphaMode)
+    Swag.require(actual.colorEncoding == reference.colorEncoding)
+    let samples  = actual.pixels.toSlice()
+    let expected = reference.pixels.toSlice()
+    if reference.pixelFormat == .RGBA8
+    {
+        for byte, index in samples
+        {
+            let delta = Math.abs(cast(s32, byte) - cast(s32, expected[index]))
+            Swag.require(index % 4 == 3 ? delta == 0 : delta <= 1)
+        }
+        return
+    }
+
+    for index in samples.count / 4
+    {
+        let a = Slice.loadAt!{f32}(samples, index * 4)
+        let b = Slice.loadAt!{f32}(expected, index * 4)
+        let agrees = index % 4 == 3 ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
+        if not agrees
+        {
+            Console.printf("weighted resize %x% sample % actual % (%) expected % (%)\n", actual.width, actual.height,
+                           index, a, cast #bit(u32, a), b, cast #bit(u32, b))
+        }
+        Swag.require(agrees)
+    }
+}

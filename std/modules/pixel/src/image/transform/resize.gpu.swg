@@ -7,8 +7,10 @@ public impl Image
     // Resizes in place and returns the compute placement used.
     //
     // Cpu and Auto use the eager [[Pixel.Image.resize]] implementation. Gpu supports nearest
-    // sampling on valid packed images within the compute buffer limit. It borrows a supplied
-    // hardware compute device for the call. Failure leaves the previous image untouched.
+    // sampling on valid packed images and bilinear sampling on straight RGBA8 and normalized
+    // RGBAF32 images within the compute buffer limit. Bilinear requires strict 32-bit float controls.
+    // The operation borrows a supplied hardware compute device for the call. Failure leaves the
+    // previous image untouched.
     mtd resize(width, height: s32, mode: ResizeMode, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where ends .pixels
@@ -83,9 +85,9 @@ impl Image
     private mtd const resizedOnHardware(width, height: s32, mode: ResizeMode, device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        if mode != .Nearest
+        if mode != .Nearest and mode != .Bilinear
         {
-            fail ImageProcessingError{"GPU image resizing supports nearest sampling"}
+            fail ImageProcessingError{"GPU image resizing supports nearest and bilinear sampling"}
         }
 
         let map = try .nearestPixelMap(width, height)
@@ -95,12 +97,22 @@ impl Image
             {
                 fail ImageProcessingError{"Image resizing needs a hardware compute device"}
             }
-            return try .rearrangedGpu(map, borrowed)
+            return try .resizeOnDevice(map, mode, borrowed)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try .rearrangedGpu(map, owned)
+        return try .resizeOnDevice(map, mode, owned)
+    }
+
+    private mtd const resizeOnDevice(map: ImagePixelMap, mode: ResizeMode, device: Gpu.IDevice)->Image fail
+    {
+        if mode == .Bilinear
+        {
+            return try .bilinearGpu(map.width, map.height, device)
+        }
+
+        return try .rearrangedGpu(map, device)
     }
 
     internal mtd const nearestPixelMap(width, height: s32)->ImagePixelMap fail

@@ -76,3 +76,10 @@ using Core
     Swag.require(error.value() is ImageProcessingError)
     assertRearrangedImage(ref unsupported, ref before)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedTransparentColor(device)
+}

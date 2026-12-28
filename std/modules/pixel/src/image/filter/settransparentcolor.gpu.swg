@@ -1,5 +1,7 @@
 #global #[Swag.StrictSafety]
 
+using Core
+
 private struct TransparentColorPush
 {
     pixels:        Gpu.Canvas.Elements!{u32}
@@ -33,15 +35,84 @@ private func setTransparentColorShader(push: TransparentColorPush)
     }
 }
 
+private struct TransparentPackedPush
+{
+    source:            Gpu.Canvas.ConstElements!{u32}
+    target:            Gpu.Canvas.Elements!{u32}
+    groups, gridWidth: u32
+    format:            u32
+    replacement:       [4] u32
+}
+
+// The eager half path widens and stores every logical sample, including NaNs.
+private func storedHalfPair(word: u32)->u32
+{
+    return floatToHalfBits(halfBitsToFloat(word & 0xFFFF)) | (floatToHalfBits(halfBitsToFloat(word >> 16)) << 16)
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func setTransparentPackedShader(push: TransparentPackedPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    let group = cell.y * push.gridWidth + cell.x
+    if cell.x >= push.gridWidth or group >= push.groups
+    {
+        return
+    }
+
+    switch push.format
+    {
+    case cast(u32, PixelFormat.GrayAlpha8):
+        // Two pixels share the same destination word. A single invocation owns both.
+        let source = push.source[group]
+        var result = source
+        for lane in 2_u32
+        {
+            let shift = lane * 16
+            if (source >> (shift + 8)) & 255 == 0
+            {
+                result = (result & ~(255_u32 << shift)) | ((push.replacement[0] & 255) << shift)
+            }
+        }
+        push.target[group] = result
+
+    case cast(u32, PixelFormat.GrayAlpha16):
+        let source = push.source[group]
+        push.target[group] = source >> 16 == 0 ? push.replacement[0] : source
+
+    case cast(u32, PixelFormat.RGBA16), cast(u32, PixelFormat.RGBAF16):
+        let at = group * 2
+        let rg = push.source[at]
+        let ba = push.source[at + 1]
+        let half = push.format == cast(u32, PixelFormat.RGBAF16)
+        let alpha = ba >> 16
+        let zero = half ? alpha & 0x7FFF == 0 : alpha == 0
+        push.target[at] = zero ? push.replacement[0] : half ? storedHalfPair(rg) : rg
+        push.target[at + 1] = zero ? push.replacement[1] | (ba & 0xFFFF0000) : half ? storedHalfPair(ba) : ba
+
+    case cast(u32, PixelFormat.RGBAF32):
+        let at = group * 4
+        let alpha = push.source[at + 3]
+        let zero = alpha & 0x7FFFFFFF == 0
+        for channel in 3_u32
+        {
+            push.target[at + channel] = zero ? push.replacement[channel] : push.source[at + channel]
+        }
+        push.target[at + 3] = alpha
+
+    default: break
+    }
+}
+
 public impl Image
 {
     // Replaces fully transparent pixel colors and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu accepts RGBA8 and BGRA8 in either
-    // alpha association. It uses the native straight-alpha conversion and preserves each
-    // alpha byte. If supplied, the hardware compute device is borrowed for this call.
-    // Success sets the alpha association to Straight. Failure preserves the input pixels and
-    // alpha association.
+    // Cpu and Auto use the eager implementation. Gpu accepts RGBA8 and BGRA8 in either alpha
+    // association, plus straight GrayAlpha8, GrayAlpha16, RGBA16, RGBAF16 and RGBAF32.
+    // It uses the native packing and straight-alpha conversion. A supplied hardware compute
+    // device is borrowed. Success sets the alpha association to Straight. Failure preserves
+    // the input pixels and alpha association.
     mtd setTransparentColor(color: Color, placement: Swag.ComputePlacement,
                              device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -53,7 +124,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkAlphaGpu()
+        try .checkTransparentColorGpu()
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -78,14 +149,40 @@ impl Image
         where lends me
         where waits
     {
-        try .checkAlphaGpu()
+        try .checkTransparentColorGpu()
         try .setTransparentColorOnDevice(color, device)
+    }
+
+    private mtd const checkTransparentColorGpu() fail
+    {
+        if .hasFastByteAdjustment()
+        {
+            try .checkAlphaGpu()
+            return
+        }
+
+        try .checkPixelMapCompute()
+        if .alphaMode == .Straight
+        {
+            switch .pixelFormat
+            {
+            case .GrayAlpha8, .GrayAlpha16, .RGBA16, .RGBAF16, .RGBAF32: return
+            default: break
+            }
+        }
+        fail ImageProcessingError{"GPU transparent color requires a supported packed alpha format"}
     }
 
     private mtd setTransparentColorOnDevice(color: Color, device: Gpu.IDevice) fail
         where lends me
         where waits
     {
+        if not .hasFastByteAdjustment()
+        {
+            try .setTransparentPackedOnDevice(color, device)
+            return
+        }
+
         var table: ImageComputeBuffer
         defer if table.handle.id { releaseImageComputeBuffer(device, table) }
         if .alphaMode == .Premultiplied
@@ -108,5 +205,31 @@ impl Image
         try compute.dispatchBufferBytes(Swag.Shader.of!{TransparentColorPush}(setTransparentColorShader),
                                         .pixels.toSlice(), bind, push.width, push.height)
         .alphaMode = .Straight
+    }
+
+    private mtd setTransparentPackedOnDevice(color: Color, device: Gpu.IDevice) fail
+        where lends me
+        where waits
+    {
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
+        defer releaseImageComputeBuffer(device, input)
+
+        var replacement: [4] u32
+        var value = .sampleValue(color)
+        value.a = 0
+        writePixelValue(Slice.asMutableBytes(replacement), .pixelFormat, value)
+        let pixels = cast(u32, .width) * cast(u32, .height)
+        let groups = .pixelFormat == .GrayAlpha8 ? (pixels + 1) / 2 : pixels
+        let width = Math.min(groups, 4096_u32)
+        let height = (groups + width - 1) / width
+        let push = TransparentPackedPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
+                                          groups: groups, gridWidth: width, format: cast(u32, .pixelFormat), replacement: replacement}
+        let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->TransparentPackedPush
+        {
+            var parameters = push
+            parameters.target = target
+            return parameters
+        }
+        try .writePackedCompute(Swag.Shader.of!{TransparentPackedPush, .Compute}(setTransparentPackedShader), bind, width, height, device)
     }
 }

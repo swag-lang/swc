@@ -28,6 +28,7 @@ func verifyVulkanTransparentColor(hardware: bool) fail
             assertRearrangedImage(ref actual, ref reference)
         }
     }
+    try verifyPackedTransparentColor(device, hardware ? device : null)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

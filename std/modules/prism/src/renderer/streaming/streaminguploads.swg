@@ -279,6 +279,7 @@ internal impl Renderer
                         fail error
                     }
 
+                    textures.loader.grantPeerStagingProgress()
                     blockedBase = blockedBase or upload.urgent
                     continue
                 }
@@ -319,6 +320,7 @@ internal impl Renderer
 
                 // Leave the published level usable until its replacement can be written.
                 .releaseBlockedMeshDelivery(geometry, delivery)
+                geometry.loader.grantPeerStagingProgress()
                 blockedBase = blockedBase or upload.urgent
                 continue
             }

@@ -450,7 +450,10 @@ internal struct MeshStreaming
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
-    previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
+    previousDemand:  Array!{MeshClusterLoad}       // Live pages queued when a demand batch ends.
+    retiringDemand:  Array!{MeshClusterLoad}       // Older pages being considered in bounded slices.
+    nextRetiring:    u64                           // Resume retirement here across frames.
+    retirementPending: bool                       // A bounded pass left older pages to service.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
     clusterRetries:  bool                          // Whether some mesh waits to read its clusters again.
@@ -549,6 +552,7 @@ internal impl MeshStreaming
 
         if scheduler
         {
+            result.loader.shareStagingBudget(ref scheduler.stagingBudget)
             result.planner = Memory.new!{MeshPlanner}()
             result.planner.scheduler = scheduler
 
@@ -612,6 +616,10 @@ internal impl MeshStreaming
         let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
         .loader.profileCapture = capture
+        if let scheduler = .planner?.scheduler
+        {
+            .loader.shareStagingBudget(ref scheduler.stagingBudget)
+        }
         for pack in .retiredPacks
         {
             Memory.delete(pack)
@@ -644,6 +652,9 @@ internal impl MeshStreaming
         .byPrimitive.clear()
         .clusterDemand.clear()
         .previousDemand.clear()
+        .retiringDemand.clear()
+        .nextRetiring = 0
+        .retirementPending = false
         .shadowClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
@@ -1701,37 +1712,25 @@ internal impl MeshStreaming
         }
     }
 
+    mtd const hasPreviousClusterDemand()->bool => .nextRetiring < .retiringDemand.count or not .previousDemand.isEmpty()
+
     mtd resetClusterDemand()
         where ends .clusterDemand
     {
-        // A busy loader or a full upload budget can skip the previous admission.
-        // Carry its outstanding pages forward until the device can retire them.
-        for load in .previousDemand
-        {
-            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
-            if not cluster.wanted
-            {
-                .clusterDemand.add(load)
-                cluster.wanted = true
-            }
-        }
-
-        // Keep only pages that can use space or still own a request. Cold demand is
-        // already visited here to reset its priority, and has nothing to retain or retire.
-        var retained = 0_u64
-        for load, index in .clusterDemand
+        // Queue each live page once. Pages waiting for their turn remain queued across
+        // new demand batches and across frames that skip admission entirely.
+        for load in .clusterDemand
         {
             let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
             cluster.wanted   = false
             cluster.priority = 0
             if cluster.holdsResources()
             {
-                if retained != index
+                if not cluster.queuedPrevious
                 {
-                    .clusterDemand[retained] = load
+                    .previousDemand.add(load)
+                    cluster.queuedPrevious = true
                 }
-
-                retained += 1
             }
             else
             {
@@ -1739,10 +1738,6 @@ internal impl MeshStreaming
             }
         }
 
-        .clusterDemand.resize(retained)
-        var previous = #move .previousDemand
-        .previousDemand = #move .clusterDemand
-        .clusterDemand  = #move previous
         .clusterDemand.clear()
         .plans += 1
         .retryClusters()
@@ -2398,6 +2393,11 @@ impl Renderer
 
             if active and streamed.stage == .Dormant
             {
+                if streaming.active.items.isEmpty()
+                {
+                    streaming.loader.setStagingReuse(true)
+                }
+
                 streaming.active.add(index)
                 if streamed.priority > 0
                 {
@@ -2412,6 +2412,11 @@ impl Renderer
             {
                 streaming.stop(index)
                 streaming.active.remove(index)
+                if streaming.active.items.isEmpty()
+                {
+                    streaming.loader.setStagingReuse(false)
+                }
+
                 .retireMeshClusters(streaming, index)
                 .releaseLevels(streamed.primitive)
                 let gpu = ref .primitives[streamed.primitive]

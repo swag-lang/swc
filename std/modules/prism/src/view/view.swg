@@ -63,9 +63,10 @@ private struct PendingViewPick
 
 internal struct RenderedViewFrame
 {
-    request:  FrameRequest
-    players:  Array!{AnimationPlayer}
-    mirrored: bool
+    request:    FrameRequest
+    players:    Array!{AnimationPlayer}
+    mirrored:   bool
+    pickRegion: ViewPickRegion
 }
 
 // Renders one scene on a dedicated thread with its own device, for a user interface.
@@ -119,6 +120,10 @@ struct View
     overlays:         Array!{IRenderOverlay}
     overlaysSet:      bool            // Whether `overlays` changed since the worker last took them.
     players:          Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    panes:            Array!{ViewPane}            // Panes following frames are split into; empty for one.
+    paneWireframes:   Array!{IRenderOverlay}      // Overlays of the panes that ask for the wireframe.
+    panesSet:         bool                        // Whether the panes changed since the worker last took them.
+    panePivot:        f32                         // Distance of the point the derived panes turn around, or zero.
     playersSet:       bool            // Whether `players` changed since the worker last took them.
     environment:      Pixel.Image     // Radiance panorama waiting to be baked; empty for the studio.
     relight:          bool            // Whether `environment` changed since the worker last took it.
@@ -999,6 +1004,7 @@ internal impl View
         var worlds:        ViewWorlds
         var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
+        var pickCopy:      ViewPickCopy
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
@@ -1024,6 +1030,10 @@ internal impl View
         // request and prepares the next frame, which completes this one before its own device jobs
         // start. This thread uses the device itself only once the frames are complete and the
         // device thread is done (`presenting`), so the device is used by one thread at a time.
+        var panes:          Array!{ViewPane}
+        var paneWireframes: Array!{IRenderOverlay}
+        var paneDevice:     ViewPaneDevice
+        var panePivot:      f32
         view.deviceThread.start("Prism Device")
         defer view.deviceThread.close()
         renderer.deviceThread = ref view.deviceThread
@@ -1032,7 +1042,9 @@ internal impl View
             // A frame still drawn borrows the target, the overlays and `output`.
             renderer.finishFrames()
             output.presenting.wait()
+            paneDevice.release(ref renderer, device)
             output.published.notifier.close()
+            pickCopy.release(device)
             output.published.readback.release(device)
         }
 
@@ -1056,7 +1068,9 @@ internal impl View
             }
 
             var woke = true
-            if output.published.notifier.signaledTicket() == observed or renderer.hasFrameInFlight()
+            let notified = output.published.notifier.signaledTicket()
+            let pickReady = pickCopy.pending() and notified >= pickCopy.readback.ticket.value
+            if not pickReady and (notified == observed or renderer.hasFrameInFlight())
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -1076,6 +1090,39 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
+            if pickCopy.pending()
+            {
+                var failed = false
+                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
+                {
+                    failed = true
+                }
+
+                if failed or signaled >= pickCopy.readback.ticket.value
+                {
+                    renderer.finishFrames()
+                    output.presenting.wait()
+                    if failed
+                    {
+                        pickCopy.cancel()
+                    }
+                    else
+                    {
+                        Sync.scopedLock(ref view.mutex)
+                        if view.scene
+                        {
+                            pickCopy.cancel()
+                        }
+                    }
+
+                    pickCopy.publish(view, device)
+                    if failed
+                    {
+                        pickCopy.release(device)
+                    }
+                }
+            }
+
             if signaled != observed and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()
@@ -1133,9 +1180,19 @@ internal impl View
                 }
 
                 pickRequests.clear()
-                for pending in view.picks where not pending.ready
+                if pickCopy.pending()
                 {
-                    pickRequests.add(pending.request)
+                    if newScene
+                    {
+                        pickCopy.cancel()
+                    }
+                }
+                else
+                {
+                    for pending in view.picks where not pending.ready
+                    {
+                        pickRequests.add(pending.request)
+                    }
                 }
 
                 requested = view.requested
@@ -1189,6 +1246,17 @@ internal impl View
                     view.relight   = false
                 }
 
+                panePivot = view.panePivot
+                if view.panesSet
+                {
+                    panes.clear()
+                    panes.add(view.panes.toSlice())
+                    paneWireframes.clear()
+                    paneWireframes.add(view.paneWireframes.toSlice())
+                    view.panesSet = false
+                    newOverlays   = true
+                }
+
                 if view.overlaysSet
                 {
                     overlays.clear()
@@ -1226,22 +1294,33 @@ internal impl View
             {
                 let published = ref output.published
                 var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
-                if not newScene
+                var canRead = true
+                catch published.notifier.check("start a pick copy")
+                {
+                    canRead = false
+                }
+
+                if not newScene and canRead
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
-                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick)
+                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                         break
                     }
                 }
 
-                view.publishPick(pick.serial, result)
+                pickCopy.offer(view, pick.serial, result)
+                if pickCopy.pending()
+                {
+                    published.notifier.watch(TargetReadback.Slots, pickCopy.readback.ticket)
+                    break
+                }
             }
 
             // Release the overlays no longer drawn, and remember the new ones.
             for index in reversed(known.count)
             {
-                if known[index] != hudOverlay and not overlays.contains(known[index])
+                if known[index] != hudOverlay and not overlays.contains(known[index]) and not paneWireframes.contains(known[index])
                 {
                     known[index].release(device)
                     known.removeAt(index)
@@ -1251,6 +1330,21 @@ internal impl View
             for overlay in overlays where not known.contains(overlay)
             {
                 known.add(overlay)
+            }
+
+            for overlay in paneWireframes where not known.contains(overlay)
+            {
+                known.add(overlay)
+            }
+
+            if panes.isEmpty()
+            {
+                if paneDevice.views.count
+                {
+                    renderer.finishFrames()
+                    output.presenting.wait()
+                    paneDevice.release(ref renderer, device)
+                }
             }
 
             drawn.clear()
@@ -1343,6 +1437,7 @@ internal impl View
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
+            frame.pickRegion = viewPickRegion(panes.toSlice(), request.width, request.height)
             var overlapped = false
             if failure.isEmpty()
             {
@@ -1368,14 +1463,40 @@ internal impl View
                     frame.readback = true
                     output.published.reserveReadback()
 
-                    // A picking frame reads its picking target back at once; another frame goes on
-                    // while the next one prepares.
-                    overlapped = not request.picking
+                    // A picking frame reads its picking target back at once, and a split frame is
+                    // drawn before the next one prepares; another frame goes on meanwhile.
+                    overlapped = not request.picking and panes.isEmpty()
                     let completed: func||(string) = func|view, vulkan, ref renderer, ref output|(failure: string)
                     {
                         output.complete(view, ref renderer, vulkan, failure)
                     }
 
+                    if not panes.isEmpty()
+                    {
+                        renderer.finishFrames()
+                        output.presenting.wait()
+                        let slot  = worlds.nextSlot()
+                        let world = ref worlds.slots[slot].world
+                        work.extract(ref worlds, profiler)
+                        worlds.prepare(view, ref renderer, mirrored, slot)
+                        worlds.slots[slot].serial = request.serial
+                        if work.asksDevice()
+                        {
+                            failure = work.apply(ref renderer, view, vulkan, ref output.swappedPipelines)
+                        }
+
+                        let draw = RenderView{
+                            camera: request.camera,
+                            target: target,
+                            settings: request.settings,
+                            background: request.background,
+                            waterBodies: scene.waterSurfaces.toSlice(),
+                            waterTime: request.waterTime,
+                            overlays: drawn.toSlice()}
+                        try paneDevice.render(ref renderer, device, world, panes.toSlice(), paneWireframes.toSlice(), draw, width, height, panePivot)
+                    }
+                    else
+                    {
                     try renderViewRequest(ref renderer,
                                           ref worlds,
                                           mirrored,
@@ -1389,6 +1510,7 @@ internal impl View
                                           ref work,
                                           vulkan,
                                           ref output)
+                    }
                 } as error
                 {
                     overlapped = false

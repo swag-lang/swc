@@ -230,7 +230,7 @@ internal impl WorldChanges
             // The producer omits slot records for the removed suffix, but its log still names the slots.
             for slot in .log where slot >= .slotCount
             {
-                target.irradianceSlots.remove(slot)
+                target.updateBakedIrradiance(slot, 0)
                 target.deformationSerials.remove(slot)
             }
         }

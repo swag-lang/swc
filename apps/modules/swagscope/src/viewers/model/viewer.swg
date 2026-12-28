@@ -339,6 +339,66 @@ struct RenderModeChoice
     mode:    ShowMode
 }
 
+// How the frame of a model is split between cameras, rendered in one batch of the same scene.
+enum ViewArrangement
+{
+    Single
+    Split        // The camera and the top view.
+    Quad         // The camera, then the top, front and right views.
+    Study        // The camera and an isometric view, then both in wireframe from the camera and from above.
+}
+
+struct ViewArrangementChoice
+{
+    name:        string     // Value of `layout:`.
+    arrangement: ViewArrangement
+}
+
+const ViewArrangements: [?] ViewArrangementChoice = [
+    {"single", .Single},
+    {"split",  .Split},
+    {"quad",   .Quad},
+    {"study",  .Study}]
+
+private const SplitPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 1}, projection: .Camera},
+    {region: {0.5, 0, 0.5, 1}, projection: .Top}]
+
+private const QuadPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 0.5}, projection: .Top},
+    {region: {0.5, 0, 0.5, 0.5}, projection: .Camera},
+    {region: {0, 0.5, 0.5, 0.5}, projection: .Front},
+    {region: {0.5, 0.5, 0.5, 0.5}, projection: .Right}]
+
+private const StudyPanes: [?] Prism.ViewPane = [
+    {region: {0, 0, 0.5, 0.5}, projection: .Camera},
+    {region: {0.5, 0, 0.5, 0.5}, projection: .Isometric},
+    {region: {0, 0.5, 0.5, 0.5}, projection: .Camera, wireframe: true},
+    {region: {0.5, 0.5, 0.5, 0.5}, projection: .Top, wireframe: true}]
+
+func arrangementPanes(arrangement: ViewArrangement)->[..] const Prism.ViewPane
+{
+    switch arrangement
+    {
+    case .Split: return SplitPanes
+    case .Quad:  return QuadPanes
+    case .Study: return StudyPanes
+    default:     return []
+    }
+}
+
+func arrangementLabel(arrangement: ViewArrangement)->string
+{
+    let strings = texts()
+    switch #complete arrangement
+    {
+    case .Single: return strings.cmd_SingleView
+    case .Split:  return strings.cmd_SplitViews
+    case .Quad:   return strings.cmd_QuadViews
+    case .Study:  return strings.cmd_StudyViews
+    }
+}
+
 // The quality levels first, then the pictures that are not the lit model: one choice, one check.
 const RenderModes: [?] RenderModeChoice = [
     {"low",            .Low,       .Lit},
@@ -588,6 +648,7 @@ private struct LoadedModel
     summary:                    Prism.SceneSummary
     views:                      DebugViews
     debug:                      maybe *Prism.DebugDraw.Overlay
+    wires:                      maybe *Prism.DebugDraw.Overlay
     triangleCount:              u64
     sunlight:                   f32
     importedAt:                 u64
@@ -604,7 +665,11 @@ private struct LoadedModel
 
 private impl LoadedModel
 {
-    mtd opDrop() => Memory.delete(.debug)
+    mtd opDrop()
+    {
+        Memory.delete(.debug)
+        Memory.delete(.wires)
+    }
 }
 
 // The UI sees render completions on its own ticks. Sampling the camera with
@@ -675,6 +740,9 @@ struct ModelView
     debug:                      maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:                       maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     views:                      DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
+    wires:                      maybe *Prism.DebugDraw.Overlay     // The wireframe alone, borrowed by the view as `debug` is.
+    wiresShown:                 bool                               // Whether the whole frame draws the wireframe.
+    arrangement:                ViewArrangement                    // How the frame is split between cameras.
     load:                       Viewer.BackgroundLoad!{LoadedModel}
     skyLoad:                    Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:             bool
@@ -998,6 +1066,8 @@ impl ModelView
         .views         = #move model.views
         .debug         = model.debug
         model.debug    = null
+        .wires         = model.wires
+        model.wires    = null
         .views.show(.settings)
         .prepareAnimation()
 
@@ -1010,8 +1080,8 @@ impl ModelView
             view.setEnvironment(#move sky)
         }
 
-        let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
-        view.setOverlays(overlays)
+        .applyOverlays()
+        .applyArrangement()
         view.setRenderSettings(.frameSettings())
         view.setScene(#move model.scene)
         .stale = true
@@ -1105,11 +1175,18 @@ impl ModelView
 
         .grid!.set(.gridSettings())
         .views.show(.settings)
+        if .settings.isOn(.Wireframe) != .wiresShown
+        {
+            .applyOverlays()
+        }
+
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera    = .frameCamera()
         let waterTime = .summary.counts.waterSurfaces ? cast(f64, Time.monotonicMilliseconds() - .waterStarted) * 0.001 : 0.0
+        // The requested target is brought near the eye; the panes keep turning around the orbit's.
+        .view.setPanePivot(.camera.distance)
         let serial    = .view.request(camera, width, height, background, false, waterTime)
         .frameCameras[serial % .frameCameras.count] = .cameraRevision
         .requestedFrame  = serial
@@ -2101,6 +2178,47 @@ impl ModelView
                        shortcut: state.shortcut)
     }
 
+    // Hands the view what the whole frame draws over the scene.
+    mtd applyOverlays()
+    {
+        .wiresShown = .settings.isOn(.Wireframe)
+        var overlays: Array!{Prism.IRenderOverlay}
+        overlays.add(unwrap .debug)
+        overlays.add(unwrap .grid)
+        if .wiresShown
+        {
+            overlays.add(unwrap .wires)
+        }
+
+        let view = unwrap .view
+        view.setOverlays(overlays.toSlice())
+    }
+
+    // Splits the frame between the cameras of the arrangement. The wireframe overlay stays
+    // listed in every arrangement, so that the view keeps it between them.
+    mtd applyArrangement()
+    {
+        let wires: [1] Prism.IRenderOverlay = [unwrap .wires]
+        let view = unwrap .view
+        view.setPanes(arrangementPanes(.arrangement), wires)
+    }
+
+    mtd setArrangement(arrangement: ViewArrangement)
+    {
+        if arrangement == .arrangement
+        {
+            return
+        }
+
+        .arrangement = arrangement
+        if .view and .wires
+        {
+            .applyArrangement()
+        }
+
+        .gridChanged()
+    }
+
     // Turns `option` on or off, and draws the scene again.
     mtd setSwitch(option: ViewSwitch, on: bool)
     {
@@ -2239,6 +2357,17 @@ impl ModelView
             entries.addCommand(ModelCommands.ReplayAnimation, me)
         }
 
+        for choice in ViewArrangements
+        {
+            entries.addOptionInvocation(ModelCommands.ViewLayout,
+                                        "layout",
+                                        String.from(choice.name),
+                                        arrangementLabel(choice.arrangement),
+                                        .FitView,
+                                        checked: .arrangement == choice.arrangement,
+                                        disabled: .paintedFrames == 0)
+        }
+
         if entries.collectingCommands
         {
             for id in ModelCommands.Parameterized
@@ -2333,7 +2462,13 @@ impl IWnd for ModelView
 
         .closing.wait()
 
-        // The view released the debug drawing on its thread when it closed.
+        // The view released the debug drawings on its thread when it closed.
+        if let wires = .wires
+        {
+            Memory.delete(wires)
+            .wires = null
+        }
+
         if let debug = .debug
         {
             Memory.delete(debug)
@@ -2863,8 +2998,10 @@ private func loadModel(fileName: string)->LoadedModel fail
     result.unrealReport.placedTriangles = result.triangleCount
     result.sunlight      = directionalIlluminance(ref result.scene)
     let debug = Memory.new!{Prism.DebugDraw.Overlay}()
+    let wires = Memory.new!{Prism.DebugDraw.Overlay}()
     result.debug = debug
-    result.views.attach(debug)
+    result.wires = wires
+    result.views.attach(debug, wires)
     if not Swag.isCancelled()
     {
         result.views.build(ref result.scene, result.summary.authored.sceneRadius, {})

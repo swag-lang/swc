@@ -342,6 +342,13 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     for pack, step in packs
     {
         let mount = expect cells.mountPack(pack)
+        if not step
+        {
+            // The color payload exceeds this shared window. Its read and the mesh
+            // still have to complete while the filler blocks its GPU upload.
+            (unwrap renderer.streamScheduler).stagingBudget.limit = 2 * MiB
+        }
+
         Swag.require(mount.firstMesh == step and mount.meshCount == 1)
         if step
         {
@@ -359,10 +366,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
             let denied = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device, initialDenials|()->bool
             {
                 expect renderer.render(world, deref camera, target, {})
-                return device.stats().budgetDenials > initialDenials
+                return device.stats().budgetDenials > initialDenials and renderer.meshStreamingStats().resident == 1
             }
 
-            Threading.waitUntil("the filler denies the replacement its memory", denied)
+            Threading.waitUntil("the mesh base arrives while the filler denies the texture", denied)
             Swag.require(not cells.isReady(step))
             Swag.require(device.stats().peakAllocatedBytes <= Budget)
             expect gpu.writeBuffer(filler, 0, [1_u8, 2, 3, 4])
@@ -413,6 +420,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         }
     })
     Swag.require(renderer.imageStreamingStats().resident == 0 and renderer.meshStreamingStats().residentBytes == 0)
+    let meshStaging  = (unwrap renderer.meshStreaming).loader.stats().stagingCapacity
+    let imageStaging = (unwrap renderer.imageStreaming).loader.stats().stagingCapacity
+    Console.printf("unmounted world staging: % mesh bytes, % image bytes\n", meshStaging, imageStaging)
+    Swag.require(meshStaging == 0 and imageStaging == 0, "inactive streamers kept their staging arenas")
     Console.printf("world packs: % byte budget, % byte peak, % denied commitments\n", Budget, stats.peakAllocatedBytes, stats.budgetDenials)
 }
 

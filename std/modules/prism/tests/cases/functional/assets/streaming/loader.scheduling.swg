@@ -127,3 +127,143 @@ using Core, Swag
     Swag.require(loader.state(request) == .Ready and cast(string, loader.data(request)) == "ready")
     Swag.require(Swag.atomicLoad(ref attempts) == 2)
 }
+
+// An inactive streamer releases cached blocks immediately and returns a borrowed
+// block only after the cancelled decoder has stopped using it.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    source.add("cached", "cached")
+    var bytes: [8192] u8
+    bytes[0] = 33
+    source.add("live", bytes)
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Inactive staging", decodeWorkers: 1)
+    let cached = loader.request({source: ref source, resource: "cached", size: 6})
+    loader.waitFor(cached)
+    loader.release(cached)
+    Swag.require(loader.stats().stagingCapacity == 4096)
+
+    var entered = Sync.Event.create()
+    var leave   = Sync.Event.create()
+    let live = loader.request({source: ref source, resource: "live", size: 8192,
+                                decode: func|ref entered, ref leave|(context: *Streaming.DecodeContext)
+    {
+        entered.signal()
+        leave.wait()
+        Swag.require(context.input[0] == 33)
+    }})
+    defer leave.signal()
+    Swag.require(expect entered.waitFor(30_s))
+    Swag.require(loader.stats().stagingCapacity == 12288)
+
+    loader.setStagingReuse(false)
+    Swag.require(loader.stats().stagingCapacity == 8192)
+    loader.release(live)
+    leave.signal()
+    Threading.waitUntil("the inactive loader returns the last staging block", func|loader = ref loader|()->bool
+    {
+        let stats = loader.stats()
+        return stats.decoding == 0 and stats.stagingCapacity == 0
+    })
+    Swag.require(loader.state(live) == .Released)
+
+    loader.setStagingReuse(true)
+    let resumed = loader.request({source: ref source, resource: "cached", size: 6})
+    loader.waitFor(resumed)
+    loader.release(resumed)
+    Swag.require(loader.stats().stagingCapacity == 4096)
+}
+
+// Both loaders share one staging ceiling, and a release wakes the independently
+// dispatched loader without relying on a frame pump.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var source: Streaming.MemorySource
+    var payload: [12288] u8
+    payload[0] = 62
+    source.add("payload", payload)
+    var budget = Streaming.StagingBudget{limit: 8192}
+    var first  = Streaming.Loader.create({submitOnWorker: true, stagingBudget: 16384})
+    var second = Streaming.Loader.create({submitOnWorker: true, stagingBudget: 16384})
+    first.shareStagingBudget(ref budget)
+    second.shareStagingBudget(ref budget)
+
+    for size in [8192_u64, 12288]
+    {
+        let held = first.request({source: ref source, resource: "payload", size: size})
+        first.waitFor(held)
+        Swag.require(first.stats().stagingBytes == size)
+        let other = second.request({source: ref source, resource: "payload", size: 4096})
+        Swag.require(second.state(other) == .Queued and second.stats().stagingBytes == 0)
+        first.release(held)
+
+        Threading.waitUntil("the released shared reservation wakes the other loader", func|second = ref second, other|()->bool
+        {
+            return second.state(other) == .Ready
+        })
+        Swag.require(second.data(other)[0] == 62 and second.stats().stagingBytes == 4096)
+        Swag.require(first.stats().stagingCapacity == 0)
+        second.release(other)
+        Swag.require(first.stats().stagingBytes == 0 and second.stats().stagingBytes == 0)
+    }
+
+    let blocked = first.request({source: ref source, resource: "payload", size: 8192})
+    first.waitFor(blocked)
+    let alternate = second.request({source: ref source, resource: "payload", size: 4096})
+    Swag.require(second.state(alternate) == .Queued and first.holdsStalledReadStaging(blocked))
+    first.grantPeerStagingProgress()
+    second.waitFor(alternate)
+    Swag.require(first.stats().stagingBytes == 8192 and second.stats().stagingBytes == 4096)
+    let queued = first.request({source: ref source, resource: "payload", size: 4096})
+    second.grantPeerStagingProgress()
+    Swag.require(first.state(queued) == .Queued)
+    second.release(alternate)
+    first.release(blocked)
+    first.waitFor(queued)
+    Swag.require(first.state(queued) == .Ready)
+    first.release(queued)
+
+    var pending: Streaming.Request
+    scope
+    {
+        var closing = Streaming.Loader.create({submitOnWorker: true})
+        closing.shareStagingBudget(ref budget)
+        let retained = closing.request({source: ref source, resource: "payload", size: 8192})
+        closing.waitFor(retained)
+        pending = second.request({source: ref source, resource: "payload", size: 4096})
+        Swag.require(second.state(pending) == .Queued)
+    }
+
+    Threading.waitUntil("destroying a loader refunds its staging reservation", func|second = ref second, pending|()->bool
+    {
+        return second.state(pending) == .Ready
+    })
+    second.release(pending)
+
+    // Independent dependency chains can each make progress even with their parents held.
+    let firstSource = first.request({source: ref source, resource: "payload", size: 4096})
+    let secondSource = second.request({source: ref source, resource: "payload", size: 4096})
+    first.waitFor(firstSource)
+    second.waitFor(secondSource)
+    let firstChild  = first.request({source: ref source, resource: "payload", size: 4096, after: [firstSource]})
+    first.waitFor(firstChild)
+    let secondChild = second.request({source: ref source, resource: "payload", size: 4096, after: [secondSource]})
+    Swag.require(second.state(secondChild) == .Queued)
+    first.release(firstChild)
+    first.release(firstSource)
+    second.waitFor(secondChild)
+    Swag.require(second.state(secondChild) == .Ready)
+    second.release(secondChild)
+    second.release(secondSource)
+    Swag.require(first.stats().stagingBytes == 0 and second.stats().stagingBytes == 0)
+}

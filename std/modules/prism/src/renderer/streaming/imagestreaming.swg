@@ -327,6 +327,7 @@ internal impl ImageStreaming
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
         {
+            result.loader.shareStagingBudget(ref scheduler.stagingBudget)
             result.planner = Memory.new!{ImagePlanner}()
             result.planner.scheduler = scheduler
         }
@@ -401,6 +402,7 @@ internal impl ImageStreaming
 
         .images.clear()
         .active.clear()
+        .loader.setStagingReuse(false)
         .imageCount = 0
         .uses.clear()
         .useFirst.clear()
@@ -548,6 +550,11 @@ internal impl ImageStreaming
         image.cook.maxDecodedBytes = file.maxDecodedBytes
         if active
         {
+            if .active.items.isEmpty()
+            {
+                .loader.setStagingReuse(true)
+            }
+
             .active.add(index)
             .begin(image, stamps)
         }
@@ -1331,6 +1338,11 @@ impl Renderer
 
         if active
         {
+            if streaming.active.items.isEmpty()
+            {
+                streaming.loader.setStagingReuse(true)
+            }
+
             streaming.active.add(index)
             image.stage = .Paused
             streaming.setPriority(index, image.priority)
@@ -1343,6 +1355,11 @@ impl Renderer
         image.readRetry    = 0
         image.cook.enabled = image.cook.cacheable     // A pack may be published before the next activation.
         streaming.active.remove(index)
+        if streaming.active.items.isEmpty()
+        {
+            streaming.loader.setStagingReuse(false)
+        }
+
         streaming.loader.release(image.head)
         image.head = {}
         .releaseImageLevels(index, image)

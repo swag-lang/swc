@@ -2309,20 +2309,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   timestamp. Verify tracing overhead and a return to the expected idle owners after teardown.
 - Related: std.prism.streaming.010, std.prism.streaming.090
 
-### std.prism.streaming.167 — Resolve conflicting manual and automatic residency targets
-
-- Tags: #design #test #robustness #memory #gpu #3d #streaming
-- Next: Extend memorybudgets.swg with a 4,096 MiB local budget and usage, 2,048 MiB
-  streamed and a manual 1,504 MiB mesh target. Reverse the override, pin both budgets,
-  then restore automatic control. Sweep the 192 MiB floor and 16 MiB rounding boundaries.
-- Evidence: StreamingBudgets.beside can retain a 128 MiB image floor here. Combined targets
-  exceed the 1,536 MiB share by 96 MiB before a physical allocation is attempted.
-- Done when: Define which target yields and expose any infeasible minimum or explicit
-  overcommit to the caller. Preserve the manual contract and render reserve. Test zero
-  available bytes, missing telemetry, small increases and immediate reductions without
-  oscillating between adjacent mip levels.
-- Related: std.prism.streaming.030, std.prism.streaming.045, std.prism.streaming.068
-
 ### std.prism.streaming.168 — Derive pressure from the heap an upload can use
 
 - Tags: #optim #test #validate #robustness #memory #gpu #3d #streaming
@@ -2335,7 +2321,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and a driver without measured budgets. Avoid repeated impossible admissions, retain
   drawable bases and resume when pressure clears. Verify shared RAM is counted once on
   integrated hardware and the configured Vulkan allocation limit remains enforced.
-- Related: std.prism.streaming.166, std.prism.streaming.167
+- Related: std.prism.streaming.166
 
 ### std.prism.streaming.169 — Separate evictable detail from fixed scene storage
 
@@ -2348,7 +2334,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: Document every fixed and reclaimable category, verify each credit occurs once
   and explain any budget difference for equivalent visible assets. Correct unintended
   differences and test an all-fixed scene whose minimum exceeds the available share.
-- Related: std.prism.streaming.022, std.prism.streaming.166, std.prism.streaming.167
+- Related: std.prism.streaming.022, std.prism.streaming.166
 
 ### std.prism.streaming.170 — Bound aggregate host memory during concurrent asset preparation
 

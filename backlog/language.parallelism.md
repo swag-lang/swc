@@ -423,7 +423,8 @@ of simplicity when every useful helper needs an unchecked contract.
   proves same-index reads and strict rounding for addition, subtraction or multiplication.
   A one- or two-input f32 grid can also use immediate clamp, wrap and mirror reads under the
   same arithmetic rules. A literal `sampleOr` border is also eligible under strict FP32
-  with immediate offsets. The two-input estimate counts both uploads. A separate Linux process
+  with immediate offsets. Proven pointwise `Grid3` maps also opt in with one or two immutable
+  `f32` arrays. The two-input estimate counts both uploads. A separate Linux process
   checks that tiny work leaves Vulkan unmapped and
   that a failed selection with no ICD restarts on CPU from the original captures.
   `#cpu` bypasses selection. A bounded scope reuses the device and exact cached pipelines and remembers

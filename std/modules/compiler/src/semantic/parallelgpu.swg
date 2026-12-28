@@ -92,7 +92,7 @@ private struct AutoMap
     partition:                     u32
     locals:                        HashTable!{NameId, bool}
     sourceRead, secondRead:        bool
-    floating:                      bool
+    floating, volume:              bool
 }
 
 // Accept only the runtime neighbor methods resolved in this closure and
@@ -106,7 +106,7 @@ private func autoIndex(body: *Body, node: NodeId, map: *AutoMap)->bool
     }
 
     let tree = body.tree()
-    if not map.grid or tree.kindOf(node) != .CallExpr
+    if not map.grid or map.volume or tree.kindOf(node) != .CallExpr
     {
         return false
     }
@@ -184,7 +184,7 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     case .CallExpr:
         // Only a resolved runtime sample with literal offsets and border
         // value is total and has no observable argument evaluation.
-        if not map.grid or not map.floating or not body.isStrictFloat
+        if not map.grid or map.volume or not map.floating or not body.isStrictFloat
         {
             return .Invalid
         }
@@ -229,11 +229,10 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     }
 }
 
-private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid: bool, partition: u32, floating: bool)->bool
+private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid, volume: bool, partition: u32, floating: bool)->bool
 {
     let tree = body.tree()
-    var map  = AutoMap{index, source, second, scalar, grid, partition}
-    map.floating = floating
+    var map  = AutoMap{index, source, second, scalar, grid, partition, floating: floating, volume: volume}
     let lane = floating ? TokenKind.TypeF32 : TokenKind.TypeU32
     for node in bindings
     {
@@ -273,16 +272,18 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
            (second == 0 or map.secondRead)
 }
 
-func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue, partition: u32)->IrValue
+func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height, depth: IrValue, partition: u32)->IrValue
 {
     var target, source, second, scalar: RangeCapture
     let grid = width != NoValue
+    let volume = depth != NoValue
     let floating = captured.count != 0 and
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
     let element = floating ? Native.F32 : Native.U32
     let supportsPair = grid or floating
-    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
+    if (volume and not floating) or
+       not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element) or
        (second.name != 0 and not supportsPair) or
        (floating and source.name == 0)
     {
@@ -316,7 +317,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     {
         if program.quiet != 0 or
            program.machine.isDevice or
-           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, second.name, scalar.name, grid, partition, floating)
+           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, second.name, scalar.name, grid, volume, partition, floating)
         {
             return NoValue
         }
@@ -327,7 +328,9 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     discard loadContext(program)
-    let service = floating and grid and second.name != 0 ? "__parallelTryAutoFloatBinaryGridTransform"
+    let service = volume and second.name != 0 ? "__parallelTryAutoFloatBinaryVolumeTransform"
+                  : volume ? "__parallelTryAutoFloatVolumeTransform"
+                  : floating and grid and second.name != 0 ? "__parallelTryAutoFloatBinaryGridTransform"
                   : floating and grid ? "__parallelTryAutoFloatGridTransform"
                   : floating and second.name != 0 ? "__parallelTryAutoFloatBinaryTransform"
                   : floating ? "__parallelTryAutoFloatTransform"
@@ -357,7 +360,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
         }
 
         var inputs = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating}
-        let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, false)
+        let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, volume)
         if shader.isError()
         {
             return NoValue
@@ -380,6 +383,13 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 
             let columns = Operand.value(Native.U32, width)
             let rows    = Operand.value(Native.U32, height)
+            if volume
+            {
+                let layers = Operand.value(Native.U32, depth)
+                let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows, layers], Native.Bool, {}, node)
+                return body.scalar(placed)
+            }
+
             let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Bool, {}, node)
             return body.scalar(placed)
         }
@@ -388,6 +398,13 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
         {
             let columns = Operand.value(Native.U32, width)
             let rows    = Operand.value(Native.U32, height)
+            if volume
+            {
+                let layers = Operand.value(Native.U32, depth)
+                let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, layers, argument], Native.Bool, {}, node)
+                return body.scalar(placed)
+            }
+
             let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
             return body.scalar(placed)
         }

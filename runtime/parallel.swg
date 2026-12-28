@@ -2958,6 +2958,109 @@ internal func __parallelFloatBinaryVolumeTransform(kernel: *const ShaderCode, va
     try provider(kernel, output, left[until count], second, width, height, depth)
 }
 
+private alias ParallelAutoFloatVolumeProvider = func(*const ShaderCode, [..] f32, [..] const f32, [..] const f32, u32, u32, u32, f32) fail
+private var g_ParallelAutoFloatVolumeProvider: maybe ParallelAutoFloatVolumeProvider
+private var g_ParallelAutoFloatVolumeStatus: maybe ParallelAutoTransformStatus
+
+// Registers a scoped provider for proven strict floating-point volume maps.
+#[Swag.NoDoc]
+public func registerParallelAutoFloatVolumeProvider(provider: ParallelAutoFloatVolumeProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFloatVolumeProvider = provider
+    g_ParallelAutoFloatVolumeStatus = status
+}
+
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatVolumeTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                                   width, height, depth: u32, scalar: f32)->bool
+{
+    return tryAutoFloatVolumeMap(kernel, values, source, source[until 0], width, height, depth, scalar, false)
+}
+
+#[Swag.NoDoc]
+internal func __parallelTryAutoFloatBinaryVolumeTransform(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                                         width, height, depth: u32)->bool
+{
+    return tryAutoFloatVolumeMap(kernel, values, left, right, width, height, depth, 0, true)
+}
+
+private func tryAutoFloatVolumeMap(kernel: *const ShaderCode, values: [..] f32, left, right: [..] const f32,
+                                   width, height, depth: u32, scalar: f32, binary: bool)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    var count: u64
+    catch { count = try checkedVolumeTransformCount(values, left, width, height, depth) } as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if count == 0
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+    if binary and count > right.count
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let output = values[until count]
+    let readRight = right[until binary ? count : 0]
+    if binary
+    {
+        catch checkParallelTransform(readRight, output) as error
+        {
+            if trace { trace.decision.reason = .Unsupported }
+            return false
+        }
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoFloatVolumeProvider
+    let status = g_ParallelAutoFloatVolumeStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let uploadBytes = count * #sizeof(f32) * (binary ? 2_u64 : 1_u64)
+    let best = parallelHardwareDecision(ref profile, .PipelineReady, count, uploadBytes)
+    if best.placement != .Gpu
+    {
+        return recordAutoDecision(trace, best)
+    }
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, uploadBytes)
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, output, left[until count], readRight, width, height, depth, scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
 private alias ParallelSumProvider = func([..] const u32)->u64 fail
 private var g_ParallelSumProvider: maybe ParallelSumProvider
 

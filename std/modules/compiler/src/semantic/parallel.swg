@@ -112,16 +112,15 @@ func lowerParallelFor(body: *Body, node: NodeId)
         return
     }
 
-    // Unqualified numeric ranges and rectangles may opt in to an automatic fill or map.
+    // Unqualified numeric ranges and grids may opt in to an automatic fill or map.
     // Keep the native closure and its original captured place for either outcome.
     let captureCount = tree.childList(lambda, Slot.ClosureExpr.Captures).count
-    let candidate    = (dimensions == 0 or dimensions == 2) and
-                       flags & NodeFlag.ParallelCpu == 0 and
-                       captureCount >= (dimensions == 2 ? 2 : 1) and
+    let candidate    = flags & NodeFlag.ParallelCpu == 0 and
+                       captureCount >= (dimensions != 0 ? 2 : 1) and
                        captureCount <= 3
     var captured:  Array!{Operand}
     var partition: u32
-    let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured, width, height, partition: ref partition)
+    let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured, width, height, dimensions == 3, ref partition)
                   : width == NoValue ? evaluateValue(body, lambda)
                   : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width, gridHeight: height, isVolume: dimensions == 3)
     if low.isError() or high.isError() or closure.isError()
@@ -134,7 +133,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
     {
         // The extra anonymous grid extents belong to the native closure. Both
         // implementations use the same domain and user capture snapshots.
-        let placed = tryAutoRange(body, node, lambda, low, high, captured.toSlice()[until captureCount], width, height, partition)
+        let placed = tryAutoRange(body, node, lambda, low, high, captured.toSlice()[until captureCount], width, height, depth, partition)
         if placed != NoValue
         {
             let native = body.builder.addBlock()

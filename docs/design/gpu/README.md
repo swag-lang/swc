@@ -90,7 +90,8 @@ before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual 
 barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
 affine fills, bitwise maps and strict scalar `f32` maps into the same calculation. The `f32`
 grid path accepts one or two immutable sources and immediate neighbors with clamp, wrap,
-mirror or a literal `sampleOr` border.
+mirror or a literal `sampleOr` border. A pointwise `Swag.grid3` map may use one or two
+immutable `f32` inputs. The estimate counts every input upload and the final readback.
 `#cpu` bypasses placement.
 `Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
 `Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to

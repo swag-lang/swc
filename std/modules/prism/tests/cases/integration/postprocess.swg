@@ -108,7 +108,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 }
 
 // The complete odd-sized chain exceeds the storage range. Splitting the final level
-// preserves the displayed pixels and the stored bloom values. A tighter limit keeps metering.
+// preserves the displayed pixels and the stored bloom values. Tighter limits use a smaller
+// bloom output or keep only metering.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -146,6 +147,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let unbloomed = expect Prism.readTarget(gpu, display)
     Swag.require(reference.pixels.toSlice() != unbloomed.pixels.toSlice())
 
+    let uniform = PaintPass{pipeline, constants: {outside: {0.25, 0.125, 0.0625, 1}}}
+    showPainted(gpu, ref renderer, ref regular, display, uniform, settings, Size)
+    let uniformFull = expect Prism.readTarget(gpu, display)
+
     let limit = gpu.features().maxStorageBufferBytes
     defer Gpu.Diagnostics.setStorageBufferLimit(device, limit)
     Gpu.Diagnostics.setStorageBufferLimit(device, FinalBytes)
@@ -165,7 +170,33 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let splitImage = expect Prism.readTarget(gpu, display)
     Swag.require(splitImage.pixels.toSlice() == reference.pixels.toSlice())
 
+    const QuarterBytes = (32 * 32 + 16 * 16 + 8 * 8 + 4 * 4) * #sizeof(Vector4)
+    Gpu.Diagnostics.setStorageBufferLimit(device, QuarterBytes)
+    var quarter: RenderGraph
+    defer quarter.release(gpu)
+    showPainted(gpu, ref renderer, ref quarter, display, paint, settings, Size)
+    Swag.require(renderer.post.chainTexels * #sizeof(Vector4) == QuarterBytes,
+                 "use the quarter-size bloom while its complete chain fits")
+    let coarse = expect Prism.readTarget(gpu, display)
+    Swag.require(coarse.pixels.toSlice() != unbloomed.pixels.toSlice())
+
+    showPainted(gpu, ref renderer, ref quarter, display, uniform, settings, Size)
+    let uniformQuarter = expect Prism.readTarget(gpu, display)
+    Swag.require(uniformFull.pixels.toSlice() == uniformQuarter.pixels.toSlice(),
+                 "quarter-size bloom keeps the energy of a uniform input")
+    let coarseBuffer = quarter.buffer(renderer.post.bloomPass.chain)
+    let sums = readFloats(gpu, coarseBuffer, 0, 4, .ShaderRead)
+    Swag.require(Math.abs(sums[0] - 1) < 0.0001 and Math.abs(sums[1] - 0.5) < 0.0001 and Math.abs(sums[2] - 0.25) < 0.0001)
+
     Gpu.Diagnostics.setStorageBufferLimit(device, 16 * 1024)
+    var shortest: RenderGraph
+    defer shortest.release(gpu)
+    showPainted(gpu, ref renderer, ref shortest, display, uniform, settings, Size)
+    Swag.require(renderer.post.levels.count == 2)
+    let uniformShortest = expect Prism.readTarget(gpu, display)
+    Swag.require(uniformFull.pixels.toSlice() == uniformShortest.pixels.toSlice())
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, 16 * 1024 - 1)
     showPainted(gpu, ref renderer, ref bounded, display, paint, settings, Size)
     let fallback = expect Prism.readTarget(gpu, display)
     Swag.require(fallback.pixels.toSlice() == unbloomed.pixels.toSlice())

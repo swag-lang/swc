@@ -102,11 +102,33 @@ using Core, Core.Math
 
     limits.maxStorageBufferBytes = finalBytes - 1
     post.prepare(7681, 4321, bloom, limits: ref limits)
-    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+    Swag.require(post.levels.count == 6 and post.chainTexels > 0 and not post.splitBloom,
+                 "the quarter-size chain still fits when the final half-size level cannot be bound")
+    Swag.require(post.bloomOffset == 0 and post.bloomSpread == 0 and post.chainTexels * #sizeof(Vector4) <= limits.maxStorageBufferBytes)
 
     limits.maxStorageBufferBytes = 128 * 1024 * 1024
-    limits.maxDispatchGroups[0] = 479
+    limits.maxDispatchGroups[0] = 240
+    limits.maxDispatchGroups[1] = 135
     post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 6 and post.bloomOffset == 0 and not post.splitBloom)
+
+    // With only two levels requested, the first downsample is also the final output.
+    post.prepare(7681, 4321, {intensity: 0.025, levels: 2}, limits: ref limits)
+    Swag.require(post.levels.count == 2 and post.chainTexels == 1920_u64 * 1080)
+
+    limits.maxStorageBufferBytes = 1920_u64 * 1080 * #sizeof(Vector4)
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 2 and post.chainTexels == 1920_u64 * 1080,
+                 "drop smaller levels when their storage would exceed the quarter-size binding")
+
+    limits.maxStorageBufferBytes = 128 * 1024 * 1024
+    limits.maxDispatchGroups[0] -= 1
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+
+    limits.maxDispatchGroups[0] = 480
+    limits.maxDispatchGroups[1] = 270
+    post.prepare(7681, 4321, {intensity: 0.025, levels: 1}, limits: ref limits)
     Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
 }
 

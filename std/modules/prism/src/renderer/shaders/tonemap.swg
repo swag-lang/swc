@@ -6,10 +6,10 @@ struct TonemapPush
 {
     background:                         F32x4     // Display color shown where nothing was drawn.
     toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
-    bloomLevels:                        s32       // Total weight of the bloom levels that the upsample adds up.
+    bloomLevels:                        s32       // Total bloom weight, negative when the bloom result is at quarter resolution.
     localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
-    bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
-    post:                               F32x4     // Bloom intensity, width and height of the bloom and metering source, saturation minus one.
+    bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of the final bloom level, exposure state and local map; zero for none.
+    post:                               F32x4     // Bloom intensity, width and height of the common half-size source, saturation minus one.
     contrast:                           u32       // Two half floats for scene contrast, zero for standard local exposure.
     lutTexture:                         u32       // Texture table entry of the sRGB color LUT, or zero when it is off.
     lutControls:                        u32       // 24-bit normalized blend, then the LUT dimension in the high byte.
@@ -92,11 +92,12 @@ private func toneMapAgx(linear: F32x3, isPunchy: bool)->F32x3
     return power(Swag.max(Outset[0] * curve.x + Outset[1] * curve.y + Outset[2] * curve.z, splat3(0)), 2.2)
 }
 
-// Bilinear sample of the upsampled bloom level zero, at the center of the fragment.
+// Bilinear sample of the final bloom level at the center of the fragment.
 private func bloomAt(push: *const TonemapPush, fragment, outputSize: F32x2)->F32x3
 {
-    let size  = cast(S32x2, push.post.yz)
-    let place = fragment * cast(F32x2, size) / outputSize - 0.5
+    let source = cast(S32x2, push.post.yz)
+    let size   = push.bloomLevels < 0 ? source / 2 : source
+    let place  = fragment * cast(F32x2, size) / outputSize - 0.5
     let base  = cast(S32x2, Swag.floor(place))
     let part  = place - cast(F32x2, base)
     let chain = bufferAt!{F32x4}(push.bloom)
@@ -273,7 +274,7 @@ func presentScene(vertex: OutputVertex, given: TonemapPush)->F32x4
     var behind = push.background.xyz
     if push.bloom != 0
     {
-        glow = bloomAt(push, place, outputSize) / cast(f32, push.bloomLevels) * push.post.x
+        glow = bloomAt(push, place, outputSize) / Swag.abs(cast(f32, push.bloomLevels)) * push.post.x
         if covered < 1
         {
             backgroundLight = saturate(backgroundLight + toneMap(push, glow * scale * transmission))

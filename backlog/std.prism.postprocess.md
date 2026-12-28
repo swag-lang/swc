@@ -538,13 +538,19 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   Compare split ranges, texture mips and grouped downsampling once raw levels repeat.
 - Progress: The planner checks the largest workgroup grid and the storage range before declaring
   bloom. When the combined range is too large, the final upsample writes a separate buffer while
-  the smaller levels keep their existing layout. Metering continues if bloom cannot fit.
+  the smaller levels keep their existing layout. If the half-size output itself exceeds the
+  range or grid, the quarter-size level is the output. The planner retains as many smaller
+  levels as fit, and metering continues if even the quarter-size level cannot run.
 - Validation: At 7681×4321, Lavapipe accepts 42.18 MiB and 126.56 MiB bindings under a 128 MiB
   limit. The total bloom storage remains 168.74 MiB with one extra buffer descriptor. A uniform
   HDR input matches the expected sum within 0.0002 at both corners. At 131×131, the original
   89,360-byte binding fails under a 67,600-byte limit. The separate output and the unbounded
   chain produce identical bloom floats and displayed pixels. The 48-byte shader push layout
-  is unchanged.
+  is unchanged. At 7681×4321 under a 64 MiB limit, the quarter-size plan uses 42.15 MiB in total
+  and retains five downsampled levels. Both corners match the expected HDR sum within 0.0002.
+  At 131×131, the quarter-size chain and a single downsample under an exact 16 KiB limit match
+  the half-size result for a uniform field. The multi-level fallback also brightens a small
+  highlight, and metering alone produces identical pixels when the limit is one byte lower.
 - Evidence: At 7680×4320 six levels need about 168.71 MiB in the vec4 buffer. Five down and five up
   dispatches introduce nine internal barriers before the output transition.
 - Done when: No oversized binding or invalid dispatch reaches the driver. Document fallback and peak

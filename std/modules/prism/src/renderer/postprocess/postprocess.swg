@@ -42,7 +42,8 @@ struct PostProcess
     chainTexels:       u64     // Texels in the transient bloom chain.
     levels:            Array!{BloomLevel}
     bloomOffset:       u32     // First texel of the final result.
-    splitBloom:        bool    // The full-size bloom level is in its own storage buffer.
+    splitBloom:        bool    // The half-size bloom level is in its own storage buffer.
+    quarterBloom:      bool    // The first downsample is the finest level that the device can run.
     bloomSpread:       f32     // Weight moved from the finest level to the extra coarsest one.
     histogram:         BufferHandle     // Stripes of counts and weighted offsets, cleared by the resolve.
     histogramEntry:    Descriptor
@@ -256,8 +257,9 @@ impl PostProcess
 
     // Returns the bloom levels of a scene color of `width` by `height`, at most `wanted`: level
     // zero at half resolution, each next one halved, none smaller than one texel. The first
-    // texel of each level from one counts from the start of the chain buffer.
-    func bloomLevels(width, height, wanted: u32, levels: *Array!{BloomLevel})
+    // texel of each level from one counts from the start of the chain buffer. Stop before
+    // exceeding the optional storage budget for those smaller levels.
+    func bloomLevels(width, height, wanted: u32, levels: *Array!{BloomLevel}, coarseLimit = Swag.U32.Max)
         where ends levels
     {
         levels.clear()
@@ -266,14 +268,27 @@ impl PostProcess
         var texels = 0_u32
         while levels.count < wanted and level.width > 1 and level.height > 1
         {
-            level  = {level.width / 2, level.height / 2, texels}
-            texels += level.width * level.height
+            level    = {level.width / 2, level.height / 2, texels}
+            let size = cast(u64, level.width) * level.height
+            if texels + size > coarseLimit
+            {
+                break
+            }
+
+            texels += cast(u32, size)
             levels.add(level)
         }
     }
 
-    // Sizes the bloom chain for a scene color of `width` by `height`, keeping the half-size
-    // metering source when the device cannot bind or dispatch the bloom.
+    private func bloomDispatchFits(width, height: u32, limits: maybe *const DeviceFeatures)->bool
+    {
+        return not limits or ((width + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[0] and
+                              (height + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[1] and
+                              limits.maxDispatchGroups[2] >= 1)
+    }
+
+    // Keeps the metering source at half resolution. If the largest bloom output is too large,
+    // use the next level and stop building smaller ones before the chain exceeds its binding.
     mtd prepare(width, height: u32, bloom: BloomSettings, allowSpread = true, limits: maybe *const DeviceFeatures = null)
         where ends .levels
     {
@@ -282,25 +297,28 @@ impl PostProcess
         let sourceHeight = Math.max(height / 2, 1)
         let finalTexels  = cast(u64, sourceWidth) * sourceHeight
         let maxTexels    = limits ? limits.maxStorageBufferBytes / #sizeof(Vector4) : Swag.U64.Max
-        let dispatchFits = not limits or ((sourceWidth + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[0] and
-                                         (sourceHeight + BloomGroup - 1) / BloomGroup <= limits.maxDispatchGroups[1] and
-                                         limits.maxDispatchGroups[2] >= 1)
-        let fits   = dispatchFits and finalTexels <= Math.min(maxTexels, cast(u64, Swag.S32.Max))
-        let wanted = bloom.intensity > 0 and fits ? bloom.levels : 1
-        let extend = allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
-        bloomLevels(width, height, wanted + cast(u32, extend), ref .levels)
-        .bloomSpread = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
-        .bloomOffset = 0
-        .chainTexels = 0
-        .splitBloom  = false
+        let indexedLimit = Math.min(maxTexels, cast(u64, Swag.S32.Max))
+        let halfFits     = finalTexels <= indexedLimit and bloomDispatchFits(sourceWidth, sourceHeight, limits)
+        let bloomFits    = halfFits or bloomDispatchFits(sourceWidth / 2, sourceHeight / 2, limits)
+        let wanted       = bloom.intensity > 0 and bloomFits ? bloom.levels : 1
+        let extend       = halfFits and allowSpread and height > ReferenceHeight and wanted > 1 and wanted < 32
+        let coarseLimit  = halfFits ? Swag.U32.Max : cast(u32, indexedLimit)
+        bloomLevels(width, height, wanted + cast(u32, extend), ref .levels, coarseLimit)
+        .bloomSpread  = extend and .levels.count > wanted ? Math.min(Math.log2(cast(f32, height) / ReferenceHeight), 1.0_f32) : 0
+        .bloomOffset  = 0
+        .chainTexels  = 0
+        .splitBloom   = false
+        .quarterBloom = false
         if .levels.count > 1
         {
             let last   = .levels.back()
             let coarse = last.offset + last.width * last.height
-            // The smaller levels together occupy less than the final one and fit on their own.
-            .splitBloom  = coarse + finalTexels > maxTexels
-            .bloomOffset = .splitBloom ? 0 : coarse
-            .chainTexels = .splitBloom ? cast(u64, coarse) : coarse + finalTexels
+            // When the half-size output fits, its smaller levels together occupy less than it.
+            .quarterBloom = not halfFits
+            .splitBloom   = halfFits and coarse + finalTexels > maxTexels
+            let chainOnly = .quarterBloom or .splitBloom
+            .bloomOffset  = chainOnly ? 0 : coarse
+            .chainTexels  = chainOnly ? cast(u64, coarse) : coarse + finalTexels
         }
     }
 
@@ -368,6 +386,7 @@ impl PostProcess
                           destination: destination,
                           source: source,
                           levels: .levels.toSlice(),
+                          firstLevel: cast(u32, .quarterBloom),
                           bloomOffset: .bloomOffset,
                           spread: .bloomSpread}
             let blurred = graph.addPass("bloom", .Compute)
@@ -381,7 +400,8 @@ impl PostProcess
             recorders.add(ref .bloomPass)
 
             output.bloom = destination.isValid() ? destination : chain
-            output.constants.bloomLevels = cast(s32, .levels.count) - cast(s32, .bloomSpread > 0)
+            let weight = cast(s32, .levels.count) - cast(s32, .quarterBloom or .bloomSpread > 0)
+            output.constants.bloomLevels = .quarterBloom ? -weight : weight
             output.constants.bloomTexel  = .bloomOffset
             output.constants.post.x      = settings.bloom.intensity
         }
@@ -503,6 +523,7 @@ struct BloomPass
     destination:    GraphResource
     source:         GraphResource
     levels:         [..] const BloomLevel = []
+    firstLevel:     u32
     bloomOffset:    u32
     spread:         f32
 }
@@ -541,19 +562,20 @@ impl IRenderPass for BloomPass
             let written = .levels[index]
             constants.sizes   = [cast(s32, read.width), cast(s32, read.height), cast(s32, written.width), cast(s32, written.height)]
             constants.offsets = [read.offset, written.offset, 0, 0]
-            step(commands, chain, constants, written, true)
+            step(commands, chain, constants, written, index != last or last != .firstLevel)
         }
 
         // The coarsest level enters the first upsample. The finest enters the last one.
         let final = .destination.isValid() ? graph.bufferDescriptor(.destination).index + 1 : 1
         var active = .pipeline
-        for index in reversed(last)
+        for index in reversed(last - .firstLevel)
         {
-            let coarser     = .levels[index + 1]
-            let written     = .levels[index]
+            let level       = index + .firstLevel
+            let coarser     = .levels[level + 1]
+            let written     = .levels[level]
             let destination = index == 0 ? .bloomOffset : written.offset
             constants.sizes   = [cast(s32, coarser.width), cast(s32, coarser.height), cast(s32, written.width), cast(s32, written.height)]
-            let weightCoarser = index + 1 == last and .spread > 0
+            let weightCoarser = level + 1 == last and .spread > 0
             let weightCurrent = index == 0 and .spread > 0
             let pipeline      = weightCoarser or weightCurrent ? .spreadPipeline : .pipeline
             if active != pipeline

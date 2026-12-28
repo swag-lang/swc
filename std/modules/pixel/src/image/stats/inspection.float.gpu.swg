@@ -43,9 +43,12 @@ private func readInspectionSample(push: InspectFloatPush, index: u32)->u32
     return floatInspectionOrder(cast #bit(u32, halfBitsToFloat(bits & 0xFFFF)))
 }
 
+// All three logical color components read the same stored gray sample.
+private func grayInspectionLuminance(sample: f32)->f32 => pixelLuminance({sample, sample, sample, 1})
+
 // Searches the native display curves in positive IEEE encodings, including their rounding
 // boundaries. This makes display conversion independent of device floating-point controls.
-private func inspectionCutoffs(linear: bool)->[DisplayLevels * 2] u32
+private func inspectionCutoffs(linear, grayLuminance: bool)->[DisplayLevels * 2] u32
 {
     var cutoffs: #returntype
     let curves = linear ? 2_u32 : 1_u32
@@ -58,7 +61,8 @@ private func inspectionCutoffs(linear: bool)->[DisplayLevels * 2] u32
             while low < high
             {
                 let middle = low + (high - low) / 2
-                let value = cast #bit(f32, middle)
+                let sample = cast #bit(f32, middle)
+                let value = grayLuminance ? grayInspectionLuminance(sample) : sample
                 let byte = curve == 0 ? normalizedToU8(value) : linearToSrgbByte(value)
                 if byte >= level
                 {
@@ -140,7 +144,7 @@ private func inspectFloatImage(push: InspectFloatPush)
     }
     else
     {
-        let sample = push.rendition == .Red ? red : push.rendition == .Green ? green : blue
+        let sample = push.rendition == .Blue ? blue : push.rendition == .Green ? green : red
         if sample >= push.highlightLimit
         {
             output = push.highlightColor
@@ -160,11 +164,34 @@ private func inspectFloatImage(push: InspectFloatPush)
 
 // The tolerance-adjusted limit is compared in f64 on the CPU. Move the
 // nearest f32 encoding by one when it rounded to the wrong side of that limit.
-private func floatInspectionLimit(limit: f64, upper: bool)->u32
+private func floatInspectionLimit(limit: f64, upper, grayLuminance: bool)->u32
 {
     if Math.isNaN(limit)
     {
         return upper ? 0_u32 : Swag.U32.Max
+    }
+
+    if grayLuminance
+    {
+        // Rec. 709 with equal channels is monotone. Find the stored sample at the
+        // marked boundary using the CPU expression, including its rounding.
+        var low = ~(FloatSign | FloatInfinity)
+        var high = (FloatSign | FloatInfinity) + 1
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            let bits = middle < FloatSign ? ~middle : middle ^ FloatSign
+            let luma = cast(f64, grayInspectionLuminance(cast #bit(f32, bits)))
+            if upper ? luma <= limit : luma < limit
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+        return upper ? low - 1 : low
     }
 
     let rounded = cast(f32, limit)
@@ -186,19 +213,12 @@ internal impl Image
     mtd const inspectedFloatGpu(inspection: ImageInspection, device: Gpu.IDevice)->Image fail
         where waits
     {
-        let source = .pixels.toSlice()
-        let whole = source.count & ~3_u64
-        let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until whole])
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
-        if whole < source.count
-        {
-            var tail: [4] u8
-            Slice.copy(tail[until source.count - whole], source[whole to])
-            try device.writeBuffer(input.handle, whole, tail)
-        }
 
         let linear = .colorEncoding == .Linear
-        let cutoffs = inspectionCutoffs(linear)
+        let grayLuminance = inspection.rendition == .Luminance
+        let cutoffs = inspectionCutoffs(linear, grayLuminance)
         let lookup = try createImageComputeBuffer(device, #sizeof(cutoffs), Slice.asBytes(cutoffs))
         defer releaseImageComputeBuffer(device, lookup)
 
@@ -210,8 +230,8 @@ internal impl Image
                                     width: cast(u32, .width), height: cast(u32, .height),
                                     channels: cast(u32, .bytesPerPixel) * 8 / sampleBits, sampleBits: sampleBits,
                                     rendition: inspection.rendition, displayOffset: linear ? DisplayLevels : 0,
-                                    shadowLimit: inspection.markClipping ? floatInspectionLimit(shadow, true) : 0,
-                                    highlightLimit: inspection.markClipping ? floatInspectionLimit(highlight, false) : Swag.U32.Max,
+                                    shadowLimit: inspection.markClipping ? floatInspectionLimit(shadow, true, grayLuminance) : 0,
+                                    highlightLimit: inspection.markClipping ? floatInspectionLimit(highlight, false, grayLuminance) : Swag.U32.Max,
                                     shadowColor: inspectionColorWord(inspection.shadowColor),
                                     highlightColor: inspectionColorWord(inspection.highlightColor)}
 

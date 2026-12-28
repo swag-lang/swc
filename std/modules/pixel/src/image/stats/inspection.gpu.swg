@@ -120,7 +120,7 @@ public impl Image
 {
     // Returns the inspected picture and the processor used. Gpu accepts packed straight
     // integers and floats for channel, composite and opaque views. Premultiplied RGBA8,
-    // BGRA8 and GrayAlpha8 also support these views. Integer grayscale supports luminance,
+    // BGRA8 and GrayAlpha8 also support these views. Grayscale supports luminance,
     // as do straight byte RGB and RGBA with clipping marks disabled.
     mtd const inspected(inspection: ImageInspection, placement: Swag.ComputePlacement,
                         device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
@@ -149,25 +149,25 @@ impl Image
 {
     private mtd const checkInspectionGpu(inspection: ImageInspection) fail
     {
+        try .checkPixelMapCompute()
+        if .width > 8 * 65535 or .height > 8 * 65535 or
+           cast(u64, .width) * cast(u64, .height) > ImageMapStorageBytes / 4
+        {
+            fail ImageProcessingError{"GPU image inspection exceeds the supported extent or output size"}
+        }
         if .pixelFormat.isFloat()
         {
-            try .checkPixelMapCompute()
-            if .alphaMode != .Straight or inspection.rendition == .Luminance
+            if .alphaMode != .Straight or (inspection.rendition == .Luminance and not .pixelFormat.isGrayscale())
             {
-                fail ImageProcessingError{"GPU float inspection needs straight samples and a channel, composite or opaque view"}
+                fail ImageProcessingError{"GPU float inspection requires straight samples, with luminance limited to grayscale"}
             }
             return
         }
 
-        try .checkPixelMapCompute()
-        if .width > 8 * 65535 or .height > 8 * 65535
-        {
-            fail ImageProcessingError{"GPU image inspection exceeds the supported extent"}
-        }
         let bits = .pixelFormat.bitDepth()
-        if not .pixelFormat.isNormalizedInteger() or cast(u64, .width) * cast(u64, .height) > ImageMapStorageBytes / 4
+        if not .pixelFormat.isNormalizedInteger()
         {
-            fail ImageProcessingError{"GPU integer inspection requires packed integer samples within the output limit"}
+            fail ImageProcessingError{"GPU integer inspection requires packed integer samples"}
         }
         if bits == 16 and .alphaMode == .Premultiplied
         {

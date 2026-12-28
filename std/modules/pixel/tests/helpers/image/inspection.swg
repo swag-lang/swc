@@ -110,3 +110,95 @@ func verifyPackedIntegerInspection(device: Gpu.IDevice, hardware: maybe *Gpu.Vul
         }
     }
 }
+
+func verifyFloatGrayLuminance(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    const Formats = [PixelFormat.GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32]
+    for format in Formats
+    {
+        let channels = cast(u32, format.channels())
+        let half = format.bitDepth() == 16
+        for encoding in [ColorEncoding.Srgb, .Linear]
+        {
+            var image = half ? Image.create(257, 257, format) : Image.create(11, 259, format)
+            image.setColorEncoding(encoding)
+            let data = image.pixels.toSlice()
+            for i in cast(u32, image.width * image.height)
+            {
+                if half
+                {
+                    Slice.storeAt(data, i * channels * 2, cast #wrap(u16, i))
+                    if channels == 2
+                    {
+                        Slice.storeAt(data, (i * channels + 1) * 2, cast #wrap(u16, i * 19))
+                    }
+                    continue
+                }
+
+                let level = i / 11
+                const Focus = [0x0000_0006_u32, 0x3E80_0000, 0x3F00_0000, 0x3F40_0000]
+                var center: u32
+                if level < Focus.count
+                {
+                    center = Focus[level]
+                }
+                else
+                {
+                    // Exercise both sides of every display byte boundary in float32.
+                    let byte = cast(u8, level - Focus.count + 1)
+                    var low = 0_u32
+                    var high = 0x3F80_0000_u32
+                    while low < high
+                    {
+                        let middle = low + (high - low) / 2
+                        let sample = cast #bit(f32, middle)
+                        let display = encoding == .Linear ? linearToSrgbByte(sample) : normalizedToU8(sample)
+                        if display < byte
+                        {
+                            low = middle + 1
+                        }
+                        else
+                        {
+                            high = middle
+                        }
+                    }
+                    center = low
+                }
+                Slice.storeAt(data, i * channels * 4, center - 5 + i % 11)
+                if channels == 2
+                {
+                    Slice.storeAt(data, (i * channels + 1) * 4, 0x7FC0_0000_u32)
+                }
+            }
+
+            let extremes = floatInspectionFixture(format, encoding)
+            let nan = cast #bit(f32, 0x7FC0_0000_u32)
+            let infinity = cast #bit(f32, 0x7F80_0000_u32)
+            for source in [image, extremes]
+            {
+                for settings in [ImageInspection{rendition: .Luminance},
+                                 {rendition: .Luminance, markClipping: true, thresholds: {0.25, 0.75}},
+                                 {rendition: .Luminance, markClipping: true, thresholds: {0.5, 0.5}},
+                                 {rendition: .Luminance, markClipping: true, thresholds: {nan, infinity}},
+                                 {rendition: .Luminance, markClipping: true, thresholds: {-infinity, nan}}]
+                {
+                    let native = source.inspected(settings)
+                    var actual: Image
+                    if let adapter = hardware
+                    {
+                        let run = try source.inspected(settings, .Gpu, adapter)
+                        Swag.require(run.placement == .Gpu)
+                        actual = run.image
+                    }
+                    else
+                    {
+                        actual = try source.inspectedGpu(settings, device)
+                    }
+                    Swag.require(actual.colorEncoding == .Srgb and actual.alphaMode == .Straight)
+                    Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()),
+                                 Format.toString("% % %", format, encoding, settings).toString())
+                }
+            }
+        }
+    }
+}

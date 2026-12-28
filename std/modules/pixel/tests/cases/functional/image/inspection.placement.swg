@@ -121,3 +121,10 @@ using Core
     defer Gpu.CpuDevice.close(device)
     expect verifyPackedIntegerInspection(device)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyFloatGrayLuminance(device)
+}

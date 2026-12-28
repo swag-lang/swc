@@ -24,7 +24,7 @@ struct ClusterPageHead
     extraStart:  u32     // and its second stream.
     words:       u32
     texelScales: [2] f32
-    reserved:    u32
+    flags:       u32     // Bit 0 marks two density words for UV2 and UV3 after the second stream.
 }
 
 // The head of the second stream of a page: six coordinates of more sets, then the four channels of a color.

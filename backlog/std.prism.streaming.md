@@ -813,8 +813,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
-- Next: First verify whole-mip demand and filtering against std.prism.streaming.006,
-  std.prism.streaming.018, std.prism.streaming.019 and std.prism.streaming.051.
+- Next: First verify whole-mip demand and filtering against std.prism.streaming.018,
+  std.prism.streaming.019 and std.prism.streaming.051.
   Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
   demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
   std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
@@ -925,26 +925,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   streaming, measured from `prism.view.frameStats` jobs in Swag Scope, and a frame can submit
   while the next demand sample is still being measured.
 - Related: std.prism.streaming.001, std.prism.141
-
-### std.prism.streaming.006 — Measure image demand in the authored texture coordinate set
-
-- Tags: #bug #memory #rendering #image #3d #streaming
-- Evidence: `imageresidency.swg` records the set each texture slot uses, then
-  clamps it to UV1 when estimating demand. The cooked geometry headers also
-  carry only UV0 and UV1 scales. A square covering 512 pixels with UV1
-  spanning 16 units per side and the selected UV2 spanning one unit is
-  measured at 32 pixels per UV unit instead of 512, a four-mip difference.
-- Next: compare identical UV2 and UV3 charts against a UV0 control with
-  different unused charts, using both resident meshes and cooked geometry.
-  Carry the selected set's scale across pack publication and define a
-  compatible fallback for existing packs.
-- Next: Use a 512-pixel square with UV1 spanning 16 repeats and UV2 spanning one. Log requested,
-  resident and sampled levels separately for each set using a colored mip ramp. Repeat with
-  animated material variants, proxy geometry and deferred pack loading. The four-level gap
-  corresponds to 256× the texel area.
-- Done when: changing an unused coordinate set has no effect on the target
-  mip and selecting a different set uses that set's scale in both paths.
-- Related: std.prism.streaming.001
 
 ### std.prism.streaming.010 — Account for committed memory in the cluster page pool
 
@@ -1380,7 +1360,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the residency plan can drop unused fine mips for
   the stretched binding while preserving detail required by
   anisotropic sampling.
-- Related: std.prism.streaming.001, std.prism.streaming.006
+- Related: std.prism.streaming.001
 
 ### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
 

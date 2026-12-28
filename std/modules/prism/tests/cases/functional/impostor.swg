@@ -113,8 +113,23 @@ func verifyImpostor(atlas: bool)
     expect Impostor.bake(device, ref source, 0, path.toString(), {resolution: 32, azimuths: 4, elevations: 3, relight: true})
     let impostor = expect Impostor.open(path.toString())
     let front    = impostor.select({0, 0, 1})
-    let box      = impostor.pack.scene.meshes[front].bounds()
-    Swag.require(impostor.pack.scene.images.count == 2 and box.max.z - box.min.z > 0.15)
+    Swag.require(impostor.pack.scene.images.count == 2)
+
+    var fileSource = Streaming.FileSource.create()
+    var catalog: Streaming.Pack.Source
+    catalog.open(expect Streaming.Pack.Index.load(path.toString()), path.toString(), ref fileSource)
+    let bytes = expect catalog.readResource("catalog.glb")
+    let decoded = expect Scene.load(files.write("relit-square.glb", bytes.toSlice()).toString())
+    let relief  = ref decoded.meshes[front].primitives[0]
+    var checked: u32
+    for position in relief.positions where Math.abs(position.x) < 0.95
+    {
+        let error = Math.abs(position.z - position.x * 0.4)
+        Swag.require(error < 0.01, Format.toString("the relief bent a flat slope by %", error))
+        checked += 1
+    }
+
+    Swag.require(checked >= 3)
 
     let scene = Scene{}
     var world: RenderWorld

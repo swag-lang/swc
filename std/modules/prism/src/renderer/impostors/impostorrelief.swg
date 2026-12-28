@@ -161,7 +161,10 @@ impl ImpostorSurface
     {
         let centerX = cast(s32, px)
         let centerY = cast(s32, py)
-        var weight, sum: f32
+        let range   = .depthMax - .depthMin
+        var samples: u32
+        var weight, sum, cross: f32
+        var center, squared, depthProduct: Vector2
         for y in Math.max(0, centerY - radius) until Math.min(.size, centerY + radius + 1)
         {
             for x in Math.max(0, centerX - radius) until Math.min(.size, centerX + radius + 1)
@@ -169,16 +172,41 @@ impl ImpostorSurface
                 let index = y * .size + x
                 if .covered[index]
                 {
-                    let dx  = cast(f32, x) + 0.5 - px
-                    let dy  = cast(f32, y) + 0.5 - py
-                    let tap = 1 / (1 + dx * dx + dy * dy)
-                    weight += tap
-                    sum    += .depths[index] * tap
+                    let offset = Vector2{cast(f32, x) + 0.5 - px, cast(f32, y) + 0.5 - py}
+                    let tap    = 1 / (1 + offset.dot(offset))
+                    let depth  = (.depths[index] - fallback) / range
+                    samples      += 1
+                    weight       += tap
+                    sum          += depth * tap
+                    center       += offset * tap
+                    squared      += Vector2{offset.x * offset.x, offset.y * offset.y} * tap
+                    cross        += offset.x * offset.y * tap
+                    depthProduct += offset * (depth * tap)
                 }
             }
         }
 
-        return weight > 0 ? sum / weight : fallback
+        if weight == 0
+        {
+            return fallback
+        }
+
+        let offset   = center / weight
+        var depth    = sum / weight
+        let variance = squared / weight - Vector2{offset.x * offset.x, offset.y * offset.y}
+        let xy       = cross / weight - offset.x * offset.y
+        let det      = variance.x * variance.y - xy * xy
+        let trace    = variance.x + variance.y
+        // Evaluate the plane at the vertex so an edge that only covers one side does not
+        // pull its depth toward the center of the covered pixels.
+        if samples >= 3 and det > 1e-4 * trace * trace
+        {
+            let cov   = depthProduct / weight - offset * depth
+            let slope = Vector2{cov.x * variance.y - cov.y * xy, cov.y * variance.x - cov.x * xy} / det
+            depth -= slope.dot(offset)
+        }
+
+        return Math.clamp(fallback + depth * range, .depthMin, .depthMax)
     }
 }
 

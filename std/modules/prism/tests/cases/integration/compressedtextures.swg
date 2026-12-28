@@ -413,3 +413,62 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+
+// Linear filtering between texels and levels should leave a sparse mask
+// recognizable as the camera moves, including across half-integer mip levels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    const Size = 256_u32
+    let target = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(1, {wrapS: .ClampToEdge, wrapT: .ClampToEdge})
+    var mask = Pixel.Image.create(Size, Size, .RGBA8)
+    let pixels = mask.pixels.toSlice()
+    for y in Size
+    {
+        for x in Size
+        {
+            let at = (y * Size + x) * 4
+            pixels[at]     = 255
+            pixels[at + 1] = 255
+            pixels[at + 2] = 255
+            pixels[at + 3] = (x | y) & 1 == 0 ? 255 : 0
+        }
+    }
+
+    scene.images.add(#move mask)
+    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaCutoff = 0.5
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, brdfTableSize: 8, brdfTableSamples: 4})
+    renderer.settings = cpuRenderSettings()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    for distance in [6.65_f32, 7.49, 8.34, 9.20, 10.05, 11.76]
+    {
+        let camera = OrbitCamera{distance: distance, sceneRadius: 2, nearClip: 0.08, verticalFov: Math.Angle.fromDegrees(45)}
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let image = expect Prism.readTarget(gpu, target)
+        let half = cast(s32, cast(f32, Size) * 0.46 / (distance * Math.tan(camera.verticalFov.radians * 0.5)))
+        let middle = cast(s32, Size / 2)
+        var covered = 0_u32
+        for y in middle - half until middle + half
+        {
+            for x in middle - half until middle + half
+            {
+                covered += cast(u32, image.pixelColor(x, y).r >= 128)
+            }
+        }
+
+        let fraction = cast(f32, covered) / cast(f32, 4 * half * half)
+        Swag.require(fraction > 0.18 and fraction < 0.33, Format.toString("a quarter mask covers % at distance %", fraction, distance))
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

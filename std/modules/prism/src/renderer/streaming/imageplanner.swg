@@ -408,7 +408,7 @@ impl Renderer
 {
     // An edit can cancel requests or replace a published texture. Apply it on the device thread
     // once the worker releases the image records.
-    mtd editStreamedImage(edit: ImageEdit)
+    mtd editStreamedImage(edit: ImageEdit, stamps: maybe *Cook.SourceStampRequests = null)
     {
         let images = .imageStreaming
         if not images or edit.image >= images.images.count
@@ -431,17 +431,17 @@ impl Renderer
             return
         }
 
-        .applyImageEdit(images, edit)
+        .applyImageEdit(images, edit, stamps)
     }
 
-    private mtd applyImageEdit(images: *ImageStreaming, edit: ImageEdit)
+    private mtd applyImageEdit(images: *ImageStreaming, edit: ImageEdit, stamps: maybe *Cook.SourceStampRequests)
     {
         switch #complete edit.kind
         {
         case .Activation:
-            .setImageActivity(images, edit.image, edit.enabled)
+            .setImageActivity(images, edit.image, edit.enabled, stamps)
         case .Priority:
-            images.setPriority(edit.image, edit.priority)
+            images.setPriority(edit.image, edit.priority, stamps)
             let image = ref images.images[edit.image]
             if edit.priority <= 0 and image.transfer.sequence and not image.transfer.dropping and
                not image.transfer.serves(image)
@@ -463,9 +463,10 @@ impl Renderer
         }
 
         var edited: HashSet!{u32}
+        var stamps: Cook.SourceStampRequests
         for edit in planner.edits
         {
-            .applyImageEdit(images, edit)
+            .applyImageEdit(images, edit, ref stamps)
             discard edited.add(edit.image)
         }
 

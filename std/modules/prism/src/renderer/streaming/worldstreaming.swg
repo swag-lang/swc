@@ -628,22 +628,24 @@ impl WorldStreaming
             cell.placements.add(placements)
         }
 
+        var meshStamps: Cook.SourceStampRequests
         for mesh in cell.meshes
         {
             renderer.cellMeshRefs[mesh] += 1
             if renderer.cellMeshRefs[mesh] == 1 and not renderer.explicitMeshStreams.contains(mesh)
             {
-                renderer.applyMeshStreamingActive(mesh, true)
+                renderer.applyMeshStreamingActive(mesh, true, ref meshStamps)
             }
         }
 
+        var imageStamps: Cook.SourceStampRequests
         for use in cell.images
         {
             let image = use.index
             renderer.cellImageRefs[image] += 1
             if renderer.cellImageRefs[image] == 1 and not renderer.explicitImageStreams.contains(image)
             {
-                renderer.applyImageStreamingActive(image, true)
+                renderer.applyImageStreamingActive(image, true, ref imageStamps)
             }
         }
 

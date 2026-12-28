@@ -196,14 +196,20 @@ impl MaskCoverage
                 tied = true
                 if .targets.count == 1
                 {
-                    // Opposite classifications cross close to equal weight when
-                    // point samples from adjacent mips are interpolated.
                     let alpha = cast(s32, table[code])
                     let center = cast(s32, target.cutoff * 2 - 1)
                     let distance = cast(u32, (Math.abs(alpha * 2 - center) + 1) / 2)
                     let reach = Math.min(distance, Math.min(target.cutoff, 256 - target.cutoff))
-                    below = cast(u8, target.cutoff - reach)
-                    above = cast(u8, target.cutoff + reach - 1)
+
+                    // Pull the more common rank toward the cutoff before
+                    // filtering mixes it with the other rank. The square root
+                    // limits the shift toward a weighted mean at the cutoff.
+                    let hits = cast(f32, wanted - passing[code + 1])
+                    let misses = cast(f32, passing[code] - wanted)
+                    let ratio = Math.sqrt(Math.min(hits, misses) / Math.max(hits, misses))
+                    let shorter = Math.max(1_u32, cast(u32, Math.round(cast(f32, reach) * ratio)))
+                    below = cast(u8, target.cutoff - (misses > hits ? shorter : reach))
+                    above = cast(u8, target.cutoff + (hits > misses ? shorter : reach) - 1)
                 }
             }
         }

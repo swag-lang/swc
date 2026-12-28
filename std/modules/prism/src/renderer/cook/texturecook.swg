@@ -132,7 +132,7 @@ impl TextureCook
         if not .maskCutoffs.isEmpty()
         {
             .maskCutoffs.addToRecipe(ref result)
-            result.addNumber("maskTieOrder", 1)
+            result.addNumber("maskTieOrder", 2)
         }
 
         if .format == .Bc4
@@ -1093,7 +1093,7 @@ internal impl ImageStreaming
 {
     // Requests what an image without levels reads first: the lookup of its cooked pack when it may
     // have one, its whole file otherwise.
-    mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
+    mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStampRequests = null)
         where ends .loader
     {
         if not image.cook.enabled
@@ -1107,7 +1107,7 @@ internal impl ImageStreaming
     }
 
     // Hashes the file unless the source index knows it, then looks for the selected pack.
-    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStamps = null)
+    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStampRequests = null)
         where ends .loader
     {
         image.stage   = .Header

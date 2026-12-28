@@ -502,7 +502,7 @@ internal impl ImageStreaming
     }
 
     // Starts streaming `file` as image `index`.
-    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null, stamps: maybe *Cook.SourceStamps = null)
+    mtd add(index: u32, file: ImageFile, usage: ImageUsage, active: bool = true, backing: maybe Streaming.ISource = null, stamps: maybe *Cook.SourceStampRequests = null)
     {
         if .images.count <= index
         {
@@ -580,7 +580,7 @@ internal impl ImageStreaming
     }
 
     // Requests what an image reads first: the start of a KTX2 file, or the whole of another.
-    mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
+    mtd begin(image: *StreamedImage, stamps: maybe *Cook.SourceStampRequests = null)
         where ends .loader
     {
         if image.ktx2
@@ -980,7 +980,7 @@ internal impl ImageStreaming
         => image.handoffRefs and not image.residentBytes ? StreamingUpload.HandoffReadBoost : 0
 
     // Changes the priority of an image: zero stops its finer levels, a positive one resumes them.
-    mtd setPriority(index: u32, priority: f32)
+    mtd setPriority(index: u32, priority: f32, stamps: maybe *Cook.SourceStampRequests = null)
     {
         if index >= .images.count or .images[index].stage == .Idle
         {
@@ -1045,7 +1045,7 @@ internal impl ImageStreaming
             {
                 .loader.release(image.head)
                 image.head = {}
-                .begin(image)
+                .begin(image, stamps)
             }
 
         default:
@@ -1363,12 +1363,12 @@ impl Renderer
         .applyImageStreamingActive(index, active)
     }
 
-    internal mtd applyImageStreamingActive(index: u32, active: bool)
+    internal mtd applyImageStreamingActive(index: u32, active: bool, stamps: maybe *Cook.SourceStampRequests = null)
     {
-        .editStreamedImage({image: index, kind: .Activation, enabled: active})
+        .editStreamedImage({image: index, kind: .Activation, enabled: active}, stamps)
     }
 
-    internal mtd setImageActivity(streaming: *ImageStreaming, index: u32, active: bool)
+    internal mtd setImageActivity(streaming: *ImageStreaming, index: u32, active: bool, stamps: maybe *Cook.SourceStampRequests)
     {
         let image = ref streaming.images[index]
         if image.stage == .Idle or active == (image.stage != .Dormant)
@@ -1385,7 +1385,7 @@ impl Renderer
 
             streaming.active.add(index)
             image.stage = .Paused
-            streaming.setPriority(index, image.priority)
+            streaming.setPriority(index, image.priority, stamps)
             return
         }
 
@@ -1453,7 +1453,7 @@ internal impl Renderer
     mtd startStreaming(scene: *const Scene, uses: [..] const ImageUsage, imageFirst: u32 = 0, materialFirst: u32 = 0, primitiveFirst: u32 = 0, backing: maybe Streaming.ISource = null) fail
     {
         .imageStreaming?.invalidatePlan()
-        var stamps: Cook.SourceStamps
+        var stamps: Cook.SourceStampRequests
         for file, index in scene.imageFiles where not file.path.isEmpty() and (uses[index].color or uses[index].data)
         {
             if not .imageStreaming

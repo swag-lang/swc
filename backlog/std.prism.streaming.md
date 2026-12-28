@@ -954,10 +954,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
   The Vulkan moving chart stays within two percentage points of 25% authored coverage with
   point sampling inside each mip, including when adjacent mips are blended.
-- Next: Recover coverage with trilinear and anisotropic sampling. On the moving chart these
-  can still remove almost all of the cutout near a mip transition. Sweep cutoffs 0.25, 0.5
-  and 0.75 on leaves, fences and hair cards, and measure visible area, shadows and ray hits.
-  Include atlas padding and target under two percentage points of mean coverage drift.
+- Evidence: when a cooked mip splits equal alpha values at a single cutoff, moving the more
+  common rank toward the cutoff retains the point classifications and improves trilinear coverage.
+  In the moving chart at 960 x 540, past the first mip transition at cutoff 0.5, the mean
+  coverage error against the authored 25% falls from 13.91 to 1.43 percentage points. At cutoffs
+  0.25 and 0.75 the new chain has errors of 1.30 and 1.73 points in that interval.
+  A matched fence panel goes from 11.31% to 24.46% visible coverage for a 21.875% source.
+  Four alternating 28-frame lavapipe runs per scene at 960 x 540 measure median GPU times
+  of 30.18 to 34.82 ms on the fence and 46.10 to 44.01 ms on the fern route. The two
+  fern baseline run medians span 44.51 to 49.53 ms.
+- Next: Check the first transition from the authored level and compare anisotropic sampling
+  on leaves, fences and hair cards. Measure visible area, shadows and ray hits, including
+  atlas padding. Target under two percentage points of mean coverage drift.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
@@ -1083,23 +1091,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replacement is ready to publish.
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
-
-### std.prism.streaming.084 — Move cook source metadata reads off cell activation
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: activating a deferred asset can start a cache lookup
-  that obtains a file stamp for each recipe range on the caller's
-  thread. One burst of lookups reads a path once, but each cell
-  reads it again. A slow file server can stall cell activation
-  before the lookup enters the queue with its timeout.
-- Next: hold the metadata read of a multi-range mesh source,
-  activate the cell and measure activation latency and per-path
-  stat calls. Move source generation capture into queued work
-  and share it across compatible inputs.
-- Done when: independent cell changes progress while metadata is
-  pending, and stale source generations cannot produce cache hits
-  for different input bytes.
-- Related: std.prism.streaming.064
 
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 

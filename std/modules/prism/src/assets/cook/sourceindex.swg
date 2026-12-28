@@ -82,9 +82,8 @@ private struct SourceIndexOrder
     used: u64
 }
 
-// Stamps the sources of a burst of lookups made in one call, asking the file system once for the
-// ranges that follow each other in one file: opening a scene looks up every mesh and texture of
-// one container. It must not outlive the call, since a file changed later has another stamp.
+// Shares a synchronous observation between consecutive ranges of the same source file. A later
+// lookup must observe the file again, since it may have changed.
 internal struct SourceStamps
 {
     path:  String
@@ -105,6 +104,59 @@ internal impl SourceStamps
         }
 
         return .stamp
+    }
+}
+
+// A burst of streamed lookups shares one worker observation of each path. The burst owns
+// the initial tickets, and the dependent lookups keep them alive after it returns.
+#[Swag.NoCopy]
+internal struct SourceStampRequests
+{
+    loader:   maybe *Streaming.Loader
+    requests: HashTable!{String, Streaming.Request}
+}
+
+internal struct SourceObservation
+{
+    stamp: SourceStamp
+    at:    u64
+}
+
+internal impl SourceStampRequests
+{
+    mtd opDrop()
+    {
+        if let loader = .loader
+        {
+            for _, request in .requests
+            {
+                loader.release(request)
+            }
+        }
+    }
+
+    mtd requestOf(loader: *Streaming.Loader, path: string, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+        where .loader keeps loader
+    {
+        Swag.assert(not .loader or .loader == loader, "a source observation belongs to one loader")
+        if let entry = .requests.tryFind(path)
+        {
+            return entry.value
+        }
+
+        let decode = func||(context: *Streaming.DecodeContext) fail
+        {
+            let at = cast(u64, Time.Timestamp.utcNow().ticks)
+            let observed = catch SourceIndex.stampOf(cast(string, context.parameters)) orelse SourceStamp{}
+            appendValue(ref context.output, SourceObservation{observed, at})
+            context.output.add(context.parameters)
+        }
+
+        let request = loader.request({priority: priority, decode: decode, parameters: path, profileAsset: asset,
+                                      profileStage: "Read cook source metadata", profileType: assetType})
+        discard .requests.add(String.from(path), request)
+        .loader = loader
+        return request
     }
 }
 
@@ -234,10 +286,15 @@ impl SourceIndex
         return try .digestFile(input, cast(u64, Time.Timestamp.utcNow().ticks))
     }
 
-    internal mtd digestFile(input: Input, hashedAt: u64)->Hash.Md5.Digest fail
+    internal mtd digestFile(input: Input, hashedAt: u64, expected: SourceStamp = {})->Hash.Md5.Digest fail
     {
         var stream = try File.openRead(input.path)
         let opened = catch stampOf(try stream.version()) orelse SourceStamp{}
+        if expected.modified and Memory.compare(ref expected, ref opened, #sizeof(SourceStamp)) != 0
+        {
+            fail Errors.InvalidFormatError{"the cook source changed before its range was hashed"}
+        }
+
         let size   = opened.modified ? opened.size : try stream.size()
         let digest = try .hash(input, ref stream, size)
         // A replaced path must still identify the version held by the stream before the read.
@@ -245,6 +302,10 @@ impl SourceIndex
         if opened.modified and Memory.compare(ref after, ref opened, #sizeof(SourceStamp)) == 0
         {
             .record(input, opened, digest, hashedAt)
+        }
+        else if expected.modified
+        {
+            fail Errors.InvalidFormatError{"the cook source changed while its range was hashed"}
         }
 
         return digest

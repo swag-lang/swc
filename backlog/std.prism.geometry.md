@@ -1105,32 +1105,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   not prepare a classic draw for each visible placement of its resident fixed level.
 - Related: std.prism.geometry.007, std.prism.streaming.001, std.prism.validation.019
 
-### std.prism.geometry.092 — Enforce species spacing across scatter cell boundaries
+### std.prism.geometry.092 — Measure opt-in spacing in a large forest cook
 
-- Tags: #feature #test #3d #streaming
-- Next: replay the canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at
-  side 128 and density 1 in native precision. Count unordered XZ pairs under one metre across
-  real 24 m boundaries and several shifted grids. Repeat with other seeds and a flat receiver.
-  Then test opt-in exclusion radii by species and scale. Generate candidates in a halo as wide
-  as the maximum interaction distance, resolve conflicts by stable world priority in spatial
-  bins and emit centres only from their owning cell. Include corners and negative coordinates.
-- Evidence: a double-precision Python model found 1,340 of 3,014 close pairs across actual
-  boundaries versus 328 across a grid shifted 12 m on both axes. This measures proximity only.
-- Done when: no prohibited pair survives within or across cells, independent cooks agree with
-  a combined region in any load order, and reports separate density loss from budget clipping.
-  Keep overlap available for compatible layers.
-- Related: std.prism.geometry.093
-
-### std.prism.geometry.093 — Place vegetation from continuous habitat masks
-
-- Tags: #feature #3d
-- Next: sample a continuous moisture or exposure field at stable candidate positions. Combine
-  it with canopy cover, species preferences and the existing per-face mask. Build a small
-  fixture with a clearing, a damp fern patch and a dry slope crossing cell boundaries.
-- Done when: the clearing remains empty, measured species densities follow the authored
-  gradients on both sides of each seam, and a local paint edit leaves distant placements
-  unchanged outside the interaction radius with a nonbinding budget.
-- Related: std.prism.geometry.092
+- Tags: #test #3d #streaming
+- Next: compare [Scatter.cookCell](../std/modules/prism/src/renderer/scatter/cellscatter.swg) with the
+  unspaced canopy from [cookForest](../bench/render-benchmark/jungle/forest.swg) at side 128 and
+  density 1. Hold the receiver and palette fixed while varying the seed and species radii.
+- Evidence: the native unspaced cook after the triangle-order fix produced 447,078 crowns and
+  18,204 pairs under one metre. 1,129 crossed actual cell boundaries. Offset grids crossed
+  between 1,096 and 1,168 pairs, so seam crossings no longer dominate close pairs.
+- Done when: the large cook reports spacing loss separately from budget clipping, and an
+  independent spatial pass finds no pair below its species and scale-dependent clearance.
 
 ### std.prism.geometry.094 — Render dense grass from resident patches
 

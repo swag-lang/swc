@@ -841,7 +841,10 @@ impl SourceProgram
             if options.shaders.count
             {
                 let made = ref .lowered.module.device.shaders[i]
-                .writer.write(Format.toString("[swag.shader] stage=% workgroup=%,%,% constants=% specialization=% structures=% constantlayout=% specializationlayout=% name=%\n",
+                let varyingFields = shader.hasVaryingInfo
+                                    ? Format.toString("inputs=% outputs=% ", varyingText(shader.inputs.toSlice()), varyingText(shader.outputs.toSlice()))
+                                    : String{}
+                .writer.write(Format.toString("[swag.shader] stage=% workgroup=%,%,% constants=% specialization=% structures=% constantlayout=% specializationlayout=% %name=%\n",
                                               cast(u32, made.stage),
                                               made.workgroup[0],
                                               made.workgroup[1],
@@ -851,6 +854,7 @@ impl SourceProgram
                                               numbersText(shader.structures.toSlice()),
                                               shader.constantLayout,
                                               shader.specializationLayout,
+                                              varyingFields,
                                               shader.name))
             }
 
@@ -1945,6 +1949,20 @@ private func numbersText(numbers: [..] const u64)->String
     }
 
     return result
+}
+
+// Encodes one location and one component description for each varying in the compiler record.
+private func varyingText(varyings: [..] const SpirvVarying)->String
+{
+    var numbers: Array!{u64}
+    for varying in varyings
+    {
+        numbers.add(cast(u64, varying.location) | (cast(u64, varying.arrayLength) << 32))
+        numbers.add(cast(u64, varying.width) | (cast(u64, varying.lanes) << 8) |
+                    (cast(u64, varying.kind) << 16) | (cast(u64, varying.role) << 24))
+    }
+
+    return numbersText(numbers.toSlice())
 }
 
 // Removes the directory of the tests. Returns whether nothing is left.

@@ -21,6 +21,8 @@ struct LiveShader
     host:  maybe *const Swag.ShaderCode     // Shader that the program holds, which names it everywhere in the canvas.
     code:  Swag.ShaderCode = {name: "", words: []}     // Its new code, whose name and lists are those of `host`.
     words: Array!{u32}     // Words of `code`, or nothing when it has none.
+    inputs:  Array!{Swag.Shader.Varying}     // Owned inputs referenced by the replacement.
+    outputs: Array!{Swag.Shader.Varying}     // Owned outputs referenced by the replacement.
 }
 
 // What the compiler tells of a shader that it compiled alone.
@@ -33,6 +35,9 @@ struct LiveDescription
     structures:         Array!{u64}
     constantLayout:     u64
     specializationLayout: u64
+    inputs:               Array!{Swag.Shader.Varying}
+    outputs:              Array!{Swag.Shader.Varying}
+    hasVaryingInfo:        bool
 }
 
 // Watches the script that runs, and compiles its shaders again when it is saved.
@@ -79,6 +84,7 @@ func readDescription(line, name: string, result: *LiveDescription)->bool
     }
 
     deref result = {}
+    var hasInputs, hasOutputs: bool
     for field in Tokenize.split(line[Mark.count until nameAt], " ")
     {
         let equal = Utf8.indexOf(field, "=")
@@ -87,9 +93,23 @@ func readDescription(line, name: string, result: *LiveDescription)->bool
             continue
         }
 
-        let values = numbers(field[equal + 1 until field.count])
+        let key = field[0 until equal]
+        let payload = field[equal + 1 until field.count]
+        if key == "inputs"
+        {
+            hasInputs = readVaryings(payload, ref result.inputs)
+            continue
+        }
+
+        if key == "outputs"
+        {
+            hasOutputs = readVaryings(payload, ref result.outputs)
+            continue
+        }
+
+        let values = numbers(payload)
         let first  = values.isEmpty() ? 0_u32 : cast(u32, values[0] & 0xFFFFFFFF)
-        switch field[0 until equal]
+        switch key
         {
         case "stage":
             result.stage = first
@@ -120,7 +140,49 @@ func readDescription(line, name: string, result: *LiveDescription)->bool
         }
     }
 
+    result.hasVaryingInfo = hasInputs and hasOutputs
     return true
+}
+
+// Decodes the compiler's location and component word for each reflected varying.
+private func readVaryings(text: string, result: *Array!{Swag.Shader.Varying})->bool
+{
+    const Interpolations: [5] Swag.Shader.Interpolation = [.Smooth, .Linear, .Sample, .Flat, .PerPrimitive]
+    var position = 0_u64
+    var havePosition = false
+    for word in Tokenize.split(text, ','_u8) where word.count != 0
+    {
+        let parsed = catch StrConv.parseU64(word) { return false; }
+        let bits = parsed.value
+        if havePosition
+        {
+            let width         = bits & 0xFF
+            let lanes         = (bits >> 8) & 0xFF
+            let kind          = (bits >> 16) & 0xFF
+            let interpolation = bits >> 24
+            if width != 32 or lanes == 0 or lanes > 4 or
+               kind > cast(u8, Swag.Shader.VaryingKind.Integer) or
+               interpolation >= Interpolations.count
+            {
+                return false
+            }
+
+            result.add({location: cast(u32, position & 0xFFFFFFFF),
+                        arrayLength: cast(u32, position >> 32),
+                        width: cast(u8, width),
+                        lanes: cast(u8, lanes),
+                        kind: kind == 0 ? Swag.Shader.VaryingKind.Float : .Integer,
+                        interpolation: Interpolations[interpolation]})
+            havePosition = false
+        }
+        else
+        {
+            position = bits
+            havePosition = true
+        }
+    }
+
+    return not havePosition
 }
 
 // Returns whether a program made for `host` can give its values to another version of this shader.
@@ -361,9 +423,11 @@ impl LiveShaders
                 // The new words can access different resources with the same push layout.
                 live.code.resources       = []
                 live.code.hasResourceInfo = false
-                live.code.inputs         = []
-                live.code.outputs        = []
-                live.code.hasVaryingInfo  = false
+                live.inputs                = #move next.inputs
+                live.outputs               = #move next.outputs
+                live.code.inputs           = live.inputs.toSlice()
+                live.code.outputs          = live.outputs.toSlice()
+                live.code.hasVaryingInfo   = next.hasVaryingInfo
                 made.add(live)
                 break
             }

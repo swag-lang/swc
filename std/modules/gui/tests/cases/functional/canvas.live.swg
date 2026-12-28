@@ -95,3 +95,19 @@ private func lineOf(shader: *const Swag.ShaderCode, stage, constants: u32, struc
     let output = "/home/me/work/a.swgs:3:1-2: error[x]: wrong\n    let a\nsema error: 3 files\ncommand error: sema a.swgs, 1 error\n"
     Swag.require(Canvas.messagesOf(output, "/home/me/work/a.swgs") == "a.swgs:3:1-2: error[x]: wrong\n    let a")
 }
+
+// A replacement keeps the fresh locations and shapes reported by the compiler.
+#test
+{
+    var next: Canvas.LiveDescription
+    const Line = "[swag.shader] stage=2 workgroup=1,1,1 constants=0 specialization=0 inputs=3,16777760 outputs=0,1056 name=outline"
+    Swag.require(Canvas.readDescription(Line, "outline", ref next))
+    Swag.require(next.hasVaryingInfo and next.inputs.count == 1 and next.outputs.count == 1)
+    Swag.require(next.inputs[0].location == 3 and next.inputs[0].width == 32 and next.inputs[0].lanes == 2)
+    Swag.require(next.inputs[0].kind == .Float and next.inputs[0].interpolation == .Linear)
+    Swag.require(next.outputs[0].location == 0 and next.outputs[0].lanes == 4)
+
+    const Malformed = "[swag.shader] stage=2 constants=0 inputs=3,abc outputs= name=outline"
+    Swag.require(Canvas.readDescription(Malformed, "outline", ref next))
+    Swag.require(not next.hasVaryingInfo)
+}

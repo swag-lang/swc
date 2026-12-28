@@ -253,6 +253,53 @@ func parallelVolumeHardware(kernel: *const Swag.Shader.Code, values: [..] u32, w
     try parallelVolumeOn(device, kernel, values, width, height, depth)
 }
 
+private struct ParallelVolumeTransformPush
+{
+    values: Canvas.Elements!{u32}
+    width, height, depth: u32
+    source: Canvas.ConstElements!{u32}
+}
+
+private struct ParallelVolumeTransformScalarPush
+{
+    values: Canvas.Elements!{u32}
+    width, height, depth: u32
+    source: Canvas.ConstElements!{u32}
+    scalar: u32
+}
+
+func parallelVolumeTransformOn(device: IDevice, kernel: *const Swag.Shader.Code, result: [..] u32, source: [..] const u32,
+                               width, height, depth, scalar: u32) fail
+    where waits
+{
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    if kernel.constantSize == #sizeof(ParallelVolumeTransformPush)
+    {
+        let bind = func|width, height, depth|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{u32})->ParallelVolumeTransformPush
+        {
+            return {output, width, height, depth, input}
+        }
+        try compute.dispatchTransform(kernel, source, result, bind, width, height, depth)
+        return
+    }
+
+    let bind = func|width, height, depth, scalar|(input: Canvas.ConstElements!{u32}, output: Canvas.Elements!{u32})->ParallelVolumeTransformScalarPush
+    {
+        return {output, width, height, depth, input, scalar}
+    }
+    try compute.dispatchTransform(kernel, source, result, bind, width, height, depth)
+}
+
+func parallelVolumeTransformHardware(kernel: *const Swag.Shader.Code, result: [..] u32, source: [..] const u32,
+                                     width, height, depth, scalar: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelVolumeTransformOn(device, kernel, result, source, width, height, depth, scalar)
+}
+
 private struct ParallelGridTransformPush
 {
     values: Canvas.Elements!{u32}
@@ -418,6 +465,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelU32x4TransformProvider(ref parallelU32x4TransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
+    Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)
     Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
     Swag.registerParallelAutoGridProvider(ref parallelAutoGridTransform, ref parallelAutoTransformState)
     Swag.registerParallelSumProvider(ref parallelSumHardware)

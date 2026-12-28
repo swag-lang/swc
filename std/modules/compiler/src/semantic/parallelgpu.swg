@@ -375,15 +375,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     let volume = depth != NoValue
-    if volume and (not valid or source.name != 0)
-    {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 destination array for a volume"})
-        return
-    }
-
     if grid and (not valid or second.name != 0)
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' u32 grid destination, optionally a 'const' u32 input and one u32 value with that input"})
+        let domain = volume ? "volume" : "grid"
+        let what = Format.toString("one 'ref' u32 % destination, optionally a 'const' u32 input and one u32 value with that input", domain)
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
 
@@ -444,7 +440,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                          : "__parallelTransform"
     let rangeEntry     = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
     let gridEntry      = transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let entry          = volume ? "__parallelVolumeKernel" : grid ? gridEntry : rangeEntry
+    let volumeEntry    = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
+    let entry          = volume ? volumeEntry : grid ? gridEntry : rangeEntry
     let symbol         = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
@@ -499,7 +496,15 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         {
             let columns = Operand.value(Native.U32, width)
             let rows    = Operand.value(Native.U32, height)
-            discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Void, {}, node, errorState(body))
+            if volume
+            {
+                let layers = Operand.value(Native.U32, depth)
+                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, layers, argument], Native.Void, {}, node, errorState(body))
+            }
+            else
+            {
+                discard emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Void, {}, node, errorState(body))
+            }
         }
         else
         {
@@ -712,16 +717,23 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let scalar     = inputs.scalar
     let floating   = inputs.floating
     let binary     = inputs.second != 0
-    let members    = (scalar != 0 or binary) ? 5_u32 : (source != 0 or volume) ? 4_u32 : 3_u32
-    let size       = inputs.vector and scalar != 0 ? 32_u32 : members * 4
+
+    // A volume adds depth before the source descriptor. The manifest and the
+    // generated loads must use identical offsets for every push variant.
+    let sourceOffset = volume ? 16_u32 : 12_u32
+    let extraOffset  = sourceOffset + 4
+    let members      = sourceOffset / 4 + (source != 0 ? 1_u32 : 0_u32) + (scalar != 0 or binary ? 1_u32 : 0_u32)
+    let size         = inputs.vector and scalar != 0 ? 32_u32 : members * 4
+
     let vectorPush = scalar != 0 ? "ParallelU32x4TransformScalarPush" : "ParallelU32x4TransformPush"
     let rangePush  = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
     let floatPush  = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
     let gridPush   = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
+    let volumePush = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
     let name       = binary ? "ParallelBinaryTransformPush"
                        : inputs.vector ? vectorPush
                        : floating ? floatPush
-                       : volume ? "ParallelVolumePush"
+                       : volume ? volumePush
                        : grid ? gridPush : rangePush
     device.layouts.add(IrLayout{kind: .Structure, size: size, count: members, name: name})
 
@@ -748,19 +760,19 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
 
     if source != 0
     {
-        device.members.add(IrLayoutMember{binary ? "left" : "source", 12, 0})
+        device.members.add(IrLayoutMember{binary ? "left" : "source", sourceOffset, 0})
         device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: layout})
     }
 
     if binary
     {
-        device.members.add(IrLayoutMember{"right", 16, 0})
+        device.members.add(IrLayoutMember{"right", extraOffset, 0})
         device.resources.add(IrResource{kind: .ReadBuffer, set: 0, binding: 2, layout: layout})
     }
 
     if scalar != 0
     {
-        device.members.add(IrLayoutMember{"scalar", 16, layout})
+        device.members.add(IrLayoutMember{"scalar", extraOffset, layout})
     }
 
     var shader = IrShader{stage: .Compute, workgroup: [64, 1, 1], strictFloat32: floating}
@@ -831,19 +843,19 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let offset = builder.compute(.Mul, .I64, builder.compute(.ExtendU, .I64, local), builder.constant(.I64, stride))
     if source != 0
     {
-        let address = elementAddress(ref builder, push, offset, 1, 12)
+        let address = elementAddress(ref builder, push, offset, 1, sourceOffset)
         inputs.value = builder.load(element, address)
     }
 
     if binary
     {
-        let address = elementAddress(ref builder, push, offset, 2, 16)
+        let address = elementAddress(ref builder, push, offset, 2, extraOffset)
         inputs.otherValue = builder.load(element, address)
     }
 
     if scalar != 0
     {
-        inputs.parameter = builder.load(element, push, 16)
+        inputs.parameter = builder.load(element, push, extraOffset)
     }
 
     for binding in bindings

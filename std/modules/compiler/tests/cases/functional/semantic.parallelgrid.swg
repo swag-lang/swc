@@ -327,16 +327,16 @@
         #raw """
             #main
             {
-                var a, b: [30] u32
+                var a, b, c: [30] u32
                 let shape = Swag.grid3(3, 5, 2)
-                expect parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.index] }
+                expect parallel for #gpu |ref a, const b, const c| at in shape { a[at.index] = b[at.index] ^ c[at.index] }
                 expect parallel for #gpu |ref a| at in shape { a[at.z] = at.x }
                 parallel for || at in shape { at.z = 2 }
             }
             """
     let expected =
         """
-            5:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 destination array for a volume
+            5:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' u32 volume destination, optionally a 'const' u32 input and one u32 value with that input
             6:50 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at cell.index
             7:35 sema_err_field_readonly: field 'z' of 'GridIndex3' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl GridIndex3' or through a public method
             """

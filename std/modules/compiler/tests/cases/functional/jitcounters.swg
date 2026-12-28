@@ -172,3 +172,36 @@ private func buildNeighbors(module: *IrModule, shape: CounterUse, step: u32)
         }
     }
 }
+
+// A counter that goes down is stored after it moved: its step is negative.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I32)
+    let down  = b.value(.I32)
+    b.copy(index, b.integer(.I32, 0))
+    b.copy(down, b.integer(.I32, 100))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let place = b.op(.Mul, .I64, b.op(.ExtendU, .I64, index), b.integer(.I64, 4))
+    let next  = b.op(.Add, .I32, index, b.integer(.I32, 1))
+    b.copy(down, b.op(.Add, .I32, down, b.integer(.I32, -1)))
+    b.store(.I32, b.op(.Add, .I64, 1, place), down)
+    b.copy(index, next)
+    b.branch(b.op(.LtU, .I32, next, b.integer(.I32, 64)), loop, done)
+    b.begin(done)
+    b.ret(0)
+    let program = expect JitProgram.compile(ref module)
+    var from: [64] s32
+    var into: [65] s32
+    discard cast(Loop, program.address(0))(cast([*] u8, ref from), cast([*] u8, ref into), 0)
+    for i in 64
+    {
+        Swag.require(into[i] == 99 - cast(s32, i), Format.toString("element %", i).toString())
+    }
+
+    Swag.require(into[64] == 0)
+}

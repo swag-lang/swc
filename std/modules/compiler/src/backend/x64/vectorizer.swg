@@ -908,7 +908,7 @@ private impl Vectorizer
         }
 
         let result = .binaryOp(.Add, type, number, .broadcastOp(type, value))
-        return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, result, .constantOp(type, cast(u64, step))) : result
+        return fact.grows and at >= fact.grows ? .binaryOp(.Add, type, result, .constantOp(type, zeroExtend(type, cast #bit(u64, step)))) : result
     }
 
     // Returns the operation that gives the second operand of `inst`.

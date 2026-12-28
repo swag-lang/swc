@@ -799,6 +799,13 @@ internal impl Lowering
         program.proposal      = options.proposal
         program.checksClauses = options.checksClauses
         program.workers       = options.workers
+
+        // These are views of what the program that lowered the imports was asked, which may be gone.
+        program.sourceRoot = options.sourceRoot
+        program.testFiles.clear()
+        program.testFiles.add(options.testFiles)
+        program.testTags.clear()
+        program.testTags.add(options.testTags)
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages

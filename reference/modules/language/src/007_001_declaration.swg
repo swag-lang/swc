@@ -152,7 +152,7 @@ Nested functions are scoped, not closures.
 /**
 # Named Parameters and Parameter Order
 
-Named parameters allow calling functions with arguments in any order.
+Named arguments let a call supply arguments in any order. Space around the colon is optional.
 */
 #test
 {

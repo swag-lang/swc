@@ -1656,9 +1656,7 @@ private impl SyntaxParser
 
     mtd parseNamedArgument()->NodeId
     {
-        if .kind == .Identifier and
-           .nextIs(.SymColon) and
-           (.items[.index + 1].flags & (.BlankBefore | .EolBefore)) == .Zero
+        if .kind == .Identifier and .nextIs(.SymColon)
         {
             let name = .consume()
             discard .consume()
@@ -1977,7 +1975,7 @@ private impl SyntaxParser
     {
         if .accept(.KwdAs)
         {
-            let next = .next()
+            let next = .index < .last and (.items[.index + 1].flags & .EolBefore) == .Zero ? .next() : .EndOfFile
             if .kind == .Identifier and
                next != .SymDot and
                next != .SymQuestionDot and

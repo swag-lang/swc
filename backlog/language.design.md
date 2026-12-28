@@ -649,17 +649,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.081 — Accept a blank before the colon of a named argument
-
-- Tags: #design #language #compiler #tooling
-- Evidence: `f(a: 1)` and `f(a:1)` name an argument, but `f(a :1)` and `f(a : 1)` report a missing comma,
-  because the parser checks that the name touches the colon. Declarations have no such rule. The
-  conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
-  one of its parts, since its `?` always comes first.
-- Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
-- Next: remove the check in the parser and let `swc format` write the usual form.
-- Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
-
 ### language.design.085 — Decide whether a declaration and a lent name of one scope clash
 
 - Tags: #design #language #compiler

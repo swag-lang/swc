@@ -2289,7 +2289,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
   CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
   mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
-  Replacing inactive regions reuses two catalogue ranges across two laps of the same
+  A sealed catalogue reuses two inactive slot ranges across two laps of the same
   route. It retains 682 primitive and stream rows while the active cut draws one root.
   [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.

@@ -3,6 +3,7 @@
 //! Not supported: Layer I, free-format streams, multichannel extensions, whose stereo base plays alone, and the CRC the frame header may carry.
 //! Role: This file owns frame headers, bit allocation, scalefactors, and requantization. The polyphase filter bank is the one of Layer III.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp2
 #global internal
 
@@ -155,14 +156,14 @@ impl Codec
         {
             for half in 2_u64
             {
-                Mp3.synthesizeGranule(ref .state[channel], ref .lines[channel, half], ref .output[channel, half * GranuleSamples])
+                Mp3.synthesizeGranule(ref .state[channel], .lines[channel][half], .output[channel][half * GranuleSamples to])
             }
         }
     }
 
     private mtd readSamples(header: *const FrameHeader, reader: *Mp3.BitReader, bands: *const SubbandTable)
     {
-        Memory.clear(ref .lines[0, 0], #sizeof([2, 2] Mp3.Granule576))
+        Slice.clear(Slice.asMutableBytes(.lines))
         for group in PartCount * GroupsPerPart
         {
             let part = group / GroupsPerPart
@@ -309,14 +310,13 @@ impl IPacketCodec for Codec
     }
 
     mtd impl reset()
+        where ends me
     {
         .resetState()
     }
 
-    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
-        let destination: [*] void = target.buffer
-        let destinationSize = target.count
         let header = try readHeader(packet)
         if header.sampleRate != .sampleRate or header.channels != .channels
         {
@@ -329,7 +329,7 @@ impl IPacketCodec for Codec
         }
 
         let bytes = cast(u64, FrameSamples) * .channels * .base.sampleBytes()
-        if destinationSize < bytes
+        if destination.count < bytes
         {
             fail BadParameterError{"MPEG Layer II decoder destination is too small"}
         }
@@ -337,11 +337,11 @@ impl IPacketCodec for Codec
         .decodeFrame(ref header, packet[4 + (header.hasCrc ? 2_u64 : 0) until header.frameBytes])
         if .base.writesFloat32()
         {
-            Mp3.writeFloat32(ref .output, .channels, cast([*] f32, destination), FrameSamples)
+            Mp3.writeFloat32(.output, .channels, samplesOf!{f32}(destination), FrameSamples)
         }
         else
         {
-            Mp3.writePcm16(ref .output, .channels, cast([*] s16, destination), FrameSamples)
+            Mp3.writePcm16(.output, .channels, samplesOf!{s16}(destination), FrameSamples)
         }
 
         return bytes

@@ -3,6 +3,7 @@
 //! Not supported: Sound above 96 kHz, which is given at the rate of its first band.
 //! Role: This file finds what an access unit decodes to, and joins the core, the lossless sound, and the speakers.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core, Core.Errors
@@ -88,6 +89,7 @@ private func chooseSets(sets: [..] const ChannelSet)->SetChoice
 
 // Finds what the access units of a stream decode to. Returns no rate when the core frame is all there is.
 func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->ExtendedFormat fail
+    where ends source.window
 {
     var bytes:  Array!{u8}
     var probed: u32
@@ -203,7 +205,7 @@ func extendedConfig(format: ExtendedFormat)->Array!{u8}
 {
     var result: Array!{u8}
     result.resize(#sizeof(u32))
-    Math.writeLittleEndian(result.storage(), format.speakers)
+    Math.writeLittleEndian(result.toSlice(), 0, format.speakers)
     return result
 }
 
@@ -246,6 +248,7 @@ struct ExtendedSound
 impl ExtendedSound
 {
     mtd reset()
+        where ends .pending
     {
         for ref filter in .filters
         {
@@ -257,41 +260,42 @@ impl ExtendedSound
         .isPending = false
     }
 
-    mtd const coreChannel(speaker: u32)->maybe [*] const s32
+    mtd const coreChannel(speaker: u32)->maybe [..] const s32
     {
         let samples = .core.count / Math.max(.coreCount, 1)
         for index in .coreCount where .coreSpeakers[index] == speaker
         {
-            return .core.storage() + index * samples
+            return .core.toSlice()[index * samples until (index + 1) * samples]
         }
 
         // A core has one surround pair, which the lossless sound can place at the sides.
         return speaker & SpeakerSidePair ? .coreChannel(speaker >> SideToSurround) : null
     }
 
-    // Decodes the lossless frame of this access unit. Returns false when it has none.
-    mtd decodeLossless(asset: *const ExtensionAsset, frames: u32)->bool fail
+    // Decodes the lossless frame of this access unit, whose lossless part of `asset` is `bytes`. Returns false when it has none.
+    mtd decodeLossless(asset: *const ExtensionAsset, bytes: [..] const u8, frames: u32)->bool fail
         where ends .lossless.downmixCodes
         where ends .lossless.lowValues
         where ends .lossless.sets
         where ends .lossless.values
+        where ends .pending
     {
         if not .isPending
         {
-            if not asset.hasLosslessSync or asset.losslessOffset >= asset.lossless.count
+            if not asset.hasLosslessSync or asset.losslessOffset >= bytes.count
             {
                 return false
             }
 
             .pending.clear()
-            .pending.add(asset.lossless[asset.losslessOffset until])
+            .pending.add(bytes[asset.losslessOffset until])
             .delay     = asset.losslessDelay
             .isPending = true
         }
         else
         {
             .delay -= .delay ? 1 : 0
-            .pending.add(asset.lossless)
+            .pending.add(bytes)
         }
 
         defer #fail
@@ -349,29 +353,30 @@ impl ExtendedSound
     }
 
     // Writes the sound as interleaved samples.
-    mtd const write!{T}(output: [*] T, choice: SetChoice, isLossless: bool, frames: u32)
+    mtd const write!{T}(output: [..] T, choice: SetChoice, isLossless: bool, frames: u32)
     {
-        Memory.clear(output, cast(u64, frames) * Swag.countOnes(.positions) * #sizeof(T))
+        Slice.clear(output[until cast(u64, frames) * Swag.countOnes(.positions)])
         if not isLossless
         {
             for index in .coreCount
             {
-                .place!{T, false}(output, .coreSpeakers[index], .core.storage() + cast(u64, index) * frames, 0, frames)
+                .place!{T, false}(output, .coreSpeakers[index], .core.toSlice()[cast(u64, index) * frames to], 0, frames)
             }
 
             return
         }
 
-        for set, index in .lossless.sets where choice.isChosen[index]
+        for index in .lossless.sets.count where choice.isChosen[index]
         {
-            for channel in set.channels
+            for channel in .lossless.sets[index].channels
             {
+                let set = .lossless.sets[index]
                 .place!{T, true}(output, speakerAt(set, channel, index == 0), .lossless.channelSamples(set.first + channel), 24 - set.bits, frames)
             }
         }
     }
 
-    private mtd const place!{T, IsLossless: bool}(output: [*] T, speaker: u32, samples: [*] const s32, shift, frames: u32)
+    private mtd const place!{T, IsLossless: bool}(output: [..] T, speaker: u32, samples: [..] const s32, shift, frames: u32)
     {
         let position = wavePosition(speaker, .speakers)
         if not (position & .positions)
@@ -380,7 +385,7 @@ impl ExtendedSound
         }
 
         let stride = Swag.countOnes(.positions)
-        let target = output + Swag.countOnes(.positions & (position - 1))
+        let target = output[Swag.countOnes(.positions & (position - 1)) to]
         for frame in frames
         {
             #static if #typeof(T) == f32
@@ -422,7 +427,15 @@ private const CoreSpeakers: [10, 5] u32 = [
 
 impl Codec
 {
-    mtd decodeExtended(output: [*] void, outputBytes: u64, packet: [..] const u8)->u64 fail
+    mtd decodeExtended(output: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .extended.lossless.sets
+        where ends .extended.core
+        where ends .extended.lossless.values
+        where ends .refinement.bands
+        where ends .extended.pending
+        where ends .subbands
+        where ends .extended.lossless.downmixCodes
+        where ends .extended.lossless.lowValues
     {
         let unit  = splitAccessUnit(packet)
         let sound = ref .extended
@@ -454,7 +467,7 @@ impl Codec
             fail InvalidFormatError{"DTS-HD access unit has no sound"}
         }
 
-        if outputBytes < required
+        if output.count < required
         {
             fail BadParameterError{"DTS destination buffer is too small"}
         }
@@ -465,7 +478,7 @@ impl Codec
         if unit.hasAsset and unit.asset.lossless.count
         {
             var error: Swag.Error
-            isLossless = catch sound.decodeLossless(ref unit.asset, frames) into error orelse false
+            isLossless = catch sound.decodeLossless(ref unit.asset, unit.asset.lossless, frames) into error orelse false
             if unit.core.count
             {
                 try .decodeCoreSamples(ref unit, isLossless)
@@ -489,11 +502,11 @@ impl Codec
 
         if .base.writesFloat32()
         {
-            sound.write(cast([*] f32, output), choice, isLossless, frames)
+            sound.write(samplesOf!{f32}(output), choice, isLossless, frames)
         }
         else
         {
-            sound.write(cast([*] s16, output), choice, isLossless, frames)
+            sound.write(samplesOf!{s16}(output), choice, isLossless, frames)
         }
 
         return required
@@ -550,7 +563,7 @@ impl Codec
 
         if not isDoubled
         {
-            Memory.clear(ref .refinement.history, #sizeof(.refinement.history))
+            Slice.clear(Slice.asMutableBytes(.refinement.history))
         }
 
         sound.coreCount = channels + (header.lfe ? 1 : 0)
@@ -558,17 +571,17 @@ impl Codec
         for channel in channels
         {
             let blocks  = header.frames / 32
-            let samples = sound.core.storage() + cast(u64, channel) * frames
             let speaker = channel < header.primaryChannels ? CoreSpeakers[header.mode, channel] : channel == header.primaryChannels and header.centerSurround ? SpeakerRearCenter : 0
             sound.coreSpeakers[channel] = placeCore(speaker, added.coreSpeakers)
+            let samples = sound.core.toSlice()[cast(u64, channel) * frames to]
             if isDoubled
             {
-                let bands = .refinement.bands.storage() + cast(u64, channel) * RateSubbands * blocks
+                let bands = .refinement.bands.toSlice()[cast(u64, channel) * RateSubbands * blocks to]
                 sound.filters[channel].run!{64}(bands, blocks, RateSubbands, blocks, true, samples)
                 continue
             }
 
-            let subbands = .subbands.storage() + cast(u64, channel) * header.frames
+            let subbands = .subbands.toSlice()[cast(u64, channel) * header.frames to]
             if factor == 2
             {
                 sound.filters[channel].run!{64}(subbands, blocks, MaxSubbands, blocks, header.perfectFilter, samples)
@@ -582,7 +595,7 @@ impl Codec
         if header.lfe
         {
             sound.coreSpeakers[channels] = SpeakerLowFrequency
-            .synthesizeLowFrequency(sound.core.storage() + cast(u64, channels) * frames, ref header, factor)
+            .synthesizeLowFrequency(sound.core.toSlice()[cast(u64, channels) * frames to], ref header, factor)
         }
 
         var addedMask: u32
@@ -600,15 +613,15 @@ impl Codec
         // The samples of the added channels are in the ones of the core, unless the output lacks them.
         if not (addedMask & ~sound.speakers)
         {
-            separateChannels(ref added, sound.core.storage(), frames, sound.coreSpeakers[until sound.coreCount])
+            separateChannels(ref added, sound.core.toSlice(), frames, sound.coreSpeakers[until sound.coreCount])
         }
     }
 
-    private mtd synthesizeLowFrequency(output: [*] s32, header: *const FrameHeader, factor: u32)
+    private mtd synthesizeLowFrequency(output: [..] s32, header: *const FrameHeader, factor: u32)
     {
         // At the doubled rate, the samples of the core go to the end first, so that the filter can work in place.
         let count   = header.frames
-        let samples = output + (factor - 1) * count
+        let samples = output[(factor - 1) * count to]
         .runLowFrequencyFilter(samples, 1, header.lfe == 1)
         if factor == 1
         {

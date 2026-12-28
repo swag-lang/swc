@@ -3,6 +3,7 @@
 //! Not supported: Encoding.
 //! Role: This file rebuilds the high frequencies that a channel derives from its low ones.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dolby
 #global internal
 
@@ -161,7 +162,7 @@ impl SpectralExtension
     // Fills the extended coefficients of `channel` from the decoded ones below them.
     //
     // `attenuation` is the notch code for the seams of the copy, or negative to keep them.
-    mtd const extend(channel: u32, attenuation: s32, coefficients: [*] f64, noise: *DitherGenerator)
+    mtd const extend(channel: u32, attenuation: s32, coefficients: [..] f64, noise: *DitherGenerator)
     {
         var energies: [MaxSpectralBands] f64
         var seams:    [MaxSpectralBands] bool

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core.Math, Core
@@ -40,14 +41,14 @@ private func buildSynthesisRotations()->SynthesisRotations
 // before and after the FFT provides the half-sample offsets of the DCT-IV. Packed lanes
 // keep separate transforms for consecutive blocks. In history mode, store each sum and
 // difference together so both packed lanes reach the FIR in playback order.
-func synthesisDct!{T, History: bool = false}(bands: [*] const T, stride: u64, output: *[32] T)
+func synthesisDct!{T, History: bool = false}(bands: [..] const f64, stride: u64, output: *[32] T)
 {
     const BitReverse: [16] u32 = [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15]
     var real, imaginary: [16] T
     for index in 16
     {
-        let even     = bands[2 * index * stride]
-        let odd      = bands[(31 - 2 * index) * stride]
+        let even     = Slice.loadAt!{T}(bands, 2 * index * stride)
+        let odd      = Slice.loadAt!{T}(bands, (31 - 2 * index) * stride)
         let cosine   = Rotations.cosine[index]
         let sine     = Rotations.sine[index]
         let reversed = BitReverse[index]
@@ -140,7 +141,7 @@ private func pcmLanes(samples: Simd.F32x4)->Simd.S32x4
 }
 
 #[Swag.Inline]
-private func writePcmLanes!{T}(output: [*] T, stride, index: u32, first, second: Simd.F32x4)
+private func writePcmLanes!{T}(output: [..] T, stride, index: u32, first, second: Simd.F32x4)
 {
     #static if #typeof(T) == f32
     {
@@ -162,38 +163,34 @@ private func writePcmLanes!{T}(output: [*] T, stride, index: u32, first, second:
     }
 }
 
-func synthesisFilter(perfect: bool)->[*] const f32
-{
-    let coefficients: [..] const f32 = perfect ? PackedPerfectFilter : PackedNonPerfectFilter
-    return coefficients.buffer
-}
+func synthesisFilter(perfect: bool)->[..] const f32 => perfect ? PackedPerfectFilter : PackedNonPerfectFilter
 
 // Accumulate eight independent lane groups over the difference history and then the
 // sum history. This keeps the coefficient walks contiguous and hides add latency.
 #[Swag.Inline]
-func synthesisFir!{T}(history, filter: [*] const f32, output: [*] T, stride: u32)
+func synthesisFir!{T}(history, filter: [..] const f32, output: [..] T, stride: u32)
 {
     var first0, first1, first2, first3:     Simd.F32x4
     var second0, second1, second2, second3: Simd.F32x4
     for half in 2
     {
-        let historyHalf = history + half * 48
-        let filterHalf  = filter + half * 32
+        let historyHalf = history[half * 48 to]
+        let filterHalf  = filter[half * 32 to]
         for phase in 8
         {
             let tap      = phase * 64
-            let samples0 = Simd.load(historyHalf + tap)
-            let samples1 = Simd.load(historyHalf + tap + 4)
-            let samples2 = Simd.load(historyHalf + tap + 8)
-            let samples3 = Simd.load(historyHalf + tap + 12)
-            first0  += samples0 * Simd.load(filterHalf + tap)
-            first1  += samples1 * Simd.load(filterHalf + tap + 4)
-            first2  += samples2 * Simd.load(filterHalf + tap + 8)
-            first3  += samples3 * Simd.load(filterHalf + tap + 12)
-            second0 += samples0 * Simd.load(filterHalf + tap + 16)
-            second1 += samples1 * Simd.load(filterHalf + tap + 20)
-            second2 += samples2 * Simd.load(filterHalf + tap + 24)
-            second3 += samples3 * Simd.load(filterHalf + tap + 28)
+            let samples0 = Slice.loadAt!{Simd.F32x4}(historyHalf, tap)
+            let samples1 = Slice.loadAt!{Simd.F32x4}(historyHalf, tap + 4)
+            let samples2 = Slice.loadAt!{Simd.F32x4}(historyHalf, tap + 8)
+            let samples3 = Slice.loadAt!{Simd.F32x4}(historyHalf, tap + 12)
+            first0  += samples0 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap)
+            first1  += samples1 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 4)
+            first2  += samples2 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 8)
+            first3  += samples3 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 12)
+            second0 += samples0 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 16)
+            second1 += samples1 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 20)
+            second2 += samples2 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 24)
+            second3 += samples3 * Slice.loadAt!{Simd.F32x4}(filterHalf, tap + 28)
         }
     }
 
@@ -227,7 +224,7 @@ private func buildLfeCoefficients!{Factor: u32, Taps: u32}(coefficients: [256] c
     return result
 }
 
-func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [*] T, stride: u32, history: [*] const f64, sampleCount: u32)
+func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [..] T, stride: u32, history: [..] const f64, sampleCount: u32)
 {
     #static if Factor == 64
     {
@@ -239,7 +236,6 @@ func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [*] T, stride: u32, h
     }
 
     let table: [..] const f64 = Coefficients
-    let coefficients = table.buffer
     for sample in sampleCount
     {
         // Keep each history value broadcast across all interpolation phases.
@@ -255,21 +251,21 @@ func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [*] T, stride: u32, h
             let input7 = Simd.splat(history[sample + 1])
         }
 
-        let output = destination + sample * Factor * stride
+        let output = destination[sample * Factor * stride to]
         for pair in Factor / 2
         {
-            let row = coefficients + pair * 2
+            let row = table[pair * 2 to]
             var sum: Simd.F64x2
-            sum += input0 * Simd.load(row)
-            sum += input1 * Simd.load(row + Factor)
-            sum += input2 * Simd.load(row + 2 * Factor)
-            sum += input3 * Simd.load(row + 3 * Factor)
+            sum += input0 * Slice.loadAt!{Simd.F64x2}(row, 0)
+            sum += input1 * Slice.loadAt!{Simd.F64x2}(row, Factor)
+            sum += input2 * Slice.loadAt!{Simd.F64x2}(row, 2 * Factor)
+            sum += input3 * Slice.loadAt!{Simd.F64x2}(row, 3 * Factor)
             #static if Taps == 8
             {
-                sum += input4 * Simd.load(row + 4 * Factor)
-                sum += input5 * Simd.load(row + 5 * Factor)
-                sum += input6 * Simd.load(row + 6 * Factor)
-                sum += input7 * Simd.load(row + 7 * Factor)
+                sum += input4 * Slice.loadAt!{Simd.F64x2}(row, 4 * Factor)
+                sum += input5 * Slice.loadAt!{Simd.F64x2}(row, 5 * Factor)
+                sum += input6 * Slice.loadAt!{Simd.F64x2}(row, 6 * Factor)
+                sum += input7 * Slice.loadAt!{Simd.F64x2}(row, 7 * Factor)
             }
 
             #static if #typeof(T) == s32

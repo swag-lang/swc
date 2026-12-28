@@ -3,6 +3,7 @@
 //! Not supported: High-frequency VQ reconstruction, the XXCh and X96 extensions of a core frame, extensions in 14-bit words, the LBR part of an extension substream, and lossless bands above 48 kHz.
 //! Role: This file owns DTS Core frame syntax, subband reconstruction, channel mapping, and packet dispatch. The files beside it decode the extension substreams.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core, Core.Errors, Core.Math
@@ -99,8 +100,8 @@ internal func quantFactor(product: f64)->f64
 
 internal struct BitReader
 {
-    data:              [*] const u8
-    byteSize:          u64
+    #[Swag.View]
+    data:              [..] const u8
     bytePosition:      u64
     buffer:            u64
     bitsBuffered:      u32
@@ -110,7 +111,7 @@ internal struct BitReader
 }
 
 // Adds the prediction from the samples before to each one. `recent` has the last of these first.
-internal func predictBand(samples: [*] f64, count, vector: u32, recent: [4] f64)
+internal func predictBand(samples: [..] f64, count, vector: u32, recent: [4] f64)
 {
     let coefficient0 = cast(f64, AdpcmCoefficients[vector, 0])
     let coefficient1 = cast(f64, AdpcmCoefficients[vector, 1])
@@ -136,7 +137,7 @@ internal func predictBand(samples: [*] f64, count, vector: u32, recent: [4] f64)
 }
 
 // Writes a joint band: the samples of its source with its own gain.
-internal func scaleBand(output: [*] f64, source: [*] const f64, gain: f64, count: u32)
+internal func scaleBand(output: [..] f64, source: [..] const f64, gain: f64, count: u32)
 {
     let factor = Math.round(gain * JointUnit) / JointUnit
     for index in count
@@ -172,10 +173,8 @@ internal impl BitReader
             fail InvalidFormatError{"DTS packet header is truncated"}
         }
 
-        var word: u32
-        Memory.copy(ref word, packet.buffer, #sizeof(u32))
-        var result: #returntype = {data: packet.buffer, byteSize: packet.count}
-        switch Math.bigEndianToNative(word)
+        var result: #returntype = {data: packet}
+        switch Math.readBigEndian!{u32}(packet, 0)
         {
         case 0x7FFE8001:
             break
@@ -206,21 +205,17 @@ internal impl BitReader
         if not .packed14 and
            not .littleEndianWords and
            .bitsBuffered <= 7 and
-           .byteSize - .bytePosition >= 8
+           .data.count - .bytePosition >= 8
         {
-            var word: u64
-            Memory.copy(ref word, .data + .bytePosition, #sizeof(u64))
-            .buffer       = (.buffer << 56) | (Math.bigEndianToNative(word) >> 8)
+            .buffer       = (.buffer << 56) | (Math.readBigEndian!{u64}(.data, .bytePosition) >> 8)
             .bitsBuffered += 56
             .bytePosition += 7
             return
         }
 
-        if not .packed14 and .byteSize - .bytePosition >= 4
+        if not .packed14 and .data.count - .bytePosition >= 4
         {
-            var bytes: u32
-            Memory.copy(ref bytes, .data + .bytePosition, #sizeof(u32))
-            let word = .littleEndianWords ? Math.rol(Math.littleEndianToNative(bytes), 16) : Math.bigEndianToNative(bytes)
+            let word = .littleEndianWords ? Math.rol(Math.readLittleEndian!{u32}(.data, .bytePosition), 16) : Math.readBigEndian!{u32}(.data, .bytePosition)
             .buffer       = (.buffer << 32) | word
             .bitsBuffered += 32
             .bytePosition += 4
@@ -229,7 +224,7 @@ internal impl BitReader
 
         let wordBits = .packed14 ? 14_u32 : 16
         let mask     = .packed14 ? 0x3FFF_u16 : 0xFFFF
-        while .bitsBuffered < count and .byteSize - .bytePosition >= 2
+        while .bitsBuffered < count and .data.count - .bytePosition >= 2
         {
             let first  = .data[.bytePosition]
             let second = .data[.bytePosition + 1]
@@ -240,7 +235,7 @@ internal impl BitReader
         }
 
         if .bitsBuffered < count and
-           .bytePosition < .byteSize and
+           .bytePosition < .data.count and
            not .packed14 and
            not .littleEndianWords
         {
@@ -293,7 +288,7 @@ internal impl BitReader
     {
         let position     = .bytePosition * 8 - .bitsBuffered
         let lastPairByte = (position + 6 * width) >> 3
-        if .packed14 or .littleEndianWords or .overrun or lastPairByte + 8 > .byteSize
+        if .packed14 or .littleEndianWords or .overrun or lastPairByte + 8 > .data.count
         {
             for index in SamplesPerSubband
             {
@@ -309,9 +304,7 @@ internal impl BitReader
         var bitPosition = position
         for pair in SamplesPerSubband / 2
         {
-            var word: u64
-            Memory.copy(ref word, .data + (bitPosition >> 3), #sizeof(word))
-            let bits = Math.bigEndianToNative(word) << cast(u32, (bitPosition & 7))
+            let bits = Math.readBigEndian!{u64}(.data, bitPosition >> 3) << cast(u32, (bitPosition & 7))
             (deref output)[2 * pair]     = cast(s32, ((cast #bit(s64, bits)) >> shift))
             (deref output)[2 * pair + 1] = cast(s32, ((cast #bit(s64, (bits << width))) >> shift))
             bitPosition += doubled
@@ -646,6 +639,7 @@ internal func frameInfo(packet: [..] const u8)->FrameInfo fail
 
 // Reads the header of the first frame of a sound. Returns no channels when there is none.
 internal func firstFrameInfo(source: *ByteSource, packets: [..] const SoundPacket)->FrameInfo fail
+    where ends source.window
 {
     const HeaderBytes = 18_u32
     for packet in packets where packet.byteSize
@@ -685,11 +679,11 @@ internal struct Codec
 }
 
 // Restores two neighboring channels from their sum and their difference.
-private func takeSumsApart!{T}(samples: [*] T, stride, frames: u32)
+private func takeSumsApart!{T}(samples: [..] T, stride, frames: u32)
 {
     for frame in frames
     {
-        let pair = samples + cast(u64, frame) * stride
+        let pair = samples[cast(u64, frame) * stride to]
         #static if #typeof(T) == f32
         {
             let first = pair[0]
@@ -709,11 +703,13 @@ private func takeSumsApart!{T}(samples: [*] T, stride, frames: u32)
 internal impl Codec
 {
     mtd resetState()
+        where ends .refinement.bands
+        where ends .extended.pending
     {
-        Memory.set(ref .history, 0, #sizeof(.history))
-        Memory.clear(ref .historyStart, #sizeof(.historyStart))
-        Memory.set(ref .predictionHistory, 0, #sizeof(.predictionHistory))
-        Memory.set(ref .lfeHistory, 0, #sizeof(.lfeHistory))
+        Slice.clear(Slice.asMutableBytes(.history))
+        Slice.clear(Slice.asMutableBytes(.historyStart))
+        Slice.clear(Slice.asMutableBytes(.predictionHistory))
+        Slice.clear(Slice.asMutableBytes(.lfeHistory))
         .refinement.reset()
         .extended.reset()
     }
@@ -808,28 +804,27 @@ internal impl Codec
         return 3
     }
 
-    mtd synthesize!{T}(destination: [*] T, header: *const FrameHeader, subbands: [*] const f64, samplesPerBand: u32)
+    mtd synthesize!{T}(destination: [..] T, header: *const FrameHeader, subbands: [..] const f64, samplesPerBand: u32)
     {
         let filter = synthesisFilter(header.perfectFilter)
         for channel in header.primaryChannels + (.channels - header.channels)
         {
             let outputChannel = .outputChannel(header, channel)
             var historyStart  = .historyStart[channel]
-            let channelBands  = subbands + channel * MaxSubbands * samplesPerBand
+            let channelBands  = .subbands.toSlice()[channel * MaxSubbands * samplesPerBand to]
             for block in samplesPerBand / 2
             {
                 // The header requires a multiple of eight blocks. Each vector lane
                 // runs the DCT of one of two consecutive blocks independently.
                 var transformed: [32] Simd.F64x2
-                let bands = cast([*] const Simd.F64x2, channelBands + 2 * block)
-                synthesisDct!{Simd.F64x2, true}(bands, samplesPerBand / 2, ref transformed)
+                synthesisDct!{Simd.F64x2, true}(channelBands[2 * block to], samplesPerBand, ref transformed)
                 for lane in 2
                 {
                     let sample = 2 * block + lane
 
                     // Mirror each block so the FIR can read a contiguous 512-sample window.
                     historyStart = (historyStart + HistorySamples - 32) & (HistorySamples - 1)
-                    let history = cast([*] f32, ref .history[channel, historyStart])
+                    let history = .history[channel][historyStart to]
                     for index in 16
                     {
                         let first  = cast(f32, transformed[index][lane])
@@ -840,7 +835,7 @@ internal impl Codec
                         history[HistorySamples + 16 + index] = second
                     }
 
-                    let pcm = destination + (sample * 32 * .channels + outputChannel)
+                    let pcm = destination[sample * 32 * .channels + outputChannel to]
                     synthesisFir(history, filter, pcm, .channels)
                 }
             }
@@ -855,29 +850,29 @@ internal impl Codec
 
         if header.surroundSumDiff and header.mode >= 8
         {
-            takeSumsApart(destination + .channels - 2, .channels, header.frames)
+            takeSumsApart(destination[.channels - 2 to], .channels, header.frames)
         }
     }
 
     // Writes the samples of the low frequency channel. `isCoarse` is the filter that makes 128 of one.
-    mtd runLowFrequencyFilter!{T}(output: [*] T, stride: u32, isCoarse: bool)
+    mtd runLowFrequencyFilter!{T}(output: [..] T, stride: u32, isCoarse: bool)
     {
         let sampleCount = .lfeSampleCount
 
         // Append the current samples to the preceding taps to remove history tests from the FIR.
         var history: [72] f64
-        Memory.copy(ref history[0], ref .lfeHistory[0], #sizeof(.lfeHistory))
-        Memory.copy(ref history[8], ref .lfeSamples, sampleCount * #sizeof(f64))
+        Slice.copy(history[until 8], .lfeHistory)
+        Slice.copy(history[8 until 8 + sampleCount], .lfeSamples[until sampleCount])
         if isCoarse
         {
-            synthesisLfe!{128, 4, T}(output, stride, ref history[0], sampleCount)
+            synthesisLfe!{128, 4, T}(output, stride, history, sampleCount)
         }
         else
         {
-            synthesisLfe!{64, 8, T}(output, stride, ref history[0], sampleCount)
+            synthesisLfe!{64, 8, T}(output, stride, history, sampleCount)
         }
 
-        Memory.copy(ref .lfeHistory[0], ref history[sampleCount], #sizeof(.lfeHistory))
+        Slice.copy(.lfeHistory, history[sampleCount until sampleCount + 8])
     }
 
     // Decodes the center surround channel, which the frame codes after the ones of the core, and takes it out
@@ -889,7 +884,7 @@ internal impl Codec
         while offset + HeaderBytes <= packet.count
         {
             // The size counts the bytes up to the end of the frame. Some encoders leave one out.
-            var extension = BitReader{data: packet.buffer + offset, byteSize: packet.count - offset, littleEndianWords: reader.littleEndianWords}
+            var extension = BitReader{data: packet[offset until], littleEndianWords: reader.littleEndianWords}
             if extension.read(32) == CenterSurroundSync
             {
                 let size = extension.read(10)
@@ -901,10 +896,10 @@ internal impl Codec
                     if header.matrixedSides
                     {
                         let count  = cast(u64, header.frames)
-                        let center = .subbands.storage() + channel * count
+                        let center = .subbands.toSlice()[channel * count to]
                         for side in 1_u32 to 2
                         {
-                            var samples = .subbands.storage() + (channel - side) * count
+                            var samples = .subbands.toSlice()[(channel - side) * count to]
                             for index in count
                             {
                                 samples[index] -= center[index] * CenterSurroundMix
@@ -935,7 +930,7 @@ internal impl Codec
         // Ignored and inactive bands start at zero. Clear only the samples this packet can use.
         let codedChannels = header.primaryChannels + (isExtended ? 1 : 0)
         .subbands.resize(cast(u64, codedChannels) * header.frames)
-        Memory.clear(.subbands.storage(), .subbands.count * #sizeof(f64))
+        Slice.clear(.subbands.toSlice())
         .lfeSampleCount = 0
         try .decodeChannels(reader, header, 0, header.primaryChannels)
         if isExtended
@@ -944,20 +939,21 @@ internal impl Codec
             let channel = header.primaryChannels
             catch .decodeCenterSurround(packet, reader, header)
             {
-                Memory.clear(.subbands.storage() + cast(u64, channel) * header.frames, header.frames * #sizeof(f64))
-                Memory.clear(ref .predictionHistory[channel, 0, 0], MaxSubbands * 4 * #sizeof(f64))
+                let first = cast(u64, channel) * header.frames
+                Slice.clear(.subbands.toSlice()[first until first + header.frames])
+                Slice.clear(Slice.asMutableBytes(.predictionHistory[channel]))
             }
         }
     }
 
-    mtd decodeFrame!{T}(destination: [*] T, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
+    mtd decodeFrame!{T}(destination: [..] T, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
         where ends .subbands
     {
         try .decodeSubbands(packet, reader, header, .channels != header.channels)
-        .synthesize!{T}(destination, header, .subbands.storage(), header.frames / 32)
+        .synthesize!{T}(destination, header, .subbands.toSlice(), header.frames / 32)
         if header.lfe
         {
-            .runLowFrequencyFilter(destination + .lfeDestination(header), .channels, header.lfe == 1)
+            .runLowFrequencyFilter(destination[.lfeDestination(header) to], .channels, header.lfe == 1)
         }
     }
 
@@ -1049,7 +1045,6 @@ internal impl Codec
 
         let samplesPerBand    = header.frames / 32
         let samplesPerChannel = MaxSubbands * samplesPerBand
-        let subbands          = .subbands.storage()
         var subbandPosition: u32
         for subframe in .subframeCount
         {
@@ -1111,7 +1106,7 @@ internal impl Codec
             var transition: [MaxCodedChannels, MaxSubbands] u32
             for channel in base until channels
             {
-                Memory.clear(ref .transitions[channel, subframe, 0], MaxSubbands * #sizeof(u32))
+                Slice.clear(.transitions[channel, subframe])
             }
 
             if subsubframes > 1
@@ -1229,7 +1224,7 @@ internal impl Codec
                         let step          = header.bitRateIndex == 31 ? StepSizeLossless[bits] : StepSizeLossy[bits]
                         let adjustedScale = adjustment == 1.0 ? scale : Math.min(Math.floor(scale * adjustment), 8_388_607.0)
                         let factor        = quantFactor(step * adjustedScale)
-                        let samples       = subbands + channel * samplesPerChannel + band * samplesPerBand + subbandPosition + subsubframe * SamplesPerSubband
+                        let samples       = .subbands.toSlice()[channel * samplesPerChannel + band * samplesPerBand + subbandPosition + subsubframe * SamplesPerSubband to]
 
                         // Dequantized residuals enter the signed 24-bit prediction and synthesis range. They are
                         // whole numbers, as the lossless extension needs them.
@@ -1257,7 +1252,7 @@ internal impl Codec
                     }
 
                     flags &= ~(0x8000_0000_u32 >> band)
-                    let bandSamples = subbands + channel * samplesPerChannel + band * samplesPerBand
+                    let bandSamples = .subbands.toSlice()[channel * samplesPerChannel + band * samplesPerBand to]
                     var recent: [4] f64
                     for index in 4
                     {
@@ -1271,7 +1266,7 @@ internal impl Codec
                         }
                     }
 
-                    predictBand(bandSamples + subbandPosition, subbandSamples, predictionIndex[channel, band], recent)
+                    predictBand(bandSamples[subbandPosition to], subbandSamples, predictionIndex[channel, band], recent)
                 }
             }
 
@@ -1280,8 +1275,8 @@ internal impl Codec
                 let source = joint[channel] - 1
                 for band in .subbandCount[channel] until .subbandCount[source]
                 {
-                    let from = subbands + source * samplesPerChannel + band * samplesPerBand + subbandPosition
-                    let into = subbands + channel * samplesPerChannel + band * samplesPerBand + subbandPosition
+                    let from = .subbands.toSlice()[source * samplesPerChannel + band * samplesPerBand + subbandPosition to]
+                    let into = .subbands.toSlice()[channel * samplesPerChannel + band * samplesPerBand + subbandPosition to]
                     scaleBand(into, from, jointGains[channel, band], subbandSamples)
                 }
             }
@@ -1301,10 +1296,10 @@ internal impl Codec
 
         for channel in base until channels
         {
-            Memory.clear(ref .predictionHistory[channel, 0, 0], MaxSubbands * 4 * #sizeof(f64))
+            Slice.clear(Slice.asMutableBytes(.predictionHistory[channel]))
             for band in .subbandCount[channel]
             {
-                let samples = subbands + channel * samplesPerChannel + band * samplesPerBand + subbandPosition - 4
+                let samples = .subbands.toSlice()[channel * samplesPerChannel + band * samplesPerBand + subbandPosition - 4 to]
                 for sample in 4
                 {
                     .predictionHistory[channel, band, sample] = samples[sample]
@@ -1319,6 +1314,8 @@ impl IPacketCodec for Codec
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Dts
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends .extended.pending
+        where ends .refinement.bands
     {
         if not sampleRateHz or not channels or channels > MaxChannels
         {
@@ -1341,15 +1338,22 @@ impl IPacketCodec for Codec
         .resetState()
     }
 
-    mtd impl reset() => .resetState()
+    mtd impl reset()
+        where ends me => .resetState()
 
-    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
+        where ends .subbands
+        where ends .extended.core
+        where ends .extended.lossless.sets
+        where ends .extended.lossless.values
+        where ends .extended.pending
+        where ends .refinement.bands
+        where ends .extended.lossless.downmixCodes
+        where ends .extended.lossless.lowValues
     {
-        let destination: [*] void = target.buffer
-        let destinationSize = target.count
         if .extended.speakers
         {
-            return try .decodeExtended(destination, destinationSize, packet)
+            return try .decodeExtended(destination, packet)
         }
 
         var reader   = try BitReader.create(packet)
@@ -1360,7 +1364,7 @@ impl IPacketCodec for Codec
             fail InvalidFormatError{"DTS packet size does not match its core-frame header"}
         }
 
-        if destinationSize < required
+        if destination.count < required
         {
             fail BadParameterError{"DTS destination buffer is too small"}
         }
@@ -1373,7 +1377,7 @@ impl IPacketCodec for Codec
             discard try parseFrameHeader(ref reader)
         }
 
-        reader.byteSize = header.frameBytes
+        reader.data = reader.data[until header.frameBytes]
         if header.sampleRate != .sampleRate or (header.channels != .channels and header.totalChannels() != .channels)
         {
             fail InvalidFormatError{"DTS packet shape differs from its container track"}
@@ -1382,11 +1386,11 @@ impl IPacketCodec for Codec
         let core = packet[until header.frameBytes]
         if .base.writesFloat32()
         {
-            try .decodeFrame(cast([*] f32, destination), core, ref reader, ref header)
+            try .decodeFrame(samplesOf!{f32}(destination), core, ref reader, ref header)
         }
         else
         {
-            try .decodeFrame(cast([*] s16, destination), core, ref reader, ref header)
+            try .decodeFrame(samplesOf!{s16}(destination), core, ref reader, ref header)
         }
 
         return required

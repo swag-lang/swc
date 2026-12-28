@@ -1108,11 +1108,11 @@ func meanLinearRed(image: Pixel.Image, at: struct {x: s32, y: s32})->f32
 // history, so the reactive mask of the transparent draws gives the current frame the weight where
 // it is and where it was. The reference is the box resting where it arrives for all the frames:
 // without the mask, where the moving box rested shows darker than there.
-func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false)
+func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false, opacity = 0.7_f32, upscaledTolerance = 0.03_f32)
 {
     var scene: Prism.Scene
     scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, unlit: true})
-    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 0.7}, unlit: true, alphaMode: .Blend})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, opacity}, unlit: true, alphaMode: .Blend})
     var bars: Array!{ScreenTestBox}
     for i in 40
     {
@@ -1202,7 +1202,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     // phases of the jitter fewer than the reference, which can only show them brighter. A box that
     // leaves at once uncovers all its bars in that frame.
     let below = trail[0] - trail[2]
-    let apart = scale < 1 ? 0.03 : leaves ? 0.1 : 0.08
+    let apart = scale < 1 ? upscaledTolerance : leaves ? 0.1 : 0.08
     Swag.require(below <= trail[0] * 0.03 and Math.abs(below) <= trail[0] * apart, "with the mask, no trail where the box rested")
     if not leaves
     {
@@ -1223,6 +1223,22 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
         checkTransparentMotion(gpu, 0.75)
         checkTransparentMotion(gpu, 1, true)
         checkTransparentMotion(gpu, 0.75, true)
+    }
+}
+
+// A faint veil can disappear while changing the absolute reactive mask only a
+// little. Its shadow must still release on both temporal reconstruction paths.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if ScreenSpaceLighting.supports(gpu.features())
+    {
+        checkTransparentMotion(gpu, 1, true, 0.18)
+        // The small residual history can differ from a single jitter phase on the thin bars.
+        checkTransparentMotion(gpu, 0.75, true, 0.18, 0.05)
     }
 }
 

@@ -405,9 +405,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Tags: #investigate #validate #gpu #image #rendering #3d
 - Next: Compare the reactive mask in taa.swg and upscale.swg with separate composition confidence
   and translucent motion on moving glass, particles, animated displays, water and specular flashes.
-  Move the opaque background independently. Inspect current and previous masks as each layer
-  disappears.
-- Evidence: Transparent draws can change color without providing an independent surface velocity.
+  Move the opaque background independently and include moving layers whose masks have similar
+  strength before and after the move.
+- Evidence: A relative fall in a weak mask now discounts stale history only where neighboring
+  history samples also covered the pixel. On a backlit grille with an 18%-opaque moving pane,
+  the mean linear luminance loss in its wake on the first frame falls from 4.61 to 1.78 percentage
+  points with 75% internal resolution and from 2.63 to 1.38 points in native TAA. On the sixth
+  upscaled frame it falls from 3.59 to 1.19 points. Across seven stationary reference frames, the
+  maximum difference is one sRGB code value.
+- Cost: The departure test samples the existing mask history. At 720p on lavapipe, the median
+  anti-aliasing pass takes 63.3 to 56.7 ms at native resolution and the temporal upscale pass takes
+  60.6 to 59.5 ms at 75% internal resolution, across 18 timed frames per version. The median full
+  frame at 75% varies from 105.7 to 109.0 ms.
 - Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
   skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
   storage of additional inputs.

@@ -61,9 +61,6 @@ struct ImagePlanner
     priorityChanged: bool
     edits:           Array!{ImageEdit}   // The device thread queues edits while the worker owns the image records.
 
-    cameraBatch:     u64
-    replayPending:   bool
-    demandViews:     Array!{RenderViewHandle}
     cameraDemand:    Array!{CameraImageDemand}   // CPU demand before adding the batch's GPU samples.
 
     ready:          bool
@@ -237,6 +234,8 @@ impl ImageStreaming
     {
         if .active.items.isEmpty()
         {
+            // No worker plan will collect the packs of images that have all been stopped.
+            .collectPacks()
             return
         }
 

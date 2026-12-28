@@ -266,12 +266,18 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = try Prism.readTarget(gpu, target)
+    if renderer.rayScene.frame.hasTop()
+    {
+        Swag.require(livePasses(ref renderer, "transparent indirect visibility") == 1)
+        Swag.require(renderer.transparentVisibilityPipelines[cast(u32, Shading.TransparentVisibilityMode.Diffuse)].isValid())
+    }
+
     return image.pixelColor(2, 2).g
 }
 
 // Past the volume, the medium goes on to the horizon: the sky behind a short volume takes the
 // fog of the distance, and keeps the volume's own fog when the horizon ends it there.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

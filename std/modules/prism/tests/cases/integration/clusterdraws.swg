@@ -1564,3 +1564,116 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         Swag.require(not (expect renderer.serviceStreaming()) and renderer.isStreamingSettled())
     }
 }
+
+// A last GPU-seeded view needs a finer classic fallback than the earlier view did.
+// The instance readback must feed classic residency without another draw.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let other = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(other)
+    for borrowed in [false, true]
+    {
+        var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+        let far = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(40)}
+        let seeded = func|renderer = ref renderer, world = ref world, far = ref far, target|()->bool
+        {
+            expect renderer.render(world, deref far, target, {})
+            return renderer.viewState.gpuCulling.seeded and renderer.viewState.gpuCulling.buckets.count > 0
+        }
+
+        Threading.waitUntil("the distant view seeds its cluster cut", seeded)
+        for _ in 4
+        {
+            discard seeded()
+        }
+
+        var near = far
+        near.distance = 0.12
+        near.pitch = Angle.fromDegrees(75)
+        var state = ref renderer.viewState
+        var nearView, farView: RenderViewHandle
+        defer
+        {
+            if borrowed
+            {
+                renderer.destroyView(farView)
+                renderer.destroyView(nearView)
+            }
+        }
+
+        if borrowed
+        {
+            nearView = renderer.createView()
+            farView  = renderer.createView()
+            var cpuSettings = renderer.settings
+            cpuSettings.gpuCulling = false
+            let views: [2] RenderView = [{view: nearView, camera: near, target: target, settings: renderer.settings},
+                                         {view: farView, camera: far, target: other, settings: cpuSettings}]
+            expect renderer.renderViews(ref world, views)
+            state = unwrap renderer.stateOf(nearView)
+        }
+        else
+        {
+            expect renderer.render(ref world, near, target, {})
+        }
+
+        renderer.finishFrames()
+        expect renderer.frames.waitIdle(gpu)
+
+        let culling = ref state.gpuCulling
+        Swag.require(culling.seeded and culling.instanced)
+        let buffer = ref culling.buffers[culling.current]
+        Swag.require(buffer.seedDemand and buffer.demandPrimitives == 1)
+        expect gpu.invalidateBuffer(buffer.readback, 0, GpuCulling.DemandWords * #sizeof(u32))
+        let measured = buffer.demandOf(0)
+
+        let streaming = unwrap renderer.meshStreaming
+        let mesh = ref streaming.meshes[0]
+        var demand = MeshPlanEntry{seen: true, scale: measured.scale}
+        var levels: Array!{MeshPlanLevel}
+        for level in mesh.levels
+        {
+            levels.add({level.bytes, level.error})
+        }
+
+        demand.levels = levels.toSlice()
+        let wanted = wantedMeshLevel!{MeshPlanEntry}(ref demand, streaming.levelError, streaming.shadowError)
+        Swag.require(wanted < mesh.resident, "the final GPU sample must need finer classic geometry")
+        let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+        Threading.waitUntil("the last seeded view's geometry settles without another draw", idle)
+        Swag.require(mesh.resident <= wanted, "the final GPU sample did not request its classic detail")
+        Swag.require(not (expect renderer.serviceStreaming()) and renderer.isStreamingSettled())
+        if borrowed
+        {
+            let planner = unwrap streaming.planner
+            Swag.require(planner.cameraDemand.count == 1 and planner.cameraDemand[0].coverage > 0)
+            let cpu = planner.cameraDemand[0]
+            Swag.require(mesh.coverage == Math.min(cpu.coverage + measured.coverage * 0.5, 1),
+                         "the CPU-only view must contribute once alongside the latest GPU sample")
+            Swag.require(mesh.scale == Math.max(cpu.scale, measured.scale))
+        }
+    }
+}

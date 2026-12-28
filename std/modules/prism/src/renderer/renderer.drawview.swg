@@ -624,29 +624,30 @@ internal impl Renderer
                 d.top = me.rayStructures.declare(graph, recorders)
             }
 
+            var visibilityPipeline: PipelineHandle
             if not d.blendVisibility.isEmpty() and d.top.isValid()
             {
-                if not me.transparentVisibilityPipeline.isValid()
+                let mode     = TransparentVisibilityPass.modeOf(ref me.rayScene)
+                let pipeline = ref me.transparentVisibilityPipelines[cast(u32, mode)]
+                if not pipeline.isValid()
                 {
-                    me.transparentVisibilityPipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc())
+                    deref pipeline = try me.optionalCompute(TransparentVisibilityPass.pipelineDesc(mode))
                 }
 
+                visibilityPipeline = deref pipeline
                 if not me.transparentVisibilityFilterPipeline.isValid()
                 {
                     me.transparentVisibilityFilterPipeline = try me.optionalCompute(TransparentVisibilityPass.filterDesc())
                 }
             }
 
-            if not d.blendVisibility.isEmpty() and
-               d.top.isValid() and
-               me.transparentVisibilityPipeline.isValid() and
-               me.transparentVisibilityFilterPipeline.isValid()
+            if visibilityPipeline.isValid() and me.transparentVisibilityFilterPipeline.isValid()
             {
                 let spacing            = me.globalIllumination.volume.spacing[0]
                 let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
                 let temporalVisibility = d.antiAliasing or d.temporalUpscaling
                 let sampleFrame        = temporalVisibility ? me.globalIllumination.volume.frame : 0
-                deref blendOcclusion = TransparentVisibilityPass{pipeline: me.transparentVisibilityPipeline,
+                deref blendOcclusion = TransparentVisibilityPass{pipeline: visibilityPipeline,
                                                                  constants: {scene: me.rayScene.tables()}}
                 blendOcclusion.declare(graph, d.top, d.width, d.height, d.blendVisibility, occlusion.resolution, occlusion.radius, sampleFrame, d.streamingMeshes, temporalVisibility)
                 transparentPass.frame.indirectOcclusion[2] = cast #bit (u32, occlusion.radius)

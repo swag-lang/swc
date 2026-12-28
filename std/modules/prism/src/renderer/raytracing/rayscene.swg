@@ -486,6 +486,7 @@ struct RayScene
     brdfDescriptor:        Descriptor
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
+    metallicBlendMaterials: u32     // Lit blended materials whose base metalness permits a reflected visibility ray.
     animated:              Array!{bool}     // Whether a clip changes each material.
     animatesMaterials:     bool             // Whether a clip changes any material.
     emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
@@ -642,6 +643,7 @@ impl RayScene
         .emits.clear()
         .materialRevision      = 0
         .hasBlendedMaterials   = false
+        .metallicBlendMaterials = 0
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
         .traceMaterials        = .Plain
@@ -1218,9 +1220,23 @@ internal impl RayScene
                 .relit = true
             }
 
-            deref current = next
-            .materialsDirty.mark(material.index)
+            .replaceTracedMaterial(material.index, next)
         }
+    }
+
+    private func isMetallicBlend(material: *const TracedMaterial)->bool
+    {
+        return (material.flags & (BlendedFlag | UnlitFlag)) == BlendedFlag and material.surface.x >= 1
+    }
+
+    mtd replaceTracedMaterial(index: u32, material: TracedMaterial)
+        where ends .materialsDirty.indices
+    {
+        let current = ref .materials[index]
+        .metallicBlendMaterials -= cast(u32, isMetallicBlend(current))
+        .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
+        deref current = material
+        .materialsDirty.mark(index)
     }
 
     // Reports whether a hit on a surface of material `index` can need a test: always for one that a
@@ -1907,7 +1923,9 @@ private impl RayScene
         .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
         .animated.add(false)
         .emits.add(lightsScene(material))
-        .materials.add(.tracedMaterial(renderer, index, material))
+        let traced = .tracedMaterial(renderer, index, material)
+        .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
+        .materials.add(traced)
     }
 
     // Only materials named by primitives affect the probe shader. The unused default

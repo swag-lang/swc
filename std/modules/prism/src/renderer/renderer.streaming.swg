@@ -23,9 +23,9 @@ impl Renderer
         return try .advanceStreaming(ref .frameProfiler, viewDemandOnly, onlyPending: true)
     }
 
-    // Reports whether nothing the streaming has started is still on its way: no load, decode,
-    // header, texture preparation, transfer, proxy build or level crossfade, and no residency plan
-    // that would change anything.
+    // Reports whether nothing the streaming started is still on its way. This includes loads,
+    // decodes, headers, pack retirements, texture preparations, transfers, proxy builds, level
+    // crossfades and residency plans with changes to publish.
     //
     // The next frame can still ask for what the last one measured: a still view is settled once
     // this stays true over a few rendered frames. Call on the renderer's thread, between frames;
@@ -68,6 +68,11 @@ impl Renderer
                 }
             }
 
+            if not images.retiredPacks.isEmpty()
+            {
+                return false
+            }
+
             for index in images.active.items
             {
                 let image = ref images.images[index]
@@ -85,6 +90,7 @@ impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
             {
@@ -126,6 +132,9 @@ internal impl Renderer
         where ends any MeshStreaming.clusterDemand
     {
         .meshStreaming?.resetClusterDemand()
+        .instanceDemand.sequence += 1
+        .instanceDemand.views.clear()
+        .instanceDemand.replayPending = false
         if .hasStreamingDemand()
         {
             let measuring = profiler.beginJob("streaming demand")
@@ -432,25 +441,37 @@ internal impl Renderer
     }
 }
 
+internal struct InstanceDemandBatch
+{
+    sequence:      u64
+    views:         Array!{RenderViewHandle}
+    images:        bool
+    meshes:        bool
+    replayPending: bool
+}
+
 private impl Renderer
 {
     mtd measureViewDemand(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame)
     {
         let images = .imageStreaming
-        let planner = images?.planner
+        let meshes = .meshStreaming
+        let demand = ref .instanceDemand
+        demand.images = images and images.planner and not images.uses.isEmpty()
+        demand.meshes = false
         images?.resetDemand()
-        if planner
-        {
-            planner.cameraBatch += 1
-            planner.replayPending = false
-            planner.demandViews.clear()
-        }
+        meshes?.resetCameraDemand(ref .clusterTables, .primitives.toSlice())
 
-        .meshStreaming?.resetCameraDemand(ref .clusterTables, .primitives.toSlice())
         var area = 0_f32
         for frame in frames
         {
             area += cast(f32, frame.outputWidth) * frame.outputHeight
+            demand.meshes = demand.meshes or (meshes and meshes.planner and frame.gpuCulling and frame.clusterSeeds)
+        }
+
+        if demand.meshes
+        {
+            meshes!.planner!.cameraDemand.clear()
         }
 
         for request, index in views
@@ -495,70 +516,79 @@ private impl Renderer
             .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
 
-            // A view that culls on the CPU again has measured every draw above.
-            if frame.gpuCulling
+            if not frame.gpuCulling
             {
-                let culling = ref state.gpuCulling
-                .measureCulledMeshDemand(culling, size / area)
-                if planner and not images!.uses.isEmpty()
+                continue
+            }
+
+            let culling = ref state.gpuCulling
+            let weight  = size / area
+            if demand.images or demand.meshes
+            {
+                demand.views.add(request.view)
+                culling.demandBatch       = demand.sequence
+                culling.demandWeight      = weight
+                culling.finalDemandSample = false
+            }
+
+            if demand.images
+            {
+                culling.imageDemandSlots.clear()
+                for binding in .viewSlots
                 {
-                    planner.demandViews.add(request.view)
-                    culling.imageDemandBatch  = planner.cameraBatch
-                    culling.imageDemandWeight = size / area
-                    culling.finalImageSample  = false
-                    culling.imageDemandSlots.clear()
-                    for binding in request.textures
-                    {
-                        culling.imageDemandSlots.add((cast(u64, binding.material) << 32) | cast(u32, binding.slot))
-                    }
+                    culling.imageDemandSlots.add(binding)
                 }
-                else if images
-                {
-                    .measureCulledImageDemand(images, culling, size / area)
-                }
+            }
+            else if images
+            {
+                .measureCulledImageDemand(images, culling, weight)
+            }
+
+            if not demand.meshes and meshes
+            {
+                .measureCulledMeshDemand(meshes, culling, weight)
             }
         }
 
-        if let streaming = images
+        if demand.views.isEmpty()
         {
-            if let demand = streaming.planner where not demand.demandViews.isEmpty()
-            {
-                demand.captureCameraDemand()
-                .applyViewImageDemand(streaming, demand)
-            }
+            return
+        }
+
+        if demand.images
+        {
+            images!.planner!.captureCameraDemand()
+        }
+
+        if demand.meshes
+        {
+            meshes!.planner!.captureCameraDemand(meshes)
+        }
+
+        .applyInstanceDemand(demand.images ? images : null, demand.meshes ? meshes : null)
+    }
+
+    // The CPU measures other streamed draws in [[measureMeshDemand]]. The meshes of instances
+    // seeded by this pass need classic levels for the fallback from the GPU's cluster cut.
+    mtd measureCulledMeshDemand(meshes: *MeshStreaming, culling: *const GpuCulling, weight: f32)
+    {
+        if not culling.seedsMeasured
+        {
+            return
+        }
+
+        let count = Math.min(culling.demand.count, meshes.byPrimitive.count)
+        for primitive in count where culling.demand[primitive].scale > 0
+        {
+            meshes.addInstanceDemand(primitive, culling.demand[primitive], weight)
         }
     }
 
-    // The streamed primitives are culled on the GPU only once their hierarchy is in the page pool,
-    // when the instance culling seeds the cut's views of them ([[refreshClusterSeeds]]): no CPU
-    // draw then measures them, and their meshes take the coverage and the scale the GPU measured,
-    // as [[measureMeshDemand]] takes those of a draw whose clusters the cut asks for. The cut reads
-    // back the demand of their clusters itself. The other streamed primitives stay in the CPU's
-    // list, where [[measureMeshDemand]] measures their levels.
-    mtd measureCulledMeshDemand(culling: *const GpuCulling, weight: f32)
+    // Completes the CPU sample with one GPU contribution per view. At idle, a final
+    // readback replaces the preceding sample for that view.
+    mtd applyInstanceDemand(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming)
     {
-        if let streaming = .meshStreaming where culling.seedsMeasured
-        {
-            let count = Math.min(culling.demand.count, streaming.byPrimitive.count)
-            for index in count where culling.demand[index].scale > 0 and streaming.byPrimitive[index] != MeshStreaming.NotStreamed
-            {
-                let demand   = culling.demand[index]
-                let streamed = ref streaming.meshes[streaming.byPrimitive[index]]
-                streamed.coverage = Math.min(streamed.coverage + demand.coverage * weight, 1)
-                streamed.scale    = Math.max(streamed.scale, demand.scale)
-                streamed.seen     = true
-            }
-        }
-    }
-}
-
-internal impl Renderer
-{
-    // Adds the image contribution of a view, using its final feedback when idle service
-    // has read it and the preceding sample otherwise. CPU demand has already been measured.
-    private mtd applyViewImageDemand(images: *ImageStreaming, planner: *const ImagePlanner)
-    {
-        for view in planner.demandViews
+        for view in .instanceDemand.views
         {
             let state = view.isValid() ? .stateOf(view) : ref .viewState
             if not state
@@ -568,37 +598,65 @@ internal impl Renderer
 
             let culling = ref state.gpuCulling
             .viewSlots.clear()
-            for binding in culling.imageDemandSlots
+            if images
             {
-                discard .viewSlots.add(binding)
+                for binding in culling.imageDemandSlots
+                {
+                    discard .viewSlots.add(binding)
+                }
             }
 
-            if culling.finalImageSample
+            let weight = culling.demandWeight
+            let buffer = culling.finalDemandSample ? ref culling.buffers[culling.current] : null
+            if not buffer or buffer.demandRevision != .cullRevision
             {
-                let buffer = ref culling.buffers[culling.current]
-                if buffer.demandRevision != .cullRevision
+                if images
+                {
+                    .measureCulledImageDemand(images, culling, weight)
+                }
+
+                if meshes
+                {
+                    .measureCulledMeshDemand(meshes, culling, weight)
+                }
+
+                continue
+            }
+
+            let sampleImages = buffer.imageDemand ? images : null
+            let sampleMeshes = buffer.seedDemand ? meshes : null
+            if images and not sampleImages
+            {
+                .measureCulledImageDemand(images, culling, weight)
+            }
+
+            if meshes and not sampleMeshes
+            {
+                .measureCulledMeshDemand(meshes, culling, weight)
+            }
+
+            for primitive in buffer.demandPrimitives
+            {
+                let sample = buffer.demandOf(primitive)
+                if sample.scale <= 0
                 {
                     continue
                 }
 
-                let count = Math.min(buffer.demandPrimitives, images.texelScales.count)
-                for primitive in count
+                if sampleImages and primitive < sampleImages.texelScales.count
                 {
-                    let sample = buffer.demandOf(primitive)
-                    if sample.scale > 0
-                    {
-                        .addImageDemand(images, cast(u32, primitive), sample.scale, sample.coverage * culling.imageDemandWeight)
-                    }
+                    .addImageDemand(sampleImages, cast(u32, primitive), sample.scale, sample.coverage * weight)
                 }
-            }
-            else
-            {
-                .measureCulledImageDemand(images, culling, culling.imageDemandWeight)
+
+                if sampleMeshes and primitive < sampleMeshes.byPrimitive.count
+                {
+                    sampleMeshes.addInstanceDemand(primitive, sample, weight)
+                }
             }
         }
     }
 
-    private mtd measureCulledImageDemand(images: *ImageStreaming, culling: *const GpuCulling, weight: f32)
+    mtd measureCulledImageDemand(images: *ImageStreaming, culling: *const GpuCulling, weight: f32)
     {
         if not culling.measured or images.uses.isEmpty()
         {
@@ -613,27 +671,42 @@ internal impl Renderer
         }
     }
 
-    mtd recordImageDemandSubmission(ticket: SubmitTicket)
+}
+
+internal impl Renderer
+{
+    mtd recordInstanceDemandSubmission(ticket: SubmitTicket)
     {
         let culling = ref .gpuCulling
-        if culling.instanceDeclared and culling.imageDemandBatch and ticket.isValid()
+        let demand  = ref .instanceDemand
+        if culling.instanceDeclared and culling.demandBatch == demand.sequence and ticket.isValid()
         {
             let buffer = ref culling.buffers[culling.current]
-            if buffer.imageDemand and buffer.demandPrimitives
+            if buffer.demandPrimitives and ((demand.images and buffer.imageDemand) or (demand.meshes and buffer.seedDemand))
             {
-                buffer.imageBatch  = culling.imageDemandBatch
-                buffer.imageTicket = ticket
+                buffer.demandBatch  = demand.sequence
+                buffer.demandTicket = ticket
             }
         }
     }
 
-    // Rebuilds the sample from CPU demand and one contribution per view, so a newer
-    // readback replaces the preceding GPU sample rather than counting its coverage twice.
-    mtd collectLastImageDemand()->bool fail
+    // Collects the last cull after the graphics copy. Wait for the batch so rebuilding
+    // its weighted sample only scans the CPU records and GPU buffers once.
+    mtd collectLastInstanceDemand()->bool fail
     {
-        let images = .imageStreaming
-        let planner = images?.planner
-        if not planner or planner.demandViews.isEmpty() or images!.active.items.isEmpty()
+        let demand = ref .instanceDemand
+        if demand.views.isEmpty()
+        {
+            return false
+        }
+
+        let images = demand.images ? .imageStreaming : null
+        let meshes = demand.meshes ? .meshStreaming : null
+        let imagePlan = images?.planner
+        let meshPlan  = meshes?.planner
+        let activeImages = imagePlan and not images!.active.items.isEmpty()
+        let activeMeshes = meshPlan and not meshes!.active.items.isEmpty()
+        if not activeImages and not activeMeshes
         {
             return false
         }
@@ -644,7 +717,7 @@ internal impl Renderer
         }
 
         var waiting = false
-        for view in planner.demandViews
+        for view in demand.views
         {
             let state = view.isValid() ? .stateOf(view) : ref .viewState
             if not state
@@ -653,34 +726,44 @@ internal impl Renderer
             }
 
             let culling = ref state.gpuCulling
-            if culling.finalImageSample or culling.current >= culling.buffers.count
+            if culling.finalDemandSample or culling.current >= culling.buffers.count
             {
                 continue
             }
 
             let buffer = ref culling.buffers[culling.current]
-            if buffer.imageBatch != planner.cameraBatch or buffer.demandRevision != .cullRevision or
-               buffer.demandPrimitives != .primitives.count or not buffer.imageTicket.isValid()
+            if buffer.demandBatch != demand.sequence or buffer.demandRevision != .cullRevision or
+               buffer.demandPrimitives != .primitives.count or not buffer.demandTicket.isValid()
             {
                 continue
             }
 
-            if not (try device.pollTicket(buffer.imageTicket))
+            if not (try device.pollTicket(buffer.demandTicket))
             {
                 waiting = true
                 continue
             }
 
             try .device.invalidateBuffer(buffer.readback, 0, buffer.demandPrimitives * GpuCulling.DemandWords * #sizeof(u32))
-            culling.finalImageSample = true
-            planner.replayPending = true
+            culling.finalDemandSample = true
+            demand.replayPending = true
         }
 
-        if not waiting and planner.replayPending
+        if not waiting and demand.replayPending
         {
-            planner.replayPending = false
-            images!.restoreCameraDemand(planner)
-            .applyViewImageDemand(images, planner)
+            demand.replayPending = false
+            if activeImages
+            {
+                images!.restoreCameraDemand(unwrap imagePlan)
+            }
+
+            if activeMeshes
+            {
+                meshes!.restoreCameraDemand(unwrap meshPlan)
+                meshPlan.residencyRevision += 1
+            }
+
+            .applyInstanceDemand(activeImages ? images : null, activeMeshes ? meshes : null)
         }
 
         return waiting
@@ -746,6 +829,12 @@ internal impl Renderer
                 return true
             }
 
+            // A cancelled read can finish after the last live delivery was pumped.
+            if not images.retiredPacks.isEmpty()
+            {
+                return true
+            }
+
             for index in images.active.items where images.images[index].hasMip0Work()
             {
                 return true
@@ -759,6 +848,7 @@ internal impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty()
             {
                 return true
@@ -852,11 +942,11 @@ internal impl Renderer
 
         if onlyPending
         {
-            let clusterFeedbackPending = try .collectLastClusterDemand()
-            let imageFeedbackPending   = try .collectLastImageDemand()
+            let clusterFeedbackPending  = try .collectLastClusterDemand()
+            let instanceFeedbackPending = try .collectLastInstanceDemand()
             if not .streamingNeedsService()
             {
-                return clusterFeedbackPending or imageFeedbackPending
+                return clusterFeedbackPending or instanceFeedbackPending
             }
 
             if let scheduler = .streamScheduler where .fixedFrameSeconds == 0 and Time.monotonicMilliseconds() < scheduler.nextService

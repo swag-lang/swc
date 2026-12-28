@@ -94,7 +94,7 @@ struct Renderer
     colorLutSize:                        u32
     resolvePipeline:                     PipelineHandle     // Tone-mapped resolve of the multisampled scene color.
     backgroundPipeline:                  PipelineHandle
-    transparentVisibilityPipeline:       PipelineHandle
+    transparentVisibilityPipelines:      [TransparentVisibilityPass.Modes] PipelineHandle
     transparentVisibilityFilterPipeline: PipelineHandle
     glassReflectionPipeline:             PipelineHandle
     glassHistoryPipeline:                PipelineHandle
@@ -208,6 +208,7 @@ struct Renderer
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    instanceDemand:                      InstanceDemandBatch      // The last batch that measured streamed assets through instance culling.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
     streamScheduler:                     maybe *StreamingScheduler
@@ -507,7 +508,11 @@ impl Renderer
         .device.destroyPipeline(.transmissionRefreshPipeline)
         .water.release(.device)
         .device.destroyPipeline(.compositionPipeline)
-        .device.destroyPipeline(.transparentVisibilityPipeline)
+        for pipeline in .transparentVisibilityPipelines
+        {
+            .device.destroyPipeline(pipeline)
+        }
+
         .device.destroyPipeline(.transparentVisibilityFilterPipeline)
         .device.destroyPipeline(.glassReflectionPipeline)
         .device.destroyPipeline(.glassHistoryPipeline)

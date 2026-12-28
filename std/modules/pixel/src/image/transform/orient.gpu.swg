@@ -48,13 +48,29 @@ impl Image
         where ends .pixels
         where ends .workingBuffer
     {
+        try .checkPixelMapCompute()
+        let map = .orientationPixelMap(orientation)
+        var result = try .rearrangedGpu(map, device)
+        .applyWorkingImage(ref result)
+        if orientation >= 2 and orientation <= 8
+        {
+            Exif.resetOrientation(ref .metadata)
+        }
+        if not keepWorkingBuffer
+        {
+            .freeWorkingBuffer()
+        }
+    }
+
+    // Maps the output's leftmost bottom pixel and its two steps into source storage.
+    internal mtd const orientationPixelMap(orientation: u32)->ImagePixelMap
+    {
         let right  = .width - 1
         let bottom = (.height - 1) * .width
         let transposed = orientation >= 5 and orientation <= 8
         var map = ImagePixelMap{width: transposed ? .height : .width,
                                 height: transposed ? .width : .height,
                                 rowStep: .width}
-        // Map the output's leftmost bottom pixel and its two steps into the source storage.
         switch orientation
         {
         case 2:
@@ -83,16 +99,24 @@ impl Image
             map.columnStep = -.width
             map.rowStep    = 1
         }
+        return map
+    }
 
-        var result = try .rearrangedGpu(map, device)
-        .applyWorkingImage(ref result)
-        if orientation >= 2 and orientation <= 8
+    internal mtd const permutedOnHardware(orientation: u32, device: maybe *Gpu.VulkanDevice)->Image fail
+        where waits
+    {
+        try .checkPixelMapCompute()
+        let map = .orientationPixelMap(orientation)
+        if let borrowed = device
         {
-            Exif.resetOrientation(ref .metadata)
+            if not borrowed.hasHardwareCompute()
+            {
+                fail ImageProcessingError{"Image permutation needs a hardware compute device"}
+            }
+            return try .rearrangedGpu(map, borrowed)
         }
-        if not keepWorkingBuffer
-        {
-            .freeWorkingBuffer()
-        }
+        let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
+        defer Gpu.VulkanDevice.close(owned)
+        return try .rearrangedGpu(map, owned)
     }
 }

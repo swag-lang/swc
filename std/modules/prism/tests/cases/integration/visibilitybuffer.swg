@@ -290,7 +290,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
     let small = expect gpu.createTarget({width: 96, height: 64})
     defer gpu.destroyTarget(small)
-    let large = expect gpu.createTarget({width: 112, height: 64})
+    let large = expect gpu.createTarget({width: 144, height: 64})
     defer gpu.destroyTarget(large)
     var renderer = visibilityRenderer(gpu)
     renderer.settings.gpuCulling       = false
@@ -305,8 +305,8 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(livePasses(ref renderer, "visibility raster") == 1, "the wave mesh must be eligible for software rasterization")
 
     const Limit = 96_u64 * 64 * VisibilityTiles.DecodedBytes
-    Swag.require(VisibilityTiles.fits(96, 64, 256, Limit))
-    Swag.require(not VisibilityTiles.fits(96, 64, 257, Limit))
+    Swag.require(VisibilityTiles.layout(96, 64, 256, 256, Limit).bytes != 0)
+    Swag.require(VisibilityTiles.layout(96, 64, 257, 256, Limit).bytes == 0)
     Gpu.Diagnostics.setStorageBufferLimit(device, Limit)
     expect renderer.render(ref world, camera, small, clear)
     let bounded = expect Prism.readTarget(gpu, small)
@@ -316,7 +316,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     renderer.settings.visibilityBuffer = false
     expect renderer.render(ref world, camera, large, clear)
     let forward = expect Prism.readTarget(gpu, large)
-    Swag.require(forward.pixelColor(56, 32).argb != forward.pixelColor(0, 0).argb, "the forward reference is empty")
+    Swag.require(forward.pixelColor(72, 32).argb != forward.pixelColor(0, 0).argb, "the forward reference is empty")
     renderer.settings.visibilityBuffer = true
     expect renderer.render(ref world, camera, large, clear)
     let resized = expect Prism.readTarget(gpu, large)

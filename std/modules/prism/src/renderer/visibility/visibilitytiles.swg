@@ -2,7 +2,14 @@
 
 using Core, Core.Math
 
-#assert(#sizeof(Shading.VisibilityTilePush) == 84)
+#assert(#sizeof(Shading.VisibilityTilePush) == 88)
+#assert(#sizeof(Shading.PackedVisibilityPixel) == 12)
+
+struct VisibilityDecodeLayout
+{
+    bytes:      u64
+    packedBits: u32    // Width of the permutation and face bits, zero for wide records.
+}
 
 // The covered pixels of the last frame that counted, as its classification found them.
 struct VisibilityTileCounters
@@ -25,6 +32,7 @@ struct VisibilityTileFrame
     tiles:       u32
     maskWords:   u32
     groups:      u32
+    packedBits:  u32
 }
 
 impl VisibilityTileFrame
@@ -58,21 +66,40 @@ impl VisibilityTiles
     // Pixels of a side of a tile.
     const TileSize = 8_u32
 
-    const DecodedBytes = 16_u64
+    const DecodedBytes       = 16_u64
+    const PackedDecodedBytes = #sizeof(Shading.PackedVisibilityPixel)
+
+    // Checks the pixel range before the draws and their permutations are known.
+    func fitsPixels(width, height: u32, limit: u64)->bool
+        => cast(u64, width) * height <= limit / PackedDecodedBytes
 
     func tilesAlong(length: u32)->u32 => length / TileSize + cast(u32, length % TileSize != 0)
 
-    // The full tile lists are at least as large as their masks. Check all three descriptor
-    // ranges before choosing the resolve. Divide first so even a maximally sized view is safe.
-    func fits(width, height: u32, groups, limit: u64)->bool
+    // Returns a layout that fits the individual storage bindings. The tile lists
+    // are at least as large as their masks. Divide before multiplying the sizes.
+    func layout(width, height: u32, groups, records, limit: u64)->VisibilityDecodeLayout
     {
-        if cast(u64, width) * height > limit / DecodedBytes
+        let tiles = cast(u64, tilesAlong(width)) * tilesAlong(height)
+        if groups and (groups > limit / 16 or tiles > limit / #sizeof(u32) / groups)
         {
-            return false
+            return {}
         }
 
-        let tiles = cast(u64, tilesAlong(width)) * tilesAlong(height)
-        return not groups or (groups <= limit / 16 and tiles <= limit / #sizeof(u32) / groups)
+        let pixels = cast(u64, width) * height
+        if pixels <= limit / DecodedBytes
+        {
+            return {bytes: pixels * DecodedBytes}
+        }
+
+        // Combine the draw and permutation with the face bit while keeping the
+        // instance and first index at full width. Every declared record must fit.
+        let bits = cast(u32, 65 - Math.leadingZeros(groups))
+        if bits >= 32 or records > (1_u64 << (32 - bits)) or pixels > limit / PackedDecodedBytes
+        {
+            return {}
+        }
+
+        return {bytes: pixels * PackedDecodedBytes, packedBits: bits}
     }
 
     // Invocations of a group of the clear and the list.
@@ -245,7 +272,8 @@ impl IRenderPass for VisibilityClassifyPass
                                                    tiles: frame.tiles,
                                                    maskWords: frame.maskWords,
                                                    groups: frame.groups,
-                                                   counters: .counters}
+                                                   counters: .counters,
+                                                   packedBits: frame.packedBits}
 
         // Each step reads what the one before wrote, the counters included.
         let counters = .counters ? .renderer.visibilityTiles.counters : BufferHandle{}
@@ -303,6 +331,8 @@ impl Renderer
             return {}
         }
 
+        let layout = VisibilityTiles.layout(width, height, groups, .visibilityRecords.count, .device.features().maxStorageBufferBytes)
+        Swag.assert(layout.bytes, "the visibility resolve selected a layout during preflight")
         try .visibilityTiles.preparePipelines(.device)
         var result: VisibilityTileFrame
         result.width       = width
@@ -311,7 +341,8 @@ impl Renderer
         result.tiles       = result.tilesPerRow * VisibilityTiles.tilesAlong(height)
         result.maskWords   = (groups + 31) / 32
         result.groups      = groups
-        result.decoded     = graph.createBuffer("visibility decoded", {size: cast(u64, width) * height * VisibilityTiles.DecodedBytes, usage: .Storage})
+        result.packedBits  = layout.packedBits
+        result.decoded     = graph.createBuffer("visibility decoded", {size: layout.bytes, usage: .Storage})
         result.masks       = graph.createBuffer("visibility tile masks", {size: cast(u64, result.tiles) * result.maskWords * #sizeof(u32), usage: .Storage})
         result.lists       = graph.createBuffer("visibility tile lists", {size: cast(u64, result.tiles) * groups * #sizeof(u32), usage: .Storage})
         result.arguments   = graph.createBuffer("visibility tile draws", {size: cast(u64, groups) * 16, usage: .Storage | .Indirect})

@@ -18,7 +18,7 @@ struct VisibilityTilePush
     blocks:      ConstElements!{u32}     // and of the bucket of each block of identifiers.
     entries:     u32                     // Entries of the first lists.
     buckets:     u32
-    decoded:     Elements!{U32x4}     // Descriptors of the decoded pixels,
+    decoded:     u32                  // Descriptor of the decoded pixels,
     masks:       u32                  // of the permutation masks of the tiles,
     lists:       Elements!{u32}       // of the tiles of each permutation,
     arguments:   u32                  // and of the indirect draw of each permutation.
@@ -27,6 +27,7 @@ struct VisibilityTilePush
     maskWords:   u32     // Words of the mask of a tile.
     groups:      u32     // Resolve permutations.
     counters:    Elements!{u32}     // Descriptor of the counters of the classification, zero for none.
+    packedBits:  u32                 // Width of the permutation and face bits, zero for wide records.
 }
 
 private impl VisibilityTilePush
@@ -220,7 +221,16 @@ func classifyVisibilityTile(push: VisibilityTilePush)
     if push.isInView(pixel)
     {
         let index = pixel.y * push.width + pixel.x
-        push.decoded[index] = classifyPixel(ref push, pixel, index)
+        let seen  = classifyPixel(ref push, pixel, index)
+        if push.packedBits != 0
+        {
+            let key = (seen.x << push.packedBits) | seen.w
+            writableAt!{PackedVisibilityPixel}(push.decoded)[index] = {key, seen.y, seen.z}
+        }
+        else
+        {
+            writableAt!{U32x4}(push.decoded)[index] = seen
+        }
     }
 
     Swag.Shader.workgroupBarrier()

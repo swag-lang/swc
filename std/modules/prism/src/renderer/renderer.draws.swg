@@ -251,7 +251,7 @@ internal impl Renderer
         try .expandClusterDraws(world, viewProjection, screenSpace, frame, pickOnly)
 
         .visibilityFrame = not pickOnly and .supportsVisibilityBuffer() and
-                           VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
+                           VisibilityTiles.fitsPixels(width, height, .device.features().maxStorageBufferBytes)
 
         // A fog-only view can keep its depth and fog passes alongside a separate visibility
         // buffer. Use the combined material buffer when the screen-space lighting path needs it.

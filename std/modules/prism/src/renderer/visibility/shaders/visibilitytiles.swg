@@ -6,7 +6,7 @@ struct VisibilityResolvePush
 {
     forward:    ForwardPush
     visibility: U32x4     // Buffer table entries of the decoded pixels and of the draws, permutation resolved, from one, then G-buffer texture.
-    tiles:      U32x4     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row.
+    tiles:      U32x4     // Buffer table entry of the tiles of each permutation, tiles a list holds, tiles a row, width of the packed permutation and face bits.
     size:       U32x4     // Width and height of the view, then the sampler of the G-buffer.
 }
 

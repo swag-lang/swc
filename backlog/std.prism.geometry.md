@@ -1297,12 +1297,22 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.114 — Bound visibility resolve storage at high internal resolutions
 
 - Tags: #optim #robustness #memory #gpu #rendering #3d
-- Next: In visibilitytiles.swg sweep 3,840 × 2,160 and 4,096 × 2,160 internal pixels
-  under a 128 MiB binding limit. At UHD test 258 and 259 resolve groups, then vary
-  occupied tiles at fixed group count. Compare compact lists, banded dispatch and
-  on-demand decode. Record why a view leaves the visibility path.
-- Evidence: The 16-byte decoded record takes 126.56 and 135 MiB respectively. Dense
-  tile lists add four bytes per 8 × 8 tile per resolve group, plus separate masks.
+- Next: Vary occupied tiles at fixed group counts near the list limit. Compare compact
+  lists, banded dispatch and on-demand decode. Measure their GPU bandwidth and total
+  frame time on hardware.
+- Evidence: The 16-byte decoded record takes 126.56 MiB at 3,840 × 2,160
+  and 135 MiB at 4,096 × 2,160. Dense tile lists add four bytes per 8 × 8 tile per
+  resolve group, plus separate masks. A 128 MiB binding fits at most 258 such lists
+  at UHD and 242 at 4,096 × 2,160.
+- Progress: When the wide decode exceeds the range, preflight can fit a 12-byte
+  record with the draw, permutation and face packed together. The instance and first
+  index keep 32 bits. The two formats produce the same pixel records and tile masks
+  for hardware and software rasterization in shader tests. A Vulkan UHD replay with
+  one resolve permutation matches the wide image exactly with a 120 MiB binding
+  limit. The decoded buffer drops by 31.64 MiB and the graph peak from 316.90 to
+  285.26 MiB. Vulkan at 4,096 × 2,160 uses a 101.25 MiB decode and a 304.28 MiB
+  graph peak under a 128 MiB binding limit. A small odd-sized view verifies fallback
+  past the compact limit and recovery on return.
 - Done when: Verify all ranges before binding and compare color, depth, derivatives and
   IDs at band boundaries and partial tiles. Publish peak live storage including masks,
   8-byte visibility pixels, draw records and indirect arguments, bandwidth and total

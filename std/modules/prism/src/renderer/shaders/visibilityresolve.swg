@@ -91,7 +91,19 @@ func resolveSurface!{Key: u64, Options: u64}(given: VisibilityResolvePush)->F32x
         Swag.Shader.discardFragment()
     }
 
-    let seen = bufferAt!{U32x4}(push.visibility.x)[pixel.y * push.size.x + pixel.x]
+    let index = pixel.y * push.size.x + pixel.x
+    let bits  = push.tiles.w
+    var seen: U32x4
+    if bits != 0
+    {
+        let packed = bufferAt!{PackedVisibilityPixel}(push.visibility.x)[index]
+        seen = [packed.key >> bits, packed.instance, packed.firstIndex, packed.key & ((1_u32 << bits) - 1)]
+    }
+    else
+    {
+        seen = bufferAt!{U32x4}(push.visibility.x)[index]
+    }
+
     if (seen.w >> 1) != push.visibility.z
     {
         Swag.Shader.discardFragment()

@@ -8,6 +8,30 @@ public enum ComputePlacement
     Gpu     // Requires a compatible hardware GPU.
 }
 
+// A rectangular domain whose cells are ordered by column within each row.
+public struct Grid2
+{
+    public readonly
+    {
+        width:  u32
+        height: u32
+    }
+}
+
+// Builds a two-dimensional domain for `parallel for`. A zero extent contains no cells.
+public func grid2(width, height: u32)->Grid2 => {width, height}
+
+// The logical coordinates of an iteration of a two-dimensional `parallel for`.
+public struct GridIndex2
+{
+    public readonly
+    {
+        x:     u32     // Zero-based column.
+        y:     u32     // Zero-based row.
+        index: u64     // Row-major index, which is y times the width plus x.
+    }
+}
+
 private struct ParallelProfile
 {
     entry:        AtomicValue!{u64}

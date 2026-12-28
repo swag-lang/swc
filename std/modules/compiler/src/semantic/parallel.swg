@@ -38,8 +38,32 @@ func lowerParallelFor(body: *Body, node: NodeId)
     let isFallible = flags & NodeFlag.ParallelFallible != 0
     let lowNode    = tree.child(node, Slot.ParallelForStmt.Low)
     let low        = lowNode == 0 ? Operand.constant(Native.U64, 0) : bound(body, lowNode)
-    var high       = bound(body, tree.child(node, Slot.ParallelForStmt.High))
+    let upper      = tree.child(node, Slot.ParallelForStmt.High)
+    let domain     = evaluateValue(body, upper)
     let lambda     = tree.child(node, Slot.ParallelForStmt.Closure)
+    var width      = NoValue
+    var high: Operand
+    if lowNode == 0 and not domain.isError() and isGrid2(program, domain.type)
+    {
+        if flags & NodeFlag.ParallelGpu != 0
+        {
+            discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a one-dimensional range"})
+            return
+        }
+
+        // Snapshot both extents before evaluating captures. The product of two u32 fits in u64.
+        let address = body.addressOf(domain)
+        width = body.builder.load(.I32, address)
+        let height  = body.builder.load(.I32, address, 4)
+        let columns = body.builder.compute(.ExtendU, .I64, width)
+        let rows    = body.builder.compute(.ExtendU, .I64, height)
+        high = Operand.value(Native.U64, body.builder.compute(.Mul, .I64, columns, rows))
+    }
+    else
+    {
+        high = body.detach(convert(body, domain, Native.U64, upper))
+    }
+
     if flags & NodeFlag.ParallelGpu != 0
     {
         if not isFallible
@@ -59,7 +83,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
         return
     }
 
-    let closure = evaluateValue(body, lambda)
+    let closure = width == NoValue ? evaluateValue(body, lambda) : evaluateLambda(body, lambda, Native.Invalid, gridWidth: width)
     if low.isError() or high.isError() or closure.isError()
     {
         return
@@ -74,6 +98,40 @@ func lowerParallelFor(body: *Body, node: NodeId)
     noteInterpreted(program)
     let state = isFallible ? errorState(body) : NoValue
     discard emitCall(body, .Call, targetOf(program, index), [low, high, closure], Native.Void, {}, node, state)
+}
+
+// Only the runtime domain carries this contract, including through a type alias.
+private func isGrid2(program: *Program, type: TypeId)->bool
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return false
+    }
+
+    let symbol = program.types.structOf(type).symbol
+    return symbol != 0 and
+           moduleOf(program, program.symbols[symbol].unit) == RuntimeModule and
+           program.symbols[symbol].parent == runtimeScope(program) and
+           program.names.get(program.symbols[symbol].name) == "Grid2"
+}
+
+// Every non-empty partition has a positive width. Its counter is already the absolute
+// row-major index, independent of how the scheduler splits the range.
+func gridPoint(body: *Body, counter: Operand)->Operand
+{
+    let builder = ref body.builder
+    let type    = runtimeType(body.program, "GridIndex2")
+    var point   = body.addStorage(type)
+    let index   = body.scalar(counter)
+    let x       = builder.compute(.RemU, .I64, index, body.gridWidth)
+    let y       = builder.compute(.DivU, .I64, index, body.gridWidth)
+    builder.store(.I32, point.first, point.bits, builder.compute(.Truncate, .I32, x))
+    builder.store(.I32, point.first, point.bits + 4, builder.compute(.Truncate, .I32, y))
+    builder.store(.I64, point.first, point.bits + 8, index)
+    body.gridPoint   = point.first
+    body.gridCounter = index
+    point.flags      = .Let
+    return point
 }
 
 // Returns a bound of the range, kept from what the code after it changes.

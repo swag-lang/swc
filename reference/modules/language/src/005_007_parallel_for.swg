@@ -67,6 +67,36 @@ The placement spelling also works with the fallible forms.
 }
 
 /**
+# A Two-Dimensional Grid
+
+'Swag.grid2(width, height)' returns a 'Swag.Grid2'. The loop recognizes the
+type of the domain, so a variable or a function result works too. Both
+dimensions are 'u32'. The compiler evaluates the domain once and computes
+the number of cells in 'u64'. A zero width or height gives no iterations.
+
+The read-only 'Swag.GridIndex2' of a turn carries the column 'x' and the
+row 'y' as zero-based 'u32' coordinates. Its 'u64' field 'index' is the
+row-major position, equal to 'y' times the width plus 'x'. Iterations
+can run in any order. Use 'index' when writing a flat array, since the
+same column appears in every row.
+
+CPU execution uses the ordinary range scheduler. The partition closure
+stores the width in four bytes after its other captures, aligned to four.
+*/
+#test
+{
+    var pixels: [15] u32
+    let shape = Swag.grid2(5, 3)
+    parallel for |ref pixels| cell in shape
+    {
+        pixels[cell.index] = 100 * cell.y + cell.x
+    }
+
+    Swag.require(pixels[4] == 4 and pixels[5] == 100)
+    Swag.require(pixels[14] == 204)
+}
+
+/**
 # Requesting GPU Execution
 
 'parallel for #gpu' waits for a hardware device to finish. Handle a possible

@@ -707,9 +707,19 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
 {
     body.reductions.clear()
+    body.gridPoint = NoValue
+    body.gridCounter = NoValue
+    body.gridWidth = NoValue
     for i in info.captureCount
     {
         let item  = body.program.closureCaptures[info.firstCapture + i]
+        if item.token == NoToken
+        {
+            let width = body.builder.load(.I32, address, item.offset)
+            body.gridWidth = body.builder.compute(.ExtendU, .I64, width)
+            continue
+        }
+
         var value = item.isAddress
                     ? Operand.place(item.type, body.builder.load(.I64, address, item.offset))
                     : Operand.place(item.type, address, item.offset)

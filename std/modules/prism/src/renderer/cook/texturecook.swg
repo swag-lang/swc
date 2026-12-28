@@ -1034,6 +1034,61 @@ func decodeCookedLevels(context: *Streaming.DecodeContext, job: CookedLevelDecod
     }
 }
 
+private func cookedTextureLevels(index: *const Streaming.Pack.Index, cook: *const TextureCook, key: Cook.Key)->LevelIndex fail
+{
+    let resource = index.find(TextureCook.Resource)
+    if index.producer != TextureCook.cooker().producer() or
+       index.key != key.value64() or
+       resource == Streaming.Pack.NoResource or
+       index.resourceKind(resource) != cast(u32, CookedSection.Texture) or
+       not cook.accepts(index.descriptor(resource))
+    {
+        fail Errors.InvalidFormatError{"the cooked image pack has an incompatible index"}
+    }
+
+    // The parts are the levels, smallest first, each of the size of its level.
+    var descriptor: CookedTextureDescriptor
+    Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
+    let format = descriptor.format == cast(u32, cook.format) ? cook.format : cook.candidate
+    var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format, normalZ: format == .Bc5}
+    let first = descriptor.levels > 1 ? 1_u32 : 0_u32
+    if index.partCount(resource) != descriptor.levels - first
+    {
+        fail Errors.InvalidFormatError{"the cooked image pack has an incompatible index"}
+    }
+
+    levels.ranges.resize(descriptor.levels)
+    for level in first until descriptor.levels
+    {
+        let part = index.part(resource, descriptor.levels - 1 - level)
+        let bytes = streamedLevelBytes(format, levels.levelWidth(level), levels.levelHeight(level), levels.normalZ)
+        if part.size != bytes * (cook.splitColor and level != 0 ? 2 : 1)
+        {
+            fail Errors.InvalidFormatError{"a packed level has the wrong size"}
+        }
+
+        levels.ranges[level] = {part.offset, part.size}
+    }
+
+    return levels
+}
+
+// Gives the renderer both the pack index and its source from a worker read.
+private func lookupTexturePack(context: *Streaming.DecodeContext, cache: *Cook.Cache, cooker: Cook.Cooker, key: Cook.Key, limit = Cook.MaxSharedIndexBytes) fail
+{
+    let lookup = cache.lookup(cooker, key, null, coalesceTouch: true, copyShared: false, allowEncodedShared: true)
+    if not lookup.isHit()
+    {
+        return
+    }
+
+    let prefix = try cache.readPackPrefix(lookup.path, limit)
+    Cook.appendValue(ref context.output, prefix.count)
+    context.output.add(prefix.toSlice())
+    let metadata = lookup.encode()
+    context.output.add(metadata.toSlice())
+}
+
 internal impl ImageStreaming
 {
     // Requests what an image without levels reads first: the lookup of its cooked pack when it may
@@ -1206,8 +1261,9 @@ internal impl ImageStreaming
         // The cook delivers every level: the resident ones are replaced, not kept.
         (unwrap .cache).removeSeen(TextureCook.cooker(), image.cook.key, image.cookFile)
         .retirePack(image)
-        image.levels   = {}
-        image.resident = 0
+        image.levels    = {}
+        image.resident  = 0
+        image.repairing = image.cook.enabled and image.residentBytes != 0
         .recook(image)
     }
 
@@ -1232,49 +1288,124 @@ internal impl ImageStreaming
             return
         }
 
-        let resource = index.find(TextureCook.Resource)
-        if index.producer != TextureCook.cooker().producer() or
-           index.key != image.cook.key.value64() or
-           resource == Streaming.Pack.NoResource or
-           index.resourceKind(resource) != cast(u32, CookedSection.Texture) or
-           not image.cook.accepts(index.descriptor(resource))
+        let levels = catch cookedTextureLevels(ref index, ref image.cook, image.cook.key)
         {
             .recook(image)
             return
         }
 
-        // The parts are the levels, smallest first, each of the size of its level.
-        var descriptor: CookedTextureDescriptor
-        Memory.copy(ref descriptor, index.descriptor(resource).buffer, #sizeof(CookedTextureDescriptor))
-        let format = descriptor.format == cast(u32, image.cook.format) ? image.cook.format : image.cook.candidate
-        var levels = LevelIndex{descriptor.width, descriptor.height, descriptor.levels, format, normalZ: format == .Bc5}
-        let first = descriptor.levels > 1 ? 1_u32 : 0_u32
-        if index.partCount(resource) != descriptor.levels - first
-        {
-            .recook(image)
-            return
-        }
-
-        levels.ranges.resize(descriptor.levels)
-        for level in first until descriptor.levels
-        {
-            let part = index.part(resource, descriptor.levels - 1 - level)
-            let bytes = streamedLevelBytes(format, levels.levelWidth(level), levels.levelHeight(level), levels.normalZ)
-            if part.size != bytes * (image.cook.splitColor and level != 0 ? 2 : 1)
-            {
-                .recook(image)
-                return
-            }
-
-            levels.ranges[level] = {part.offset, part.size}
-        }
-
-        image.packFormat = format
+        image.packFormat = levels.format
         image.pack       = Memory.new!{Streaming.Pack.Source}()
         image.pack.open(index, image.cookPath, (unwrap .cache).packFiles(image.cookPath, .source), localCook: image.localCook)
         .startLevels(image, levels)
         .loader.release(image.head)
         image.head = {}
+        if image.levels.levelCount > 1
+        {
+            .lookupMip0(image)
+        }
+    }
+
+    mtd finishPackRepair(image: *StreamedImage)
+        where ends .loader
+    {
+        if not image.repairing
+        {
+            return
+        }
+
+        .loader.release(image.repairRequest)
+        image.repairRequest     = {}
+        image.repairPublication = {}
+        image.repairing         = false
+    }
+
+    // The full repaired chain is already drawable. Wait for its own published pack before
+    // reattaching a level index to it, keeping the replacement usable even if the write failed.
+    mtd advancePackRepair(image: *StreamedImage)
+    {
+        if not image.repairing
+        {
+            return
+        }
+
+        if image.repairRequest.isValid()
+        {
+            let state = .loader.state(image.repairRequest)
+            if state == .Ready or state == .Failed or state == .Released
+            {
+                defer .finishPackRepair(image)
+                if state == .Ready
+                {
+                    catch .mountRepairedPack(image, .loader.data(image.repairRequest)) {}
+                }
+            }
+
+            return
+        }
+
+        let state = image.repairPublication.state()
+        if state == .Pending
+        {
+            return
+        }
+
+        if state != .Committed
+        {
+            .finishPackRepair(image)
+            return
+        }
+
+        let cache = unwrap .cache
+        let key   = image.repairPublication.key
+        image.repairRequest = .loader.request({priority: .headPriority(image), profileAsset: image.profileName,
+                                               profileType: .Texture, profileStage: "Reopen repaired texture pack",
+                                               decode: func|cache, key|(context: *Streaming.DecodeContext) fail
+                                               {
+                                                   try lookupTexturePack(context, cache, TextureCook.cooker(), key)
+                                               }})
+    }
+
+    private mtd mountRepairedPack(image: *StreamedImage, data: [..] const u8) fail
+    {
+        var reader = Cook.ByteReader{bytes: data}
+        let size   = try reader.value!{u64}()
+        let prefix = try reader.take(size)
+        let lookup = try Cook.Lookup.decode(data[reader.offset to])
+        let index  = try Streaming.Pack.Index.parse(prefix)
+        let key    = image.repairPublication.key
+        let levels = try cookedTextureLevels(ref index, ref image.cook, key)
+        if not lookup.isHit() or levels.width != image.wholeWidth or levels.height != image.wholeHeight or
+           levels.format != image.format or levels.normalZ != image.normalZ.texture.isValid() or
+           levels.levelCount != TextureCook.levelCountOf(image.wholeWidth, image.wholeHeight)
+        {
+            fail Errors.InvalidFormatError{"the repaired pack does not match the resident image"}
+        }
+
+        let cache = unwrap .cache
+        image.cookPath   = lookup.path
+        image.cookFile   = catch File.info(image.cookPath) orelse File.FileInfo{}
+        image.localCook  = cache.lookupUsesLocalFile(ref lookup)
+        image.packFormat = levels.format
+        image.pack       = Memory.new!{Streaming.Pack.Source}()
+        .source.reopen(image.cookPath)
+        image.pack.open(index, image.cookPath, cache.packFiles(image.cookPath, .source), localCook: image.localCook)
+        if key == image.cook.cpuKey
+        {
+            .useCpuCookKey(image)
+        }
+        else
+        {
+            image.cook.key = key
+        }
+
+        let first = levels.levelCount > 1 ? 1_u32 : 0_u32
+        image.tailFirst   = Math.max(first, tailLevel(levels.width, levels.height, levels.levelCount))
+        image.levels      = levels
+        image.resident    = 0
+        image.target      = 0
+        image.mip0Retried = false
+        .account(image)
         if first
         {
             .lookupMip0(image)
@@ -1296,17 +1427,7 @@ internal impl ImageStreaming
                                              profileStage: "Look up texture mip zero",
                                              decode: func|cache, key, indexLimit|(context: *Streaming.DecodeContext) fail
                                              {
-                                                 let lookup = cache.lookup(TextureCook.mip0Cooker(), key, null, coalesceTouch: true, copyShared: false, allowEncodedShared: true)
-                                                 if not lookup.isHit()
-                                                 {
-                                                     return
-                                                 }
-
-                                                 let prefix = try cache.readPackPrefix(lookup.path, indexLimit)
-                                                 Cook.appendValue(ref context.output, prefix.count)
-                                                 context.output.add(prefix.toSlice())
-                                                 let metadata = lookup.encode()
-                                                 context.output.add(metadata.toSlice())
+                                                 try lookupTexturePack(context, cache, TextureCook.mip0Cooker(), key, indexLimit)
                                              }})
     }
 

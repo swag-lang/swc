@@ -141,9 +141,11 @@ internal impl ImageStreaming
                     // A failed shared source leaves the other copies free to try their own bytes.
                     let kind  = .loader.requestFailure(image.whole).kind
                     let retry = not image.retriedRead and (kind == .Read or kind == .OtherSource)
+                    let repairing = image.repairing
                     .stop(image)
                     if retry
                     {
+                        image.repairing = repairing
                         .requestWhole(image, retry: true)
                     }
                     else
@@ -152,7 +154,8 @@ internal impl ImageStreaming
                     }
                 }
 
-            case .Levels:
+            case .Levels, .Complete:
+                .advancePackRepair(image)
                 .advanceMip0(image)
 
             default:
@@ -196,6 +199,11 @@ internal impl ImageStreaming
     // Reports whether an image holds every level its plan gives it.
     mtd const isSettled(image: *const StreamedImage)->bool
     {
+        if image.repairing
+        {
+            return false
+        }
+
         switch image.stage
         {
         case .Complete, .Failed, .Dormant: return true

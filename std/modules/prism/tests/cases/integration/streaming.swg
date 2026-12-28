@@ -1145,10 +1145,31 @@ impl Prism.Streaming.ISource for RetiringTextureRead
     expect renderer.render(ref world, camera, target, {})
     renderer.finishFrames()
     Threading.waitUntil("the damaged fine mip is repaired", quiet)
-    Swag.require(renderer.imageStreaming!.loader.stats().failed > 0,
+    let images = unwrap renderer.imageStreaming
+    Swag.require(images.loader.stats().failed > 0,
                  Format.toString("the damaged mip never failed: resident %, target %, repaired % bytes", repair.resident, repair.target, repair.residentBytes))
     Swag.require(repair.residentBytes == repairedBytes and renderer.imageStreamingStats().failed == 0)
     Swag.require(other.residentBytes == keptBytes and renderer.imageStreamingStats().evicted == before.evicted,
                  "a replacement that fits evicted detail from the unaffected texture")
+    Swag.require(repair.pack != null and repair.levels.levelCount > 1 and renderer.memoryReport().imageFixed == 0,
+                 "the repaired image kept its full chain as fixed residency")
+    let failed = images.loader.stats().failed
+    expect renderer.render(ref world, camera, target, {})
+    let full = expect Prism.readTarget(gpu, target)
+    renderer.finishFrames()
+
+    renderer.setImageStreamingActive(1, false)
+    renderer.setImageMemoryBudget(tailBytes)
+    Threading.waitUntil("the repaired texture can evict its fine levels in the same activation", quiet)
+    Swag.require(repair.residentBytes == tailBytes and repair.resident == repair.tailFirst)
+
+    renderer.setImageMemoryBudget(repairedBytes)
+    Threading.waitUntil("the repaired pack supplies its evicted mips again", quiet)
+    Swag.require(repair.residentBytes == repairedBytes and repair.resident == 0)
+    Swag.require(images.loader.stats().failed == failed)
+    expect renderer.render(ref world, camera, target, {})
+    requireSameFrame(full, expect Prism.readTarget(gpu, target))
+    renderer.finishFrames()
+    Threading.waitUntil("the repaired texture settles after the last draw", quiet)
     Swag.require(renderer.isStreamingSettled())
 }

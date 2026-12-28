@@ -93,6 +93,7 @@ struct RecordingDevice
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
     targetsCreated:     u32                             // Number of targets created.
     bufferQuota:        u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
+    refusedBufferSize:  u64                             // A buffer size whose allocation fails.
     textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
@@ -907,7 +908,7 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(desc.size > 0 and data.count <= desc.size, "a buffer is smaller than its data")
         Swag.require(.featureSet.storageBuffers or not desc.usage.has(.Storage), "a storage buffer is created without storage buffers")
-        if .bufferQuota == 0
+        if .bufferQuota == 0 or desc.size == .refusedBufferSize
         {
             if .bufferBudgetDenial
             {

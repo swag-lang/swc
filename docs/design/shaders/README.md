@@ -200,7 +200,8 @@ Shader.store(target, id, color)
 
 `Shader.image2DArray` uses an `(x, y, layer)` coordinate local to a storage array view.
 `Shader.extent` returns the view's width, height and layer count. Use the same `load` and
-`store` calls as for a 2D image.
+`store` calls as for a 2D image. `Swag.Shader.Resource.dimension` records the view dimension
+for these accesses in the compiled manifest. Manually described resources default to `Unknown`.
 
 `readBuffer` is `readonly` in GLSL and a shader resource view in DirectX. It is a promise about the memory, which the
 compiler cannot find by itself as soon as the shader writes in the same table: the driver then reads with scalar

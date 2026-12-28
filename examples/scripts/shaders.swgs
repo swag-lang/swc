@@ -1518,16 +1518,292 @@ namespace Coral
             push.isNew = 1
         }
 
-        for _ in Steps
+        advance(canvas, ref g_Grid, push, Steps)
+        canvas.draw(show, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
+    }
+
+    #[Swag.Propagate]
+    func advance(canvas: *Gpu.Canvas.Context, grid: *DoubleImage, input: CoralPush, rounds: u32) fail
+    {
+        var push = input
+        for _ in rounds
         {
-            push.source = g_Grid.now.constTexels
-            push.target = g_Grid.next.texels
-            canvas.dispatch(react, push, width, Rows)
-            g_Grid.swap()
+            push.source = grid.now.constTexels
+            push.target = grid.next.texels
+            canvas.dispatch(react, push, push.width, Rows)
+            grid.swap()
             push.isNew = 0
         }
+    }
 
-        canvas.draw(show, ReliefPush{frame: frame, width: width, grid: g_Grid.now.sampled})
+    const TestWidth = 9_u32
+
+    struct Stencil
+    {
+        center, cross, corners: F32x4
+    }
+
+    // Independent host indexing of the toroidal stencil, including the last row and column.
+    func neighbors(image: [..] const F32x4, x, y: u32)->Stencil
+    {
+        let left  = x == 0 ? TestWidth - 1 : x - 1
+        let right = x + 1 == TestWidth ? 0_u32 : x + 1
+        let above = (y == 0 ? Rows - 1 : y - 1) * TestWidth
+        let below = (y + 1 == Rows ? 0_u32 : y + 1) * TestWidth
+        let row   = y * TestWidth
+        return {image[row + x],
+                image[row + left] + image[row + right] + image[above + x] + image[below + x],
+                image[above + left] + image[above + right] + image[below + left] + image[below + right]}
+    }
+
+    #[Swag.StrictFloat]
+    func referenceCell(input: Stencil, feed, kill: f32)->F32x4
+    {
+        let laplacian = input.cross * 0.2 + input.corners * 0.05 - input.center
+        let a = input.center.x
+        let b = input.center.y
+        let reaction = a * b * b
+        let concentrationA = saturate(a + laplacian.x - reaction + feed * (1 - a))
+        let rawB = b + laplacian.y * 0.5 + reaction - (feed + kill) * b
+        return [concentrationA, saturate(rawB), input.center.z * 0.997 + rawB * 0.003, 0]
+    }
+
+    // Converts a finite endpoint to a half, directed out of the interval. Comparing in f64
+    // also accounts for the conversion to f32 on the way to the nearest-half helper.
+    func halfBound(value: f64, lower: bool)->f32
+    {
+        let bits = Gpu.SoftGpu.Image.floatToHalf(cast(f32, value))
+        let rounded = Gpu.SoftGpu.Image.halfToFloat(bits)
+        if lower and rounded > value
+        {
+            return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits + 1 : bits - 1)
+        }
+        if not lower and rounded < value
+        {
+            return Gpu.SoftGpu.Image.halfToFloat(value < 0 ? bits - 1 : bits + 1)
+        }
+        return rounded
+    }
+
+    // Rearranging the real stencil gives nonnegative neighbor weights. Increasing either
+    // center component lowers A's update, so use the opposite endpoint for those terms.
+    // B's center coefficient (0.5 - feed - kill) is positive throughout the noise range.
+    // The test domain is A in [0,1] and dilute B/history in [0,1/16] at time zero with no
+    // pointer. At z=0, the noise uses two Hermite weights and two interpolation stages
+    // with values of magnitude at most four. The rate margin 2^-20 covers a zone error
+    // of 2^-16 scaled by the rate slopes (0.026 and 0.0043), plus the final lerp rounding.
+    // The stencil margin 2^-18 covers the remaining f32 products, sums and cancellation
+    // on those bounded inputs before the outward half store. Contraction fits the same bound.
+    func boundedCell(input: Stencil, opposite: F32x4, feed, kill: f32, lower: bool)->F32x4
+    {
+        const RateError = 1.0_f64 / 1048576
+        const StepError = 1.0_f64 / 262144
+        let rate = lower ? -RateError : RateError
+        let error = lower ? -StepError : StepError
+        let a = cast(f64, input.center.x)
+        let b = cast(f64, input.center.y)
+        let farA = cast(f64, opposite.x)
+        let farB = cast(f64, opposite.y)
+        let rawA = 0.2 * cast(f64, input.cross.x) + 0.05 * cast(f64, input.corners.x) +
+                   (cast(f64, feed) + rate) * (1 - farA) - farA * farB * farB
+        let rawB = 0.1 * cast(f64, input.cross.y) + 0.025 * cast(f64, input.corners.y) +
+                   (0.5 - cast(f64, feed) - cast(f64, kill) + 2 * rate) * b + a * b * b
+        let age = 0.997 * cast(f64, input.center.z) + 0.003 * rawB
+        return [halfBound(saturate(rawA + error), lower), halfBound(saturate(rawB + error), lower),
+                halfBound(age + error, lower), 0]
+    }
+
+    struct Chemistry
+    {
+        low, high: Array!{F32x4}
+    }
+
+    func referenceReaction(seed: [..] const F32x4, rounds: u32, exact: bool)->Chemistry
+    {
+        var current, next: Chemistry
+        current.low.add(seed)
+        next.low.resize(seed.count)
+        if not exact
+        {
+            current.high.add(seed)
+            next.high.resize(seed.count)
+        }
+        var rates: Array!{F32x2}
+        for at in seed.count
+        {
+            let zone = noise([cast(f32, at % TestWidth) * 0.007, cast(f32, at / TestWidth) * 0.007, 0])
+            rates.add([lerp(0.030_f32, 0.056, zone), lerp(0.0585_f32, 0.0628, zone)])
+        }
+
+        for _ in rounds
+        {
+            for y in Rows
+            {
+                for x in TestWidth
+                {
+                    let at = y * TestWidth + x
+                    let low = neighbors(current.low.toSlice(), x, y)
+                    let feed = rates[at].x
+                    let kill = rates[at].y
+                    if exact
+                    {
+                        let value = referenceCell(low, feed, kill)
+                        for channel in 4
+                        {
+                            next.low[at][channel] = Gpu.SoftGpu.Image.halfToFloat(Gpu.SoftGpu.Image.floatToHalf(value[channel]))
+                        }
+                    }
+                    else
+                    {
+                        let high = neighbors(current.high.toSlice(), x, y)
+                        next.low[at] = boundedCell(low, high.center, feed, kill, true)
+                        next.high[at] = boundedCell(high, low.center, feed, kill, false)
+                        const SmallestNormalHalf = 1.0_f32 / 16384
+                        Swag.require(next.low[at].x >= SmallestNormalHalf)
+                        Swag.require(next.low[at].y >= SmallestNormalHalf and next.high[at].y <= 1.0_f32 / 16)
+                        Swag.require(next.low[at].z >= SmallestNormalHalf and next.high[at].z <= 1.0_f32 / 16)
+                    }
+                }
+            }
+
+            let previous = #move current
+            current = #move next
+            next = #move previous
+        }
+        return #move current
+    }
+
+    func testReaction(gpu: IDevice, exact: bool) fail
+    {
+        if not gpu.features().storageTextures
+        {
+            fail Errors.BadParameterError{"Coral parity requires RGBA16F storage images"}
+        }
+
+        var canvas: Gpu.Canvas.Context
+        try canvas.open(gpu)
+        defer canvas.close()
+        let target = try gpu.createTarget({width: 1, height: 1, format: .Rgba8})
+        defer gpu.destroyTarget(target)
+        var grid: DoubleImage
+        grid.now  = try canvas.createImage!{.Rgba16F}(TestWidth, Rows)
+        grid.next = try canvas.createImage!{.Rgba16F}(TestWidth, Rows)
+        let first = grid.now
+        let second = grid.next
+
+        // Exact half values exercise both concentrations and the accumulated history.
+        // Each run starts from this same upload with natural seeding and pointer input disabled.
+        var seed: Array!{F32x4}
+        var upload: Array!{[4] u16}
+        for y in Rows
+        {
+            for x in TestWidth
+            {
+                let a = cast(f32, 96 + (29 * x + 7 * y) % 87) / 256
+                let b = cast(f32, 4 + (13 * x + 19 * y) % 8) / 1024
+                let age = cast(f32, 8 + (3 * y + x) % 16) / 512
+                seed.add([a, b, age, 0])
+                upload.add([cast(u16, Gpu.SoftGpu.Image.floatToHalf(a)),
+                            cast(u16, Gpu.SoftGpu.Image.floatToHalf(b)),
+                            cast(u16, Gpu.SoftGpu.Image.floatToHalf(age)), 0])
+            }
+        }
+
+        for rounds in [1_u32, 23, 24]
+        {
+            grid = {first, second}
+            try canvas.begin(target, {})
+            try gpu.writeTexture({texture: grid.now.texture}, cast([..] const u8, upload.toSlice()))
+            try advance(ref canvas, ref grid, {width: TestWidth, frame: canvas.frame}, rounds)
+            let list = canvas.finish()
+            let observed = rounds % 2 == 0 ? first.texture : second.texture
+            Swag.require(grid.now.texture == observed)
+            var dispatches, transitions, copies: u64
+            var pipeline: PipelineHandle
+            for command in list.commands
+            {
+                switch command.kind
+                {
+                case .SetPipeline:
+                    Swag.require(not pipeline.isValid() or command.pipeline == pipeline)
+                    pipeline = command.pipeline
+                case .Dispatch:
+                    Swag.require(command.groups[0] == 2 and command.groups[1] == (Rows + 7) / 8 and command.groups[2] == 1)
+                    dispatches += 1
+                case .Barrier:
+                    for change in list.barriersOf(command) where change.resource == .Texture
+                    {
+                        Swag.require(change.texture == first.texture or change.texture == second.texture)
+                        transitions += 1
+                    }
+                case .CopyBuffer, .CopyBufferToTexture:
+                    copies += 1
+                default: break
+                }
+            }
+            Swag.require(dispatches == rounds and transitions == 2 * rounds and copies == 0)
+
+            // Canvas records the reaction as one batch. Only the terminal texture readback
+            // initiates another Vulkan transfer and wait.
+            try gpu.wait(try gpu.submit({lists: [list]}))
+            let result = try gpu.readTextureTexels({texture: observed})
+            Swag.require(result.width == TestWidth and result.height == Rows and result.format == .Rgba16Float)
+            Swag.require(result.bytes.count == seed.count * #sizeof([4] u16))
+            let texels = unwrap result.bytes.buffer
+            let expected = referenceReaction(seed.toSlice(), rounds, exact)
+            var widest: [3] f32
+            for lower, index in expected.low
+            {
+                let upper = exact ? lower : expected.high[index]
+                let value = Gpu.readTexel(result.format, texels, index)
+                for channel in 4
+                {
+                    let matches = exact ? cast #bit(u32, value[channel]) == cast #bit(u32, lower[channel]) :
+                                          value[channel] >= lower[channel] and value[channel] <= upper[channel]
+                    Swag.require(matches, Format.toString("Coral after % iterations at (%, %), channel %: got %, expected [% to %]",
+                                                 rounds, index % TestWidth, index / TestWidth, channel,
+                                                 value[channel], lower[channel], upper[channel]))
+                }
+                for channel in 3
+                {
+                    widest[channel] = max(widest[channel], upper[channel] - lower[channel])
+                }
+            }
+
+            if Env.variable("SWAG_TEST_CORAL_TRACE") == "1"
+            {
+                Console.printf("coral rounds=% dispatches=% texture_transitions=% batch_copies=% batch_submissions=1 batch_waits=1 uploads=1 uploaded_bytes=% terminal_observations=1 terminal_bytes=% nearest_half=% max_interval_width=%\n",
+                               rounds, dispatches, transitions, copies, upload.count * #sizeof([4] u16), result.bytes.count, exact, widest)
+            }
+        }
+    }
+
+    #test
+    {
+        let device = expect CpuDevice.open({checkShaders: true})
+        defer CpuDevice.close(device)
+        expect testReaction(device, exact: true)
+        Swag.require(device.stats().submissions == 3)
+    }
+
+    func testVulkanReaction(hardware: bool) fail
+    {
+        let device = try VulkanDevice.open({validation: true, requireHardwareCompute: hardware, shaderFallbacks: false})
+        defer VulkanDevice.close(device)
+        try testReaction(device, exact: false)
+        Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
+    }
+
+    #[Swag.TestTag("integration.renderer.vulkan")]
+    #test
+    {
+        expect testVulkanReaction(false)
+    }
+
+    #[Swag.TestTag("integration.compute.parallel.hardware")]
+    #test
+    {
+        expect testVulkanReaction(true)
     }
 }
 

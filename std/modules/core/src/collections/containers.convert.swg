@@ -8,6 +8,7 @@ impl StrConv.IConvert for Array
 {
     mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
         where ends buf.firstBucket
+        where buf.firstBucket apart from me, strFormat
     {
         buf.addBytes("[")
         for ref value, i in .toSlice()
@@ -28,6 +29,7 @@ impl StrConv.IConvert for HashSet
 {
     mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: maybe string)
         where ends buf.firstBucket
+        where buf.firstBucket apart from me, strFormat
     {
         buf.addBytes("[")
         var first = true
@@ -50,6 +52,7 @@ impl StrConv.IConvert for HashTable
 {
     mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
         where ends buf.firstBucket
+        where buf.firstBucket apart from me, strFormat
     {
         buf.addBytes("[")
         var first = true

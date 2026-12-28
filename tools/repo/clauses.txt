@@ -39,34 +39,20 @@ pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only 
 pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
 
 # What the bodies rely on since the checker judges `apart from`: written in these signatures by the next lot of design.safety.004.
-core | Array.IConvert.convert | buf.firstBucket apart from me | the next lot writes it
 core | Array.add | .buffer apart from value | the next lot writes it
 core | Array.addBorrowed | .buffer apart from value | the next lot writes it
 core | Array.addOnce | .buffer apart from value | the next lot writes it
 core | Array.addOnceBorrowed | .buffer apart from value | the next lot writes it
 core | Array.insertAt | .buffer apart from value | the next lot writes it
 core | Array.insertBorrowedAt | .buffer apart from value | the next lot writes it
-core | Core.Compress.Gzip.decompress | result apart from buffer | the next lot writes it
-core | Core.Compress.Gzip.decompress | result apart from me | the next lot writes it
-core | Core.Compress.Gzip.decompressMember | result apart from buffer | the next lot writes it
-core | Core.Compress.Gzip.decompressMember | result apart from me | the next lot writes it
-core | Core.Compress.Inflate.decompress | result apart from buf | the next lot writes it
-core | Core.Compress.Inflate.decompress | result apart from me | the next lot writes it
-core | Core.Compress.Inflate.decompressWithHistory | result apart from buf | the next lot writes it
-core | Core.Compress.Inflate.decompressWithHistory | result apart from me | the next lot writes it
-core | Core.Compress.ZLib.decompress | result apart from buffer | the next lot writes it
-core | Core.Compress.ZLib.decompress | result apart from me | the next lot writes it
 core | Core.File.TweakFile.parse | .assigned apart from lines | the next lot writes it
 core | Core.File.TweakFile.parse | .folders apart from lines | the next lot writes it
-core | Core.Format.append | buf.firstBucket apart from values | the next lot writes it
 core | Core.Serialization.TagBin.FastReader.decode | destination apart from me | the next lot writes it
-core | Core.StrConv.StringBuilder.appendFormat | .buffer apart from values | the next lot writes it
 core | Core.Text.NameFilter.isMatch | .terms apart from candidates | the next lot writes it
 core | Decoder.IDecoder.read | me apart from data | the next lot writes it
 core | Decoder.readTypedContent | me apart from data | the next lot writes it
 core | Deque.pushBack | .backItems.buffer apart from value | the next lot writes it
 core | Deque.pushFront | .frontItems.buffer apart from value | the next lot writes it
-core | HashTable.IConvert.convert | buf.firstBucket apart from me | the next lot writes it
 core | HashTable.add | .table apart from value | the next lot writes it
 core | HashTable.addBorrowed | .table apart from key | the next lot writes it
 core | HashTable.addBorrowed | .table apart from value | the next lot writes it

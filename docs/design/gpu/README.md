@@ -81,7 +81,8 @@ for opt-in Auto selection. A small host job or a batch without a profile uses CP
 device variants read the same immutable input, so Auto may recover from a failed device attempt
 before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
 barriers, submissions and waits for completed batches. `Swag.setParallelComputeProfile` opts proven
-affine fills and bitwise pointwise maps into the same calculation. `#cpu` bypasses placement.
+affine fills, bitwise maps and strict scalar `f32` pointwise maps into the same calculation.
+`#cpu` bypasses placement.
 `Gpu.withParallelAutoCompute` lazily reuses its device and exact cached pipelines within a scope.
 `Swag.traceParallelPlacement` reports the last eligible loop's reason and any error that led to
 native execution. Without a selected provider the original loop runs on the native pool.

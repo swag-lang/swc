@@ -70,6 +70,9 @@ It checks the loader trace for each process and keeps the trace and command outp
 python tools/std/gpu/headless-compute.py --output-dir /absolute/path/to/new-headless-results
 ```
 
+On x86-64 Linux, add `--without-loader` to run a second pass in a Bubblewrap filesystem with the
+native executable and its glibc libraries. This exercises the missing `libvulkan.so.1` path.
+
 The [Fluid fixture](../../../tools/std/gpu/fluid.swgs) counts stores on SoftGpu, compares the
 five stages against CPU stencils, and records the Canvas pressure commands. The Vulkan selection
 compares the same texels and padding by reading back each stage. The

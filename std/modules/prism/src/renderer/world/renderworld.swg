@@ -543,14 +543,15 @@ impl RenderWorld
         return {slot, .generations[slot]}
     }
 
-    // Moves the instance `instance` to `transform`.
+    // Moves the instance `instance` to `transform` when its transform changes.
     mtd setTransform(instance: InstanceHandle, transform: Matrix4x4)
     {
         Swag.assert(.contains(instance), "the instance was removed")
-        .noteMotion(instance.slot)
-        .place(instance.slot, transform)
-        .notePlacementChange()
-        .depthRevision += 1
+        if .moveIfChanged(instance.slot, transform)
+        {
+            .notePlacementChange()
+            .depthRevision += 1
+        }
     }
 
     // Removes the instance `instance`; its handle no longer names anything.
@@ -1321,14 +1322,7 @@ internal impl RenderWorld
         switch item.kind
         {
         case .Instance:
-            if Memory.compare(ref .transforms[item.slot], ref placed, #sizeof(Matrix4x4)) == 0
-            {
-                return false
-            }
-
-            .noteMotion(item.slot)
-            .place(item.slot, placed)
-            return true
+            return .moveIfChanged(item.slot, placed)
 
         case .Light:
             .setLightTransform(item.light(), placed)
@@ -1506,6 +1500,20 @@ private impl RenderWorld
         }
 
         return count
+    }
+
+    // Moves a live slot only when its placement changes, leaving batch revisions to the caller.
+    #[Swag.Inline]
+    mtd moveIfChanged(slot: u32, transform: Matrix4x4)->bool
+    {
+        if Memory.compare(ref .transforms[slot], ref transform, #sizeof(Matrix4x4)) == 0
+        {
+            return false
+        }
+
+        .noteMotion(slot)
+        .place(slot, transform)
+        return true
     }
 
     // Sets the transform of slot `slot` and everything derived from it.

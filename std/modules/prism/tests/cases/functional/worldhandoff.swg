@@ -94,6 +94,51 @@ func requireMirror(mirror, source: *const RenderWorld)
     requireMirror(ref mirror, ref source)
 }
 
+// Replaying a game transform column only publishes effective changes.
+#test
+{
+    const Count = 1000_u32
+    let scene = rowScene(Count)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    let change = source.changeCursor()
+    let placed = source.placementRevision
+    let depth  = source.depthRevision
+    for _ in 100
+    {
+        for node in Count
+        {
+            source.setTransform(source.instanceOf(node), Matrix4x4.createTranslation({cast(f32, node), 0, 0}))
+        }
+    }
+
+    Swag.require(source.changeCursor().serial == change.serial and source.changeCursor().origin == change.origin)
+    Swag.require(source.placementRevision == placed and source.depthRevision == depth)
+    Swag.require(not source.isMoving(0) and not source.isMoving(Count - 1))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+
+    let reflected = Matrix4x4.createScale({-1, 1, 1})
+    let collapsed = Matrix4x4.createScale({1, 1, 0})
+    for node in 10_u32
+    {
+        let handle = source.instanceOf(node)
+        let transform = node & 1 ? reflected : collapsed
+        source.setTransform(handle, transform)
+        source.setTransform(handle, transform)
+    }
+
+    let writing = handoff.writer
+    Swag.require(handoff.publish(ref source))
+    Swag.require(not handoff.packets[writing].full and handoff.packets[writing].records.count == 10 and
+                 handoff.packets[writing].log.count == 10)
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireMirror(ref mirror, ref source)
+    Swag.require(mirror.singular[0] and mirror.mirrored[1] and mirror.isMoving(0) and mirror.isMoving(1))
+    Swag.require(not mirror.isMoving(10))
+}
+
 // Removing and replacing the last skinned instance reuses its palette allocation.
 // The mirror keeps the persistent instance and uploads a bounded array.
 #test

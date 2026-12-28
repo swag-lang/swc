@@ -278,7 +278,7 @@ struct Program
     closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
     closureData:     HashTable!{u32, u32}               // Closure made from each function without captures, plus one
     noClosure:       u64                                // Data of a null closure plus one, or zero
-    parallelHelpers: HashTable!{u64, u32}               // Direct scalar calls by partition function and call node
+    parallelHelpers: HashTable!{u64, u32}               // Resolved scalar calls by caller function and call node
     gridReads:       HashTable!{u64, NameId}            // Checked GridIndex2 neighbor callees by partition function and node
     lambdaPlaces:    HashTable!{u64, u32}               // Last one made from each node, plus one
     expansionCalls:  Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number

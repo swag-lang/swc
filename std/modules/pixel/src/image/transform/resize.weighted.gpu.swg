@@ -12,6 +12,7 @@ private struct WeightedResizePush
     sourceWidth:    u32
     width, height:  u32
     packedBytes:    u32
+    rgbFloats:      u32
     straightAlpha:  u32
     targetStart:    u32
 }
@@ -30,6 +31,7 @@ internal struct WeightedResizePass
     region:                    WeightedResizeRegion
     mode:                      Image.ResizeMode
     bytePixels:                bool
+    rgbFloats:                 bool
     straightAlpha:             bool
 }
 
@@ -84,6 +86,18 @@ private func weightedResizeRows(push: WeightedResizePush)
             sum += sample * weight
         }
     }
+    else if push.rgbFloats != 0
+    {
+        let pixels = Swag.Shader.readBuffer!{f32}(0, 2, push.source)
+        var rgb: F32x3
+        for i in count
+        {
+            let offset = (first + i) * 3
+            let sample = cast(F32x3, [pixels[offset], pixels[offset + 1], pixels[offset + 2]])
+            rgb = accumulateResizeRgb(rgb, sample, cast #bit(f32, table[start + i]))
+        }
+        sum = [rgb, 0.0]
+    }
     else
     {
         let pixels = Swag.Shader.readBuffer!{F32x4}(0, 2, push.source)
@@ -115,6 +129,22 @@ private func weightedResizeColumns(push: WeightedResizePush)
     let first  = table[row]
     let start  = table[row + 1]
     let count  = table[row + 2]
+    let index = at.y * push.width + at.x
+    if push.rgbFloats != 0
+    {
+        var rgb: F32x3
+        for i in count
+        {
+            let value = pixels[(first + i) * push.width + at.x]
+            rgb = accumulateResizeRgb(rgb, value.xyz, cast #bit(f32, table[start + i]))
+        }
+        let target = Swag.Shader.buffer!{f32}(0, 2, push.target)
+        target[index * 3]     = rgb.x
+        target[index * 3 + 1] = rgb.y
+        target[index * 3 + 2] = rgb.z
+        return
+    }
+
     var sum: F32x4
     for i in count
     {
@@ -122,7 +152,6 @@ private func weightedResizeColumns(push: WeightedResizePush)
         sum += pixels[(first + i) * push.width + at.x] * weight
     }
 
-    let index = at.y * push.width + at.x
     if push.straightAlpha == 0
     {
         let target = Swag.Shader.buffer!{F32x4}(0, 2, push.target)
@@ -207,19 +236,20 @@ internal func recordWeightedResizeGpu(commands: *Gpu.CommandList, compute: *Gpu.
     let dstHeight = cast(u32, pass.region.height)
     let sourceHeight = cast(u32, pass.sourceHeight)
     let packedBytes   = pass.bytePixels ? 1_u32 : 0_u32
+    let rgbFloats     = pass.rgbFloats ? 1_u32 : 0_u32
     let straightAlpha = pass.straightAlpha ? 1_u32 : 0_u32
     tracker.transition(commands, [Gpu.ComputeAccess.read(input.handle), Gpu.ComputeAccess.read(columns.handle),
                                    Gpu.ComputeAccess.read(normalized.handle), Gpu.ComputeAccess.write(between.handle)])
     try compute.dispatch(commands, weightedResizeRows,
                          WeightedResizePush{input.descriptor.index, between.descriptor.index, columns.descriptor.index,
                                             normalized.descriptor.index, cast(u32, pass.sourceWidth), dstWidth, sourceHeight,
-                                            packedBytes, straightAlpha, cast(u32, pass.region.left)},
+                                            packedBytes, rgbFloats, straightAlpha, cast(u32, pass.region.left)},
                          dstWidth, sourceHeight)
     tracker.transition(commands, [Gpu.ComputeAccess.read(between.handle), Gpu.ComputeAccess.read(rows.handle),
                                    Gpu.ComputeAccess.write(output.handle)])
     try compute.dispatch(commands, weightedResizeColumns,
                          WeightedResizePush{between.descriptor.index, output.descriptor.index, rows.descriptor.index,
-                                            0, dstWidth, dstWidth, dstHeight, packedBytes, straightAlpha, cast(u32, pass.region.bottom)},
+                                            0, dstWidth, dstWidth, dstHeight, packedBytes, rgbFloats, straightAlpha, cast(u32, pass.region.bottom)},
                          dstWidth, dstHeight)
     return uploaded
 }
@@ -238,9 +268,10 @@ impl Image
     internal mtd const checkWeightedResizeFormat() fail
     {
         let packed = .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
-        if .pixelFormat != .RGBAF32 and not (packed and .alphaMode == .Straight)
+        let floats = .pixelFormat == .RGBF32 or .pixelFormat == .RGBAF32
+        if not floats and not (packed and .alphaMode == .Straight)
         {
-            fail ImageProcessingError{"GPU weighted resize supports straight RGBA8/BGRA8 and RGBAF32"}
+            fail ImageProcessingError{"GPU weighted resize supports straight RGBA8/BGRA8, RGBF32 and RGBAF32"}
         }
     }
 
@@ -255,7 +286,19 @@ impl Image
             fail ImageProcessingError{"Weighted resize exceeds the compute extent limits"}
         }
 
-        if .pixelFormat == .RGBAF32
+        if .pixelFormat == .RGBF32
+        {
+            let bytes = .pixels.toSlice()
+            for index in .byteCount / 4
+            {
+                let sample = Slice.loadAt!{f32}(bytes, index * 4)
+                if not (sample >= -1.0 and sample <= 1.0)
+                {
+                    fail ImageProcessingError{"GPU weighted RGBF32 resize needs RGB in [-1, 1]"}
+                }
+            }
+        }
+        else if .pixelFormat == .RGBAF32
         {
             let bytes = .pixels.toSlice()
             let maximum = .alphaMode == .Straight ? 1.0_f32 : 65504.0_f32
@@ -315,7 +358,8 @@ impl Image
         var commands: Gpu.CommandList
         let pass = WeightedResizePass{sourceWidth: .width, sourceHeight: .height, width: width, height: height,
                                       region: region, mode: mode, bytePixels: .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8,
-                                      straightAlpha: .alphaMode == .Straight}
+                                      rgbFloats: .pixelFormat == .RGBF32,
+                                      straightAlpha: .pixelFormat.hasAlpha() and .alphaMode == .Straight}
         discard try recordWeightedResizeGpu(ref commands, ref compute, ref tracker, device, ref buffers, input, output, pass)
         tracker.restore(ref commands)
         commands.barrier(Gpu.Barrier.ofBuffer(output.handle, .AnyRead, .CopySource))

@@ -22,8 +22,8 @@
             func mix(a, b: u32)->u32
             {
                 let mask: u32 = a & 255
-                let low = mask & b
-                return mask + low
+                let low = cut(mask, b)
+                return join(mask, low)
             }
             #main
             {
@@ -40,6 +40,9 @@
                 }
                 Swag.print(calls, " ", a[2], "\n")
             }
+            func cut(x, y: f32)->f32 => x * y
+            func cut(x, y: u32)->u32 => x & y
+            func join(x, y: u32)->u32 => x + y
             """
     var parsed  = ParsedSources.from([source])
     var program = lowerSources(parsed.sources.toSlice())
@@ -84,10 +87,9 @@
             2:37 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its u32 parameters and earlier bindings
             5:5 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the helper return
             8:27 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
-            9:29 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper expression without calls
             20:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional u32 arguments and a u32 result
             21:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional u32 arguments and a u32 result
-            12:28 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper expression without calls
+            12:28 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper call chain without recursion
             """
     expectMessages(source, expected)
 }
@@ -130,7 +132,7 @@
     let source =
         #raw """
             var i: u32
-            func other(x: u32)->u32 => x
+            var other: func(u32)->u32 = ref identity
             func state(x: u32)->u32
             {
                 let value = x ^ i
@@ -193,11 +195,12 @@
                 expect parallel for #gpu |ref a, const b| i in 20 { a[i] = many(b[i]) }
                 expect parallel for #gpu |ref a, const b| i in 20 { a[i] = wide(b[i]) }
             }
+            func identity(x: u32)->u32 => x
             """
     let expected =
         #raw """
             5:21 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its u32 parameters and earlier bindings
-            10:17 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper expression without calls
+            10:17 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional u32 arguments and a u32 result
             15:5 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the helper return
             20:9 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the helper return
             26:9 sema_err_parallel_gpu: 'parallel for #gpu' needs an initialized 'let' binding of type u32
@@ -206,4 +209,104 @@
             51:12 sema_err_parallel_gpu: 'parallel for #gpu' needs at most 32 expression nodes per helper
             """
     expectMessages(source, expected)
+}
+
+// Forward calls keep their own parameter maps. Four active helpers are
+// legal, as are repeated calls to the same function in argument position.
+#test
+{
+    let source =
+        #raw """
+            #main
+            {
+                var a, b: [20] u32
+                b[0] = 3
+                catch parallel for #gpu |ref a, const b| i in 20
+                {
+                    a[i] = outer(b[i])
+                }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable) }
+                parallel for #cpu |ref a, const b| i in 20 { a[i] = outer(b[i]) }
+                Swag.require(a[0] == 6)
+            }
+            func outer(x: u32)->u32 => first(x ^ 9)
+            func first(x: u32)->u32 => combine(x & 7, 4)
+            func combine(x, y: u32)->u32 => flip(flip(x)) + #wrap y
+            func flip(x: u32)->u32 => x ^ 42
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 1)
+    requireValidSpirv(ref program.shaders[0])
+    expectOutput(source, "")
+}
+
+// The budget is global to one kernel. The second fan call crosses the
+// limit even though none of its individual helper bodies is too large.
+#test
+{
+    let source =
+        #raw """
+            var state: u32
+            func cycleA(x: u32)->u32 => cycleB(x)
+            func cycleB(x: u32)->u32 => cycleA(x)
+            func leaf(x: u32)->u32 => x ^ 12
+            func d(x: u32)->u32 => leaf(x)
+            func c(x: u32)->u32 => d(x)
+            func b(x: u32)->u32 => c(x)
+            func a(x: u32)->u32 => b(x)
+            func fan(x: u32)->u32 => leaf(x) ^ leaf(x) ^ leaf(x) ^ leaf(x) ^ leaf(x) ^ leaf(x) ^ leaf(x) ^ leaf(x)
+            func read(x: u32)->u32 => x ^ state
+            func captured(x: u32)->u32 => read(x)
+            func bump(x: u32)->u32 => x + 1
+            func overflow(x: u32)->u32 => bump(x)
+            func apply(x: u32, mask = 3_u32)->u32 => x ^ mask
+            func defaulted(x: u32)->u32 => apply(x)
+            #main
+            {
+                var dst, src: [20] u32
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = cycleA(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = a(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = fan(src[i]) ^ fan(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = captured(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = overflow(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = defaulted(src[i]) }
+                expect parallel for #gpu |ref dst, const src| i in 20 { dst[i] = writeState(src[i]) }
+            }
+            func writeState(x: u32)->u32 => change(x)
+            func change(x: u32)->u32
+            {
+                state = x
+                return x
+            }
+            """
+    let expected =
+        #raw """
+            3:29 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper call chain without recursion
+            5:24 sema_err_parallel_gpu: 'parallel for #gpu' needs at most 4 active helpers on a call path
+            9:86 sema_err_parallel_gpu: 'parallel for #gpu' needs at most 16 helper calls per kernel
+            10:31 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its u32 parameters and earlier bindings
+            12:27 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            15:32 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional u32 arguments and a u32 result
+            30:5 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the helper return
+            """
+    expectMessages(source, expected)
+}
+
+// Even a valid external signature is not proof of a local pure body.
+#test
+{
+    let source =
+        #raw """
+            func nested(x: u32)->u32 => external(x)
+            #main
+            {
+                var src, dst: [9] u32
+                expect parallel for #gpu |ref dst, const src| i in 9 { dst[i] = nested(src[i]) }
+            }
+            """
+    var parsed = ParsedSources.from([source, "public func external(x: u32)->u32 => x ^ 3"])
+    let program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 1 and program.shaders.count == 0)
+    Swag.require(parsed.units[0].diagnostics.items[0].id == .SemaErrParallelGpu)
 }

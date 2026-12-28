@@ -1069,7 +1069,10 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   expression budget. Tests verify checked and wrapped arithmetic, rejected effects, and one SPIR-V
   computation for a value read twice. Float arithmetic requires `Swag.StrictFloat` on the helper. Fixtures
   compare bits for non-fused products, signed zero, subnormals and partial rectangular groups.
-  Expand to additional scalar and vector types and proof-safe nested helpers.
+  Same-file scalar helpers can call other verified helpers. The compiler resolves each overload,
+  tracks up to four active callee bodies and allows at most 16 calls per generated kernel.
+  Checks cover forward declarations, arithmetic contracts at each level, call order and cycles.
+  Expand to additional scalar and vector types.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify
   specialized calls, mutable aliases and effects. Admit contiguous scalar and vector arrays, immutable
   scalar captures and disjoint indexed updates. Prove or guard overlapping byte ranges with checked

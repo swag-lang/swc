@@ -521,6 +521,74 @@ impl Streaming.ISource for CatalogReadSource
     requireMatrix(world.transform(replacement), local, 0)
 }
 
+// A dense cell rewrites disjoint slots and appends its moved handles in placement order
+// through the journal wrap. A reused slot and a transform that rounds unchanged stay put.
+#test
+{
+    const Count = 65_536_u32
+    const Stationary = 1_u32
+    const Removed = 17_u32
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let home = WorldCell{2_000_000_000, -2_000_000_000}
+    let next = WorldCell{home.x + 1, home.z}
+    expect cells.setGridOrigin(home, 128)
+
+    var placements: Array!{StreamCellPlacement}
+    placements.resize(Count)
+    for ref placement, index in placements
+    {
+        let scale = (index % 3 == 0 ? -1 : index % 3 == 1 ? 1 : 0)
+        let x = index == Stationary ? 1e12_f32 : cast(f32, index % 73)
+        let model = Matrix4x4.createScale({scale, 1, 1}).multiplied(Matrix4x4.createTranslation({x, 0, 0}))
+        deref placement = {0, model}
+    }
+
+    expect cells.prefetchCell(home, placements.toSlice())
+    Swag.require(cells.setVisible(home.id(), true))
+    let handles = (unwrap cells.cells.tryFind(home.id())).value.instances.toSlice()
+    let removed = handles[Removed]
+    world.remove(removed)
+    let fixed = Matrix4x4.createTranslation({2, 3, 5})
+    let replacement = world.add(0, fixed)
+    Swag.require(replacement.slot == removed.slot and replacement.generation != removed.generation)
+
+    let beforeWrap = world.changeRing.count - 11
+    for _ in world.changeEnd until beforeWrap
+    {
+        world.logChange(replacement.slot)
+    }
+
+    let before = world.changeCursor()
+    let depth = world.depthRevision
+    expect cells.setGridOrigin(next, 128)
+    Swag.require(world.depthRevision == depth + 1)
+    requireMatrix(world.transform(replacement), fixed, 0)
+    requireMatrix(world.transform(handles[Stationary]), placements[Stationary].transform, 0)
+
+    var journal: Array!{u32}
+    Swag.require(world.changedSlots(before, ref journal) and journal.count == Count - 2)
+    var change = 0_u64
+    let offset = Vector3{-128, 0, 0}
+    for instance, index in handles where index != Stationary and index != Removed
+    {
+        Swag.require(journal[change] == instance.slot)
+        change += 1
+        let expected = world.prepareStreamPlacement(ref placements[index], offset)
+        requireMatrix(world.transform(instance), placements[index].translated(offset), 0)
+        requireMatrix(world.normalMatrices[instance.slot], expected.normalMatrix, 0)
+        Swag.require(world.boxes[instance.slot].center == expected.box.center and world.boxes[instance.slot].extent == expected.box.extent)
+        Swag.require(world.mirrored[instance.slot] == expected.mirrored and world.singular[instance.slot] == expected.singular)
+    }
+}
+
 // A resident sibling cannot replace half a proxy while the other sibling loads.
 // Verify the reverse transition too, including a missing and then reloaded proxy.
 #test

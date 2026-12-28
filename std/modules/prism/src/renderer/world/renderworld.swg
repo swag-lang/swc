@@ -856,6 +856,11 @@ internal impl RenderWorld
     // The caller publishes the placement revision after moving all affected cells.
     mtd moveStreamPlacements(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
     {
+        if handles.count >= 32768
+        {
+            return .moveLargeStreamCell(placements, handles, offset)
+        }
+
         var changed = false
         for instance, index in handles where .contains(instance)
         {
@@ -863,6 +868,66 @@ internal impl RenderWorld
         }
 
         return changed
+    }
+
+    // Streamed cells own distinct handles. Workers update disjoint slots, then the
+    // renderer appends the changed slots to the journal in placement order.
+    private mtd moveLargeStreamCell(placements: [..] const StreamCellPlacement, handles: [..] const InstanceHandle, offset: Vector3)->bool
+    {
+        const Block = 512_u64
+        var changed: Array!{u32}
+        var counts: Array!{u32}
+        changed.resize(handles.count)
+        counts.resize((handles.count + Block - 1) / Block)
+        let slots = changed.toSlice()
+        let rows  = {world: me, placements, handles, offset, slots, counts: counts.toSlice()}
+        let input = ref rows
+        parallel for |input| block in counts.count
+        {
+            let first = block * Block
+            let end   = Math.min(first + Block, input.handles.count)
+            var count = 0_u32
+            for index in first until end
+            {
+                let instance = input.handles[index]
+                if input.world.contains(instance) and input.world.moveIfChanged(instance.slot, input.placements[index].translated(input.offset), journal: false)
+                {
+                    input.slots[first + count] = instance.slot
+                    count += 1
+                }
+            }
+
+            input.counts[block] = count
+        }
+
+        var total = 0_u64
+        for count in counts
+        {
+            total += count
+        }
+
+        if not total or .changeRing.isEmpty()
+        {
+            return total != 0
+        }
+
+        var serial = Swag.atomicAdd(ref .changeEnd, total)
+        let mask   = .changeRing.count - 1
+        for count, block in counts where count
+        {
+            let first = block * Block
+            let start = serial & mask
+            let tail  = Math.min(count, .changeRing.count - start)
+            Memory.copy(ref .changeRing[start], ref slots[first], tail * #sizeof(u32))
+            if tail < count
+            {
+                Memory.copy(ref .changeRing[0], ref slots[first + tail], (count - tail) * #sizeof(u32))
+            }
+
+            serial += count
+        }
+
+        return true
     }
 
     // Computes placement data without adding an instance, for a cell prepared over several frames.
@@ -1659,7 +1724,7 @@ private impl RenderWorld
 
     // Moves a live slot only when its placement changes, leaving batch revisions to the caller.
     #[Swag.Inline]
-    mtd moveIfChanged(slot: u32, transform: Matrix4x4)->bool
+    mtd moveIfChanged(slot: u32, transform: Matrix4x4, journal = true)->bool
     {
         if Memory.compare(ref .transforms[slot], ref transform, #sizeof(Matrix4x4)) == 0
         {
@@ -1667,12 +1732,23 @@ private impl RenderWorld
         }
 
         .noteMotion(slot)
-        .place(slot, transform)
+        .writePlacement(slot, transform)
+        if journal
+        {
+            .logChange(slot)
+        }
+
         return true
     }
 
     // Sets the transform of slot `slot` and everything derived from it.
     mtd place(slot: u32, transform: Matrix4x4, deformed: bool = false)
+    {
+        .writePlacement(slot, transform)
+        .logChange(slot, deformed)
+    }
+
+    mtd writePlacement(slot: u32, transform: Matrix4x4)
     {
         let determinant = transform.determinant()
         .transforms[slot]     = transform
@@ -1680,7 +1756,6 @@ private impl RenderWorld
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
         .boxes[slot]          = .windBox(.localBoxes[slot], slot).transformed(transform)
-        .logChange(slot, deformed)
     }
 }
 

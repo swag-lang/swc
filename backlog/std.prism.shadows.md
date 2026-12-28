@@ -709,7 +709,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   distance. Evaluate anisotropic LTC and prefiltered image emission on rectangular screens at
   fixed total flux.
 - Evidence: The raster tube uses a facing rectangle and the sphere a silhouette disk. Error near
-  contact cannot be inferred from nominal candela alone.
+  contact cannot be inferred from nominal candela alone. The rectangular form factor clips its contour at
+  the horizon and agrees with dense cosine integration across that boundary in the functional test.
 - Done when: Report integrated energy, peak location, penumbra width and p95 error by shape and
   roughness. Rotation follows the tangent and emitter axes. Uniform textures reproduce constant
   emitters and the far field preserves total power.

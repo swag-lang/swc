@@ -327,6 +327,7 @@ internal impl ImageStreaming
         result.loader.profileCapture = scheduler?.profileCapture
         if scheduler
         {
+            result.loader.shareStagingBudget(ref scheduler.stagingBudget)
             result.planner = Memory.new!{ImagePlanner}()
             result.planner.scheduler = scheduler
         }
@@ -401,6 +402,7 @@ internal impl ImageStreaming
 
         .images.clear()
         .active.clear()
+        .loader.setStagingReuse(false)
         .imageCount = 0
         .uses.clear()
         .useFirst.clear()
@@ -548,6 +550,11 @@ internal impl ImageStreaming
         image.cook.maxDecodedBytes = file.maxDecodedBytes
         if active
         {
+            if .active.items.isEmpty()
+            {
+                .loader.setStagingReuse(true)
+            }
+
             .active.add(index)
             .begin(image, stamps)
         }

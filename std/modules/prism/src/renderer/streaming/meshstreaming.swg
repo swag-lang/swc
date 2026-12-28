@@ -549,6 +549,7 @@ internal impl MeshStreaming
 
         if scheduler
         {
+            result.loader.shareStagingBudget(ref scheduler.stagingBudget)
             result.planner = Memory.new!{MeshPlanner}()
             result.planner.scheduler = scheduler
 
@@ -612,6 +613,10 @@ internal impl MeshStreaming
         let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
         .loader.profileCapture = capture
+        if let scheduler = .planner?.scheduler
+        {
+            .loader.shareStagingBudget(ref scheduler.stagingBudget)
+        }
         for pack in .retiredPacks
         {
             Memory.delete(pack)

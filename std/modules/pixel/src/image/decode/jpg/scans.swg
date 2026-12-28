@@ -2,6 +2,7 @@
 //! Role: This file decodes the scans of a large progressive image on several workers.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core
 
@@ -15,18 +16,35 @@ internal struct ScanProgress
     mutex:    Mutex
     advanced: Condition
     rows:     AtomicValue!{s32}
+    #[Swag.GuardedBy("mutex")]
+    error: Swag.Error
 }
 
 internal impl ScanProgress
 {
     mtd publish(rows: s32)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         .rows.store(rows)
         .advanced.wakeAll()
     }
 
+    // Keeps the error of the scan.
+    mtd capture(error: maybe any)
+    {
+        Sync.scopedLock(ref .mutex)
+        .error.capture(error)
+    }
+
+    // Raises the error of the scan, when it has one.
+    mtd raise() fail
+    {
+        Sync.scopedLock(ref .mutex)
+        try .error.raise()
+    }
+
+    // Waits until the scan has finished this number of rows. The scan already runs, and only waits for earlier ones, so that
+    // this ends whatever the number of workers.
     mtd waitFor(rows: s32)
     {
         if .rows.load() >= rows
@@ -34,78 +52,110 @@ internal impl ScanProgress
             return
         }
 
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         while .rows.load() < rows
         {
-            .advanced.wait(ref .mutex)
+            #[Swag.Trusted("The earlier scan already runs, and gives its last row even when it fails")]
+            {
+                .advanced.wait(ref .mutex)
+            }
         }
     }
 }
 
-private struct QueuedScan
+internal struct QueuedScan
 {
-    decoder:  Decoder
-    progress: ScanProgress
-    error:    Swag.Error
+    state:            ScanState
+    h:                [MaxHuffTables] HuffTables
+    mcuOrg:           [MaxBlocksPerMcu] u32
+    blocksPerMcu:     u32
+    previousScan:     u32
+    previousScanRows: bool
 }
 
 private impl QueuedScan
 {
-    mtd run()
+    // Decodes the scan `index` of `source`, and publishes its rows in `queue`.
+    mtd const run(source: *const Decoder, queue: *const ScanQueue, index: u64)
     {
-        catch .decoder.decodeProgressiveScan() as e { .error.capture(e) }
+        var decoder: Decoder
+        decoder.stream           = source.stream
+        decoder.streamSeek       = .state.entropyStart
+        decoder.scan             = .state
+        decoder.h                = .h
+        decoder.mcuOrg           = .mcuOrg
+        decoder.blocksPerMcu     = .blocksPerMcu
+        decoder.scanIndex        = cast(u32, index)
+        decoder.previousScan     = .previousScan
+        decoder.previousScanRows = .previousScanRows
+        decoder.prepareInBuffer()
+        decoder.primeEntropyBits()
+        catch decoder.decodeProgressiveScan(source.componentPlanes(), queue) as e { queue.progressOf(index).capture(e) }
 
         // A scan that failed must not block the scans that follow it.
-        .progress.publish(Swag.S32.Max)
+        queue.progressOf(index).publish(Swag.S32.Max)
     }
 }
 
-private struct ScanQueue
+internal struct ScanQueue
 {
-    scans: Array!{QueuedScan}
-    next:  AtomicValue!{u64}
+    scans:    Array!{QueuedScan}
+    progress: [MaxQueuedScans] ScanProgress
 }
 
 private impl ScanQueue
 {
-    // Runs the scans in file order. A scan that waits for a previous one never holds the last free
-    // worker, because the previous scan already runs.
-    mtd runLane()
+    // Returns the progress of a scan, for the lanes that run together.
+    mtd const progressOf(index: u64)->*ScanProgress
+        where result from .progress
     {
-        for
+        #[Swag.Trusted("A progress has a lock, what it guards, and an atomic number")]
         {
-            let index = .next.add(1)
+            return cast #unconst(*ScanProgress, ref .progress[index])
+        }
+    }
+
+    // Runs the scans of `source` in file order. A scan that waits for a previous one never holds the last free
+    // worker, because the previous scan already runs.
+    mtd const runLane(source: *const Decoder, next: *AtomicValue!{u64})
+    {
+        while true
+        {
+            let index = next.add(1)
             if index >= .scans.count
             {
                 return
             }
 
-            .scans[index].run()
+            .scans[index].run(source, me, index)
         }
     }
 
-    // Decodes the queued scans and raises the error of the first one that failed.
-    mtd flush(laneCount: u64) fail
+    // Decodes the queued scans of `source`, and raises the error of the first one that failed.
+    mtd flush(laneCount: u64, source: *const Decoder) fail
+        where ends .scans
+        where lends me
+        where lends source
     {
         if .scans.isEmpty()
         {
             return
         }
 
-        let queue = me
-        .next.store(0)
+        var count: AtomicValue!{u64}
+        let next = ref count
+        let queue: *const ScanQueue = me
         var group: Swag.TaskGroup
         for 1 until Math.min(laneCount, .scans.count)
         {
-            group.spawn(func|queue|() { queue.runLane() })
+            group.spawn(func|queue, source, next|() { queue.runLane(source, next) })
         }
 
-        .runLane()
+        queue.runLane(source, next)
         try group.join()
-        for ref scan in .scans
+        for index in .scans.count
         {
-            try scan.error.raise()
+            try .progress[index].raise()
         }
 
         .scans.clear()
@@ -113,70 +163,46 @@ private impl ScanQueue
 
     // Copies the state that decodes the current scan of `source`.
     mtd add(source: *const Decoder)
+        where ends .scans
     {
-        // Running scans hold the addresses of the ones before them.
-        .scans.reserve(MaxQueuedScans)
-        let scan     = .scans.emplaceInitAddress()
-        let progress = ref scan.progress
-        with scan.decoder
+        let index = .scans.count
+        .progress[index].rows.store(0)
+        .scans.resize(index + 1)
+        let scan = ref .scans[index]
+        scan.state        = source.scan
+        scan.state.progressiveFlag = true
+        scan.mcuOrg       = source.mcuOrg
+        scan.blocksPerMcu = source.blocksPerMcu
+        scan.previousScan = NoScan
+        for index in source.compsInScan where not source.arithmeticFlag
         {
-            .rowSource       = source
-            .scanProgress    = progress
-            .stream          = source.stream
-            .streamLen       = source.streamLen
-            .streamSeek      = source.entropyStart
-            .compSampH       = source.compSampH
-            .compSampV       = source.compSampV
-            .compsInFrame    = source.compsInFrame
-            .compsInScan     = source.compsInScan
-            .compList        = source.compList
-            .compDcTab       = source.compDcTab
-            .compAcTab       = source.compAcTab
-            .mcuOrg          = source.mcuOrg
-            .blocksPerMcu    = source.blocksPerMcu
-            .mcusPerRow      = source.mcusPerRow
-            .mcusPerCol      = source.mcusPerCol
-            .spectralStart   = source.spectralStart
-            .spectralEnd     = source.spectralEnd
-            .successiveLow   = source.successiveLow
-            .successiveHigh  = source.successiveHigh
-            .progressiveFlag = true
-            .sequentialFlag  = source.sequentialFlag
-            .arithmeticFlag  = source.arithmeticFlag
-            .conditioning    = source.conditioning
-            .entropyStart    = source.entropyStart
-            for index in .compsInScan where not .arithmeticFlag
+            let component = source.compList[index]
+            if source.spectralStart == 0
             {
-                let component = .compList[index]
-                if .spectralStart == 0
-                {
-                    .h[.compDcTab[component]] = source.h[.compDcTab[component]]
-                }
-
-                if .spectralEnd
-                {
-                    .h[.compAcTab[component]] = source.h[.compAcTab[component]]
-                }
+                scan.h[source.compDcTab[component]] = source.h[source.compDcTab[component]]
             }
 
-            .prepareInBuffer()
-            .primeEntropyBits()
+            if source.spectralEnd
+            {
+                scan.h[source.compAcTab[component]] = source.h[source.compAcTab[component]]
+            }
         }
 
         // Scans that change the same coefficients keep their order. The AC scans of a component
         // also share the masks of its blocks.
-        for ref earlier in .scans.toSlice()[until .scans.count - 1].reversed()
+        for distance in index
         {
-            let previous = ref earlier.decoder
-            let related  = scan.decoder.sequentialFlag ?
-                           scan.decoder.sharesComponent(previous) :
-                           scan.decoder.spectralStart ?
-                           previous.spectralStart != 0 and previous.compList[0] == scan.decoder.compList[0] :
+            let earlier  = index - 1 - distance
+            let previous = ref .scans[earlier].state
+            let related  = source.sequentialFlag ?
+                           source.sharesComponent(previous) :
+                           source.spectralStart ?
+                           previous.spectralStart != 0 and previous.compList[0] == source.compList[0] :
                            previous.spectralStart == 0
             if related
             {
-                scan.decoder.previousScan     = ref earlier.progress
-                scan.decoder.previousScanRows = previous.compsInScan == scan.decoder.compsInScan and previous.mcusPerCol == scan.decoder.mcusPerCol
+                scan.previousScan     = cast(u32, earlier)
+                scan.previousScanRows = previous.compsInScan == source.compsInScan and previous.mcusPerCol == source.mcusPerCol
                 break
             }
         }
@@ -214,13 +240,46 @@ internal func markerOffset(bytes: [..] const u8, start: u64)->u64
 
 impl Decoder
 {
-    // Waits until the previous scan has finished the coefficients of a row.
-    mtd beginScanRow(row: s32)
+    // Returns the coefficients of a component.
+    mtd const blocksOf(component: u32)->[..] const s16
+        where result from .coefficients
     {
-        .previousScan?.waitFor(.previousScanRows ? row + 1 : Swag.S32.Max)
+        let plane = ref .planes[component]
+        let count = cast(u64, plane.blockNumX) * cast(u64, plane.blockNumY)
+        return .coefficients.toSlice()[plane.first * 64 until (plane.first + count) * 64]
     }
 
-    private mtd const sharesComponent(other: *const Decoder)->bool
+    // Returns where the scans put the coefficients of each component.
+    private mtd const componentPlanes()->[MaxComponents] ScanPlane
+        where result from .coefficients or .nonzeroAc
+    {
+        var result: #returntype
+        for component in .compsInFrame
+        {
+            let plane = ref .planes[component]
+            let count = cast(u64, plane.blockNumX) * cast(u64, plane.blockNumY)
+            #[Swag.Trusted("The scans that run together change different coefficients, or wait for the row of the one before them")]
+            {
+                result[component].values    = cast #unconst([..] s16, .blocksOf(component))
+                result[component].nonzeroAc = cast #unconst([..] u64, .nonzeroAc.toSlice()[plane.first until plane.first + count])
+            }
+
+            result[component].width = cast(u64, plane.blockNumX)
+        }
+
+        return result
+    }
+
+    // Waits until the previous scan has finished the coefficients of a row.
+    mtd beginScanRow(queue: maybe *const ScanQueue, row: s32)
+    {
+        if queue and .previousScan != NoScan
+        {
+            queue.progressOf(.previousScan).waitFor(.previousScanRows ? row + 1 : Swag.S32.Max)
+        }
+    }
+
+    private mtd const sharesComponent(other: *const ScanState)->bool
     {
         for index in .compsInScan
         {
@@ -236,14 +295,19 @@ impl Decoder
         return false
     }
 
-    mtd endScanRow(row: s32) => .scanProgress?.publish(row + 1)
+    mtd endScanRow(queue: maybe *const ScanQueue, row: s32)
+    {
+        if queue
+        {
+            queue.progressOf(.scanIndex).publish(row + 1)
+        }
+    }
 
     // Moves the input to the marker that ends the current scan.
     private mtd skipScan()
     {
-        let bytes  = Swag.makeSlice(unwrap .stream, cast(u64, .streamLen))
-        let marker = markerOffset(bytes, cast(u64, .entropyStart))
-        .streamSeek = cast(s32, marker < bytes.count ? marker - 1 : bytes.count)
+        let marker = markerOffset(.stream, cast(u64, .entropyStart))
+        .streamSeek = cast(s32, marker < .stream.count ? marker - 1 : .stream.count)
         .eofReached = 0
         .prepareInBuffer()
     }
@@ -264,10 +328,10 @@ impl Decoder
                          laneCount > 1 and
                          not .restartInterval and
                          .entropyStart >= 0 and
-                         .entropyStart < .streamLen
+                         .entropyStart < .streamSize()
             if not queued or queue.scans.count == MaxQueuedScans
             {
-                try queue.flush(laneCount)
+                try queue.flush(laneCount, me)
             }
 
             try error.raise()
@@ -283,7 +347,7 @@ impl Decoder
             }
             else
             {
-                try .decodeProgressiveScan()
+                try .decodeProgressiveScan(.componentPlanes(), null)
                 if .arithmeticFlag
                 {
                     .skipScan()

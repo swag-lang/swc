@@ -4,71 +4,69 @@
 //! Role: This file owns scan parsing, entropy decode, sampling, and color conversion.
 //
 #global namespace Jpg
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
 private struct ProgressiveRowBlock
 {
-    coefficients:    maybe [*] const s16
-    quantization:    maybe [*] const s16
-    coefficientStep: u64
+    #[Swag.View]
+    coefficients: [..] const s16 = []
+    #[Swag.View]
+    quantization: [..] const s16 = []
+    step:         u64     // Coefficients between this block and the one of the next MCU.
 }
 
 impl Decoder
 {
-    func coeffBufGetp(cb: CoeffBuf, blkX, blkY: s32)->[*] s16
+    mtd decodeProgressiveRow(from: maybe *const ScanTables)
     {
-        Swag.assert(blkX < cb.blockNumX)
-        Swag.assert(blkY < cb.blockNumY)
-        let block = cast(u64, blkY) * cast(u64, cb.blockNumX) + cast(u64, blkX)
-        return cb.values.storage() + block * 64
-    }
+        let source: *const ScanTables = from orelse ref .tables
 
-    mtd decodeProgressiveRow()
-    {
         // Every MCU in this row uses the same component layout and quantization tables.
-        let source: *const Decoder = .rowSource orelse me
         var blocks: [MaxBlocksPerMcu] ProgressiveRowBlock
-        var blockCount             = 0
-        let singleComponent        = .compsInScan == 1
+        var blockCount      = 0
+        let singleComponent = .compsInScan == 1
         for componentNum in .compsInScan
         {
             let component  = .compList[componentNum]
             let horizontal = singleComponent ? 1 : .compSampH[component]
             let vertical   = singleComponent ? 1 : .compSampV[component]
-            let weights    = source.quant[.compQuant[component]].storage()
+            let weights    = source.quant[.compQuant[component]][0 to]
             let blockY     = .blockMcuY[component]
             .blockMcuY[component] += vertical
             for y in vertical
             {
-                let coefficients = coeffBufGetp(source.coefficients[component], 0, blockY + y)
-                for x in horizontal
+                let plane = ref source.planes[component]
+                let block = plane.first + cast(u64, blockY + y) * cast(u64, plane.blockNumX)
+                let row   = source.coefficients.toSlice()[block * 64 to]
+                for x in cast(u64, horizontal)
                 {
-                    blocks[blockCount] = {coefficients + 64 * x, weights, cast(u64, horizontal) * 64}
+                    blocks[blockCount] = {row[x * 64 to], weights, cast(u64, horizontal) * 64}
                     blockCount         += 1
                 }
             }
         }
 
         var dequantized: [64] s16
-        let output = cast([*] s16, dequantized)
-        var sample = .safeSampleBuf()
-        for mcu in .mcusPerRow
+        let samples = .sampleBuf.toSlice()
+        var sample  = 0_u64
+        for mcu in cast(u64, .mcusPerRow)
         {
             for i in blockCount
             {
                 let block        = ref blocks[i]
-                let coefficients = (unwrap block.coefficients) + cast(u64, mcu) * block.coefficientStep
-                let quantization = unwrap block.quantization
-                for row in 8
+                let first        = mcu * block.step
+                let coefficients = block.coefficients[first until first + 64]
+                let quantization = block.quantization[until 64]
+                for row in 8_u64
                 {
-                    let offset  = row * 8
-                    let weights = Math.Simd.load(quantization + offset)
-                    let samples = Math.Simd.load(coefficients + offset)
-                    Math.Simd.store(output + offset, samples * weights)
+                    let weights = Slice.loadAt!{Math.Simd.S16x8}(quantization, row * 8)
+                    let values  = Slice.loadAt!{Math.Simd.S16x8}(coefficients, row * 8)
+                    Slice.storeAt(dequantized, row * 8, values * weights)
                 }
 
-                idct(output, sample)
+                idct(dequantized, samples[sample until sample + 64])
                 sample += 64
             }
         }
@@ -114,7 +112,7 @@ impl Decoder
             fail InvalidFormatError{"bad restart marker"}
         }
 
-        Memory.clear(ref .lastDcVal, cast(u64, .compsInFrame) * #sizeof(u32))
+        .lastDcVal = [0, 0, 0, 0]
 
         .eobRun         = 0
         .restartsLeft   = .restartInterval
@@ -123,7 +121,7 @@ impl Decoder
     }
 
     #[Swag.Inline]
-    mtd huffDecode(ph: *HuffTables)->s32
+    mtd huffDecode(ph: *const HuffTables)->s32
     {
         // A short code carries its own length in the look-ahead table.
         let symbol = ph.lookUp[.entropyBits >> (64 - HuffLookupBits)]
@@ -137,7 +135,7 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    private mtd decodeLongHuffCode(ph: *HuffTables, prefix, prefixBits: s32)->s32
+    private mtd decodeLongHuffCode(ph: *const HuffTables, prefix, prefixBits: s32)->s32
     {
         .skipEntropyBits(prefixBits)
         var symbol = prefix
@@ -175,7 +173,7 @@ impl Decoder
     }
 
     #[Swag.NoInline]
-    mtd readLocalLongCode(table: *HuffTables, prefix, prefixBits: s32, bits: *u64, count: *s32)->s32
+    mtd readLocalLongCode(table: *const HuffTables, prefix, prefixBits: s32, bits: *u64, count: *s32)->s32
     {
         .skipLocalEntropyBits(bits, count, prefixBits)
         var value = prefix
@@ -189,8 +187,10 @@ impl Decoder
         }
     }
 
-    mtd decodeNextRow!{Factor: u32, Render422: bool = false, Rgb: bool = false}(output: maybe [*] u8 = null, rows: s32 = 0) fail
+    // Decodes a row of MCUs to the sample buffer, or to the `lines` rows of `output` that end before the row `end`.
+    mtd decodeNextRow!{Factor: u32, Render422: bool = false, Rgb: bool = false}(from: maybe *const ScanTables, output: maybe *const Swag.Tile!{u8} = null, end: u64 = 0, lines: u64 = 0) fail
     {
+        let source: *const ScanTables = from orelse ref .tables
         try checkDecodeCancellation()
         let missing = .maxBlocksPerRow - .mcusPerRow * cast(s32, .blocksPerMcu)
         if missing < 0
@@ -201,11 +201,11 @@ impl Decoder
         const BlockBytes = (8 / Factor) * (8 / Factor)
 
         var coefficients: [64] s16
-        let p      = cast([*] s16, ref coefficients[0])
-        var sample = .safeSampleBuf()
-        var bits   = .entropyBits
-        var count  = .entropyCount
-        for mcu in .mcusPerRow
+        let samples = .sampleBuf.toSlice()
+        var sample  = 0_u64
+        var bits    = .entropyBits
+        var count   = .entropyCount
+        for mcu in cast(u64, .mcusPerRow)
         {
             if .restartInterval and (.restartsLeft == 0)
             {
@@ -217,11 +217,10 @@ impl Decoder
             for mcuBlock in .blocksPerMcu
             {
                 let block      = ref .baselineBlocks[mcuBlock]
-                let q          = unwrap block.quant
-                let previousDc = unwrap block.previousDc
-
-                let dc   = unwrap block.dc
-                let code = dc.lookUp[bits >> (64 - HuffLookupBits)]
+                let q          = source.quant[block.quant][0 to]
+                let previousDc = ref .lastDcVal[block.component]
+                let dc         = ref source.h[block.dc]
+                let code       = dc.lookUp[bits >> (64 - HuffLookupBits)]
                 var s: s32
                 if code < 0
                 {
@@ -241,15 +240,14 @@ impl Decoder
                 s += #wrap deref previousDc
                 deref previousDc = s
 
-                p[0] = cast #wrap(s16, s * #wrap q[0])
-                let ph     = unwrap block.ac
-                let lookup = ph.baselineAc.storage()
+                coefficients[0] = cast #wrap(s16, s * #wrap q[0])
+                let ph = ref source.h[block.ac]
 
                 var k  = 1
                 var ac = 0_s16
                 while k < 64
                 {
-                    let entry = lookup[bits >> (64 - BaselineAcLookupBits)]
+                    let entry = ph.baselineAc[bits >> (64 - BaselineAcLookupBits)]
                     var run, amplitude: s32
                     if entry >= 1 << 24
                     {
@@ -300,13 +298,14 @@ impl Decoder
                     #static if Factor != 8
                     {
                         let value = cast #wrap(s16, amplitude * q[k])
-                        p[ZigzagToTransposed[k]] = value
+                        coefficients[ZigzagToTransposed[k]] = value
                         ac |= value
                     }
 
                     k += 1
                 }
 
+                let target = samples[sample until sample + BlockBytes]
                 #static if Factor == 1
                 {
                     // Keep the current coefficients hot and reuse their storage for the next block.
@@ -315,26 +314,26 @@ impl Decoder
                         // The first ten zigzag positions lie in the low-frequency 4x4 corner.
                         if k <= 10
                         {
-                            idctFull!{true}(p, sample)
+                            idctFull!{true}(coefficients, target)
                         }
                         else
                         {
-                            idctFull!{false}(p, sample)
+                            idctFull!{false}(coefficients, target)
                         }
 
-                        Memory.clear(p, 64_u64 * #sizeof(s16))
+                        Slice.clear(coefficients)
                     }
                     else
                     {
-                        idctFlat(p[0], sample)
+                        idctFlat(coefficients[0], target)
                     }
                 }
                 else
                 {
-                    reducedBlock!{Factor}(p, sample, ac != 0)
+                    reducedBlock!{Factor}(coefficients, target, ac != 0)
                     if ac
                     {
-                        Memory.clear(p, 64_u64 * #sizeof(s16))
+                        Slice.clear(coefficients)
                     }
                 }
 
@@ -344,13 +343,12 @@ impl Decoder
             #static if Render422
             {
                 // Reuse the same four sample blocks after writing the current unit to the image.
-                sample = .safeSampleBuf()
-                let columns = Math.min(16, .imageSizeX - mcu * 16)
-                convert422Mcu!{Rgb}((unwrap output) + mcu * 48, sample, rows, columns, .realDestBytesPerScanLine)
+                sample = 0
+                convert422Mcu!{Rgb}(unwrap output, end, lines, mcu * 48, Math.min(16, cast(u64, .imageSizeX) - mcu * 16), samples)
             }
             else
             {
-                discard mcu, output, rows
+                discard mcu, output, end, lines
             }
 
             .restartsLeft -= 1
@@ -362,92 +360,110 @@ impl Decoder
         // Blocks omitted by a partial scan had zero coefficients in the row buffer.
         if missing
         {
-            Memory.set(sample, 128, cast(u64, missing) * BlockBytes)
+            Slice.fill(samples[sample until sample + cast(u64, missing) * BlockBytes], 128)
         }
     }
 
-    mtd decodeScanLine!{Rgb: bool}(destination: maybe [*] u8 = null)->[*] u8 fail
-        where result from me or destination
+    // Decodes a row of MCUs when the samples hold no other line.
+    mtd prepareLine(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes) fail
         where ends .metadata
+        where .metadata apart from source, lanes
     {
-        if .mcuLinesLeft == 0
+        if .mcuLinesLeft
         {
-            if .progressiveFlag
+            return
+        }
+
+        if .progressiveFlag
+        {
+            try checkDecodeCancellation()
+            if lanes
             {
-                try checkDecodeCancellation()
-                if let lanes = .rowLanes
-                {
-                    .renderLaneRow(lanes, unwrap .rowSource)
-                }
-                else
-                {
-                    .decodeProgressiveRow()
-                }
+                .renderLaneRow(lanes, source)
             }
             else
             {
-                try .decodeNextRow!{1}()
+                .decodeProgressiveRow(source)
             }
-
-            if .totalLinesLeft <= .maxMcuSizeY
-            {
-                try .findEoi()
-            }
-
-            .mcuLinesLeft = .maxMcuSizeY
         }
-
-        let first  = destination orelse .scanLine0.storage()
-        var output = first
-        switch .scanType
+        else
         {
-        case YH2V2, YH1V2:
-            if (.mcuLinesLeft & 1) == 0
-            {
-                let second = destination and .totalLinesLeft > 1 ?
-                             first - cast(u64, .realDestBytesPerScanLine) : .scanLine1.storage()
-                if .scanType == YH2V2
-                {
-                    .convertH2V2!{Rgb}(first, second, destination and .realDestBytesPerScanLine != .destBytesPerScanLine)
-                }
-                else
-                {
-                    .convertH1V2!{Rgb}(first, second)
-                }
-            }
-            else
-            {
-                output = destination orelse .scanLine1.storage()
-            }
-
-        case YH2V1:
-            .convertH2V1!{Rgb}(first)
-
-        case YH1V1:
-            .convertH1V1!{Rgb}(first, destination and .realDestBytesPerScanLine != .destBytesPerScanLine)
-
-        case RGBH1V1:
-            .convertRgbH1V1!{Rgb}(first)
-
-        case CmykH1V1:
-            .convertCmykH1V1!{Rgb}(first)
-
-        case CmykGeneric:
-            .convertCmykGeneric!{Rgb}(first)
-
-        case YGeneric:
-            .convertGeneric!{Rgb, false}(first)
-
-        case RgbGeneric:
-            .convertGeneric!{Rgb, true}(first)
-
-        case GrayScale:
-            .convertGrayscale(first)
+            try .decodeNextRow!{1}(source)
         }
 
+        if .totalLinesLeft <= .maxMcuSizeY
+        {
+            try .findEoi()
+        }
+
+        .mcuLinesLeft = .maxMcuSizeY
+    }
+
+    // Tells whether the next line is converted with the one that follows it, which shares its chroma samples.
+    #[Swag.Inline]
+    mtd const isFirstOfPair()->bool => (.scanType == YH2V2 or .scanType == YH1V2) and (.mcuLinesLeft & 1) == 0
+
+    // Tells whether the line before the next one gave it too.
+    #[Swag.Inline]
+    mtd const isSecondOfPair()->bool => (.scanType == YH2V2 or .scanType == YH1V2) and (.mcuLinesLeft & 1) != 0
+
+    #[Swag.Inline]
+    mtd finishLine()
+    {
         .mcuLinesLeft   -= 1
         .totalLinesLeft -= 1
-        return output
+    }
+
+    mtd convertPair!{Rgb: bool}(first, second: [..] u8, clipTail: bool)
+    {
+        if .scanType == YH2V2
+        {
+            .convertH2V2!{Rgb}(first, second, clipTail)
+        }
+        else
+        {
+            .convertH1V2!{Rgb}(first, second)
+        }
+    }
+
+    mtd convertLine!{Rgb: bool}(output: [..] u8, clipTail: bool)
+    {
+        switch .scanType
+        {
+        case YH2V1:       .convertH2V1!{Rgb}(output)
+        case YH1V1:       .convertH1V1!{Rgb}(output, clipTail)
+        case RGBH1V1:     .convertRgbH1V1!{Rgb}(output)
+        case CmykH1V1:    .convertCmykH1V1!{Rgb}(output)
+        case CmykGeneric: .convertCmykGeneric!{Rgb}(output)
+        case YGeneric:    .convertGeneric!{Rgb, false}(output)
+        case RgbGeneric:  .convertGeneric!{Rgb, true}(output)
+        case GrayScale:   .convertGrayscale(output)
+        }
+    }
+
+    // Decodes the next line to a buffer of the decoder, which also has the padding at the right edge.
+    mtd decodeScanLine!{Rgb: bool}(source: maybe *const ScanTables, lanes: maybe *const JoinedLanes)->[..] const u8 fail
+        where result from .scanLine0 or .scanLine1
+        where ends .metadata
+        where .metadata apart from source, lanes
+    {
+        try .prepareLine(source, lanes)
+        defer .finishLine()
+        if .isSecondOfPair()
+        {
+            return .scanLine1.toSlice()
+        }
+
+        if .isFirstOfPair()
+        {
+            .convertPair!{Rgb}(.scanLine0.toSlice(), .scanLine1.toSlice(), false)
+        }
+        else
+        {
+            .convertLine!{Rgb}(.scanLine0.toSlice(), false)
+        }
+
+        return .scanLine0.toSlice()
     }
 
     mtd initThreeComponentGrid() fail
@@ -469,6 +485,9 @@ impl Decoder
     }
 
     mtd initFrame() fail
+        where ends .scanLine0
+        where ends .scanLine1
+        where ends .sampleBuf
     {
         if .compsInFrame == 1
         {
@@ -614,17 +633,11 @@ impl Decoder
         }
 
         .scanLine0.resize(cast(u64, .destBytesPerScanLine) + 8)
-        let scanLine0 = .scanLine0.storage()
-        Memory.clear(scanLine0, cast(u64, .destBytesPerScanLine))
-
         .scanLine1.resize(cast(u64, .destBytesPerScanLine) + 8)
-        let scanLine1 = .scanLine1.storage()
-        Memory.clear(scanLine1, cast(u64, .destBytesPerScanLine))
 
         // The conversions read whole vectors, so the last sample of a row is followed by enough
         // slack for a sixteen-byte read that starts on it.
         .sampleBuf.resize(cast(u64, .maxBlocksPerRow) * 64 + 64)
-        .pSampleBuf = .sampleBuf.buffer
     }
 
     mtd initScan()->bool fail
@@ -657,15 +670,11 @@ impl Decoder
             for index in .blocksPerMcu
             {
                 let component = .mcuOrg[index]
-                .baselineBlocks[index] = BaselineBlock{
-                    dc: ref .h[.compDcTab[component]],
-                    ac: ref .h[.compAcTab[component]],
-                    quant: .quant[.compQuant[component]].storage(),
-                    previousDc: ref .lastDcVal[component]}
+                .baselineBlocks[index] = {cast(u32, .compDcTab[component]), cast(u32, .compAcTab[component]), .compQuant[component], component}
             }
         }
 
-        Memory.clear(.lastDcVal, cast(u64, .compsInFrame) * #sizeof(u32))
+        .lastDcVal = [0, 0, 0, 0]
 
         .eobRun = 0
         if .restartInterval
@@ -680,10 +689,9 @@ impl Decoder
 
     mtd stuffChar(q: u8)
     {
-        .inBufOfs -= 1
-        let inBufOfs = unwrap .inBufOfs
-        deref inBufOfs = q
-        .inBufLeft     += 1
+        .inBufOfs         -= 1
+        .inBufLeft        += 1
+        .inBuf[.inBufOfs] = q
     }
 
     mtd fixInBuffer()
@@ -708,64 +716,46 @@ impl Decoder
     {
         for i in .compsInScan
         {
-            if .quant[.compQuant[.compList[i]]].isEmpty()
+            if not .hasQuant[.compQuant[.compList[i]]]
             {
                 fail InvalidFormatError{"undefined quant table"}
             }
         }
     }
 
-    // Lookup ranges are powers of two, so vector fills never have a partial group.
-    #[Swag.Inline]
-    func repeatHuffEntry(destination: [*] s32, count, value: s32)
-    {
-        if count >= 4
-        {
-            let entry = Math.Simd.splat(value)
-            for group in count / 4
-            {
-                Math.Simd.store(destination + group * 4, entry)
-            }
-        }
-        else
-        {
-            for i in count
-            {
-                destination[i] = value
-            }
-        }
-    }
-
     mtd makeHuffTable(idx: s32, hs: *HuffTables)
-        where ends hs.baselineAc
     {
         let packAmplitude = idx >= MaxHuffTables / 2 and (.decOptions.decodePixels or (.progressiveFlag and .decOptions.decodeMetadata))
         let wideAc        = packAmplitude and not .progressiveFlag and .decOptions.decodePixels
-        let lookupBits    = wideAc ? BaselineAcLookupBits : HuffLookupBits
-        var lookup        = cast([*] s32, ref hs.lookUp[0])
+        let counts        = .huffNum[idx][0 to]
+        let symbols       = .huffVal[idx][0 to]
         if wideAc
         {
-            hs.baselineAc.resize(BaselineAcLookupCount)
-            lookup = hs.baselineAc.storage()
+            .fillHuffTable(idx, counts, symbols, hs.baselineAc, hs.tree, BaselineAcLookupBits, packAmplitude)
         }
+        else
+        {
+            .fillHuffTable(idx, counts, symbols, hs.lookUp, hs.tree, HuffLookupBits, packAmplitude)
+        }
+    }
 
-        let counts  = .huffNum[idx].storage()
-        let symbols = .huffVal[idx].storage()
+    private mtd const fillHuffTable(idx: s32, counts, symbols: [..] const u8, lookup, tree: [..] s32, lookupBits: s32, packAmplitude: bool)
+    {
         if not .progressiveFlag
         {
             let standard = standardHuffMap(idx, counts, symbols)
             if standard.lookup.count
             {
-                Memory.copy(lookup, (unwrap standard.lookup).buffer, standard.lookup.count * #sizeof(s32))
-                Memory.copy(hs.tree, (unwrap standard.tree).buffer, #sizeof(hs.tree))
+                Slice.copy(lookup, unwrap standard.lookup)
+                Slice.copy(tree, unwrap standard.tree)
                 return
             }
         }
 
-        buildHuffMap(counts, symbols, lookup, hs.tree, lookupBits, packAmplitude)
+        buildHuffMap(counts, symbols, lookup, tree, lookupBits, packAmplitude)
     }
 
-    func buildHuffMap(counts, symbols: [*] const u8, lookup, tree: [*] s32, lookupBits: s32, packAmplitude: bool)
+    func buildHuffMap(counts, symbols: [..] const u8, lookup, tree: [..] s32, lookupBits: s32, packAmplitude: bool)
     {
         var huffSize: [257] u8
         var huffCode: [257] u32
@@ -798,12 +788,12 @@ impl Decoder
             si  += 1
         }
 
-        Memory.clear(tree, 512 * #sizeof(s32))
+        Slice.clear(tree)
 
         // A prefix that no code covers only appears in a malformed stream. Reading it as a
         // one-bit symbol keeps the scan moving, where an entry consuming no bit would not.
         let lookupCount = 1 << lookupBits
-        repeatHuffEntry(lookup, lookupCount, 1 << 8)
+        Slice.fill(lookup, 1 << 8)
 
         var nextFreeEntry = -1
         p = 0
@@ -826,13 +816,13 @@ impl Decoder
                     {
                         let amplitude = extendSign(cast(u32, raw), amplitudeSize)
                         let packed    = entry | ((amplitude & 0xFF) << 16) | (totalSize << 24)
-                        repeatHuffEntry(lookup + cde, repetitions, packed)
+                        Slice.fill(lookup[cde until cde + repetitions], packed)
                         cde += repetitions
                     }
                 }
                 else
                 {
-                    repeatHuffEntry(lookup + cde, 1 << (lookupBits - codeSize), entry)
+                    Slice.fill(lookup[cde until cde + (1_u32 << (lookupBits - codeSize))], entry)
                 }
             }
             else
@@ -894,12 +884,12 @@ impl Decoder
 
         for i in .compsInScan
         {
-            if (.spectralStart == 0) and (.huffNum[.compDcTab[.compList[i]]].isEmpty())
+            if (.spectralStart == 0) and not .hasHuff[.compDcTab[.compList[i]]]
             {
                 fail InvalidFormatError{"undefined huff table"}
             }
 
-            if (.spectralEnd > 0) and (.huffNum[.compAcTab[.compList[i]]].isEmpty())
+            if (.spectralEnd > 0) and not .hasHuff[.compAcTab[.compList[i]]]
             {
                 fail InvalidFormatError{"undefined huff table"}
             }
@@ -911,7 +901,7 @@ impl Decoder
             return
         }
 
-        for i in MaxHuffTables where .huffNum[i].count and not .h[i].ready
+        for i in MaxHuffTables where .hasHuff[i] and not .h[i].ready
         {
             // Only a lossless scan has differences of sixteen bits, but the usual table of
             // twelve-bit images also holds their category.
@@ -924,7 +914,7 @@ impl Decoder
             if i < MaxHuffTables / 2 and
                not .losslessFlag and
                .precision == 8 and
-               Slice.contains(.huffVal[i].toSlice()[until used], cast(u8, MaxLosslessCategory))
+               Slice.contains(.huffVal[i][until used], cast(u8, MaxLosslessCategory))
             {
                 fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}
             }

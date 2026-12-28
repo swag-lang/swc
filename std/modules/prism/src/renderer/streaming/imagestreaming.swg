@@ -285,6 +285,7 @@ internal struct ImageStreaming
     requestMicros:     u64
     headersRead:       u32
     requestsMade:      u32
+    requestAttempts:   u32
     updates:           u32
     dropsPending:      bool
     tailBytes:         u64
@@ -393,6 +394,7 @@ internal impl ImageStreaming
             planner.demandFrame = 0
             planner.sampleFrame = 0
             planner.sampleCount = 0
+            planner.nextMapped = 0
             planner.priorityChanged = false
             planner.stats = {}
         }
@@ -894,26 +896,36 @@ internal impl ImageStreaming
     mtd requestRange(image: *StreamedImage, first, count: u32, after: [..] const Streaming.Request)->Streaming.Request
         where ends .uploads
     {
-        let capped = .uploads.device != null
-        if capped and (.requestsMade >= ImageRequestsPerFrame or .requestMicros >= ImageAdmissionMicros)
+        if not .canRequestImages()
         {
             return {}
         }
 
+        let capped = .uploads.device != null
         var timer: Time.Stopwatch
         if capped
         {
-            .requestsMade += 1
+            .requestAttempts += 1
             if not .untimed
             {
                 timer.start()
             }
         }
 
-        defer .requestMicros += timer.elapsedMicroseconds()
+        var request: Streaming.Request
+        defer
+        {
+            .requestMicros += timer.elapsedMicroseconds()
+            if capped and request.isValid()
+            {
+                .requestsMade += 1
+            }
+        }
+
         if image.pack
         {
-            return .requestCookedRange(image, first, count)
+            request = .requestCookedRange(image, first, count)
+            return request
         }
 
         let low    = image.levels.range(first + count - 1).offset
@@ -934,7 +946,8 @@ internal impl ImageStreaming
         desc.after    = after
         desc.parameters = Swag.makeSlice(cast([*] const u8, ref job), #sizeof(LevelDecode))
         desc.decode   = decode
-        return .loader.request(desc)
+        request = .loader.request(desc)
+        return request
     }
 
     // Urgency of the range of levels from `first`: the tails come first, then the finer levels of

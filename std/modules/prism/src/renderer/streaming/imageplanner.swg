@@ -69,6 +69,7 @@ struct ImagePlanner
     viewDemandOnly: bool     // Whether the plan requested finer mips only for measured demand.
     planning:       bool
     mapped:         Array!{u32}
+    nextMapped:     u64     // Resume a scan cut short by refused leases.
     drops:          Array!{u32}
     uploads:        Array!{StreamingUpload}
     baseReady:      bool
@@ -267,6 +268,7 @@ impl ImageStreaming
         .headersRead   = 0
         .headerMicros  = 0
         .requestsMade  = 0
+        .requestAttempts = 0
         .requestMicros = 0
         let images = me
         .loader.batch(func|images, memoryBudget, profiler, parent|()
@@ -465,25 +467,44 @@ impl Renderer
             return false
         }
 
-        images.requestsMade  = 0
-        images.requestMicros = 0
-        let stream = images
-        stream.loader.batch(func|stream, planner|()
+        images.requestsMade    = 0
+        images.requestAttempts = 0
+        images.requestMicros   = 0
+        if not planner.mapped.isEmpty()
         {
-            for index in planner.mapped
+            let stream = images
+            stream.loader.batch(func|stream, planner|()
             {
-                if stream.requestsMade >= ImageStreaming.ImageRequestsPerFrame or stream.requestMicros >= ImageStreaming.ImageAdmissionMicros
+                let count = planner.mapped.count
+                let first = planner.nextMapped % count
+                var visited = 0_u64
+                for offset in Math.min(count, cast(u64, ImageStreaming.ImageRequestAttemptsPerFrame))
                 {
-                    break
+                    if not stream.canRequestImages()
+                    {
+                        break
+                    }
+
+                    let index = planner.mapped[(first + offset) % count]
+                    let image = ref stream.images[index]
+                    if image.stage == .Levels
+                    {
+                        stream.requestLevels(image)
+                    }
+
+                    visited += 1
                 }
 
-                let image = ref stream.images[index]
-                if image.stage == .Levels
-                {
-                    stream.requestLevels(image)
-                }
-            }
-        })
+                // Under normal admission the next pass starts with the most urgent image.
+                // Keep moving through the ready set when the earlier leases do not fit.
+                let refused = stream.requestsMade < stream.requestAttempts
+                planner.nextMapped = refused and visited < count ? (first + visited) % count : 0
+            })
+        }
+        else
+        {
+            planner.nextMapped = 0
+        }
 
         images.dropsPending = try .publishImageDrops(images, planner.drops.toSlice())
         return not images.dropsPending

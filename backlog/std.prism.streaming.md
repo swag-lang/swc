@@ -1047,10 +1047,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   attainable by rescaling filtered alpha at each level. It checks BC7 against that cutoff and
   uses RGBA8 when compression changes which texels pass. The cooked recipe carries the cutoff
   separately from ordinary opacity, including for two images of the same source.
+  Eagerly uploaded decoded images use the same coverage adjustment when on-demand texture
+  cooking is enabled. Supplied block-compressed chains retain their authored mip levels.
 - Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
   over a repeating chart, shadow maps and ray hits through animated mip transitions. Compare
   temporally stable stochastic testing where ties between equal alpha texels limit coverage.
-  Include eager upload, mixed cutoffs, animated opacity and atlas padding. Target under two
+  Include mixed cutoffs, animated opacity and atlas padding. Target under two
   percentage points of mean drift where the alpha distribution can represent the coverage.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.

@@ -1,0 +1,61 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+const NoBinaryGridDriverPeer = "--binary-grid-without-vulkan-driver"
+
+#premain
+{
+    if Env.hasArgument(NoBinaryGridDriverPeer)
+    {
+        let profile = mapFixtureProfile()
+        Swag.setParallelComputeProfile(ref profile)
+        let run = func||() fail
+        {
+            var trace: Swag.ParallelPlacementTrace
+            let tiny = func||() fail { autoBinaryGridFixture(3, 3) }
+            try Swag.traceParallelPlacement(ref trace, tiny)
+            Swag.require(trace.decision.reason == .SmallHostWork and not trace.attempted)
+            let maps = try File.readAllText("/proc/self/maps")
+            Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"))
+
+            let large = func||() fail { autoBinaryGridFixture(17, 15) }
+            try Swag.traceParallelPlacement(ref trace, large)
+            Swag.require(trace.decision.reason == .GpuFailed and trace.attempted)
+            if trace.gpuFailure.value() is VulkanStartupError as unavailable
+            {
+                Swag.require(unavailable.reason == .NoDriver or unavailable.reason == .NoLoader or unavailable.reason == .NoDevice)
+            }
+            else
+            {
+                Swag.require(false, "Expected a Vulkan startup error")
+            }
+            autoBinaryGridFixture(1, 247)
+            Swag.require(parallelAutoComputeStats().state == .Unavailable)
+            Swag.require(parallelAutoComputeStats().compute.submissions == 0)
+        }
+
+        expect withParallelAutoCompute(run)
+        Env.exit(0)
+    }
+}
+
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var environment = Env.currentEnvironment()
+    let missingManifest = Path.combine(Env.executablePath(), "no-binary-grid-icd.json")
+    environment.set("VK_DRIVER_FILES", missingManifest.toString())
+    environment.set("VK_ICD_FILENAMES", missingManifest.toString())
+    environment.remove("VK_ADD_DRIVER_FILES")
+    environment.remove("DISPLAY")
+    environment.remove("WAYLAND_DISPLAY")
+    let result = expect Env.runProcess({fileName: Env.executablePath(), arguments: [NoBinaryGridDriverPeer],
+                                        environment: ref environment, standardOutput: .Pipe, standardError: .Pipe})
+    Swag.require(result.exitCode() == 0, result.standardError())
+}

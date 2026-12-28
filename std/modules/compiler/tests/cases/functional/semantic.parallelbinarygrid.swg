@@ -92,7 +92,7 @@
             """
     var parsed  = ParsedSources.from([source])
     var program = lowerSources(parsed.sources.toSlice())
-    Swag.require(program.errorCount == 0 and program.shaders.count == 7)
+    Swag.require(program.errorCount == 0 and program.shaders.count == 8)
     for ref shader in program.shaders
     {
         requireValidSpirv(shader)

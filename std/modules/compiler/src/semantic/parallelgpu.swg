@@ -87,15 +87,16 @@ private enum AutoOperand: u8
 
 private struct AutoMap
 {
-    index, source, scalar: NameId
-    grid:      bool
-    partition: u32
-    locals:    HashTable!{NameId, bool}
+    index, source, second, scalar: NameId
+    grid:                          bool
+    partition:                     u32
+    locals:                        HashTable!{NameId, bool}
+    sourceRead, secondRead:        bool
 }
 
 // Accept only the runtime neighbor methods resolved in this closure and
 // offsets the device can lower. Their indices stay inside a nonempty grid.
-// The runtime checks both array lengths before dispatch.
+// The runtime checks all array lengths and output disjointness before dispatch.
 private func autoIndex(body: *Body, node: NodeId, map: *AutoMap)->bool
 {
     if flatIndex(body, node, map.index, map.grid)
@@ -154,9 +155,21 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
         return map.scalar != 0 and named(body, node, map.scalar) ? AutoOperand.Scalar : AutoOperand.Invalid
 
     case .IndexExpr:
-        if named(body, tree.child(node, Slot.IndexExpr.Value), map.source) and
-           autoIndex(body, tree.child(node, Slot.IndexExpr.Index), map)
+        let array = tree.child(node, Slot.IndexExpr.Value)
+        if not autoIndex(body, tree.child(node, Slot.IndexExpr.Index), map)
         {
+            return .Invalid
+        }
+
+        if named(body, array, map.source)
+        {
+            map.sourceRead = true
+            return .Element
+        }
+
+        if map.second != 0 and named(body, array, map.second)
+        {
+            map.secondRead = true
             return .Element
         }
 
@@ -183,10 +196,10 @@ private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32
     return .Invalid
 }
 
-private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, scalar: NameId, grid: bool, partition: u32)->bool
+private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, second, scalar: NameId, grid: bool, partition: u32)->bool
 {
     let tree = body.tree()
-    var map  = AutoMap{index, source, scalar, grid, partition}
+    var map  = AutoMap{index, source, second, scalar, grid, partition}
     for node in bindings
     {
         if tree.kindOf(node) != .SingleVarDecl or
@@ -206,6 +219,7 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
            name == index or
            name == scalar or
            name == source or
+           name == second or
            map.locals.contains(name) or
            (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32)) or
            init == 0 or
@@ -217,13 +231,19 @@ private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression
         map.locals.add(name, true)
     }
 
-    return autoOperand(body, expression, ref map) == .Element
+    // Reject a missing input before invoking the forced kernel builder. A
+    // failed probe must never add a device diagnostic to a native loop.
+    return autoOperand(body, expression, ref map) == .Element and
+           map.sourceRead and
+           (second == 0 or map.secondRead)
 }
 
 func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand, width, height: IrValue, partition: u32)->IrValue
 {
     var target, source, second, scalar: RangeCapture
-    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar) or second.name != 0
+    let grid = width != NoValue
+    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar) or
+       (second.name != 0 and not grid)
     {
         return NoValue
     }
@@ -242,7 +262,6 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
 
     let iteration = program.nameOf(body.unit, names[0])
     let store     = statements[statements.count - 1]
-    let grid      = width != NoValue
     if not writesElement(body, store, target.name, iteration, grid)
     {
         return NoValue
@@ -256,7 +275,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     {
         if program.quiet != 0 or
            program.machine.isDevice or
-           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, scalar.name, grid, partition)
+           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, second.name, scalar.name, grid, partition)
         {
             return NoValue
         }
@@ -267,8 +286,9 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
     }
 
     discard loadContext(program)
-    let service = grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
-    let symbol  = program.find(runtimeScope(program), program.names.intern(service))
+    let service = second.name != 0 ? "__parallelTryAutoBinaryGridTransform"
+                  : grid ? "__parallelTryAutoGridTransform" : transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
+    let symbol = program.find(runtimeScope(program), program.names.intern(service))
     if symbol == 0 or program.symbols[symbol].kind != .Function
     {
         return NoValue
@@ -291,7 +311,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
             return NoValue
         }
 
-        var inputs = KernelInputs{partition: partition, index: iteration, source: source.name, scalar: scalar.name}
+        var inputs = KernelInputs{partition: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name}
         let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, false)
         if shader.isError()
         {
@@ -303,7 +323,19 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
         {
             let columns = Operand.value(Native.U32, width)
             let rows    = Operand.value(Native.U32, height)
-            let placed  = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
+            if second.name != 0
+            {
+                let other = convert(body, second.value, program.types.sliceOf(Native.U32, .Const), second.node)
+                if other.isError()
+                {
+                    return NoValue
+                }
+
+                let result = emitCall(body, .Call, targetOf(program, index), [shader, values, input, other, columns, rows], Native.Bool, {}, node)
+                return body.scalar(result)
+            }
+
+            let placed = emitCall(body, .Call, targetOf(program, index), [shader, values, input, columns, rows, argument], Native.Bool, {}, node)
             return body.scalar(placed)
         }
 

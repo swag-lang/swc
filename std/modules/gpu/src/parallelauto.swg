@@ -202,3 +202,16 @@ func parallelAutoGridTransform(shader: *const Swag.Shader.Code, values: [..] u32
 
     try parallelGridTransformHardware(shader, values, source, width, height, scalar)
 }
+
+func parallelAutoBinaryGrid(shader: *const Swag.Shader.Code, values: [..] u32, left, right: [..] const u32,
+                            width, height: u32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        try parallelBinaryGridWithContext(ref session.compute, shader, values, left, right, width, height)
+        return
+    }
+
+    try parallelBinaryGridTransformHardware(shader, values, left, right, width, height)
+}

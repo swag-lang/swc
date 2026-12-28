@@ -84,7 +84,8 @@ value capture of type 'u32'. These operations have a result for every input.
 
 The same profile can select a GPU for a grid with one immutable input.
 A provable bitwise map may read the cell or an immediate clamped, wrapped
-neighbor or its mirror. The output must still be written at its own index.
+neighbor or its mirror. A rectangular bitwise map can read two immutable
+arrays. The output must still be written at its own index.
 
 The runtime compares costs including setup, input upload and readback.
 A missing provider or a failed device attempt runs the original CPU loop.

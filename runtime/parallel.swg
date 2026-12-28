@@ -2253,6 +2253,89 @@ internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u3
 private alias ParallelBinaryGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32, u32) fail
 private var g_ParallelBinaryGridTransformProvider: maybe ParallelBinaryGridTransformProvider
 
+private var g_ParallelAutoBinaryGridProvider: maybe ParallelBinaryGridTransformProvider
+private var g_ParallelAutoBinaryGridStatus: maybe ParallelAutoTransformStatus
+
+// Registers an Auto-only binary grid provider and its non-opening pipeline status.
+#[Swag.NoDoc]
+public func registerParallelAutoBinaryGridProvider(provider: ParallelBinaryGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoBinaryGridProvider = provider
+    g_ParallelAutoBinaryGridStatus = status
+}
+
+// Runs a proven total rectangular map on hardware when the cost model selects it.
+// Only a successful provider call publishes a new destination.
+#[Swag.NoDoc]
+internal func __parallelTryAutoBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
+                                                  width, height: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+    if count > U32.Max or count > left.count or count > right.count or count > values.count
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let readLeft  = left[until count]
+    let readRight = right[until count]
+    let write     = values[until count]
+    catch
+    {
+        try checkParallelTransform(readLeft, write)
+        try checkParallelTransform(readRight, write)
+    }
+    as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoBinaryGridProvider
+    let status = g_ParallelAutoBinaryGridStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * 2 * #sizeof(u32))
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, readLeft, readRight, width, height) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
 // Supplies the optional hardware provider for rectangular maps with two immutable inputs.
 #[Swag.NoDoc]
 public func registerParallelBinaryGridTransformProvider(provider: ParallelBinaryGridTransformProvider)

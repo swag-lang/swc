@@ -13,6 +13,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
 | [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
+| [Particles](std.prism.particles.md) | CPU and GPU simulation, emitters, sprites, ribbons, smoke, spray and coverage budgets. |
 | [Post-processing and display](std.prism.postprocess.md) | Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
 | [Shaders](std.prism.shaders.md) | Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing. |
 | [Shadows and light shapes](std.prism.shadows.md) | Classic and virtual shadow maps, shadow-caster submission, projected light shapes and direct-light penumbrae. |

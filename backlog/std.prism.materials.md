@@ -1014,41 +1014,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: sprites and ribbons share the ordered alpha passes with transparent meshes. The
-  mixed two-pane path is capped at 1,048,576 internal pixels and 196,608 indices. Ordered alpha
-  keeps two exact fragments per pixel and a weighted tail, with 64-bit fragment atomics and a
-  32 MiB exact-layer budget. At 640 x 400 and 512 ribbons, conservative pane masks reduced
-  median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
-  timings are pending.
-  The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
-  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
-  GPU live counts. Authored effect bounds cull off-screen effects and crop alpha work. Views
-  can cap the sum of projected sprite rectangles and read live, drawn and rejected counts.
-  The same admitted sprites enter every captured alpha layer. The reserved capacity still
-  counts toward the second pane's geometry budget.
-  CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
-  multiband noise and a dominant-light self-shadow approximation.
-- Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
-  with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
-  timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
-  budget. Hardware profiling is deferred.
-  - Add a path for views that use sorted transparency. Compare CPU and GPU crossover at
-    controlled emitter and camera counts. Profile coverage admission under saturation before
-    picking workload defaults. Keep shader variants per output and material family.
-  - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
-    Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
-    vectors. Add collision and sub-emission to the emitter lifecycle.
-  - Keep procedural puffs for light smoke, use six-way lit flipbooks for mid-range smoke, and
-    budget resolution, self-shadowing and fallback for textured volumes or local fluid grids.
-    Share the scene's fog and glass composition.
-- Next: Force internal resolution above 2,097,152 pixels and test MSAA 2× and 4×, missing
-  fragment int64 atomics and a pending capture pipeline. Resolve particle compatibility before
-  committing the view size or select a documented fallback. Keep simulation time continuous and
-  verify no late draw failure in renderer.drawview.swg on supported configurations.
-- Done when: lit sprites, ribbons and smoke stay legible in front of, behind and between glass
-  panes at the target resolution. Reversing submission order and moving emitters preserve
-  composition within the image tolerance, and the dense moving view meets its hardware budget.
-- Related: std.prism.materials.003, std.prism.032
+- Next: Use the [particle backlog](std.prism.particles.md) for simulation, emitters and scale
+  tests. First verify compatibility and admission before committing the view size. Replay a
+  mixed scene with CPU ribbons, GPU sprites and volumetric smoke in front of, behind and
+  between two panes. Include one and two cameras, reversed submission and moving emitters.
+- Evidence: The ordered path needs one sample and a bounded exact-layer buffer. The second
+  mixed pane has separate pixel and geometry limits that include reserved GPU capacity.
+- Done when: Compare the mixed scene against a sorted reference and a fog-only control at
+  720p, 1080p and changing internal resolution. Preserve refraction, depth fade and lighting
+  within stated image tolerances. Report each selected path, fallback reason and hardware
+  frame budget, including the dense moving view.
+- Related: std.prism.materials.003, std.prism.materials.042, std.prism.032, std.prism.particles.001,
+  std.prism.particles.004, std.prism.particles.017, std.prism.particles.027, std.prism.particles.030
 
 ### std.prism.materials.007 — Remove the bright green specks on Sponza's green curtain
 
@@ -1557,7 +1534,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.
-- Related: std.prism.materials.003, std.prism.materials.013, std.prism.validation.035
+- Related: std.prism.materials.003, std.prism.materials.013, std.prism.validation.035,
+  std.prism.particles.003
 
 ### std.prism.materials.043 — Filter specular roughness consistently across normal encodings
 

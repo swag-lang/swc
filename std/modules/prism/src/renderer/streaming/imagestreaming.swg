@@ -21,6 +21,9 @@ struct ImageStreamingStats
         changes:           u64     // Changes of resident levels since the upload: raises and drops.
         evicted:           u64     // Levels dropped since the upload to stay within the memory budget.
         resident:          u64     // Bytes of GPU memory the textures of the streamed images hold.
+        tailBytes:         u64     // Bytes of the active mip tails, in their selected delivery formats, in the last plan.
+        minimumResidentBytes: u64  // Bytes reserved for tails and whole images in the last plan, before device alignment.
+        budgetDeficit:     u64     // Bytes by which the last plan's minimum exceeds the current image budget.
         mappedUploadBytes: u64     // Bytes of prepared levels uploaded from mapped reads since the scene upload.
         bc1:               u32     // Streamed images resident as BC1.
         bc5:               u32     // Streamed images resident as BC5.
@@ -284,6 +287,8 @@ internal struct ImageStreaming
     requestsMade:      u32
     updates:           u32
     dropsPending:      bool
+    tailBytes:         u64
+    minimumResidentBytes: u64
     mappedUploadBytes: u64
     drops:             PriorityQueue!{PlannedDrop}       // Finest resident levels beyond their plan, least needed first.
     ready:             PriorityQueue!{ImageDelivery}     // Next available upload per image, most urgent first.
@@ -415,6 +420,8 @@ internal impl ImageStreaming
         .residentBytes     = 0
         .wholeResidentBytes = 0
         .evictable         = 0
+        .tailBytes         = 0
+        .minimumResidentBytes = 0
         .mappedUploadBytes = 0
     }
 
@@ -1104,6 +1111,12 @@ internal impl ImageStreaming
         result.changes  = .changes
         result.evicted  = .evicted
         result.resident = .residentBytes
+        if result.active
+        {
+            result.tailBytes = .tailBytes
+            result.minimumResidentBytes = .minimumResidentBytes
+        }
+
         result.loader   = .loader.stats()
         return result
     }
@@ -1255,7 +1268,9 @@ impl Renderer
     {
         if let streaming = .imageStreaming
         {
-            return streaming.stats()
+            var result = streaming.stats()
+            result.budgetDeficit = result.minimumResidentBytes - Math.min(result.minimumResidentBytes, .imageMemoryBudget)
+            return result
         }
 
         return {}

@@ -752,12 +752,22 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
     Threading.waitUntil("the texture sheds detail without another draw", quiet)
     let small = renderer.imageStreamingStats()
     Swag.require(small.drawable == 1 and small.resident < fine.resident and small.evicted > fine.evicted)
+    Swag.require(small.tailBytes == small.resident and small.minimumResidentBytes == small.tailBytes)
+    Swag.require(small.budgetDeficit == small.tailBytes - 1)
     requireLevels(gpu, ref renderer, 0, 1, 0)
+    for _ in 8
+    {
+        Swag.require(not (expect renderer.serviceStreaming()))
+    }
+
+    let held = renderer.imageStreamingStats()
+    Swag.require(held.changes == small.changes and held.loader.bytesRead == small.loader.bytesRead)
 
     renderer.setImageMemoryBudget(fine.resident)
     Swag.require(expect renderer.serviceStreaming())
     Threading.waitUntil("the texture regains mip zero without another draw", quiet)
-    Swag.require(renderer.imageStreamingStats().complete == 1 and renderer.isStreamingSettled())
+    let recovered = renderer.imageStreamingStats()
+    Swag.require(recovered.complete == 1 and recovered.budgetDeficit == 0 and renderer.isStreamingSettled())
     requireLevels(gpu, ref renderer, 0, 0, 0)
 }
 

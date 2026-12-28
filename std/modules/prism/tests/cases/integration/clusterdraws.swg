@@ -1460,3 +1460,107 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
         }
     }
 }
+
+// A last frame whose cut is seeded on the GPU can discover pages that no CPU draw
+// requested. After its work completes, only streaming service should be needed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let other = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(other)
+    for borrowed in [false, true]
+    {
+        var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+        let far = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(40)}
+        let seeded = func|renderer = ref renderer, world = ref world, far = ref far, target|()->bool
+        {
+            expect renderer.render(world, deref far, target, {})
+            return renderer.viewState.gpuCulling.seeded and renderer.viewState.gpuCulling.buckets.count > 0
+        }
+
+        Threading.waitUntil("the distant view seeds its cluster cut", seeded)
+        for _ in 4
+        {
+            discard seeded()
+        }
+
+        renderer.setMeshLevelError(0)
+        var near = far
+        near.distance = 0.12
+        near.pitch = Angle.fromDegrees(75)
+        var state = ref renderer.viewState
+        var nearView, farView: RenderViewHandle
+        defer
+        {
+            if borrowed
+            {
+                renderer.destroyView(farView)
+                renderer.destroyView(nearView)
+            }
+        }
+
+        if borrowed
+        {
+            nearView = renderer.createView()
+            farView  = renderer.createView()
+            let views: [2] RenderView = [{view: nearView, camera: near, target: target, settings: renderer.settings},
+                                         {view: farView, camera: far, target: other, settings: renderer.settings}]
+            expect renderer.renderViews(ref world, views)
+            state = unwrap renderer.stateOf(nearView)
+        }
+        else
+        {
+            expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        }
+
+        renderer.finishFrames()
+        expect renderer.frames.waitIdle(gpu)
+
+        let stream = unwrap renderer.meshStreaming
+        let culling = ref state.gpuCulling
+        let cut = ref culling.cut
+        let frame = ref cut.frames[cut.current]
+        let words = expect cut.feedback(gpu, cut.current)
+        let first = GpuClusterCut.HeaderWords + frame.feedbackViews + frame.feedbackCasters
+        Swag.require(culling.seeded and frame.feedbackDemand != 0 and words.count == first + frame.feedbackDemand)
+        Swag.require(stream.meshes.count == 1 and frame.feedbackDemand == stream.meshes[0].clusters.clusters.count)
+        let clusters = stream.meshes[0].clusters.clusters.toSlice()
+        var missing: Array!{u32}
+        for cluster, index in clusters where words[first + index] and not cluster.resident and not cluster.wanted and not cluster.request.isValid()
+        {
+            missing.add(cast(u32, index))
+        }
+
+        Swag.require(not missing.isEmpty(), "the last GPU cut must discover demand that the renderer has not seen yet")
+        let stopped = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+        Threading.waitUntil("the last cut's pages publish and streaming becomes idle", stopped)
+        for index in missing
+        {
+            Swag.require(clusters[index].resident, "a page first measured by the last GPU cut never arrived")
+        }
+
+        Swag.require(not (expect renderer.serviceStreaming()) and renderer.isStreamingSettled())
+    }
+}

@@ -152,6 +152,7 @@ impl Renderer
         }
 
         planner.running = false
+        streaming.clusterFeedbackPending = false
         if streaming.clusterDemand.isEmpty()
         {
             return

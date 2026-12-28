@@ -1467,21 +1467,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   for different input bytes.
 - Related: std.prism.streaming.064
 
-### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
+### std.prism.streaming.086 — Consume final GPU instance demand while servicing without draws
 
 - Tags: #bug #gpu #3d #streaming
-- Evidence: a completed instance-demand or cluster-cut readback
-  is consumed when a later draw reuses the frame slot. Streaming
-  service alone uses earlier CPU and cached GPU samples. Assets
-  first selected by the final GPU-culling pass can therefore
-  stay below the requested residency while the camera is idle.
-- Next: render a last view containing a newly visible GPU-seeded
-  mesh, finish its GPU work and then call only streaming service.
-  Collect its completed feedback once and associate it with the
-  view batch that produced it.
-- Done when: textures and cluster pages from the last view
-  advance without another draw and service reaches idle after
-  consuming its final feedback.
+- Progress: streaming service polls and consumes the last camera batch's cluster-cut
+  feedback once its graphics submission completes. Vulkan regressions load newly
+  requested pages without another draw in both the renderer's own view and a two-view batch.
+- Evidence: texture and classic-mesh demand measured by instance culling still waits
+  for a later draw to reuse the frame slot. A visible asset can stay below the requested
+  residency when the renderer stops presenting.
+- Next: collect the final instance readbacks with the view weights and texture bindings of
+  their batch. Replace the earlier GPU contribution while retaining the CPU demand.
+- Done when: textures and classic meshes first measured by the last instance cull advance
+  without another draw and service reaches idle after consuming their feedback.
 - Related: std.prism.streaming.017
 
 ### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity

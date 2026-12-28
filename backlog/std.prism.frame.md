@@ -415,3 +415,111 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   serial extraction through compaction.
 - Related: std.prism.frame.018, std.prism.frame.025, std.prism.frame.027, std.prism.frame.028,
   std.prism.streaming.166
+
+## Large worlds, origin changes and depth precision
+
+### std.prism.frame.030 — Commit one validated origin revision across the game and renderer
+
+- Tags: #feature #test #robustness #concurrency #api #3d #streaming
+- Next: Preflight terrain, scatter, HLOD and host coordinates before changing any controller.
+  Use 128 m terrain and 8 m scatter at terrain X 134217727 then 134217728. Repeat at the
+  negative edge and with a nondividing width.
+- Evidence: TerrainStreaming.setGridOrigin and setScatterOrigin update separately. A valid
+  terrain coordinate can overflow the signed scatter grid after multiplication by 16.
+- Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
+  lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
+  uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.
+- Related: std.prism.frame.002, std.prism.frame.017, std.prism.geometry.074
+
+### std.prism.frame.031 — Measure projected precision throughout a continuous origin shift
+
+- Tags: #test #validate #rendering #3d
+- Next: Extend the worldstreaming integration test to translate the camera and world together.
+  Replay at positive and negative 1 km, 100 km, 1000 km and extreme signed cells. Compare with a
+  local double-precision reference and repeat 1000 round trips.
+- Evidence: StreamCell.offset subtracts integer coordinates first. Absolute f32 input at 1000 km
+  already loses a 1 cm movement before conversion.
+- Done when: Report projected error at 1 m and 10 m depth in HD and UHD, testing 0.1 pixel as a
+  provisional near-field target. Verify negative floor division, IDs, contacts, motion and zero
+  false culling rejects. Derive a shift threshold with hysteresis per camera family.
+- Related: std.prism.frame.030, std.prism.geometry.081, std.prism.animation.025
+
+### std.prism.frame.032 — Choose camera depth limits independently of catalog extent
+
+- Tags: #test #investigate #rendering #api #3d
+- Next: Exercise OrbitCamera.depthRange with a target 10 m away and sceneRadius 10000 m. Compare
+  explicit nearClip and automatic planes as distant cells arrive. Include cockpit geometry,
+  orthographic maps, imported infinite projections and camera cuts.
+- Evidence: The automatic far plane is 20010 m and the near plane 20.01 m in this case,
+  excluding the target.
+- Done when: Expose effective planes and a host policy. Keep intended near objects visible
+  without unstable clipping or distant depth flicker. Test zoom and streaming transitions
+  against fixed reference planes.
+- Related: std.prism.frame.031, std.prism.frame.033
+
+### std.prism.frame.033 — Evaluate direct reversed floating point depth end to end
+
+- Tags: #design #test #validate #gpu #rendering #3d
+- Next: Prototype a zero-to-one reversed D32F projection for one view. Compare finite and
+  infinite perspective with current clip control. Measure reconstructed depth and separation of
+  adjacent surfaces at 100 m, 1 km and 10 km before selecting a default.
+- Evidence: The current Vulkan clip control uses negativeOneToOne. Several effects derive
+  distances from the projection and assume a specific clear value.
+- Done when: Validate clears, compare operations, MSAA resolve, bias, Hi-Z reduction,
+  visibility, picking, water, fog, particles and screen-space reconstruction. Declare the shadow
+  convention separately. Publish CPU and GPU cost, false rejects and depth error against a
+  double reference.
+- Related: std.prism.frame.032, std.prism.030, std.prism.gpu.007
+
+### std.prism.frame.034 — Bound the cost of shifting a dense visible grid
+
+- Tags: #optim #memory #concurrency #gpu #rendering #3d #streaming
+- Next: Separate finishFrames joins and callbacks from prepared-cell invalidation, setTransform
+  work, hierarchy maintenance and upload. Compare batched origin translation with a cell-offset
+  table at 10k, 100k and 1M placements.
+- Evidence: setGridOrigin revisits visible grid placements. Full draw and culling rows represent
+  about 168 MiB per million slots before extra copies.
+- Done when: Compare against an identical camera path without rebasing. Report p50/p95/p99 and
+  worst shift, bytes, shader indirections and preparation work. Preserve handles, in-flight
+  readers and resident pages. Confirm a static caster remains static after shifting.
+- Related: std.prism.frame.024, std.prism.frame.026, std.prism.frame.029, std.prism.frame.030
+
+### std.prism.frame.035 — Preserve compatible histories through coordinate changes
+
+- Tags: #optim #test #gpu #rendering #image #3d
+- Next: Replay continuous travel and teleportation separately. Record previous and current
+  origins in each view. Compare restart with translating previous matrices and retaining
+  exposure where compatible. Include a stationary second view.
+- Evidence: RenderViewState.restart clears temporal state, exposure, level fades and occlusion
+  history on a grid change.
+- Done when: Check velocity, luminance, disocclusion, cascade stability, LOD transitions and
+  time to reconverge. Avoid inherited history after a cut and invalid occlusion reuse. Quantify
+  any full resets still required.
+- Related: std.prism.frame.003, std.prism.frame.016, std.prism.frame.030, std.prism.frame.034
+
+### std.prism.frame.036 — Keep world-anchored effects continuous across rebases
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Translate by 128 m at fixed time with terrain seams, anchored foliage, waves, ribbons,
+  clouds, fog, probes and a traced occluder. Repeat while paused before advanceWind and while a
+  shallow-water update is pending.
+- Evidence: Wind phases use absolute coordinates. The water pass derives phases from the snapped
+  center. A 128 m shift spans whole 3.2 m cycles but fractional 1.47 m cycles before UV
+  compensation.
+- Done when: Compare corresponding absolute points against a local replay. Verify wave height,
+  flow phase, shoreline, vegetation pose, noise, hit positions, lighting and particle lifetime.
+  Explain discontinuities per system before changing phase conventions.
+- Related: std.prism.frame.030, std.prism.frame.035, std.prism.particles.008
+
+### std.prism.frame.037 — Support distant view families and large vertical offsets
+
+- Tags: #design #test #memory #gpu #rendering #api #3d
+- Next: Render two simultaneous cameras separated by 1000 km and repeat with a large Y offset.
+  Compare independent local renders with per-view cell offsets, camera-relative transforms and
+  selective high and low components.
+- Evidence: WorldCell addresses X and Z only. A shared origin cannot guarantee fine local detail
+  for both remote cameras.
+- Done when: Specify which catalogs, instance tables and histories can be shared. Verify
+  mirrored views, minimaps, editor picking and elevation against local references. Report memory
+  per view, projected error and additional shader or upload time.
+- Related: std.prism.frame.016, std.prism.frame.029, std.prism.frame.031, std.prism.frame.034

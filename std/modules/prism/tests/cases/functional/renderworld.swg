@@ -747,9 +747,12 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
 
     // Weights change on a node the refresh does not name.
     cursor = world.changeCursor()
+    let placement = world.placementRevision
+    let depth     = world.depthRevision
     scene.nodes[4].weights.add(0.5)
     world.refresh(ref scene, [1_u32])
     Swag.require(changedSince(ref world, cursor).toSlice() == [morph.slot])
+    Swag.require(world.placementRevision != placement and world.depthRevision > depth)
     requireExtracted(ref world, ref scene)
 
     // A skin hidden while its joint moves takes the pose of the joint when shown again.
@@ -760,6 +763,79 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     scene.nodes[0].visible = true
     world.refresh(ref scene, [0_u32])
     requireExtracted(ref world, ref scene)
+}
+
+// An unrelated refresh leaves a million joint dependencies alone. Sparse and dense joint
+// updates both use the same pose for every instance of the shared skin.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Rigs   = 10000_u32
+    const Joints = 100_u32
+    var scene: Scene
+    var mesh = triangles([Vector3.Zero])
+    var influences: SkinInfluences
+    influences.joints.resize(12)
+    let weight = Vector4{1, 0, 0, 0}
+    influences.weights.add([weight, weight, weight])
+    mesh.primitives[0].influences.add(#move influences)
+    scene.meshes.add(#move mesh)
+
+    var skin: Skin
+    scene.nodes.resize(Joints)
+    for joint in Joints
+    {
+        scene.roots.add(joint)
+        skin.joints.add(joint)
+        skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+    }
+
+    scene.skins.add(#move skin)
+    for index in Rigs
+    {
+        scene.nodes.add(Node{mesh: 0, skin: 0})
+        scene.roots.add(Joints + index)
+    }
+
+    const Unrelated = Joints + Rigs
+    scene.nodes.add({})
+    scene.roots.add(Unrelated)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.deformJointUsers.count == Rigs * Joints and world.deformedNodes.count == Rigs)
+    let before = world.changeCursor()
+    let placed = world.placementRevision
+    for step in 32
+    {
+        scene.nodes[Unrelated].translation.x = cast(f32, step)
+        world.refresh(ref scene, [Unrelated])
+    }
+
+    Swag.require(changedSince(ref world, before).isEmpty() and world.placementRevision == placed)
+    Swag.require(world.deformQueuedAt[Joints] == 0 and world.deformQueuedAt[Unrelated - 1] == 0)
+    scene.nodes[0].translation.x = 2
+    world.refresh(ref scene, [0_u32])
+    for node in [Joints, Unrelated - 1]
+    {
+        let slot = world.instanceOf(node).slot
+        let first = world.deformationOf(slot).joints
+        Swag.require(world.deformation[first].w == 2 and world.deformQueuedAt[node] == world.refreshes)
+    }
+
+    let dirty = scene.roots.toSlice()[until Joints]
+    for joint in dirty
+    {
+        scene.nodes[joint].translation = {0, 3, 0}
+    }
+
+    world.refresh(ref scene, dirty)
+    for node in [Joints, Unrelated - 1]
+    {
+        let slot = world.instanceOf(node).slot
+        let first = world.deformationOf(slot).joints
+        Swag.require(world.deformation[first].w == 0 and world.deformation[first + 1].w == 3)
+        Swag.require(world.deformation[first + (Joints - 1) * 3 + 1].w == 3)
+    }
 }
 
 // Every placement of a deformed node takes the pose of its node with its own transform, whichever

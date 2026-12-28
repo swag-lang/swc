@@ -1215,13 +1215,16 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 - Tags: #feature #test #gpu #rendering #3d #streaming
 - Next: profile dense anchor updates on the moving flight and measure ground contact
-  against coarser authored tiles beyond the refinement radius. Check directional
-  impostor selection at a cell edge while the cut hands off.
+  beyond the refinement radius. Check directional impostor selection at a cell
+  edge while the cut hands off.
 - Evidence: a fully refined flight patch can add 14 cm even with zero cooked error.
   Scatter cells can now sample the finest patch's published relief at their anchors.
   A painted fixture with a 20 cm displacement checks the vertical position of both
   streamed representations through a handoff, reversal, patch removal and a grid rebase.
-  The source heights return when the patch leaves the cut.
+  The source heights return when the patch leaves the cut in the default mode.
+  The flight enables coarse contact. Its placements follow each visible height
+  lattice. The [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
+  checks against the published child mesh through a reversal and both endpoints.
   A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
   terrain publication. [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.

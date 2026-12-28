@@ -468,11 +468,13 @@ ships; history lives in Git, not here.
   ASTC LDR decodes block modes, partitions, endpoints and weights on the CPU. It uploads compact
   records, then synthesizes exact RGBA8 on the GPU for all supported 2D footprints. Tests cover
   legal color blocks, dual-plane weights, constant and invalid blocks, and clipped edge texels.
-- Next: carry ASTC HDR endpoints and logarithmic-channel masks through an exact RGBAF16 stage.
-  Prepare UASTC through the exact ASTC route or a direct shader and validate all modes. The codec
-  stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks native predictors,
-  transforms, color conversion, animation and encoding stages individually. Add physical-device
-  evidence where the hardware suite currently has only software checks.
+  ASTC HDR prepares full endpoint words and logarithmic-channel masks on CPU and synthesizes
+  exact RGBAF16 on GPU. Parity covers all HDR endpoint modes, mixed logarithmic and normalized
+  channels, both weight planes and raw half bits from void extents.
+- Next: prepare UASTC through the exact ASTC route or a direct shader and validate all modes.
+  The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks native
+  predictors, transforms, color conversion, animation and encoding. Measure ASTC CPU staging
+  separately from GPU synthesis and record physical-device evidence.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

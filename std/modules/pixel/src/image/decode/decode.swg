@@ -273,7 +273,7 @@ public struct DecodeOptions
         // Selects the processor for converting DDS YUY2 and UYVY samples to RGB.
         yuvPlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for expanding BC1 through BC7, ETC2, EAC, first-generation PVRTC or ASTC LDR blocks.
+        // Selects the processor for expanding BC1 through BC7, ETC2, EAC, first-generation PVRTC or ASTC blocks.
         // ASTC parses the block on the CPU and synthesizes texels on the selected processor.
         // Decoded channel formats and bits match native decoding.
         // Auto uses the CPU for block expansion. Metadata and compressed reads need no device.

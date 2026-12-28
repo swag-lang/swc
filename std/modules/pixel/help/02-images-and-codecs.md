@@ -216,8 +216,9 @@ EAC in KTX and KTX2 expands to GrayF16 and RGBF16. ETC1-compatible RGB, ETC2 RGB
 ETC2 punch-through and ETC2 RGBA in the containers that store them expand to RGBA8.
 First-generation PVRTC at two or four bits per pixel expands to RGBA8 in KTX and PVR,
 including wrapped neighboring blocks in textures whose dimensions are powers of two.
-ASTC LDR parses and unpacks block weights, partitions and endpoints on the CPU.
-The selected GPU synthesizes the RGBA8 texels with the native interpolation rules.
+ASTC parses and unpacks block weights, partitions and endpoints on the CPU.
+The selected GPU synthesizes RGBA8 for LDR or RGBAF16 for HDR, including linear and
+logarithmic channels with the native interpolation and packing rules.
 These conversions preserve the native decoder's exact sample bits.
 `.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
 Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.

@@ -826,23 +826,27 @@ private func readAstcBlock(result: *AstcBlock, source: [..] const u8, footprint:
     result.failed         = false
 }
 
+func astcTexelHalves(color: Simd.U32x4, logarithmic: u32)->Simd.U32x4
+{
+    switch logarithmic
+    {
+    case 0:  return astcNormalizedToHalves(color)
+    case 15: return astcLogarithmsToHalves(color)
+
+    // A logarithmic color with a normalized alpha.
+    default:
+        const AlphaOnly = cast(Simd.U32x4, [0_u32, 0, 0, Swag.U32.Max])
+        return Simd.select(AlphaOnly, astcNormalizedToHalves(color), astcLogarithmsToHalves(color))
+    }
+}
+
 // Stores the interpolated channels of a texel, whose `logarithmic` bits tell how to read them.
 #[Swag.Inline]
 private func storeAstcTexel!{HDR: bool}(target: [..] u8, at: u32, color: Simd.U32x4, logarithmic: u8)
 {
     #static if HDR
     {
-        const AlphaOnly = cast(Simd.U32x4, [0_u32, 0, 0, Swag.U32.Max])
-        var halves: Simd.U32x4
-        switch logarithmic
-        {
-        case 0:  halves = astcNormalizedToHalves(color)
-        case 15: halves = astcLogarithmsToHalves(color)
-
-        // A logarithmic color with a normalized alpha.
-        default: halves = Simd.select(AlphaOnly, astcNormalizedToHalves(color), astcLogarithmsToHalves(color))
-        }
-
+        let halves = astcTexelHalves(color, cast(u32, logarithmic))
         let words = cast #bit(Simd.S32x4, halves)
         Slice.storeAt(target, at, cast #bit(Simd.U64x2, Simd.packUnsigned(words, words))[0])
     }
@@ -957,6 +961,12 @@ func decodeAstcRange!{HDR: bool}(pixels: [..] u8, shape: *const BlockShape, sour
 func packAstcLdrColor(color: Simd.U32x4)->u32 =>
     (color[0] >> 8) | ((color[1] >> 8) << 8) | ((color[2] >> 8) << 16) | ((color[3] >> 8) << 24)
 
+func packAstcChannels16(color: Simd.U32x4)->Simd.U32x2 =>
+    cast(Simd.U32x2, [color[0] | (color[1] << 16), color[2] | (color[3] << 16)])
+
+func unpackAstcChannels16(words: Simd.U32x2)->Simd.U32x4 =>
+    cast(Simd.U32x4, [words[0] & 65535, words[0] >> 16, words[1] & 65535, words[1] >> 16])
+
 func isKnownAstcFootprint(footprint: Footprint)->bool
 {
     for known in Ktx2.AstcFootprints where footprint.width == known.width and footprint.height == known.height
@@ -968,9 +978,13 @@ func isKnownAstcFootprint(footprint: Footprint)->bool
 }
 
 // The first word of each record packs grid dimensions, partition count, dual-plane
-// channel and partition seed. A zero word instead precedes one constant RGBA8 color.
-func prepareAstcLdrBlocks(source: [..] const u8, footprint: Footprint)->Array!{u32} fail
+// channel and partition seed. HDR has an additional logarithmic-channel mask and
+// two words per endpoint. A zero first word precedes one packed constant texel.
+func prepareAstcBlocks!{HDR: bool}(source: [..] const u8, footprint: Footprint)->Array!{u32} fail
 {
+    const HeaderWords = HDR ? 2_u32 : 1_u32
+    const EndpointWords = HDR ? 4_u32 : 2_u32
+    const ConstantWords = HDR ? 3_u32 : 2_u32
     let count = source.count / 16
     let limit = ImageMapStorageBytes / #sizeof(u32)
     if count > limit
@@ -984,16 +998,27 @@ func prepareAstcLdrBlocks(source: [..] const u8, footprint: Footprint)->Array!{u
     for index in count
     {
         var block: AstcBlock
-        readAstcBlock(ref block, source[index * 16 until (index + 1) * 16], footprint, false)
+        readAstcBlock(ref block, source[index * 16 until (index + 1) * 16], footprint, HDR)
         words[index] = cast(u32, words.count)
         if block.uniform
         {
-            if words.count + 2 > limit
+            if words.count + ConstantWords > limit
             {
                 fail ImageProcessingError{"Prepared ASTC blocks exceed the GPU storage limit"}
             }
 
-            words.add([0_u32, block.failed ? 0xFFFF00FF_u32 : packAstcLdrColor(block.first[0])])
+            #static if HDR
+            {
+                const ErrorColor: Simd.U32x4 = [0xFFFF, 0, 0xFFFF, 0xFFFF]
+                let color = block.failed ? astcTexelHalves(ErrorColor, 0) :
+                            block.logarithmic[0] ? block.first[0] : astcTexelHalves(block.first[0], 0)
+                let packed = packAstcChannels16(color)
+                words.add([0_u32, packed[0], packed[1]])
+            }
+            else
+            {
+                words.add([0_u32, block.failed ? 0xFFFF00FF_u32 : packAstcLdrColor(block.first[0])])
+            }
             continue
         }
 
@@ -1001,7 +1026,7 @@ func prepareAstcLdrBlocks(source: [..] const u8, footprint: Footprint)->Array!{u
         let gridSize = layout.width * layout.height
         let weightCount = gridSize * (layout.dualPlane ? 2_u32 : 1_u32)
         let weightWords = (weightCount + 3) / 4
-        if words.count + 1 + block.partitions * 2 + weightWords > limit
+        if words.count + HeaderWords + block.partitions * EndpointWords + weightWords > limit
         {
             fail ImageProcessingError{"Prepared ASTC blocks exceed the GPU storage limit"}
         }
@@ -1009,9 +1034,28 @@ func prepareAstcLdrBlocks(source: [..] const u8, footprint: Footprint)->Array!{u
         let flags = layout.width | (layout.height << 4) | (block.partitions << 8) |
                     (block.planeChannel << 11) | (block.partitionIndex << 14)
         words.add(flags)
-        for partition in block.partitions
+        #static if HDR
         {
-            words.add([packAstcLdrColor(block.first[partition]), packAstcLdrColor(block.second[partition])])
+            var logarithmic: u32
+            for partition in block.partitions
+            {
+                logarithmic |= cast(u32, block.logarithmic[partition]) << (partition * 4)
+            }
+
+            words.add(logarithmic)
+            for partition in block.partitions
+            {
+                let first = packAstcChannels16(block.first[partition])
+                let second = packAstcChannels16(block.second[partition])
+                words.add([first[0], first[1], second[0], second[1]])
+            }
+        }
+        else
+        {
+            for partition in block.partitions
+            {
+                words.add([packAstcLdrColor(block.first[partition]), packAstcLdrColor(block.second[partition])])
+            }
         }
 
         // Pack the active weight grids without the native decoder's zero padding.

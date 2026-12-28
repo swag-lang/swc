@@ -141,12 +141,13 @@ private func isEtc2Color(format: Format)->bool =>
 
 internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
 {
-    if (format != .ASTC and (footprint.width != 4 or footprint.height != 4)) or
-       (format != .ASTC4x4 and format != .ASTC and format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
+    let variableAstc = format == .ASTC or format == .AstcHdr
+    if (not variableAstc and (footprint.width != 4 or footprint.height != 4)) or
+       (not variableAstc and format != .ASTC4x4 and format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
         format != .BC7 and format != .BC6HUnsigned and format != .BC6HSigned and
         not isPvrtc(format) and not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11, first-generation PVRTC and ASTC LDR"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC7, ETC2, EAC R11/RG11, first-generation PVRTC and ASTC"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -159,7 +160,7 @@ internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: 
         fail ImageProcessingError{"GPU BC6H output with packed row padding exceeds the compute storage limit"}
     }
 
-    if format == .ASTC and not isKnownAstcFootprint(footprint)
+    if variableAstc and not isKnownAstcFootprint(footprint)
     {
         fail ImageProcessingError{"GPU ASTC decoding needs a supported two-dimensional footprint"}
     }
@@ -198,9 +199,10 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
     var compute: Gpu.ComputeContext
     try compute.open(device)
     defer compute.close()
-    if format == .ASTC or format == .ASTC4x4
+    if format == .ASTC or format == .ASTC4x4 or format == .AstcHdr
     {
-        try decodeAstcLdrGpu(ref compute, source[until size], image.pixels.toSlice(), width, height, topDown, footprint)
+        try decodeAstcGpu(ref compute, source[until size], image.pixels.toSlice(), width, height,
+                          topDown, footprint, format == .AstcHdr)
         return
     }
 

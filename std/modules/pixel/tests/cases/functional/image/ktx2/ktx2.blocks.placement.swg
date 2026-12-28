@@ -55,8 +55,9 @@ using Core, Core.Errors
 #test
 {
     let payload = bcPlacementPayload(.BC3, 7, 5)
-    let fixture = ktx2BcFixture(1000066000, payload.toSlice(), width: 7, height: 5)
-    let bytes = fixture.toArray()
+    let fixture = ktx2BcFixture(0, payload.toSlice(), width: 7, height: 5)
+    var bytes = fixture.toArray()
+    bytes[116] = 166     // UASTC LDR descriptor.
     let data = bytes.toSlice()
 
     var error: Swag.Error

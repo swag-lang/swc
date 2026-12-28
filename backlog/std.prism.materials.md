@@ -1266,6 +1266,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Evidence: [paintWater](../std/modules/prism/src/renderer/water/shaders/water.swg)
   uses an opaque capture, eight reflection steps with three crossing refinements and
   an environment fallback. The refracted search projects a candidate up to 4 m away.
+- Evidence: the refracted ray now targets the estimated receiver plane and gives a
+  matching depth full confidence. A camera move over a pool with a 25 cm flat bed
+  shows a single refracted contour on the markings. The planar
+  optics probe compares distinct markings on the two paths at 1× and 4× MSAA.
+  At 960 by 540 on lavapipe, 64 moving frames per variant measured median water
+  surface time of 21.08 to 20.87 ms and median frame time of 34.42 to 33.83 ms.
 - Done when: bound temporal radiance error, reflected feature drift and invalid history
   at screen exits, depth edges and lens crossings against the reference. Verify continuous
   extinction of submerged foreground objects and record cost with reflections disabled.

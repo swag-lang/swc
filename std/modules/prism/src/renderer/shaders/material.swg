@@ -35,7 +35,8 @@ struct MaterialReader
     texCoords: [4] F32x2       // The sets that the mesh has, then the first one.
     color:     F32x4           // Of the vertices.
     isFront:   bool            // The viewer sees the front of the surface. Only the passes that shade it tell.
-    quad:      SurfaceQuad     // For the resolve only.
+    quad:      SurfaceQuad     // Triangle data for the resolve and saved UV derivatives for forward parallax.
+    parallaxGradients: bool
 }
 
 struct TerrainSurfacePoint
@@ -242,8 +243,22 @@ impl MaterialReader
             return
         }
 
+        // The shifted UV can jump between two heights within a quad. Keep the
+        // footprint of the original chart, like the visibility resolve does.
+        if not .isResolved()
+        {
+            for set in .key.extraSets() + 1
+            {
+                let coord       = .texCoords[set]
+                .quad.texDx[set] = Swag.Shader.dFdx(coord)
+                .quad.texDy[set] = Swag.Shader.dFdy(coord)
+            }
+
+            .parallaxGradients = true
+        }
+
         let uv       = .coordinates(.MetallicRoughness)
-        let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
+        let {dx, dy} = .steps(.MetallicRoughness)
         let view     = normalize(toCamera)
         let z        = Swag.vecDot(view, shape.normal)
         let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
@@ -262,11 +277,13 @@ impl MaterialReader
         let heightOffset     = offsets[.coordinateSet(row0.w)]
         let delta:     F32x2 = [Swag.vecDot(row0.xy, heightOffset), Swag.vecDot(row1, heightOffset)]
         let mipScale         = Swag.exp2(.bias)
+        let sx               = dx * mipScale
+        let sy               = dy * mipScale
         let texture          = textureAt(map.x)
         let sampler          = samplerAt(map.y)
         let count            = cast(u32, 8 + 24 * (1 - clamp(z, 0.0_f32, 1.0_f32)))
         let step             = 1 / cast(f32, count)
-        var previous         = clamp(Swag.Shader.sampleGradient(texture, sampler, uv, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32) - 1
+        var previous         = clamp(Swag.Shader.sampleGradient(texture, sampler, uv, sx, sy).x, 0.0_f32, 1.0_f32) - 1
         if previous >= 0
         {
             return
@@ -276,12 +293,38 @@ impl MaterialReader
         for layer in 1_u32 to count
         {
             let t      = cast(f32, layer) * step
-            let height = clamp(Swag.Shader.sampleGradient(texture, sampler, uv - delta * t, dx * mipScale, dy * mipScale).x, 0.0_f32, 1.0_f32)
+            let height = clamp(Swag.Shader.sampleGradient(texture, sampler, uv - delta * t, sx, sy).x, 0.0_f32, 1.0_f32)
             let hit    = t + height - 1
             if hit >= 0
             {
-                let fraction = clamp(hit / Swag.max(hit - previous, 1e-6), 0.0_f32, 1.0_f32)
-                crossing = t - step * fraction
+                var low     = t - step
+                var high    = t
+                var lowHit  = previous
+                var highHit = hit
+                // A steep height change makes interpolation across the full
+                // step unreliable. Narrow only those brackets before blending.
+                if hit - previous > 2 * step
+                {
+                    for _ in 2
+                    {
+                        let mid       = (low + high) * 0.5
+                        let midHeight = clamp(Swag.Shader.sampleGradient(texture, sampler, uv - delta * mid, sx, sy).x, 0.0_f32, 1.0_f32)
+                        let midHit    = mid + midHeight - 1
+                        if midHit >= 0
+                        {
+                            high    = mid
+                            highHit = midHit
+                        }
+                        else
+                        {
+                            low    = mid
+                            lowHit = midHit
+                        }
+                    }
+                }
+
+                let fraction = clamp(highHit / Swag.max(highHit - lowHit, 1e-6), 0.0_f32, 1.0_f32)
+                crossing = high - (high - low) * fraction
                 break
             }
 
@@ -359,7 +402,7 @@ impl MaterialReader
 
     private mtd const coordinateSteps(set: u32)->struct {dx, dy: F32x2}
     {
-        if .isResolved()
+        if .isResolved() or .parallaxGradients
         {
             return {.quad.texDx[set], .quad.texDy[set]}
         }
@@ -368,7 +411,7 @@ impl MaterialReader
         return {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
     }
 
-    // Returns the derivatives of the coordinates where the resolve reads `map`.
+    // Returns the derivatives of the original chart of `map`, after its transform.
     private mtd const steps(map: SurfaceMap)->struct {dx, dy: F32x2}
     {
         let place = cast(u32, map) * 2
@@ -404,7 +447,7 @@ impl MaterialReader
     // Samples a texture of `map` at `at`, with a bias of its level.
     private mtd const sample(map: SurfaceMap, from: U32x2, at: F32x2, bias: f32)->F32x4
     {
-        if .isResolved()
+        if .isResolved() or .parallaxGradients
         {
             let {dx, dy} = .steps(map)
             let scale    = Swag.exp2(bias)

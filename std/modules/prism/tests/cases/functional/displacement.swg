@@ -140,3 +140,16 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool, rebase
         Swag.require(changed <= 8, Format.toString("% relief pixels differ with visibility %", changed, visibility))
     }
 }
+
+// A displaced chart can jump between heights within the quad. Both shading paths use the
+// footprint of the original chart when selecting texture mips.
+#test
+{
+    let device = expect openCpuGoldenDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    let forward = renderParallax(gpu, 0.16, 64, false, rebaseUv: true)
+    let visible = renderParallax(gpu, 0.16, 64, true, rebaseUv: true)
+    let changed = countDifferent(forward, visible, 6)
+    Swag.require(changed <= 8, Format.toString("% pixels select different parallax mips in forward and visibility shading", changed))
+}

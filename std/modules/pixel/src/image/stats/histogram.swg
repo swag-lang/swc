@@ -128,10 +128,15 @@ internal func countedRegion(image: *const Image, region: Math.Rectangle)->struct
 }
 
 #[Swag.Inline]
-internal func histogramSampleIndex(value, minimum, scale, lastBin: f32)->u64
+internal func histogramBinPosition(value, minimum, scale, lastBin: f32)->f32
 {
-    return cast(u64, Math.clamp((value - minimum) * scale + 0.5, 0, lastBin))
+    // Round using the native float addition before truncating to an index.
+    return Math.clamp((value - minimum) * scale + 0.5, 0, lastBin)
 }
+
+#[Swag.Inline]
+internal func histogramSampleIndex(value, minimum, scale, lastBin: f32)->u64
+    => cast(u64, histogramBinPosition(value, minimum, scale, lastBin))
 
 private impl ImageHistogram
 {

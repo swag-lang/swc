@@ -75,12 +75,12 @@ struct Renderer
     sharedViewFrame:        bool     // A batch without overlays takes one slot in the frame ring.
     compositionPipeline:    PipelineHandle
     targetTextures:         [..] const ViewTexture = []     // Material overrides of the current view.
-    viewOutputs:            HashTable!{u32, u64}
+    viewOutputs:            HashTable!{u64, u64}
     viewHandles:            HashSet!{u32}
     viewSlots:              HashSet!{u64}
-    viewInputTargets:       HashSet!{u32}
-    viewDescriptors:        HashTable!{u32, Descriptor}     // One descriptor per sampled target for the batch.
-    viewCompositionSources: HashTable!{u32, Descriptor}
+    viewInputTargets:       HashSet!{u64}
+    viewDescriptors:        HashTable!{u64, Descriptor}     // One descriptor per sampled target for the batch.
+    viewCompositionSources: HashTable!{u64, Descriptor}
     viewCompositionEntries: Array!{u32}
     alphaCaptures:          Array!{u32}
     batchOverlays:          Array!{IRenderOverlay}

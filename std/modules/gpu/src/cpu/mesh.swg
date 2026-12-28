@@ -87,7 +87,7 @@ impl CpuDevice
         let meshPoint = ref result.mesh.entryPoints[result.meshEntry]
         try checkMeshGroup("mesh", meshPoint)
         try checkMeshInterface(meshPoint, ref result.fragment.entryPoints[result.fragmentEntry])
-        return {.pipelines.idOf(result)}
+        return {result.handleId}
     }
 
     // Checks the workgroup of a task or mesh stage against the features of the device. The compiler

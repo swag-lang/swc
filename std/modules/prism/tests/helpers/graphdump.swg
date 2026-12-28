@@ -59,7 +59,7 @@ struct PassTally
 // A pipeline of a pass, with the draws it made there.
 struct PassPipeline
 {
-    id:        u32
+    id:        u64
     draws:     u32
     triangles: u64
 }
@@ -68,7 +68,7 @@ struct PassPipeline
 struct GraphDump
 {
     text:       String
-    pipelines:  Array!{u32}        // Ids of the pipelines in the order the dump met them.
+    pipelines:  Array!{u64}        // Ids of the pipelines in the order the dump met them.
     names:      Array!{String}     // Display name of each graph resource.
     options:    GraphDumpOptions
     timestamps: u32
@@ -127,7 +127,7 @@ impl GraphDump
     }
 
     // Counts one more draw or dispatch of pipeline `id` in `used`.
-    func bump(used: *Array!{PassPipeline}, id: u32, triangles: u64)
+    func bump(used: *Array!{PassPipeline}, id: u64, triangles: u64)
     {
         for ref entry in deref used where entry.id == id
         {
@@ -141,7 +141,7 @@ impl GraphDump
 
     // Returns the name the dump gives the pipeline `id`: `P` and its rank of first use, which is
     // allocated on the first mention.
-    mtd pipelineName(id: u32)->String
+    mtd pipelineName(id: u64)->String
     {
         for known, index in .pipelines where known == id
         {
@@ -152,7 +152,7 @@ impl GraphDump
         return Format.toString("P%", .pipelines.count)
     }
 
-    mtd nameOfBuffer(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfBuffer(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Buffer and entry.buffer.id == id
         {
@@ -162,7 +162,7 @@ impl GraphDump
         return "buffer?"
     }
 
-    mtd nameOfTexture(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfTexture(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Texture and entry.texture.id == id
         {
@@ -172,7 +172,7 @@ impl GraphDump
         return "texture?"
     }
 
-    mtd nameOfTarget(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfTarget(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .Target and entry.physical.id == id
         {
@@ -182,7 +182,7 @@ impl GraphDump
         return "target?"
     }
 
-    mtd nameOfStructure(graph: *const RenderGraph, id: u32)->String
+    mtd nameOfStructure(graph: *const RenderGraph, id: u64)->String
     {
         for entry, index in graph.resources where entry.kind == .AccelerationStructure and entry.structure.id == id
         {
@@ -229,7 +229,7 @@ impl GraphDump
     }
 
     // Returns the description of a pipeline of the device: the state it was created with.
-    mtd describePipeline(device: *const RecordingDevice, id: u32)->String
+    mtd describePipeline(device: *const RecordingDevice, id: u64)->String
     {
         let pipeline = device.pipeline(id)
         var result: #returntype
@@ -453,7 +453,7 @@ impl GraphDump
         for part in entry.listCount
         {
             let list = ref graph.lists[entry.firstList + part]
-            var current: u32
+            var current: u64
             for command in list.commands
             {
                 switch command.kind

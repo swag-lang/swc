@@ -146,7 +146,10 @@ With '#gpu', a transform can also use two 'f32' arrays and one optional 'f32'
 value capture. Read the cell or an immediate neighbor with clamp, wrap, mirror
 or a constant fallback. Copy values or combine them using addition, subtraction and
 multiplication. This uses the strict floating-point controls of the
-numeric-range form.
+numeric-range form. A rectangular transform may also read a second
+immutable 'f32' input instead of capturing a scalar value. Both inputs can
+use independent immediate border rules. Constant fallbacks are literals,
+and each input must be disjoint from the output.
 */
 #test
 {

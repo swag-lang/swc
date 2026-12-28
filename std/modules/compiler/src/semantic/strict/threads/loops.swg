@@ -1452,7 +1452,8 @@ private func quietMethodAt(function: *const StrictFunction, at: u32)->maybe *con
     {
         let method = ref program.functions[mark.function]
         // The type of the receiver of an interface does not tell whether the method is 'const'.
-        for ref param in program.params[method.firstParam + 1 until method.firstParam + method.paramCount] where canWrite(program, param.type)
+        // A method may take its receiver alone, and an array refuses an empty slice.
+        for index in method.firstParam + 1 until method.firstParam + method.paramCount where canWrite(program, program.params[index].type)
         {
             return null
         }

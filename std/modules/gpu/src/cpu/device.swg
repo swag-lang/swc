@@ -96,7 +96,7 @@ enum CpuEntrySource
 struct CpuEntry
 {
     source: CpuEntrySource
-    id:     u32     // Id of the handle of the resource.
+    id:     u64     // Id of the handle of the resource.
     index:  u32     // Color image of a target, or level of a storage texture.
     offset: u64     // First byte of a buffer range.
     size:   u64     // Bytes of a buffer range; zero reaches the end of the buffer.
@@ -106,8 +106,7 @@ struct CpuEntry
 struct CpuBuffer
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       BufferDesc
     data:       Array!{u8}
     address:    u64     // First address of its fake device address range, zero without `deviceAddress`.
@@ -117,8 +116,7 @@ struct CpuBuffer
 struct CpuTexture
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       TextureDesc
     levels:     u32
     images:     u32     // Images of each level: six faces, the layers of an array, or one; a 3D level has `depth >> level` slices.
@@ -130,8 +128,7 @@ struct CpuTexture
 struct CpuTarget
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       TargetDesc     // With the sample count the device chose.
     colors:     [MaxColorImages] SoftGpu.Image.Texture
     samples:    [MaxColorImages] SoftGpu.Image.Texture
@@ -143,8 +140,7 @@ struct CpuTarget
 struct CpuSampler
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     desc:       SamplerDesc
     sampler:    SoftGpu.Image.Sampler
 }
@@ -154,8 +150,7 @@ struct CpuSampler
 struct CpuHeap
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     kind:       HeapKind
     size:       u64
 }
@@ -164,8 +159,7 @@ struct CpuHeap
 struct CpuQueryPool
 {
     live:       bool
-    generation: u32
-    slot:       u32
+    handleId:   u64
     statistics: bool
     values:     Array!{u64}
 }
@@ -175,15 +169,11 @@ struct CpuAddressRange
 {
     first: u64
     size:  u64
-    id:    u32     // Id of the handle of the buffer.
+    id:    u64     // Id of the handle of the buffer.
 }
 
-// The records of one kind of resource of a [[Gpu.CpuDevice]].
-//
-// A handle id holds the slot of its record in its low 20 bits, plus one, and the generation of the
-// slot in the 12 bits above: a handle that outlives its resource names a record with another
-// generation, whoever reuses the slot. Slots are reused last released first, so ids do not depend
-// on anything but the calls made.
+// The records of one kind of resource of a [[Gpu.CpuDevice]]. Slots are reused last released
+// first. A new identity distinguishes each occupant, even across device lifetimes.
 struct CpuSlots!{T}
 {
     items: Array!{*T}
@@ -193,58 +183,46 @@ struct CpuSlots!{T}
 internal impl CpuSlots
 {
     // Takes a record, a new one or a released one, reset to its defaults and live.
-    mtd take()->*T
+    mtd take()->*T fail
     {
+        let reused = .free.count != 0
+        let slot = reused ? .free[.free.count - 1] : .items.count
+        let id   = try issueResourceId(slot + 1)
         var record: *T
-        if .free.count
+        if reused
         {
-            let slot = .free.popBack()
+            discard .free.popBack()
             record = .items[slot]
-            let generation = record.generation
-            deref record      = {}
-            record.generation = generation
-            record.slot       = slot
         }
         else
         {
-            record      = Memory.new!{T}()
-            record.slot = cast(u32, .items.count)
+            record = Memory.new!{T}()
             .items.add(record)
         }
 
-        record.live = true
+        record.handleId = id
+        record.live     = true
         return record
     }
 
-    // Returns the id of the handle that names `record`.
-    mtd idOf(record: *const T)->u32 => ((record.generation & 0xFFF) << 20) | (record.slot + 1)
-
     // Returns the live record `id` names, or null.
-    mtd find(id: u32)->maybe *T
+    mtd find(id: u64)->maybe *T
     {
-        let slot = id & 0xFFFFF
+        let slot = resourceSlot(id)
         if not slot or slot > .items.count
         {
             return null
         }
 
         let record = .items[slot - 1]
-        if not record.live or (record.generation & 0xFFF) != (id >> 20)
-        {
-            return null
-        }
-
-        return record
+        return record.handleId == id ? record : null
     }
 
-    // Releases a record: its content is dropped and its slot comes back with another generation.
+    // Releases a record and makes its slot available for a new identity.
     mtd release(record: *T)
     {
-        let generation = record.generation + 1
-        let slot       = record.slot
-        deref record      = {}
-        record.generation = generation
-        record.slot       = slot
+        let slot = resourceSlot(record.handleId) - 1
+        deref record = {}
         .free.add(slot)
     }
 
@@ -609,7 +587,7 @@ internal impl CpuDevice
     {
         let size = (buffer.desc.size + 255) & ~255_u64
         buffer.address = .nextAddress
-        .addresses.add(CpuAddressRange{.nextAddress, buffer.desc.size, .buffers.idOf(buffer)})
+        .addresses.add(CpuAddressRange{.nextAddress, buffer.desc.size, buffer.handleId})
         .nextAddress += size
     }
 }

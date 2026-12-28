@@ -39,7 +39,7 @@ struct VulkanPipelineState
 struct VulkanCookJob
 {
     device:     maybe *VulkanDevice
-    pipeline:   u32     // Handle of the pipeline the result replaces.
+    pipeline:   u64     // Identity of the pipeline the result replaces.
     task:       KeptStage
     mesh:       KeptStage
     vertex:     KeptStage     // The stages, as the device compiles them.
@@ -463,10 +463,14 @@ impl VulkanDevice
             }
         }
 
-        let pipeline = .addPipeline(#move job.result)
+        let pipeline = catch .addPipeline(#move job.result) orelse PipelineHandle{}
         job.built = false
         Memory.delete(job)
-        .counters.adoptedPipelines += 1
+        if pipeline.isValid()
+        {
+            .counters.adoptedPipelines += 1
+        }
+
         return pipeline
     }
 
@@ -480,11 +484,15 @@ impl VulkanDevice
     }
 
     // Stores `pipeline` under a new handle.
-    mtd addPipeline(pipeline: #move VulkanPipeline)->PipelineHandle
+    mtd addPipeline(pipeline: #move VulkanPipeline)->PipelineHandle fail
         where ends .pipelines
+        where ends .freePipelines
     {
-        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
-        .pipelines[id - 1] = #move pipeline
+        var owned = pipeline
+        defer #fail .destroyPipelineNow(ref owned)
+        let id = try allocate(ref .pipelines, ref .freePipelines)
+        owned.handleId = id
+        .pipelines[resourceSlot(id) - 1] = #move owned
         return {id}
     }
 
@@ -780,7 +788,7 @@ impl VulkanDevice
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on a
     // pipeline lane.
-    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: StageSource, deferred = false, fallback: VulkanShaderText = {}, task: StageSource = {}, mesh: StageSource = {}, essential = false)
+    mtd queueCook(pipeline: u64, state: #move VulkanPipelineState, vertex, fragment: StageSource, deferred = false, fallback: VulkanShaderText = {}, task: StageSource = {}, mesh: StageSource = {}, essential = false)
     {
         let job = Memory.new!{VulkanCookJob}()
         job.device    = me
@@ -830,9 +838,10 @@ impl VulkanDevice
                 continue
             }
 
-            if not job.cancelled and job.error.isEmpty()
+            let owned = findResource(ref .pipelines, job.pipeline)
+            job.cancelled = job.cancelled or not owned
+            if owned and not job.cancelled and job.error.isEmpty()
             {
-                let owned   = ref .pipelines[job.pipeline - 1]
                 var missing = false
                 for variant in owned.variants
                 {
@@ -857,8 +866,9 @@ impl VulkanDevice
                 }
 
                 .discardPipeline(owned)
-                deref owned = #move job.result
-                job.built   = false
+                deref owned    = #move job.result
+                owned.handleId = job.pipeline
+                job.built      = false
                 .counters.swappedPipelines += 1
             }
             else if not job.reloaded.isEmpty()
@@ -868,10 +878,10 @@ impl VulkanDevice
             else if not job.error.isEmpty()
             {
                 .counters.failedCooks += 1
-                if job.deferred and not job.cancelled
+                if owned and job.deferred and not job.cancelled
                 {
-                    .pipelines[job.pipeline - 1].stageError = job.stageError
-                    .pipelines[job.pipeline - 1].cookError  = #move job.error
+                    owned.stageError = job.stageError
+                    owned.cookError  = #move job.error
                 }
             }
 
@@ -917,8 +927,13 @@ impl VulkanDevice
             fallback.fragment = KeptStage.of(desc.fallback.fragment)
         }
 
-        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
-        .pipelines[id - 1].live = true
+        let id = try allocate(ref .pipelines, ref .freePipelines)
+        with ref .pipelines[resourceSlot(id) - 1]
+        {
+            .handleId = id
+            .live     = true
+        }
+
         .queueCook(id, #move state, vertex, fragment, deferred: true, fallback: fallback, task: task, mesh: mesh, essential: essential)
         return .trackShaders({id}, desc.shaders)
     }
@@ -952,7 +967,7 @@ impl VulkanDevice
     }
 
     // Marks the cook of pipeline `pipeline` cancelled: its result is destroyed instead of swapped.
-    mtd cancelCook(pipeline: u32)
+    mtd cancelCook(pipeline: u64)
     {
         for job in .cookJobs where job.pipeline == pipeline
         {

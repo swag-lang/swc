@@ -33,7 +33,7 @@ impl IDevice for CpuDevice
     mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
     {
         let buffer = try .makeBuffer(desc, data)
-        return {.buffers.idOf(buffer)}
+        return {buffer.handleId}
     }
 
     mtd impl destroyBuffer(buffer: BufferHandle)
@@ -123,7 +123,7 @@ impl IDevice for CpuDevice
             try .fillTexture(texture, pixels)
         }
 
-        return {.textures.idOf(texture)}
+        return {texture.handleId}
     }
 
     mtd impl destroyTexture(texture: TextureHandle)
@@ -199,10 +199,10 @@ impl IDevice for CpuDevice
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
-        let sampler = .samplers.take()
+        let sampler = try .samplers.take()
         sampler.desc    = desc
         sampler.sampler = makeSampler(desc)
-        return {.samplers.idOf(sampler)}
+        return {sampler.handleId}
     }
 
     mtd impl destroySampler(sampler: SamplerHandle)
@@ -218,7 +218,7 @@ impl IDevice for CpuDevice
     {
         let chosen = try .chosenTarget(desc)
         let target = try .makeTarget(chosen)
-        return {.targets.idOf(target)}
+        return {target.handleId}
     }
 
     mtd impl destroyTarget(target: TargetHandle)
@@ -259,10 +259,10 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a heap has no size"}
         }
 
-        let heap = .heaps.take()
+        let heap = try .heaps.take()
         heap.kind = kind
         heap.size = size
-        return {.heaps.idOf(heap)}
+        return {heap.handleId}
     }
 
     mtd impl destroyHeap(heap: HeapHandle)
@@ -283,14 +283,14 @@ impl IDevice for CpuDevice
 
         try .checkPlacement(try .heap(heap, .Buffers), alignedSize(desc.size), offset)
         let buffer = try .makeBuffer(desc, [])
-        return {.buffers.idOf(buffer)}
+        return {buffer.handleId}
     }
 
     mtd impl placeTexture(desc: TextureDesc, heap: HeapHandle, offset: u64)->TextureHandle fail
     {
         try .checkPlacement(try .heap(heap, .Images), alignedSize(try .textureBytes(desc)), offset)
         let texture = try .makeTexture(desc)
-        return {.textures.idOf(texture)}
+        return {texture.handleId}
     }
 
     mtd impl placeTarget(desc: TargetDesc, heap: HeapHandle, offset: u64)->TargetHandle fail
@@ -298,7 +298,7 @@ impl IDevice for CpuDevice
         let chosen = try .chosenTarget(desc)
         try .checkPlacement(try .heap(heap, .Images), alignedSize(targetBytes(chosen)), offset)
         let target = try .makeTarget(chosen)
-        return {.targets.idOf(target)}
+        return {target.handleId}
     }
 
     mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail => try .createGraphics(desc)
@@ -596,7 +596,7 @@ internal impl CpuDevice
         }
 
         try .checkBuffer(desc)
-        let buffer = .buffers.take()
+        let buffer = try .buffers.take()
         buffer.desc = desc
         buffer.data.resize(desc.size)
         if data.count
@@ -650,9 +650,9 @@ internal impl CpuDevice
             fail Errors.BadParameterError{"a query pool holds at least one query"}
         }
 
-        let pool = .queryPools.take()
+        let pool = try .queryPools.take()
         pool.statistics = statistics
         pool.values.resize(count)
-        return {.queryPools.idOf(pool)}
+        return {pool.handleId}
     }
 }

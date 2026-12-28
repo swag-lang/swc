@@ -775,7 +775,7 @@ impl VulkanDevice
     {
         if pipeline.isValid() and .compilesShaders()
         {
-            .reload.track(pipeline.id, shaders)
+            .reload.track(resourceSlot(pipeline.id), shaders)
         }
 
         return pipeline
@@ -799,7 +799,7 @@ impl VulkanDevice
         {
             // One cook of a pipeline at a time: an older one could end after a newer one.
             let id = cast(u32, index + 1)
-            if .hasCook(id)
+            if .hasCook(.pipelines[index].handleId)
             {
                 reload.hasWaiting = true
                 continue
@@ -810,7 +810,7 @@ impl VulkanDevice
         }
     }
 
-    private mtd hasCook(pipeline: u32)->bool
+    private mtd hasCook(pipeline: u64)->bool
     {
         for job in .cookJobs where job.pipeline == pipeline and not job.cancelled
         {
@@ -850,7 +850,7 @@ impl VulkanDevice
         reload.status.pending += 1
         let job = Memory.new!{VulkanCookJob}()
         job.device   = me
-        job.pipeline = id
+        job.pipeline = live.handleId
         job.reloaded = #move stages
         job.folder   = reload.folder
         with ref job.state
@@ -971,7 +971,7 @@ impl VulkanDevice
             let text  = Errors.message(error)
             if error is Vulkan.Shader.CompileError
             {
-                reload.report(reload.placeMessages(text, reload.pipelines[job.pipeline - 1].stages.toSlice()))
+                reload.report(reload.placeMessages(text, reload.pipelines[resourceSlot(job.pipeline) - 1].stages.toSlice()))
             }
             else
             {

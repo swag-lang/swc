@@ -58,9 +58,10 @@ func resolveQueueCommand(device: VkDevice, name: [*] const u8)->maybe *const voi
     device.queues.add(VulkanQueue{family: 5})
     device.kindQueue[cast(u32, QueueKind.Compute)] = 1
     let buffer = cast(VkBuffer, 17)
-    device.buffers.add(VulkanBuffer{buffer, state: .AnyRead, live: true})
+    let id = expect issueResourceId(1)
+    device.buffers.add(VulkanBuffer{handleId: id, buffer: buffer, state: .AnyRead, live: true})
 
-    with var transfer = Barrier.ofBuffer({1}, .AnyRead, .AnyRead)
+    with var transfer = Barrier.ofBuffer({id}, .AnyRead, .AnyRead)
     {
         .fromQueue = .Graphics
         .toQueue   = .Compute

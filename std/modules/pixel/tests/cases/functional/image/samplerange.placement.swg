@@ -17,6 +17,17 @@ using Core
         }
     }
 
+    for format in AssociatedRangeFormats
+    {
+        let image = associatedRangeTestImage(format)
+        for region in SampleRangeRegions
+        {
+            let expected = image.sampleRange(region)
+            let actual = expect image.sampleRangeGpu(region, device)
+            Swag.require(actual.minimum == expected.minimum and actual.maximum == expected.maximum)
+        }
+    }
+
     var halves = Image.create(257, 256, .GrayF16)
     let bytes = halves.pixels.toSlice()
     for i in bytes.count / 2
@@ -45,9 +56,27 @@ using Core
     let nominal = expect integer.sampleRange({}, .Gpu)
     Swag.require(nominal.placement == .Cpu and nominal.minimum == 0 and nominal.maximum == 1)
 
-    var unsupported = Image.create(1, 1, .RGBAF32, alphaMode: .Premultiplied)
-    unsupported.clear()
-    var failure: Swag.Error
-    discard catch unsupported.sampleRange({}, .Gpu) into failure
-    Swag.require(failure.value() is ImageProcessingError)
+    let associated = associatedRangeTestImage(.RGBAF16)
+    let eager = associated.sampleRange()
+    let automatic = expect associated.sampleRange({}, .Auto)
+    Swag.require(automatic.placement == .Cpu and automatic.minimum == eager.minimum and automatic.maximum == eager.maximum)
+}
+
+#[Swag.StrictFloat]
+#test
+{
+    const Magnitudes = [1_u32, 3, 0x007FFFFF, 0x00800000, 0x00800001, 0x3E808081,
+                        0x3F000000, 0x3F800000, 0x40000000, 0x7F7FFFFF]
+    for magnitude in Magnitudes
+    {
+        for denominator in Magnitudes
+        {
+            for sign in [0_u32, 0x80000000_u32]
+            {
+                let numerator = magnitude | sign
+                let expected = cast #bit(f32, numerator) / cast #bit(f32, denominator)
+                Swag.require(divideFiniteFloatBits(numerator, denominator) == cast #bit(u32, expected))
+            }
+        }
+    }
 }

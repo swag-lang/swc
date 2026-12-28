@@ -824,11 +824,18 @@ private impl ClusterCutPush
             toClip[i] = vectorAt(words, base + i * 4)
         }
 
-        clipPlanes(view, toClip)
-        view.scale     = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
         view.mesh      = seeding.mesh
         view.slot      = seed.slot
         view.windReach = .windReach(view.slot)
+        view.tables    = deref recordAt!{ClusterMesh}(.tables.items(), view.mesh * ClusterMeshWords)
+        if not view.tables.groupCount
+        {
+            return false
+        }
+
+        let root = .groupOf(view, view.tables.groupCount - 1)
+        clipPlanes(view, toClip, {vectorOf(root.reachLow), vectorOf(root.reachHigh)})
+        view.scale     = lodStretch(view.model[0].xyz, view.model[1].xyz, view.model[2].xyz)
         view.demand    = seeding.demand
         if isSeen
         {
@@ -1880,7 +1887,7 @@ private impl ClusterCutPush
 
 // Sets the planes of the frustum of a view, from its transform and the one to clip, as [[Prism.Frustum3.fromMatrix]] of their product.
 #[Swag.StrictFloat]
-private func clipPlanes(view: *ClusterView, toClip: Columns4x4)
+private func clipPlanes(view: *ClusterView, toClip: Columns4x4, bounds: CornerBox)
 {
     // The columns of the product.
     let m        = view.model
@@ -1892,12 +1899,21 @@ private func clipPlanes(view: *ClusterView, toClip: Columns4x4)
     let y        = a * toClip[0].y + b * toClip[1].y + c * toClip[2].y + d * toClip[3].y
     let z        = a * toClip[0].z + b * toClip[1].z + c * toClip[2].z + d * toClip[3].z
     let w        = a * toClip[0].w + b * toClip[1].w + c * toClip[2].w + d * toClip[3].w
-    view.planes[0] = unitPlane(x + w)
-    view.planes[1] = unitPlane(w - x)
-    view.planes[2] = unitPlane(y + w)
-    view.planes[3] = unitPlane(w - y)
-    view.planes[4] = unitPlane(z + w)
-    view.planes[5] = unitPlane(w - z)
+    // A vertex first rounds its world position, even when the composed
+    // plane cancels the translation. Bound the rounding in clip units.
+    let p     = Swag.max(Swag.abs(bounds.low), Swag.abs(bounds.high)) + view.windReach
+    let world = Swag.abs(m[0]) * p.x + Swag.abs(m[1]) * p.y + Swag.abs(m[2]) * p.z + Swag.abs(m[3])
+    let clip  = Swag.abs(toClip[0]) * world.x + Swag.abs(toClip[1]) * world.y + Swag.abs(toClip[2]) * world.z + Swag.abs(toClip[3]) * world.w
+    let guard = (clip.xyz + clip.w) * CutView.ClipRoundoff
+    let dx: F32x4 = [0, 0, 0, guard.x]
+    let dy: F32x4 = [0, 0, 0, guard.y]
+    let dz: F32x4 = [0, 0, 0, guard.z]
+    view.planes[0] = unitPlane(x + w + dx)
+    view.planes[1] = unitPlane(w - x + dx)
+    view.planes[2] = unitPlane(y + w + dy)
+    view.planes[3] = unitPlane(w - y + dy)
+    view.planes[4] = unitPlane(z + w + dz)
+    view.planes[5] = unitPlane(w - z + dz)
 }
 
 // Runs a step of the cut.

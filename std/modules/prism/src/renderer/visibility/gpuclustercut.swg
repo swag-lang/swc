@@ -2165,8 +2165,9 @@ impl Renderer
             return false
         }
 
+        let dag       = ref streamed.clusters
         let transform = world.transforms[item.instance]
-        let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
+        let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance), padInShader: true),
                                         transform: transform,
                                         depth: clusterLodDepth(viewProjection),
                                         eye: .lodEye,
@@ -2181,7 +2182,6 @@ impl Renderer
             classic -= 1
         }
 
-        let dag = ref streamed.clusters
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {
@@ -2247,9 +2247,10 @@ impl Renderer
             return false
         }
 
+        let dag       = ref streamed.clusters
         let transform = world.transforms[item.instance]
         let texels    = shadowTexels(view)
-        let cut       = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(view.viewProjection)),
+        let cut       = MeshClusterView{frustum: clusterFrustum(transform, view.viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance), padInShader: true),
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
@@ -2266,7 +2267,6 @@ impl Renderer
             classic -= 1
         }
 
-        let dag = ref streamed.clusters
         if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {

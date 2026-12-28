@@ -90,6 +90,137 @@ func exactMath(device: *const VulkanDevice)->bool
     Console.printf("cluster cut of one view: % groups visited over up to % workgroups, % clusters drawn, the CPU's cut\n", visited, widest, cpuDrawn.count)
 }
 
+// Runs the native cut from one GPU seed, which builds its own frustum.
+func seededPrecisionCut(gpu: IDevice, cut: *GpuClusterCut, tables: *ClusterCutTables, model: Matrix4x4, camera: ClusterCutCamera)->u32
+{
+    var draw: [9] Vector4
+    for row in 4
+    {
+        draw[row] = {model.m[row, 0], model.m[row, 1], model.m[row, 2], model.m[row, 3]}
+    }
+
+    let transform = expect gpu.createBuffer({size: #sizeof(draw), usage: .Storage, memory: .Upload},
+                                             Swag.makeSlice(cast([*] const u8, ref draw), #sizeof(draw)))
+    defer gpu.destroyBuffer(transform)
+    let descriptor = expect gpu.createBufferDescriptor(transform, 0, 0)
+    defer gpu.destroyDescriptor(descriptor)
+    let primitives: [1] Shading.CutPrimitive = [{mesh: 0, buckets: [0, Shading.CutNone]}]
+    let seeding = ClusterSeeding{primitives: primitives, seeds: 1, poolWords: GpuClusterCut.ViewGroupWords, slots: 1, drawTable: descriptor.index}
+    var buckets: [1] ClusterCutBucket = [{draws: {capacity: 1}}]
+    expect cut.prepare(gpu, tables, 0, [], buckets, seeding: seeding, camera: camera)
+
+    // The instance pass normally writes the seed count and setup dispatch.
+    let seed: [7] u32 = [1, 1, 1, 1, 0, 0, 0]
+    let source = expect gpu.createBuffer({size: #sizeof(seed), usage: .CopySource, memory: .Upload},
+                                          Swag.makeSlice(cast([*] const u8, ref seed), #sizeof(seed)))
+    defer gpu.destroyBuffer(source)
+    let result = expect gpu.createBuffer({size: 4, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(result)
+    let output = cut.output()
+    let base   = cast(u64, cut.constants.seedBase)
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
+    cut.recordReset(ref commands)
+    commands.barriers([Barrier.ofBuffer(output, .ShaderWrite, .CopyDest), Barrier.ofBuffer(source, .AnyRead, .CopySource)])
+    commands.copyBuffer(source, 0, output, base * #sizeof(u32), 4 * #sizeof(u32))
+    commands.copyBuffer(source, 4 * #sizeof(u32), output, (base + GpuClusterCut.SeedHeader) * #sizeof(u32), 3 * #sizeof(u32))
+    commands.barrier(Barrier.ofBuffer(output, .CopyDest, .ShaderWrite))
+    cut.recordTraversal(ref commands)
+    commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
+    commands.copyBuffer(output, cast(u64, buckets[0].count) * #sizeof(u32), result, 0, #sizeof(u32))
+    commands.barrier(Barrier.ofBuffer(output, .CopySource, .AnyRead))
+    let ticket = expect submitList(gpu, ref commands)
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(result, 0, #sizeof(u32))
+    let data = expect gpu.mapBuffer(result)
+    return deref cast(*const u32, data.buffer)
+}
+
+// At a large offset the vertex stage rounds the world position before
+// projection. The local bounds must still admit its visible triangle.
+#[Swag.TestTag("integration.renderer.vulkan.clusterprecision")]
+#test
+{
+    const Far = 1048576_f32
+    let vertices: [3] Vector3 = [{3.0 / 64, -1.0 / 64, -1}, {5.0 / 64, 0, -1}, {3.0 / 64, 1.0 / 64, -1}]
+    let bounds = Bounds{min: vertices[0], max: {vertices[1].x, vertices[2].y, -1}}
+    var dag: MeshClusterDag
+    dag.groups.add({bounds: bounds, reach: bounds, childCount: 1})
+    dag.clusters.add({bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 3, resident: true})
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+    let page: [1] ClusterPlacement = [{corner: 3, chunk: 0}]
+    discard tables.setResidency(0, ref dag, page)
+    expect tables.upload(gpu)
+
+    var scene = screenCube()
+    let primitive = ref scene.meshes[0].primitives[0]
+    primitive.positions.clear()
+    primitive.positions.add(vertices)
+    primitive.indices.clear()
+    primitive.indices.add([0_u32, 1, 2])
+    scene.materials[0] = {baseColor: {1, 1, 1, 1}, unlit: true, doubleSided: true}
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.gpuCulling = false
+    renderer.settings.samples = 1
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let viewHandle = renderer.createView()
+    defer renderer.destroyView(viewHandle)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let model = world.instancesOf(0)[0]
+
+    let proj = Matrix4x4.createOrthographic(-1.0 / 32, 1.0 / 32, -1.0 / 32, 1.0 / 32, 0.125, 3)
+    for shift in [0.0_f32, Far, -Far]
+    {
+        // Shear the positively translated instance and mirror the negative one.
+        var transform = Matrix4x4.createTranslation({shift, 0, 0})
+        transform.m[0, 0] = shift < 0 ? -1 : 1
+        transform.m[1, 0] = shift > 0 ? 0.25 : 0
+        let toClip = Matrix4x4.createTranslation({-shift, 0, 0}).multiplied(proj)
+        world.setTransform(model, transform)
+        let host = RenderCamera{view: Matrix4x4.createTranslation({-shift, 0, 0}), projection: proj}
+        expect renderer.renderViews(ref world, [RenderView{view: viewHandle, target: target, explicitCamera: ref host,
+                                                            settings: renderer.settings, background: {0, 0, 0, 1}}])
+        let image = expect Prism.readTarget(gpu, target)
+        var covered = 0_u32
+        for row in image.height
+        {
+            for column in image.width where image.pixelColor(column, row).r > 0
+            {
+                covered += 1
+            }
+        }
+
+        Swag.require((covered != 0) == (shift != 0))
+        let a = toClip.transformPoint(transform.transformPoint(vertices[0]))
+        let b = toClip.transformPoint(transform.transformPoint(vertices[1]))
+        Swag.require(shift ? a.x == 0 and Math.abs(b.x) == 4 : a.x == 1.5 and b.x == 2.5)
+        let frustum = clusterFrustum(transform, toClip, bounds, 0)
+        let view = MeshClusterView{frustum: frustum, transform: transform, eye: {shift, 0, 0}, pixels: 32, scale: 1, resident: true}
+        let records = [Shading.CutView.of(view, 0)]
+        let camera  = ClusterCutCamera{eye: view.eye, viewProjection: toClip}
+        expect cut.prepare(gpu, ref tables, 0, records, [], camera: camera)
+        let output = readCut(gpu, ref cut, cut.constants.listBase + cut.constants.listCapacity * 2)
+        let seeded = seededPrecisionCut(gpu, ref cut, ref tables, transform, camera)
+        Console.printf("cluster precision: offset %, raster clip x % to %, % covered pixels, % queued and % seeded clusters\n", shift, a.x, b.x, covered, output[0], seeded)
+        let expected = shift ? 1_u32 : 0
+        Swag.require(output[0] == expected and seeded == expected)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // Each branch can stand on its coarse page or replace it with its original
 // page. Replacing it when neither page is ready takes a chain of producers.
 func clusterChains(branches, depth: u32)->MeshClusterDag

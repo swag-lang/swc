@@ -116,17 +116,48 @@ struct MeshClusterView
     resident:  bool        // Whether the cut refines only as far as the resident clusters allow.
 }
 
-// Enlarges the local frustum by the maximum motion of the vertices along each plane.
-private func clusterFrustum(matrix: Matrix4x4, padding: f32)->Frustum3
+// Includes the positions produced by applying the model transform before the
+// projection, as the raster vertex stages do. A composed plane can cancel a
+// large translation that rounded away part of a vertex's local position.
+func clusterFrustum(model, projection: Matrix4x4, bounds: Bounds, windReach: f32, padInShader = false)->Frustum3
 {
-    var result = Frustum3.fromMatrix(matrix)
-    if padding > 0
+    let padding   = padInShader ? 0.0_f32 : windReach
+    let magnitude = Vector3.max(bounds.min.absolute(), bounds.max.absolute()) + Vector3{windReach, windReach, windReach}
+    let local: [4] f32 = [magnitude.x, magnitude.y, magnitude.z, 1]
+    var world, clip: [4] f32
+    for axis in 4
     {
-        let planes = [ref result.left, ref result.right, ref result.bottom, ref result.top, ref result.near, ref result.far]
-        for plane in planes
+        for row in 4
         {
-            let axis = plane.normal
-            plane.distance -= (Math.abs(axis.x) + Math.abs(axis.y) + Math.abs(axis.z)) * padding
+            world[axis] += Math.abs(model.m[row, axis]) * local[row]
+        }
+    }
+
+    for axis in 4
+    {
+        for row in 4
+        {
+            clip[axis] += Math.abs(projection.m[row, axis]) * world[row]
+        }
+    }
+
+    // Both evaluation orders use products and sums of these terms. Allow
+    // for their rounding before normalizing the plane's distance.
+    let matrix = model.multiplied(projection)
+    var result = Frustum3.fromMatrix(matrix)
+    let planes = [ref result.left, ref result.right, ref result.bottom, ref result.top, ref result.near, ref result.far]
+    for plane, index in planes
+    {
+        let axis = index / 2
+        let side = index & 1 ? -1.0_f32 : 1.0_f32
+        let norm = Vector3{matrix.m[0, 3] + side * matrix.m[0, axis],
+                           matrix.m[1, 3] + side * matrix.m[1, axis],
+                           matrix.m[2, 3] + side * matrix.m[2, axis]}
+        let length = norm.length()
+        if length > 0
+        {
+            let normal = plane.normal.absolute()
+            plane.distance -= (clip[3] + clip[axis]) * Shading.CutView.ClipRoundoff / length + (normal.x + normal.y + normal.z) * padding
         }
     }
 
@@ -699,8 +730,15 @@ private impl Renderer
     {
         .gpuCulling.cpuClusterDraws += 1
         let streaming = unwrap .meshStreaming
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
+        if dag.isEmpty()
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
-        let view      = MeshClusterView{frustum: clusterFrustum(transform.multiplied(viewProjection), world.windReach(item.instance)),
+        let view      = MeshClusterView{frustum: clusterFrustum(transform, viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance)),
                                         transform: transform,
                                         depth: clusterLodDepth(viewProjection),
                                         eye: eye,
@@ -712,8 +750,6 @@ private impl Renderer
             return false
         }
 
-        let streamed = ref streaming.meshes[meshIndex]
-        let dag      = ref streamed.clusters
         if draw
         {
             dag.keepResident(ref .meshClusterRefine, view.frustum)
@@ -780,9 +816,16 @@ private impl Renderer
             return false
         }
 
+        let streamed = ref streaming.meshes[meshIndex]
+        let dag      = ref streamed.clusters
+        if dag.isEmpty()
+        {
+            return false
+        }
+
         let transform = world.transforms[item.instance]
         let texels    = shadowTexels(view)
-        let cut       = MeshClusterView{frustum: clusterFrustum(transform.multiplied(view.viewProjection), world.windReach(item.instance)),
+        let cut       = MeshClusterView{frustum: clusterFrustum(transform, view.viewProjection, dag.groups[dag.root()].reach, world.windReach(item.instance)),
                                         transform: transform,
                                         depth: texels.depth,
                                         shadow: true,
@@ -795,8 +838,6 @@ private impl Renderer
         }
 
         // Ancestors first, as the camera lists them.
-        let streamed = ref streaming.meshes[meshIndex]
-        let dag      = ref streamed.clusters
         .demandMeshClusters(dag, cut.frustum)
         for number in .meshClusterDemand
         {

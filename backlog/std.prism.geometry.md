@@ -946,10 +946,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   round the world position first. At a large shared camera and mesh
   offset, that rounding can put a rasterized triangle inside the
   frustum even though the composed bounds reject its entire cluster.
-- Next: use an X offset of 2^20, clip W of 1/32 and local X
-  coordinates of 3/64, 5/64 and 3/64. Compare classic and paged
-  coverage of the same triangle without occlusion. Add a classic
-  GPU occlusion case whose rounded center and extent miss a vertex.
+- Progress: The CPU and seeded GPU cuts include a bound on the rounding of placement
+  and projection in their local frustum planes. At X = ±2^20 the classic raster path
+  covers 224 pixels and both cluster paths retain the triangle. The Vulkan replay uses
+  a sheared placement and a reflected placement, with an excluded control at the origin.
+- Next: Compare paged raster coverage and classic GPU occlusion at the same offsets.
+  Add a classic GPU occlusion case whose rounded center and extent miss a vertex.
 - Done when: both cluster and GPU occlusion bounds enclose the
   positions the raster draws, with equivalent results near the origin.
   Repeat across a camera-origin shift with mirrored and sheared transforms.

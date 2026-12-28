@@ -282,7 +282,8 @@ using Core, Core.Math
     Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
 }
 
-// Equal directional lights keep the raster grid's world-slot tie order in the traced light table.
+// The raster grid and traced table select the same tinted sources across ties, solar replacement
+// and changes at the four-light cutoff.
 #test
 {
     var scene = screenCube()
@@ -295,9 +296,18 @@ using Core, Core.Math
     expect renderer.upload(ref scene, [settings])
     var world: RenderWorld
     world.extract(ref scene)
-    for index in 6
+    let powers: [6] f32 = [10, 6, 3, 7, 5, 5]
+    let colors: [3] Vector3 = [{1, 0, 0}, {0, 1, 0}, {0, 0, 1}]
+    var competing: LightHandle
+    for index in 16
     {
-        discard world.addLight(Light{kind: .Directional, intensity: 10}, Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+        let intensity = index < powers.count ? powers[index] : 1
+        let handle = world.addLight({kind: .Directional, intensity: intensity, color: colors[index % colors.count]},
+                                    Matrix4x4.createTranslation({cast(f32, index), 0, 0}))
+        if index == 5
+        {
+            competing = handle
+        }
     }
 
     var camera: OrbitCamera
@@ -305,11 +315,32 @@ using Core, Core.Math
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {})
-    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
-    for index in LightGrid.MaxDirectionalLights
+    func checkSelection(renderer: *Renderer, gpu: IDevice, world: *const RenderWorld, sun: RenderLight, expected: [4] u32)
     {
-        Swag.require(renderer.rayScene.punctual[index].position.x == cast(f32, index))
+        var grid: LightGrid
+        grid.buildWithSun(world, gridView(), sun)
+        expect renderer.rayScene.prepareFrame(gpu, world, {}, unwrap renderer.frameEnvironment,
+                                              renderer.clampSampler, renderer.baker.brdfTable, {}, sun)
+        Swag.require(grid.directional.count == expected.count and renderer.rayScene.punctualCounts[1] == expected.count)
+        for slot, i in expected
+        {
+            let record = grid.lightIndex(slot)
+            Swag.require(grid.directional[i] == record)
+            let traced = renderer.rayScene.punctual[i]
+            Swag.require(traced.position.x == (sun.live and slot == 0 ? sun.position.x : cast(f32, slot)))
+            requireVector(traced.radiance, vector3Of(grid.gpuLights[record].intensity))
+            requireVector(traced.direction, vector3Of(grid.gpuLights[record].direction))
+        }
     }
+
+    checkSelection(ref renderer, gpu, ref world, {}, [0, 3, 1, 4])
+    var sun = RenderLight{live: true, kind: .Directional, position: {-1, 0, 0}, direction: {0, -1, 0}, radiance: {0, 0, 4}}
+    checkSelection(ref renderer, gpu, ref world, sun, [3, 1, 4, 5])
+    sun.radiance.z = 8
+    checkSelection(ref renderer, gpu, ref world, sun, [0, 3, 1, 4])
+
+    world.setLight(competing, {kind: .Directional, intensity: 9, color: {0, 0, 1}})
+    checkSelection(ref renderer, gpu, ref world, sun, [5, 0, 3, 1])
 }
 
 // The error a traced scene allows its proxies comes from the bounds of the scene for every view,

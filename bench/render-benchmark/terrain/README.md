@@ -138,6 +138,11 @@ reports the device name, target size and internal render size. Use a width of 38
 Keep the mode, frame count, cache state and the hashes of the `.terrain` packs with the results.
 The moving cut follows streaming readiness, so use these samples to measure free streaming.
 
+Set `SWAG_PRISM_TERRAIN_RELIEF_PIXELS` to a positive threshold, such as `2`, to compare adaptive
+factors two and four against the default fixed factor four on the same route. Compare
+`peak_patch_bytes` (including buffers waiting for GPU retirement) and `peak_patch_triangles`
+in the summary.
+
 ### Compare visibility rasterizers
 
 The flight selects compute rasterization when supported. To compare it to hardware rasterization,

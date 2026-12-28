@@ -615,28 +615,29 @@ internal impl Renderer
         let environment = .baker.record(unwrap .frameEnvironment)
         var sun         = .frameSun()
         var lightSlot   = Swag.U32.Max
-        if sun.live and .lighting and .lightGrid.lightCount()
+        if .lighting and not d.neutral
         {
-            let lights = d.world.lights.records.toSlice()
-            let slot   = solarLightSlot(lights, sun)
-            let index  = slot < lights.count ? .lightGrid.lightIndex(cast(u32, slot)) : cast(u32, .lightGrid.gpuLights.count) - 1
-            for light, position in .lightGrid.directional where light == index
+            if sun.live and .lightGrid.lightCount()
             {
-                lightSlot = cast(u32, position)
-                break
+                let lights = d.world.lights.records.toSlice()
+                let slot   = solarLightSlot(lights, sun)
+                let index  = slot < lights.count ? .lightGrid.lightIndex(cast(u32, slot)) : cast(u32, .lightGrid.gpuLights.count) - 1
+                for light, position in .lightGrid.directional where light == index
+                {
+                    lightSlot = cast(u32, position)
+                    break
+                }
             }
-        }
 
-        if not sun.live and .lighting and .lightGrid.lightCount()
-        {
-            let slot = .lightGrid.brightestDirectional()
-            if slot != Swag.U32.Max
+            if lightSlot == Swag.U32.Max
             {
-                lightSlot = slot
-                let light = ref .lightGrid.gpuLights[.lightGrid.directional[slot]]
-                sun.live      = true
-                sun.direction = vector3Of(light.direction)
-                sun.radiance  = vector3Of(light.intensity)
+                sun       = {}
+                lightSlot = .lightGrid.brightestDirectional()
+                if lightSlot != Swag.U32.Max
+                {
+                    let light = ref .lightGrid.gpuLights[.lightGrid.directional[lightSlot]]
+                    sun = {live: true, kind: .Directional, direction: vector3Of(light.direction), radiance: vector3Of(light.intensity)}
+                }
             }
         }
 

@@ -53,56 +53,18 @@ internal func packedPngLayout(width, height, pixelBits: u32, adam7: bool)->Packe
     return result
 }
 
-// Store the existing pass geometry in small words for the shader.
-private func packAdam7Geometry()->[7] u32
+// Each pass has a constant origin, step and push-constant offset field.
+private func pngAdam7PixelBit!{Pass: u32}(layout: PackedPngRows, x, y: u32)->u32
 {
-    var packed: #returntype
-    for pass in 7
-    {
-        packed[pass] = cast(u32, Adam7OrigX[pass]) |
-                       (cast(u32, Adam7OrigY[pass]) << 4) |
-                       (cast(u32, Adam7SpacingX[pass]) << 8) |
-                       (cast(u32, Adam7SpacingY[pass]) << 12)
-    }
-    return packed
-}
-
-private const PackedAdam7Geometry = #run packAdam7Geometry()
-
-// A final pixel belongs to the first pass that can reach its top-down coordinates.
-private func packedAdam7Pass(x, y: u32)->u32
-{
-    if (y & 1) != 0
-    {
-        return 6
-    }
-
-    if (x & 1) != 0
-    {
-        return 5
-    }
-
-    if (y & 2) != 0
-    {
-        return 4
-    }
-
-    if (x & 2) != 0
-    {
-        return 3
-    }
-
-    if (y & 4) != 0
-    {
-        return 2
-    }
-
-    if (x & 4) != 0
-    {
-        return 1
-    }
-
-    return 0
+    const OriginX = cast(u32, Adam7OrigX[Pass])
+    const OriginY = cast(u32, Adam7OrigY[Pass])
+    const StepX = cast(u32, Adam7SpacingX[Pass])
+    const StepY = cast(u32, Adam7SpacingY[Pass])
+    let passWidth = (layout.width - OriginX + StepX - 1) / StepX
+    let stride = (passWidth * layout.pixelBits + 7) / 8
+    let row = layout.passOffsets[Pass] + ((y - OriginY) / StepY) * stride
+    let column = (x - OriginX) / StepX
+    return row * 8 + column * layout.pixelBits
 }
 
 // PNG puts the first sample in the most significant bits of each byte.
@@ -114,25 +76,21 @@ private func pngPackedLane(byte, column, depth: u32)->u32
 
 private func pngStoredPixelBit(layout: PackedPngRows, pixel: u32)->u32
 {
-    var x = pixel % layout.width
+    let x = pixel % layout.width
     let row = pixel / layout.width
-    var rowStart = row * layout.stride
-    if layout.adam7Height
+    if not layout.adam7Height
     {
-        let top = layout.adam7Height - row - 1
-        let pass = packedAdam7Pass(x, top)
-        let geometry = PackedAdam7Geometry[pass]
-        let originX = geometry & 15
-        let originY = (geometry >> 4) & 15
-        let spacingX = (geometry >> 8) & 15
-        let spacingY = (geometry >> 12) & 15
-        let passWidth = (layout.width - originX + spacingX - 1) / spacingX
-        let stride = (passWidth * layout.pixelBits + 7) / 8
-        rowStart = layout.passOffsets[pass] + ((top - originY) / spacingY) * stride
-        x = (x - originX) / spacingX
+        return row * layout.stride * 8 + x * layout.pixelBits
     }
 
-    return rowStart * 8 + x * layout.pixelBits
+    let y = layout.adam7Height - row - 1
+    if y & 1 != 0 { return pngAdam7PixelBit!{6}(layout, x, y) }
+    if x & 1 != 0 { return pngAdam7PixelBit!{5}(layout, x, y) }
+    if y & 2 != 0 { return pngAdam7PixelBit!{4}(layout, x, y) }
+    if x & 2 != 0 { return pngAdam7PixelBit!{3}(layout, x, y) }
+    if y & 4 != 0 { return pngAdam7PixelBit!{2}(layout, x, y) }
+    if x & 4 != 0 { return pngAdam7PixelBit!{1}(layout, x, y) }
+    return pngAdam7PixelBit!{0}(layout, x, y)
 }
 
 // Pass rows retain their encoded bit order and their big-endian 16-bit samples.

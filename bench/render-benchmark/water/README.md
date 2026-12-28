@@ -42,7 +42,10 @@ swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
 `--physics-clock` runs whole CFL substeps with a bounded catch-up budget. The surface interpolates
 depth, discharge and transported foam between the last two solved states. Wet marks update on
 the physical clock. The interpolated texture needs 16 additional CPU bytes per cell while in use.
-Breaker shots still use their frame-driven foam and spray path.
+Breaker shots also fit the crest, entrain foam and update spray once per completed substep with
+this option. The fitted crest and live sprites use the latest solved poses. To capture the spray
+along with the surface, select `spray-detail` and add `--run-arg=--spray`. The `water-spray` row
+reports emitted and live droplet counts for a snapshot.
 
 ## Shallow-water solver baseline
 

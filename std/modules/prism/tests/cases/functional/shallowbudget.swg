@@ -156,18 +156,21 @@ func checkWaterBudget(simulation: *const ShallowWater, initial: f64, budget: Sha
         deref level = -Depth
     }
 
-    var simulation = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell}, bed)
-    let initial = waterVolume(ref simulation)
-    var budget: ShallowWaterBudget
-    expect simulation.advanceWithBudget(0.01, ref budget)
-    Swag.require(budget.substeps == 1 and budget.inflow == 0 and budget.outflow == 0)
-    Swag.require(Math.abs(budget.dryLoss - initial) < 1e-12 and waterVolume(ref simulation) == 0)
-    checkWaterBudget(ref simulation, initial, budget)
+    for reconstructWaves in [false, true]
+    {
+        var simulation = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell, reconstructWaves: reconstructWaves}, bed)
+        let initial = waterVolume(ref simulation)
+        var budget: ShallowWaterBudget
+        expect simulation.advanceWithBudget(0.01, ref budget)
+        Swag.require(budget.substeps == 1 and budget.inflow == 0 and budget.outflow == 0)
+        Swag.require(Math.abs(budget.dryLoss - initial) < 1e-12 and waterVolume(ref simulation) == 0)
+        checkWaterBudget(ref simulation, initial, budget)
 
-    var filling = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell, drag: 0,
-                                              west: {open: true, level: 0.40, inwardSpeed: 0.28}}, bed)
-    var fillingBudget: ShallowWaterBudget
-    expect filling.advanceWithBudget(0.20, ref fillingBudget)
-    Swag.require(fillingBudget.inflow > 0.04 and fillingBudget.outflow == 0)
-    checkWaterBudget(ref filling, initial, fillingBudget)
+        var filling = expect ShallowWater.create({width: 4, height: 3, cellSize: Cell, drag: 0, reconstructWaves: reconstructWaves,
+                                                  west: {open: true, level: 0.40, inwardSpeed: 0.28}}, bed)
+        var fillingBudget: ShallowWaterBudget
+        expect filling.advanceWithBudget(0.20, ref fillingBudget)
+        Swag.require(fillingBudget.inflow > 0.04 and fillingBudget.outflow == 0)
+        checkWaterBudget(ref filling, initial, fillingBudget)
+    }
 }

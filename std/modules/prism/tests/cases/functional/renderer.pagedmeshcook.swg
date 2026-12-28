@@ -113,17 +113,18 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
 
             if availability == .MissingAtRead
             {
-                // An evicted pack may have been replaced by another asset under
-                // disk pressure. Keep its resident cut for this activation.
-                Swag.require(mesh.packless and mesh.limitedCook and not mesh.request.isValid())
+                // The coarse cut remains drawable and no rebuild starts before the view needs detail.
+                Swag.require(mesh.packless and not mesh.limitedCook and not mesh.request.isValid())
                 Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount and cache.stats().published == published)
-                continue
+            }
+            else
+            {
+                Swag.require(mesh.packless and mesh.request.isValid())
+                Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount)
+                streaming.loader.waitFor(mesh.request)
+                requireCompleteCuts(streaming.loader.data(mesh.request), reference)
             }
 
-            Swag.require(mesh.packless and mesh.request.isValid())
-            Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount)
-            streaming.loader.waitFor(mesh.request)
-            requireCompleteCuts(streaming.loader.data(mesh.request), reference)
             renderer.setMeshLevelError(0)
             drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
             Swag.require(renderer.meshStreamingStats().drawnTriangles == reference.infos[0].indexCount / 3)
@@ -231,9 +232,14 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         if failWrite
         {
             streaming.followDemandOf(0)
-            Swag.require(mesh.packless and mesh.limitedCook and not mesh.request.isValid() and not mesh.head.isValid())
+            Swag.require(mesh.packless and not mesh.limitedCook and not mesh.request.isValid() and not mesh.head.isValid())
             Swag.require(cache.stats().localWriteFailures == 1)
             Swag.require(renderer.primitives[0].indexCount == reference.infos.back().indexCount)
+
+            renderer.setMeshLevelError(0)
+            drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
+            Swag.require(renderer.meshStreamingStats().drawnTriangles == reference.infos[0].indexCount / 3)
+            Swag.require(cache.stats().localWriteFailures == 1)
         }
         else
         {

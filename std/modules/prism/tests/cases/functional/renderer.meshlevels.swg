@@ -167,6 +167,103 @@ func checkCookedLevels(subdivisions: u32)
     checkCookedLevels(4)
 }
 
+// A mesh rebuilds evicted classic detail from its source when budget room returns. The pack
+// either disappeared after a successful cook or never fit in the cache in the first place.
+func checkPacklessDetail(cacheBudget: u64)
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 1, 3)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let scene = expect Scene.load(path, {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, localBudget: cacheBudget, racyWindow: 0}})
+    renderer.settings.shadows.enabled = false
+    renderer.setMeshLevelFade(0)
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    let mesh  = ref streaming.meshes[0]
+    let cache = unwrap renderer.cookCache
+    let allLevels = func(renderer: *Renderer)->bool
+    {
+        let mesh = streamedMesh(renderer, 0)
+        return mesh.levels.count >= 4 and mesh.resident == 0
+    }
+    var far = camera
+    far.distance = 1000
+    far.sceneRadius = 1000
+    drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
+    cache.waitPublications()
+    if cacheBudget
+    {
+        drawMeshesUntil(ref renderer, ref world, far, target, func(renderer: *Renderer)->bool => streamedMesh(renderer, 0).packless)
+        Swag.require(cache.stats().localCacheFull > 0 and not mesh.limitedCook, "cache pressure disabled an in-memory rebuild")
+    }
+
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, allLevels)
+    if not cacheBudget
+    {
+        drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool
+        {
+            let mesh = streamedMesh(renderer, 0)
+            return mesh.pack != null and mesh.stage == .Levels
+        })
+        Swag.require(mesh.localCook and File.exists(mesh.cookPath))
+    }
+
+    let pack = mesh.cookPath
+    expect renderer.render(ref world, camera, target, {})
+    let expected = renderer.meshStreamingStats().drawnTriangles
+    let before   = renderer.meshLevelBytes
+    var minimum  = 0_u64
+    for level in mesh.proxy until mesh.levels.count
+    {
+        minimum += mesh.levels[level].bytes
+    }
+
+    renderer.setMeshMemoryBudget(minimum)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool
+    {
+        let mesh = streamedMesh(renderer, 0)
+        return mesh.resident == mesh.proxy
+    })
+    Swag.require(renderer.meshLevelBytes == minimum and minimum < before)
+    Swag.require(renderer.meshStreamingStats().drawnTriangles > 0)
+    if not cacheBudget
+    {
+        expect File.delete(pack)
+        streaming.source.reopen(pack)
+    }
+
+    let beforeRecovery = cache.stats()
+    renderer.setMeshMemoryBudget(before + minimum)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => streamedMesh(renderer, 0).packless)
+    Swag.require(not mesh.limitedCook, "cache eviction permanently disabled recovery from the source")
+    drawMeshesUntil(ref renderer, ref world, camera, target, allLevels)
+    expect renderer.render(ref world, camera, target, {})
+    let recovered = renderer.meshStreamingStats().drawnTriangles
+    Console.printf("packless classic levels: cache budget %, % bytes after trim, restored % bytes and % triangles\n",
+                   cacheBudget, minimum, renderer.meshLevelBytes, recovered)
+    Swag.require(recovered == expected and recovered * 3 == scene.meshes[0].primitives[0].deferred.indexCount)
+    let afterRecovery = cache.stats()
+    Swag.require(renderer.meshLevelBytes == before and (pack.isEmpty() or not File.exists(pack)))
+    Swag.require(afterRecovery.published == beforeRecovery.published and afterRecovery.localCacheFull == beforeRecovery.localCacheFull)
+}
+
+#test
+{
+    checkPacklessDetail(0)
+    checkPacklessDetail(4096)
+}
+
 // A coplanar classic mesh can lose triangles at exactly zero position error.
 // A positive tolerance keeps the proxy, while zero streams and draws the original.
 #test

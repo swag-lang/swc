@@ -615,8 +615,8 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *Prim
     {
         cook.enqueuePack(cooked, dag, cache, context)
         let state = context.publication.state()
-        // A failed publication still delivers the decoded coarse cut. The
-        // renderer reports the receipt and keeps that cut for this activation.
+        // A failed publication still delivers the coarse cut. The renderer keeps it
+        // drawable and can rebuild finer cuts from the source as the view needs them.
         pagedPack = baseOnly and state != .Unqueued
         if baseOnly and not pagedPack and not context.isCancelled()
         {

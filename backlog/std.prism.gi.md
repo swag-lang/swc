@@ -2320,7 +2320,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   full-list and spatially restricted candidates from std.prism.gi.157.
 - Evidence: The primary budget excludes visibility queries. For 131,072 general probe hits and
   16 contributing lamps a single bounce could request 2,097,152 lamp visibility tests before
-  other paths.
+  other paths. At one hit, consecutive contributing lamps casting the same ray now share its
+  visibility in the probes, final gather and traced reflections. In the
+  [coincident-lamp fixture](../std/modules/prism/tests/cases/functional/shaderstages.traceprobes.swg),
+  64 coincident points share one query. A farther lamp on that ray and a lamp in a different
+  direction each keep their own visibility. The candidate scan still evaluates each lamp.
 - Done when: GI with 64 lights costs within 30% of the two-light control with matched mean light
   and no additional settled noise. Report shadow rays, candidate selection time, variance and
   bias on moving blockers, foliage and glossy receivers.

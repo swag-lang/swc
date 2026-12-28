@@ -97,6 +97,7 @@ impl Gatherer
         var incident: F32x3
         var meshShare = 1.0_f32
         var lamps = scene.lampsAt()
+        var visibility: LampVisibility
         var gatherSky = isAlone
         while true
         {
@@ -146,9 +147,20 @@ impl Gatherer
                 continue
             }
 
-            let origin = traceOffset(s.position, s.geometric, light.direction)
-            let reach  = fromSky ? light.distance : light.aim(s.position, origin)
-            incident += light.radiance * weight * .shareTo(origin, light.direction, reach)
+            var share = visibility.share
+            if fromSky or not visibility.matches(light.direction, light.distance)
+            {
+                let direction = light.direction
+                let origin    = traceOffset(s.position, s.geometric, direction)
+                let reach     = fromSky ? light.distance : light.aim(s.position, origin)
+                share = .shareTo(origin, light.direction, reach)
+                if not fromSky
+                {
+                    visibility = {direction, light.distance, share}
+                }
+            }
+
+            incident += light.radiance * weight * share
         }
 
         if .hasEmitters and meshShare > 0

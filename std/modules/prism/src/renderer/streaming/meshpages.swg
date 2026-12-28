@@ -187,7 +187,6 @@ struct MeshClusterLoad
 {
     mesh:        u32
     cluster:     u32
-    load:        bool     // Whether the memory plan keeps it.
     matchesPlan: bool     // Whether this row is already counted as matching the finished plan.
     priority:    f32      // Priority in the sampled cut, carried when the capture spans frames.
 }
@@ -910,14 +909,9 @@ private impl Renderer
         .meshPageDraws = #move original
     }
 
-    // Gives the clusters the views need the space left by the existing mesh plan, most needed
-    // first, until one does not fit: an ancestor is at least as needed as the clusters it stands
-    // in for and listed before them, so it keeps its place before them. A resident cluster no
-    // view needs is retained for `MeshStreaming.retention` plans after the last that needed it,
-    // after every needed cluster, so that a view coming back draws it without reading it again;
-    // the others are released, as are those the plan leaves out. The ready clusters that the
-    // upload budget admits are written in the order of the hierarchy, so that siblings arriving
-    // together lie next to each other in the page pool and draw as one range.
+    // Reserve room for drawable roots, then retain as much refinement as fits.
+    // Recently needed pages are considered after the current view. Ready clusters are
+    // written in hierarchy order on synchronous devices so siblings draw as one range.
     mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64, frame: StreamingFrameBudget) fail
     {
         .keepPreviousClusters(streaming)
@@ -927,56 +921,38 @@ private impl Renderer
             return
         }
 
+        let plan = ref .meshClusterPlan
         var candidateBytes = 0_u64
-        .meshClusterKeys.clear()
-        for ref load, number in streaming.clusterDemand
+        plan.entries.resize(streaming.clusterDemand.count)
+        for load, number in streaming.clusterDemand
         {
             let mesh    = ref streaming.meshes[load.mesh]
             let cluster = ref mesh.clusters.clusters[load.cluster]
-            load.load       = false
-            if mesh.stage == .Dormant or
-               not mesh.pack or
-               mesh.clustersFailed or
-               (mesh.priority <= 0 and not cluster.resident)
-            {
-                .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
-                continue
-            }
-
             if cluster.resident or cluster.uploadSequence
             {
                 candidateBytes += cluster.place.bytes
             }
 
-            .meshClusterKeys.add((cast(u64, ~orderedBits(cluster.priority)) << 32) | number)
+            plan.entries[number] = captureCluster(load, mesh, cluster)
         }
 
         let alreadyUsed = .meshAdmissionBytes() - candidateBytes
-        var remaining = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
-        var full      = false
-        Slice.sort(.meshClusterKeys.toSlice())
-        for key in .meshClusterKeys
-        {
-            let load    = ref streaming.clusterDemand[key & 0xFFFF_FFFF]
-            let dag     = ref streaming.meshes[load.mesh].clusters
-            let cluster = ref dag.clusters[load.cluster]
-            full = full or cluster.poolBytes() > remaining
-            if full
-            {
-                .dropMeshCluster(streaming, dag, load.cluster)
-                continue
-            }
+        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
+        plan.select(capacity)
 
-            remaining       -= cluster.poolBytes()
-            load.load       = true
+        for key in plan.order.toSlice()[plan.drop to]
+        {
+            let load = plan.entries[key & 0xFFFF_FFFF].load
+            let dag = ref streaming.meshes[load.mesh].clusters
+            .dropMeshCluster(streaming, dag, load.cluster)
         }
 
         .meshClusterUploads.clear()
-        for key in .meshClusterKeys
+        for key in plan.order.toSlice()[0 until plan.kept]
         {
-            let load = streaming.clusterDemand[key & 0xFFFF_FFFF]
+            let load = plan.entries[key & 0xFFFF_FFFF].load
             let mesh = ref streaming.meshes[load.mesh]
-            if load.load and not mesh.clustersFailed
+            if not mesh.clustersFailed
             {
                 .pumpMeshCluster(streaming, mesh, load, spent)
             }

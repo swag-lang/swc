@@ -11,9 +11,14 @@ func cameraDrawsPage(renderer: *Renderer)->bool => renderer.meshStreamingStats()
 func clusterDemandMet(renderer: *Renderer)->bool
 {
     let streaming = unwrap renderer.meshStreaming
-    for load in streaming.clusterDemand where load.load and not streaming.meshes[load.mesh].clusters.clusters[load.cluster].resident
+    let plan = ref renderer.meshClusterPlan
+    for key in plan.order.toSlice()[0 until plan.kept]
     {
-        return false
+        let load = plan.entries[key & 0xFFFF_FFFF].load
+        if not streaming.meshes[load.mesh].clusters.clusters[load.cluster].resident
+        {
+            return false
+        }
     }
 
     return cameraDrawsPage(renderer)
@@ -1303,9 +1308,6 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     planner.entries.add({bytes: 8, resident: true, needsDrop: true})
     planner.entries.add({bytes: 8})
     planner.entries.add({bytes: 8, resident: true, needsDrop: true})
-    planner.order.add(2)
-    planner.order.add(1)
-    planner.order.add(0)
     planner.select(16)
     Swag.require(planner.kept == 1 and planner.order[0] == 1)
     Swag.require(planner.drop == 1 and planner.order.toSlice() == [1, 2])
@@ -1318,22 +1320,14 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
     const ColdPages = 32_000
     var planner: ClusterPlanner
     planner.entries.reserve(ColdPages + 1)
-    planner.order.reserve(ColdPages + 1)
     for index in ColdPages + 1
     {
         planner.entries.add({load: {cluster: cast(u32, index)}, bytes: 8})
-        planner.order.add(index)
     }
 
     planner.select(8)
     Swag.require(planner.kept == 1 and planner.order[0] == 0)
     Swag.require(planner.drop == planner.order.count, "cold pages delayed the fitting root")
-
-    planner.order.clear()
-    for index in ColdPages + 1
-    {
-        planner.order.add(index)
-    }
 
     // Rejected work with a live read or upload must still pass through device retirement.
     planner.entries[1].needsDrop = true
@@ -1563,4 +1557,96 @@ private impl Renderer
     source.advance()
     loader.pump(ref delivered)
     Swag.require(loader.state(first.request) == .Ready and loader.state(classic) == .Ready and loader.state(other) == .Reading)
+}
+
+// A partial root cannot provide coverage. Spend the room on a complete independent root.
+#test
+{
+    const LargePage = 4096_u64
+    const SmallPage = 2048_u64
+    var payload: Array!{u8}
+    payload.resize(LargePage)
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.addRaw(7, "root-left", [payload.toSlice()], [], 1)
+    writer.addRaw(7, "root-right", [payload.toSlice()], [], 1)
+    writer.addRaw(7, "small", [payload.toSlice()[0 until SmallPage]], [], 1)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+
+    for dependent in [false, true]
+    {
+        var source: FakeSource
+        source.add("roots.pack", cast(string, bytes.toSlice()))
+        var device: RecordingDevice
+        var renderer = expect Renderer.create(ref device, {quality: .Reference})
+        let streaming = MeshStreaming.create(null, false)
+        defer
+        {
+            streaming.loader.abandon()
+            source.flush()
+            Memory.delete(streaming)
+        }
+
+        streaming.meshes.resize(dependent ? 1 : 2)
+        for ref mesh in streaming.meshes
+        {
+            mesh.stage = .Levels
+            mesh.priority = 1
+            let pack = Memory.new!{Streaming.Pack.Source}()
+            pack.open(index, "roots.pack", ref source, localCook: true)
+            mesh.pack = pack
+        }
+
+        let first = ref streaming.meshes[0].clusters
+        if dependent
+        {
+            first.groups.add({firstChild: 2, childCount: 1, poolBytes: SmallPage})
+        }
+
+        first.groups.add({firstChild: 0, childCount: 2, poolBytes: 2 * LargePage})
+        first.clusters.add({resource: index.find("root-left"), bytes: LargePage, group: first.root()})
+        first.clusters.add({resource: index.find("root-right"), bytes: LargePage, group: first.root()})
+        let smallMesh = dependent ? 0_u32 : 1_u32
+        let smallPage = dependent ? 2_u32 : 0_u32
+        let small = ref streaming.meshes[smallMesh].clusters
+        if not dependent
+        {
+            small.groups.add({firstChild: 0, childCount: 1, poolBytes: SmallPage})
+        }
+
+        small.clusters.add({resource: index.find("small"), bytes: SmallPage, group: 0})
+        streaming.wantCluster(0, 0, 10)
+        streaming.wantCluster(0, 1, 10)
+        streaming.wantCluster(smallMesh, smallPage, 1)
+        var spent = 0_u64
+        expect renderer.pumpMeshClusters(streaming, LargePage + SmallPage, ref spent, {})
+        Console.printf("cluster root admission: dependent %, big first %, big second %, small %\n",
+                       dependent, first.clusters[0].request.isValid(), first.clusters[1].request.isValid(),
+                       small.clusters[smallPage].request.isValid())
+        Swag.require(not first.clusters[0].request.isValid() and not first.clusters[1].request.isValid())
+        Swag.require(small.clusters[smallPage].request.isValid() == not dependent)
+    }
+}
+
+// A single oversized root does not spend the remaining space or enable its descendants.
+#test
+{
+    const KiB = 1024_u64
+    for dependent in [false, true]
+    {
+        var planner: ClusterPlanner
+        planner.entries.add({load: {mesh: 0, priority: 2}, bytes: 80 * KiB,
+                             rank: 0, rootPages: 1, needsRoot: true})
+        planner.entries.add({load: {mesh: dependent ? 0_u32 : 1_u32, cluster: 1, priority: 1},
+                             bytes: 16 * KiB, rank: 1, rootPages: dependent ? 0_u32 : 1_u32, needsRoot: true})
+        planner.select(64 * KiB)
+        Swag.require(planner.kept == (dependent ? 0 : 1))
+        if not dependent
+        {
+            Swag.require((planner.order[0] & 0xFFFF_FFFF) == 1)
+        }
+
+        planner.select(96 * KiB)
+        Swag.require(planner.kept == 2)
+    }
 }

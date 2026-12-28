@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Reflection
 
@@ -86,7 +87,7 @@ func attributes(value: maybe *const Swag.TypeValue, attribute: maybe typeinfo)->
 // Returns every instance of `attribute` attached to a borrowed field.
 #[ConstExpr]
 func attributes(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
-    where result from nothing
+    where result from field
 {
     if not field
     {

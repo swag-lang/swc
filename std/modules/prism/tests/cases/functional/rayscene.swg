@@ -336,6 +336,62 @@ using Core, Core.Math
     Swag.require(renderer.rayScene.probePlacementHash() != newGeometry)
 }
 
+// Changing a transform inside identical bounds updates the traced instance without rebuilding
+// or uploading the top-level BVH. A later move outside the old bounds must update both.
+#test
+{
+    let scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let settings = RenderSettings{globalIllumination: {enabled: true}}
+    expect renderer.upload(ref scene, [settings])
+    var world: RenderWorld
+    world.extract(ref scene)
+    let moved = world.instanceOf(0)
+    for i in 12
+    {
+        discard world.add(0, Matrix4x4.createTranslation({2 + 2 * cast(f32, i), 0, 0}))
+    }
+
+    var camera: OrbitCamera
+    camera.target = {1000, 1000, 1000}
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let nodeBuffer = rays.tlasNodeArray.buffer
+    let instanceBuffer = rays.instanceArray.buffer
+    let root = rays.tlasNodes[0]
+    let before = device.bufferWrites.count
+    let revision = rays.instanceRevision
+    world.setTransform(moved, Matrix4x4.createScale({-1, 1, -1}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.instanceRevision != revision and Memory.bytesEqual(ref root, ref rays.tlasNodes[0]))
+    Swag.require(rays.tlasNodeArray.buffer.id == nodeBuffer.id)
+    var uploadedInstance = false
+    for write in device.bufferWrites[before until device.bufferWrites.count]
+    {
+        Swag.require(write.buffer != nodeBuffer.id)
+        uploadedInstance = uploadedInstance or write.buffer == instanceBuffer.id
+    }
+
+    Swag.require(uploadedInstance)
+    for index, leaf in rays.instanceOrder where index == 0
+    {
+        Swag.require(rays.ordered[leaf].toWorld[0].x == -1)
+    }
+
+    world.setTransform(moved, Matrix4x4.createTranslation({-30, 0, 0}))
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    Swag.require(rays.tlasNodes[0].lo.x == -30.5)
+    let uploaded = device.contents[rays.tlasNodeArray.buffer.id - 1].toSlice()
+    let size = rays.tlasNodes.count * #sizeof(Gpu.BvhNode)
+    Swag.require(uploaded.count >= size and Memory.compare(uploaded.buffer, rays.tlasNodes.toSlice().buffer, size) == 0)
+}
+
 // The raster grid and traced table select the same tinted sources across ties, solar replacement
 // and changes at the four-light cutoff.
 #test

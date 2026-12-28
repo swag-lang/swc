@@ -3440,6 +3440,11 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Tags: #optim #gpu #rendering #3d
 - Evidence: RayScene.place skips stable revisions but scans world slots after a revision. One
   changed primitive placement can rebuild the entire top-level BVH and reorder every record.
+- Progress: An instance edit that leaves all placement boxes byte-identical preserves the software
+  hierarchy and leaf order. Instance records still reach the GPU, while an actual bounds or count
+  change rebuilds and uploads the hierarchy. In a Release fixture rotating one symmetric cube among
+  1,000,000 placements, median CPU placement preparation fell from 498 to 89 ms and p95 from
+  614 to 112 ms. The avoided hierarchy upload was 17.5 MiB. The placement scan still runs.
 - Next: Accept generation-checked dirty placements from the host. Separate transforms, masks,
   materials and topology. Map leaves to stable records, refit dirty ancestors and coalesce writes.
   Compare against full builds on sparse worlds at 10k, 100k and 1M placements with camera only, one

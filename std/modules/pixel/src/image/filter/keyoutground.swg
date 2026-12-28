@@ -2,6 +2,12 @@
 
 using Core
 
+#[Swag.Inline]
+internal func keyOutByteAlpha(projection, inverseLength: f32, alpha: u8)->u8
+{
+    return cast(u8, Math.saturate(projection * inverseLength) * cast(f32, alpha))
+}
+
 public impl Image
 {
     // Turns the flat `ground` of a two-color mark into transparency, keeping the glyph.
@@ -67,7 +73,7 @@ public impl Image
         }
 
         let bgra = .pixelFormat == .BGRA8
-        var axis: [8] f32
+        var axis: [7] f32
         axis[0] = cast(f32, (bgra ? ground.b : ground.r))
         axis[1] = cast(f32, ground.g)
         axis[2] = cast(f32, (bgra ? ground.r : ground.b))
@@ -75,7 +81,6 @@ public impl Image
         axis[4] = dg
         axis[5] = bgra ? dr : db
         axis[6] = 1.0 / len2
-        axis[7] = cast(f32, (bgra ? foreground.b : foreground.r))
 
         var front: [3] u8
         front[0] = bgra ? foreground.b : foreground.r
@@ -86,14 +91,14 @@ public impl Image
         .transformPixels(ref params)
         {
             let p = cast(*#decltype(params), unwrap userData)
-            let t = ((cast(f32, pix[0]) - p.axis[0]) * p.axis[3] +
-                     (cast(f32, pix[1]) - p.axis[1]) * p.axis[4] +
-                     (cast(f32, pix[2]) - p.axis[2]) * p.axis[5]) * p.axis[6]
+            let projection = (cast(f32, pix[0]) - p.axis[0]) * p.axis[3] +
+                             (cast(f32, pix[1]) - p.axis[1]) * p.axis[4] +
+                             (cast(f32, pix[2]) - p.axis[2]) * p.axis[5]
 
             pix[0] = p.front[0]
             pix[1] = p.front[1]
             pix[2] = p.front[2]
-            pix[3] = cast(u8, (Math.saturate(t) * cast(f32, pix[3])))
+            pix[3] = keyOutByteAlpha(projection, p.axis[6], pix[3])
         }
     }
 }

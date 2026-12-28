@@ -87,9 +87,21 @@ using Core
     work.require("fix -s --edits out", "error[cmd_err_invalid_file]: cannot use file 'out': it holds no edit record\nhelp: save the compiler output that reports 'edit' lines\nexit 4\n")
 
     // Its text cannot be read back.
-    work.add("out", Format.toString("a:1:1-2: edit: replace bytes 0-1 of source % with '\\x0A'\nb:1:1-2: edit: replace bytes 1-1 of source % with '-'\n", digest, digest).toString())
+    work.add("out", Format.toString("a:1:1-2: edit: replace bytes 0-1 of source % with '\\x01'\nb:1:1-2: edit: replace bytes 1-1 of source % with '-'\n", digest, digest).toString())
     work.require("fix --edits out", "Applied:\n  b: 1 edit\n  Left out: 1 edit, whose text is not printable ASCII\ncommand ok: fix sources\nexit 0\n")
     Swag.require(work.text("a") == Text and work.text("b") == "0-123456789")
+}
+
+// A saved syntax report can migrate both old interface terminators and same-line separators.
+#test
+{
+    var work: DriverWorkspace
+    work.add("old.swg", "#[Swag.Foreign(\"provider\", \"first\")] func first()->s32;\nfunc next()->s32 { let n = 2; return n }\n")
+    let report = work.run("syntax -f old.swg -s")
+    work.add("out", report)
+    work.require("fix --edits out", "Applied:\n  old.swg: 2 edits\ncommand ok: fix sources\nexit 0\n")
+    Swag.require(work.text("old.swg") == "#[Swag.Foreign(\"provider\", \"first\")] func first()->s32\nfunc next()->s32 { let n = 2\n return n }\n")
+    Swag.require(Utf8.endsWith(work.run("syntax -f old.swg -s").toString(), "exit 0\n"))
 }
 
 // The places of the compiler are shown without any source.
@@ -120,18 +132,18 @@ using Core
 #test
 {
     var work: DriverWorkspace
-    work.add("a.swg", "#main { f(\"x\"); let r = 1 / 0 }\n")
+    work.add("a.swg", "#main { f(\"x\")\n    let r = 1 / 0 }\n")
     work.add("b.swg", "\nfunc f(value: s32) { discard value }\n")
     let output = work.run("sema -f a.swg -f b.swg")
     const Expected =
         """
             a.swg:1:11-14: error[sema_err_cannot_cast]: argument 1 for call to 'f' has type 'string', but parameter 'value' needs 's32'
-                #main { f("x"); let r = 1 / 0 }
+                #main { f("x")
             b.swg:2:8-13: note: parameter 'value' of 'f' is declared here
                 func f(value: s32) { discard value }
-            a.swg:1:27-28: error[safety_err_division_zero]: division by zero
-                #main { f("x"); let r = 1 / 0 }
-                1:29-30: zero divisor is here
+            a.swg:2:15-16: error[safety_err_division_zero]: division by zero
+                let r = 1 / 0 }
+                2:17-18: zero divisor is here
 
             """
     Swag.require(Utf8.startsWith(cast([..] const u8, output), Expected), output.toString())

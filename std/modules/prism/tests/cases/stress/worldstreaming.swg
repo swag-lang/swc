@@ -2,6 +2,67 @@
 
 using Core, Core.Math
 
+// Reuses holes around live instances and extends the world. The parallel copy must
+// publish every slot in placement order with its new generation and offset.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Count = 32_769_u64
+    var scene = texturedSquares(1, {})
+    scene.roots.clear()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+
+    let pose = Matrix4x4.createIdentity()
+    let hole = world.add(0, pose)
+    let kept = world.add(0, pose)
+    world.remove(hole)
+    var placements: Array!{StreamCellPlacement}
+    placements.reserve(Count)
+    for index in Count
+    {
+        placements.add({0, Matrix4x4.createTranslation({cast(f32, index), 0, 0})})
+    }
+
+    let coordinate = WorldCell{2, -3}
+    let cellId     = coordinate.id()
+    let offset     = Vector3{48, 0, -72}
+    expect cells.setGridOrigin({}, 24)
+    expect cells.prefetchCell(coordinate, placements.toSlice())
+    var previous: InstanceHandle = hole
+    for pass in 4
+    {
+        var budget = WorldCellActivationBudget{Count, Swag.U64.Max}
+        Swag.require(cells.prepareActivation(cellId, ref budget) and world.instanceCount() == 1)
+        let before = world.changeCursor()
+        Swag.require(cells.setVisible(cellId, true) and world.instanceCount() == Count + 1)
+        let instances = (unwrap cells.cells.tryFind(cellId)).value.instances.toSlice()
+        Swag.require(world.contains(kept) and not world.contains(previous) and instances[0].slot == hole.slot)
+        if pass
+        {
+            var changed: Array!{u32}
+            Swag.require(world.changedSlots(before, ref changed) and changed.count == Count)
+            for instance, index in instances
+            {
+                Swag.require(changed[index] == instance.slot)
+            }
+        }
+
+        for instance, index in instances
+        {
+            Swag.require(world.contains(instance) and world.transform(instance) == placements[index].translated(offset))
+        }
+
+        previous = instances[0]
+        Swag.require(cells.setVisible(cellId, false) and world.instanceCount() == 1 and not world.contains(previous))
+    }
+}
+
 // Repeated boundary crossings and jumps keep only the current corridor active. The catalog
 // would exceed the geometry budget if every cell kept its first drawable geometry.
 #[Swag.TestTag("stress")]

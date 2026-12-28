@@ -94,7 +94,6 @@ impl Formatter
         }
 
         arrangeCaseBlanks(model)
-        removeRedundantSemicolons(model)
         arrangeComments(model)
         arrangeColumns(model)
         model.render(ref .output)

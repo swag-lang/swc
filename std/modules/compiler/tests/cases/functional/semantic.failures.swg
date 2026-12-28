@@ -437,7 +437,7 @@ using Core
 #test
 {
     // No debugger looks at a program that the compiler runs.
-    expectTrap("#main { Swag.print(1); Swag.breakpoint(); Swag.print(2) }", .Breakpoint, 1, 29)
+    expectTrap("#main { Swag.print(1)\n    Swag.breakpoint()\n    Swag.print(2) }", .Breakpoint, 2, 10)
 }
 
 // The subject of a `with` is checked before its block.
@@ -447,10 +447,11 @@ using Core
         """
             struct P { a: s32 }
             struct S { p: maybe *P }
-            #main { var s: S; with s.p { .a = 4 } }
+            #main { var s: S
+                with s.p { .a = 4 } }
 
             """
-    expectTrap(source, .NullAddress, 3, 25)
+    expectTrap(source, .NullAddress, 4, 11)
 }
 
 // A call that fails runs the deferred ones, which do not change that its result can be ignored.
@@ -460,7 +461,8 @@ using Core
         """
             struct Wrong { message: string }
             #[Swag.Discardable]
-            func write(x: s32)->s32 fail { if x == 3 { fail Wrong{"no"} }; return 1 }
+            func write(x: s32)->s32 fail { if x == 3 { fail Wrong{"no"} }
+                return 1 }
             func remove(x: s32) fail { if x == 2 { fail Wrong{"no"} } }
             func go() fail
             {
@@ -485,7 +487,8 @@ using Core
         """
             struct C { s: maybe *H }
             impl C { mtd v()->s32 { return .s ? .s.value : 0 } }
-            #main { var c: C; Swag.print(c.v()) }
+            #main { var c: C
+                Swag.print(c.v()) }
             """
     let expected =
         """1:22 sema_err_unknown_symbol: unknown name 'H'"""
@@ -532,7 +535,8 @@ using Core
     let checks = SourceFile.fromText("checks.swg", """
         func check(x: s32) fail { if x < 0 { fail x } }
         #[Swag.Macro]
-        func checked(x: s32)->s32 fail { try check(x); return x }
+        func checked(x: s32)->s32 fail { try check(x)
+            return x }
         """)
     let user   = SourceFile.fromText("user.swg", """
         func first(x: s32)->s32 => ((x + 1) * 2 + (x + 3) * 4) - ((x + 5) * 6 + (x + 7) * 8)

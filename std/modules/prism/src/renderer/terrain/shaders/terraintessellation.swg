@@ -100,7 +100,7 @@ private func terrainHeightDetail(push: TerrainTessellationPush, a, d, weights: F
     return terrainMaterialHeight(push, layers, paint, params, point, dx, dz, axes)
 }
 
-private func terrainGridBasis(push: TerrainTessellationPush, x, z: u32)->[4] F32x4
+private func terrainGridBasis(push: TerrainTessellationPush, x, z: u32, readPaint: bool)->[4] F32x4
 {
     let side   = push.quads + 1
     let factor = push.factor
@@ -124,7 +124,7 @@ private func terrainGridBasis(push: TerrainTessellationPush, x, z: u32)->[4] F32
     let d = source[first * 3 + 1] * aMix + source[b * 3 + 1] * bMix + source[c * 3 + 1] * cMix
     let t = source[first * 3 + 2] * aMix + source[b * 3 + 2] * bMix + source[c * 3 + 2] * cMix
     var weights: F32x4
-    if push.writePaint != 0
+    if readPaint
     {
         let paint   = bufferAt!{F32x4}(push.paint)
         weights = paint[first] * aMix + paint[b] * bMix + paint[c] * cMix
@@ -150,7 +150,7 @@ func bakeTerrainDetail(push: TerrainTessellationPush)
     var height: f32
     if fade > 0
     {
-        let basis = terrainGridBasis(push, x, z)
+        let basis = terrainGridBasis(push, x, z, true)
         let source = bufferAt!{F32x4}(push.source)
         let across = (push.quads + 1) * 3 + 1
         let step = cast(F32x2, [source[4].z - source[1].z, source[across].w - source[1].w]) / cast(f32, push.factor)
@@ -162,7 +162,7 @@ func bakeTerrainDetail(push: TerrainTessellationPush)
 
 private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)->[3] F32x4
 {
-    let basis = terrainGridBasis(push, x, z)
+    let basis = terrainGridBasis(push, x, z, push.writePaint != 0)
     var a = basis[0]
     var d = basis[1]
     let side  = dense + 1

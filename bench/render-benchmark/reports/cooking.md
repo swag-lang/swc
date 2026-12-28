@@ -140,6 +140,22 @@ same settled counts as the immediate path (320, 879, 2,831 and 318). No view end
 missing cell. One moving panorama frame was still awaiting a cell, and all streamed mesh and
 image allocations were released at teardown.
 
+#### Publishing the prepared slots
+
+Four paired runs compared sequential and parallel publication of the same prepared
+100,000-placement cell. Each process used three runtime workers with affinity to four logical
+CPUs. The two versions alternated order and each yielded 100 warm samples. The parallel copy
+uses short disjoint ranges and initializes the large new slot columns as it fills them.
+
+| Publication | Warm p50 | Warm p95 | Warm p99 | Cold range, four samples |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential | 5.13 ms | 9.92 ms | 39.08 ms | 12.36–30.12 ms |
+| Parallel | 3.68 ms | 8.22 ms | 38.99 ms | 10.17–13.49 ms |
+
+The paired runs measure only the final slot copy, including growth. The publication p99
+still exceeds 16.67 ms on this host. The stress case verifies the recorded slot order and
+handle generations across a mixture of holes and new slots.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

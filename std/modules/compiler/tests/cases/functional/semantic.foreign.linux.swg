@@ -159,7 +159,10 @@ using Core
         #[Swag.NoReturn]
         func f(x: bool)
         {
-        if x { return; }
+        if x
+        {
+            return
+        }
         unreachable
         }
         #[Swag.NoReturn]
@@ -177,10 +180,10 @@ using Core
             5:6 sema_err_foreign_cannot_have_body: a function marked with '#[Swag.Foreign]' cannot have a body
             6:31 sema_err_foreign_invalid_callconv: '#[Swag.Foreign]' does not support this calling convention; [help] use 'Swag.CallConv.C', 'Swag.CallConv.WindowsX64', or 'Swag.CallConv.Swag'
             8:26 sema_err_calling_convention_invalid_callconv: '#[Swag.CallingConvention]' does not support this calling convention; [help] use 'Swag.CallConv.C', 'Swag.CallConv.WindowsX64', or 'Swag.CallConv.Swag'
-            21:11 sema_err_noreturn_return_type: '#[Swag.NoReturn]' needs a function without a return type, found 's32'; [help] remove the return type, since no caller ever receives a result
-            15:8 sema_err_noreturn_return: 'return' cannot leave function 'f', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again
-            19:6 sema_err_noreturn_reaches_end: function 'h' is marked '#[Swag.NoReturn]', but can reach its end; [help] call a terminating function on the path shown, or remove '#[Swag.NoReturn]' if the function can return
-            19:10 sema_note_function_continues: the function can reach its end from here
+            24:11 sema_err_noreturn_return_type: '#[Swag.NoReturn]' needs a function without a return type, found 's32'; [help] remove the return type, since no caller ever receives a result
+            17:5 sema_err_noreturn_return: 'return' cannot leave function 'f', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again
+            22:6 sema_err_noreturn_reaches_end: function 'h' is marked '#[Swag.NoReturn]', but can reach its end; [help] call a terminating function on the path shown, or remove '#[Swag.NoReturn]' if the function can return
+            22:10 sema_note_function_continues: the function can reach its end from here
 
             """)
 }
@@ -191,7 +194,7 @@ using Core
     let source =
         """
             #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
-            func strtol(text: *const u8, last: maybe **const u8, base: s32)->s64;
+            func strtol(text: *const u8, last: maybe **const u8, base: s32)->s64
             #main
             {
                 let text = "42x"
@@ -233,7 +236,8 @@ using Core
             for i in 5 { bytes[i] = cast(u8, 'a'_u8 + cast(u8, labs(-cast(s64, i)))) }
             return cast(string, bytes[0 to 4])
             }
-            const Sides = #run { var shape = Square{4}; return count(ref shape) }
+            const Sides = #run { var shape = Square{4}
+                return count(ref shape) }
             #main { Swag.print(Text, Sides, "\n") }
             """
     expectOutput(source, "abcde4\n")
@@ -252,11 +256,15 @@ using Core
             #[Swag.CallingConvention(.C)]
             {
             func area(k: s32, p: Two, f: f64)->s32 => k * p.x + p.y + cast(s32, f)
-            func other(k: s32, p: Two, f: f64)->s32 { discard k; discard f; return p.x - p.y }
+            func other(k: s32, p: Two, f: f64)->s32 { discard k
+                discard f
+                return p.x - p.y }
             func mixed(m: Mix, t: string, o: One)->u64 => cast(u64, m.a) + cast(u64, m.b) + t.count + o.v
             func make(x: s32)->Two => {x, x + 1}
             func half(x: Far)->One => {cast(u8, x.a + x.b)}
-            func write(p: Two)->s32 { var q = p; q.x += 1; return q.x }
+            func write(p: Two)->s32 { var q = p
+                q.x += 1
+                return q.x }
             func large(x: s64)->Big => {x, x + 1, x + 2}
             alias A = func(s32, Two, f64)->s32
             alias B = func(Mix, string, One)->u64
@@ -285,7 +293,8 @@ using Core
         """
             struct Pair { a, b: s64 }
             #[Swag.CallingConvention(.C)] func g()->Pair => {1, 2}
-            #main { let b = ref g; Swag.print(b().b) }
+            #main { let b = ref g
+                Swag.print(b().b) }
             """
     expectCompiledOutput(wide, "2")
 }
@@ -318,7 +327,7 @@ using Core
 {
     func sourceOf(attributes, tail: string)->String
     {
-        return Format.toString("struct Parts { quotient, rest: s64 }\n%\nfunc ldiv(a, b: s64)->Parts\n%\n#main { let v = ldiv(17, 5); Swag.print(v.quotient, v.rest) }", attributes, tail)
+        return Format.toString("struct Parts { quotient, rest: s64 }\n%\nfunc ldiv(a, b: s64)->Parts\n%\n#main { let v = ldiv(17, 5)\n    Swag.print(v.quotient, v.rest) }", attributes, tail)
     }
 
     const Library = "Swag.Foreign(\"libc.so.6\")"

@@ -133,7 +133,9 @@ struct GraphResourceEntry
     nextRelease:  u32                    // One past the next transient released after the same pass.
     importState:  ResourceState          // State an imported resource enters and leaves the frame in.
     state:        GraphState             // State while the frame's barriers are computed.
-    lastPass:     u32                    // One more than the last live pass whose barriers used it.
+    lastPass:     u32                    // One more than the last pass whose uses were combined.
+    mainPass:     u32                    // One more than the last pass that used the main image or buffer.
+    depthPass:    u32                    // One more than the last pass that used a target's depth image.
     firstLive:    u32                    // One more than the first live pass that uses a transient resource.
     lastLive:     u32                    // One more than the last live pass that uses a transient resource.
     queues:       u32                    // One bit per queue its live passes run on.
@@ -141,16 +143,16 @@ struct GraphResourceEntry
     heap:         u32                    // One more than the heap a placed resource takes a range of.
     offset:       u64                    // Offset of a placed resource in its heap.
     aliased:      bool                   // Whether the range of a placed resource held another resource before.
-    touched:      u32                    // Images the barriers of the frame moved: one for color, two for depth.
 }
 
 // State of one resource as the barriers of the frame leave it.
 struct GraphState
 {
-    main:   ResourceState     // Only image of a buffer or texture, or color image of a target.
-    depth:  ResourceState     // Depth image of a target.
-    stages: ShaderStages      // Stages of a shader state of `main`.
-    queue:  QueueKind         // Queue that last used the resource.
+    main:       ResourceState     // State of a buffer, a texture or the color images of a target.
+    depth:      ResourceState     // Depth image of a target.
+    stages:     ShaderStages      // Stages of a shader state of `main`.
+    mainQueue:  QueueKind         // Queue that last used `main`.
+    depthQueue: QueueKind         // Queue that last used `depth`.
 }
 
 // One pass declared for the frame.
@@ -1165,8 +1167,9 @@ private impl RenderGraph
 
         for ref resource in .resources
         {
-            resource.lastPass = 0
-            resource.touched  = 0
+            resource.lastPass  = 0
+            resource.mainPass  = 0
+            resource.depthPass = 0
             if resource.imported
             {
                 resource.state = {main: resource.importState, depth: .DepthWrite}
@@ -1235,26 +1238,24 @@ private impl RenderGraph
             history.states[resource.previous ? 1 - history.current : history.current] = resource.state
         }
 
-        // Imported resources leave the frame in the state they entered it in.
-        for ref resource in .resources where resource.imported and resource.lastPass
+        // Restore each imported image or buffer on the queue that used it last.
+        for ref resource in .resources where resource.imported
         {
-            let pass  = resource.lastPass - 1
-            let queue = .passes[pass].queue
-            if resource.state.main != resource.importState
+            if resource.mainPass and resource.state.main != resource.importState
             {
                 var barrier = .barrierOf(resource, .Color, resource.state.main, resource.importState)
                 barrier.beforeStages = resource.state.stages
-                barrier.fromQueue    = queue
-                barrier.toQueue      = queue
-                .addPostBarrier(pass, barrier)
+                barrier.fromQueue    = resource.state.mainQueue
+                barrier.toQueue      = resource.state.mainQueue
+                .addPostBarrier(resource.mainPass - 1, barrier)
             }
 
-            if resource.kind == .Target and resource.state.depth != .DepthWrite
+            if resource.depthPass and resource.state.depth != .DepthWrite
             {
                 var barrier = .barrierOf(resource, .Depth, resource.state.depth, .DepthWrite)
-                barrier.fromQueue = queue
-                barrier.toQueue   = queue
-                .addPostBarrier(pass, barrier)
+                barrier.fromQueue = resource.state.depthQueue
+                barrier.toQueue   = resource.state.depthQueue
+                .addPostBarrier(resource.depthPass - 1, barrier)
             }
         }
     }
@@ -1333,8 +1334,7 @@ private impl RenderGraph
                 }
             }
 
-            resource.lastPass    = pass + 1
-            resource.state.queue = passEntry.queue
+            resource.lastPass = pass + 1
         }
     }
 
@@ -1438,11 +1438,16 @@ private impl RenderGraph
     // the content visible to, and a use on another queue.
     mtd transition(resource: *GraphResourceEntry, aspect: TargetAspect, state: ResourceState, stages: ShaderStages, pass: u32)
     {
-        let current   = aspect == .Depth ? resource.state.depth : resource.state.main
-        let seen      = aspect == .Depth ? ShaderStages.All : resource.state.stages
+        let depth     = aspect == .Depth
+        let current   = depth ? resource.state.depth : resource.state.main
+        let seen      = depth ? ShaderStages.All : resource.state.stages
+        let lastPass  = depth ? ref resource.depthPass : ref resource.mainPass
+        let lastQueue = depth ? ref resource.state.depthQueue : ref resource.state.mainQueue
+        let previous  = deref lastPass
         let queue     = .passes[pass].queue
-        let firstUse  = resource.lastPass == 0
-        let usedQueue = firstUse ? queue : resource.state.queue
+        let usedQueue = previous ? deref lastQueue : queue
+        deref lastPass  = pass + 1
+        deref lastQueue = queue
         if current == state and not state.isWrite() and covers(seen, stages) and usedQueue == queue
         {
             return
@@ -1455,23 +1460,20 @@ private impl RenderGraph
         // A transient resource never reads what the previous user of its pooled resource left,
         // nor the current image of a history what it held two frames ago. The first barrier of
         // each image of a placed resource also waits for the resources that used its range.
-        let image = aspect == .Depth ? 2_u32 : 1_u32
-        let fresh = (resource.touched & image) == 0
-        resource.touched       |= image
-        barrier.discardContent = fresh and resource.discardFirst
-        barrier.aliased        = fresh and resource.aliased
+        barrier.discardContent = not previous and resource.discardFirst
+        barrier.aliased        = not previous and resource.aliased
         if usedQueue != queue
         {
             // Released after the last pass of the other queue, acquired here, and this
             // submission waits for that one.
             barrier.fromQueue = usedQueue
             barrier.toQueue   = queue
-            .addPostBarrier(resource.lastPass - 1, barrier)
-            .waits.add(GraphWait{pass, resource.lastPass - 1})
+            .addPostBarrier(previous - 1, barrier)
+            .waits.add(GraphWait{pass, previous - 1})
         }
 
         .barriers.add(barrier)
-        if aspect == .Depth
+        if depth
         {
             resource.state.depth = state
         }
@@ -2142,7 +2144,7 @@ private impl RenderGraph
             // A placed resource starts undefined: its first barrier discards what the memory holds.
             var pooled = PooledResource{kind: resource.kind, desc: resource.desc, textureDesc: resource.textureDesc, bufferDesc: resource.bufferDesc,
                                         heap: resource.heap, offset: resource.offset, size: resource.memory.size,
-                                        state: {main: .Undefined, depth: .Undefined, queue: queue}}
+                                        state: {main: .Undefined, depth: .Undefined, mainQueue: queue, depthQueue: queue}}
             switch resource.kind
             {
             case .Target:  pooled.handle = try device.placeTarget(resource.desc, heap.handle, resource.offset)
@@ -2248,7 +2250,8 @@ private impl RenderGraph
         for ref pooled, index in .pool where not pooled.held and
                                              not pooled.heap and
                                              pooled.kind == resource.kind and
-                                             pooled.state.queue == queue
+                                             pooled.state.mainQueue == queue and
+                                             (pooled.kind != .Target or pooled.state.depthQueue == queue)
         {
             var same: bool
             switch resource.kind

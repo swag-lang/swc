@@ -383,15 +383,16 @@ impl MeshCutRequests
         // Streaming keeps the topology until clear joins this work. Residency changes leave the page descriptors alone.
         .input = {mesh.pack, mesh.clusters.groups.toSlice(), mesh.clusters.clusters.toSlice(),
                          slot.threshold, priority, mesh.profileName}
-        scheduler.submit(ref .work, func|queue, scheduler, loader|()
+        let prepareBounds = streaming.prepareBounds
+        scheduler.submit(ref .work, func|queue, scheduler, loader, prepareBounds|()
         {
             let span = scheduler.beginWork("Prepare classic mesh cut")
             defer span.finish()
-            loader.batch(func|queue, loader|()
+            loader.batch(func|queue, loader, prepareBounds|()
             {
                 let input = ref queue.input
                 queue.result = requestMeshCut(loader, unwrap input.pack, input.groups, input.clusters,
-                                              input.threshold, input.priority, input.asset)
+                                              input.threshold, input.priority, input.asset, prepareBounds)
             })
         })
     }

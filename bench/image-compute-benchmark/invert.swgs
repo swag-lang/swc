@@ -1,0 +1,62 @@
+#import("pixel", location: "swag@std")
+
+using Core, Pixel, Swag
+
+func measure(width, height: s32, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice) fail
+{
+    var image = Image.create(width, height, .RGBA8)
+    const Samples = 20
+    var samples: [Samples] u64
+    var watch: Time.Stopwatch
+
+    // The first operation creates its pipeline and completes the readback before returning.
+    watch.start()
+    let actual = try image.invert(placement, device)
+    watch.stop()
+    let first = watch.elapsedMicroseconds()
+    Swag.require(image.pixels[0] == 255 and image.pixels[3] == 0)
+
+    for index in samples.count
+    {
+        watch = {}
+        watch.start()
+        Swag.require((try image.invert(placement, device)) == actual)
+        watch.stop()
+        samples[index] = watch.elapsedMicroseconds()
+        Swag.require(image.pixels[0] == (index & 1 ? 255 : 0) and image.pixels[3] == 0)
+    }
+
+    Slice.sort(samples)
+    Console.printf("invert width=% height=% request=% actual=% first_us=% p50_us=% p95_us=% samples=%\n",
+                   width, height, placement, actual, first, samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples)
+}
+
+#main
+{
+    let placement: ComputePlacement = Env.hasArgument("gpu") ? .Gpu : Env.hasArgument("auto") ? .Auto : .Cpu
+    var watch: Time.Stopwatch
+    watch.start()
+    let device = placement == .Gpu ? try Gpu.VulkanDevice.open({requireHardwareCompute: true}) : null
+    watch.stop()
+    defer
+    {
+        if let opened = device
+        {
+            Gpu.VulkanDevice.close(opened)
+        }
+    }
+
+    if let opened = device
+    {
+        let adapter: Gpu.IDevice = opened
+        Console.printf("device=\"%\" startup_us=%\n", adapter.features().name, watch.elapsedMicroseconds())
+    }
+
+    try measure(1, 1, placement, device)
+    try measure(1920, 1080, placement, device)
+    try measure(3840, 2160, placement, device)
+    if let opened = device
+    {
+        Console.printf("peak_device_bytes=%\n", opened.stats().peakAllocatedBytes)
+    }
+}

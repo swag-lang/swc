@@ -1148,8 +1148,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   published buffers and actual waits. Separate CPU job joins from GPU dependencies.
 - Evidence: refinement and morph poll their device ticket before joining the renderer.
   A delayed completion regression preserves the in-flight CPU frame until the result
-  can publish. A selected patch that fails the geometry budget can still trigger a
-  join before allocation.
+  can publish. Requests waiting for a patch slot held by retirement also leave a
+  settled frame in flight. A selected patch that fails the byte budget can still
+  trigger a join before allocation.
 - Done when: quantify p95 and p99 waits with refinement off, steady and changing.
   Skip joins for requests that cannot allocate if the trace shows a stall. Verify
   camera, depth and shadow agreement under delayed completion and cancellation.

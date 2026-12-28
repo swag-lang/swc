@@ -533,9 +533,10 @@ internal impl TerrainRefinement
         return 0
     }
 
-    private mtd const settled()->bool
+    private mtd const settled(maxPatches: u8)->bool
     {
-        if .wanted.count != .patches.count
+        // A retiring patch owns its slot until the last GPU reader completes.
+        if .wanted.count != .patches.count and .patches.count + .retired.count < maxPatches
         {
             return false
         }
@@ -568,7 +569,7 @@ internal impl TerrainRefinement
         .wanted.sort(ref closer)
         .wanted.resize(Math.min(.wanted.count, options.maxPatches))
         let renderer = unwrap cells.renderer
-        if .settled() and (not options.materialHeight or renderer.terrainHeightChanges.load() == .heightChanges)
+        if .settled(options.maxPatches) and (not options.materialHeight or renderer.terrainHeightChanges.load() == .heightChanges)
         {
             return
         }

@@ -42,6 +42,9 @@ struct VulkanDeviceOptions
 
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
+
+        // Selects an integrated or discrete GPU. Startup fails when no such adapter is suitable.
+        requireHardwareCompute: bool
     }
 }
 
@@ -160,7 +163,7 @@ struct VulkanDevice
     storageImages:              bool     // Storage images in the tables: `storageTextures`.
     memoryBudgets:              bool     // `VK_EXT_memory_budget`: the driver reports the budget and usage of each heap.
     rayQuery:                   bool     // Acceleration structures and ray queries: `rayQuery`.
-    softwareAdapter:            bool     // This adapter compiles and executes shaders on the host CPU.
+    adapterType:                 VkPhysicalDeviceType
     warmAcceleration:           bool     // The Intel Arc driver can compile its BVH builder at the first build barrier.
     accelerationWarmupStarted:  bool
     accelerationWarmupBottoms:  bool
@@ -260,7 +263,13 @@ impl VulkanDevice
     mtd const maxTextureDimension()->u32          => .limits.maxImageDimension2D
     mtd const availableMemory()->u64              => .memory.available()
     mtd const maximumAccelerationInstances()->u64 => .maxAccelerationInstances
-    mtd const usesSoftwareAdapter()->bool         => .softwareAdapter
+    // Reports whether the driver identifies the adapter as a CPU implementation.
+    mtd const usesSoftwareAdapter()->bool => .adapterType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+
+    // Reports whether the driver identifies the selected adapter as an integrated or discrete GPU.
+    //
+    // Use this to validate a borrowed device against [[Gpu.VulkanDeviceOptions.requireHardwareCompute]].
+    mtd const hasHardwareCompute()->bool => isHardwareComputeAdapter(.adapterType)
     mtd const usesFallbackShaders()->bool         => .options.shaderFallbacks
     mtd const hasMemoryBudget()->bool             => .options.memoryBudget != 0
 
@@ -666,12 +675,19 @@ internal impl VulkanDevice
 
         var best: VkPhysicalDevice
         var bestDiscrete = false
+        var matchedAdapter = false
         var newestVersion: u32
         var missing      = ""
         for physical in devices
         {
             var properties: VkPhysicalDeviceProperties
             vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            if .options.requireHardwareCompute and not isHardwareComputeAdapter(properties.deviceType)
+            {
+                continue
+            }
+
+            matchedAdapter = true
             newestVersion = Math.max(newestVersion, properties.apiVersion)
             if properties.apiVersion < VK_API_VERSION_1_3
             {
@@ -702,6 +718,11 @@ internal impl VulkanDevice
 
         if best == cast(VkPhysicalDevice, 0)
         {
+            if not matchedAdapter
+            {
+                fail VulkanStartupError{"Vulkan found no integrated or discrete GPU", reason: .NoHardwareDevice}
+            }
+
             if newestVersion < VK_API_VERSION_1_3
             {
                 let message = Errors.mkString(Format.toString("Vulkan 1.3 is required. The newest detected device supports %.%", apiVersionMajor(newestVersion), apiVersionMinor(newestVersion)))
@@ -800,7 +821,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
         .limits          = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .softwareAdapter = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_CPU
+        .adapterType     = properties.deviceType
         .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
         .identity        = Format.toString("Vulkan %:%:% %", properties.vendorID, properties.deviceID, properties.driverVersion, toString(properties.deviceName))
         #static if #os == Swag.TargetOs.Windows
@@ -1363,4 +1384,10 @@ impl VulkanDevice
     // Opens a Vulkan device using shader code compiled with the program.
     func open(options: VulkanDeviceOptions = {}, pipelineStore: maybe IPipelineStore = null)->*VulkanDevice fail
         => try openObserved(options, null, pipelineStore: pipelineStore)
+}
+
+// The driver must identify the adapter as a physical GPU to satisfy a strict compute request.
+internal func isHardwareComputeAdapter(kind: VkPhysicalDeviceType)->bool
+{
+    return kind == .VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU or kind == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
 }

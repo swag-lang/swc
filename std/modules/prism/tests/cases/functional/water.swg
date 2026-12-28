@@ -500,6 +500,13 @@ func waterWetnessFrames()->[4] Pixel.Image
     checkWaterDielectric(device)
 }
 
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    checkWaterDryOverlap(device)
+}
+
 // The inlet fixture has a sloping seabed and banks on both sides of the water plane.
 #test
 {

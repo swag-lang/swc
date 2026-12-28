@@ -77,7 +77,4 @@ using Core, Core.Errors
     let bytes = expect File.readAllBytes(getTestFixturePath("flighthelmet-rubberwood-basecolor.ktx2"))
     let info = expect Image.decode("basis.ktx2", bytes.toSlice(), {blockPlacement: .Gpu, decodePixels: false})
     Swag.require(info.width > 0 and not info.pixels.count)
-    error = {}
-    discard catch Image.decode("basis.ktx2", bytes.toSlice(), {blockPlacement: .Gpu}) into error
-    Swag.require(error.value() is ImageProcessingError)
 }

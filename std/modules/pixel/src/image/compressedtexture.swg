@@ -64,6 +64,7 @@ public struct CompressedTextureSource
 
     blocks: Array!{u8}
     internal sourceTopDown: bool
+    private decodedColorEncoding: ColorEncoding
 }
 
 // Number of bytes in one four-by-four block of `format`.
@@ -219,7 +220,8 @@ impl CompressedTextureSource
 
     internal mtd const retainedCapacity()->u64 => .blocks.capacity
 
-    internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8) fail
+    internal mtd initialize(format: CompressedTextureFormat, frame: ImageFrameInfo, isSrgb, hasAlpha: bool, alphaMode: AlphaMode, sourceTopDown: bool, data: [..] const u8,
+                            colorEncoding = ColorEncoding.Unspecified) fail
         where ends .blocks
     {
         let expected = try compressedBlockByteCount(format, frame.width, frame.height)
@@ -238,6 +240,7 @@ impl CompressedTextureSource
         .isSrgb     = isSrgb
         .hasAlpha   = hasAlpha
         .alphaMode  = alphaMode
+        .decodedColorEncoding = colorEncoding
         .blocks.add(data)
 
         // The CPU decoder returns bottom-up pixels. Convert complete block rows so direct GPU
@@ -432,7 +435,7 @@ impl CompressedTextureSource
 
         var image: #returntype
         image.init(.width, .height, pixelFormat, .alphaMode)
-        image.setColorEncoding(TextureBlocks.colorEncoding(format))
+        image.setColorEncoding(.decodedColorEncoding)
         return image
     }
 

@@ -185,7 +185,8 @@ internal impl Layout
             return false
         }
 
-        try target.initialize(format, surface.frame, .isSrgb, .hasAlpha, .alphaMode, .topDown, bytes[surface.offset until surface.offset + surface.length])
+        try target.initialize(format, surface.frame, .isSrgb, .hasAlpha, .alphaMode, .topDown,
+                              bytes[surface.offset until surface.offset + surface.length], colorEncoding: .colorEncoding())
         return true
     }
 }

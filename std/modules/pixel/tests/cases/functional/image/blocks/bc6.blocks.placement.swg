@@ -42,3 +42,22 @@ using Core
     discard catch TextureBlocks.checkBlockDecodeGpu(ref geometry, 0, .BC6HUnsigned) into error
     Swag.require(error.value() is ImageProcessingError and not geometry.pixels.count)
 }
+
+#test
+{
+    let payload = bc6hPlacementPayload(17, 19)
+    for index in 2_u32
+    {
+        for transfer in [0_u8, 1, 2]
+        {
+            let packet = ktx2BcFixture(143 + index, payload.toSlice(), width: 17, height: 19,
+                                       topDown: false, transfer: transfer).toArray()
+            let native = expect Image.decode("blocks.ktx2", packet.toSlice(), {blockPlacement: .Cpu})
+            Swag.require(native.colorEncoding == (transfer == 1 ? ColorEncoding.Linear : .Unspecified))
+            var reader = expect ImageReader.decode("blocks.ktx2", packet.toSlice())
+            let blocks = expect reader.readCompressedTexture(0)
+            let owned = expect blocks.decode(.Cpu)
+            assertExpandedStorage(ref owned, ref native)
+        }
+    }
+}

@@ -2,7 +2,7 @@
 
 using Core
 
-func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, compression: u32 = 0, width: u32 = 4, height: u32 = 4, topDown = true, rawLength: u64 = 0)->ConcatBuffer
+func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, compression: u32 = 0, width: u32 = 4, height: u32 = 4, topDown = true, rawLength: u64 = 0, transfer: u8 = 0)->ConcatBuffer
 {
     let kvdSize    = topDown ? 0_u32 : 24_u32
     let dataOffset = 136_u64 + kvdSize
@@ -27,13 +27,14 @@ func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, 
     result.addLittleEndian!{u64}(blocks.count)
     result.addLittleEndian!{u64}(rawLength ? rawLength : blocks.count)
 
-    // The decoder consumes the descriptor length and alpha-association flag.
+    // The descriptor sets the transfer and alpha association.
     result.addLittleEndian!{u32}(28)
-    for 11
+    for 10
     {
         result.addNative(0_u8)
     }
 
+    result.addNative(transfer)
     result.addNative(premultiplied ? 1_u8 : 0_u8)
     for 12
     {

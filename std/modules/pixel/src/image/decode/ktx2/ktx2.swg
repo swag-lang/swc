@@ -40,6 +40,7 @@ private struct ParsedLevel
 {
     image: Image
     blocks: BlockSurface
+    etc1s: Basisu.Etc1sPixels
 }
 
 internal struct Decoder
@@ -367,18 +368,20 @@ impl Decoder
         // Its compressed form is a transcode to the blocks the options select.
         if compression == 1
         {
-            if not compressedTarget and options.decodePixels and options.blockPlacement == .Gpu
-            {
-                fail ImageProcessingError{"GPU block decoding needs native KTX2 BC1 through BC5 blocks"}
-            }
-
             var result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame, levelData)
             if compressedTarget and compressedReady
             {
                 deref compressedReady = true
             }
 
-            return {image: #move result}
+            if result.prepared.words.count
+            {
+                // Only geometry has been decoded. The GPU stage owns the prepared codebook indices.
+                var image = result.image
+                return {image: #move image, etc1s: #move result.prepared}
+            }
+
+            return {image: #move result.image}
         }
 
         var format    = PixelFormat.RGBA8
@@ -570,7 +573,8 @@ impl Decoder
                                                 hasAlpha,
                                                 alphaMode,
                                                 sourceTopDown,
-                                                level[imageOffset until imageOffset + oneImageLength])
+                                                level[imageOffset until imageOffset + oneImageLength],
+                                                colorEncoding: result.colorEncoding)
                 deref compressedReady = true
             }
 
@@ -610,6 +614,13 @@ impl Decoder
         where waits
     {
         var parsed = try .readImage(buffer, options, levelIndex, imageIndex, levelData: levelData)
+        if parsed.etc1s.words.count
+        {
+            var image = parsed.image
+            try Basisu.synthesizeEtc1sHardware(ref image, ref parsed.etc1s)
+            return image
+        }
+
         if parsed.blocks.format == .None
         {
             return #move parsed.image

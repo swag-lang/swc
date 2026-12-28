@@ -978,7 +978,8 @@ impl Decoder
                                                 hasAlpha,
                                                 alphaMode,
                                                 true,
-                                                buffer[offset until offset + selectedLength])
+                                                buffer[offset until offset + selectedLength],
+                                                colorEncoding: result.colorEncoding)
                 deref compressedReady = true
             }
 

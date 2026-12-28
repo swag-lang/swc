@@ -232,8 +232,10 @@ including wrapped neighboring blocks in textures whose dimensions are powers of 
 ASTC parses and unpacks block weights, partitions and endpoints on the CPU.
 The selected GPU synthesizes RGBA8 for LDR or RGBAF16 for HDR, including linear and
 logarithmic channels with the native interpolation and packing rules. KTX2 UASTC LDR
-uses the exact CPU transcode to ASTC before GPU synthesis. Direct decoding, reader
-frames and separately loaded levels keep the same RGBA8 samples and alpha association.
+uses the exact CPU transcode to ASTC before GPU synthesis. KTX2 BasisLZ decodes
+ETC1S codebooks and slices on the CPU. The GPU gathers RGBA8 from the native RGB
+palette and the alpha slice’s green channel. Direct decoding, reader frames and
+separately loaded levels keep the same RGBA8 samples and alpha association.
 These conversions preserve the native decoder's exact sample bits.
 `.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
 Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.

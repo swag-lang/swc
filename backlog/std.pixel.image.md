@@ -468,20 +468,25 @@ ships; history lives in Git, not here.
   ASTC LDR decodes block modes, partitions, endpoints and weights on the CPU. It uploads compact
   records, then synthesizes exact RGBA8 on the GPU for all supported 2D footprints. Tests cover
   legal color blocks, dual-plane weights, constant and invalid blocks, and clipped edge texels.
-- PNG and APNG indexed frames accept `DecodeOptions.palettePlacement`. The CPU validates,
-  unfilters and expands packed indices, including the Adam7 layout. The GPU expands those indices
-  to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include depths 1, 2, 4 and 8,
-  short transparency tables, odd rows, an incomplete palette and the large one-bit fast path.
   ASTC HDR prepares full endpoint words and logarithmic-channel masks on CPU and synthesizes
   exact RGBAF16 on GPU. Parity covers all HDR endpoint modes, mixed logarithmic and normalized
   channels, both weight planes and raw half bits from void extents. KTX2 UASTC LDR now
   prepares ASTC blocks with the exact CPU transcode and synthesizes GPU pixels. All 19 modes
   match native texels, with both orientations, clipped blocks and unchanged alpha association.
   Whole-file, reader and separate-level hardware tests include plain and Zstandard levels.
-- Next: reconstruct ETC1S texels exactly from CPU-resolved codebooks, including the alpha
-  plane. The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks
+  KTX2 BasisLZ ETC1S now entropy-decodes the existing codebooks and slice indices on the CPU.
+  The GPU gathers exact native RGB and alpha levels from the packed palette records. Tests cover
+  opaque mip chains, clipped alpha blocks, both orientations and the missing-driver contract.
+  Compressed extraction continues to transcode to the selected device block format on the CPU.
+- PNG and APNG indexed frames accept `DecodeOptions.palettePlacement`. The CPU validates,
+  unfilters and expands packed indices, including the Adam7 layout. The GPU expands those indices
+  to exact RGB8 or RGBA8. Native, SoftGpu and Vulkan software checks include depths 1, 2, 4 and 8,
+  short transparency tables, odd rows, an incomplete palette and the large one-bit fast path.
+- Next: isolate non-palette sample reconstruction and animation stages from native container
+  decode. The codec stage table in `std/modules/pixel/tests/image-processing-coverage.md` tracks
   native predictors, transforms, color conversion, animation and encoding. Measure texture
-  transcode and CPU staging separately from GPU synthesis and record physical-device evidence.
+  transcode, codebook decoding and CPU staging separately from GPU synthesis. Record physical
+  device timings and transfer counts under std.pixel.064.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

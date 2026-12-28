@@ -63,6 +63,14 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let pngProbe = expect Image.decode("indexed.png", pngBytes.toSlice(), {palettePlacement: .Gpu, decodePixels: false})
         Swag.require(pngProbe.width == 27 and pngProbe.height == 9 and pngProbe.pixels.count == 0)
 
+        let basis = expect clippedEtc1sPlacementFixture()
+        let basisCpu = expect Image.decode("basis.ktx2", basis.toSlice(), {blockPlacement: .Cpu})
+        let basisAuto = expect Image.decode("basis.ktx2", basis.toSlice())
+        assertExpandedStorage(ref basisAuto, ref basisCpu)
+        var basisReader = expect ImageReader.decode("basis.ktx2", basis.toSlice(), {blockPlacement: .Gpu})
+        let basisBlocks = expect basisReader.readCompressedTexture(0)
+        Swag.require(basisBlocks.hasAlpha and basisBlocks.width == 7 and basisBlocks.height == 5)
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -117,6 +125,9 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         }
 
         discard catch Image.decode("indexed.png", pngBytes.toSlice(), {palettePlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+
+        discard catch basisReader.read(0) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         Env.exit(0)

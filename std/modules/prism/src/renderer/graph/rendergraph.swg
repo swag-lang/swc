@@ -31,7 +31,7 @@ enum GraphPassKind
 // How a pass of a [[RenderGraph]] uses a resource.
 //
 // Each usage needs one [[Prism.ResourceState]]; the graph moves the resource between them.
-enum GraphUsage
+enum GraphUsage: u8
 {
     Sampled               // A target's color images, or a texture, sampled by shaders.
     ColorTarget           // A target drawn into: its color and depth images; or a texture drawn into by a texture pass.
@@ -128,7 +128,8 @@ struct GraphResourceEntry
     previous:     bool                   // Whether it is the image of a history that the previous frame wrote.
     discardFirst: bool                   // Whether its first barrier of the frame may discard its content.
     written:      bool                   // Whether a pass declared so far writes it.
-    needed:       bool                   // Whether a live pass, or the caller, uses its content.
+    needed:       bool                   // Whether the reverse walk still needs the earlier contents.
+    releaseListed: bool                  // Whether the reverse walk already scheduled a transient release.
     lastAccess:   u32                    // One past the latest declared access, for linking uses within a pass.
     nextRelease:  u32                    // One past the next transient released after the same pass.
     importState:  ResourceState          // State an imported resource enters and leaves the frame in.
@@ -165,6 +166,7 @@ struct GraphPassEntry
     accessCount:  u32
     firstWrite:   u32     // First entry of the pass in `writes`.
     writeCount:   u32
+    replaces:     bool    // Whether any access fully replaces a resource.
     firstBinding: u32     // First entry of the pass in `bindings`.
     bindingCount: u32
     firstRelease: u32      // One past the first transient released after the pass.
@@ -190,8 +192,9 @@ struct GraphPassEntry
 struct GraphAccess
 {
     resource: u32     // Index in `resources`.
-    usage:    GraphUsage
     next:     u32     // Next access to this resource in this pass, or zero.
+    usage:    GraphUsage
+    replaces: bool    // This write covers the complete resource and never reads its previous contents.
 }
 
 // A barrier recorded after a pass: the release of a queue transfer, or the return of an imported
@@ -453,7 +456,7 @@ internal impl RenderGraphHistories
 // the image the previous frame wrote; [[RenderGraph.isHistoryValid]] says whether that image holds
 // such content, which it does not on the first frame, after a resize or after
 // [[RenderGraph.resetHistories]]. The current image is a result of the frame, like an imported
-// resource, so the passes that write it always run.
+// resource, so the passes that write it contribute to the frame unless a later pass completely replaces it.
 //
 // The graph owns pooled resources and histories of the device it executes on; release them with
 // [[RenderGraph.release]] before the device goes.
@@ -839,8 +842,9 @@ impl RenderGraph
         .use(pass, resource, usage)
     }
 
-    // Declares that `pass` uses `resource` as `usage`.
-    mtd use(pass: GraphPass, resource: GraphResource, usage: GraphUsage)
+    // Declares that `pass` uses `resource` as `usage`. Set `replaces` only when the write covers
+    // the entire resource, including every attachment, mip and layer, and reads none of its old contents.
+    mtd use(pass: GraphPass, resource: GraphResource, usage: GraphUsage, replaces: bool = false)
         where ends .accesses
         where ends .bindings
         where ends .writes
@@ -849,6 +853,9 @@ impl RenderGraph
         Swag.assert(resource.isValid() and resource.id <= .resources.count, "the resource is not declared")
         let current = .passes.backPtr()
         let entry   = ref .resources[resource.id - 1]
+        Swag.assert(not replaces or (usage.isWrite() and (entry.kind != .Target or usage == .ColorTarget)),
+                    "only a complete write can replace a resource")
+        current.replaces = current.replaces or replaces
         if usage.isWrite()
         {
             entry.written = true
@@ -874,7 +881,7 @@ impl RenderGraph
         }
 
         entry.lastAccess = index + 1
-        .accesses.add(GraphAccess{resource.id - 1, usage, 0})
+        .accesses.add(GraphAccess{resource.id - 1, 0, usage, replaces})
         current.accessCount += 1
     }
 
@@ -1114,6 +1121,7 @@ private impl RenderGraph
         for ref resource in .resources
         {
             resource.needed = resource.imported or (resource.history and not resource.previous)
+            resource.releaseListed = false
         }
 
         for index in reversed(.passes.count)
@@ -1135,21 +1143,27 @@ private impl RenderGraph
                 continue
             }
 
-            for i in pass.firstAccess until pass.firstAccess + pass.accessCount
+            let accesses = .accesses.toSlice()[pass.firstAccess until pass.firstAccess + pass.accessCount]
+            if pass.replaces
             {
-                let resourceIndex = .accesses[i].resource
-                let resource      = ref .resources[resourceIndex]
-                if resource.needed
+                // Kill the need for the old version before considering any reads or partial writes
+                // in the same pass, regardless of the declaration order of those accesses.
+                for access in accesses where access.replaces
                 {
-                    continue
+                    .resources[access.resource].needed = false
                 }
+            }
 
-                resource.needed = true
-                if resource.transient
+            for access in accesses
+            {
+                let resource = ref .resources[access.resource]
+                resource.needed = resource.needed or not access.replaces
+                if resource.transient and not resource.releaseListed
                 {
                     // This is the last live use: the graph is walking the passes backward.
+                    resource.releaseListed = true
                     resource.nextRelease = pass.firstRelease
-                    pass.firstRelease    = resourceIndex + 1
+                    pass.firstRelease    = access.resource + 1
                 }
             }
         }

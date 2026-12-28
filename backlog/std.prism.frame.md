@@ -140,12 +140,16 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.009 — Eliminate provably overwritten render graph outputs
 
 - Tags: #optim #test #gpu #rendering #3d
-- Next: In rendergraph.swg create two full writes of one imported target with no intervening
-  read. Compare with blending, a partial viewport, load-preserving writes, a different mip,
-  an exported history and a side-effect-only pass. Model a proven full replacement as a new
-  version and walk dependencies from the versions that escape.
-- Evidence: cullPasses starts with imported resources and current histories needed. Tracking
-  need at resource level can retain earlier writes whose complete result gets replaced.
+- Progress: An explicitly full resource write ends the need for the earlier contents. The reverse
+  graph walk still visits reads in the same pass, observable earlier reads, and exported histories.
+  Partial and load-preserving writes keep their earlier producers. Transient lifetimes follow the
+  live accesses even when an older version is dead.
+- Evidence: A 1920 × 1080 motion-vector debug frame with bloom kept its output but dropped three
+  passes and 14.5 MiB of summed transient allocations with exposure off. With exposure on, it
+  dropped three passes and 10.7 MiB while retaining global meter updates. Earlier passes still
+  set peak live bytes in both cases.
+- Next: Test independent writes to mips and layers, and measure costs on a physical GPU before
+  teaching the graph to track replacements at subresource granularity.
 - Done when: Remove the dead producer and its otherwise unused inputs only in the full
   replacement case. Check live-pass lists, alias lifetimes, synchronization and pixels
   against an unpruned graph. Retain all required external effects and diagnostic reads.

@@ -673,9 +673,12 @@ func sliceVisibility(angle, low, high: f32)->f32
         Swag.require(livePasses(ref renderer, "depth prepass") == (samples == 1 ? 0 : 1))
         Swag.require((renderer.screenSpace.depthCopyPipeline.id != 0) == (samples == 1))
         Swag.require(renderer.screenSpace.debugPipeline.id == 0)
+        Swag.require(livePasses(ref renderer, "output") == 1)
         renderer.settings.screenSpace.debugView = .MotionVectors
         renderScreenSpace(ref device, ref renderer, 1, 32, 24, ref world)
         Swag.require(renderer.screenSpace.debugPipeline.id != 0)
+        Swag.require(livePasses(ref renderer, "screen-space debug view") == 1)
+        Swag.require(livePasses(ref renderer, "output") == 0)
     }
 }
 

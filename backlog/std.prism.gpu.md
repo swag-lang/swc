@@ -4,17 +4,16 @@ Device contracts, native execution, resource lifetime and presentation for a gam
 
 [Prism backlog](std.prism.md)
 
-### std.prism.gpu.001 — Reject stale GPU handles after slot reuse
+### std.prism.gpu.001 — Reject stale CPU descriptors after bindless slot reuse
 
-- Tags: #test #robustness #memory #gpu #api
-- Next: In vulkan/resources.swg and idevice.swg, destroy A, force B into its slot and replay
-  delayed lookup, update, bind and destroy operations for A. Exercise buffers, images, pipelines
-  and descriptors, including creation failure and a command recorded before destruction.
-- Evidence: Vulkan uses a live slot plus one as the handle. Deferred native destruction does not
-  distinguish two occupants. The CPU device already uses a bounded generation.
-- Done when: Specify ownership, generation wrap and exhaustion. Stale, foreign and wrong-kind
-  handles fail without touching B on either device. Accepted GPU readers retain A until
-  retirement. Check the cost and keep shader table indices separate from checked CPU identities.
+- Tags: #bug #test #robustness #memory #gpu #api
+- Evidence: CPU and Vulkan resource handles check the allocation identity before lookup, binding,
+  or destruction. Public descriptor values still carry only a table and an index. A repeated
+  Vulkan destruction can enqueue the same index twice.
+- Next: Replay duplicate release before retirement, stale release after slot reuse, and foreign
+  descriptors of the same kind and index. Check Vulkan with an accepted GPU reader.
+- Done when: A CPU release affects only its descriptor allocation. Shader-visible indices keep
+  their meaning and a submitted reader retains its entry until retirement.
 - Related: std.prism.frame.007, std.prism.streaming.166
 
 ### std.prism.gpu.002 — Scope completion tickets to the issuing device lifetime
@@ -29,46 +28,18 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   queues sharing a timeline and with independent queues.
 - Related: std.prism.057, std.prism.frame.005, std.prism.frame.007
 
-### std.prism.gpu.003 — Keep tracked resource states consistent on failed submission
-
-- Tags: #test #investigate #robustness #concurrency #gpu
-- Next: Inject failures after recordList updates state, during native variant or view creation,
-  at command buffer close and before each queue submission. Snapshot buffer access, image
-  layouts, ownership, pending waits and reserved timeline values before each attempt.
-- Evidence: Vulkan prepares tracked transitions before encoding finishes. Recycling a list alone
-  does not demonstrate rollback.
-- Done when: Unsubmitted work leaves no phantom state or unsignalled wait. Retain the accepted
-  prefix and its resource leases after partial success. Verify the next dependent draw against a
-  clean replay or return an explicit unusable device if recovery is unsafe.
-- Related: std.prism.gpu.002, std.prism.frame.013, std.prism.057
-
-### std.prism.gpu.004 — Enforce storage descriptor bounds at the device boundary
-
-- Tags: #test #robustness #memory #gpu
-- Next: In createBufferDescriptor resolve size zero to the remaining range. Check offset against
-  length before subtraction, alignment, nonempty range and maxStorageBufferRange. Test explicit
-  and whole ranges at limit minus one, limit and limit plus one, including near integer
-  overflow.
-- Evidence: The Vulkan path checks buffer bounds and alignment and can pass VK_WHOLE_SIZE. A
-  valid allocation can exceed the descriptor range limit.
-- Done when: Both portable tests with a small injected limit and native validation reject
-  invalid slices before allocating an index or updating a set. Valid last-byte reads agree.
-  Report the offending buffer, requested interval and effective limit to callers that need
-  paging.
-- Related: std.prism.geometry.078, std.prism.gi.117
-
-### std.prism.gpu.005 — Validate indirect draws against enabled features and device limits
+### std.prism.gpu.005 — Select legal indirect draws for reduced device profiles
 
 - Tags: #test #conformance #robustness #gpu #rendering
-- Next: Trace CommandList through Vulkan commands.swg for indexed, plain and counted draws. Vary
-  multiDrawIndirect, drawIndirectFirstInstance and drawIndirectCount independently. Check
-  stride, offset, argument span, count buffer and the shadow culling bucket capacity.
-- Evidence: The indirectCount capability groups three features. A base indirect draw can still
-  carry several records.
-- Done when: Test zero, one and both sides of maxDrawIndirectCount, GPU counts above capacity
-  and nonzero firstInstance. Split only where draw IDs, instance offsets and visibility IDs
-  survive, otherwise select a legal fallback or reject before submission. Compare shadows and
-  picking with direct draws.
+- Evidence: Vulkan validates zero and single draws, multi-draw support, argument and count
+  ranges, and the maximum record count. A native test reads a GPU count above the recorded
+  maximum. GPU-produced arguments can still carry nonzero firstInstance on single draws.
+- Next: Expose the enabled first-instance feature separately from counted draws. Trace its use
+  in Prism's generated arguments, notably shadow buckets and page gates. Exercise the physical
+  count limit with a bucket above it.
+- Done when: Devices without the first-instance feature either select a legal producer or reject
+  incompatible workloads before submission. Split only where draw IDs, instance offsets and
+  visibility IDs survive. Compare shadow and picking results with direct draws.
 - Related: std.prism.gpu.008, std.prism.geometry.001
 
 ### std.prism.gpu.006 — Match shader variant requirements to enabled device features
@@ -139,19 +110,6 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   borrowed objects or requiring another frame.
 - Related: std.prism.frame.001, std.prism.frame.005, std.prism.frame.018, std.prism.gpu.002
 
-### std.prism.gpu.011 — Bound CPU work when allocating resource slots
-
-- Tags: #optim #memory #gpu
-- Next: Count probes in vulkan/resources.swg for 1,000, 10,000 and 100,000 sequential
-  allocations, random churn and sparse holes. Compare a free index stack plus append against the
-  current scan with native allocation factored out.
-- Evidence: Scanning a dense prefix from zero checks 49,995,000 occupied slots for 10,000 fresh
-  allocations under that model.
-- Done when: Publish probes, bytes and p95/p99 create and destroy time. Slot selection scales
-  linearly in aggregate for a fresh burst. Failed creates return each slot exactly once,
-  generations remain valid and trimming cannot revive old handles.
-- Related: std.prism.gpu.001, std.prism.streaming.171
-
 ### std.prism.gpu.012 — Expose and budget usable bindless capacity per table
 
 - Tags: #feature #test #memory #gpu #api
@@ -220,7 +178,7 @@ Device contracts, native execution, resource lifetime and presentation for a gam
   Require all real readers to finish, including on cancellation and partial submission. Retain a
   conservative path for untracked uses and demonstrate bounded reclamation with no subsequent
   render.
-- Related: std.prism.streaming.166, std.prism.gpu.003
+- Related: std.prism.streaming.166
 
 ### std.prism.gpu.017 — Choose dynamic buffer placement by actual upload and reuse cost
 

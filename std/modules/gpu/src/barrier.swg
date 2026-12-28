@@ -145,7 +145,7 @@ impl Barrier
     mtd const isQueueTransfer()->bool => .fromQueue != .toQueue
 
     // Returns the id of the handle the barrier names.
-    mtd const resourceId()->u32
+    mtd const resourceId()->u64
     {
         switch .resource
         {

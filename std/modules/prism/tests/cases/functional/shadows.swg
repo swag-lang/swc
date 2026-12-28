@@ -371,7 +371,7 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     defer gpu.destroyTarget(target)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-    var atlas:     u32
+    var atlas:     u64
     var views:     u32
     var casters:   u32
     var forwardAt: u64 = Swag.U64.Max

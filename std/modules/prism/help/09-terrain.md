@@ -109,11 +109,10 @@ objects that cast distinct silhouettes, use shared meshes and [[Prism.Scatter.ce
 
 ## Subdivide resident terrain on the GPU
 
-Set [[Prism.TerrainStreamingOptions.tessellation]] and call [[Prism.TerrainStreaming.updateView]]
-to refine the nearest tiles of the drawable cut. The device generates a finer lattice and its
-indices from the resident tile. With two subdivisions, each square becomes sixteen squares.
-The subdivision follows the original triangle planes, and initially preserves their heights.
-As the patch comes in, Prism gradually raises small procedural stones. It reverses the morph
+[[Prism.TerrainStreaming.updateView]] refines visible tiles with enough projected relief to
+benefit from a denser mesh. The device generates a finer lattice and its indices from the
+resident tile. The new lattice follows the original triangles and initially preserves their
+heights. As the patch comes in, Prism gradually adds surface relief. It reverses the morph
 before removing a patch or handing that area to another streamed tile. It preserves the
 original edges and skirts, including where adjacent patches use different levels of detail.
 Paint and texture coordinates follow the same interpolation as positions.
@@ -123,25 +122,25 @@ the resident terrain proxy, so the added relief is a bounded vertical approximat
 Choose [[Prism.TerrainTessellationOptions.relief]] at a scale suited to that approximation.
 The normal raster surface can show and shadow finer relief than the probes resolve.
 
-Set [[Prism.TerrainTessellationOptions.maxPatches]] to allocate a bounded near-field pool.
-Its geometry counts toward the renderer's mesh budget. Patch generation uses one asynchronous
+The near-field pool holds up to four patches by default. Change
+[[Prism.TerrainTessellationOptions.maxPatches]] to resize the pool. Its geometry counts toward the
+renderer's mesh budget. Patch generation uses one asynchronous
 submission at a time and publishes completed geometry between frames. If a patch is still
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
 
-With two subdivisions, set [[Prism.TerrainTessellationOptions.reliefPixelThreshold]] to vary
-the factor between two and four using the projected height of the configured relief. Patches
-with greater projected relief and steeper tiles get priority. When the factor changes, the
-patch returns to the streamed surface before a replacement blends in. Buffers awaiting GPU
-retirement still count toward the patch limit and the mesh budget. The latest update reports
-those bytes in [[Prism.TerrainStreamingStats.refinedBytes]].
+The streamed surface covers relief below half a pixel. Patches use factor two, or factor
+four for relief projected at two pixels or more when the
+[[Prism.TerrainTessellationOptions.subdivisions]] cap and memory budget allow it. The thresholds
+have hysteresis to keep small camera changes from swapping patches. Tiles with greater
+projected relief and steeper slopes get priority. When the factor changes, the patch fades to
+the streamed surface before a replacement blends in. The patch cap and mesh budget count
+buffers awaiting retirement. [[Prism.TerrainStreamingStats.refinedBytes]] includes these bytes.
 
-Set [[Prism.TerrainTessellationOptions.materialHeight]] to drive the relief with the red height
-channel of the layers' metallic-roughness textures. The shader blends these heights with the
-paint and height weights, uses the material projection, and filters at the spacing of the
-generated vertices. Each patch keeps that sampled field through its morph. The bound in
-[[Prism.TerrainTessellationOptions.relief]] still applies. The stored field counts against the
-geometry budget.
+Layered terrain uses the red height channel of the layers' metallic-roughness textures.
+The shader blends the heights using the terrain paint and material projection. Terrain with
+no layers uses small procedural stones. Each patch keeps its sampled field through the morph,
+and [[Prism.TerrainTessellationOptions.relief]] bounds the added height.
 
 ## Anchor ground cover to relief
 

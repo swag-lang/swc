@@ -208,7 +208,7 @@ private func buildStraightAlpha8Table()->[65536] u8
     return result
 }
 
-private const StraightAlpha8Table = #run buildStraightAlpha8Table()
+internal const StraightAlpha8Table = #run buildStraightAlpha8Table()
 
 // Copies premultiplied RGBA8 or BGRA8 samples as straight alpha.
 // Source and target may be the same buffer.

@@ -476,8 +476,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
   opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
   values and isolate radiance discontinuities from changes in sample coverage.
-- Related: std.prism.materials.008, std.prism.materials.019, std.prism.materials.029,
-  std.prism.materials.036
+- Related: std.prism.materials.008, std.prism.materials.019
 
 ### std.prism.validation.025 — Separate steady sky, animated environment and fog costs
 

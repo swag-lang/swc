@@ -48,6 +48,93 @@ internal struct LightBound
     rangeBound: bool     // The sphere encloses the full authored range, including the zero falloff.
 }
 
+// The projection and exposure used to decide which local lights can shade a view.
+internal struct LightViewport
+{
+    view:         LightView
+    tanX:         f32      // Half width at depth one, at every depth for orthographic views.
+    tanY:         f32      // Half height at depth one, at every depth for orthographic views.
+    orthographic: bool
+    cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
+}
+
+internal impl LightViewport
+{
+    func from(view: LightView)->LightViewport
+    {
+        return {view: view,
+                tanX: 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6),
+                tanY: 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6),
+                orthographic: view.projection.m[2, 3] == 0,
+                cutoff: LightGrid.ExposedCutoff / Math.max(view.exposure, 1e-30)}
+    }
+
+    // Returns how many times wider the view is at `depth` than at depth one.
+    #[Swag.Inline]
+    mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
+
+    // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
+    // one-sided light, and whether it can reach the viewport.
+    mtd const boundOf(light: RenderLight)->LightBound
+    {
+        var result: #returntype
+        let reach  = light.reach(.cutoff)
+        var center = light.position
+        result.radius     = reach
+        result.rangeBound = light.range > 0 and reach == light.range
+        if light.kind == .Spot and light.extentX == 0
+        {
+            // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
+            // its base disc for a wide cone, through its apex and base rim for a narrow one.
+            let cosAngle = Math.clamp(-light.spotOffset / light.spotScale, -1, 1)
+            if cosAngle > 0
+            {
+                let sinAngle = Math.sqrt(1 - cosAngle * cosAngle)
+                if cosAngle < Math.ConstF32.Sqrt2 / 2
+                {
+                    center        = light.position + light.direction * (reach * cosAngle)
+                    result.radius = reach * sinAngle
+                }
+                else
+                {
+                    let half = reach / (2 * cosAngle)
+                    center        = light.position + light.direction * half
+                    result.radius = half
+                }
+            }
+        }
+
+        let inView = .view.view.transformPoint(center)
+        result.center = {inView.x, inView.y, -inView.z}
+
+        // The plane of a one-sided light, through its surface, facing where it shines.
+        if light.isOneSided()
+        {
+            let normal = .view.view.transformDirection(light.direction)
+            let origin = .view.view.transformPoint(light.position)
+            let facing = Vector3{normal.x, normal.y, -normal.z}
+            let point  = Vector3{origin.x, origin.y, -origin.z}
+            result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
+        }
+
+        let nearest  = result.center.z - result.radius
+        let farthest = result.center.z + result.radius
+        result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
+        if result.visible
+        {
+            let spread = .spread(Math.min(farthest, .view.farPlane))
+            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
+            // margin for the rounding of slice depths and for the per-slice perspective divide.
+            let xLimit = .tanX * spread * (1 + 1e-6)
+            let yLimit = .tanY * spread * (1 + 1e-6)
+            result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
+                              Math.abs(result.center.y) - result.radius <= yLimit
+        }
+
+        return result
+    }
+}
+
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
 internal struct LightSlice
 {
@@ -108,14 +195,9 @@ internal struct LightSlot
 #[Swag.NoCopy]
 struct LightGrid
 {
-    // Inputs of the current build.
-    view:         LightView
-    tanX:         f32      // Half width of the view at depth one, at every depth of an orthographic view.
-    tanY:         f32      // Half height of the view at depth one, at every depth of an orthographic view.
-    orthographic: bool     // Whether the view keeps its extent at every depth.
-    cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
-    tilesX:       u32 = TilesX
-    tilesY:       u32 = TilesY
+    using viewport: LightViewport
+    tilesX:         u32 = TilesX
+    tilesY:         u32 = TilesY
 
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{Shading.LightRecord}
@@ -224,11 +306,7 @@ impl LightGrid
     internal mtd buildWithSun(world: *const RenderWorld, view: LightView, sun: RenderLight, refineTiles: bool = false, onGpu: bool = false)
     {
         .clustersOnGpu = false
-        .view          = view
-        .tanX          = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
-        .tanY          = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
-        .orthographic  = view.projection.m[2, 3] == 0
-        .cutoff        = ExposedCutoff / Math.max(view.exposure, 1e-30)
+        .viewport      = LightViewport.from(view)
         .shadowAtlas   = {}
         .gatherLights(world, sun)
 
@@ -624,7 +702,14 @@ internal impl LightGrid
         let logarithmicRange = Math.log(.view.farPlane / .view.nearPlane)
         for index in first until end
         {
-            .bounds[index] = .boundOf(.locals[index], logarithmicRange)
+            var bound = .boundOf(.locals[index])
+            if bound.onScreen
+            {
+                bound.firstSlice = .sliceOf(bound.center.z - bound.radius, logarithmicRange)
+                bound.lastSlice  = .sliceOf(bound.center.z + bound.radius, logarithmicRange)
+            }
+
+            .bounds[index] = bound
         }
     }
 
@@ -632,72 +717,6 @@ internal impl LightGrid
     {
         let slice = Math.floor(Math.log(Math.max(depth, .view.nearPlane) / .view.nearPlane) * Slices / logarithmicRange)
         return cast(u32, Math.clamp(slice, 0, cast(f32, Slices - 1)))
-    }
-
-    // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
-    // one-sided light, and the slices it crosses.
-    mtd const boundOf(light: RenderLight, logarithmicRange: f32)->LightBound
-    {
-        var result: #returntype
-        let reach  = light.reach(.cutoff)
-        var center = light.position
-        result.radius     = reach
-        result.rangeBound = light.range > 0 and reach == light.range
-        if light.kind == .Spot and light.extentX == 0
-        {
-            // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
-            // its base disc for a wide cone, through its apex and base rim for a narrow one.
-            let cosAngle = Math.clamp(-light.spotOffset / light.spotScale, -1, 1)
-            if cosAngle > 0
-            {
-                let sinAngle = Math.sqrt(1 - cosAngle * cosAngle)
-                if cosAngle < Math.ConstF32.Sqrt2 / 2
-                {
-                    center        = light.position + light.direction * (reach * cosAngle)
-                    result.radius = reach * sinAngle
-                }
-                else
-                {
-                    let half = reach / (2 * cosAngle)
-                    center        = light.position + light.direction * half
-                    result.radius = half
-                }
-            }
-        }
-
-        let inView = .view.view.transformPoint(center)
-        result.center = {inView.x, inView.y, -inView.z}
-
-        // The plane of a one-sided light, through its surface, facing where it shines.
-        if light.isOneSided()
-        {
-            let normal = .view.view.transformDirection(light.direction)
-            let origin = .view.view.transformPoint(light.position)
-            let facing = Vector3{normal.x, normal.y, -normal.z}
-            let point  = Vector3{origin.x, origin.y, -origin.z}
-            result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
-        }
-
-        let nearest  = result.center.z - result.radius
-        let farthest = result.center.z + result.radius
-        result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
-        if result.visible
-        {
-            let spread = .spread(Math.min(farthest, .view.farPlane))
-            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
-            // margin for the rounding of slice depths and for the per-slice perspective divide.
-            let xLimit = .tanX * spread * (1 + 1e-6)
-            let yLimit = .tanY * spread * (1 + 1e-6)
-            result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
-                              Math.abs(result.center.y) - result.radius <= yLimit
-            if result.onScreen
-            {
-                result.firstSlice = .sliceOf(nearest, logarithmicRange)
-                result.lastSlice  = .sliceOf(farthest, logarithmicRange)
-            }
-        }
-
-        return result
     }
 
     // Crowds of compact local lights benefit from smaller screen tiles. A sphere that reaches
@@ -759,10 +778,6 @@ internal impl LightGrid
     // Returns the tile, of `count` across the screen, of the normalized device coordinate `ndc`.
     #[Swag.Inline]
     func tile(ndc: f32, count: u32)->u32 => cast(u32, Math.clamp(Math.floor((ndc + 1) * 0.5 * count), 0, cast(f32, count - 1)))
-
-    // Returns how many times wider the view is at `depth` than at depth one.
-    #[Swag.Inline]
-    mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
 
     func tileBounds(tile, count: u32, tangent, near, far: f32)->Vector2
     {

@@ -617,20 +617,18 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   radiance and CPU/GPU light membership as a broad light crosses the view.
 - Related: std.prism.shadows.016, std.prism.validation.029
 
-### std.prism.shadows.016 — Keep the cheap point-light loop for mixed scenes
+### std.prism.shadows.016 — Measure the crossover for splitting visible point and complex lights
 
 - Tags: #optim #gpu #rendering #3d
-- Next: In renderer.draws.swg test the pointLightsOnly decision with 10,000 simple points plus
-  one offscreen spot, then a sized point, rectangle, active sun and mapped shadow. Compare
-  splitting simple and complex lists with a single general loop. Separate pipeline compilation
-  from warm draws.
+- Next: Compare splitting visible simple and complex lists with a single general loop. Sweep the
+  share of shaded pixels reached by a spot, sized point or rectangle alongside 10,000 simple
+  points. Separate pipeline compilation from warm draws.
 - Evidence: The [point
   specialization](../bench/render-benchmark/reports/intel-arc-scale.md#specializing-forward-shaders-for-punctual-point-lights)
-  reached 2.43–2.47 ms forward on Arc at 720p without sun or shadow maps. One live spot
-  disqualifies the whole view.
+  reached 2.43–2.47 ms forward on Arc at 720p without sun or shadow maps. Only a spot whose
+  bound reaches the view now disqualifies it.
 - Done when: Report the crossover including draw preparation, shader variants, divergence and
-  uploads. The offscreen spot adds no per-pixel general lighting work. Compare low-exposure HDR
-  and shadow coverage on both sides of the viewport.
+  uploads. Compare low-exposure HDR and shadow coverage with the general loop.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
 ### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs

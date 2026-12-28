@@ -211,7 +211,8 @@ internal impl Renderer
             renderer.applyWorldMaterials(world)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(), frame: frame)
+            try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.usesGBuffer(),
+                                      frame: frame, lightView: ref prepared.lightView)
             renderer.cullOccludedDraws(world, frame, picking)
         })
         result.first[0] = result.draws

@@ -576,6 +576,12 @@ Alias PIX, PICtor, FlashPix, X-Face, SPIDER, MSP, IM, FTEX and WAL.
 animation frames from document pages, icon variants, raster layers, and texture
 subresources. Reading an index returns an independently owned [[Pixel.Image]].
 
+Set `DecodeOptions.frameReplacePlacement` to choose the processor for APNG and WebP
+animation frame replacement. `.Gpu` copies straight RGBA8 or BGRA8 frame rectangles
+into the RGBA8 canvas with exact colors and alpha. One device is opened when the first
+replacement in a read or replay needs it. Source-over, frame disposal and metadata
+reads use native processing. `.Auto` and `.Cpu` also work without a graphics driver.
+
 ```swag
 var reader = try ImageReader.load("animation.webp")
 for index in reader.info.frames.count

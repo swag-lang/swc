@@ -183,6 +183,29 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         discard catch basisReader.read(0) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
+        let cpuDevice = expect Gpu.CpuDevice.open({checkShaders: true})
+        defer Gpu.CpuDevice.close(cpuDevice)
+        for extension in FrameReplacementFormats
+        {
+            let buffer = expect frameReplacementAnimationFixture(extension)
+            let name = extension == ".webp" ? "test.webp" : "test.apng"
+            var cpuReader = expect ImageReader.decode(name, buffer.toSlice())
+            var replacementReader = expect ImageReader.decode(name, buffer.toSlice(), {frameReplacePlacement: .Gpu})
+            let first = expect cpuReader.read(1)
+            let cached = expect replacementReader.readFrame(1, composeAnimation: true, replacementDevice: cpuDevice)
+            assertExpandedStorage(ref cached, ref first)
+
+            // Frame 2 composites on the host. The next replacement reaches
+            // hardware acquisition after its preceding disposal has run.
+            discard catch replacementReader.read(3) into codecFailure
+            Swag.require(codecFailure.value() is Gpu.VulkanStartupError and replacementReader.lastIndex == -1)
+            assertExpandedStorage(ref cached, ref first)
+
+            let reference = expect cpuReader.read(3)
+            let retry = expect replacementReader.readFrame(3, composeAnimation: true, replacementDevice: cpuDevice)
+            assertExpandedStorage(ref retry, ref reference)
+        }
+
         Env.exit(0)
     }
 }

@@ -497,8 +497,13 @@ ships; history lives in Git, not here.
   byte order, and exact gray or RGB transparency keys. Tests cover all five predictors, keyed
   and native 16-bit layouts, odd packed tails, metadata and strict failure without a driver.
   The CPU prepares Adam7 sample layouts for the selected conversion.
-- Next: isolate packed Adam7 sample reconstruction, scanline prediction and animation composition
-  stages from native container decode. The codec stage table in
+- `DecodeOptions.frameReplacePlacement` selects exact APNG and WebP frame replacement on an
+  RGBA8 canvas from straight RGBA8 or BGRA8 rectangles. The reader reuses the established copy
+  kernel, opens one device per read or replay and publishes replacement pixels after completion.
+  Tests cover disposal, nonsequential reads, metadata-only probes, unsupported storage and
+  restart after a strict failure following an already cached frame.
+- Next: isolate packed Adam7 sample reconstruction, scanline prediction, exact source-over and
+  disposal stages from native container decode. The codec stage table in
   `std/modules/pixel/tests/image-processing-coverage.md` tracks
   native predictors, transforms, color conversion, animation and encoding. Measure texture
   transcode, codebook decoding and CPU staging separately from GPU synthesis. Record physical

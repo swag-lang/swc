@@ -631,9 +631,21 @@ impl ImageReader
         }
     }
 
-    mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
+    mtd composite!{AllowFrameReplacement: bool}(frame: ImageFrameInfo, image: Image, replacement: *FrameReplacementDevice,
+                                                transparentBackground = false) fail
+        where ends .canvas.pixels
     {
         try .validateDecodedFrame(frame, image)
+        #static if AllowFrameReplacement
+        {
+            if .options.frameReplacePlacement == .Gpu and frame.blend == .Replace and
+               (.decoderType == #typeof(Png.Decoder) or .decoderType == #typeof(Webp.Decoder))
+            {
+                try .replaceFrameOnGpu(frame, ref image, replacement)
+                return
+            }
+        }
+
         let linear  = image.colorEncoding == .Linear
         let encodes = linear and not .canvas.pixelFormat.isFloat()
         if linear and not encodes
@@ -1078,7 +1090,7 @@ public impl ImageReader
         return result
     }
 
-    internal mtd readFrame(index: u32, composeAnimation: bool)->Image fail
+    internal mtd readFrame!{AllowFrameReplacement: bool = true}(index: u32, composeAnimation: bool, replacementDevice: maybe Gpu.IDevice = null)->Image fail
     {
         if not .decoder or index >= .info.frames.count
         {
@@ -1117,6 +1129,15 @@ public impl ImageReader
             result.init(.info.canvasWidth, .info.canvasHeight, .animationCanvasFormat())
             result.metadata = frame.metadata
             return result
+        }
+
+        var replacement = FrameReplacementDevice{borrowed: replacementDevice}
+        defer
+        {
+            #static if AllowFrameReplacement
+            {
+                replacement.close()
+            }
         }
 
         var succeeded = false
@@ -1171,7 +1192,7 @@ public impl ImageReader
                 var image = try multiple.readFrame(cast(u32, replay), .options)
                 try .checkDecodedFrame(ref image)
                 .colors.finishColors(ref image)
-                try .composite(.info.frames[replay], image)
+                try .composite!{AllowFrameReplacement}(.info.frames[replay], image, ref replacement)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
                 try .checkDecodedFrame(ref image)
@@ -1222,7 +1243,7 @@ public impl ImageReader
                 var image = try multiple.readFrame(current, .options)
                 try .checkDecodedFrame(ref image)
                 .colors.finishColors(ref image)
-                try .composite(deref descriptor, image, transparentBackground)
+                try .composite!{AllowFrameReplacement}(deref descriptor, image, ref replacement, transparentBackground)
                 try .checkMetadataAllocation(image.metadata.toSlice())
                 .canvas.metadata = image.metadata
                 try .checkDecodedFrame(ref image)
@@ -1231,8 +1252,8 @@ public impl ImageReader
             .lastIndex += 1
         }
 
-        succeeded = true
         try .checkAdditionalRetainedBytes(0)
+        succeeded = true
         return .canvas
     }
 }

@@ -361,3 +361,80 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Threading.waitUntil("the cluster page is published and streaming returns to idle", idle)
     Swag.require(page.resident and meshes.loadedRegions == 1 and renderer.isStreamingSettled())
 }
+
+// Cancelling the second partial upload keeps both reservations charged until their transfers finish.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 4)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let eager    = expect Scene.load(path.toString())
+    let sphere   = ref eager.meshes[0].primitives[0]
+    let streams  = GeometryStreams.build(sphere)
+    let geometry = streams.view(sphere.indices.toSlice())
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, geometryHead(sphere, streams), geometry)
+    let bytes = encoded.toSlice()
+    let size  = geometry.byteCount()
+    Swag.require(size > MeshStreaming.MinUploadBytes)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    renderer.setMeshUploadBudget(1)
+    let streaming = unwrap renderer.meshStreaming
+    var gate = Sync.Event.create()
+    var worker: Swag.Work
+    Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+    defer
+    {
+        device.setTransferCapture(false)
+        gate.signal()
+        worker.wait()
+        device.drainStreamTransfers()
+    }
+
+    device.setTransferCapture(true)
+    var requests: [2] Streaming.Request
+    for index in 2_u32
+    {
+        let mesh = ref streaming.meshes[index]
+        let request = streaming.loader.request({decode: func|bytes|(context: *Streaming.DecodeContext) { context.output.add(bytes) }})
+        requests[index] = request
+        mesh.request = request
+        streaming.owners.add(request.id(), index)
+        streaming.loader.waitFor(request)
+        var spent = 0_u64
+        expect renderer.writeDelivery(streaming, {index, MeshStreaming.Whole, request}, ref spent, baseOnly: true, urgent: true)
+        device.sealStreamBatch()
+        Swag.require(spent == MeshStreaming.MinUploadBytes and renderer.primitives[index].indexCount == 0)
+    }
+
+    let sequence = device.latestTransferSequence()
+    Swag.require(not device.streamDone(sequence) and renderer.meshAdmissionBytes() == size * 2)
+    Swag.require(streaming.transfer.request == requests[0] and streaming.baseTransfer.request == requests[1])
+    renderer.applyDeviceMemory({}, settle: false)
+    Swag.require(renderer.memoryReport().budgetBase.mesh == size * 2)
+
+    for index in reversed(2_u32)
+    {
+        streaming.forget(requests[index])
+        streaming.meshes[index].request = {}
+    }
+
+    renderer.collectRetiredMeshUploads(streaming, device)
+    Swag.require(streaming.retiredUploads.count == 2 and streaming.reservedWholeBytes == size * 2)
+    Swag.require(renderer.meshAdmissionBytes() == size * 2 and not streaming.baseTransfer.request.isValid())
+    gate.signal()
+    Threading.waitUntil("the two partial uploads release their reservations", func|renderer = ref renderer, device, streaming, sequence|()->bool
+    {
+        device.collectStreamTransfers()
+        renderer.collectRetiredMeshUploads(streaming, device)
+        return device.streamDone(sequence) and streaming.retiredUploads.isEmpty()
+    })
+    renderer.applyDeviceMemory({}, settle: false)
+    Swag.require(not streaming.reservedWholeBytes and not renderer.meshAdmissionBytes())
+    Swag.require(renderer.memoryReport().budgetBase.mesh == 0)
+}

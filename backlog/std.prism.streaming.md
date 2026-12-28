@@ -1185,22 +1185,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   preparation stays within its budget, and older work progresses.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
-
-- Tags: #bug #optim #3d #streaming
-- Evidence: a classic mesh larger than one frame's upload
-  budget occupies the single incremental transfer slot. A
-  newly ready base mesh that also needs multiple slices cannot
-  start while the optional detail owns the slot, even when it
-  ranks first in the upload queue.
-- Next: start a large fine LOD under a small per-frame budget
-  and make a smaller visible base mesh ready. Allow bounded
-  progress for the base while preserving the partial detail
-  transfer's ownership and retirement rules.
-- Done when: the base becomes drawable before the optional
-  detail finishes, and the renderer publishes only complete levels.
-- Related: std.prism.streaming.003, std.prism.streaming.050
-
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
 - Tags: #bug #optim #gpu #3d #streaming
@@ -1231,7 +1215,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   actually recorded, including an error after a partial write.
 - Done when: failed first allocations leave room for other
   deliveries and recorded copies still count against the budget.
-- Related: std.prism.streaming.052, std.prism.streaming.058
+- Related: std.prism.streaming.058
 
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
@@ -1576,7 +1560,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a fitting mesh advances across the boundary,
   other visible base meshes still get a turn and the hard
   cap remains enforced.
-- Related: std.prism.streaming.052, std.prism.streaming.059
+- Related: std.prism.streaming.059
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
@@ -1712,7 +1696,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   after a refusal or a zero-progress result.
 - Done when: the smaller base draws within a bounded number
   of service ticks and successful reserved work stays bounded.
-- Related: std.prism.streaming.052, std.prism.streaming.099
+- Related: std.prism.streaming.099
 
 ### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
 

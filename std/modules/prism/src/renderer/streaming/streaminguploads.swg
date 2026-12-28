@@ -267,7 +267,8 @@ internal impl Renderer
             }
 
             attempted = true
-            catch .writeDelivery(geometry, delivery, ref meshUploaded, baseOnly: (expired or baseOnly) and upload.urgent) as error
+            catch .writeDelivery(geometry, delivery, ref meshUploaded,
+                                 baseOnly: (expired or baseOnly) and upload.urgent, urgent: upload.urgent) as error
             {
                 if not (error is GpuMemoryBudgetError)
                 {

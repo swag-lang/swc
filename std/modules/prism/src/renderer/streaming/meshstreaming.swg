@@ -180,6 +180,7 @@ internal struct GeometryUploadRetirement
 internal impl MeshTransfer
 {
     mtd const matches(request: Streaming.Request, level: u32)->bool => .request == request and .level == level
+    mtd const wholeBytes()->u64 => .level == MeshStreaming.Whole ? .buffers.bytes : 0
 
     mtd release()
     {
@@ -401,7 +402,8 @@ internal struct MeshStreaming
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     transferDevice:  maybe IDevice
-    transfer:        MeshTransfer     // One large delivery reserves its buffers across frames.
+    transfer:        MeshTransfer     // A large delivery reserves its buffers across frames.
+    baseTransfer:    MeshTransfer     // A visible base can continue while another delivery holds the first slot.
     reservedBytes:   u64              // Submitted or retiring geometry that is not counted as resident.
     reservedWholeBytes:   u64              // Of those bytes, primitives uploaded whole.
     retiredUploads:  Array!{GeometryUploadRetirement}
@@ -581,6 +583,7 @@ internal impl MeshStreaming
         }
 
         .transfer.release()
+        .baseTransfer.release()
 
         // Signal abandonment before joining the decodes and releasing their files and packs.
         .loader.abandon()
@@ -1043,18 +1046,17 @@ internal impl MeshStreaming
     // Retires the buffers of a cancelled delivery or of an unfinished incremental upload.
     mtd retireGeometry(mesh: maybe *StreamedMesh, request: Streaming.Request)
     {
-        if .transfer.request == request
+        for transfer in [ref .transfer, ref .baseTransfer] where transfer.request == request
         {
-            if .transfer.sequence
+            if transfer.sequence
             {
-                let bytes = .transfer.buffers.bytes
-                let whole = .transfer.level == Whole
+                let bytes = transfer.buffers.bytes
                 .reservedBytes += bytes
-                .reservedWholeBytes += whole ? bytes : 0
-                .retiredUploads.add({sequence: .transfer.sequence, bytes: bytes, whole: whole})
+                .reservedWholeBytes += transfer.wholeBytes()
+                .retiredUploads.add({sequence: transfer.sequence, bytes: bytes, whole: transfer.level == Whole})
             }
 
-            .transfer.release()
+            transfer.release()
         }
 
         if mesh and mesh.uploadSequence and mesh.uploadRequest == request
@@ -2951,8 +2953,13 @@ internal impl Renderer
     // Counts the resident geometry and the space already promised to transfers.
     mtd const meshAdmissionBytes()->u64
     {
-        let transfers = .meshStreaming ? .meshStreaming.reservedBytes + .meshStreaming.transfer.buffers.bytes : 0
-        return .meshResidentBytes() + transfers
+        let resident = .meshResidentBytes()
+        if let streaming = .meshStreaming
+        {
+            return resident + streaming.reservedBytes + streaming.transfer.buffers.bytes + streaming.baseTransfer.buffers.bytes
+        }
+
+        return resident
     }
 
     mtd const meshUploadFits(bytes: u64)->bool
@@ -3058,7 +3065,7 @@ internal impl Renderer
 
     // Writes a geometry now if it fits. A geometry larger than an empty frame's budget
     // can reserve the transfer slot, then uses whatever room subsequent frames leave it.
-    mtd uploadMeshGeometry(streaming: *MeshStreaming, delivery: MeshDelivery, level: u32, view: GeometryView, spent: *u64)->GeometryBuffers fail
+    mtd uploadMeshGeometry(streaming: *MeshStreaming, delivery: MeshDelivery, level: u32, view: GeometryView, spent: *u64, urgent = false)->GeometryBuffers fail
         where streaming keeps me
         where ends streaming
     {
@@ -3091,11 +3098,18 @@ internal impl Renderer
             return {}
         }
 
-        let transfer = ref streaming.transfer
-        let bytes    = view.byteCount()
-        let partial  = transfer.matches(delivery.request, level) or bytes > room
-        if partial and
-           not transfer.matches(delivery.request, level) and
+        // A delivery keeps its buffers if its priority changes while the upload is partial.
+        var transfer = ref streaming.transfer
+        if streaming.baseTransfer.matches(delivery.request, level) or
+           (urgent and transfer.request.isValid() and not transfer.matches(delivery.request, level))
+        {
+            transfer = ref streaming.baseTransfer
+        }
+
+        let continuing = transfer.matches(delivery.request, level)
+        let bytes      = view.byteCount()
+        let partial    = continuing or bytes > room
+        if partial and not continuing and
            (bytes <= .meshUploadRoom(0) or transfer.request.isValid())
         {
             return {}
@@ -3122,7 +3136,7 @@ internal impl Renderer
         }
         else
         {
-            if not transfer.matches(delivery.request, level)
+            if not continuing
             {
                 transfer.buffers = try .createGeometry(view, initialize: false)
                 transfer.device  = .device
@@ -3165,6 +3179,7 @@ internal impl Renderer
     private mtd admitMeshRefinement(streaming: *MeshStreaming, mesh: *StreamedMesh, delivery: MeshDelivery, level: u32, bytes: u64)->bool
     {
         if streaming.transfer.matches(delivery.request, level) or
+           streaming.baseTransfer.matches(delivery.request, level) or
            (mesh.uploadSequence and mesh.uploadRequest == delivery.request and mesh.uploadLevel == level)
         {
             if .meshUploadFits(0)
@@ -3181,7 +3196,7 @@ internal impl Renderer
 
     // Writes a ready level, a whole geometry, or the next levels of a cold cook. A partial
     // transfer keeps its request and only publishes complete levels, coarsest first.
-    mtd writeDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, spent: *u64, baseOnly: bool) fail
+    mtd writeDelivery(streaming: *MeshStreaming, delivery: MeshDelivery, spent: *u64, baseOnly: bool, urgent = false) fail
     {
         if .meshUploadRoom(deref spent) < 4
         {
@@ -3200,7 +3215,7 @@ internal impl Renderer
                 return
             }
 
-            let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
+            let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent, urgent)
             if buffers.vertices.isValid()
             {
                 .publishMeshLevel(streamed, delivery.level, geometry.view, geometry.head, buffers)
@@ -3216,7 +3231,7 @@ internal impl Renderer
         if not streamed.cook.enabled
         {
             let geometry = try geometryOf(data)
-            let buffers  = try .uploadMeshGeometry(streaming, delivery, MeshStreaming.Whole, geometry.view, spent)
+            let buffers  = try .uploadMeshGeometry(streaming, delivery, MeshStreaming.Whole, geometry.view, spent, urgent)
             if not buffers.vertices.isValid()
             {
                 return
@@ -3257,7 +3272,7 @@ internal impl Renderer
                 // Keep the old level layout drawable while the replacement base is in flight.
                 let base     = cast(u32, cooked.levels.count - 1)
                 let geometry = try geometryOf(cooked.parts[0])
-                let buffers  = try .uploadMeshGeometry(streaming, delivery, base, geometry.view, spent)
+                let buffers  = try .uploadMeshGeometry(streaming, delivery, base, geometry.view, spent, urgent)
                 if not buffers.vertices.isValid()
                 {
                     return

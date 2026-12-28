@@ -240,8 +240,7 @@ internal impl Renderer
         var base     = .wholeBudgetStorage()
         if let meshes = .meshStreaming
         {
-            let transferring = meshes.transfer.level == MeshStreaming.Whole ? meshes.transfer.buffers.bytes : 0
-            base.mesh += meshes.reservedWholeBytes + transferring
+            base.mesh += meshes.reservedWholeBytes + meshes.transfer.wholeBytes() + meshes.baseTransfer.wholeBytes()
         }
 
         let known  = memory.heapCount != 0

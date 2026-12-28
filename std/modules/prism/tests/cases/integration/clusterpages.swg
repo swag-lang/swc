@@ -127,6 +127,60 @@ func decodePages(gpu: IDevice, pages: [..] const Array!{u8})->Array!{u32}
     Swag.require(at == fromVulkan.count)
 }
 
+// A chunk whose first staging allocation is refused must yield its device memory after retirement.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB = 1024 * 1024_u64
+    const ChunkBytes = cast(u64, ClusterPagePool.ChunkWords + ClusterPagePool.SpareWords) * 4
+    let device = openTestDevice({validation: true, memoryBudget: 32 * MiB})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let baseline = device.stats().allocatedBytes
+    let desc = BufferDesc{size: ChunkBytes, usage: .Storage | .Index}
+    let probe = expect gpu.createBuffer(desc, [])
+    let chunkAllocation = device.stats().allocatedBytes - baseline
+    gpu.destroyBuffer(probe)
+    expect device.beginStreamingUploads()
+    device.endStreamingUploads()
+    let available = device.availableMemory()
+    Swag.require(available > 2 * chunkAllocation)
+    let filler = expect gpu.createBuffer({size: available - chunkAllocation, usage: .Storage}, [])
+    defer gpu.destroyBuffer(filler)
+
+    var shape = clusterPageShape(24)
+    let streams = GeometryStreams.build(ref shape)
+    let view = streams.view(shape.indices.toSlice())
+    let split = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
+    var page = ClusterPage.widened(split.pages[0].toSlice())
+    if page.isEmpty()
+    {
+        page.add(split.pages[0].toSlice())
+    }
+
+    // Padding makes the write larger than Vulkan's reusable staging and allocation blocks.
+    page.resize(5 * MiB)
+    var pool: ClusterPagePool
+    defer pool.releaseAll(gpu)
+    let before = device.stats()
+    discard catch pool.place(gpu, page.toSlice()) as error
+    {
+        Swag.require(error is GpuMemoryBudgetError)
+    }
+    let refused = device.stats()
+    Swag.require(refused.budgetDenials == before.budgetDenials + 1)
+    Swag.require(refused.allocatedBytes - before.allocatedBytes == chunkAllocation, "the chunk must allocate before its write fails")
+
+    var commands: CommandList
+    expect gpu.wait(expect submitList(gpu, ref commands))
+    let retired = device.stats()
+    Console.printf("failed cluster placement: % bytes committed, % bytes left after retirement\n",
+                   chunkAllocation, retired.allocatedBytes - before.allocatedBytes)
+    Swag.require(retired.allocatedBytes == before.allocatedBytes)
+    let replacement = expect gpu.createBuffer(desc, [])
+    gpu.destroyBuffer(replacement)
+}
+
 // Writes a glTF document of the rippled square of `cells` by `cells` squares, with two texture
 // coordinate sets and colors, whose material reads its base color through the second set from a
 // small image, all in one buffer file and the image inline; returns its path. The second set

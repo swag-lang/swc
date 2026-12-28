@@ -148,13 +148,6 @@ impl ClusterPagePool
         // A captured transfer reads its bytes after this call: the draft keeps the widened copy.
         var widened = ClusterPage.widened(source)
         let page    = widened.isEmpty() ? source : widened.toSlice()
-        defer
-        {
-            if device is VulkanDevice as vulkan where vulkan.capturesTransfers() and not widened.isEmpty()
-            {
-                vulkan.holdTransferBytes(#move widened)
-            }
-        }
 
         let words = cast(u32, page.count / 4)
         Swag.assert(page.count % 4 == 0 and words <= ChunkWords, "a page exceeds a chunk of the pool")
@@ -177,8 +170,24 @@ impl ClusterPagePool
         }
 
         let chunk = ref .chunks[result.chunk]
-        defer #fail chunk.runs.release(result.words)
+        defer #fail
+        {
+            if chunk.pages
+            {
+                chunk.runs.release(result.words)
+            }
+            else
+            {
+                chunk.release(device)
+            }
+        }
+
         try device.writeBuffer(chunk.words, cast(u64, result.words.first) * 4, page)
+        if device is VulkanDevice as vulkan where vulkan.capturesTransfers() and not widened.isEmpty()
+        {
+            vulkan.holdTransferBytes(#move widened)
+        }
+
         chunk.pages  += 1
         result.bytes = page.count
         return result

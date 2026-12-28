@@ -932,14 +932,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
   The mesh residency budget and statistics count page payloads instead.
   A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
-  while contributing only 4 KiB to the budget. A failed first write
-  releases its run but can leave an empty chunk allocated.
+  while contributing only 4 KiB to the budget.
+- Fixed: a failed first write now releases its empty chunk. Under a 32 MiB
+  Vulkan device budget, the failed chunk held 8,388,624 bytes before the fix.
+  After GPU retirement it now holds zero, and another buffer of the same size fits.
 - Next: track committed and payload bytes separately, charge allocations
-  at chunk creation and reclaim an empty chunk after a failed placement.
-  Compare low-budget churn across several partially occupied chunks.
-  In a separate case, let a new chunk allocate but refuse its first
-  upload staging allocation. After the failure and GPU retirement,
-  check that another request can use the recovered capacity.
+  at chunk creation and compare low-budget churn across several partially
+  occupied chunks.
   After filling 100 chunks, leave one 4 KiB page in each by selective eviction.
   Reconcile 400 KiB of payload with 800 MiB of chunk capacity, four guard words per
   chunk and the underlying Vulkan allocations. Compare repacking with natural reuse

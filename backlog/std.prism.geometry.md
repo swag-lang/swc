@@ -826,7 +826,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   of a batch and draw both again. Either keep the poses a view
   last drew or treat its deformation as having no history.
 - Done when: a view that rejoins the batch reports motion over
-  one interval for its camera, transforms and poses.
+  one interval for its camera, transforms and poses. Compare velocity with the last
+  image of that view after gaps of 1, 3 and 10 batches. Cover a paused clip, morph-only
+  motion and a reused slot with no valid previous occupant for this view.
+- Related: std.prism.animation.003, std.prism.animation.014
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 

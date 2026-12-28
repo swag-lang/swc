@@ -14,8 +14,60 @@ private func compositionImageInfo(width, height: u32)->VkImageCreateInfo
             sharingMode: .VK_SHARING_MODE_EXCLUSIVE, initialLayout: .VK_IMAGE_LAYOUT_UNDEFINED}
 }
 
+// Creates the D3D11 side of the composition on a worker while the caller creates the Vulkan device.
+//
+// Nothing else uses the D3D11 device before `finish` hands it to the owner thread.
+#[Swag.NoCopy]
+struct WindowsCompositionOpening
+{
+    storage: CompositionStorageDevice
+    failure: Swag.Error
+    work:    Swag.Work
+}
+
+impl WindowsCompositionOpening
+{
+    // The worker writes the other fields, so it ends before they are dropped.
+    mtd opDrop()
+    {
+        .work.wait()
+    }
+
+    mtd start(luid: LUID)
+    {
+        .work.submit(func|opening = me, luid|()
+        {
+            catch
+            {
+                opening.storage = try CompositionStorageDevice.create(luid)
+            }
+                     as error
+            {
+                opening.failure.capture(error)
+            }
+        })
+    }
+
+    // Waits for the worker, then returns what it created or fails with its error.
+    mtd finish()->CompositionStorageDevice fail
+    {
+        .work.wait()
+        try .failure.raise()
+        return #move .storage
+    }
+}
+
 impl VulkanDevice
 {
+    // Returns the adapter that Direct3D must open to share images with the selected device.
+    mtd compositionLuid()->LUID
+    {
+        let adapter = .compositionAdapterId(.physical)
+        var result: #returntype
+        Memory.copy(ref result, adapter.deviceLUID.buffer, #sizeof(LUID))
+        return result
+    }
+
     mtd compositionAdapterId(physical: VkPhysicalDevice)->VkPhysicalDeviceIDProperties
     {
         var result: VkPhysicalDeviceIDProperties
@@ -70,13 +122,8 @@ impl VulkanDevice
     }
 
     // One imported fence is signaled with the actual graphics ticket of each presented frame.
-    mtd openWindowsComposition() fail
+    mtd openWindowsComposition(storage: #move CompositionStorageDevice) fail
     {
-        let adapter = .compositionAdapterId(.physical)
-        var luid: LUID
-        Memory.copy(ref luid, adapter.deviceLUID.buffer, #sizeof(LUID))
-        var storage = try CompositionStorageDevice.create(luid)
-
         let timeline = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
         let create   = VkSemaphoreCreateInfo{pNext: ref timeline}
         var semaphore: VkSemaphore
@@ -163,14 +210,11 @@ public impl VulkanDevice
         }
 
         let stores = services ? try services(options) : WindowDeviceServices{}
-        let result = try openWithPresentation(options,
-                                              stores.shaders,
-                                              stores.directory,
-                                              stores.profile,
-                                              pipelineStore: stores.pipelines,
-                                              presentation: cast(maybe *const void, window))
-        defer #fail VulkanDevice.close(result)
-        try result.openWindowsComposition()
-        return result
+        return try openWithPresentation(options,
+                                        stores.shaders,
+                                        stores.directory,
+                                        stores.profile,
+                                        pipelineStore: stores.pipelines,
+                                        presentation: cast(maybe *const void, window))
     }
 }

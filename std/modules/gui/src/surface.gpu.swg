@@ -35,6 +35,8 @@ public impl Application
     // The first window opens the device on the application thread. The application owns the
     // device and shares it with subsequent surfaces. Creating a surface fails if Vulkan cannot
     // open the device or present to the window.
+    // An application that makes no call to this method gets a device without ray queries, which
+    // opens faster.
     // With `services`, the first window asks the factory for the device's stores and optional profiler.
     mtd useVulkan(options: Gpu.VulkanDeviceOptions = {}, services: maybe Gpu.WindowDeviceServicesFactory = null) fail
         where .vulkanServices keeps services

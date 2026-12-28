@@ -1737,7 +1737,7 @@ impl Application
             .refreshSystemAppearance()
             if .renderer == null and not .vulkanRequested
             {
-                try .useVulkan()
+                try .useVulkan({rayQueries: false})
             }
 
             if .theme == null

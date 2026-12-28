@@ -10,7 +10,7 @@ func mustReject(action: func||())
     Swag.assert(isBorrowReport(caught.message()))
 }
 
-struct SelfValue { value, padding: u64; target: maybe *SelfValue }
+struct SelfValue { value, padding: u64, target: maybe *SelfValue }
 impl SelfValue
 {
     #[Swag.Implicit]

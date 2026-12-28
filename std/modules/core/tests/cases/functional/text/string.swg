@@ -639,7 +639,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 // Owned strings retain text equality when nested in composite values.
 #test
 {
-    struct Item { label: String; id: u32 }
+    struct Item { label: String, id: u32 }
     struct Wrapper { item: Item }
     let first = Item{String.from("same text"), 7}
     let equal = Item{String.from("same text"), 7}

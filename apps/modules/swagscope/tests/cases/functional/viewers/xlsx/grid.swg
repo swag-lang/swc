@@ -19,7 +19,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The Normal font's digit advance converts stored character widths to pixels as Excel does.
 #test
 {
-    struct Case {family: string; size: string; narrow: f32; wide: f32}
+    struct Case {family: string, size: string, narrow: f32, wide: f32}
     let cases = [
         Case{"Calibri", "11", 70, 196},
         Case{"Calibri", "14", 90, 252},

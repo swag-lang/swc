@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Errors
+using Core, Core.Math, Core.Errors
 
 // Writes a [[Prism.WorldPack]] while keeping only the index and a chunk in memory.
 //
@@ -14,24 +14,37 @@ struct WorldPackWriter
     coordinates: HashSet!{u64}
     meshes:      u64
     key:         u64
+    compactSide: f32
     active:      bool
 }
 
 impl WorldPackWriter
 {
     // Starts a world pack beside `path`, consuming the catalog bytes before returning.
+    // Pass `compactCellSize` in (0, 64] meters to store compatible cells in 24 bytes per placement.
+    // A compact cell requires positive uniform scale, a proper rotation, horizontal coordinates
+    // within the cell and mesh indices up to 65,535. Other cells store full affine transforms.
+    // Compact cells quantize X, Z and rotation and preserve elevation and scale as floats.
     // Fails when `glb` has no valid mesh table or when the spool cannot be created or written.
-    func create(path: string, glb: [..] const u8)->WorldPackWriter fail
+    func create(path: string, glb: [..] const u8, compactCellSize: f32 = 0)->WorldPackWriter fail
     {
         if not Gltf.isGlb(glb)
         {
             fail InvalidFormatError{"a Prism world pack needs a GLB catalog"}
         }
 
+        if not Math.isFinite(compactCellSize) or
+           compactCellSize < 0 or
+           compactCellSize > CompactCell.MaximumCellSize
+        {
+            fail BadParameterError{"the compact world pack cell size is out of range"}
+        }
+
         var result: #returntype
-        result.meshes = try WorldPack.catalogMeshCount(glb)
-        result.key    = Hash.xxHash64(glb)
-        result.writer = try Streaming.Pack.SequentialWriter.create(path)
+        result.meshes      = try WorldPack.catalogMeshCount(glb)
+        result.key         = Hash.xxHash64(glb)
+        result.compactSide = compactCellSize
+        result.writer      = try Streaming.Pack.SequentialWriter.create(path)
         try result.writer.add(0, WorldPack.Resource, glb)
         result.active = true
         return result
@@ -55,13 +68,43 @@ impl WorldPackWriter
 
         if placements.count
         {
-            let name  = WorldPack.cellName(coordinate)
-            let bytes = StreamCellPlacement.bytesOf(placements)
-            try .writer.add(WorldPack.CellKind, name.toString(), bytes)
-            .key = Hash.xxHash64(bytes, Hash.xxHash64(name.toSlice(), .key))
+            let name = WorldPack.cellName(coordinate)
+            try .writeCell(name.toString(), placements)
         }
 
         discard .coordinates.add(id)
+    }
+
+    private mtd writeCell(name: string, placements: [..] const StreamCellPlacement) fail
+    {
+        var records: Array!{CompactPlacement}
+        if .compactSide
+        {
+            for placement in placements
+            {
+                var record: CompactPlacement
+                if not CompactPlacement.encode(placement, .compactSide, ref record)
+                {
+                    break
+                }
+
+                records.add(record)
+            }
+        }
+
+        if records.count == placements.count
+        {
+            let format     = CompactCell{side: .compactSide}
+            let descriptor = Swag.makeSlice(cast([*] const u8, ref format), #sizeof(format))
+            let bytes      = cast([..] const u8, records.toSlice())
+            try .writer.add(WorldPack.CellKind, name, bytes, descriptor)
+            .key = Hash.xxHash64(bytes, Hash.xxHash64(descriptor, Hash.xxHash64(name, .key)))
+            return
+        }
+
+        let bytes = StreamCellPlacement.bytesOf(placements)
+        try .writer.add(WorldPack.CellKind, name, bytes)
+        .key = Hash.xxHash64(bytes, Hash.xxHash64(name, .key))
     }
 
     // Closes the cook and atomically replaces the target with the completed pack.

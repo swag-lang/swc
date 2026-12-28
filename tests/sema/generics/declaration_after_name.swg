@@ -76,7 +76,7 @@ impl Holder
 
 // Erased parameter: 'T is Bound' keeps its meaning.
 struct Base { visible: bool }
-struct Derived { using base: Base; extra: s32 }
+struct Derived { using base: Base, extra: s32 }
 
 func show!{T is Base}(target: *T)->bool
 {

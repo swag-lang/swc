@@ -13,7 +13,7 @@ func semaTest001()
 
 func semaTest002()
 {
-    var st1: struct { x: s32; y: s32 }
+    var st1: struct { x: s32, y: s32 }
     let a = st1.x == 1
     discard a
     let b = st1.y == 2
@@ -32,7 +32,7 @@ func semaTest004()
 {
     let s = toto()
     discard s
-    var t: struct { x: s32; y: bool }
+    var t: struct { x: s32, y: bool }
     t.x = 1
     t.y = false
     Swag.assert(t.x == 1)

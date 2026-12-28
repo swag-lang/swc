@@ -32,7 +32,7 @@ struct Holder
 
 interface ITarget
 {
-    mtd put(value: u8);
+    mtd put(value: u8),
 }
 
 struct Sink

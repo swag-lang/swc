@@ -123,7 +123,8 @@ func day6B()
     {
         var sx   = sx0
         var sy   = sy0
-        var dx   = 0, dy = -1
+        var dx   = 0
+        var dy = -1
         var what = 'D'_u8
         for
         {

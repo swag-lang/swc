@@ -17,7 +17,7 @@ struct HeldItem
     let allocator = memory.allocator()
     var dice      = IrDice{7}
 
-    struct Block { address: *u8; size: u64; mark: u8; }
+    struct Block { address: *u8, size: u64, mark: u8, }
 
     var blocks:  Array!{Block}
     var largest: u64

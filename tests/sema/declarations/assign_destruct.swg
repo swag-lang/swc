@@ -1,6 +1,6 @@
 #global private
 
-struct Pair { a: s32; b: bool }
+struct Pair { a: s32, b: bool }
 
 func semaTest001()
 {

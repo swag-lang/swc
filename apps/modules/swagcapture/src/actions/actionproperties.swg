@@ -16,11 +16,11 @@ impl ActionProperties
     const Ids = [Color, Choice, ImageKind, StepNumber, TextAlignment]
 }
 
-private struct ColorOptions { slot: ColorSlot; argb: u32; undoGroup: u64 }
-private struct ChoiceOptions { row: ChoiceRow; value: u32 }
+private struct ColorOptions { slot: ColorSlot, argb: u32, undoGroup: u64 }
+private struct ChoiceOptions { row: ChoiceRow, value: u32 }
 struct ImageKindOptions { kind: FormImageKind }
 struct StepNumberOptions { number: u32 }
-struct TextAlignmentOptions { align: FormTextAlign; vertical: bool }
+struct TextAlignmentOptions { align: FormTextAlign, vertical: bool }
 
 func sendColorCommand(main: *MainWnd, slot: ColorSlot, color: Color, undoGroup: u64)
 {

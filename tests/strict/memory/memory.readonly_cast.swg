@@ -4,7 +4,7 @@
 using Core
 
 // Two structures with the same types at the same places convert to each other, but not to write what the target keeps for itself.
-struct Pair { count: u64; other: u64 }
+struct Pair { count: u64, other: u64 }
 func converts(s: KeptSame)->KeptHead => cast(KeptHead, s)     // swc-expected-error {{sema_err_struct_cast_field_access}}
 func convertsPointed(s: *const KeptSame)->KeptHead { let h: KeptHead = cast(KeptHead, deref s); return h }     // swc-expected-error {{sema_err_struct_cast_field_access}}
 func convertsRecord()->KeptHead { let t = {count: 9_u64, items: [1_u8, 2, 3, 4], other: 1_u64}; return cast(KeptHead, t) }     // swc-expected-error {{sema_err_struct_cast_field_access}}

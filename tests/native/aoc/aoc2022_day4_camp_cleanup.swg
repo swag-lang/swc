@@ -36,7 +36,10 @@ func solve(b: [..] const u8)->[2] u32
             continue
         }
 
-        let a = num(b, ref i), b2 = num(b, ref i), c = num(b, ref i), d = num(b, ref i)
+        let a = num(b, ref i)
+        let b2 = num(b, ref i)
+        let c = num(b, ref i)
+        let d = num(b, ref i)
         if (a <= c and b2 >= d) or (c <= a and d >= b2)
         {
             r[0] += 1

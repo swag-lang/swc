@@ -1541,20 +1541,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
 
-### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: reserving HLOD table capacity creates a mesh
-  streaming controller before a cell is mounted. Early frame
-  preparation treats controller existence as active streaming,
-  so it gives up overlap even when there are no cell loads.
-- Next: profile an overlapped readback view with an empty HLOD
-  reserve and compare its frame dependencies before and after
-  reservation. Apply the same check after retiring the last cell.
-- Done when: empty reserves keep frame preparation overlapped,
-  and pending changes still publish at a safe frame boundary.
-- Related: std.prism.streaming.003, std.prism.streaming.078
-
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 
 - Tags: #optim #concurrency #gpu #3d #streaming

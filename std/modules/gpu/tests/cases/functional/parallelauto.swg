@@ -88,7 +88,9 @@ private func invalidAutoFill(push: InvalidAutoFill)
             Swag.require(value == 13 + 3 * (1 + cast(u32, i)))
         }
 
-        let stats = session.compute.stats()
+        let report = parallelAutoComputeStats()
+        Swag.require(report.state == .PipelineReady and report.deviceName == "SoftGpu CPU")
+        let stats = report.compute
         Swag.require(stats.pipelinesCreated == 2 and stats.pipelineReuses == 1 and stats.submissions == 2)
         Swag.require(stats.uploadBytes == 20 and stats.readbackBytes == 40)
         fail Errors.BadParameterError{"Scope body failure"}

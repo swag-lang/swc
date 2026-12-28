@@ -16,10 +16,40 @@ struct ParallelAutoScope
     release:      maybe func||()
     compute:      ComputeContext
     startupError: Swag.Error
-    ready:        bool
+    device:       maybe IDevice
+    timing:       bool
+    startupNs:    u64
 }
 
 tls private var ActiveParallelAutoScope: maybe *ParallelAutoScope
+
+// Counters from the calling thread's active Auto scope.
+public struct ParallelAutoComputeStats
+{
+    public readonly
+    {
+        state:      Swag.ParallelAutoFillState
+        deviceName: String
+        compute:    ComputeContextStats
+        startupNs:  u64                 // Last measured acquisition of the device and context.
+    }
+}
+
+// Copies the active scope's counters and device name without opening a device.
+public func parallelAutoComputeStats()->ParallelAutoComputeStats
+{
+    if let session = ActiveParallelAutoScope
+    {
+        var result: ParallelAutoComputeStats = {state: session.state(), compute: session.compute.stats(), startupNs: session.startupNs}
+        if let device = session.device
+        {
+            result.deviceName = device.features().name
+        }
+        return result
+    }
+    return {}
+}
+
 
 // Shares a lazily opened device and its cached affine-fill pipeline over one synchronous scope.
 //
@@ -27,7 +57,8 @@ tls private var ActiveParallelAutoScope: maybe *ParallelAutoScope
 // to the calling thread. An owned scope keeps its first chosen adapter or its startup error.
 // Start a new scope to probe again. A supplied hardware device is borrowed until the body returns;
 // keep it open and use it only from this thread while the scope is active.
-public func withParallelAutoCompute(body: func||() fail, device: maybe *VulkanDevice = null) fail
+// Enable `timing` to record startup in [[Gpu.parallelAutoComputeStats]].
+public func withParallelAutoCompute(body: func||() fail, device: maybe *VulkanDevice = null, timing = false) fail
 {
     let acquire = func|device|()->ParallelAutoLease fail
     {
@@ -46,12 +77,12 @@ public func withParallelAutoCompute(body: func||() fail, device: maybe *VulkanDe
     }
 
     let invoke = func|ref body|(_: *ParallelAutoScope) fail { try body() }
-    try withParallelAutoScope(acquire, invoke)
+    try withParallelAutoScope(acquire, invoke, timing)
 }
 
-func withParallelAutoScope(acquire: func||()->ParallelAutoLease fail, body: func||(*ParallelAutoScope) fail) fail
+func withParallelAutoScope(acquire: func||()->ParallelAutoLease fail, body: func||(*ParallelAutoScope) fail, timing = false) fail
 {
-    var session = ParallelAutoScope{acquire: acquire}
+    var session = ParallelAutoScope{acquire: acquire, timing: timing}
     let previous = ActiveParallelAutoScope
     ActiveParallelAutoScope = ref session
     defer
@@ -65,14 +96,29 @@ func withParallelAutoScope(acquire: func||()->ParallelAutoLease fail, body: func
 
 private impl ParallelAutoScope
 {
+    mtd const state()->Swag.ParallelAutoFillState
+    {
+        if not .startupError.isEmpty()
+        {
+            return .Unavailable
+        }
+        if .device
+        {
+            return .compute.stats().pipelinesCreated != 0 ? .PipelineReady : .DeviceReady
+        }
+        return .Cold
+    }
+
     mtd prepare() fail
     {
-        if .ready
+        if .device
         {
             return
         }
 
         try .startupError.raise()
+        let started = .timing ? Time.monotonicTicks() : 0
+        defer if .timing { .startupNs = monotonicTicksToNanoseconds(Time.monotonicTicks() - started) }
         let lease = catch .acquire() as error
         {
             if error is VulkanStartupError
@@ -86,7 +132,7 @@ private impl ParallelAutoScope
         defer #fail if let release = lease.release { release() }
         try .compute.open(lease.device)
         .release = lease.release
-        .ready   = true
+        .device  = lease.device
     }
 
     mtd close()
@@ -115,14 +161,7 @@ func parallelAutoFillState()->Swag.ParallelAutoFillState
 {
     if let session = ActiveParallelAutoScope
     {
-        if not session.startupError.isEmpty()
-        {
-            return .Unavailable
-        }
-        if session.ready
-        {
-            return session.compute.stats().pipelinesCreated != 0 ? .PipelineReady : .DeviceReady
-        }
+        return session.state()
     }
     return .Cold
 }

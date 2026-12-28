@@ -283,7 +283,19 @@ func antiAlias(push: AntiAliasingPush)
         let most = Swag.max(reactive, wasShown)
         // Check the previous mask toward the point the new jitter sampled.
         let phase  = Swag.vecSelect(view.jitter.zw >= view.jitter.xy, splat2(0.5), splat2(-0.5)) / size
-        let reject = transparencyHistoryRejection!{0_u32, false}(reactive, wasShown, settling, push.reactive, view.nearest(), previous, phase)
+        var reject: f32
+        if isMasked
+        {
+            reject = transparencyHistoryRejection!{0_u32, false}(reactive, wasShown, settling, push.reactive, view.nearest(), previous, phase)
+        }
+        else if wasShown > 0
+        {
+            // The last transparent draw left. As its history drops away, use
+            // the jitter-corrected color that starts a fresh history.
+            reject = smoothstep(0, 0.35, wasShown)
+            let fresh = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
+            current = mix(current, fresh, reject)
+        }
         let shown  = Swag.max(Swag.max(surfaceReactive, reject), 1 - smoothstep(0.1, 0.65, visible))
 
         // The lock moves with the surface, and its luminance, linear, with the exposure. A frame whose neighborhood does not hold

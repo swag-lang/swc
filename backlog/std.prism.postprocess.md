@@ -440,6 +440,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   anti-aliasing pass takes 63.3 to 56.7 ms at native resolution and the temporal upscale pass takes
   60.6 to 59.5 ms at 75% internal resolution, across 18 timed frames per version. The median full
   frame at 75% varies from 105.7 to 109.0 ms.
+- Evidence: when the last transparent draw leaves a native TAA view, the previous mask
+  identifies pixels that need a fresh jitter-corrected sample. With linear-light presentation,
+  the departing box fixture's linear red was 0.60446 against a fresh reference of 0.62957.
+  It now matches 0.62957 at the same tolerance. A separate 960 x 540 grille replay shows
+  a first-frame luminance deficit of 1.025 to 0.016 percentage points and an eight-frame
+  RMS error of 4.71 to 4.15 points. The stationary frames match their baseline pixel for pixel.
+  In four alternating 28-frame lavapipe runs, the native TAA median was 39.15 to 42.78 ms,
+  with the two updated run medians at 39.40 and 47.35 ms.
 - Done when: Bound residual after disappearance and contrast loss while present for both paths. Test
   skipped views, camera cuts and animated materials with a stationary mesh. Report the cost and
   storage of additional inputs.

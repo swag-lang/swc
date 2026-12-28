@@ -472,9 +472,17 @@ func sequenceElement(body: *Body, record: TypeRecord)->TypeId
         return Native.U8
     }
 
-    return record.flags & .Const and body.kindOf(record.element) == .Any
-           ? body.program.types.withFlags(record.element, .Const)
-           : record.element
+    if record.flags & .Const
+    {
+        let types = ref body.program.types
+        let leaf  = record.flags & .Joined ? types.leafOf(record.element) : record.element
+        if types.kindOf(leaf) == .Any
+        {
+            return types.withFlags(record.element, .Const)
+        }
+    }
+
+    return record.element
 }
 
 // Returns the number of elements that bounds the addresses of the elements of `value`, or zero when none does.

@@ -148,6 +148,18 @@ private func errors(text: string)->String
 
 #test
 {
+    Swag.require(shape("func f(x, y: s32, z: s32 = 3,) {}") == shape("func f(x, y: s32, z: s32 = 3) {}"))
+    Swag.require(shape("var a: [2,] s32") == shape("var a: [2] s32"))
+    Swag.require(shape("var a: [2, 3,] s32") == shape("var a: [2, 3] s32"))
+    Swag.require(shape("interface I { mtd a(), mtd b(), }") == shape("interface I { mtd a(); mtd b(); }"))
+
+    const WithCommas = "struct S { x: s32, const K = 1, using base: Base, public y: s32, #[Example] z: u8, }"
+    const WithLines  = "struct S { x: s32\nconst K = 1\nusing base: Base\npublic y: s32\n#[Example] z: u8 }"
+    Swag.require(shape(WithCommas) == shape(WithLines))
+}
+
+#test
+{
     // The value of `if value is T as name` becomes a declaration.
     let text = "func f() { if a is T as b { } }"
     Swag.require(shape(text) == "(FunctionDecl (FunctionParamList) (EmbeddedBlock (IfVarDecl (SingleVarDecl (IsTypeExpr a T)) (EmbeddedBlock))))")

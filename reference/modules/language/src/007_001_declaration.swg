@@ -101,9 +101,10 @@ func sum(x, y: s32) => x + y
 # Defining Parameters in Functions
 
 Parameters are declared within parentheses after the function name. Required parameters
-with the same type can share a type annotation.
+with the same type can share a type annotation. A parameter list accepts a comma
+before its closing parenthesis.
 */
-func sum1(x, y: s32, scale: f32)->f32
+func sum1(x, y: s32, scale: f32,)->f32
 {
     return cast(f32, x + y) * scale
 }

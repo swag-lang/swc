@@ -777,17 +777,8 @@ private impl SyntaxParser
                 return true
             }
 
-        case .Aggregate:
-            if .accept(.SymComma) or
-               .accept(.SymSemiColon) or
-               .atListEnd(close, section) or
-               .startsLine()
-            {
-                return true
-            }
-
-        case .Interface:
-            if .accept(.SymSemiColon) or .atListEnd(close, section) or .startsLine()
+        case .Aggregate, .Interface:
+            if .accept(.SymComma) or .accept(.SymSemiColon) or .atListEnd(close, section) or .startsLine()
             {
                 return true
             }
@@ -799,7 +790,7 @@ private impl SyntaxParser
             }
         }
 
-        .error(.ParserErrExpectedTokenBefore, .index, {expected: kind == .Interface ? TokenKind.SymSemiColon : TokenKind.SymComma})
+        .error(.ParserErrExpectedTokenBefore, .index, {expected: .SymComma})
         let paren   = .depth.paren != 0 ? TokenKind.SymRightParen : .SymComma
         let bracket = .depth.bracket != 0 ? TokenKind.SymRightBracket : .SymComma
         let curly   = .depth.curly != 0 ? TokenKind.SymRightCurly : .SymComma
@@ -2733,7 +2724,7 @@ private impl SyntaxParser
             }
 
             .pushNode(dimension)
-            if not .accept(.SymComma)
+            if not .accept(.SymComma) or .kind == .SymRightBracket
             {
                 break
             }
@@ -4165,8 +4156,15 @@ private impl SyntaxParser
 
             .scratch.add(node)
 
-            // An attribute opens the next parameter, which the enclosing list reads.
-            if .kind != .SymComma or (isParam and .nextIs(.SymAttrStart))
+            if .kind != .SymComma
+            {
+                break
+            }
+
+            // Leave the comma to the enclosing list when it does not continue this declaration.
+            let next = .next()
+            if (isParam and (next == .SymAttrStart or next == .SymRightParen)) or
+               (.list.kind == .Aggregate and next != .Identifier and not next.isCompilerUniq())
             {
                 break
             }

@@ -478,9 +478,9 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    func display(view: *View, camera: OrbitCamera, borrowed: bool)->u64
+    func display(view: *View, camera: OrbitCamera, borrowed: bool, width = 48_u32, height = 36_u32)->u64
     {
-        let serial = view.request(camera, 48, 36, {0, 0, 0, 1})
+        let serial = view.request(camera, width, height, {0, 0, 0, 1})
         Threading.waitUntil("the requested placement frame completes", func|view, serial, borrowed|()->bool
         {
             if borrowed
@@ -496,10 +496,16 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         return serial
     }
 
-    func pick(view: *View, frame: u64, borrowed: bool)->ViewPick
+    func pick(view: *View, frame: u64, borrowed: bool, deferCopy = false)->ViewPick
     {
         let request = view.requestPick(24, 18, frame)
         var result: ViewPick
+        if deferCopy
+        {
+            discard expect view.drawBorrowedRequest()
+            Swag.require(not view.takePick(request, ref result), "the owner step waited for the pick copy")
+        }
+
         Threading.waitUntil("the deferred pick completes", func|view, request, borrowed, ref result|()->bool
         {
             if borrowed
@@ -543,9 +549,11 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         {
             let uncached = view.pickFrame(24, 18, first)
             Swag.require(not uncached.available and uncached.frameRequest == first)
+            let gpu: IDevice = device
+            expect gpu.wait(device.graphicsTicket())
         }
 
-        Swag.require(pick(view, first, borrowed).surface.instance == front)
+        Swag.require(pick(view, first, borrowed, deferCopy: borrowed).surface.instance == front)
         world.setTransform(front, Matrix4x4.createTranslation({10, 0, 0}))
         Swag.require(handoff.publish(ref world))
         let second = display(view, camera, borrowed)
@@ -560,5 +568,44 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         Swag.require(pick(view, detached, borrowed).surface.instance == rear)
         let expired = pick(view, first, borrowed)
         Swag.require(expired.frameRequest == first and not expired.available and not expired.hit)
+
+        if borrowed
+        {
+            // The readback belongs to the old frame even after a resize and a slot reuse.
+            let request = view.requestPick(24, 18, detached)
+            let gpu: IDevice = device
+            expect gpu.wait(device.graphicsTicket())
+            discard expect view.drawBorrowedRequest()
+            let shown = view.takeBorrowedFrame()
+            Swag.require(shown.serial == detached and shown.lease.isValid())
+            defer Swag.require(view.releaseBorrowedFrame(shown.lease))
+            var delayed: ViewPick
+            Swag.require(not view.takePick(request, ref delayed))
+
+            world.remove(rear)
+            let recycled = world.add(0, Matrix4x4.createTranslation({0, 0, -0.5}))
+            Swag.require(recycled.slot == rear.slot and recycled.generation != rear.generation)
+            Swag.require(handoff.publish(ref world))
+            view.attachWorld(ref handoff)
+            let resized = display(view, camera, true, width: 64, height: 48)
+            Threading.waitUntil("the borrowed pick finishes across resize", func|view, request, ref delayed|()->bool
+            {
+                discard expect view.drawBorrowedRequest()
+                return view.takePick(request, ref delayed)
+            })
+
+            Swag.require(delayed.frameRequest == detached and delayed.width == 48 and delayed.height == 36)
+            Swag.require(delayed.hit and delayed.surface.instance == rear)
+
+            let afterResize = view.requestPick(32, 24, resized)
+            var replacement: ViewPick
+            Threading.waitUntil("the replacement placement is picked", func|view, afterResize, ref replacement|()->bool
+            {
+                discard expect view.drawBorrowedRequest()
+                return view.takePick(afterResize, ref replacement)
+            })
+
+            Swag.require(replacement.hit and replacement.surface.instance == recycled)
+        }
     }
 }

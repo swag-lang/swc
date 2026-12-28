@@ -20,6 +20,9 @@ internal struct BorrowedView
     scene:             Scene
     worlds:            ViewWorlds
     output:            ViewOutput
+    pickReadback:      PickReadback
+    pickSerial:        u64
+    pickResult:        ViewPick
     targets:           [ViewTargetExchange.Slots] BorrowedViewTarget
     exchange:          ViewTargetExchange
     graphicsCompleted: Swag.AtomicValue!{u64}
@@ -86,9 +89,9 @@ public impl View
     // Polls retirement and executes at most one requested frame on the device owner thread.
     //
     // Returns false when no request can start. The next frame waits for the previous write by
-    // polling on a later owner step. Commands, an initial
-    // scene upload, and at most one explicit pick run synchronously in this owner step. The presenter can
-    // continue using its previous target while the graphics queue renders the new one.
+    // polling on a later owner step. This step may also submit a pick from a retained frame, then
+    // a later step publishes the result once its copy completes. The presenter can continue using
+    // its previous target while the graphics queue renders the new one.
     // Fails on the wrong thread or when polling the graphics queue reports a device error.
     mtd drawBorrowedRequest()->bool fail
     {
@@ -136,6 +139,8 @@ internal impl BorrowedView
         Swag.require(draining.ready, "release every borrowed Prism frame before closing its view")
         let gpu: Gpu.IDevice = .backend
         catch gpu.wait(draining.ticket)
+        catch gpu.wait(.pickReadback.ticket)
+        gpu.destroyBuffer(.pickReadback.buffer)
         for slot in .targets where slot.target.isValid()
         {
             gpu.destroyTarget(slot.target)
@@ -161,12 +166,13 @@ internal impl BorrowedView
 
         let completed = .backend.graphicsCompleted()
         .graphicsCompleted.store(completed)
+        .finishPick(view, gpu, completed)
         if .lastWrite > completed
         {
             return false
         }
 
-        .answerPick(view)
+        .startPick(view)
         if not view.hasRequest()
         {
             if .renderer.streamingNeedsService()
@@ -219,6 +225,12 @@ internal impl BorrowedView
                 view.scene = null
                 .scene     = #move deref scene
                 Memory.delete(scene)
+                if .pickReadback.ticket.isValid()
+                {
+                    .pickResult.available = false
+                    .pickResult.inBounds  = false
+                }
+
                 .exchange.discardReady()
                 for ref rendered in .output.published.recent
                 {
@@ -363,8 +375,52 @@ internal impl BorrowedView
         return try gpu.submit({lists: [ref commands]})
     }
 
-    private mtd answerPick(view: *View)
+    private mtd finishPick(view: *View, gpu: IDevice, completed: u64)
     {
+        if not .pickReadback.ticket.isValid() or .pickReadback.ticket.value > completed
+        {
+            return
+        }
+
+        var result = .pickResult
+        defer
+        {
+            .pickReadback.ticket = {}
+            view.publishPick(.pickSerial, result)
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref view.mutex)
+            if view.scene
+            {
+                result.available = false
+                result.inBounds  = false
+            }
+        }
+
+        if not result.available
+        {
+            return
+        }
+
+        result.surface = catch .pickReadback.read(gpu)
+        {
+            result.available = false
+            result.inBounds  = false
+            return
+        }
+
+        result.hit = result.surface.isValid()
+    }
+
+    private mtd startPick(view: *View)
+    {
+        if .pickReadback.ticket.isValid()
+        {
+            return
+        }
+
         var pick: PickRequest
         var changingScene = false
         scope
@@ -389,11 +445,19 @@ internal impl BorrowedView
         {
             for ref rendered in published.recent where rendered.request.serial == pick.frame
             {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick)
+                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickReadback)
                 break
             }
         }
 
-        view.publishPick(pick.serial, result)
+        if .pickReadback.ticket.isValid()
+        {
+            .pickSerial = pick.serial
+            .pickResult = result
+        }
+        else
+        {
+            view.publishPick(pick.serial, result)
+        }
     }
 }

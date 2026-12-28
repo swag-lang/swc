@@ -284,16 +284,19 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 ### std.prism.frame.017 — Return a game pick for the requested displayed frame asynchronously
 
 - Tags: #feature #test #gpu #rendering #api #3d
-- Next: Tie a deferred request to presented serial, view, pixel extent and entity generation.
-  Reuse the view's snapshot and readback machinery. Delay completion across a resize, LOD
-  transition, slot reuse and replacement of a pending View.request. Keep synchronous
-  renderPicking available to tools.
+- Next: Use deferred readback on the owned view worker. Compare the result after an LOD
+  transition and a replacement of a pending frame request. Keep synchronous renderPicking
+  available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
 - Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
   later reply. Blocking picks now get one completion per request. A regression queues two calls,
   answers the later request first and cancels the earlier one. A borrowed view's owner returns
   unavailable for an uncached blocking pick and can still queue it for the next owner step.
+  A borrowed view now submits the tile and its readback, retaining the candidate generations.
+  A later owner step publishes the result after the ticket completes. The native regression
+  checks that the submitting step leaves the result pending, and that a resize and slot reuse
+  retain the picked frame's dimensions and identity.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

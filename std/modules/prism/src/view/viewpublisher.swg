@@ -379,7 +379,8 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
                                 pick: PickRequest,
-                                region: PassRegion = {})->ViewPick
+                                region: PassRegion = {},
+                                readback: maybe *PickReadback = null)->ViewPick
     where ends worlds.pose.players
 {
     let request = ref rendered.request
@@ -430,7 +431,18 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     renderer.settings = request.settings
-    result.surface    = catch renderer.pickPixel(unwrap world,
+    if readback
+    {
+        catch renderer.beginPickPixel(unwrap world, request.camera, width, height, x, y, readback)
+        {
+            result.available = false
+            result.inBounds  = false
+        }
+
+        return result
+    }
+
+    result.surface = catch renderer.pickPixel(unwrap world,
                                                  request.camera,
                                                  width,
                                                  height,

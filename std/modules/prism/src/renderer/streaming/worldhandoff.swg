@@ -433,10 +433,15 @@ internal impl RenderWorld
             return
         }
 
-        let mask = capacity - 1
-        for entry, index in entries
+        if entries.count
         {
-            .changeRing[(first + index) & mask] = entry
+            let offset = first & (capacity - 1)
+            let tail   = Math.min(entries.count, capacity - offset)
+            Memory.copy(ref .changeRing[offset], ref entries[0], tail * #sizeof(u32))
+            if entries.count > tail
+            {
+                Memory.copy(ref .changeRing[0], ref entries[tail], (entries.count - tail) * #sizeof(u32))
+            }
         }
 
         .changeEnd = end

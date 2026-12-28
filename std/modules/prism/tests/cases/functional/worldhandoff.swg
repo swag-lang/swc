@@ -963,3 +963,30 @@ func changeWorld(thread: *const Threading.Thread)
     Swag.require(not source.placeMaterial(3, ref shiny, 0))
     Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
 }
+
+// A mirror preserves ordered edits across its ring boundary and discards an oversized delta log.
+#test
+{
+    let scene = rowScene(8)
+    var mirror: RenderWorld
+    mirror.extract(ref scene)
+    let capacity = mirror.changeRing.count
+    let first = ChangeCursor{origin: 42, serial: capacity - 2}
+    mirror.continueChanges(first.origin, first.serial, [7_u32, 1, 7])
+    let next = mirror.changeCursor()
+    mirror.continueChanges(next.origin, next.serial, [0_u32, 7])
+    var slots: Array!{u32}
+    Swag.require(mirror.changedSlots(first, ref slots) and Slice.equals(slots.toSlice(), [7_u32, 1, 7, 0, 7]))
+    slots.clear()
+    Swag.require(mirror.changedSlots(next, ref slots) and Slice.equals(slots.toSlice(), [0_u32, 7]))
+
+    let before = mirror.changeCursor()
+    var oversized: Array!{u32}
+    oversized.resize(capacity + 1)
+    mirror.continueChanges(before.origin, before.serial, oversized.toSlice())
+    let after = mirror.changeCursor()
+    Swag.require(after.origin == before.origin and after.serial == before.serial + oversized.count)
+    slots.clear()
+    Swag.require(not mirror.changedSlots(before, ref slots) and slots.isEmpty())
+    Swag.require(mirror.changedSlots(after, ref slots) and slots.isEmpty())
+}

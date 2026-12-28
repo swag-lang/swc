@@ -5,7 +5,7 @@ using Core, Core.Errors
 
 internal struct SampleConversion
 {
-    sourceChannels, sampleBits: u32
+    sourceChannels, sampleBits, packedDepth: u32
     hasKey: bool
     key:    [3] u32
 }
@@ -17,10 +17,17 @@ private struct SampleConversionPush
     samples, gridWidth: u32
     sourceChannels, targetChannels, sampleBits: u32
     key: [3] u32
+    packedRows: PackedPngRows
 }
 
 private func readPngSample(push: SampleConversionPush, index: u32)->u32
 {
+    if push.packedRows.depth
+    {
+        let value = readPngPackedSample(push.source, push.packedRows, index)
+        return value * (255 / ((1_u32 << push.packedRows.depth) - 1))
+    }
+
     let samplesPerWord = 32 / push.sampleBits
     let word = push.source[index / samplesPerWord]
     let value = word >> ((index % samplesPerWord) * push.sampleBits)
@@ -69,7 +76,7 @@ private func convertPngSamples(push: SampleConversionPush)
         return
     }
 
-    if push.sourceChannels == push.targetChannels
+    if push.sourceChannels == push.targetChannels and push.sampleBits == 16
     {
         // Both halfwords are big-endian in the filtered scanlines.
         let input = push.source[word]
@@ -96,14 +103,19 @@ private func checkSampleConversion(result: *const Image, sourceSize: u64, conver
         fail ImageProcessingError{"PNG sample conversion exceeds the GPU storage limit"}
     }
 
+    let packed = conversion.packedDepth != 0
     let keyedChannels = conversion.sourceChannels == 1 or conversion.sourceChannels == 3
-    let supported = conversion.hasKey ? keyedChannels : conversion.sampleBits == 16
+    let supported = packed ? (conversion.sourceChannels == 1 and conversion.sampleBits == 8 and
+                              supportedPngPackedDepth(conversion.packedDepth)) :
+                    conversion.hasKey ? keyedChannels : conversion.sampleBits == 16
     let channels = conversion.sourceChannels + cast(u32, conversion.hasKey)
-    let pixelCount = cast(u64, result.width) * cast(u64, result.height)
-    if not pixelCount or not supported or
+    let width = cast(u32, result.width)
+    let stride = packed ? pngPackedRowBytes(width, conversion.packedDepth) :
+                 cast(u64, width) * conversion.sourceChannels * (conversion.sampleBits / 8)
+    if not width or not result.height or not supported or
        channels != result.pixelFormat.channels() or
        conversion.sampleBits != result.pixelFormat.bitDepth() or
-       sourceSize != pixelCount * conversion.sourceChannels * (conversion.sampleBits / 8)
+       sourceSize != stride * cast(u64, result.height)
     {
         fail InvalidFormatError{"invalid PNG sample conversion layout"}
     }
@@ -116,23 +128,19 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
     try checkSampleConversion(result, source.count, conversion)
     try result.checkPixelMapCompute()
 
-    let aligned = source.count & ~3_u64
-    let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned])
+    let input = try uploadPngSamples(device, source)
     defer releaseImageComputeBuffer(device, input)
-    if aligned < source.count
-    {
-        var tail: [4] u8
-        Slice.copy(tail[until source.count - aligned], source[aligned to])
-        try device.writeBuffer(input.handle, aligned, tail)
-    }
 
     let words = cast(u32, (result.byteCount + 3) / 4)
     let gridWidth = Math.min(words, 4096_u32)
     let rows = (words + gridWidth - 1) / gridWidth
+    let width = cast(u32, result.width)
+    let rowBytes = pngPackedRowBytes(width, conversion.packedDepth)
     let push = SampleConversionPush{source: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                     samples: cast(u32, result.byteCount) / (conversion.sampleBits / 8), gridWidth: gridWidth,
                                     sourceChannels: conversion.sourceChannels, targetChannels: cast(u32, result.pixelFormat.channels()),
-                                    sampleBits: conversion.sampleBits, key: conversion.key}
+                                    sampleBits: conversion.sampleBits, key: conversion.key,
+                                    packedRows: PackedPngRows{width: width, stride: cast(u32, rowBytes), depth: conversion.packedDepth}}
     let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->SampleConversionPush
     {
         var record = push
@@ -145,13 +153,14 @@ internal func convertSamplesOnDevice(result: *Image, source: [..] const u8, conv
 
 impl Decoder
 {
-    mtd renderSamplesOnHardware(result: *Image, sourceSize: u64, hasKey: bool) fail
+    mtd renderSamplesOnHardware(result: *Image, sourceSize: u64, hasKey: bool, packedDepth: u32) fail
         where lends result
         where ends result.pixels
         where waits
     {
         let is16Bit = .header.bitDepth == 16
-        var conversion = SampleConversion{sourceChannels: cast(u32, .inChannels), sampleBits: is16Bit ? 16 : 8, hasKey: hasKey}
+        var conversion = SampleConversion{sourceChannels: cast(u32, .inChannels), sampleBits: is16Bit ? 16 : 8,
+                                          packedDepth: packedDepth, hasKey: hasKey}
         if hasKey
         {
             let key = .safeTRNSData()
@@ -175,7 +184,11 @@ impl Decoder
         try checkSampleConversion(result, sourceSize, conversion)
         var source: Array!{u8}
         source.resize(sourceSize)
-        if not .defilterImage(source.toSlice())
+        if packedDepth
+        {
+            try .readPackedScanlines(source.toSlice())
+        }
+        else if not .defilterImage(source.toSlice())
         {
             fail InvalidFormatError{"invalid PNG row filter"}
         }

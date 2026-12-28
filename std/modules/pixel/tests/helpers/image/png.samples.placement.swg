@@ -47,7 +47,7 @@ internal func pngSampleFixtureImage(format: PixelFormat, width: s32 = 19, height
     return image
 }
 
-private func appendPngSampleChunk(result: *Array!{u8}, kind: string, bytes: [..] const u8)
+internal func appendPngSampleChunk(result: *Array!{u8}, kind: string, bytes: [..] const u8)
 {
     result.addBigEndian(cast(u32, bytes.count))
     result.add(kind)

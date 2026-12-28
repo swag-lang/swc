@@ -9,10 +9,16 @@ private struct PaletteExpansionPush
     colors:  Gpu.Canvas.ConstElements!{u32}
     target:  Gpu.Canvas.Elements!{u32}
     bytes, channels, gridWidth: u32
+    packedRows: PackedPngRows
 }
 
 private func indexedColor(push: PaletteExpansionPush, pixel: u32)->u32
 {
+    if push.packedRows.depth
+    {
+        return push.colors[readPngPackedSample(push.indices, push.packedRows, pixel)]
+    }
+
     let packed = push.indices[pixel / 4]
     let index = (packed >> ((pixel % 4) * 8)) & 255
     return push.colors[index]
@@ -56,25 +62,25 @@ private func expandIndexedColors(push: PaletteExpansionPush)
 }
 
 // The PNG decoder validates all indices and packs the palette before uploading them.
-internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colors: *const ([256] u32), device: Gpu.IDevice) fail
+internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colors: *const ([256] u32), device: Gpu.IDevice, packedDepth: u32 = 0) fail
     where lends result
     where waits
 {
     try result.checkPixelMapCompute()
-    if (result.pixelFormat != .RGB8 and result.pixelFormat != .RGBA8) or indices.count != result.byteCount / result.bytesPerPixel
+    if packedDepth and not supportedPngPackedDepth(packedDepth)
+    {
+        fail InvalidFormatError{"invalid PNG packed palette bit depth"}
+    }
+
+    let width = cast(u32, result.width)
+    let stride = packedDepth ? pngPackedRowBytes(width, packedDepth) : cast(u64, width)
+    if (result.pixelFormat != .RGB8 and result.pixelFormat != .RGBA8) or indices.count != stride * cast(u64, result.height)
     {
         fail InvalidFormatError{"invalid PNG palette output extent"}
     }
 
-    let aligned = indices.count & ~3_u64
-    let input = try createImageComputeBuffer(device, (indices.count + 3) & ~3_u64, indices[until aligned])
+    let input = try uploadPngSamples(device, indices)
     defer releaseImageComputeBuffer(device, input)
-    if aligned < indices.count
-    {
-        var tail: [4] u8
-        Slice.copy(tail[until indices.count - aligned], indices[aligned to])
-        try device.writeBuffer(input.handle, aligned, tail)
-    }
 
     let table = try createImageComputeBuffer(device, #sizeof([256] u32), Slice.asBytes(deref colors))
     defer releaseImageComputeBuffer(device, table)
@@ -83,7 +89,8 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
     let rows = (words + gridWidth - 1) / gridWidth
     let push = PaletteExpansionPush{indices: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor),
                                     colors: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(table.descriptor),
-                                    bytes: cast(u32, result.byteCount), channels: cast(u32, result.bytesPerPixel), gridWidth: gridWidth}
+                                    bytes: cast(u32, result.byteCount), channels: cast(u32, result.bytesPerPixel), gridWidth: gridWidth,
+                                    packedRows: PackedPngRows{width: width, stride: cast(u32, stride), depth: packedDepth}}
     let bind = func|push|(target: Gpu.Canvas.Elements!{u32})->PaletteExpansionPush
     {
         var record = push
@@ -96,11 +103,16 @@ internal func expandPaletteOnDevice(result: *Image, indices: [..] const u8, colo
 
 impl Decoder
 {
-    mtd expandPaletteOnHardware(result: *Image, source: [..] const u8) fail
+    mtd expandPaletteOnHardware(result: *Image, source: [..] const u8, packedDepth: u32 = 0) fail
         where lends result
+        where ends result.pixels
         where waits
     {
-        try result.checkPixelMapCompute()
+        if result.byteCount > ImageMapStorageBytes
+        {
+            fail ImageProcessingError{"PNG palette expansion exceeds the GPU storage limit"}
+        }
+
         let alpha = .safeTRNSData()
         var colors: [256] u32
         for index in cast(u64, .paletteCount)
@@ -112,6 +124,11 @@ impl Decoder
 
         let device = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(device)
-        try expandPaletteOnDevice(result, source, ref colors, device)
+        if not result.pixels.count
+        {
+            result.allocPixels()
+        }
+
+        try expandPaletteOnDevice(result, source, ref colors, device, packedDepth)
     }
 }

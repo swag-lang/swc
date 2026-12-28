@@ -95,6 +95,15 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         let webpProbe = expect Image.decode("colors.webp", webp.toSlice(), {yuvPlacement: .Gpu, decodePixels: false})
         Swag.require(webpProbe.pixelFormat == .RGBA8 and not webpProbe.pixels.count)
 
+        let packedIndex = expect pngPackedRowsFixture(17, 1, true, true)
+        let packedGray = expect pngPackedRowsFixture(17, 2, false, false)
+        let packedIndexCpu = expect Image.decode("indexed.png", packedIndex.encoded.toSlice(), {palettePlacement: .Cpu})
+        let packedIndexAuto = expect Image.decode("indexed.png", packedIndex.encoded.toSlice())
+        assertExpandedStorage(ref packedIndexAuto, ref packedIndexCpu)
+        let packedGrayCpu = expect Image.decode("gray.png", packedGray.encoded.toSlice(), {samplePlacement: .Cpu})
+        let packedGrayAuto = expect Image.decode("gray.png", packedGray.encoded.toSlice())
+        assertExpandedStorage(ref packedGrayAuto, ref packedGrayCpu)
+
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
@@ -166,6 +175,10 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
 
         discard catch Image.decode("samples.png", pngSamples.toSlice(), {samplePlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+        discard catch Image.decode("indexed.png", packedIndex.encoded.toSlice(), {palettePlacement: .Gpu}) into codecFailure
+        Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
+        discard catch Image.decode("gray.png", packedGray.encoded.toSlice(), {samplePlacement: .Gpu}) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)
         discard catch basisReader.read(0) into codecFailure
         Swag.require(codecFailure.value() is Gpu.VulkanStartupError)

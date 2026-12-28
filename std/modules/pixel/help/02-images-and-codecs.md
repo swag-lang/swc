@@ -232,16 +232,17 @@ The GPU converts a still picture or animation frame to exact RGBA8 and copies de
 Animation composition, VP8L output and dedicated reduced previews use the CPU. `.Auto` and
 `.Cpu` work without a graphics driver. `.Gpu` requires hardware when the conversion runs.
 
-Set `DecodeOptions.palettePlacement` to choose the processor for turning PNG and APNG palette
-indices into RGB8 or RGBA8. Defiltering, Adam7 layout, packed index expansion and validation run
-on the CPU. The GPU maps the validated indices to the same colors and alpha as native decoding.
-Auto and Cpu run the full decode on the CPU. Metadata-only reads need no device.
+Set `DecodeOptions.palettePlacement` to choose the processor for turning PNG and APNG
+palette indices into RGB8 or RGBA8. The GPU can unpack noninterlaced one-, two- and
+four-bit rows before mapping their indices. The CPU unfilters and validates each row
+and prepares the Adam7 layout. Metadata-only reads need no device.
 
-Set `DecodeOptions.samplePlacement` to choose the processor for PNG and APNG 16-bit
-byte order and grayscale or RGB transparency keys. Keyed conversion preserves the native
-color samples and uses the complete 16-bit key where present. The CPU still validates,
-unfilters, expands packed grayscale and places the Adam7 rows. Strict GPU placement needs
-hardware when a sample conversion is required. Auto and Cpu also work without a driver.
+Set `DecodeOptions.samplePlacement` for expansion of noninterlaced packed grayscale,
+conversion of 16-bit byte order, and grayscale or RGB transparency keys. Keyed conversion
+preserves native samples and uses the complete 16-bit key where present. The CPU
+validates and unfilters the scanlines and expands packed Adam7 samples before scattering
+their rows. `.Gpu` requires hardware when a conversion runs. `.Auto` and `.Cpu` also work
+without a driver.
 
 Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 and BC7 blocks in
 DDS, KTX, KTX2 and PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and

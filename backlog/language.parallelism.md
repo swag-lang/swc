@@ -386,3 +386,60 @@ of simplicity when every useful helper needs an unchecked contract.
 - Done when: the same load keeps several background bodies with free physical memory, and a fixed
   page file near its limit still brings the budget down to one.
 - Related: language.parallelism.006
+
+### language.parallelism.019 — Specify portable placement and recovery for parallel for
+
+- Tags: #feature #design #robustness #memory #concurrency #gpu #language
+- Next: Extend reference/modules/language/src/005_007_parallel_for.swg and runtime/parallel.swg with one
+  execution policy shared by Pixel. Prototype parallel for #cpu and try parallel for #gpu with the
+  existing explicit captures. Check the contextual meaning of the existing #cpu directive, try syntax and
+  formatter round trips.
+- Cpu runs natively and never initializes Vulkan. Gpu requires a compatible hardware adapter, gives a
+  compile diagnostic for an illegal body and a typed runtime failure for unavailable hardware, capability
+  or submission. Preserve a distinct explicit SoftGpu validation path. Auto chooses only legal variants.
+  Keep unmodified loops on CPU until language.parallelism.020 proves compatibility. A program must link
+  and run without Gpu, a loader, window or driver. Install a lazy optional provider without a
+  runtime-to-std dependency cycle.
+- Preserve join, error ordering, allocator and lifetime guarantees. Allow CPU fallback before submission.
+  After submission require a valid unchanged snapshot and private output before replay. Otherwise surface
+  failure through a fallible call or keep the operation on CPU from the start. Never apply partial writes
+  twice. Hold captures and resources until completion even on cancellation.
+- Done when: tests cover absent provider, missing loader, no adapters, software-only driver, unsupported
+  operation, OOM, lost device before and after submission, nested loops and abandoned calls. Cpu performs
+  no probe, Auto produces valid CPU results without hardware, and Gpu never silently substitutes CPU.
+- Related: language.parallelism.014, language.parallelism.015, std.compiler.133, std.pixel.059
+
+### language.parallelism.020 — Select execution by cost and residency without probing user work twice
+
+- Tags: #optim #validate #robustness #concurrency #gpu
+- Next: Build on runtime/parallel.swg profiling after language.parallelism.019 and design.gpu.015. Start
+  behind an opt-in switch. Compare serial CPU, native pool and GPU for the full chain using fixed
+  synthetic cost inputs in tests.
+- Estimate setup, pipeline misses, transfer bytes and bandwidth, submission, work and final wait. Account
+  for current data location, future consumers, memory budget and device capabilities. Avoid opening a
+  device for tiny host inputs. Cache unavailable environments with explicit invalidation on device
+  change. Learn timings from useful executions with hysteresis. Never replay a CPU sample iteration on
+  the GPU.
+- Enable ordinary parallel for placement only when numeric, error, capture and visibility guarantees
+  hold. Keep uncertain cases on CPU. Provide an explanation with the first decisive cost or legality
+  constraint. Allow Pixel Auto to use the same policy with a CPU-only provider.
+- Done when: no-driver builds and existing CPU tests still pass. The 13-element host case does not open
+  Vulkan. Synthetic profiles switch a large resident chain to hardware and avoid repeated transfers.
+  Publish cold and warm physical measurements before changing defaults.
+- Related: language.parallelism.019, design.gpu.016, std.pixel.064
+
+### language.parallelism.021 — Extend parallel reductions and collective algorithms to both targets
+
+- Tags: #feature #test #concurrency #gpu #simd #api
+- Next: Use the existing reduce captures and tests/native/runtime/parallel_reduce.swg. Implement
+  workgroup partials and a final merge for integer sum and min/max before adding scans, histograms,
+  compaction, stable sort and indexed gather/scatter.
+- Specify identity, initial value, empty input, overflow, tie order, permitted floating point variation
+  and collision handling per operation. Require explicit atomics or a defined merge for concurrent
+  destinations. Support subgroup vote, shuffle and reduction by capability with portable alternatives.
+  Compare local aggregation with the three atomics per star in shine. Share primitives with Pixel
+  histograms and convolution.
+- Done when: CPU and GPU fixtures cover empty and uneven partitions, dense collisions, skew, ties and
+  differing subgroup widths. Strict reductions reproduce the documented order or decline GPU placement.
+  Each algorithm has a no-device implementation and end-to-end measurement.
+- Related: language.parallelism.013, std.compiler.134, std.pixel.062

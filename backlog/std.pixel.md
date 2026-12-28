@@ -169,10 +169,13 @@ ships; history lives in Git, not here.
 - Next: define graph inputs, immutable node ownership, bounds propagation, evaluation, temporary
   target lifetime, caching, color-space transitions, and backend fallback independently of the
   concrete node catalogue.
+- Use the same Auto, Cpu and Gpu processing policy as eager Image calls. Resolve placement for the
+  whole graph before execution, preserve fan-out and reject unsupported forced GPU nodes by name.
+  Exercise a shared blur feeding two consumers on a machine without Vulkan and on hardware.
 - Done when: one graph can branch and rejoin, evaluates identically on CPU and GPU, allocates
   only propagated bounds, reuses unchanged intermediates, and cannot retain a dead render target.
 - Related: std.pixel.013, std.pixel.014, std.pixel.015, std.pixel.016, std.pixel.017,
-  std.pixel.001, std.pixel.018
+  std.pixel.001, std.pixel.018, std.pixel.059, std.pixel.063
 
 ### std.pixel.013 — No composable blur effect node
 
@@ -253,8 +256,10 @@ ships; history lives in Git, not here.
   The eager crop/resize/filter implementations still use complete buffers and have no streaming
   sink, so a sequence of local operations requires whole-image storage.
 - Next: measure real large-image consumers, then design a read-only region producer and streaming
-  sink for the subset of local operations that can be tiled; keep global analyses such as
-  `Image.smartCrop` explicitly separate.
+  sink for the subset of local operations that can be tiled. Bound CPU staging and device allocations
+  separately, carry halo and dirty regions through the resident scheduler in std.pixel.063, test
+  tiles that cross workgroup boundaries and compare forced CPU and GPU on hardware. Repeat with
+  Auto and Cpu without a driver. Keep global analyses such as `Image.smartCrop` explicitly separate.
 - Done when: a crop/resize/color pipeline over an image larger than RAM has bounded measured
   peak memory, deterministic edge halos, parallel tile execution, and the same output as the eager
   path within stated tolerance.
@@ -640,3 +645,124 @@ ships; history lives in Git, not here.
 - Done when: each remaining copy states why it differs.
 - Evidence: Linux Gui premultiplies by truncation; the Haar reduction aliases although an area
   resize exists.
+
+### std.pixel.059 — Make all Pixel image processing selectable independently of the renderer
+
+- Tags: #feature #design #test #robustness #gpu #api #image
+- Next: Inventory public Image operations and overloads from std/modules/pixel/src/image, module API
+  docs, painter consumers and tests/cases/functional/image. Check in a coverage matrix keyed by
+  operation, mode, accepted format, alpha, color encoding, region and in-place or destination form. Begin
+  with Image.invert on straight RGBA8 and a headless integration test.
+- Expose one typed processing policy with Auto by default, Cpu and Gpu on a bounded operation or batch
+  context. Keep current eager calls source compatible and synchronous. Provide a fallible entry for
+  strict Gpu. Do not duplicate every method or install mutable process-global state. Accept a borrowed
+  device or lazily acquire compute independently of the GUI, window renderer and swapchain. Cpu must
+  never load Vulkan. Auto must run the full CPU implementation without hardware, loader, display or
+  software ICD. Gpu reports unavailable hardware or the exact unsupported operation before mutation.
+- Map each row to a CPU reference, real hardware kernel, precision contract, fixture and trace assertion.
+  Include filter, transform, stats, pixel access, compositing, canvas, color, planar and texture
+  conversions, image effects and pixel stages of codecs. Track every missing row as open work. A silent
+  CPU call, an upload of a CPU result and SoftGpu do not count as GPU coverage. Keep I/O, metadata and
+  container parsing explicitly separate.
+- For eager infallible calls use CPU unless recovery is guaranteed. Stage results privately before
+  replacing an image. Maintain row stride, metadata, alpha, ownership and current no-op behavior.
+  Preserve host results on preflight and allocation failures.
+- Done when: the inventory covers the public surface, a test detects newly uncovered operations, and the
+  same invert call family passes on forced CPU, forced physical GPU and Auto without a driver. The
+  implementation reports actual placement separately from requested policy. Full matrix closure belongs
+  to std.pixel.064.
+- Related: language.parallelism.019, design.gpu.014, std.pixel.012, std.pixel.064, std.pixel.image.104
+
+### std.pixel.060 — Run all local image filters and color conversions on either processor
+
+- Tags: #feature #test #conformance #gpu #simd #image
+- Next: After std.pixel.059, use src/image/filter/invert.swg as the first reusable per-pixel kernel.
+  Cover both packed byte and transformLogicalPixels branches. Extend to colorize, contrast, fade, fills
+  and gradients, gamma, grayscale, keying, lightness, noise, channel and transparency operations.
+- Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and
+  planar YUV conversion using the existing CPU definitions. Preserve channel order, premultiplication at
+  zero alpha, clipping, rounding, out-of-range floats and padded rows. Define seed and coordinate mapping
+  for stochastic effects. Do not silently change existing randomness. Keep profitable CPU SIMD paths and
+  share the math across targets.
+- Use tests/cases/functional/image/filter and colorencoding plus fixtures for gray, straight and
+  premultiplied RGBA/BGRA, higher depth and floats. Check unchanged alpha and padding exactly. Exercise
+  unsupported formats and in-place operations under allocation failure.
+- Done when: each local or color row in the inventory has a real GPU trace and a CPU reference test over
+  odd dimensions and format variants, including seeded repeatability and documented numeric bounds. Auto
+  passes the same tests with no loader.
+- Related: std.pixel.001, std.pixel.042, std.pixel.059, std.pixel.image.019
+
+### std.pixel.061 — Run geometric transforms, resampling and spatial kernels on either processor
+
+- Tags: #feature #test #memory #gpu #image
+- Next: Start from src/image/transform/resize.swg and its resize, resized and resizedInto forms. Reuse
+  contribution generation and compare horizontal and vertical passes. Port crop, expand, fit, flip,
+  mirror, orientation, turn, half-size, mix and src/image/filter/applykernel.swg including all supported
+  modes.
+- Use logical grids and immutable neighborhood sources. Stage overlapping results before publishing.
+  Respect current edge policies, kernel weights, signed offsets, normalization, alpha and destination
+  reuse. Cover canvas copies, region clipping and composition. Combine with the shared graph for blur and
+  other spatial effects. Preserve CPU implementations for headless use.
+- Test 1 by N, N by 1, odd sizes, padded strides, transparent borders, negative or clipped regions,
+  strongly asymmetric scale, tile boundaries and identity transforms. Keep exact permutations and 8-bit
+  alpha. For resize enforce existing bounds of one integer unit or 1e-6 for RGBAF32, or stricter
+  operation contracts.
+- Done when: all spatial rows run on hardware and CPU with identical dimensions and region semantics.
+  Check all three resize forms, matching eager and tiled output, and a complete no-driver chain.
+- Related: std.compiler.134, std.pixel.019, std.pixel.041, std.pixel.059, std.pixel.063
+
+### std.pixel.062 — Process global statistics and content-aware crops on CPU and GPU
+
+- Tags: #feature #test #concurrency #gpu #image
+- Next: Use src/image/stats/histogram.swg to compare per-tile counts and merges with the histogram
+  behavior in the source. Include regional accumulation into an existing histogram. Port sample ranges,
+  inspection, Haar passes, smartCropRect and smartCrop including maps and selection.
+- Use deterministic merge and tie rules. Keep exact bin counts, thresholds, channel masks and crop
+  coordinates. Check counter overflow, flat images, all samples in one bin, empty or clipped regions,
+  floats, odd dimensions and identical scores at different coordinates. Define pass boundaries for
+  full-image normalization. Keep intermediate maps resident and return only the requested statistics or
+  final image.
+- Done when: the matrix covers every statistics and content-aware operation. Forced hardware trace
+  includes both map and reduction work, CPU-only runs need no device, and a change of tile or group size
+  does not move a selected crop or change exact counts.
+- Related: language.parallelism.021, std.pixel.041, std.pixel.059
+
+### std.pixel.063 — Keep Pixel image chains resident and recover without double mutation
+
+- Tags: #feature #optim #robustness #memory #gpu #api #image
+- Next: Build an optional batch on the graph of std.pixel.012 and resource tracking of design.gpu.015.
+  Exercise crop, resize, invert, convolution and histogram with a branch reusing the resized image. Bind
+  one policy to the batch. Keep single eager calls synchronous.
+- Track host and device versions, borrowed textures, row pitch, dirty regions and last use. A host read
+  waits only for the required output. A host write invalidates stale device regions. Reuse compatible
+  textures across painter and image processing on the same device. Do not require a render target for
+  standalone use. Budget tiles, staging and scratch space separately. Preserve zero initialization on
+  partial writes.
+- Preflight strict Gpu across all nodes. For Auto choose a CPU segment or whole CPU chain when
+  appropriate. Keep a recoverable input and unpublished output before retrying a failed GPU batch. Never
+  replay a committed invert, noise effect or accumulated histogram. If recovery is impossible, keep
+  infallible work on CPU and return an error for an explicit fallible batch.
+- Done when: a resident chain has no full intermediate host round trips and no per-pass host waits.
+  Verify output after a host edit, device loss, allocation failure, cancellation, target destruction and
+  resize. Test exactly-once mutation, bounded memory and headless Auto with no Vulkan.
+- Related: design.gpu.015, std.pixel.012, std.pixel.019, std.pixel.050, std.pixel.059
+
+### std.pixel.064 — Prove end-to-end Pixel processing coverage including machines without graphics hardware
+
+- Tags: #test #validate #robustness #gpu #linux #windows #image
+- Next: Turn the matrix from std.pixel.059 into parameterized functional and integration tests. Run each
+  family against a native CPU oracle, Auto without Vulkan, Auto with hardware and strict Gpu with proof
+  of execution. Use SoftGpu or lavapipe for additional SPIR-V checks only.
+- Test separate processes with missing loader, no adapters, software-only driver, absent capabilities and
+  no display. Verify Cpu never attempts loader access. Auto must still produce usable outputs. Strict Gpu
+  must fail cleanly without mutating input. On real devices require hardware for every supported
+  processing operation. For each gap keep an actionable row and a named follow-up until resolved.
+- Measure end-to-end small, HD, 4K and memory-limited tiled workflows on integrated and discrete devices.
+  Include cold setup, warm latency, bytes moved, peak memory and time to consumption. Preserve CPU
+  goldens. Document policy selection, ownership, tolerances, no-driver behavior and runnable headless
+  examples in Pixel help.
+- Done when: every processing row, including eager and batch forms and codec pixel stages, has CPU and
+  hardware evidence on compatible devices. The complete CPU and Auto suites pass without a GPU or Vulkan
+  installation. No skipped or silently emulated hardware row is counted as coverage.
+- Related: design.gpu.016, std.pixel.059, std.pixel.060, std.pixel.061, std.pixel.062, std.pixel.063,
+  std.pixel.image.104

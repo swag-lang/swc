@@ -120,8 +120,10 @@ public impl Image
 {
     // Returns the inspected picture and the processor used. Gpu accepts packed straight
     // integers and floats for channel, composite and opaque views. Premultiplied RGBA8,
-    // BGRA8 and GrayAlpha8 also support these views. Grayscale supports luminance,
-    // as do straight byte RGB and RGBA with clipping marks disabled.
+    // BGRA8 and GrayAlpha8 also support these views. Grayscale supports luminance.
+    // Straight byte and float color layouts support luminance with clipping marks disabled.
+    // Float color luminance accepts color components in [0, 1], treats NaN as zero,
+    // and stays within one output byte of the CPU. It needs strict binary32 controls.
     mtd const inspected(inspection: ImageInspection, placement: Swag.ComputePlacement,
                         device: maybe *Gpu.VulkanDevice = null)->struct { image: Image, placement: Swag.ComputePlacement } fail
         where waits
@@ -157,9 +159,13 @@ impl Image
         }
         if .pixelFormat.isFloat()
         {
-            if .alphaMode != .Straight or (inspection.rendition == .Luminance and not .pixelFormat.isGrayscale())
+            if .alphaMode != .Straight
             {
-                fail ImageProcessingError{"GPU float inspection requires straight samples, with luminance limited to grayscale"}
+                fail ImageProcessingError{"GPU float inspection requires straight samples"}
+            }
+            if inspection.rendition == .Luminance and inspection.markClipping and not .pixelFormat.isGrayscale()
+            {
+                fail ImageProcessingError{"GPU float color luminance requires clipping marks to be disabled"}
             }
             return
         }

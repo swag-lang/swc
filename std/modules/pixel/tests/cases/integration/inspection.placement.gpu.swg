@@ -53,6 +53,7 @@ func verifyVulkanInspection(hardware: bool) fail
     }
     try verifyPackedIntegerInspection(device, hardware ? device : null)
     try verifyFloatGrayLuminance(device, hardware ? device : null)
+    try verifyFloatColorLuminance(device, hardware ? device : null)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

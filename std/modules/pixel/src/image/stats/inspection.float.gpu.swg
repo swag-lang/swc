@@ -162,6 +162,38 @@ private func inspectFloatImage(push: InspectFloatPush)
     push.target[pixel] = output
 }
 
+#[Swag.Shader.Compute(8, 8), Swag.Shader.StrictFloat32]
+private func inspectFloatColorLuminance(push: InspectFloatPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    if cell.x >= push.width or cell.y >= push.height
+    {
+        return
+    }
+
+    let pixel = cell.y * push.width + cell.x
+    let first = pixel * push.channels
+    let red = readInspectionSample(push, first)
+    let green = readInspectionSample(push, first + 1)
+    let blue = readInspectionSample(push, first + 2)
+    if Swag.min(red, Swag.min(green, blue)) < FloatSign or
+       Swag.max(red, Swag.max(green, blue)) > (FloatOne | FloatSign)
+    {
+        discard Swag.Shader.atomicOr(ref push.target[push.width * push.height], 1)
+        return
+    }
+
+    let r = cast #bit(f32, red ^ FloatSign)
+    let g = cast #bit(f32, green ^ FloatSign)
+    let b = cast #bit(f32, blue ^ FloatSign)
+    // With nonnegative normalized components, contraction differences move the
+    // luminance by much less than the distance between adjacent display-byte cutoffs.
+    let luma = pixelLuminance({r, g, b, 1})
+    let sample = floatInspectionOrder(cast #bit(u32, luma))
+    let level = floatInspectionByte(push, sample, push.displayOffset)
+    push.target[pixel] = (level * 0x0001_0101_u32) | 0xFF00_0000_u32
+}
+
 // The tolerance-adjusted limit is compared in f64 on the CPU. Move the
 // nearest f32 encoding by one when it rounded to the wrong side of that limit.
 private func floatInspectionLimit(limit: f64, upper, grayLuminance: bool)->u32
@@ -213,11 +245,21 @@ internal impl Image
     mtd const inspectedFloatGpu(inspection: ImageInspection, device: Gpu.IDevice)->Image fail
         where waits
     {
+        let luminance = inspection.rendition == .Luminance
+        let colorLuminance = luminance and not .pixelFormat.isGrayscale()
+        if colorLuminance
+        {
+            let features = device.features()
+            if not (features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve)
+            {
+                fail ImageProcessingError{"GPU float color luminance needs strict 32-bit floating-point controls"}
+            }
+        }
         let input = try uploadPackedComputeSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
 
         let linear = .colorEncoding == .Linear
-        let grayLuminance = inspection.rendition == .Luminance
+        let grayLuminance = luminance and not colorLuminance
         let cutoffs = inspectionCutoffs(linear, grayLuminance)
         let lookup = try createImageComputeBuffer(device, #sizeof(cutoffs), Slice.asBytes(cutoffs))
         defer releaseImageComputeBuffer(device, lookup)
@@ -246,8 +288,23 @@ internal impl Image
             result.target = into
             return result
         }
-        try compute.dispatchWriteBytes(Swag.Shader.of!{InspectFloatPush, .Compute}(inspectFloatImage),
-                                       image.pixels.toSlice(), bind, push.width, push.height)
+        if colorLuminance
+        {
+            let bytes = image.byteCount
+            image.pixels.resize(bytes + 4)
+            try compute.dispatchWriteBytes(Swag.Shader.of!{InspectFloatPush, .Compute}(inspectFloatColorLuminance),
+                                           image.pixels.toSlice(), bind, push.width, push.height)
+            if Slice.loadAt!{u32}(image.pixels.toSlice(), bytes) != 0
+            {
+                fail ImageProcessingError{"GPU float color luminance requires color samples in [0, 1]"}
+            }
+            image.pixels.resize(bytes)
+        }
+        else
+        {
+            try compute.dispatchWriteBytes(Swag.Shader.of!{InspectFloatPush, .Compute}(inspectFloatImage),
+                                           image.pixels.toSlice(), bind, push.width, push.height)
+        }
         return #move image
     }
 }

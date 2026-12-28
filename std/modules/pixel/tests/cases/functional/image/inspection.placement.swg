@@ -128,3 +128,16 @@ using Core
     defer Gpu.CpuDevice.close(device)
     expect verifyFloatGrayLuminance(device)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyFloatColorLuminance(device)
+    let source = floatInspectionFixture(.RGBF32, .Linear)
+    let settings = ImageInspection{rendition: .Luminance, markClipping: true}
+    requireError(try source.inspected(settings, .Gpu), ImageProcessingError)
+    let native = source.inspected(settings)
+    let automatic = expect source.inspected(settings, .Auto)
+    Swag.require(automatic.placement == .Cpu and Slice.equals(automatic.image.pixels.toSlice(), native.pixels.toSlice()))
+}

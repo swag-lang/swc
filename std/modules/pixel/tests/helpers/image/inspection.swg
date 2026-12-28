@@ -202,3 +202,94 @@ func verifyFloatGrayLuminance(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDe
         }
     }
 }
+
+func verifyFloatColorLuminance(device: Gpu.IDevice, hardware: maybe *Gpu.VulkanDevice = null) fail
+{
+    let features = device.features()
+    let settings = ImageInspection{rendition: .Luminance}
+    if not (features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve)
+    {
+        let source = Image.create(2, 1, .RGBF32)
+        if let adapter = hardware
+        {
+            requireError(try source.inspected(settings, .Gpu, adapter), ImageProcessingError)
+        }
+        else
+        {
+            requireError(try source.inspectedGpu(settings, device), ImageProcessingError)
+        }
+        return
+    }
+
+    for format in [PixelFormat.RGBF16, .RGBAF16, .RGBF32, .RGBAF32]
+    {
+        let bytes = format.bitDepth() / 8
+        let channels = cast(u32, format.channels())
+        for encoding in [ColorEncoding.Srgb, .Linear]
+        {
+            var image = Image.create(17, 509, format)
+            image.setColorEncoding(encoding)
+            let data = image.pixels.toSlice()
+            for i in cast(u32, data.count / bytes)
+            {
+                let code = (i * 6053 + i / channels * 5639) & 0xFFFF
+                var value = cast(f32, code) / 65535.0
+                switch i % 19
+                {
+                case 0: value = cast #bit(f32, 0xFFC0_0001_u32)
+                case 1: value = cast #bit(f32, 0x8000_0000_u32)
+                case 2: value = cast #bit(f32, 0x0000_0001_u32)
+                case 3: value = 1
+                default: break
+                }
+                if bytes == 2
+                {
+                    Slice.storeAt(data, i * bytes, floatToHalf(value))
+                }
+                else
+                {
+                    Slice.storeAt(data, i * bytes, value)
+                }
+            }
+
+            let expected = image.inspected(settings)
+            var actual: Image
+            if let adapter = hardware
+            {
+                let result = try image.inspected(settings, .Gpu, adapter)
+                Swag.require(result.placement == .Gpu)
+                actual = result.image
+            }
+            else
+            {
+                actual = try image.inspectedGpu(settings, device)
+            }
+            Swag.require(actual.width == image.width and actual.height == image.height and actual.colorEncoding == .Srgb)
+            for value, at in expected.pixels.toSlice()
+            {
+                let allowed = at % 4 == 3 ? 0_s32 : 1_s32
+                Swag.require(Math.abs(cast(s32, value) - cast(s32, actual.pixels[at])) <= allowed)
+            }
+
+            // Values outside the supported range fail after shader observation.
+            if bytes == 2
+            {
+                Slice.storeAt(data, 0, floatToHalf(-0.25))
+            }
+            else
+            {
+                Slice.storeAt(data, 0, cast #bit(f32, 0x7F80_0000_u32))
+            }
+            let before = image
+            if let adapter = hardware
+            {
+                requireError(try image.inspected(settings, .Gpu, adapter), ImageProcessingError)
+            }
+            else
+            {
+                requireError(try image.inspectedGpu(settings, device), ImageProcessingError)
+            }
+            Swag.require(Slice.equals(image.pixels.toSlice(), before.pixels.toSlice()))
+        }
+    }
+}

@@ -12,6 +12,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Frame graph and game engine integration](std.prism.frame.md) | Host ownership, task scheduling, command recording, graph compilation and cache locality. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
+| [Graphics backend and GPU abstraction](std.prism.gpu.md) | Device capabilities, shared queues, resource lifetime, native execution and presentation. |
 | [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
 | [Particles](std.prism.particles.md) | CPU and GPU simulation, emitters, sprites, ribbons, smoke, spray and coverage budgets. |
@@ -149,9 +150,14 @@ window samples the scene texture directly. Headless callers can request CPU read
   drivers and tools.
 - Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
   Direct3D device.
+  Start with a compute buffer, indexed triangle, sRGB sampling, depth and MSAA. Check DXIL
+  reflection, root constants, visible descriptor heaps, UAV and alias barriers and direct,
+  compute and copy fences. Then replay indirect draws, asynchronous uploads, two views and
+  presentation. Compare IDs, winding, depth and linear color with Vulkan. Keep the existing
+  D3D11 composition bridge distinct from this renderer.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
-- Related: std.prism.010
+- Related: std.prism.010, std.prism.gpu.009, std.prism.gpu.010, std.prism.gpu.021
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
 
@@ -416,9 +422,15 @@ window samples the scene texture directly. Headless callers can request CPU read
   synchronous builds, neutral fallback frames and first correct material at each camera.
   Stress the 64 blocks of 256 pipeline indices with aliases and unique keys at the limit.
   Verify a predictable failure or fallback without a wrapped sort key or wrong coverage.
+  Include actual attachment formats and sample counts in the manifest. Separate shader
+  generation, native variant creation and binding. Inject truncated and read-only stores.
+  Verify temporary pipelines preserve depth, shadows, alpha coverage and transparent
+  ordering. Evaluate pipeline libraries or binaries only on supported
+  drivers where native creation dominates.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
-- Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003
+- Related: std.prism.010, std.prism.011, std.prism.materials.002, std.prism.materials.003,
+  std.prism.gpu.006, std.prism.gpu.014
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
@@ -500,7 +512,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   overlapping queues and a dropped frame against the host in std.prism.frame.018.
 - Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
   and Swag Scope shows them live.
-- Related: std.prism.validation.001
+- Related: std.prism.validation.001, std.prism.gpu.022
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -699,12 +711,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   set baked on one device misses the stages of a device with other features; the bake must run
   once per feature combination, or the prelude must stop varying the key. Third, a publication
   step: bake on each host from the committed sources, and list the set's files with their sizes
-  and SHA-256 beside them. Then: encode the lists of one submission as
-  parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
+  and SHA-256 beside them. Then: reversed depth; HLSL or Slang input and DXIL output for
+  Direct3D 12; MoltenVK
   through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them from its baked set.
-- Related: std.prism.010, std.prism.021
+- Related: std.prism.010, std.prism.021, std.prism.gpu.006, std.prism.gpu.014,
+  std.prism.gpu.020, std.prism.gpu.023
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
@@ -788,7 +801,7 @@ window samples the scene texture directly. Headless callers can request CPU read
   glass view and a single-queue fallback. Gate each move on whole-frame cost.
 - Done when: on a GPU with an asynchronous compute queue the frame time falls measurably on
   Sponza with all lighting on.
-- Related: std.prism.026
+- Related: std.prism.026, std.prism.gpu.015, std.prism.gpu.022
 
 ### std.prism.050 — Describe the view's settings and diagnostics to the host that shows them
 
@@ -887,9 +900,13 @@ window samples the scene texture directly. Headless callers can request CPU read
   Inject failure before recording, between two submissions and during presentation
   while a target is leased. Verify the host receives one terminal result per frame and
   a stale ticket cannot unlock a target after device recreation (std.prism.frame.007).
+  Correlate the flight log with device generation, host frame, queue, submission and pass.
+  Preserve the last completed value and pending work even when querying the lost device fails.
+  Verify the first restored image after rebuilding descriptors, pipelines, streamed assets and
+  temporal histories.
 - Done when: a deliberately hung test pass is named in the report, and Swag Scope shows the
   scene again after the device is recreated.
-- Related: std.prism.026
+- Related: std.prism.026, std.prism.gpu.002, std.prism.gpu.003, std.prism.gpu.020
 
 ### std.prism.058 — Pace frames and bound the latency from input to display
 
@@ -932,10 +949,15 @@ window samples the scene texture directly. Headless callers can request CPU read
   Measure event-to-present p50/p95/p99, missed refreshes, queue depth, repeated images
   and simulation stalls. Compare FIFO and latest-ready policies with a slow presenter.
   Keep CPU completion, GPU completion and actual presentation separate.
+  Compare XCB FIFO and Windows DirectComposition under the same load. Separate
+  acquire, shared timeline waits, presents and displayed
+  timestamps. Mark unavailable observations explicitly. Include resize, minimize, occlusion and
+  restoration with the host driving the only pacing loop.
 - Done when: a camera moving at constant speed shows even frame intervals under load, and the
   measured input latency is reported and lower than with the default queue depth. Submission
   can continue while an older image finishes whenever a compatible slot is available.
-- Related: std.prism.026, std.prism.postprocess.002
+- Related: std.prism.026, std.prism.postprocess.002, std.prism.gpu.010, std.prism.gpu.018,
+  std.prism.gpu.019, std.prism.gpu.022
 
 ### std.prism.059 — Render stereo views for XR headsets
 

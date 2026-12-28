@@ -96,14 +96,20 @@ mip by surface roughness, and blends overlapping captures by their distance from
 The sky and probes fill any uncovered share. Screen and scene reflections keep the coverage of
 their hits.
 
-The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The renderer
-uploads the cube once for all its captures, uses the baked roughness levels directly, and
-releases the GPU copy with the scene. The capture sampler reads no cubemap outside an active
-volume. A cube in a format the device cannot sample leaves the normal environment fallback.
+The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. All placements of a
+resident cube share one GPU copy, and the capture sampler uses its baked roughness levels directly.
+A cube in a format the device cannot sample leaves the normal environment fallback.
 If GPU memory is insufficient during an interactive scene upload, the renderer uses the remaining
 captures and fills uncovered areas with the sky and probes. If the capture table itself cannot
 fit, the sky and probes fill all areas. Uploading the scene again retries the missing captures.
 Thumbnail uploads report the memory error.
+
+Use [[Prism.Renderer.setReflectionCaptureMemoryBudget]] to control resident capture texels while
+the scene is open. Cubes fit in placement order and each cube's mip chain enters or leaves as a
+unit. The next frame or [[Prism.Renderer.serviceStreaming]] publishes the new captures. A refused
+base image or mesh upload can temporarily evict all captures in an interactive renderer. When
+streaming clears that pressure, those renderers use their CPU copies to restore one cube per
+streaming step with upload time available.
 
 ## Supply a material reflection map
 

@@ -583,7 +583,7 @@ private impl Renderer
         // The frame still recording owns its bindings until handover. Continuous
         // requests need an admission step there even if the idle poll never runs.
         let inFlight = .hasFrameInFlight()
-        let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming)
+        let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming or .reflectionCaptureSources.pending)
         if not prepareScene and
            not inFlight and
            (.hasStreamingDemand() or

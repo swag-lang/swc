@@ -1414,14 +1414,14 @@ public struct ParallelComputeRangeError
 
 private alias ParallelFillProvider = func([..] u32, u32, u32, u32) fail
 private var g_ParallelFillProvider: maybe ParallelFillProvider
-private var g_ParallelFillLock:     Mutex
+private var g_ParallelComputeLock:     Mutex
 
 // Registers the optional synchronous provider. The named function stays valid until process exit.
 #[Swag.NoDoc]
 public func registerParallelFillProvider(provider: ParallelFillProvider)
 {
-    g_ParallelFillLock.lock()
-    defer g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
     g_ParallelFillProvider = provider
 }
 
@@ -1461,9 +1461,9 @@ internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u3
         fail ParallelComputeRangeError{"The parallel fill result exceeds u32"}
     }
 
-    g_ParallelFillLock.lock()
+    g_ParallelComputeLock.lock()
     let provider = g_ParallelFillProvider
-    g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.unlock()
     if not provider
     {
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
@@ -1482,8 +1482,8 @@ private var g_ParallelKernelProvider: maybe ParallelKernelProvider
 #[Swag.NoDoc]
 public func registerParallelKernelProvider(provider: ParallelKernelProvider)
 {
-    g_ParallelFillLock.lock()
-    defer g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
     g_ParallelKernelProvider = provider
 }
 
@@ -1496,9 +1496,9 @@ internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begi
         return
     }
 
-    g_ParallelFillLock.lock()
+    g_ParallelComputeLock.lock()
     let provider = g_ParallelKernelProvider
-    g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.unlock()
     if not provider
     {
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
@@ -1514,8 +1514,8 @@ private var g_ParallelTransformProvider: maybe ParallelTransformProvider
 #[Swag.NoDoc]
 public func registerParallelTransformProvider(provider: ParallelTransformProvider)
 {
-    g_ParallelFillLock.lock()
-    defer g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
     g_ParallelTransformProvider = provider
 }
 
@@ -1539,13 +1539,50 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
         fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
     }
 
-    g_ParallelFillLock.lock()
+    g_ParallelComputeLock.lock()
     let provider = g_ParallelTransformProvider
-    g_ParallelFillLock.unlock()
+    g_ParallelComputeLock.unlock()
     if not provider
     {
         fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
     }
 
     try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelGridProvider = func(*const ShaderCode, [..] u32, u32, u32) fail
+private var g_ParallelGridProvider: maybe ParallelGridProvider
+
+// Registers the optional synchronous provider for generated rectangular kernels.
+#[Swag.NoDoc]
+public func registerParallelGridProvider(provider: ParallelGridProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelGridProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelGridKernel(kernel: *const ShaderCode, values: [..] u32, width, height: u32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds the destination or the device index width"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelGridProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], width, height)
 }

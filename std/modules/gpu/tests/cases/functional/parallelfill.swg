@@ -77,3 +77,37 @@ private func transformWords(push: TransformPush)
         Swag.require(value == (i >= 7 and i < 72 ? i ^ (100 + i) : 0))
     }
 }
+
+private struct GridPush
+{
+    values: Canvas.Elements!{u32}
+    width:  u32
+    height: u32
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func countGrid(push: GridPush)
+{
+    let at = Swag.Shader.globalInvocationId()
+    if at.x < push.width and at.y < push.height
+    {
+        let index = at.y * push.width + at.x
+        push.values[index] += at.x + 100 * at.y + 1
+    }
+}
+
+#test
+{
+    let cpu = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(cpu)
+    const Width  = 13_u32
+    const Height = 9_u32
+    const Count  = Width * Height
+    var values: [Count + 3] u32
+    expect parallelGridOn(cpu, Swag.Shader.of(countGrid), values[until Count], Width, Height)
+    for value, index in values
+    {
+        let i = cast(u32, index)
+        Swag.require(value == (i < Count ? i % Width + 100 * (i / Width) + 1 : 0))
+    }
+}

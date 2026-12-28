@@ -121,9 +121,34 @@ func parallelTransformHardware(kernel: *const Swag.Shader.Code, values: [..] u32
     try parallelTransformOn(device, kernel, values, source, first, scalar)
 }
 
+private struct ParallelGridPush
+{
+    values: Canvas.Elements!{u32}
+    width:  u32
+    height: u32
+}
+
+func parallelGridOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] u32, width, height: u32) fail
+    where waits
+{
+    let bind = func|width, height|(target: Canvas.Elements!{u32})->ParallelGridPush => {target, width, height}
+    var compute: ComputeContext
+    try compute.open(device)
+    defer compute.close()
+    try compute.dispatchBuffer(kernel, values, bind, width, height)
+}
+
+func parallelGridHardware(kernel: *const Swag.Shader.Code, values: [..] u32, width, height: u32) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelGridOn(device, kernel, values, width, height)
+}
+
 #premain
 {
     Swag.registerParallelFillProvider(ref parallelFillHardware)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
+    Swag.registerParallelGridProvider(ref parallelGridHardware)
 }

@@ -117,6 +117,13 @@ submission at a time and publishes completed geometry between frames. If a patch
 building, the current tile stays drawable. Devices without compute and storage buffers use
 the regular terrain cut. The same region files and tiled range reads are used with either path.
 
+With two subdivisions, set [[Prism.TerrainTessellationOptions.reliefPixelThreshold]] to vary
+the factor between two and four using the projected height of the configured relief. Patches
+with greater projected relief and steeper tiles get priority. When the factor changes, the
+patch returns to the streamed surface before a replacement blends in. Buffers awaiting GPU
+retirement still count toward the patch limit and the mesh budget. The latest update reports
+those bytes in [[Prism.TerrainStreamingStats.refinedBytes]].
+
 Set [[Prism.TerrainTessellationOptions.materialHeight]] to drive the relief with the red height
 channel of the layers' metallic-roughness textures. The shader blends these heights with the
 paint and height weights, uses the material projection, and filters at the spacing of the

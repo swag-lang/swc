@@ -31,6 +31,8 @@ struct TerrainStreamingStats
         morphingGroups: u32  // Sibling groups currently preparing or morphing.
         morphedSplits:  u64  // Completed geometric refinements since creation or the last clear.
         morphedMerges:  u64  // Completed geometric coarsenings since creation or the last clear.
+        refinedBytes:   u64  // Allocated refinement buffers, including patches waiting for GPU retirement.
+        refinedTriangles: u64 // Triangles in the currently published refinement patches.
     }
 }
 
@@ -56,7 +58,7 @@ private impl TerrainTree
     mtd const meshAt(index: u64)->u32 => .meshes.isEmpty() ? .firstMesh + cast(u32, index) : .meshes[index]
 }
 
-private struct TerrainLodView
+internal struct TerrainLodView
 {
     eye:          Vector3
     pixelScale:   f64
@@ -151,6 +153,8 @@ impl TerrainStreaming
            tessellation.radius <= 0 or
            not Math.isFinite(tessellation.relief) or
            tessellation.relief < 0 or
+           not Math.isFinite(tessellation.reliefPixelThreshold) or
+           tessellation.reliefPixelThreshold < 0 or
            not Math.isFinite(tessellation.seconds) or
            tessellation.seconds <= 0 or
            tessellation.subdivisions < 1 or
@@ -171,7 +175,7 @@ impl TerrainStreaming
         var refinement: TerrainRefinement
         if policy.tessellation.maxPatches
         {
-            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation.materialHeight)
+            refinement = try TerrainRefinement.create(renderer.device, policy.tessellation)
         }
 
         var morph: TerrainMorph
@@ -506,7 +510,7 @@ impl TerrainStreaming
         if .options.tessellation.maxPatches
         {
             try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
-            .stats.refinedPatches = .refinement.detailedCount()
+            .refinement.sample(ref .stats)
         }
 
         try .morph.update(ref .cells, .options.geomorphSeconds, elapsedSeconds)
@@ -704,7 +708,7 @@ impl TerrainStreaming
                 if current and current.value == .Coarse
                 {
                     .refinement.consider(ref .cells, id, tree.meshAt(index), origin, .gridOrigin,
-                                         view!.eye, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation.radius)
+                                         unwrap view, .cellSize, cast(f64, .cellSize) * (1_u32 << level), tessellation)
                 }
             }
         }

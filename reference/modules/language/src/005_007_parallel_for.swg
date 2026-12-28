@@ -396,9 +396,9 @@ Use a fixed array of 'Core.Math.Simd.U32x4' values, the alias for
 slices must be disjoint. A forced GPU body can copy 'input[i]' or combine
 its lanes with '&', '^' and '|', using an optional immutable vector mask.
 
-Capture the mask as 'const mask' to use the same capture list on CPU and GPU.
-With '#gpu', a value expression can also initialize the mask once before
-dispatch. Each turn still writes only 'output[i]'.
+Capture the mask as 'const mask' or by value with the same list on CPU and
+GPU. A value expression initializes its immutable snapshot once before the
+turns start. Each turn still writes only 'output[i]'.
 */
 
 /**

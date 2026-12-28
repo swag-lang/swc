@@ -96,7 +96,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
         // Check the ordinary body even though the device runs a specialized kernel.
         var captures:  Array!{Operand}
         var partition: u32
-        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, height, dimensions == 3, ref partition, deviceRange: true)
+        let closure = evaluateLambda(body, lambda, Native.Invalid, ref captures, width, height, dimensions == 3, ref partition)
         if not low.isError() and not high.isError() and not closure.isError()
         {
             // The final anonymous extents serve only the CPU partition.

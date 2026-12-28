@@ -49,7 +49,7 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
 func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue, isVolume = false,
-                    partition: maybe *u32 = null, deviceRange = false)->Operand
+                    partition: maybe *u32 = null)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -65,7 +65,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
     var values:   Array!{Operand}
     body.destination = {}
     if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0,
-                                        ref captures, ref values, gridWidth, gridHeight, isVolume, deviceRange)
+                                        ref captures, ref values, gridWidth, gridHeight, isVolume)
     {
         return Operand.error()
     }
@@ -175,7 +175,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe
 
 // Evaluates what a closure captures, and gives a place to each value.
 private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture},
-                            values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume, deviceRange: bool)->bool
+                            values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume: bool)->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -227,10 +227,11 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
             item.reduction = reductionOp(body, sign)
         }
 
-        // A forced device range uses its closure solely to check the body. The
-        // eight-byte-aligned capture area cannot hold a vector by value. Keep
-        // a read-only pointer to an aligned snapshot, never to the original.
-        if deviceRange and
+        // Only a parallel partition is guaranteed to finish before its caller
+        // continues. Its closure can borrow a 16-byte-aligned snapshot, which
+        // cannot fit the ordinary capture alignment. Copy now, before another
+        // initializer can change the original. Never lend to an escaping closure.
+        if isPartition and
            flags == 0 and
            isVector(program, value.type) and
            body.typeOf(value.type).element == Native.U32 and

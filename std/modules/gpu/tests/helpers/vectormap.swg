@@ -27,12 +27,12 @@ internal func verifyVectorDevice(device: IDevice)
         gpu[i] = native[i]
     }
     let snapshot = input
-    parallel for #cpu |const input, ref native, const mask| i in 3 to 67
+    parallel for #cpu |const input, ref native, mask| i in 3 to 67
     {
         let mixed = input[i] ^ mask
         native[i] = mixed & mask
     }
-    expect parallel for #gpu |const input, ref gpu, const mask| i in 3 to 67
+    expect parallel for #gpu |const input, ref gpu, mask| i in 3 to 67
     {
         let mixed = input[i] ^ mask
         gpu[i] = mixed & mask

@@ -1054,8 +1054,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   strict f32 input, with a separate output and bounded scalar and local expressions. The runtime
   checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
   Four-lane unsigned SIMD copies and bitwise maps use the existing U32x4 alias and a 16-byte
-  storage stride. Both engines accept a borrowed const mask. Forced GPU can also snapshot the
-  mask by value and evaluates the capture once in order.
+  storage stride. Both engines accept a borrowed const mask or an immutable by-value snapshot,
+  evaluated once in capture order. The snapshot lives through the synchronous join.
 - Next: generalize typed kernel construction to additional scalar and vector arrays and pure typed
   calls, keeping index independence, exact numerical contracts and checked failure.
 - Reuse native range scheduling and backend/spirv. Evaluate bounds and captures once. Classify

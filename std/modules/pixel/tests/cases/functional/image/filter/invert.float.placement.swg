@@ -65,6 +65,7 @@ using Core
     {
         // Put the invalid value in the final, partly populated storage word.
         var image = Image.create(9, 1, .GrayF16)
+        Slice.fill(image.pixels.toSlice(), 0_u8)
         Slice.storeAt(image.pixels.toSlice(), 16, sample)
         let input = image
         var error: Swag.Error
@@ -74,6 +75,7 @@ using Core
     }
 
     var image = Image.create(3, 5, .RGBAF32, alphaMode: .Premultiplied)
+    Slice.fill(image.pixels.toSlice(), 0_u8)
     Slice.storeAt(image.pixels.toSlice(), 16, 0.5_f32)
     Slice.storeAt(image.pixels.toSlice(), 28, 0.25_f32)
     let input = image

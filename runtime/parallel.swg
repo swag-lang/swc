@@ -2250,6 +2250,47 @@ internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u3
     try provider(kernel, write, read, width, height, scalar)
 }
 
+private alias ParallelFloatGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, f32) fail
+private var g_ParallelFloatGridTransformProvider: maybe ParallelFloatGridTransformProvider
+
+// Supplies the optional hardware provider for strict floating-point rectangular maps.
+#[Swag.NoDoc]
+public func registerParallelFloatGridTransformProvider(provider: ParallelFloatGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatGridTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32, width, height: u32, scalar: f32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > source.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
+    }
+
+    let read  = source[until count]
+    let write = values[until count]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, width, height, scalar)
+}
+
 private alias ParallelVolumeProvider = func(*const ShaderCode, [..] u32, u32, u32, u32) fail
 private var g_ParallelVolumeProvider: maybe ParallelVolumeProvider
 

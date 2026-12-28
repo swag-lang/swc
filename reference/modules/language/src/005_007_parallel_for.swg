@@ -135,6 +135,11 @@ cell or a neighbor and write once to 'output[cell.index]'. Both views must cover
 the grid and their active regions must be disjoint. With an input, one
 additional 'u32' value can be captured. It is evaluated once on the host.
 The same arithmetic checks as for numeric ranges apply.
+
+With '#gpu', a transform can also use two 'f32' arrays and one optional 'f32'
+value capture. Read the cell, an immediate clamped or wrapped neighbor, or
+its mirror. Copy values or combine them using addition and multiplication.
+This uses the strict floating-point controls of the numeric-range form.
 */
 #test
 {

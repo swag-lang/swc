@@ -323,6 +323,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let tree      = body.tree()
     var target, source, second, scalar: RangeCapture
     let grid      = width != NoValue
+    let volume    = depth != NoValue
     var reduction = ReductionOp.Invalid
     let captures  = tree.childList(lambda, Slot.ClosureExpr.Captures)
     for capture, i in captures where tree.node(capture).flags & NodeFlag.CaptureReduce != 0
@@ -342,7 +343,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     // Every capture of a floating transform has the same element type, in any order.
-    var floating = not grid and
+    var floating = not volume and
                    reduction == .Invalid and
                    captured.count != 0 and
                    (captured[0].type == Native.F32 or
@@ -379,11 +380,10 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    let volume = depth != NoValue
     if grid and (not valid or second.name != 0)
     {
         let domain = volume ? "volume" : "grid"
-        let what = Format.toString("one 'ref' u32 % destination, optionally a 'const' u32 input and one u32 value with that input", domain)
+        let what   = Format.toString("one 'ref' u32 % destination, optionally a 'const' u32 input and one u32 value with that input", domain)
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
@@ -444,11 +444,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
                          : vector ? "__parallelU32x4Transform"
                          : floating ? "__parallelFloatTransform"
                          : "__parallelTransform"
-    let rangeEntry     = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
-    let gridEntry      = transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let volumeEntry    = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
-    let entry          = volume ? volumeEntry : grid ? gridEntry : rangeEntry
-    let symbol         = program.find(runtimeScope(program), program.names.intern(entry))
+    let rangeEntry  = affine ? "__parallelFill" : transform ? transformEntry : "__parallelKernel"
+    let gridEntry   = floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
+    let volumeEntry = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
+    let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
+    let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
     {
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "a runtime with device range support"})
@@ -719,10 +719,10 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
     device.layouts.add(IrLayout{kind: .Scalar, type: .I32, size: 4})
-    let source     = inputs.source
-    let scalar     = inputs.scalar
-    let floating   = inputs.floating
-    let binary     = inputs.second != 0
+    let source   = inputs.source
+    let scalar   = inputs.scalar
+    let floating = inputs.floating
+    let binary   = inputs.second != 0
 
     // A volume adds depth before the source descriptor. The manifest and the
     // generated loads must use identical offsets for every push variant.
@@ -735,11 +735,13 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let vectorPush      = scalar != 0 ? "ParallelU32x4TransformScalarPush" : "ParallelU32x4TransformPush"
     let rangePush       = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
     let floatPush       = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
+    let floatGridPush   = scalar != 0 ? "ParallelFloatGridTransformScalarPush" : "ParallelFloatGridTransformPush"
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
     let name            = binary ? "ParallelBinaryTransformPush"
                           : inputs.vector and floating ? floatVectorPush
                           : inputs.vector ? vectorPush
+                          : floating and grid ? floatGridPush
                           : floating ? floatPush
                           : volume ? volumePush
                           : grid ? gridPush : rangePush
@@ -1138,7 +1140,7 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
 
     // A select evaluates both operands. Load from the already clamped position
     // and only then substitute the fallback for an out-of-bounds offset.
-    var value = builder.load(.I32, address)
+    var value = builder.load(inputs.floating ? IrType.F32 : IrType.I32, address)
     if sample and insideX != NoValue
     {
         value = builder.compute(.Select, .I32, value, outside, insideX)
@@ -1208,7 +1210,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         }
     }
 
-    if inputs.y != NoValue and tree.kindOf(node) == .MemberAccessExpr
+    if not inputs.floating and inputs.y != NoValue and tree.kindOf(node) == .MemberAccessExpr
     {
         // All coordinates are below the cell count of a non-empty grid.
         if gridField(body, node, inputs.index, "x")
@@ -1241,7 +1243,8 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return {inputs.parameter, Swag.U32.Max}
     }
 
-    if inputs.source != 0 and
+    if not inputs.floating and
+       inputs.source != 0 and
        inputs.y != NoValue and
        inputs.z == NoValue and
        tree.kindOf(node) == .CallExpr and

@@ -56,6 +56,10 @@ pipeline creation and reuse, and the host bytes, submissions and waits of synchr
 passes on one graphics-queue list, orders their declared whole-resource dependencies and retains
 device data until observation. Submit and retire the ticket explicitly when the next consumer
 stays on device. Observe a buffer to copy once at the end and publish the completed host bytes.
+[The typed resident example](../../../examples/scripts/gpu-resident-compute.swgs) uploads a slice,
+allocates one intermediate, records two named passes and observes the final values. Typed resident
+buffers carry their element counts and ownership, and the two-buffer transform supplies descriptors,
+rounds the extent and derives the read/write dependencies.
 
 The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without importing Gpu.
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for

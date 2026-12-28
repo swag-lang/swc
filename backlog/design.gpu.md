@@ -71,6 +71,9 @@ The shared GPU architecture and its validation are documented in the [GPU design
   `observeBuffer` publishes host bytes after one copy and wait. SoftGpu and Vulkan validation cover
   alternating buffers, aliases, host updates between batches, failed dispatch and readback, and device
   reuse after closing the recorder.
+  The typed two-buffer form derives descriptors, the output extent and dependency barriers.
+  Its example uses one upload, an intermediate and one host observation. The recorder owns the
+  allocations and rejects foreign, stale or aliased bindings before recording.
 - Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
   the crop/resize/filter chain in `examples/scripts/pixel-compute.swgs`. Track versions and host
   observation before extending the existing whole-resource graphics-queue contract to subresources

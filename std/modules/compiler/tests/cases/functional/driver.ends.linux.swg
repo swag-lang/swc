@@ -20,8 +20,11 @@ const Provider = """
     #global public
     #global using Base
     var Kept = Noisy{3}
-    func useKept() { Kept.id += 10; useBoth(); useAlone() }
-    #drop { Swag.print("-provider "); useBoth() }
+    func useKept() { Kept.id += 10
+        useBoth()
+        useAlone() }
+    #drop { Swag.print("-provider ")
+        useBoth() }
 
     """
 
@@ -29,12 +32,15 @@ const Consumer = """
 
     using Base, Provider
     var Mine = Noisy{4}
-    #drop { Swag.print("-consumer "); useKept() }
-    #main { useKept(); useBoth(); Swag.print("main ") }
+    #drop { Swag.print("-consumer ")
+        useKept() }
+    #main { useKept()
+        useBoth()
+        Swag.print("main ") }
 
     """
 
-private func setupOf(name: string)->String => Format.toString("#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"%\" }\n", name)
+private func setupOf(name: string)->String => Format.toString("#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"%\" }\n", name)
 
 // Each variable ends once, in the file that owns it, and after every module that can use it: the program owns the one
 // of the third module that it names, and the library the one that only itself names.
@@ -60,7 +66,8 @@ const Counted = """
 
     #global public
     var Starts = 0
-    #init { Starts += 1; Swag.print("+base", Starts, " ") }
+    #init { Starts += 1
+        Swag.print("+base", Starts, " ") }
     #premain { Swag.print("^base ") }
     #drop { Swag.print("-base", Starts, " ") }
     func use(user: string) { Swag.print(user, Starts, " ") }
@@ -84,7 +91,9 @@ const Program = """
     #init { use("+program") }
     #premain { Swag.print("^program ") }
     #drop { use("-program") }
-    #main { useFirst(); useSecond(); use("main") }
+    #main { useFirst()
+        useSecond()
+        use("main") }
 
     """
 
@@ -192,7 +201,9 @@ const Loader = #raw """
         impl M { mtd opDrop() { Swag.print("drop ") } }
         var a = M{1}
         #drop { Swag.print("hook ") }
-        #main { a.x = 2; Swag.print("main "); exit(3) }
+        #main { a.x = 2
+            Swag.print("main ")
+            exit(3) }
 
         """)
     let actual = work.run("run -f a.swg -e native -od out")
@@ -235,7 +246,8 @@ const Loader = #raw """
         Ready.init()
         Wake.init()
         let thread = Memory.new!{Threading.Thread}()
-        expect thread.init(func(_) { Ready.signal(); Wake.wait() })
+        expect thread.init(func(_) { Ready.signal()
+            Wake.wait() })
         expect thread.start()
         Ready.wait()
         Threading.Thread.sleep(500_ms)

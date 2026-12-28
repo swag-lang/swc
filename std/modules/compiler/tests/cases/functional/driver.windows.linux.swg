@@ -163,9 +163,9 @@ private func buildForWindows(source, options: string)->String
         return work.run("build -w w -m app --os windows -od out")
     }
 
-    let started = build("sum = Lib.ready(); Swag.require(sum == 8)")
+    let started = build("sum = Lib.ready()\nSwag.require(sum == 8)")
     Swag.require(started.contains("exit 0\n"), started.toString())
-    let unused = build("sum = Lib.ready() == 8 ? 1 : cast(s32, Lib.frequency()); Swag.require(sum == 1)")
+    let unused = build("sum = Lib.ready() == 8 ? 1 : cast(s32, Lib.frequency())\nSwag.require(sum == 1)")
     Swag.require(unused.contains("exit 0\n"), unused.toString())
     let refused = build("sum = cast(s32, Lib.frequency())")
     Swag.require(refused.contains("it uses 'g_Frequency', whose value only the running program computes"), refused.toString())

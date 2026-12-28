@@ -1153,7 +1153,8 @@ interface IDevice
     // Fails when a command names a resource the device does not own, and then submits nothing.
     mtd submit(desc: SubmitDesc)->SubmitTicket fail
 
-    // Reports whether the work of `ticket` is complete; the zero ticket always is.
+    // Reports whether the work of `ticket` is complete. The zero ticket always is.
+    // Submitted tickets may be polled while another thread records or submits work.
     mtd isComplete(ticket: SubmitTicket)->bool
 
     // Blocks the calling thread until the work of `ticket` is complete.

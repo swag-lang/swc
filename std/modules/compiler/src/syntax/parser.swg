@@ -652,7 +652,8 @@ private impl SyntaxParser
 
     mtd expectEndStatement()
     {
-        if .startsLine() or .kind == .EndOfFile
+        if .startsLine() or .kind == .EndOfFile or
+           (.index > 0 and .lastError == .index - 1 and .kindAt(.lastError) == .SymSemiColon)
         {
             return
         }
@@ -666,12 +667,12 @@ private impl SyntaxParser
             return     // Code given to the call before it
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return
 
         case .SymComma:
 
-            // No statement starts with a comma, so a semicolon would not repair this one.
+            // A comma cannot start the next statement.
             .error(.ParserErrUnexpectedToken, .index)
 
         default:
@@ -686,6 +687,17 @@ private impl SyntaxParser
         }
 
         discard .skipTo(true, .SymRightCurly, .SymRightParen, .SymRightBracket, .SymSemiColon)
+    }
+
+    // Treats an old statement separator as a boundary so the next statement still parses.
+    mtd reportStatementSemicolon()
+    {
+        let token = .consume()
+        .error(.ParserErrStatementSemicolon, token)
+        if not .silenced
+        {
+            .diagnostics.edit(1, .startsLine() or .atEnd() ? "" : "\n")
+        }
     }
 
     // Finds the block that is really left open when a file ends inside one.
@@ -3137,7 +3149,7 @@ private impl SyntaxParser
             return 0
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return 0
 
         case .CompilerFuncTest, .CompilerFuncMain, .CompilerFuncPreMain,
@@ -4666,7 +4678,7 @@ private impl SyntaxParser
             return .atDestructuring() ? .parseAssignment() : .parseCodeBlock()
 
         case .SymSemiColon:
-            discard .consume()
+            .reportStatementSemicolon()
             return 0
 
         case .SymRightCurly:
@@ -4958,7 +4970,7 @@ private impl SyntaxParser
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
             let test = .parseExpression()
             discard .expectToken(.SymSemiColon, .ParserErrExpectedTokenBefore)
-            let step = .parseSimpleStatement()
+            let step = .accept(.SymSemiColon) ? 0_u32 : .parseSimpleStatement()
             .headerDepth = header
             return .tree.addWide(.ForCStyleStmt, token, 0, 0, decl, test, step, .parseControlBlock())
         }

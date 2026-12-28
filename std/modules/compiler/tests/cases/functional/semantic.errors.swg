@@ -19,7 +19,8 @@
              return s }
             #main
             {
-                catch f1() as e { discard clobber(); if e is MyError as m { Swag.print(m.message orelse "null", "\\n") } }
+                catch f1() as e { discard clobber()
+                    if e is MyError as m { Swag.print(m.message orelse "null", "\\n") } }
                 var saved: Swag.Error
                 catch f1() into saved
                 discard clobber()
@@ -46,11 +47,12 @@
 {
     let source =
         """
-            func f1() fail { buf = [65, 66, 67]; fail Swag.makeString(ref buf[0], 3) }
+            func f1() fail { buf = [65, 66, 67]
+                fail Swag.makeString(ref buf[0], 3) }
             #main { try f1() }
             var buf: [3] u8
             """
-    expectTrap(source, .Uncaught, 2, 15)
+    expectTrap(source, .Uncaught, 3, 15)
 }
 
 #test
@@ -69,13 +71,15 @@
     let source =
         """
             struct E2 { a: [..] const s32 }
-            func f1() fail { let x = [1,2,3]; fail E2{x} }
+            func f1() fail { let x = [1,2,3]
+                fail E2{x} }
             func f2() fail { fail E2{} }
-            #main { catch f1() {}; catch f2() {} }
+            #main { catch f1() {}
+                catch f2() {} }
             """
     let expected =
         """
-            3:23 sema_err_struct_cast_missing_field_no_default: struct literal for 'E2' is missing required field 'a'; [help] initialize 'a', or give it a default value in the struct declaration
+            4:23 sema_err_struct_cast_missing_field_no_default: struct literal for 'E2' is missing required field 'a'; [help] initialize 'a', or give it a default value in the struct declaration
             1:13 sema_note_required_struct_field_declared_here: required field 'a' is declared here
             """
     expectMessages(source, expected)
@@ -87,9 +91,11 @@
         """
             struct E2 { a: string, b: maybe string, c: string }
             var buf: [3] u8
-            func f1(s: string) fail { buf = [65, 66, 67]; fail E2{Swag.makeString(ref buf[0], 3), null, s} }
+            func f1(s: string) fail { buf = [65, 66, 67]
+                fail E2{Swag.makeString(ref buf[0], 3), null, s} }
             func f2(s: string) fail { defer #fail { Swag.print("x") }
-              catch f1(s) as e { buf = [0, 0, 0]; fail e } }
+              catch f1(s) as e { buf = [0, 0, 0]
+                  fail e } }
             #main { catch f2("abc") as e { if e is E2 as m { Swag.print(m.a, m.b == null, m.c) } }
             }
             """
@@ -133,7 +139,8 @@
     let source =
         """
             struct E2 { a: [..] const s32 }
-            func f1() fail { let x = [1,2,3]; fail E2{x} }
+            func f1() fail { let x = [1,2,3]
+                fail E2{x} }
             #main { catch f1() {} }
             """
     expectOutput(source, "")

@@ -577,6 +577,25 @@ impl VulkanDevice
         return result
     }
 
+    // Keeps the cached completion monotonic when the owner and a poller sample the same queue.
+    mtd noteTimeline(index: u32, value: u64)->u64
+    {
+        let completed = ref .queues[index].completed
+        var known = Swag.atomicLoad(completed)
+        while value > known
+        {
+            let previous = Swag.atomicCompareExchange(completed, known, value)
+            if previous == known
+            {
+                return value
+            }
+
+            known = previous
+        }
+
+        return known
+    }
+
     // A failed timeline query leaves its output undefined. Never recycle storage from it.
     mtd sampleTimeline(index: u32)->u64
     {
@@ -585,25 +604,24 @@ impl VulkanDevice
         let status = .vkd.vkGetSemaphoreCounterValue(.device, queue.timeline, ref value)
         if status != .VK_SUCCESS
         {
-            .observeStatus(status, "vkGetSemaphoreCounterValue", index, queue.submitted)
-            return queue.completed
+            .observeStatus(status, "vkGetSemaphoreCounterValue", index, Swag.atomicLoad(ref queue.submitted))
+            return Swag.atomicLoad(ref queue.completed)
         }
 
         // A queue timeline can only advance to a value signaled by one of our submissions.
         // A device about to report loss can return a larger value even with VK_SUCCESS.
-        if value > queue.submitted
+        if value > Swag.atomicLoad(ref queue.submitted)
         {
-            return queue.completed
+            return Swag.atomicLoad(ref queue.completed)
         }
 
-        Swag.atomicStore(ref queue.completed, value)
-        return value
+        return .noteTimeline(index, value)
     }
 
     // Returns whether every queue has completed the values of `retirement`.
     mtd isRetired(retirement: VulkanRetirement, refresh: bool = true)->bool
     {
-        for ref queue, index in .queues where retirement.values[index] > queue.completed
+        for ref queue, index in .queues where retirement.values[index] > Swag.atomicLoad(ref queue.completed)
         {
             if not refresh
             {
@@ -1008,7 +1026,7 @@ impl VulkanDevice
 
             try check(status, "vkQueueSubmit2")
             .flightLog.record(queueIndex, submitted, lists, operation)
-            queue.submitted = submitted
+            Swag.atomicStore(ref queue.submitted, submitted)
         }
 
         for buffer, index in commands
@@ -1036,7 +1054,7 @@ impl VulkanDevice
     public mtd waitQueueFor(queueIndex: u32, value, timeoutNs: u64)->bool fail
     {
         let queue = ref .queues[queueIndex]
-        if value <= queue.completed
+        if value <= Swag.atomicLoad(ref queue.completed)
         {
             return true
         }
@@ -1056,7 +1074,7 @@ impl VulkanDevice
 
         .observeStatus(status, "vkWaitSemaphores", queueIndex, value)
         try check(status, "vkWaitSemaphores")
-        Swag.atomicStore(ref queue.completed, Math.max(queue.completed, value))
+        discard .noteTimeline(queueIndex, value)
         return true
     }
 

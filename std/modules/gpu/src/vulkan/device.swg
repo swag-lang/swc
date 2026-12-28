@@ -326,7 +326,7 @@ impl VulkanDevice
     }
 
     mtd const graphicsSubmitted()->u64 => .queues[0].submitted
-    mtd const graphicsCompleted()->u64 => .queues[0].completed
+    mtd const graphicsCompleted()->u64 => Atomic.get(ref .queues[0].completed)
 
     mtd pollTicket(ticket: SubmitTicket)->bool fail
         => try .waitQueueFor(.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)

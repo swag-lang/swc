@@ -249,13 +249,13 @@ impl TerrainMorph
         }
 
         let renderer = unwrap cells.renderer
-        renderer.finishFrames()
         let device = renderer.device
         if not device.isComplete(.ticket)
         {
             return
         }
 
+        renderer.finishFrames()
         .ticket = {}
         for ref group in .groups where group.queued
         {

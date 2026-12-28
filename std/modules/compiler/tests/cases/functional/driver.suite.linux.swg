@@ -5,7 +5,7 @@ using Core
 
 private const Callback = """
     #[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
-    func on_exit(what: func(code: s32, value: u64), value: u64)->s32;
+    func on_exit(what: func(code: s32, value: u64), value: u64)->s32
 
     func leave(code: s32, value: u64)
     {

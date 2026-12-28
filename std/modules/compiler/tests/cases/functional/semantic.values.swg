@@ -658,7 +658,7 @@
 // Text literals decode their escape sequences.
 #test
 {
-    expectOutput("#main { let s = \"a\\tb\\x41\"; Swag.print(s.count, s) }", "4a\tbA")
+    expectOutput("#main { let s = \"a\\tb\\x41\"\n    Swag.print(s.count, s) }", "4a\tbA")
 }
 
 // Without the checks, the arithmetic wraps and nothing stops the program.
@@ -827,7 +827,8 @@
             late var gs: string
             namespace N { late var n: *Item }
             func twice(x: s32)->s32 => x * 2
-            func make()->Box { var b = Box{count: 9}; return b }
+            func make()->Box { var b = Box{count: 9}
+                return b }
             #main
             {
             var b: Box
@@ -859,7 +860,8 @@
             Swag.print(b.item != null, null == b.item, "\\n")
             var c = make()
             Swag.print(c.item == null, c.count, "\\n")
-            with c { .item = ref it; Swag.print(.item.value, "\\n") }
+            with c { .item = ref it
+                Swag.print(.item.value, "\\n") }
             var arr: [2] Box
             arr[1].item = ref it
             Swag.print(arr[0].item == null, arr[1].item.value, "\\n")
@@ -878,7 +880,8 @@
             impl Box
             {
               mtd isSet()->bool => .item != null
-              mtd isBig()->bool { if .item != null and deref .item > 3 { return true }; return false }
+              mtd isBig()->bool { if .item != null and deref .item > 3 { return true }
+                  return false }
             }
             #main
             {
@@ -930,7 +933,7 @@
 // The arguments of an assertion can be named.
 #test
 {
-    expectOutput("#main { let ok = 1; Swag.assert(ok == 1, message: \"never\"); Swag.print(ok) }", "1")
+    expectOutput("#main { let ok = 1\n    Swag.assert(ok == 1, message: \"never\")\n    Swag.print(ok) }", "1")
 }
 
 #test
@@ -948,7 +951,7 @@
             }
             """
     expectOutput(source, "plaindeepqfree f322truefalse")
-    expectMessages("struct P { x: s32 }\n#main { let a = P.x; Swag.print(a) }", "2:19 sema_err_unknown_symbol: struct 'P' has no member 'x'")
+    expectMessages("struct P { x: s32 }\n#main { let a = P.x\n    Swag.print(a) }", "2:19 sema_err_unknown_symbol: struct 'P' has no member 'x'")
 }
 
 #test
@@ -1023,7 +1026,8 @@
                 let d = w ? 0 : not w ? 2 : 1
                 Swag.print(#stringof(#typeof(a)), #stringof(#typeof(b)), #stringof(#typeof(c)), " ", a, " ", b, " ", c, " ", d, " ")
             }
-            #main { test(true, 3); test(false, 3) }
+            #main { test(true, 3)
+                test(false, 3) }
             """
     expectOutput(source, "u8s16u8 128 1 3 0 u8s16u8 0 2 7 2 ")
 }
@@ -1072,7 +1076,10 @@
             struct B { x, y: f32 }
             struct D { a, b: f32 }
             func f(b: B)->f32 => b.x
-            #main { let a = A{1, 2}; Swag.print(f(cast(B, a))); let d = cast(D, a); Swag.print(d.b) }
+            #main { let a = A{1, 2}
+                Swag.print(f(cast(B, a)))
+                let d = cast(D, a)
+                Swag.print(d.b) }
             """
     expectOutput(source, "1.02.0")
 }
@@ -1253,11 +1260,16 @@
             #main
             {
                 const Last = 7
-                for x in 1_u8 to 7 { Swag.print(#nameof(#typeof(x)), " "); break }
-                for x in 1 to 7_u8 { Swag.print(#nameof(#typeof(x)), " "); break }
-                for x in 1_u8 to Last { Swag.print(#nameof(#typeof(x)), " "); break }
-                for x in 1_u8 to 7_u16 { Swag.print(#nameof(#typeof(x)), " "); break }
-                for x in 1_u8 to 7_s32 { Swag.print(#nameof(#typeof(x)), "\\n"); break }
+                for x in 1_u8 to 7 { Swag.print(#nameof(#typeof(x)), " ")
+                    break }
+                for x in 1 to 7_u8 { Swag.print(#nameof(#typeof(x)), " ")
+                    break }
+                for x in 1_u8 to Last { Swag.print(#nameof(#typeof(x)), " ")
+                    break }
+                for x in 1_u8 to 7_u16 { Swag.print(#nameof(#typeof(x)), " ")
+                    break }
+                for x in 1_u8 to 7_s32 { Swag.print(#nameof(#typeof(x)), "\\n")
+                    break }
             }
             """
     expectOutput(source, "u8 u8 u8 u16 s32\n")

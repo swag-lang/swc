@@ -995,26 +995,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   residency is published.
 - Related: std.prism.streaming.001, std.prism.streaming.003
 
-### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
-
-- Tags: #bug #conformance #memory #rendering #image #3d #streaming
-- Evidence: `appendLevel` selects native blocks or RGBA8 separately
-  for each mip. A bottom-up BC1 tail can mix block-compatible and
-  decoded levels and reject the combined result. Before publication,
-  `expectedFormat` can also budget a BC4 image used as color at
-  eight bytes per block even when the decode must deliver RGBA8.
-- Next: choose the representation for the entire chain before
-  requesting levels and use it to estimate residency. Compare eager
-  and deferred loading of bottom-up BC1, native top-down BC1 and a
-  BC4 color binding that requires decoding.
-- Next: For KTX2 exercise odd block extents, unsupported compressed formats, orientation
-  changes, tiny mips and an sRGB view. Record source, selected and delivered format and the
-  reason for RGBA8 fallback. Assert preflight and actual bytes for each plane, including normal
-  Z when present.
-- Done when: all streamed mips agree with eager orientation and
-  the pre-admission byte costs match the delivered format.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.017 — Read back only measured instance demand
 
 - Tags: #optim #gpu #3d #streaming
@@ -2221,14 +2201,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.157 — Bound the cost of making a dense cell visible
 
 - Tags: #optim #memory #3d #streaming
-- Next: time resource discovery, instance insertion and removal separately in
-  [WorldStreaming](../std/modules/prism/src/renderer/streaming/worldstreaming.swg).
-  Activation calls `world.add` for every placement after prefetch. Compare one large cell
-  with many small cells of equal total count, then queue preparation by instance and time
-  budgets. Keep the previous representation visible until the incoming set can draw.
-- Evidence: a 100,000-placement single-mesh cell still takes about 18 ms to activate on the
-  Linux CPU replay after publishing one placement revision per cell. Budget the insertion work
-  itself as well as the publication.
+- Evidence: [budgeted preparation](../bench/render-benchmark/reports/cooking.md#budgeted-dense-cell-activation)
+  computes transforms and bounds while the cell is hidden and publishes its slots together.
+  The forest replay shares the budget across incoming cells and keeps the outgoing level until
+  its replacement is ready. The 100,000-placement steady replay brought the median peak down
+  from 17.25 ms to 6.26 ms, with a staged p95 of 15.70 ms and p99 of 29.34 ms.
+- Next: bring cold allocation and the final atomic slot publication within the frame budget.
+  Measure renderer table uploads and overlapping GPU residency during the handoff independently
+  of preparation, including a teleport with many arrivals and retirements.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
@@ -2293,7 +2273,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: Select a recipe only within stated angular, coverage, energy and flicker tolerances
   against uncompressed sources. Keep high-fidelity fallback and include the recipe in cache
   keys. Report cold and warm performance, device format support and final allocation.
-- Related: std.prism.materials.043, std.prism.streaming.016, std.prism.streaming.019
+- Related: std.prism.materials.043, std.prism.streaming.019
 
 ### std.prism.streaming.165 — Keep texture delivery within budget on devices without desktop BC formats
 
@@ -2307,4 +2287,4 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   adding a delivery variant. Verify sRGB, normal orientation, mask coverage and descriptor
   replacement against decoded controls. Unsupported inputs have a deterministic budgeted
   fallback.
-- Related: std.prism.streaming.016, std.prism.streaming.080, std.prism.streaming.164
+- Related: std.prism.streaming.080, std.prism.streaming.164

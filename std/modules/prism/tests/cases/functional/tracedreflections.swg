@@ -2,6 +2,26 @@
 
 using Core, Core.Math
 
+// The baked shadow key shares the shape word and must not hide a punctual light from glass.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let lights = [TracedLight.from(RenderLight.from({kind: .Rect, bakedShadowKey: 3})),
+                  TracedLight.from(RenderLight.from({kind: .Point, bakedShadowKey: 1})),
+                  TracedLight.from(RenderLight.from({kind: .Spot, bakedShadowKey: 0xFFFFFF}))]
+    var lamps: GlassReflectionLights
+    defer lamps.data.release(gpu)
+    let tree = expect lamps.prepare(gpu, lights)
+    Swag.require(tree != 0, "glass has no hierarchy for keyed punctual lights")
+
+    let bytes = device.contents[lamps.data.buffer.id - 1].toSlice()
+    let words = cast([*] const u32, bytes.buffer)
+    Swag.require(words[11] == 2, "the only leaf should contain the point and the spot")
+    let first = words[0] * 4
+    Swag.require((words[first] == 1 and words[first + 4] == 2) or (words[first] == 2 and words[first + 4] == 1))
+}
+
 // Returns how many live passes of the last frame of `renderer` are named `name`.
 func tracedPasses(renderer: *const Renderer, name: string)->u32
 {

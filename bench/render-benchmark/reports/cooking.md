@@ -100,6 +100,46 @@ The cell publishes one placement revision and trims free tail slots once per hid
 still has its normal change record. A single cell at 100,000 placements exceeds the 16.67 ms
 frame budget during insertion, so this batch path leaves per-frame preparation budgeting open.
 
+### Budgeted dense cell activation
+
+Run the [activation benchmark](../activation/worldactivation.swgs) with a native Release compiler.
+It registers one prototype and 100,000 placements, as one cell or 100 independent cells. The
+`immediate` run publishes all cells in one update. The `staged` run shares a budget of 4,096
+placements and 1,000 µs per update. It verifies the complete instance count at every publication.
+
+```sh
+"$compiler" build -f bench/render-benchmark/activation/worldactivation.swgs -bc release \
+  --out-dir "$bench/activation"
+"$bench/activation/worldactivation" immediate 1 101
+"$bench/activation/worldactivation" staged 1 101
+"$bench/activation/worldactivation" immediate 100 101
+"$bench/activation/worldactivation" staged 100 101
+```
+
+These are elapsed times on the Linux cloud host with the process pinned to one logical CPU.
+Each warm sample is the worst update of one burst. Activation includes preparation and
+publication. Prefetch and removal are timed separately. The first burst is the cold sample.
+
+| Cells | Path | Prefetch | Cold peak | Warm peak p50 / p95 / p99 | Warm frames to complete p50 / p99 | Warm removal p95 | Peak process RSS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Immediate | 10.65 ms | 116.30 ms | 17.25 / 30.09 / 144.99 ms | 1 / 1 | 6.53 ms | 75.5 MiB |
+| 1 | Staged | 3.86 ms | 66.54 ms | 6.26 / 15.70 / 29.34 ms | 26 / 30 | 5.45 ms | 74.9 MiB |
+| 100 | Immediate | 3.84 ms | 48.33 ms | 16.91 / 63.72 / 120.98 ms | 1 / 1 | 5.12 ms | 69.4 MiB |
+| 100 | Staged | 13.66 ms | 11.54 ms | 1.69 / 5.88 / 29.51 ms | 25 / 29 | 3.65 ms | 70.9 MiB |
+
+The single staged cell was first visible on update 26 at the median, or about 0.43 s at 60 Hz.
+Its prepared records occupy at most 9,200,000 bytes alongside the registered placements before
+publication. The 100-cell run prepares and publishes cells in order and holds at most 92,000
+bytes of prepared records at once. Process RSS also includes slot capacities and the allocator.
+The soft time limit applies to preparation. The atomic slot publication, first allocation and
+host scheduling can still exceed the frame budget. The focused tests cover a reversed handoff,
+cancellation, an origin shift and wind changes while a cell is hidden.
+
+A 48-frame software Vulkan replay of the 24-cell forest finished all four views with the
+same settled counts as the immediate path (320, 879, 2,831 and 318). No view ended with a
+missing cell. One moving panorama frame was still awaiting a cell, and all streamed mesh and
+image allocations were released at teardown.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus

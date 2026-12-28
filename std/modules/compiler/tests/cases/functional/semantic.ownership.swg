@@ -174,7 +174,10 @@
             #[Swag.NoInline] func early(b: bool) { var x = make(1)
              defer Swag.print("D ")
              var y = make(2)
-             if b { return; }
+             if b
+             {
+                 return
+             }
              var z = make(3)
              Swag.print("e ") }
             var G = R{99}
@@ -1091,8 +1094,10 @@
             impl Text
             {
                 #[Swag.Implicit]
-                mtd const opCast()->bool { Swag.print("cast "); return .p != null }
-                mtd opSet(v: bool) { discard v; Swag.print("set ") }
+                mtd const opCast()->bool { Swag.print("cast ")
+                    return .p != null }
+                mtd opSet(v: bool) { discard v
+                    Swag.print("set ") }
                 mtd opDrop() { Swag.print("drop ") }
                 mtd opPostCopy() { Swag.print("copy ") }
                 mtd opPostMove() { Swag.print("move ") }

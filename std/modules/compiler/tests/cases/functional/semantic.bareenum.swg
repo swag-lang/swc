@@ -429,7 +429,10 @@
         """
             struct B { d: s32 }
             func go(s: maybe *B) {
-                if not s { return; }
+                if not s
+                {
+                    return
+                }
                 let d = s
                 d.d = 7
                 Swag.print(d.d, "\\n")

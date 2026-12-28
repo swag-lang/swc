@@ -10,6 +10,7 @@ using Core, Core.Math
     const Height  = 0.001_f64
     const Gravity = 9.80665_f64
     let period = Length / Math.sqrt(Gravity * Depth)
+    let report = Env.variable("PRISM_SHALLOW_MEASURE") == "1"
 
     func projection(simulation: *const ShallowWater, mode: [..] const f64)->{amplitude, depth: f64}
     {
@@ -51,13 +52,25 @@ using Core, Core.Math
             var elapsed  = 0.0_f64
             var crossing = 0.0_f64
             var drift    = 0.0_f64
+            var budget: ShallowWaterBudget
+            var timer: Time.Stopwatch
             for cycle in 3
             {
                 let end = (cycle + 1) * period
                 while end - elapsed > 1e-8
                 {
                     let seconds = Math.min(1 / cadence, end - elapsed)
-                    expect simulation.advance(seconds)
+                    if report
+                    {
+                        timer.start()
+                    }
+
+                    expect simulation.advanceWithBudget(seconds, ref budget)
+                    if report
+                    {
+                        timer.stop()
+                    }
+
                     let state = projection(ref simulation, shape)
                     if crossing == 0 and previous > 0 and state.amplitude <= 0
                     {
@@ -83,6 +96,13 @@ using Core, Core.Math
             Swag.check(crossing > 0 and phaseError < 0.02 and drift < 0.000002,
                        Format.toString("% Hz, % cells: phase error % periods, mass drift %", cadence, resolution, phaseError, drift))
             Swag.require(Math.abs(simulation.time() - 3 * period) < 0.00001)
+            Swag.require(budget.substeps >= cast(u64, 3 * period * cadence))
+            Swag.require(budget.inflow == 0 and budget.outflow == 0 and budget.depthRestored == 0 and budget.dryLoss == 0)
+            if report
+            {
+                let milliseconds = (cast(f64, timer.elapsedTicks()) * 1000) / Time.monotonicFrequency()
+                Console.println(Format.toString("standing-wave % Hz % cells % substeps % ms", cadence, resolution, budget.substeps, milliseconds))
+            }
         }
     }
 }

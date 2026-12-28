@@ -74,7 +74,7 @@ private func check(head, mark, call: string)->String
 private func holds(result, text: string)->bool => Utf8.contains(cast([..] const u8, result), text)
 
 private const Strict = "#global #[Swag.StrictSafety]"
-private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}; holder.ends(node)"]
+private const Calls  = ["Mm.releases(node)", "var holder: Mm.Holder!{Node}\nholder.ends(node)"]
 
 #test
 {

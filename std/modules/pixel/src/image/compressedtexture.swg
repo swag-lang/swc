@@ -19,6 +19,28 @@ public enum CompressedTextureFormat
     ETC2RGBA         // Four-by-four 16-byte blocks: an 8-byte EAC alpha block, then an 8-byte ETC2 RGB block.
 }
 
+internal impl CompressedTextureFormat
+{
+    mtd const canFlipRows(height: u32)->bool
+    {
+        switch #complete me
+        {
+        case .BC1, .BC2, .BC3, .BC4, .BC5: return height % 4 == 0
+        case .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGB, .ETC2RGBA: return false
+        }
+    }
+}
+
+internal func transcodedBlockFormat(target: CompressedTextureTarget, hasAlpha: bool)->CompressedTextureFormat
+{
+    switch target
+    {
+    case .BC7:     return .BC7
+    case .ASTC4x4: return .ASTC4x4
+    case .ETC2:    return hasAlpha ? .ETC2RGBA : .ETC2RGB
+    }
+}
+
 // Owns one validated compressed texture subresource extracted from a container.
 //
 // The block bytes remain valid for the lifetime of this value. Renderers borrow them only during
@@ -119,7 +141,7 @@ impl CompressedTextureSource
             return true
         }
 
-        if not .canFlipRows()
+        if not .format.canFlipRows(cast(u32, .height))
         {
             return false
         }
@@ -127,16 +149,6 @@ impl CompressedTextureSource
         .flipRows()
         .sourceTopDown = true
         return true
-    }
-
-    // Reports whether the block rows can be reversed in place.
-    private mtd const canFlipRows()->bool
-    {
-        switch #complete .format
-        {
-        case .BC1, .BC2, .BC3, .BC4, .BC5: return .height % 4 == 0
-        case .BC6HUnsigned, .BC6HSigned, .BC7, .ASTC4x4, .ETC2RGB, .ETC2RGBA: return false
-        }
     }
 
     // Reverses the order of the block rows and the texel rows inside each block.
@@ -233,7 +245,7 @@ impl CompressedTextureSource
         // ASTC, and ETC2 blocks cannot reverse their rows in place, so they keep the source
         // orientation for the CPU decoder.
         .sourceTopDown = sourceTopDown
-        if sourceTopDown and .canFlipRows()
+        if sourceTopDown and .format.canFlipRows(cast(u32, .height))
         {
             .flipRows()
             .sourceTopDown = false

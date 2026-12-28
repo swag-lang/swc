@@ -1014,41 +1014,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.006 — Render particles and volumetric effects lit like the scene
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: sprites and ribbons share the ordered alpha passes with transparent meshes. The
-  mixed two-pane path is capped at 1,048,576 internal pixels and 196,608 indices. Ordered alpha
-  keeps two exact fragments per pixel and a weighted tail, with 64-bit fragment atomics and a
-  32 MiB exact-layer budget. At 640 x 400 and 512 ribbons, conservative pane masks reduced
-  median alpha work from 472 to 358 ms on llvmpipe including their compute cost. Hardware
-  timings are pending.
-  The GPU sprite pool retains simulation state and compacts a visible indirect draw per view.
-  It reclaims expired slots before admitting spawns. Simulation and view culling dispatch from
-  GPU live counts. Authored effect bounds cull off-screen effects and crop alpha work. Views
-  can cap the sum of projected sprite rectangles and read live, drawn and rejected counts.
-  The same admitted sprites enter every captured alpha layer. The reserved capacity still
-  counts toward the second pane's geometry budget.
-  CPU puffs inject extinction and emission into the fog grid with a 16-volume limit, filtered
-  multiband noise and a dominant-light self-shadow approximation.
-- Next: capture active passes and fallback reasons while replaying 0 to 512 ribbons at two widths
-  with one and two views. Cover 720p, native 1080p and dynamic resolution. Collect warmed GPU pass
-  timings, CPU preparation and upload costs, and transient memory before setting the 1080p pane
-  budget. Hardware profiling is deferred.
-  - Add a path for views that use sorted transparency. Compare CPU and GPU crossover at
-    controlled emitter and camera counts. Profile coverage admission under saturation before
-    picking workload defaults. Keep shader variants per output and material family.
-  - Add reusable emitter assets with curves, bursts, seeds, exposed parameters and preview.
-    Extend the outputs with textured sprites, flipbooks, meshes, ribbon UVs and particle motion
-    vectors. Add collision and sub-emission to the emitter lifecycle.
-  - Keep procedural puffs for light smoke, use six-way lit flipbooks for mid-range smoke, and
-    budget resolution, self-shadowing and fallback for textured volumes or local fluid grids.
-    Share the scene's fog and glass composition.
-- Next: Force internal resolution above 2,097,152 pixels and test MSAA 2× and 4×, missing
-  fragment int64 atomics and a pending capture pipeline. Resolve particle compatibility before
-  committing the view size or select a documented fallback. Keep simulation time continuous and
-  verify no late draw failure in renderer.drawview.swg on supported configurations.
-- Done when: lit sprites, ribbons and smoke stay legible in front of, behind and between glass
-  panes at the target resolution. Reversing submission order and moving emitters preserve
-  composition within the image tolerance, and the dense moving view meets its hardware budget.
-- Related: std.prism.materials.003, std.prism.032
+- Next: Use the [particle backlog](std.prism.particles.md) for simulation, emitters and scale
+  tests. First verify compatibility and admission before committing the view size. Replay a
+  mixed scene with CPU ribbons, GPU sprites and volumetric smoke in front of, behind and
+  between two panes. Include one and two cameras, reversed submission and moving emitters.
+- Evidence: The ordered path needs one sample and a bounded exact-layer buffer. The second
+  mixed pane has separate pixel and geometry limits that include reserved GPU capacity.
+- Done when: Compare the mixed scene against a sorted reference and a fog-only control at
+  720p, 1080p and changing internal resolution. Preserve refraction, depth fade and lighting
+  within stated image tolerances. Report each selected path, fallback reason and hardware
+  frame budget, including the dense moving view.
+- Related: std.prism.materials.003, std.prism.materials.042, std.prism.032, std.prism.particles.001,
+  std.prism.particles.004, std.prism.particles.017, std.prism.particles.027, std.prism.particles.030
 
 ### std.prism.materials.007 — Remove the bright green specks on Sponza's green curtain
 
@@ -1272,7 +1249,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Verify aeration at obstacles and stagnation, clear parallel bank flow and residual wetness
   near 37% after eight seconds without renewed contact on Tern Inlet.
 - Related: std.prism.materials.006, std.prism.materials.020, std.prism.materials.035,
-  std.prism.geometry.103, std.prism.validation.023
+  std.prism.geometry.103
 
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
@@ -1309,7 +1286,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   whole-frame budget and keep software timing separate.
 - Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019,
   std.prism.materials.021, std.prism.materials.037,
-  std.prism.validation.023, std.prism.validation.024
+  std.prism.validation.024
 
 ### std.prism.materials.021 — Scale the shoreline solve with active water
 
@@ -1326,7 +1303,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   stale wetness. Match the dense reference for mass, momentum, runup and downstream
   foam within recorded tolerances and report cost including activation and retirement.
 - Related: std.prism.materials.018, std.prism.materials.020, std.prism.materials.030,
-  std.prism.materials.039, std.prism.validation.023
+  std.prism.materials.039
 
 ### std.prism.materials.022 — Preserve authored optics and motion for imported water
 
@@ -1407,16 +1384,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
 - Tags: #optim #test #3d
-- Next: use the standing wave in std.prism.validation.023 to compare the current
+- Next: use the [native standing-wave baseline](../bench/render-benchmark/water/README.md#shallow-water-solver-baseline) to compare the current
   hydrostatic local Lax–Friedrichs flux with limited MUSCL reconstruction, SSP-RK2
   time integration and a positivity-preserving HLL variant. Isolate each change at
   equal resolution and at equal runtime. Retain robust treatment of nearly dry faces.
-- Evidence: at 30 cm spacing the Python closed-basin model retains 56.92% of the
+- Evidence: at 30 cm spacing the native closed-basin test retains 56.92% of the
   initial mode after one period despite negligible mass drift and no friction.
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.
-- Related: std.prism.validation.023, std.prism.materials.021, std.prism.materials.031
+- Related: std.prism.materials.021, std.prism.materials.031
 
 ### std.prism.materials.031 — Decouple the shallow solve from render cadence
 
@@ -1425,12 +1402,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   120 Hz, then with jitter and a long frame. Compare the current truncated final
   substep with a physics accumulator respecting the CFL bound and interpolated display.
   Define how sample time, boundary forcing, wet marks, spray and foam follow the clock.
-- Evidence: after three periods at 32 cells per wavelength the Python probe retains
-  19.18% at 24 Hz and 16.99% at 120 Hz. Both use the same initial conditions.
+- Evidence: after three periods at 32 cells per wavelength the native standing-wave test retains
+  19.18% at 24 Hz and 16.98% at 120 Hz. Both use the same initial conditions.
 - Done when: identical forcing yields matching physical states at shared physics times
   within documented precision. Bound display lag and catch-up work, account for elapsed
   time and check that impact particles are emitted exactly once per event.
-- Related: std.prism.validation.023, std.prism.materials.018
+- Related: std.prism.materials.018, std.prism.materials.030
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
@@ -1459,7 +1436,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: lower spurious reflection and phase discontinuity against the independent
   baseline, close the volume balance including sources and outlets, and preserve authored
   river flow. Document the range where the depth-averaged approximation is valid.
-- Related: std.prism.materials.032, std.prism.validation.023
+- Related: std.prism.materials.032
 
 ### std.prism.materials.035 — Retain and advect offshore whitecaps
 
@@ -1491,11 +1468,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 
 - Tags: #design #test #rendering #3d
 - Next: move between adjacent pools, an estuary and vertically overlapping surfaces
-  with contrasting turbidity. Reverse declaration order, include equal nominal levels
-  and place dry simulation cells over a wet body. Compare the selected camera medium,
-  crossing mask and strongest caustic projection with the actual wet intervals.
-- Evidence: the camera pass retains one eligible body by nominal elevation. Caustics
-  choose the largest absolute focus independently.
+  with contrasting turbidity. Reverse declaration order and include equal nominal levels.
+  Compare the selected camera medium, crossing mask and strongest caustic projection
+  with the actual wet intervals, including at the analytic-to-simulated blend.
+- Evidence: a fully simulated dry patch around the lens cannot displace a wet camera medium.
+  Among eligible wet bodies the camera pass still uses nominal elevation. Caustics choose
+  the largest absolute focus independently.
 - Done when: document ownership at ties and intersections. Equivalent scenes give the
   same wet mask, extinction and receiver lighting in either order without double
   attenuation or a dry body hiding the correct medium.
@@ -1515,7 +1493,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
   tile changes and delayed GPU completion.
-- Related: std.prism.materials.021, std.prism.validation.023
+- Related: std.prism.materials.021
 
 ### std.prism.materials.040 — Reduce the fixed cost of sparse material records
 
@@ -1557,7 +1535,8 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: Bound depth memory while preserving pane order and rear refraction at the
   threshold. Compare occupied-tile and whole-view paths on Vitrine, record p95, pixels missing a
   layer and differences after reversing submission. Document overflow behavior.
-- Related: std.prism.materials.003, std.prism.materials.013, std.prism.validation.035
+- Related: std.prism.materials.003, std.prism.materials.013, std.prism.validation.035,
+  std.prism.particles.003
 
 ### std.prism.materials.043 — Filter specular roughness consistently across normal encodings
 

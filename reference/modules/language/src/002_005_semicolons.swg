@@ -4,7 +4,7 @@
 # Statements and Lists
 
 Statements naturally end at a line break or at the closing delimiter of their
-block. A semicolon can separate statements on the same line.
+block.
 
 | List | Separator |
 | --- | --- |
@@ -73,19 +73,37 @@ read as a chain, so it is reported.
 /**
 # Semicolons
 
-A trailing semicolon is accepted but redundant. Its useful role is to separate multiple
-statements written on the same line. Use that compact form sparingly because it can make
-control flow harder to scan.
+Semicolons are reserved for C-style `for` headers. They separate the initializer,
+condition, and advance statement. Use an extra semicolon in place of the advance
+statement when the body updates the counter itself.
 */
 
 #test
 {
-    var x = 0, var y = 0
+    var total = 0
+    for var i = 0; i < 4; i += 1
+    {
+        total += i
+    }
 
-    x += 1
-    y += 1
+    var count = 0
+    for var i = 0; i < 4; ;
+    {
+        count += 1
+        i += 1
+    }
 
-    // Assert correctness of both variables.
-    Swag.require(x == 1)
-    Swag.require(y == 1)
+    Swag.require(total == 6 and count == 4)
 }
+
+/**
+# Migrating Old Source
+
+Replace statement separators with line breaks. In declaration lists, a comma is also
+valid. Remove the trailing terminator from bodyless declarations.
+
+Rebuild exported interfaces with `--export-api-dir` to generate the current syntax.
+To update a saved interface or another source in place, run
+`swc syntax -f api.swg > edits.txt` and apply the edits with
+`swc fix --edits edits.txt`. Review the changes before rebuilding the consumers.
+*/

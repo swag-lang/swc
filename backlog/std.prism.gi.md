@@ -2221,14 +2221,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.037 — Filter texture and sky footprints consistently across ray paths
 
 - Tags: #investigate #gpu #rendering #image #3d
-- Next: Trace a colored mip ramp on a grazing floor with UV0 and UV2 and transforms (1,1) and
-  (16,1/16). Record footprint, resident base and sampled level for probe, gather, glossy and
-  mirror hits. Compare area-only sampling with a directional footprint and preserve visibility
-  and degenerate-coordinate controls. Compare sky LOD by ray solid angle for 16 to 128 rays,
-  with 64 and 1,024 texel cube faces.
-- Evidence: tracesurface.swg passes footprint area to sampleHitMap in tracescene.swg. mapPlace
-  scales area by the absolute UV determinant. Reciprocal stretches keep that area constant. A
-  zero area selects level zero.
+- Next: Compare a grazing floor with a colored mip ramp in UV0 and UV2 across probe, gather,
+  glossy and mirror hits. Record the resident base, selected level and shader time. Compare sky
+  LOD by ray solid angle for 16 to 128 rays, with 64 and 1,024 texel cube faces.
+- Evidence: Traced surface maps carry the projected ray footprint through their UV chart and
+  affine mapping. The longest axis in resident texels selects the mip. Point and visibility
+  samples use the first resident mip. Baked irradiance and triplanar projections use area for
+  their mip estimates.
 - Done when: Against supersampled references, bound shimmer and mean radiance error for the
   floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
   detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
@@ -3376,15 +3375,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   screen boundary, capture handoff or roughness fade.
 - Related: std.prism.gi.024, std.prism.gi.112, std.prism.gi.139, std.prism.gi.141
 
-### std.prism.gi.160 — Keep baked and dynamic lighting coherent through residency changes
+### std.prism.gi.160 — Check moving shadow and reflection sources during irradiance residency changes
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: Place two instances on different atlas islands with a mobile blocker. Evict and restore
-  the irradiance map, directional coefficients, keyed shadow channels and reflection cubes
-  independently. Cross a baked-volume boundary and change the strongest pair of captures.
-- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#L29)
-  permits independent residency of directional and shadow textures.
-- Done when: Verify atlas then volume then dynamic diffuse precedence, no bleed across UV
-  islands and correct light keys while dynamic shadows stay active. Log texture residency, mip
-  changes, linear radiance jumps and fallback duration with a fully resident control.
+- Next: Add a moving blocker to the two-island fixture and evict and restore reflection cubes
+  while the keyed shadow channels change residency. Cross a baked-volume boundary and change
+  the strongest pair of captures.
+- Evidence: The [binding contract](../std/modules/prism/help/04-atmospheric-lighting.md#attach-an-irradiance-atlas)
+  permits independent residency of directional and shadow textures. The functional fixture
+  covers atlas-to-volume fallback and restoration of atlas, directional and keyed shadow data.
+- Done when: The moving shadows and reflection handoff remain coherent with the diffuse
+  precedence across atlas islands. Log texture residency, mip changes, linear radiance jumps
+  and fallback duration with a fully resident control.
 - Related: std.prism.gi.156, std.prism.gi.007, std.prism.gi.159

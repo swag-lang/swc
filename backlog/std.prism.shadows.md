@@ -634,16 +634,14 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs
 
 - Tags: #investigate #gpu #rendering #3d
-- Next: Place 1, 100, 1,000 and 10,000 coincident white 1 cd points at the eye without range.
-  Use near 64.5 m, far 70 m and a facing card at 65 m. Sweep exposure.scale from 1 to 1.04 with
-  metering disabled. Compare incident light to an exhaustive sum and TraceScene lamp evaluation.
-  Test spatially distributed dim lights next.
-- Evidence: At scale 1, reach is 64 m and all points miss the first slice. At scale 1.04 it is
-  65.27 m. The uncut axial sum at 10,000 points is 10,000 / 65² ≈ 2.367 lux. This is an
-  analytical stress case.
-- Done when: Record linear error and discontinuity after compensating exposure. Set an aggregate
-  error budget per region and compare a conservative residual bound with sampling the remainder.
-  Verify declared range still wins and bound extra list work.
+- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) measures
+  a 2.367 lux step for 10,000 coincident points and a 1.352 lux step for 10,000 points spread
+  across a 16 m square. The spread still loses 0.208 lux at exposure 1.04.
+- Next: Compare the clustered incident light with TraceScene lamp evaluation. Use the same
+  receiver and exposure steps to compare a conservative aggregate residual bound with sampling
+  the omitted sources.
+- Done when: Keep the exposure-compensated step and error within a regional budget while
+  preserving authored ranges. Report the extra candidate work and storage under both layouts.
 - Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
 
 ### std.prism.shadows.018 — Reduce the cost of bounded lists for overlapping lights
@@ -690,18 +688,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   oscillation and meet the moving-scene checks of std.prism.shadows.006.
 - Related: std.prism.shadows.005, std.prism.shadows.006, std.prism.shadows.010
 
-### std.prism.shadows.021 — Accumulate colored visibility through overlapping thin casters
+### std.prism.shadows.021 — Measure colored visibility beyond two thin casters
 
 - Tags: #feature #conformance #gpu #rendering #3d
-- Next: Stack two red diffuse-transmission sheets with factor 0.5 between a white source and
-  receiver. Disable secondary light. Compare nearest-layer filtering with bounded layered
-  transmission in classic and virtual maps, then with probe rays. Exercise mirrored blended
-  foliage, reversed order and an opaque blocker.
-- Evidence: The thin-caster filter in std.prism.shadows.001 keeps the nearest thin surface, so
-  overlapping sheets can be filtered only once.
-- Done when: The red channel reaches 0.5 through one ideal sheet and 0.25 through two within
-  sampling tolerance. Opaque depth blocks every channel. Quantify error, bytes and cost beyond
-  supported layer count.
+- Evidence: The classic and virtual maps retain two layers. The
+  [layered shadow fixture](../std/modules/prism/tests/cases/integration/shadows.transmission.swg)
+  measures red shares of 0.4986, 0.2482 and 0.2482 with one, two and three half-transmitting
+  sheets in both modes on lavapipe. The third sheet would reduce the share to 0.125.
+- Next: Compare the two-layer limit with probe rays and an exhaustive visibility reference.
+  Exercise mirrored foliage and three or more layers at different depths and opacities.
+- Done when: Report the error, bytes and cost of retaining or approximating the additional
+  layers while preserving the opaque blocker and reversed-order results.
 - Related: std.prism.gi.137, std.prism.shadows.001
 
 ### std.prism.shadows.022 — Match anisotropic and textured area highlights to integrated light

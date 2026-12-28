@@ -14,7 +14,8 @@
             parallel for |ref values, factor| index in count
             {
                if index == 2 { continue }
-               for inner in 10 { if inner == 1 { break }; values[index] += index * factor }
+               for inner in 10 { if inner == 1 { break }
+                   values[index] += index * factor }
             }
             var sum = 0_u64
             for value in values { sum += value }

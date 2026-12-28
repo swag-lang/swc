@@ -440,38 +440,19 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   control wherever a safe eligibility rule fails to predict a gain.
 - Related: std.prism.geometry.001, std.prism.validation.020
 
-### std.prism.validation.023 — Measure shallow-water conservation, phase and damping independently
-
-- Tags: #test #validate #3d
-- Next: count CFL substeps and measure solver runtime separately from the native
-  [standing wave](../std/modules/prism/tests/cases/functional/shallowstandingwave.swg) at 24, 60 and 120 Hz.
-  Extend the wet and dry cases with independent accounting for the boundary and dry-cell terms.
-- Evidence: at 60 Hz with 16, 32, 64 and 128 cells the native 9.6 m basin retained
-  30.73%, 56.92%, 77.47% and 88.07% after one period. At 32 cells after three periods,
-  24, 60 and 120 Hz retained 19.18%, 18.41% and 16.98%. Across those three rates the
-  first zero-crossing error stayed below 0.62% of a period and relative mass drift
-  below 0.0000005. These are comparison values for the existing solver.
-- Done when: report substeps and runtime by spacing and cadence. Check a resting stepped
-  lake, wet and dry dam breaks, slope runup, an emerged obstacle and axial versus diagonal
-  flow. Account for inlet and outlet fluxes, negative-depth corrections and losses below
-  the 0.00001 m dry threshold. Include constant foam transport and decay.
-- Related: std.prism.materials.020, std.prism.materials.030, std.prism.materials.031,
-  std.prism.materials.033, std.prism.materials.039
-
 ### std.prism.validation.024 — Verify water optics against controlled radiance references
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: extend the [surface tests](../std/modules/prism/tests/cases/functional/water.swg)
-  and [caustic tests](../std/modules/prism/tests/cases/functional/watercaustics.swg)
-  with a flat interface between uniform emitters. Disable glints, foam, exposure changes
-  and capillary slopes. Isolate reflected light, direct transmission and in-scattering
-  in linear HDR. Sweep incidence from both media and bracket the critical angle.
-- Evidence: index 1.333 gives 2.0373% normal-incidence reflectance and 48.6066° critical
-  incidence from water. A matched camera crossing also exercises the near-plane mask.
-- Done when: assert Fresnel, total internal reflection and RGB attenuation within declared
-  reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
-  opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
-  values and isolate radiance discontinuities from changes in sample coverage.
+- Next: sweep a camera through the near-plane mask with a fixed emitter behind the
+  surface and an opaque foreground edge. Compare per-pixel linear radiance and mask
+  coverage in a paired orthographic and perspective replay at MSAA 1× and 4×.
+- Evidence: the [flat-interface probes](../std/modules/prism/tests/helpers/water/helpers.swg)
+  isolate reflection, transmission and turbid in-scattering on CPU and Vulkan. The sweep
+  on either side resolves the 2.0373% normal-incidence reflectance and brackets the 48.6066°
+  critical angle. The measured-path probe also checks foreground extinction at the near plane.
+- Done when: the crossing replay isolates radiance discontinuities from changes in sample
+  coverage, with numerical tolerances for both. Reject nonfinite values in clear and turbid
+  water and record how the reference treats rays that miss the opaque foreground.
 - Related: std.prism.materials.008, std.prism.materials.019
 
 ### std.prism.validation.025 — Separate steady sky, animated environment and fog costs

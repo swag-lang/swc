@@ -11,7 +11,9 @@
             struct B { y: u8 }
             func order(a, b: *const s32)->s32 => a <=> b
             func same!{T, U}(a: *T, b: *U)->bool => a == b
-            #main { var v: [3] s32; var a: A; var b: B
+            #main { var v: [3] s32
+                var a: A
+                var b: B
                 let first = ref v[0]
                 let last = ref v[2]
                 Swag.print(order(first, last), order(last, first), order(first, first), " ")

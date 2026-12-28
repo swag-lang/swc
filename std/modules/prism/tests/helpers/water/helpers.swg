@@ -10,6 +10,174 @@ private func waterOpticalSample(gpu: IDevice, target: TargetHandle, x, y: u32)->
     return Shading.decodeSrgb(cast(Shading.F32x3, [pixel[0], pixel[1], pixel[2]]))
 }
 
+// A dry simulated upper body cannot take ownership away from the water below it.
+func checkWaterDryOverlap(gpu: IDevice)
+{
+    const Size  = 21_u32
+    const Cells = 24_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    let target = expect gpu.createTarget({width: Size, height: Size, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    var bed: [Cells * Cells] f32
+    for ref level in bed
+    {
+        deref level = 1.5
+    }
+
+    var simulation = expect ShallowWater.create({width: Cells, height: Cells, origin: {-6, -6}, cellSize: 0.5, level: 1}, bed)
+    var texture    = expect ShallowWaterTexture.create(gpu, ref simulation)
+    let lower: [1] WaterSurface = [{halfSize: {6, 6}, waveHeight: 0, rippleStrength: 0, foam: 0,
+                                     absorption: {0.50, 0.10, 0.02}, scattering: {}}]
+    let upper = WaterSurface{halfSize: {6, 6}, elevation: 1, waveHeight: 0, rippleStrength: 0, foam: 0,
+                             absorption: {0.02, 0.10, 0.50}, scattering: {}, simulation: texture.surface()}
+    let ordered = [upper, lower[0]]
+    let reversed = [lower[0], upper]
+    var views: [1] RenderView = [{view: renderer.createView(), target: target, settings: cpuRenderSettings(),
+                                  camera: {target: {0, -2, 0}, distance: 2, pitch: Angle.fromDegrees(15),
+                                           nearClip: 0.08, sceneRadius: 16, verticalFov: Angle.fromDegrees(12)},
+                                  background: {0.56, 0.72, 0.89, 1}}]
+    var baseline: Shading.F32x3
+    for halfHeight, i in [0_f32, 0.15_f32]
+    {
+        views[0].camera.halfHeight = halfHeight
+        views[0].settings.samples  = i == 0 ? 1 : 4
+        views[0].waterBodies       = lower
+        expect renderer.renderViews(ref world, views)
+        let reference = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+        Swag.require(reference.x < 0.1 and reference.z > 0.05)
+        baseline = reference
+
+        for bodies in [ordered, reversed]
+        {
+            views[0].waterBodies = bodies
+            expect renderer.renderViews(ref world, views)
+            let actual = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+            Swag.check(Swag.vecAll(Swag.abs(actual - reference) < Shading.splat3(0.002)),
+                       Format.toString("Dry overlap at % samples: radiance % instead of %",
+                                       views[0].settings.samples, vector3Of(actual), vector3Of(reference)))
+        }
+    }
+
+    // The overlap becomes eligible as the borrowed texture acquires wet cells.
+    for ref level in bed
+    {
+        deref level = -2.0
+    }
+
+    let refilled = expect ShallowWater.create(simulation.desc, bed)
+    expect texture.update(ref refilled)
+    views[0].waterBodies = ordered
+    expect renderer.renderViews(ref world, views)
+    let flooded = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+    Swag.check(flooded.x > baseline.x + 0.03 and flooded.z < baseline.z - 0.03,
+               Format.toString("Refilled overlap: radiance % versus lower body %", vector3Of(flooded), vector3Of(baseline)))
+}
+
+// Compute unpolarized power reflectance using Snell's law and the two polarizations.
+private func dielectricReflectance(incidence: f64, above: bool)->f32
+{
+    let incident    = above ? 1.0_f64 : 1.333_f64
+    let transmitted = above ? 1.333_f64 : 1.0_f64
+    let sine        = incident * Math.sin(incidence) / transmitted
+    if sine >= 1
+    {
+        return 1
+    }
+
+    let refraction = Math.asin(sine)
+    let cosIn      = Math.cos(incidence)
+    let cosOut     = Math.cos(refraction)
+    let s          = (incident * cosIn - transmitted * cosOut) / (incident * cosIn + transmitted * cosOut)
+    let p          = (transmitted * cosIn - incident * cosOut) / (transmitted * cosIn + incident * cosOut)
+    return cast(f32, 0.5 * (s * s + p * p))
+}
+
+// Change only the radiance behind a flat interface to isolate direct transmission.
+func checkWaterDielectric(gpu: IDevice)
+{
+    const Size = 21_u32
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                brdfTableSize: 16, brdfTableSamples: 16})
+    let reflectionSource = Vector3{0.25, 0.50, 0.75}
+    expect renderer.useEnvironment(constantImage(reflectionSource), {cubeSize: 8, specularSize: 8, specularLowestSize: 8,
+                                                                      specularSamples: 16, irradianceSize: 4, sheenSize: 8, sheenSamples: 16},
+                                    panorama: false)
+    let target = expect gpu.createTarget({width: Size, height: Size, format: .Rgba16Float})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    let flat = WaterSurface{halfSize: {16, 16}, waveHeight: 0, reflectionDistance: 0,
+                            rippleStrength: 0, absorption: {}, scattering: {}, foam: 0}
+    var body = [flat]
+    let bright = Vector4{0.56, 0.72, 0.89, 1}
+    let black  = Vector4{0, 0, 0, 1}
+    let sky    = Vector3{0.25, 0.37, 0.51}
+    var views: [1] RenderView = [{view: renderer.createView(), target: target,
+                                  camera: {distance: 4, sceneRadius: 16, halfHeight: 0.2,
+                                           nearClip: 0.08, verticalFov: Angle.fromDegrees(2)},
+                                  settings: cpuRenderSettings(), background: bright}]
+    for samples in [1_u32, 4_u32]
+    {
+        views[0].settings.samples   = samples
+        views[0].camera.halfHeight  = samples == 1 ? 0.2 : 0
+        views[0].camera.pitch       = Angle.fromDegrees(60)
+        views[0].background         = bright
+        views[0].waterBodies        = []
+        expect renderer.renderViews(ref world, views)
+        let bare = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+        Swag.require(Swag.vecAll(bare > Shading.splat3(0.20)))
+        views[0].waterBodies = body
+        for signedDegrees in [1_f32, 45, 70, 85, -1, -35, -48.1, -49.1, -70]
+        {
+            let above     = signedDegrees > 0
+            let degrees   = Math.abs(signedDegrees)
+            let incidence = cast(f64, degrees) * ConstF64.Pi / 180
+            let reference = dielectricReflectance(incidence, above)
+            views[0].camera.pitch = Angle.fromDegrees((above ? 1 : -1) * (90 - degrees))
+            views[0].background   = black
+            expect renderer.renderViews(ref world, views)
+            let reflected = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+            views[0].background = bright
+            expect renderer.renderViews(ref world, views)
+            let mixed        = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+            let transmission = (mixed - reflected) / bare
+            let reflection   = reflected / vectorOf(reflectionSource * (views[0].settings.exposure.scale * views[0].settings.environmentIntensity))
+            let tolerance    = Shading.splat3(0.005)
+            Swag.check(Swag.vecAll(Swag.abs(transmission - (1 - reference)) < tolerance) and
+                       Swag.vecAll(Swag.abs(reflection - reference) < tolerance),
+                       Format.toString("Incidence % degrees, % samples: reflection % transmission %, reference % / %",
+                                       signedDegrees, samples, vector3Of(reflection), vector3Of(transmission), reference, 1 - reference))
+
+            if signedDegrees == 45
+            {
+                // With sky behind the interface, the 80 m fallback distance is known.
+                body[0].absorption    = {0.016, 0.014, 0.009}
+                body[0].scattering    = {0.005, 0.017, 0.001}
+                body[0].turbidity     = 0.011
+                body[0].turbidityTint = {0.7, 0.4, 0.5}
+                views[0].background   = black
+                expect renderer.renderViews(ref world, views)
+                let dark = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+                views[0].background = bright
+                expect renderer.renderViews(ref world, views)
+                let lit = waterOpticalSample(gpu, target, Size / 2, Size / 2)
+
+                let extinction = vectorOf(body[0].absorption + body[0].scattering) + body[0].turbidity
+                let beam       = Swag.exp(-extinction * 80)
+                let scatter    = vectorOf(body[0].scattering + body[0].turbidityTint * body[0].turbidity)
+                let incoming   = vectorOf(sky * (0.68 * views[0].settings.exposure.scale))
+                let expected   = incoming * scatter / extinction * ((1 - reference) * (1 - beam))
+                Swag.check(Swag.vecAll(Swag.abs(dark - reflected - expected) < tolerance) and
+                           Swag.vecAll(Swag.abs((lit - dark) / bare - (1 - reference) * beam) < tolerance),
+                           Format.toString("Turbid water, % samples: in-scattering % instead of %, transmission %",
+                                           samples, vector3Of(dark - reflected), vector3Of(expected), vector3Of((lit - dark) / bare)))
+                body[0] = flat
+            }
+        }
+    }
+}
+
 // A flat surface and a uniform receiver give independent Beer–Lambert references.
 func checkWaterOpticalPaths(gpu: IDevice)
 {

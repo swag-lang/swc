@@ -224,7 +224,8 @@
             struct Base { a: s32, b: Array2 }
             struct Array2 { n: u64 }
             interface IW { mtd go(), }
-            impl Base { mtd foo()->s32 => .a; mtd bar(k: s32)->s32 => .a + k }
+            impl Base { mtd foo()->s32 => .a
+                mtd bar(k: s32)->s32 => .a + k }
             struct D
             {
                 public { using wnd: Base }
@@ -234,7 +235,14 @@
             impl IW for D { mtd impl go() { Swag.print(.foo(), .a) } }
             struct E { using d: D }
             impl E { mtd two()->s32 => .foo() }
-            #main { var d: D; d.a = 4; Swag.print(d.run()); var e: E; e.a = 3; Swag.print(e.two()); let i: IW = ref d; i.go() }
+            #main { var d: D
+                d.a = 4
+                Swag.print(d.run())
+                var e: E
+                e.a = 3
+                Swag.print(e.two())
+                let i: IW = ref d
+                i.go() }
             """
     expectOutput(source, "11344")
 }
@@ -245,16 +253,19 @@
     let source =
         """
             struct W { a: s32, f: func()->s32 }
-            impl W { mtd vis()->s32 => .a; mtd ena()->s32 => 100 }
+            impl W { mtd vis()->s32 => .a
+                mtd ena()->s32 => 100 }
             struct U { using w: W }
             struct V { using u: U, k: s32 }
             func seven()->s32 => 7
             impl U { mtd one()->s32 => 1 }
-            impl V { mtd two(v: *V)->s32 { var r = 0; with v { r += .vis() + .f() + .one() }
+            impl V { mtd two(v: *V)->s32 { var r = 0
+                with v { r += .vis() + .f() + .one() }
              return r }
              mtd ena()->s32 => 5
              mtd f()->s32 => 50 }
-            #main { var v = V{u: {w: {3, ref seven}}, k: 1}; var x = V{u: {w: {9, ref seven}}, k: 1}
+            #main { var v = V{u: {w: {3, ref seven}}, k: 1}
+                var x = V{u: {w: {9, ref seven}}, k: 1}
              with ref v { Swag.print(.vis(), .f(), .ena(), .one(), " ") }
              with v { Swag.print(.vis(), .f(), .ena(), " ") }
              Swag.print(x.two(ref v)) }
@@ -291,7 +302,8 @@
             using A, B
             #[Mark]
             struct S { n: s32 = 1 }
-            #main { let s: S; Swag.print(Mark.K, s.n, #typeof(S).attributes.count, "\n") }
+            #main { let s: S
+                Swag.print(Mark.K, s.n, #typeof(S).attributes.count, "\n") }
             """
     expectOutput(source, "411\n")
 }
@@ -316,7 +328,10 @@
         #raw """
             struct Point { a: s16 }
             struct M { using A: union { using B: struct { x: s16, y: s16 }, using C: Point, z: s32 }, w: s32 }
-            #main { var m: M; m.x = 1; m.A.y = 2; Swag.print(m.z, " ", m.a, " ", m.B.y, "\n") }
+            #main { var m: M
+                m.x = 1
+                m.A.y = 2
+                Swag.print(m.z, " ", m.a, " ", m.B.y, "\n") }
             """
     expectOutput(source, "131073 1 2\n")
 }
@@ -335,7 +350,8 @@
     let other =
         #raw """
             namespace A { namespace Fmt { func toStr(n: s32)->s32 => n } }
-            namespace B { struct Fmt { n: s32 }; impl Fmt { func own()->s32 => 3 } }
+            namespace B { struct Fmt { n: s32 }
+                impl Fmt { func own()->s32 => 3 } }
             using B, A
             #main { Swag.print(Fmt.toStr(4), Fmt.own(), "\n") }
             """

@@ -642,18 +642,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.095 — Reserve semicolons for C-style loop headers
-
-- Tags: #design #language
-- Evidence: statement lists still accept semicolons. Existing module interfaces,
-  code copied into exports, and embedded compiler tests can contain them. Some
-  tests compare exact diagnostic locations in these sources.
-- Next: migrate those sources to line breaks or declaration commas. Update the
-  expected diagnostic locations where a statement moves to another line, then
-  reject semicolons outside C-style loop headers.
-- Done when: the compiler exports valid interfaces and the compiler module and
-  language suites pass with semicolons reserved for C-style `for`.
-
 ### language.design.096 — Keep one spelling per declaration and per loop
 
 - Tags: #refactor #design #language

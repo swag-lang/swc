@@ -5,7 +5,7 @@ using Core
 private const Common = """
     struct Push { count, target: u32 }
     enum Pass { Lit, Shadow }
-    func write(push: Push, value: u32) { Swag.Shader.buffer!{u32}(0, 2, push.target)[Swag.Shader.globalInvocationId().x] = value; }
+    func write(push: Push, value: u32) { Swag.Shader.buffer!{u32}(0, 2, push.target)[Swag.Shader.globalInvocationId().x] = value }
 """
 
 private const Trace = """
@@ -13,15 +13,15 @@ private const Trace = """
     func trace!{Key: u64, Kind: Pass}(push: Push)
     {
         const Factor = cast(u32, Key >> 40)
-        if Key & 1 != 0 { write(push, 3); }
-        else { write(push, Kind == .Shadow ? 5_u32 : Factor * push.count); }
+        if Key & 1 != 0 { write(push, 3) }
+        else { write(push, Kind == .Shadow ? 5_u32 : Factor * push.count) }
     }
 
     #[Swag.Shader.Compute]
-    func fill(push: Push) { write(push, 7); }
+    func fill(push: Push) { write(push, 7) }
 
     #[Swag.Shader.Compute]
-    func climbAll(push: Push) { write(push, climb(push.count)); }
+    func climbAll(push: Push) { write(push, climb(push.count)) }
 
     func climb(depth: u32)->u32 => depth == 0 ? 1_u32 : climb(depth - 1) * depth + climb(depth / 2)
 """
@@ -62,7 +62,7 @@ private const Trace = """
     let counts = text.compile("trace", [1]).failure
     Swag.require(counts == "trace.swg:2:10: a shader cannot have another number of generic arguments than its parameters\n", counts.toString())
 
-    text.load([{"a.swg", "#[Swag.Shader.Compute]\nfunc f() { let x: u32 = \"no\"; }\n"}])
+    text.load([{"a.swg", "#[Swag.Shader.Compute]\nfunc f() { let x: u32 = \"no\" }\n"}])
     let types = text.compile("f").failure
     Swag.require(Utf8.startsWith(cast([..] const u8, types.toString()), "a.swg:2:"), types.toString())
 
@@ -80,7 +80,7 @@ private const Many = """
     func tableOf(scale: u32)->[64] u32
     {
         var result: #returntype
-        for i in 64_u32 { result[i] = i * i * scale % 251; }
+        for i in 64_u32 { result[i] = i * i * scale % 251 }
         return result
     }
 
@@ -97,7 +97,7 @@ private const Many = """
         {
             let light = list[index + i]
             let size  = Swag.vecLength(light.place.xyz)
-            if IsSoft and size < 0.1 { continue; }
+            if IsSoft and size < 0.1 { continue }
             sum += light.color.xyz * (1 / (size * size + 1)) * cast(f32, Table[(index + i) & 63])
         }
 
@@ -107,7 +107,8 @@ private const Many = """
     }
 
     #[Swag.Shader.Compute]
-    func wrongType(push: Push) { let value: u32 = "text"; write(push, value); }
+    func wrongType(push: Push) { let value: u32 = "text"
+        write(push, value) }
 """
 
 private const Skipped = "#global if #os == Swag.TargetOs.Windows and #os == Swag.TargetOs.Linux\nfunc write(push: Push, value: u32) {}\n"
@@ -181,7 +182,7 @@ private const Constants = """
     func maths(a: f32)->f32
     {
         var v: F32x4 = [a, 2, 3, 4]
-        for 3 { v = v * 0.5 + 1; }
+        for 3 { v = v * 0.5 + 1 }
         return v.x + Swag.vecDot(v, v.wzyx) + Swag.sin(a) + Swag.max(a, v.y) + Swag.pow(a, 2.5) + Swag.atan2(a, 2)
     }
     func lanes(a: f32)->f32
@@ -207,7 +208,7 @@ private const Constants = """
     func bytes(text: string)->u32
     {
         var v: U8x16
-        for i in 16 { v[i] = text[i]; }
+        for i in 16 { v[i] = text[i] }
         return Swag.vecMask(v == Swag.vecSplat(cast(u8, 'a')))
     }
 
@@ -225,7 +226,7 @@ private const Constants = """
     }
 
     #[Swag.Shader.Compute]
-    func runsBytes(push: Push) { write(push, bytes("abcaefghijklmnopq")); }
+    func runsBytes(push: Push) { write(push, bytes("abcaefghijklmnopq")) }
 """
 
 #test
@@ -241,10 +242,10 @@ private const Constants = """
 private const Divisions = """
     struct Push { value: #simd [4] f32, target: u32 }
     #[Swag.Shader.Compute]
-    func free(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3; }
+    func free(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
 
     #[Swag.Shader.Compute, Swag.StrictFloat]
-    func strict(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3; }
+    func strict(push: Push) { Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = push.value / 63 + 5 / (push.value.x * 7) + push.value.y / 3 }
 """
 
 // Returns how many instructions of a module have the operation `opcode`.
@@ -278,15 +279,15 @@ private func countOf(shader: SpirvShader, opcode: u32)->u32
 private const Variants = """
     struct Push { value: #simd [4] f32, target: u32 }
     struct Traits { bits: u32 }
-    impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0; }
+    impl Traits { mtd const has(bit: u32)->bool => .bits & bit != 0 }
 
     #[Swag.Shader.Compute]
     func variant!{Bits: u32}(push: Push)
     {
         let traits = Traits{Bits}
         var result = push.value
-        if traits.has(1) { result *= 3; }
-        if traits.has(2) { result += push.value.y; }
+        if traits.has(1) { result *= 3 }
+        if traits.has(2) { result += push.value.y }
         Swag.Shader.buffer!{#simd [4] f32}(0, 2, push.target)[0] = result
     }
 """

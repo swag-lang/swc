@@ -63,6 +63,67 @@ func printTiming(name: string, value: TimingStats)
     Console.printf("% median_ms=%{f4} p95_ms=%{f4} samples=%\n", name, value.median, value.p95, value.samples)
 }
 
+// Measures incident illuminance from the light indices of a receiver's cluster. The analytical
+// control sums the inverse-square contribution and incidence cosine of every point within its
+// authored range. The spread covers the same 16 m square at each count.
+func measureCutoff(samples: u32)
+{
+    const ReceiverDepth = 65_f32
+    const ViewWidth     = 1280_u32
+    const ViewHeight    = 720_u32
+    var view = LightView{view: Matrix4x4.createIdentity(), nearPlane: 64.5, farPlane: 70,
+                         width: ViewWidth, height: ViewHeight}
+    view.projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, cast(f32, ViewWidth) / ViewHeight,
+                                                  view.nearPlane, view.farPlane)
+    var grid: LightGrid
+    Console.println("layout,lights,range_m,exposure,cluster_lights,incident_lux,reference_lux,error_lux")
+    for spread in [false, true]
+    {
+        for range in [0_f32, 64_f32]
+        {
+            let point = Light{kind: .Point, intensity: 1, range: range}
+            for count in [1_u32, 100, 1000, 10000]
+            {
+                var world: RenderWorld
+                var pointLux: Array!{f64}
+                var reference = 0_f64
+                let side = cast(u32, Math.ceil(Math.sqrt(cast(f32, count))))
+                for index in count
+                {
+                    var position: Vector3
+                    if spread
+                    {
+                        let x = (cast(f32, index % side) + 0.5) * 16 / side - 8
+                        let y = (cast(f32, index / side) + 0.5) * 16 / side - 8
+                        position = {x, y, 0}
+                    }
+
+                    discard world.addLight(point, Matrix4x4.createTranslation(position))
+                    let square = cast(f64, position.lengthSquared()) + ReceiverDepth * ReceiverDepth
+                    let amount = range == 0 ? ReceiverDepth / (square * Math.sqrt(square)) : 0_f64
+                    pointLux.add(amount)
+                    reference += amount
+                }
+
+                for step in samples
+                {
+                    view.exposure = 1 + 0.04 * cast(f32, step) / (samples - 1)
+                    grid.build(ref world, view)
+                    let listed = grid.clusterLights(LightGrid.TilesX / 2, LightGrid.TilesY / 2, grid.sliceOf(ReceiverDepth))
+                    var incident = 0_f64
+                    for slot in listed
+                    {
+                        incident += pointLux[slot]
+                    }
+
+                    Console.printf("%,%,%,%{f5},%,%{f8},%{f8},%{f8}\n", spread ? "spread" : "coincident",
+                                   count, range, view.exposure, listed.count, incident, reference, incident - reference)
+                }
+            }
+        }
+    }
+}
+
 // Each rendered frame includes an animation step and GPU skinning for every visible instance.
 func measure(scene: *const Scene, frames, characters, lights: u32) fail
 {
@@ -163,7 +224,7 @@ func measure(scene: *const Scene, frames, characters, lights: u32) fail
 {
     let args = Env.arguments()[1 to]
     Swag.require(args.count >= 2)
-    let frames = expect StrConv.toU32(args[1])
+    let samples = expect StrConv.toU32(args[1])
     switch args[0]
     {
     case "terrain":
@@ -172,21 +233,25 @@ func measure(scene: *const Scene, frames, characters, lights: u32) fail
         let rows = expect StrConv.toU32(args[3])
         Swag.require(side > 0 and rows > 0)
         let scene = terrain(side, rows)
-        expect measure(scene, frames, 0, 0)
+        expect measure(scene, samples, 0, 0)
 
     case "lights":
         Swag.require(args.count == 3)
         let lights = expect StrConv.toU32(args[2])
         Swag.require(lights >= 100 and lights <= 10000 and lights % 100 == 0)
         let scene = terrain(1, 1)
-        expect measure(scene, frames, 0, lights)
+        expect measure(scene, samples, 0, lights)
+
+    case "cutoff":
+        Swag.require(args.count == 2 and samples >= 2)
+        measureCutoff(samples)
 
     case "characters":
         Swag.require(args.count == 4)
         let count = expect StrConv.toU32(args[2])
         let scene = expect Scene.load(args[3])
         Swag.require(count > 0 and not scene.animations.isEmpty())
-        expect measure(scene, frames, count, 0)
+        expect measure(scene, samples, count, 0)
 
     default:
         Swag.require(false)

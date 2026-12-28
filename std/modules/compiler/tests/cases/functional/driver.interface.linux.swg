@@ -25,31 +25,35 @@ const Provider = """
     var Place: maybe *s32
     private var hidden = 5_s32
 
-    func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by; return Count }
+    func bump(by = 1_s32)->s32 where ends Place where never allocates { Count += by
+        return Count }
     func secret()->s32 where ends hidden => hidden
     func refuse(code: s32)->s32 fail
     {
-    if code == 0 { return 7; }
+    if code == 0 { return 7 }
     fail Refused{"refused", code}
     }
     func areaOf(value: const any)->s32
     {
-    if let shape = value is Shape { return shape.area(); }
+    if let shape = value is Shape { return shape.area() }
     return -1
     }
-    func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }; Count += hidden }
+    func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }
+        Count += hidden }
     func apply(call: func||(s32)->s32)->s32 => call(20)
     {
     func grouped()->s32 => 3
     }
 
-    #init { Count = 1; Place = ref Count; Swag.print("provider starts\\n") }
+    #init { Count = 1
+        Place = ref Count
+        Swag.print("provider starts\\n") }
     #drop { Swag.print("provider stops ", Count, "\\n") }
     #test { Swag.require(false) }
 
     """
 
-const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Provider\" }\n"
+const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Provider\" }\n"
 
 const Consumer = """
 
@@ -155,7 +159,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 #test
 {
     var work: DriverWorkspace
-    work.add("source/base/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Base\" }\n")
+    work.add("source/base/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Base\" }\n")
     work.add("source/base/src/base.swg", "#global public\nvar Half, Zero: f64\n#init { Half = Swag.sin(Zero) + 0.5 }\n")
     work.add("source/provider/module.swg", String.join("#import(\"base\", location: \"..\")\n", ProviderSetup))
     work.add("source/provider/src/a.swg", "#global public\nfunc first()->s32 => cast(s32, Base.Half * 4)\n")

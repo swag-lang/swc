@@ -38,6 +38,16 @@ enum WorldCellReadiness
     SecondaryTextureFallbacks     // Failed normal, metallic-roughness and occlusion maps may use placeholders.
 }
 
+// Work remaining in this frame for [[Prism.WorldStreaming.prepareActivation]].
+struct WorldCellActivationBudget
+{
+    public
+    {
+        placements:   u64 = 4096     // Maximum number of placements still to prepare. Zero stops preparation.
+        microseconds: u64 = 1000     // Soft time remaining, checked in batches. Zero stops preparation.
+    }
+}
+
 // Stable renderer mesh indices assigned when a catalog is mounted.
 struct WorldPackMount
 {
@@ -85,6 +95,8 @@ private struct StreamCell
 {
     placements: Array!{StreamCellPlacement}
     instances:  Array!{InstanceHandle}
+    prepared:   Array!{PreparedStreamPlacement}
+    preparedWindRevision: u64
     meshes:     Array!{u32}
     images:     Array!{CellImage}
     visible:    bool
@@ -158,6 +170,21 @@ private struct MeshWindArguments
 {
     mesh: u32
 }
+
+private struct PrepareCellActivationArguments
+{
+    cell:         u64
+    placements:   u64 = 4096
+    microseconds: u64 = 1000
+}
+
+private const PrepareCellActivation = Commands.Spec{
+    name: "prism.world.cell.activation.prepare",
+    title: "Prepare Cell Activation",
+    description: "Prepare instance transforms and bounds for a hidden cell",
+    argumentHelp: "Pass cell: as the cell ID and optionally placements: and microseconds: as the work limits",
+    argumentType: PrepareCellActivationArguments,
+    argumentRequired: true}
 
 private const SetMeshWindCommand = Commands.Spec{
     name: "prism.world.wind.mesh.set",
@@ -259,7 +286,7 @@ impl WorldStreaming
     // Releases the registered cells and their instances when the controller is dropped.
     mtd opDrop() => .clear()
 
-    // Registers pack, HLOD, memory and world wind commands for this controller.
+    // Registers pack, HLOD, cell, memory and world wind commands for this controller.
     //
     // Run commands between frames on the renderer's thread. Keep this controller at its
     // original address until the target is removed. See [[Core.Commands.Catalog.add]]
@@ -270,7 +297,7 @@ impl WorldStreaming
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
         let world    = unwrap .world
-        let bindings: [8] Commands.Binding = [
+        let bindings: [9] Commands.Binding = [
             {spec: SetMeshWindCommand, invoke: func|world|(_, arguments, receive) fail
                 {
                     var input: SetMeshWindArguments
@@ -352,6 +379,22 @@ impl WorldStreaming
                         try receive(input)
                     }
                 }},
+            {spec: PrepareCellActivation, invoke: func|cells = me|(_, arguments, receive) fail
+                {
+                    var input: PrepareCellActivationArguments
+                    discard try Commands.parse(ref input, arguments)
+                    if not cells.contains(input.cell)
+                    {
+                        fail Errors.BadParameterError{"the activation cell is not registered"}
+                    }
+
+                    var budget = WorldCellActivationBudget{input.placements, input.microseconds}
+                    let ready  = cells.prepareActivation(input.cell, ref budget)
+                    if receive
+                    {
+                        try receive(ready)
+                    }
+                }},
             {spec: MemoryStats, disabled: not hasStats, reason: hasStats ? "" : "Device memory statistics are unavailable",
              invoke: func|renderer|(name, arguments, receive) fail
              {
@@ -424,7 +467,13 @@ impl WorldStreaming
         for ref id, cell in .cells
         {
             discard deref id
-            if not cell.onGrid or not cell.visible
+            if not cell.onGrid
+            {
+                continue
+            }
+
+            cell.prepared.free()
+            if not cell.visible
             {
                 continue
             }
@@ -686,9 +735,71 @@ impl WorldStreaming
         }
     }
 
+    // Prepares a prefetched cell's transforms and culling bounds for atomic visibility.
+    //
+    // Reuse one `budget` across cells before a frame. The call consumes both remaining limits
+    // and checks time after batches of at most 32 placements. Allocations can overrun the
+    // soft time limit. Returns true when every placement is prepared or the cell is already
+    // visible. Unknown cells return false. Asset readiness is reported separately by
+    // [[Prism.WorldStreaming.isReady]]. The cell remains hidden until it is shown with
+    // [[Prism.WorldStreaming.setVisible]] or [[Prism.WorldStreaming.trySetDetail]].
+    //
+    // Repeat pending preparations in later frames. Hiding or removing the cell releases its
+    // prepared data. Rebasing a grid or changing the world's mesh wind response invalidates
+    // affected preparation. Use the completed preparation before changing those settings.
+    mtd prepareActivation(id: u64, budget: *WorldCellActivationBudget)->bool
+    {
+        let found = .cells.tryFind(id)
+        if not found
+        {
+            return false
+        }
+
+        let cell = ref found.value
+        if cell.visible
+        {
+            return true
+        }
+
+        let world = unwrap .world
+        if cell.preparedWindRevision != world.meshWindRevision
+        {
+            cell.prepared.clear()
+            cell.preparedWindRevision = world.meshWindRevision
+        }
+
+        let first = cell.prepared.count
+        let limit = first + Math.min(cell.placements.count - first, budget.placements)
+        if first < limit and budget.microseconds
+        {
+            var watch: Time.Stopwatch
+            watch.start()
+            cell.prepared.reserve(cell.placements.count)
+            let offset = cell.offset(.origin, .cellSize)
+            var used = watch.elapsedMicroseconds()
+            while cell.prepared.count < limit and used < budget.microseconds
+            {
+                let end = cell.prepared.count + Math.min(limit - cell.prepared.count, 32)
+                for index in cell.prepared.count until end
+                {
+                    cell.prepared.add(world.prepareStreamPlacement(ref cell.placements[index], offset))
+                }
+
+                used = watch.elapsedMicroseconds()
+            }
+
+            budget.placements   -= cell.prepared.count - first
+            budget.microseconds -= Math.min(used, budget.microseconds)
+        }
+
+        return cell.prepared.count == cell.placements.count
+    }
+
     // Places or takes out the instances of `id`, keeping its resources requested.
     //
     // Returns whether `id` is registered. Setting the same visibility again is idempotent.
+    // Uses completed data from [[Prism.WorldStreaming.prepareActivation]] when available.
+    // Hiding a cell discards any pending preparation.
     #[Swag.Discardable]
     mtd setVisible(id: u64, visible: bool)->bool
         where ends any RenderWorld.freeSlots
@@ -711,10 +822,19 @@ impl WorldStreaming
             .updateHandoff(cell, false)
             let world  = unwrap .world
             let offset = cell.offset(.origin, .cellSize)
-            world.addStreamPlacements(cell.placements.toSlice(), offset, ref cell.instances)
+            if cell.prepared.count == cell.placements.count and cell.preparedWindRevision == world.meshWindRevision
+            {
+                world.addPreparedStreamPlacements(cell.placements.toSlice(), offset, cell.prepared.toSlice(), ref cell.instances)
+            }
+            else
+            {
+                world.addStreamPlacements(cell.placements.toSlice(), offset, ref cell.instances)
+            }
+
+            cell.prepared.free()
             cell.visible = true
         }
-        else if not visible and cell.visible
+        else if not visible
         {
             .hide(cell)
         }
@@ -1079,19 +1199,21 @@ impl WorldStreaming
         cell.fading    = coverage != 0
         cell.fadeProxy = proxy
         let world = unwrap .world
+        var traceChanged = false
         for instance in cell.instances where world.contains(instance)
         {
             let slot = instance.slot
             if world.cellFades[slot] != coverage
             {
-                if RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
-                {
-                    world.notePlacementChange()
-                }
-
+                traceChanged = traceChanged or RenderWorld.tracesCell(world.cellFades[slot]) != RenderWorld.tracesCell(coverage)
                 world.cellFades[slot] = coverage
                 world.logChange(slot)
             }
+        }
+
+        if traceChanged
+        {
+            world.notePlacementChange()
         }
     }
 
@@ -1155,6 +1277,7 @@ impl WorldStreaming
         let world = unwrap .world
         world.removeStreamPlacements(cell.instances.toSlice())
         cell.instances.clear()
+        cell.prepared.free()
         cell.visible   = false
         cell.windMoved = false
     }

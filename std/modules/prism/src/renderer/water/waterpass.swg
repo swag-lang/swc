@@ -530,6 +530,11 @@ impl WaterPass
                 let range  = surface.simulation.elevationRange(p, radius)
                 if range.known
                 {
+                    if range.dry
+                    {
+                        return {false, false}
+                    }
+
                     let close = eye.y <= range.high + margin + 1.5 * fold
                     return {close, close and eye.y >= range.low - margin}
                 }
@@ -683,9 +688,9 @@ internal impl Renderer
             }
         }
 
-        let near   = d.camera.depthRange().nearPlane
-        let margin = d.camera.isOrthographic() ? near * 2.5
-                     : near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
+        let near       = d.camera.depthRange().nearPlane
+        let lensExtent = near + d.camera.halfHeightAt(near) * (1 + cast(f32, d.width) / d.height)
+        let margin     = d.camera.isOrthographic() ? Math.max(near * 2.5, lensExtent) : lensExtent
         for ref body in d.request.waterBodies
         {
             let waterline = WaterPass.cameraWaterline(body, d.eye, margin)

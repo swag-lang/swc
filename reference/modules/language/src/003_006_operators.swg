@@ -438,7 +438,7 @@ unwrap ref deref not ~ - +    (prefix)
 &
 ^
 |
-<=> < <= > >= is
+<=> < <= > >= is is not
 == !=
 and
 or
@@ -472,7 +472,8 @@ and its message gives the parentheses that keep the reading of the table:
   operator. It needs no parentheses beside 'and' and 'or', or on the right side.
 - The fallback of 'orelse', also after 'catch', cannot be a comparison, 'and', 'or' or a
   ternary.
-- A comparison, 'is' included, cannot be the operand of another comparison.
+- A comparison, including `is` and `is not`, cannot be the operand of another comparison.
+- `value is not T` means `not (value is T)`. A negated test cannot bind a name with `as`.
 - A shift or a bit operator cannot take an arithmetic operation as an operand. Shifts and
   bit operators mix with each other as the table says.
 */
@@ -495,6 +496,9 @@ and its message gives the parentheses that keep the reading of the table:
     // A comparison is compared again only between parentheses.
     Swag.require((1 < 2) == true)
     Swag.require((1 <=> 2) == -1)
+    let boxed: const any = 42_s32
+    Swag.require(boxed is not string)
+    Swag.require((boxed is not s32) == false)
 
     // Shifts and arithmetic mix only between parentheses.
     Swag.require(1 << (2 + 1) == 8)

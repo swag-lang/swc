@@ -174,8 +174,10 @@ An empty string or slice is present. A pointer to a zero-valued object is presen
 For a concrete `T`, `name` is a non-null pointer; for an interface, it is an
 interface view. Source constness is preserved. The source is evaluated once, and
 no binding copies the object or extends its lifetime.
-An 'any' boxed from a literal or constant binds a read-only view.
-Declare the source `const any` to request that view in a binding pattern.
+Scalar bindings also borrow the payload. Use `deref` to read the scalar, or to
+assign to it when the box views writable storage. A box made from a literal or
+constant only supports a read-only view. Declare the source `const any` to request
+that view in a binding pattern, even if the original storage is writable.
 
 An optional `where` guard runs only after a match. The binding is visible in that
 guard and the successful body, but not in `else if`, `else`, or after the statement.
@@ -184,9 +186,11 @@ A false guard continues to the next branch. `else if` accepts the same binding f
 #test
 {
     let value: const any = 42_s32
-    if value is s32 as number where deref number > 0
+    if value is s32 as numberPtr where deref numberPtr > 0
     {
-        Swag.require(deref number == 42)
+        #assert(#typeof(numberPtr) == #type *const s32)
+        let number = deref numberPtr
+        Swag.require(number == 42)
     }
     else if value is string as text
     {
@@ -196,4 +200,17 @@ A false guard continues to the next branch. `else if` accepts the same binding f
     {
         Swag.require(false)
     }
+}
+
+#test
+{
+    var storage: s32 = 41
+    let boxed:   any = ref storage
+    if boxed is s32 as numberPtr
+    {
+        #assert(#typeof(numberPtr) == #type *s32)
+        deref numberPtr += 1
+    }
+
+    Swag.require(storage == 42)
 }

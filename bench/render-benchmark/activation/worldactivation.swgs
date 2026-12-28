@@ -1,0 +1,101 @@
+// Measures instance preparation, atomic visibility and removal without GPU work.
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core, Core.Math, Prism
+
+const TotalPlacements = 100_000_u64
+
+func measure(device: IDevice, cellCount, repeats: u32, staged: bool) fail
+{
+    var scene: Scene
+    var mesh: Mesh
+    var triangle: Primitive
+    triangle.positions.add([Vector3{0, 0, 0}, {0, 0, 1}, {1, 0, 0}])
+    triangle.indices.add([0_u32, 1, 2])
+    mesh.primitives.add(#move triangle)
+    scene.meshes.add(#move mesh)
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false})
+    try renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = try WorldStreaming.create(ref renderer, ref world)
+
+    let perCell = TotalPlacements / cellCount
+    var placements: Array!{StreamCellPlacement}
+    placements.reserve(perCell)
+    for index in perCell
+    {
+        placements.add({0, Matrix4x4.createTranslation({cast(f32, index % 319), 0, cast(f32, index / 319)})})
+    }
+
+    var timer: Time.Stopwatch
+    timer.start()
+    for cell in cellCount
+    {
+        try cells.prefetchCell({cast(s32, cell), -9}, placements.toSlice())
+    }
+
+    Console.printf("prefetch cells=% placements=% elapsed_us=%\n", cellCount, TotalPlacements, timer.elapsedMicroseconds())
+    for run in repeats
+    {
+        var cell, frame: u32
+        while cell < cellCount
+        {
+            var budget = WorldCellActivationBudget{4096, 1000}
+            var preparationUs, publicationUs: u64
+            while cell < cellCount
+            {
+                let id = (WorldCell{cast(s32, cell), -9}).id()
+                if staged
+                {
+                    timer.restart()
+                    let ready = cells.prepareActivation(id, ref budget)
+                    preparationUs += timer.elapsedMicroseconds()
+                    if not ready
+                    {
+                        break
+                    }
+                }
+
+                Swag.require(world.instanceCount() == cell * perCell and not cells.isVisible(id))
+                timer.restart()
+                Swag.require(cells.setVisible(id, true))
+                publicationUs += timer.elapsedMicroseconds()
+                cell += 1
+                Swag.require(world.instanceCount() == cell * perCell)
+            }
+
+            frame += 1
+            Console.printf("frame cells=% staged=% run=% frame=% prepared=% preparation_us=% publication_us=% visible=%\n",
+                           cellCount, staged, run, frame, 4096 - budget.placements, preparationUs, publicationUs, world.instanceCount())
+        }
+
+        timer.restart()
+        for index in cellCount
+        {
+            Swag.require(cells.setVisible((WorldCell{cast(s32, index), -9}).id(), false))
+        }
+
+        Swag.require(world.instanceCount() == 0)
+        Console.printf("burst cells=% staged=% run=% frames=% removal_us=%\n", cellCount, staged, run, frame, timer.elapsedMicroseconds())
+    }
+}
+
+#main
+{
+    let args = Env.arguments()
+    if args.count != 4 or (args[1] != "immediate" and args[1] != "staged")
+    {
+        Console.println("usage worldactivation immediate|staged CELL_COUNT REPEATS")
+        Env.exit(2)
+    }
+
+    let cells   = expect StrConv.toU32(args[2])
+    let repeats = expect StrConv.toU32(args[3])
+    Swag.require(cells and repeats and TotalPlacements % cells == 0)
+    let cpu = expect Prism.openCpuDevice()
+    let device: IDevice = cpu
+    defer closeDevice(device)
+    expect measure(device, cells, repeats, args[1] == "staged")
+}

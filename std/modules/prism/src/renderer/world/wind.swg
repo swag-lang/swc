@@ -294,14 +294,16 @@ internal impl RenderWorld
         return Shading.windReachOf(vectorOf(wind))
     }
 
-    mtd const windBox(box: WorldBox, slot: u64)->WorldBox
+    mtd const windBox(box: WorldBox, slot: u64)->WorldBox => .windBoxOf(box, .meshes[slot])
+
+    mtd const windBoxOf(box: WorldBox, mesh: u32)->WorldBox
     {
         if box.isEmpty()
         {
             return box
         }
 
-        let reach = .windReach(slot)
+        let reach = Shading.windReachOf(vectorOf(.windOf(mesh)))
         return {box.center, box.extent + Vector3{reach, reach, reach}}
     }
 }

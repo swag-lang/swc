@@ -95,6 +95,11 @@ each view holds the camera at its destination. The wind clock advances by a fixe
 The forest is placed around absolute coordinates of approximately 120 million meters and rendered
 relative to its local origin.
 
+The driver shares an activation budget of 4,096 placements and 1,000 µs across each update.
+It keeps an existing level visible while preparing the replacement and discards preparation
+when the route changes. The [CPU replay](../reports/cooking.md#budgeted-dense-cell-activation)
+measures preparation, publication and removal separately for dense cells.
+
 Each tree, palm, fern and rock has a distant mesh that shares the detailed mesh's placement and
 materials. Trees keep their individual leaves and bend and flutter on the GPU. The distant meshes
 sample the same leaf, trunk and rock shapes at a lower tessellation. The driver selects the mesh

@@ -1272,7 +1272,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   Verify aeration at obstacles and stagnation, clear parallel bank flow and residual wetness
   near 37% after eight seconds without renewed contact on Tern Inlet.
 - Related: std.prism.materials.006, std.prism.materials.020, std.prism.materials.035,
-  std.prism.geometry.103, std.prism.validation.023
+  std.prism.geometry.103
 
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
@@ -1309,7 +1309,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   whole-frame budget and keep software timing separate.
 - Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019,
   std.prism.materials.021, std.prism.materials.037,
-  std.prism.validation.023, std.prism.validation.024
+  std.prism.validation.024
 
 ### std.prism.materials.021 — Scale the shoreline solve with active water
 
@@ -1326,7 +1326,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   stale wetness. Match the dense reference for mass, momentum, runup and downstream
   foam within recorded tolerances and report cost including activation and retirement.
 - Related: std.prism.materials.018, std.prism.materials.020, std.prism.materials.030,
-  std.prism.materials.039, std.prism.validation.023
+  std.prism.materials.039
 
 ### std.prism.materials.022 — Preserve authored optics and motion for imported water
 
@@ -1407,16 +1407,16 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves
 
 - Tags: #optim #test #3d
-- Next: use the standing wave in std.prism.validation.023 to compare the current
+- Next: use the [native standing-wave baseline](../bench/render-benchmark/water/README.md#shallow-water-solver-baseline) to compare the current
   hydrostatic local Lax–Friedrichs flux with limited MUSCL reconstruction, SSP-RK2
   time integration and a positivity-preserving HLL variant. Isolate each change at
   equal resolution and at equal runtime. Retain robust treatment of nearly dry faces.
-- Evidence: at 30 cm spacing the Python closed-basin model retains 56.92% of the
+- Evidence: at 30 cm spacing the native closed-basin test retains 56.92% of the
   initial mode after one period despite negligible mass drift and no friction.
 - Done when: reduce amplitude error at matched cost without increasing phase error,
   losing lake-at-rest balance or introducing negative depths. Verify wetting, runup,
   open-boundary fluxes and foam transport on the native suite before switching defaults.
-- Related: std.prism.validation.023, std.prism.materials.021, std.prism.materials.031
+- Related: std.prism.materials.021, std.prism.materials.031
 
 ### std.prism.materials.031 — Decouple the shallow solve from render cadence
 
@@ -1425,12 +1425,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   120 Hz, then with jitter and a long frame. Compare the current truncated final
   substep with a physics accumulator respecting the CFL bound and interpolated display.
   Define how sample time, boundary forcing, wet marks, spray and foam follow the clock.
-- Evidence: after three periods at 32 cells per wavelength the Python probe retains
-  19.18% at 24 Hz and 16.99% at 120 Hz. Both use the same initial conditions.
+- Evidence: after three periods at 32 cells per wavelength the native standing-wave test retains
+  19.18% at 24 Hz and 16.98% at 120 Hz. Both use the same initial conditions.
 - Done when: identical forcing yields matching physical states at shared physics times
   within documented precision. Bound display lag and catch-up work, account for elapsed
   time and check that impact particles are emitted exactly once per event.
-- Related: std.prism.validation.023, std.prism.materials.018
+- Related: std.prism.materials.018, std.prism.materials.030
 
 ### std.prism.materials.032 — Calibrate ocean spectra and preserve distant wave detail
 
@@ -1459,7 +1459,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: lower spurious reflection and phase discontinuity against the independent
   baseline, close the volume balance including sources and outlets, and preserve authored
   river flow. Document the range where the depth-averaged approximation is valid.
-- Related: std.prism.materials.032, std.prism.validation.023
+- Related: std.prism.materials.032
 
 ### std.prism.materials.035 — Retain and advect offshore whitecaps
 
@@ -1515,7 +1515,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
   tile changes and delayed GPU completion.
-- Related: std.prism.materials.021, std.prism.validation.023
+- Related: std.prism.materials.021
 
 ### std.prism.materials.040 — Reduce the fixed cost of sparse material records
 

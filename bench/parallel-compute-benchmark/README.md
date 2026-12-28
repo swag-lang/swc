@@ -121,4 +121,4 @@ run was active on the host. Use these times as indicative measurements.
 | NVIDIA RTX 4050 Laptop | 24 | 7.931 / 0.765 / 12.272 | 0.200 / 0.189 / 0.190 | 48 |
 
 Every row used 480 × 270 logical cells, one submission, one host wait and zero frame copies.
-The offscreen Vulkan validation fixture and all six scenes also passed on both physical devices.
+At `44ecfef3f3`, the offscreen Vulkan validation fixture and all six scenes passed on both physical devices.

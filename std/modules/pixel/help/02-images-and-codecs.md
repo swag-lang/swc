@@ -151,6 +151,14 @@ python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 [[Pixel.Image.sampleRange]] can reduce a region of a straight packed floating-point image on the
 GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
 
+[[Pixel.Image.inspected]] can render straight RGBA8 and BGRA8 on the GPU, including the individual
+channels, composite, opaque and unmarked luminance views. [[Pixel.ImageHistogram.add]] accepts
+placement when accumulating regions of these byte formats.
+
+[[Pixel.YuvPlanarView.convertToRgb]] and [[Pixel.YuvPlanarView.convertToImage]] use the same
+fixed-point matrix and chroma interpolation on CPU and GPU. A GPU call keeps the input planes
+read-only and returns only the completed packed image.
+
 ## Load, transform, save
 
 Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and

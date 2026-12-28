@@ -374,27 +374,70 @@ impl CompressedTextureSource
     // samples of its EAC alpha block.
     mtd const decode()->Image fail
     {
-        var format: TextureBlocks.Format
+        let format = .blockDecoderFormat()
+        var image = try .makeBlockDecodeTarget(format)
+        image.allocPixels()
+        try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
+        .setDecodedBlockAlpha(ref image)
+        return image
+    }
+
+    // Decodes the owned blocks with explicit processor placement.
+    //
+    // Auto and Cpu decode on the CPU. Gpu expands unsigned BC1 through BC5 on hardware and
+    // returns a typed error if the format or device cannot run it.
+    mtd const decode(placement: Swag.ComputePlacement)->Image fail
+        where waits
+    {
+        if placement != .Gpu
+        {
+            return try .decode()
+        }
+
+        let format = .blockDecoderFormat()
+        var image = try .makeBlockDecodeTarget(format)
+        discard try TextureBlocks.checkBcGpu(ref image, .blocks.count, format)
+        image.allocPixels()
+        discard try TextureBlocks.decode(ref image, .blocks.toSlice(), format, placement, .sourceTopDown)
+        .setDecodedBlockAlpha(ref image)
+        return image
+    }
+
+    private mtd const blockDecoderFormat()->TextureBlocks.Format
+    {
         switch #complete .format
         {
-        case .BC1:          format = .BC1
-        case .BC2:          format = .BC2
-        case .BC3:          format = .BC3
-        case .BC4:          format = .BC4
-        case .BC5:          format = .BC5
-        case .BC6HUnsigned: format = .BC6HUnsigned
-        case .BC6HSigned:   format = .BC6HSigned
-        case .BC7:          format = .BC7
-        case .ASTC4x4:      format = .ASTC4x4
-        case .ETC2RGB:      format = .ETC2RGB
-        case .ETC2RGBA:     format = .ETC2RGBA
+        case .BC1:          return .BC1
+        case .BC2:          return .BC2
+        case .BC3:          return .BC3
+        case .BC4:          return .BC4
+        case .BC5:          return .BC5
+        case .BC6HUnsigned: return .BC6HUnsigned
+        case .BC6HSigned:   return .BC6HSigned
+        case .BC7:          return .BC7
+        case .ASTC4x4:      return .ASTC4x4
+        case .ETC2RGB:      return .ETC2RGB
+        case .ETC2RGBA:     return .ETC2RGBA
+        }
+    }
+
+    private mtd const makeBlockDecodeTarget(format: TextureBlocks.Format)->Image fail
+    {
+        let pixelFormat = TextureBlocks.decodedFormat(format)
+        if .width <= 0 or .height <= 0 or cast(u64, .width) * (pixelFormat.bitsPerPixel() / 8) > Swag.S32.Max
+        {
+            fail InvalidFormatError{"compressed texture geometry exceeds the image limits"}
         }
 
         var image: #returntype
-        image.init(.width, .height, TextureBlocks.decodedFormat(format), .alphaMode)
+        image.init(.width, .height, pixelFormat, .alphaMode)
         image.setColorEncoding(TextureBlocks.colorEncoding(format))
-        image.allocPixels()
-        try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
+        return image
+    }
+
+    private mtd const setDecodedBlockAlpha(image: *Image)
+        where lends image
+    {
         if .format == .BC1 and not .hasAlpha
         {
             let pixels = image.pixels.toSlice()
@@ -404,8 +447,6 @@ impl CompressedTextureSource
                 pixels[index * 4 + 3] = 255
             }
         }
-
-        return image
     }
 
     // Creates a renderer-owned texture, uploading the blocks directly when the backend supports

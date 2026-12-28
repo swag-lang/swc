@@ -127,6 +127,7 @@ impl Ktx2Levels
     // `metadata` holds the first `metadataSize` bytes of the file, `bytes` the range of the level.
     // The image is decoded as [[Pixel.Image.decode]] decodes the level of a whole file.
     mtd const decodeLevel(metadata: [..] const u8, level: u32, bytes: [..] const u8, options: DecodeOptions = {})->Image fail
+        where waits
     {
         try .checkLevel(metadata, level, bytes)
         var decoder: Ktx2.Decoder
@@ -204,11 +205,9 @@ impl Ktx2Levels
     {
         try .checkLevel(metadata, level, bytes)
         var result:  #returntype
-        var ready = false
         let frame = ImageFrameInfo{kind: .Texture, width: cast(s32, .levelWidth(level)), height: cast(s32, .levelHeight(level)), level: level}
         var decoder: Ktx2.Decoder
-        discard try decoder.decodeImage(metadata, options, level, 0, ref result, ref ready, ref frame, bytes)
-        if not ready
+        if not (try decoder.readCompressedImage(ref result, metadata, frame, 0, options, bytes))
         {
             fail UnsupportedFormatError{"the KTX2 level holds no GPU blocks"}
         }

@@ -27,6 +27,21 @@ const UastcChannelsRgba = 3_u8
 const UastcChannelsRrrg = 5_u8
 const UastcChannelsRg   = 6_u8
 
+private struct BlockSurface
+{
+    format: TextureBlocks.Format
+    topDown: bool
+    footprint: TextureBlocks.Footprint
+    offset, length: u64
+    inflated: Array!{u8}
+}
+
+private struct ParsedLevel
+{
+    image: Image
+    blocks: BlockSurface
+}
+
 internal struct Decoder
 {
     bytes:  maybe [..] const u8
@@ -273,7 +288,9 @@ func uastcHasAlpha(buffer: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
 
 impl Decoder
 {
-    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, compressedFrame: maybe *const ImageFrameInfo = null, levelData: [..] const u8 = "")->Image fail
+    private mtd readImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0,
+                          compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null,
+                          compressedFrame: maybe *const ImageFrameInfo = null, levelData: [..] const u8 = "")->ParsedLevel fail
         where ends compressedTarget.blocks
     {
         if compressedReady
@@ -350,13 +367,18 @@ impl Decoder
         // Its compressed form is a transcode to the blocks the options select.
         if compression == 1
         {
-            let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame, levelData)
+            if not compressedTarget and options.decodePixels and options.blockPlacement == .Gpu
+            {
+                fail ImageProcessingError{"GPU block decoding needs native KTX2 BC1 through BC5 blocks"}
+            }
+
+            var result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame, levelData)
             if compressedTarget and compressedReady
             {
                 deref compressedReady = true
             }
 
-            return result
+            return {image: #move result}
         }
 
         var format    = PixelFormat.RGBA8
@@ -400,7 +422,7 @@ impl Decoder
             fail UnsupportedFormatError{"KTX2 image row exceeds the pixel limits"}
         }
 
-        var result: #returntype
+        var result: Image
         result.init(decodedWidth, decodedHeight, format, alphaMode)
 
         // A descriptor can label float texels as encoded, which leaves their encoding open.
@@ -470,8 +492,9 @@ impl Decoder
         let needsDecodedLevel = not compressedTarget and options.decodePixels
         let uastcAlpha = blocks == .UASTC and needsCompressedLevel and (try uastcHasAlpha(buffer, dfdOffset, dfdLength))
 
+        let separateLevel = levelData.count != 0
         var inflated: Array!{u8}
-        var level    = levelData.count ? levelData : buffer[levelOffset until levelOffset + levelLength]
+        var level         = separateLevel ? levelData : buffer[levelOffset until levelOffset + levelLength]
         if compression and (needsCompressedLevel or needsDecodedLevel)
         {
             if compression == 2
@@ -551,22 +574,26 @@ impl Decoder
                 deref compressedReady = true
             }
 
-            return result
+            return {image: #move result}
         }
 
         if not options.decodePixels
         {
-            return result
+            return {image: #move result}
         }
 
         let imageOffset = imageIndex * oneImageLength
-        level = level[imageOffset until imageOffset + oneImageLength]
-        result.allocPixels()
         if blocks != .None
         {
-            try TextureBlocks.decode(ref result, level, blocks, sourceTopDown, footprint)
+            // The temporary inflated level travels with the deferred pixel stage. Without it,
+            // offsets refer to the supplied level bytes, or to the complete file.
+            let offset = not inflated.count and not separateLevel ? levelOffset + imageOffset : imageOffset
+            return {image: #move result, blocks: {blocks, sourceTopDown, footprint, offset, oneImageLength, #move inflated}}
         }
-        else if packed != .None
+
+        level = level[imageOffset until imageOffset + oneImageLength]
+        result.allocPixels()
+        if packed != .None
         {
             PackedTexels.unpack(ref result, level, cast(u64, width) * PackedTexels.texelBytes(packed), packed, sourceTopDown)
         }
@@ -575,7 +602,43 @@ impl Decoder
             try copyRows(ref result, level, sourceTopDown)
         }
 
+        return {image: #move result}
+    }
+
+    mtd decodeImage(buffer: [..] const u8, options: DecodeOptions, levelIndex: u32 = 0, imageIndex: u64 = 0,
+                    levelData: [..] const u8 = "")->Image fail
+        where waits
+    {
+        var parsed = try .readImage(buffer, options, levelIndex, imageIndex, levelData: levelData)
+        if parsed.blocks.format == .None
+        {
+            return #move parsed.image
+        }
+
+        // Copy the geometry before allocating pixels. The encoded level keeps its own storage.
+        var result = parsed.image
+        let blocks = ref parsed.blocks
+        if options.blockPlacement == .Gpu
+        {
+            discard try TextureBlocks.checkBcGpu(ref result, blocks.length, blocks.format, blocks.footprint)
+        }
+
+        let stored = levelData.count ? levelData : buffer
+        let level = blocks.inflated.count ? blocks.inflated.toSlice() : stored
+        result.allocPixels()
+        discard try TextureBlocks.decode(ref result, level[blocks.offset until blocks.offset + blocks.length],
+                                         blocks.format, options.blockPlacement, blocks.topDown, blocks.footprint)
         return result
+    }
+
+    mtd readCompressedImage(target: *CompressedTextureSource, buffer: [..] const u8, frame: ImageFrameInfo,
+                            imageIndex: u64, options: DecodeOptions, levelData: [..] const u8 = "")->bool fail
+        where ends target.blocks
+    {
+        var ready: bool
+        discard try .readImage(buffer, options, frame.level, imageIndex, compressedTarget: target,
+                               compressedReady: ref ready, compressedFrame: ref frame, levelData: levelData)
+        return ready
     }
 }
 
@@ -595,14 +658,14 @@ impl IImageSetDecoder for Decoder
         .frames.clear()
         var probeOptions = options
         probeOptions.decodePixels = false
-        discard try .decodeImage(buffer, probeOptions)
+        discard try .readImage(buffer, probeOptions)
         let levels = Math.max(Math.readLittleEndian!{u32}(buffer, 40), 1_u32)
         let layers = Math.max(Math.readLittleEndian!{u32}(buffer, 32), 1_u32)
         let faces  = Math.readLittleEndian!{u32}(buffer, 36)
         let depth  = Math.readLittleEndian!{u32}(buffer, 28)
         for level in levels
         {
-            let probe  = try .decodeImage(buffer, probeOptions, level)
+            let probe  = try .readImage(buffer, probeOptions, level)
             let slices = Math.max(depth >> level, 1_u32)
             try options.checkFrameCount(.frames.count + cast(u64, layers) * faces * slices)
             for layer in layers
@@ -611,7 +674,7 @@ impl IImageSetDecoder for Decoder
                 {
                     for slice in slices
                     {
-                        let frame: ImageFrameInfo = ImageFrameInfo{kind: .Texture, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat, level: level, layer: layer, face: face, depthSlice: slice}
+                        let frame: ImageFrameInfo = ImageFrameInfo{kind: .Texture, width: probe.image.width, height: probe.image.height, pixelFormat: probe.image.pixelFormat, level: level, layer: layer, face: face, depthSlice: slice}
                         .frames.add(frame)
                     }
                 }
@@ -646,8 +709,6 @@ impl IImageCompressedTextureDecoder for Decoder
         let faces  = Math.readLittleEndian!{u32}(buffer, 36)
         let slices = Math.max(Math.readLittleEndian!{u32}(buffer, 28) >> frame.level, 1_u32)
         let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
-        var available: bool
-        discard try .decodeImage(buffer, options, frame.level, image, compressedTarget: target, compressedReady: ref available, compressedFrame: ref frame)
-        return available
+        return try .readCompressedImage(target, buffer, frame, image, options)
     }
 }

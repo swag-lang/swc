@@ -436,11 +436,14 @@ ships; history lives in Git, not here.
   shared TextureBlocks decoder. Partial blocks and both row directions match the native oracle under
   SoftGpu and Vulkan software. DDS metadata and compressed reads stay on the CPU. Headless tests
   exercise Auto and typed forced-placement failures. The hardware suite covers Image.decode,
-  ImageReader and RXGB's channel order.
-- Next: apply the same placement to KTX2 native BC1–BC5 blocks, including the separately loaded level
-  path and its orientation metadata. Inventory the remaining block formats, predictors, planar
-  reconstruction, subsampling, transfer, color conversion and compositing. Record physical-device
-  evidence for each implemented stage.
+  ImageReader and RXGB's channel order. KTX2 uses the same block placement for whole files, reader
+  frames and Ktx2Levels.decodeLevel. CompressedTextureSource.decode(placement) selects it for owned
+  blocks. KTX2 metadata, block extraction, and zlib or Zstandard decompression stay on the CPU.
+  Native regressions cover both row directions, alpha association, separate level storage, typed
+  failures for unsupported compressed formats, and Auto and forced GPU without a driver.
+- Next: extend unsigned BC1–BC5 block placement to the shared KTX/PVR surface decoder. Inventory
+  the remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
+  conversion and compositing. Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

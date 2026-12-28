@@ -273,8 +273,8 @@ public struct DecodeOptions
         // Selects the processor for converting DDS YUY2 and UYVY samples to RGB.
         yuvPlacement = Swag.ComputePlacement.Auto
 
-        // Selects the processor for expanding DDS unsigned BC1 through BC5 blocks to RGBA8.
-        // Auto uses the CPU for DDS block expansion. Metadata and compressed reads need no device.
+        // Selects the processor for expanding unsigned BC1 through BC5 DDS or KTX2 blocks to RGBA8.
+        // Auto uses the CPU for block expansion. Metadata and compressed reads need no device.
         blockPlacement = Swag.ComputePlacement.Auto
 
         // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)

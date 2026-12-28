@@ -22,6 +22,9 @@ struct MeshCluster
     requested:      f32     // Priority last assigned to the cluster's read handle.
     liveIndex:      u32     // One-based position in [[MeshStreaming.liveClusters]], or zero.
     wantedBatch:    u64     // Demand batch plus one, including pages kept for retention.
+    demandIndex:    u32     // Position in this batch's demand.
+    captureSerial:  u32     // Capture that counted this page's resources.
+    captureIndex:   u32     // Position in the capture's entries.
     request:        Streaming.Request
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
@@ -182,9 +185,11 @@ struct MeshClusterDemand
 // A cluster the views of a batch ask for.
 struct MeshClusterLoad
 {
-    mesh:    u32
-    cluster: u32
-    load:    bool     // Whether the memory plan keeps it.
+    mesh:        u32
+    cluster:     u32
+    load:        bool     // Whether the memory plan keeps it.
+    matchesPlan: bool     // Whether this row is already counted as matching the finished plan.
+    priority:    f32      // Priority in the sampled cut, carried when the capture spans frames.
 }
 
 impl MeshClusterDag
@@ -913,12 +918,12 @@ private impl Renderer
     // the others are released, as are those the plan leaves out. The ready clusters that the
     // upload budget admits are written in the order of the hierarchy, so that siblings arriving
     // together lie next to each other in the page pool and draw as one range.
-    mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64) fail
+    mtd pumpMeshClusters(streaming: *MeshStreaming, room: u64, spent: *u64, frame: StreamingFrameBudget) fail
     {
         .keepPreviousClusters(streaming)
         if let planner = streaming.planner
         {
-            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent)
+            try .pumpClusterPlan(streaming, ref planner.clusters, unwrap planner.scheduler, room, spent, frame)
             return
         }
 
@@ -1074,7 +1079,19 @@ private impl Renderer
             list.resize(kept)
         }
 
-        forget(ref streaming.clusterDemand, index)
+        var kept = 0_u64
+        for load, position in streaming.clusterDemand where load.mesh != index
+        {
+            if kept != position
+            {
+                streaming.clusterDemand[kept] = load
+                streaming.meshes[load.mesh].clusters.clusters[load.cluster].demandIndex = cast(u32, kept)
+            }
+
+            kept += 1
+        }
+
+        streaming.clusterDemand.resize(kept)
         streaming.retirementPending = streaming.retirementPending and streaming.hasPreviousClusterDemand()
         forget(ref .viewState.gpuCulling.cut.demand, index)
         for view in .views where view.state
@@ -1092,6 +1109,11 @@ private impl Renderer
     mtd dropMeshCluster(streaming: *MeshStreaming, dag: *MeshClusterDag, number: u32)
     {
         let cluster = ref dag.clusters[number]
+        if let planner = streaming.planner
+        {
+            planner.clusters.retireCaptured(cluster)
+        }
+
         streaming.untrackCluster(cluster)
         if cluster.request.isValid()
         {

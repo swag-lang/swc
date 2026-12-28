@@ -1422,35 +1422,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   across eviction to a placeholder.
 - Related: std.prism.streaming.019, std.prism.shadows.006
 
-### std.prism.streaming.116 — Bound cluster demand capture on the frame thread
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: the Vulkan cluster planner sorts on a worker.
-  Before scheduling it, `pumpClusterPlan` still walks every
-  demanded page and copies its admission state on the frame thread.
-  The clock bounds applying an older plan but does not bound
-  this capture.
-- Progress: reset keeps only pages that own a read, transfer or allocation
-  for retirement. The worker builds the sort keys from captured records.
-  With a fixed 64 KiB budget and 262,144 cold candidates, the median reset
-  and previous-demand time fell from 6.04 to 2.70 ms across 40 warmed
-  samples. Candidate capture still took 4.59 ms on the device thread.
-  Previous live demand now resumes in batches of up to 256 pages, with at
-  most 32 releases per pass. Across 40 warmed samples with 262,144 live
-  pages held for retention, median time per pass fell from 10.50 ms to
-  12 microseconds. Demand reset now changes the batch number and keeps a
-  separate list of pages holding resources. Across 40 warmed samples at
-  the same page count, reset fell from 3.50 ms for cold pages and 6.09 ms
-  for live pages to under 1 microsecond in both cases.
-- Next: bound candidate capture. Hold the resident budget fixed while
-  raising the demanded page count. Hand off an immutable demand batch
-  or capture it in bounded slices while retaining its generation and
-  retirement state.
-- Done when: device preparation stops within its admission
-  window under dense cuts, ready bases keep progressing and
-  applying the resulting plan preserves priority and residency.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
 - Tags: #bug #concurrency #3d #streaming

@@ -912,5 +912,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `#[Swag.Foreign("libc.so.6")] func rawWrite(fd: s32, data: *const void, count: u64)->s64`. With `callconv: Swag.CallConv.C`, it is refused.
 - Next: the memory functions of `core/src/memory` (`alloc`, `free`, `new`, `delete`) say `never writes` and what they end, since each container calls them
   from its `opDrop`.
+- Open decisions of the owner, from `audio`: a release method in the public interfaces `ICodec` and `IPacketCodec` (the readers and writers of `video` need the same), and
+  a handle or a shared owner for `Voice` and `Bus`. Eleven files of `audio` wait for them.
+- Files whose code is ready, and that only wait for the checker or for a release:
+  - `core/src/text/{dtoa,format}.swg`: the released step parses `apart from` without judging it, so that sources which the compiler reaches wait for the next one.
+  - `core/src/compress/{gzip,zlib}/codec.swg`: another module that decompresses in a loop is told that its input shows storage of the codec.
+  - `core/src/serialization/read/xml.swg`: `apart from me` is lost once a method of `me` returned a view. `serialization/write/xml.swg`: it is lost by a value that
+    is a choice. `serialization/tagbin/codec.swg` and `filesystem/tweakfile.swg`: it is lost by a value that goes through a local array.
+  - `pixel/src/image/decode/jxr/low.swg`: several `Swag.Rects` in one value, each taken at the index of the turn, are not seen as apart.
+- Waiting files of `core`: a closure that is passed on (`system/commands`, `compress/zip/payload`, `compress/deflate/stream`), `withAllocator` in a `parallel for`
+  (`snappy`, `lz4/frame`, `zstd`, `deflate/parallel`), an entry given to the system that waits or takes a lock (`thread/thread.linux`, `time/timer.*`,
+  `system/desktop.cursor.linux`, `system/environment.chooser.linux`), the swap of two owners (`priorityqueue`, `orderedmap`, `algorithms/generic`, `rng`, `slice/treat`,
+  `slice/sort`), and a view field beside an owner field of the same object (`serialization/bytesource`, `serialization/read/json.index`).
+- Waiting files of `pixel`: the JPEG 2000 decoder is not started. `icc.swg`, `sccimage.swg`, `metafile/{wmf,plus,decoder}`, `poly/clipper`, `text/typeface`,
+  `encode/png/animation`, `encode/jpg/{progressive,sequentialsegments}` and `jbig2/huffmantext` meet refusals that the owner of the checker has. `image/decode/tiff/tiff.swg` waits
+  for the end of the `where waits` clauses that came from the JPEG and JPEG 2000 decoders. The tessellator, the painter and the CPU and GPU devices belong to other sessions.
+- Problem: a view of a local array, stored in an element of an array of views inside a loop, is said to show ended storage. A view kept by an element of an owned array is
+  confused with the arrays that this element owns, as in `struct Job { #[Swag.View] stream: [..] const u8; bytes: Array!{u8} }`. A slice of objects that only have
+  locks and atomics cannot go to two tasks, although one such object can.
+- Speed against the sources before the change: most decoders keep their time or gain (JPEG 0.5 to 1.0, camera RAW 1.0). Slower: Cineon and XWD decoding (1.5 to 2),
+  JPEG XR (1.1 to 1.4, to measure again), FITS (1.3), EXR RLE and PIZ (1.2 to 1.3), TIFF with short words (1.1 to 1.36), and several encoders (1.1 to 1.3).
 - Done when: every file of the libraries is strict, and each trusted block was read by someone else than its author.
 - Related: design.safety.004, design.safety.005, design.safety.006

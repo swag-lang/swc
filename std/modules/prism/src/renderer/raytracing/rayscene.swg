@@ -439,6 +439,9 @@ struct RayScene
     instanceBoxes:      Array!{Bounds}
     instanceOrder:      Array!{u32}
     instanceRevision:   u64     // Changes when the instance records or their leaf order may have changed.
+    placementHash:      u64     // Hash of the geometry, material and instance records used by the probes.
+    placementHashGeometry: u64
+    placementHashKnown: bool
     ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
@@ -601,6 +604,7 @@ impl RayScene
         .unwrittenInstances = false
         .instanceBoxes.clear()
         .instances.clear()
+        .placementHashKnown = false
         .ordered.clear()
         .instanceArray.release(device)
         .irradianceIndices = {}
@@ -925,6 +929,24 @@ impl RayScene
 
 internal impl RayScene
 {
+    // All probe views share these tables. Reuse their hash until one of its inputs changes.
+    mtd probePlacementHash()->u64
+    {
+        if not .placementHashKnown or .placementHashGeometry != .revision
+        {
+            let geometry = Swag.makeSlice(cast([*] const u8, ref .revision), #sizeof(u64))
+            let instances = .instances.toSlice()
+            let materials = .materials.toSlice()
+            let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
+            let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
+            .placementHash = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
+            .placementHashGeometry = .revision
+            .placementHashKnown = true
+        }
+
+        return .placementHash
+    }
+
     // Builds the view-independent ray instances and emissive lights of `world` when their inputs
     // changed since the last build, on the CPU alone; [[RayScene.writePlacements]] copies them to
     // the GPU. A frame builds them while the passes of the frame before record, which read none of
@@ -1090,6 +1112,7 @@ internal impl RayScene
             }
 
             .instanceRevision   += 1
+            .placementHashKnown  = false
             .unwrittenInstances = true
         }
 
@@ -1236,6 +1259,7 @@ internal impl RayScene
         .metallicBlendMaterials -= cast(u32, isMetallicBlend(current))
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref material))
         deref current = material
+        .placementHashKnown = false
         .materialsDirty.mark(index)
     }
 
@@ -1290,6 +1314,7 @@ internal impl RayScene
             return
         }
 
+        .placementHashKnown = false
         .materialsDirty.mark(index)
     }
 
@@ -1926,6 +1951,7 @@ private impl RayScene
         let traced = .tracedMaterial(renderer, index, material)
         .metallicBlendMaterials += cast(u32, isMetallicBlend(ref traced))
         .materials.add(traced)
+        .placementHashKnown = false
     }
 
     // Only materials named by primitives affect the probe shader. The unused default

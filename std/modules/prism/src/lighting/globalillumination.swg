@@ -584,7 +584,7 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepareTrace(device: IDevice, scene: *RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
         let diffuse  = diffuseTrace(scene)
@@ -677,12 +677,8 @@ impl GlobalIllumination
         let cube          = scene.environmentShown ? scene.environmentShown.contentKey : 0_u64
         let sky: [2] u64  = [cube, cast(u64, cast #bit (u32, scene.frame.environment.x))]
         let environment   = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
+        let placement     = scene.probePlacementHash()
         let geometry      = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
-        let instances     = scene.instances.toSlice()
-        let materials     = scene.materials.toSlice()
-        let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
-        let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
-        let placement     = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
         if not .lightingKnown or placement != .placementHash
         {
             .placementHash  = placement

@@ -2016,6 +2016,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: any change to a light sets `lightingFrame`, which holds the history of every probe at
   0.3. One flickering torch makes the whole scene noisy. A moving or fading emissive mesh does the
   opposite: it counts as placement, so the old light fades slowly.
+- Progress: The ray scene caches the existing placement hash while its geometry, material and
+  instance records are unchanged. Probe views share the result, and a geometry publish,
+  placement rebuild, material edit, texture replacement or scene reload invalidates it.
+  In a Release microbenchmark of four views over 1,000,000 instances and 31,250 materials,
+  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs. A change still
+  computes the same full hash once.
 - Next: remove deforming instances and texture indices from the hash, except the base color and
   opacity maps of masked and blended materials: these decide which triangles the fixed rays hit.
 - Next: keep one stamp for geometry uploads and pass moved instances as a few boxes, old and new

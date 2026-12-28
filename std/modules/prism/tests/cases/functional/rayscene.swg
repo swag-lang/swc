@@ -259,11 +259,13 @@ using Core, Core.Math
     expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances.count == 3 and renderer.rayScene.frame.counts[0] == 36)
     let revision = renderer.rayScene.instanceRevision
+    let placementHash = renderer.rayScene.probePlacementHash()
     let begin    = device.bufferWrites.count
     discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({7, 0, 0}))
     expect renderer.prepareTracedFrame(ref world, {cameraPosition: [3, 0, 0, 1]}, {0, 1, 0})
     Swag.require(renderer.rayScene.instanceRevision == revision)
     Swag.require(renderer.rayScene.punctual[0].position.x == 7)
+    Swag.require(renderer.rayScene.probePlacementHash() == placementHash)
     for write in device.bufferWrites[begin until device.bufferWrites.count]
     {
         Swag.require(write.buffer != renderer.rayScene.lightArray.buffer.id and write.buffer != renderer.rayScene.lightTableArray.buffer.id)
@@ -313,6 +315,25 @@ using Core, Core.Math
     other.setTransform(first, Matrix4x4.createTranslation({9, 0, 0}))
     expect renderer.prepareTracedFrame(ref other, {}, {0, 1, 0})
     Swag.require(renderer.rayScene.instances[1].toWorld[0].w == 9)
+    let rays = ref renderer.rayScene
+    let moved = rays.probePlacementHash()
+    Swag.require(moved != placementHash)
+    var material = rays.materials[0]
+    material.baseColor.w *= 0.5
+    rays.replaceTracedMaterial(0, material)
+    let edited = rays.probePlacementHash()
+    Swag.require(edited != moved)
+    let beforeTexture = material.textures[0]
+    rays.retexture(0, cast(u32, TextureSlot.BaseColor), beforeTexture ^ 1)
+    let textured = rays.probePlacementHash()
+    Swag.require(textured != edited)
+    rays.retexture(0, cast(u32, TextureSlot.BaseColor), beforeTexture)
+    Swag.require(rays.probePlacementHash() == edited)
+    rays.revision += 1
+    let newGeometry = rays.probePlacementHash()
+    Swag.require(newGeometry != edited)
+    expect renderer.upload(ref scene, [settings])
+    Swag.require(renderer.rayScene.probePlacementHash() != newGeometry)
 }
 
 // The raster grid and traced table select the same tinted sources across ties, solar replacement

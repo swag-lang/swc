@@ -296,9 +296,10 @@ impl DrawTable
             return
         }
 
-        // Start a replacement on entry. If a burst overtakes it, wait for a quieter update
-        // before taking another snapshot. Flat culling uses the current records throughout.
-        if not .treeBuild and (not .treeDeferred or not dense)
+        // A dense edit to a published tree is likely to be followed by more changes. Wait for
+        // a quieter update before copying the records. The first tree can start immediately.
+        let first = not .treeDeferred and not .tree.nodeCount
+        if not .treeBuild and (first or not dense)
         {
             let job = Memory.new!{InstanceTreeBuild}()
             job.records.add(records)
@@ -357,7 +358,7 @@ impl DrawTable
         }
 
         const Block = 512_u64
-        if count - uploaded >= 32768
+        if count - uploaded >= Block * 16 and Swag.workerCount() > 1
         {
             let draws = .records.toSlice()
             parallel for |world, draws, uploaded, count| block in (count - uploaded + Block - 1) / Block

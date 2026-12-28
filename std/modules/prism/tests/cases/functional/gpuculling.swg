@@ -851,18 +851,58 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(culling.select(ref world).slots.count == world.instanceCount())
 }
 
-// A culling buffer leaves room for a later frame without passing the range of one descriptor,
-// and always holds what the frame needs.
+// Exact-fit allocations leave room for subsequent frames only inside the binding limit.
+// A request beyond it fails before replacing either buffer.
 #test
 {
+    const Limit = 4096_u64
     var device: RecordingDevice
-    device.featureSet.maxStorageBufferBytes = 1 << 20
-    let gpu:     IDevice = ref device
-    let largest: u64     = (1 << 20) / 4
-    Swag.require(GpuCullBuffer.grownWords(gpu, 10) == 1024)
-    Swag.require(GpuCullBuffer.grownWords(gpu, 4000) == 6000)
-    Swag.require(GpuCullBuffer.grownWords(gpu, largest - 8) == largest)
-    Swag.require(GpuCullBuffer.grownWords(gpu, largest + 8) == largest + 8)
+    device.featureSet.maxStorageBufferBytes = Limit * #sizeof(u32)
+    let gpu: IDevice = ref device
+    var buffers: Array!{GpuCullBuffer}
+    defer buffers[0].release(gpu)
+
+    discard expect GpuCullBuffer.reserve(gpu, ref buffers, 0, 10, 1000)
+    Swag.require(buffers[0].inputCapacity == 1024 and buffers[0].outputCapacity == 1500)
+    discard expect GpuCullBuffer.reserve(gpu, ref buffers, 0, Limit - 8, 1000)
+    Swag.require(buffers[0].inputCapacity == Limit)
+
+    let input    = buffers[0].input
+    let output   = buffers[0].output
+    let created  = device.bufferDescs.count
+    requireError(try GpuCullBuffer.reserve(gpu, ref buffers, 0, 10, Limit + 1), Errors.OverflowError)
+    Swag.require(buffers[0].input == input and buffers[0].output == output)
+    requireError(try GpuCullBuffer.reserve(gpu, ref buffers, 0, Limit + 1, 2000), Errors.OverflowError)
+    Swag.require(device.bufferDescs.count == created)
+}
+
+// A cut and its instance-culling tail keep the current allocations if their
+// mandatory words do not fit. Huge tail requests must fail before addition.
+#test
+{
+    const Limit = 1024_u64
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = Limit * #sizeof(u32)
+    let gpu: IDevice = ref device
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var buckets: [1] ClusterCutBucket = [{draws: {capacity: 1}}]
+    expect cut.prepare(gpu, ref tables, 0, [], buckets)
+    let used    = cut.frames[0].used
+    let output  = cut.output()
+    let created = device.bufferDescs.count
+
+    Swag.require(expect cut.reserveTail(gpu, Limit - used) == used)
+    requireError(try cut.reserveTail(gpu, Limit + 1 - used), Errors.OverflowError)
+    requireError(try cut.reserveTail(gpu, Swag.U64.Max), Errors.OverflowError)
+    Swag.require(cut.output() == output and cut.frames[0].used == used)
+
+    buckets[0].capacity = 300
+    requireError(try cut.prepare(gpu, ref tables, 0, [], buckets), Errors.OverflowError)
+    Swag.require(device.bufferDescs.count == created)
+    Swag.require(cut.output() == output and cut.frames[0].used == used)
 }
 
 // A decision between the clusters and the classic level of a draw belongs to its instance, and leaves once nothing asks for it.

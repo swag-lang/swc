@@ -916,8 +916,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   tables stops at the device's storage range, but a cut whose
   data for the frame exceeds that range still gets a buffer and
   a descriptor of its whole size.
-- Next: exercise a cut above a test storage range limit and
-  select a segmented or classic path before preparing it.
+- Progress: The cut input, mandatory output, and visibility sizes are checked before
+  allocating the frame's buffers. Oversized culling tails and reservations report a
+  range error and keep the existing buffers. A tail that fits can still give back space
+  reserved for optional late tests, whose uncovered clusters draw in the first phase.
+- Next: Keep drawing when the mandatory cut cannot fit. Select a smaller cut, a
+  segmented buffer or a classic path before preparing it.
   Inject a 128 MiB limit. With two 32-bit words per late test, 1,024 placements
   of 16,384 clusters alone request that range and 1,025 exceed it. Check the actual
   offsets, alignment, extra seeds, argument tables and checked products before allocation.

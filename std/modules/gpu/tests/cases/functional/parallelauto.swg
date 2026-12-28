@@ -79,6 +79,42 @@ private func invalidAutoFill(push: InvalidAutoFill)
         expect withParallelAutoScope(unused, idle)
         Swag.require(parallelAutoFillState() == .PipelineReady)
 
+        // A nested failure restores the parent before the child's release
+        // hook runs, even though the child already opened its own context.
+        var releases: u32
+        let child = func|ref releases|()->ParallelAutoLease fail
+        {
+            let device = try CpuDevice.open({checkShaders: true})
+            let release = func|device, ref releases|()
+            {
+                let parent = parallelAutoComputeStats()
+                Swag.require(parent.state == .PipelineReady and parent.compute.readbackBytes == 20)
+                CpuDevice.close(device)
+                releases += 1
+            }
+            return {device: device, release: release}
+        }
+        let abort = func||(_: *ParallelAutoScope) fail
+        {
+            Swag.require(parallelAutoFillState() == .Cold)
+            var one: [1] u32
+            try parallelAutoFill(one, 0, 3, 5)
+            Swag.require(one[0] == 3)
+            fail Errors.BadParameterError{"Nested scope body failure"}
+        }
+        requireError(try withParallelAutoScope(child, abort), Errors.BadParameterError, "Nested scope body failure")
+        Swag.require(releases == 1 and parallelAutoFillState() == .PipelineReady)
+
+        // A newly started thread has no access to the caller's active lease.
+        var worker: Threading.Thread
+        expect worker.init(func||(_: *const Threading.Thread)
+        {
+            Swag.require(parallelAutoFillState() == .Cold)
+        })
+        expect worker.start()
+        worker.wait()
+        Swag.require(parallelAutoFillState() == .PipelineReady)
+
         let bind = func||(into: Canvas.Elements!{u32})->InvalidAutoFill => {into}
         requireError(try session.compute.dispatchToBuffer(invalidAutoFill, values, bind), ShaderFaultError)
         Swag.require(values[0] == 7 and values[4] == 51 and parallelAutoFillState() == .PipelineReady)

@@ -12,7 +12,7 @@ struct ParallelAutoLease
 #[Swag.NoCopy]
 struct ParallelAutoScope
 {
-    acquire:      func||()->ParallelAutoLease fail
+    late acquire: func||()->ParallelAutoLease fail
     release:      maybe func||()
     compute:      ComputeContext
     startupError: Swag.Error
@@ -83,16 +83,24 @@ public func withParallelAutoCompute(body: func||() fail, device: maybe *VulkanDe
 
 func withParallelAutoScope(acquire: func||()->ParallelAutoLease fail, body: func||(*ParallelAutoScope) fail, timing = false) fail
 {
-    var session = ParallelAutoScope{acquire: acquire, timing: timing}
+    // Give each nested invocation its own session. Restore the caller's
+    // thread-local state before any release hook runs or the session is freed.
+    let context   = Swag.getContext()
+    let allocator = unwrap (context.defaultAllocator orelse context.allocator)
+    let session   = Memory.new!{ParallelAutoScope}(allocator)
+    defer Memory.delete(session, allocator)
+    session.acquire = acquire
+    session.timing  = timing
+
     let previous = ActiveParallelAutoScope
-    ActiveParallelAutoScope = ref session
+    ActiveParallelAutoScope = session
     defer
     {
         ActiveParallelAutoScope = previous
         session.close()
     }
 
-    try body(ref session)
+    try body(session)
 }
 
 private impl ParallelAutoScope

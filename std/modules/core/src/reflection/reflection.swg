@@ -11,6 +11,9 @@ using Swag
     // Returns whether `t` is a pointer type.
     func isPointer(t: maybe typeinfo) => t and t.kind == .Pointer
 
+    // Returns whether `t` is the type of a function, with or without a closure.
+    func isFunction(t: maybe typeinfo) => t and (t.kind == .Func or t.kind == .Lambda)
+
     // Returns whether `t` is an enum type.
     func isEnum(t: maybe typeinfo) => t and t.kind == .Enum
 

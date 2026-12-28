@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global public
 #global namespace Crypto
 
@@ -22,17 +23,22 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
 
     var pseudoRandomKey = Hmac.compute(salt, inputKeyMaterial)
     defer secureClear(pseudoRandomKey)
-
-    var infoCopy: Array!{u8}
-    var infoInput = info
     if buffersOverlap(info, destination)
     {
+        var infoCopy: Array!{u8}
         infoCopy.add(info)
-        infoInput = infoCopy.toSlice()
+        defer secureClear(infoCopy.toSlice())
+        expandHkdf!{Hmac, Digest}(pseudoRandomKey, infoCopy.toSlice(), destination)
     }
+    else
+    {
+        expandHkdf!{Hmac, Digest}(pseudoRandomKey, info, destination)
+    }
+}
 
-    defer secureClear(infoCopy.toSlice())
-
+// Writes the output blocks of a key. `info` shares no storage with `destination`.
+private func expandHkdf!{Hmac, Digest}(pseudoRandomKey, info: [..] const u8, destination: [..] u8)
+{
     // Expansion uses the same inner and outer pad state for every block.
     let keyed = Hmac.create(pseudoRandomKey)
     var hmac:     Hmac
@@ -49,7 +55,7 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
         }
 
         let blockIndex = [cast(u8, block)]
-        hmac.update(infoInput)
+        hmac.update(info)
         hmac.update(blockIndex)
         previous = hmac.finalize()
 

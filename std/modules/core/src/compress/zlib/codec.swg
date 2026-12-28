@@ -60,7 +60,9 @@ impl ZLibChunks
         where ends me
     {
         Swag.assert(index < .partCount)
-        return #move .parts[index]
+        var part: #returntype
+        swap(ref part, ref .parts[index])
+        return part
     }
 
     // Moves the remaining parts into one byte array in stream order.
@@ -174,41 +176,43 @@ impl ZLib
         return result.count
     }
 
-    // Appends the decompressed zlib stream in `buffer` to `result`.
+    // Appends the decompressed zlib stream in `buffer` to `output`.
     //
     // `buffer` must come from separate storage. `hintSize` and `maxOutputSize` count only
-    // appended bytes. On failure, `result` retains its original bytes and count. The call
+    // appended bytes. On failure, `output` retains its original bytes and count. The call
     // can reallocate the destination, invalidating borrowed views even on failure.
-    mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+    mtd decompress(output: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
-        if overlapsStorage(result, buffer)
+        if overlapsStorage(output, buffer)
         {
             fail BadParameterError{}
         }
 
         let winSize = try readZLibHeader(buffer)
-        let start   = result.count
+        let start   = output.count
         if hintSize > maxOutputSize or hintSize > Swag.U64.Max - start
         {
             fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
         }
 
-        defer #fail result.truncate(start)
+        defer #fail output.truncate(start)
         if hintSize
         {
-            result.grow(start + hintSize)
+            output.grow(start + hintSize)
         }
 
-        try .readStream(result, buffer, winSize, maxOutputSize)
+        try .readStream(output, buffer, winSize, maxOutputSize)
     }
 
-    private mtd readStream!{Output}(result: *Output, buffer: [..] const u8, winSize: u32, maxOutputSize: u64) fail
+    private mtd readStream!{Output}(output: *Output, buffer: [..] const u8, winSize: u32, maxOutputSize: u64) fail
         where .decoder.stream.stream keeps buffer
-        where ends result
+        where ends output
+        where output apart from buffer, me
     {
-        try .decoder.decompressBlocks(result, buffer[ZLibHeader.count to], winSize, maxOutputSize, computeAdler: true)
+        try .decoder.decompressBlocks(output, buffer[ZLibHeader.count to], winSize, maxOutputSize, computeAdler: true)
 
         // The Adler-32 trailer follows the Deflate data at the next byte boundary, which inflate
         // may have read past.

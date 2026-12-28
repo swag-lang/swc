@@ -173,6 +173,7 @@ func formatDigits(dst: *ConcatBuffer, neg, forceSign: bool, digs: DecimalSlice, 
 
 func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, fmt: u8, numberFormat: NumberFormatInfo)
     where ends dst.firstBucket
+    where dst.firstBucket apart from d
 {
     addSign(dst, neg, forceSign, numberFormat)
 
@@ -213,6 +214,7 @@ func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
 
 func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, numberFormat: NumberFormatInfo)
     where ends dst.firstBucket
+    where dst.firstBucket apart from d
 {
     addSign(dst, neg, forceSign, numberFormat)
 

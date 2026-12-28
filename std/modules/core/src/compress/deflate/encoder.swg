@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 // @LICENCE: MIT
 // @ORIGIN: miniz, https://github.com/richgel999/miniz
 // @MODIFIED: Ported and modified for Swag.
@@ -1777,15 +1778,22 @@ public impl Deflate
         }
 
         Swag.assert(.stored or .state != null, "'init' not called")
-
-        var sourceCopy: Array!{u8}
-        var source = src
         if overlapsStorage(result, src)
         {
-            sourceCopy.add(src)
-            source = sourceCopy.toSlice()
+            var copy: Array!{u8}
+            copy.add(src)
+            .writeFragment(result, copy.toSlice(), continued)
         }
+        else
+        {
+            .writeFragment(result, src, continued)
+        }
+    }
 
+    // Compresses `source`, which shares no storage with `result`.
+    private mtd writeFragment(result: *Array!{u8}, source: [..] const u8, continued: bool)
+        where ends result
+    {
         if .stored
         {
             .writeStoredBlocks(result, source, continued)

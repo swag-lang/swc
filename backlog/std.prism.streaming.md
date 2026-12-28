@@ -1504,23 +1504,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   applying the resulting plan preserves priority and residency.
 - Related: std.prism.streaming.003
 
-### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: prefetched cells have no draw instances until the
-  HLOD transition confirms their residency. The expired-window
-  reserve requires a visible base, so it cannot make a hidden
-  prefetched child drawable while each window stays expired.
-  The visible proxy then remains active despite a ready CPU
-  delivery for the child.
-- Next: keep a proxy visible, prefetch a hidden child and hold
-  the publication window expired after the child's decode.
-  Reserve bounded progress for bases needed by a prefetched
-  cell without placing the child early.
-- Done when: the child reaches readiness and the transition
-  starts while the proxy continues covering pending geometry.
-- Related: std.prism.streaming.050
-
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
 - Tags: #bug #concurrency #3d #streaming

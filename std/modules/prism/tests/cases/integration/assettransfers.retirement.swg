@@ -1,0 +1,145 @@
+#global private
+
+using Core
+
+func finishService(renderer: *Renderer)
+{
+    Threading.waitUntil("retirement releases its last resource without a frame", func|renderer|()->bool
+    {
+        let pending = expect renderer.serviceStreaming()
+        return not pending
+    })
+    Swag.require(renderer.isStreamingSettled())
+}
+
+// Uncapped service submits pending uploads that hold resources and recycles the resources afterwards.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let desc = TextureDesc{width: 4, height: 4, format: .Rgba8, mipmaps: false}
+    let drawOnly = expect gpu.createTexture(desc, [])
+    gpu.destroyTexture(drawOnly)
+    Swag.require(renderer.isStreamingSettled(), "draw-only garbage keeps streaming busy")
+
+    var entry: Descriptor
+    scope
+    {
+        expect device.beginStreamingUploads()
+        defer device.endStreamingUploads()
+        let texture = expect gpu.createTexture(desc, [])
+        entry = expect gpu.createTextureDescriptor(texture)
+        var pixels: [4 * 4 * 4] u8
+        expect gpu.writeTexture({texture: texture}, pixels)
+        gpu.destroyDescriptor(entry)
+        gpu.destroyTexture(texture)
+    }
+
+    Swag.require(device.stats().retiringBytes > 0)
+    finishService(ref renderer)
+    Swag.require(device.stats().retiringBytes == 0, "uncapped service left the texture in the retirement queue")
+
+    let replacement = expect gpu.createTexture(desc, [])
+    defer gpu.destroyTexture(replacement)
+    let reused = expect gpu.createTextureDescriptor(replacement)
+    defer gpu.destroyDescriptor(reused)
+    Swag.require(reused == entry)
+}
+
+// The last completed transfer remains pending service until its callback and host storage retire.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for budget in [0_u64, 512_u64 * 1024 * 1024]
+    {
+        let device = openTestDevice({validation: true, shaderFallbacks: false, memoryBudget: budget})
+        defer closeTestDevice(device)
+        var renderer = expect Renderer.create(device, {quality: .Reference})
+        var gate = Sync.Event.create()
+        var entered = 0_u32
+        defer
+        {
+            gate.signal()
+            device.drainStreamTransfers()
+        }
+
+        discard expect device.prepareTransferBatch()
+        discard expect device.keepStreamPayload("payload that must retire with the recording")
+        expect device.onStreamRetired(func|ref gate, ref entered|()
+        {
+            Swag.atomicStore(ref entered, 1)
+            gate.wait()
+        })
+        let sequence = device.latestTransferSequence()
+        device.sealStreamBatch()
+
+        Threading.waitUntil("the last transfer starts its cleanup callback", func|ref renderer, ref entered|()->bool
+        {
+            discard expect renderer.serviceStreaming()
+            return Swag.atomicLoad(ref entered) != 0
+        })
+
+        Swag.require(device.streamDone(sequence) and device.completedTransferRecordings() == 1)
+        let pending = expect renderer.serviceStreaming()
+        Swag.check(pending and not renderer.isStreamingSettled(), "service went idle while a transfer cleanup was held")
+        gate.signal()
+        finishService(ref renderer)
+        Swag.require(device.completedTransferRecordings() == 0, "the finished transfer still owns its payload")
+    }
+}
+
+// A prepared image still owns its allocation while the native destruction job waits on the worker.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    for budget in [0_u64, 512_u64 * 1024 * 1024]
+    {
+        let device = openTestDevice({validation: true, shaderFallbacks: false, memoryBudget: budget})
+        defer closeTestDevice(device)
+        let gpu: IDevice = device
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
+        // This image owns a dedicated allocation under either budget, so commitment can fall.
+        let desc = TextureDesc{width: 4096, height: 2048, format: .Rgba8, mipmaps: false}
+        let prep = unwrap device.prepareStreamedImage([desc, {}, {}])
+        prep.waitForPreparation()
+        discard expect device.advanceStreamedImage(prep)
+        prep.waitForPreparation()
+        let prepared = expect device.advanceStreamedImage(prep)
+        Swag.require(prepared)
+        let texture = device.takeStreamedTexture(prep, 0)
+        prep.cancel()
+        let entry = expect gpu.createTextureDescriptor(texture)
+        finishService(ref renderer)
+
+        var gate = Sync.Event.create()
+        var worker: Swag.Work
+        Gpu.Diagnostics.submitImageWork(device, ref worker, func|ref gate|() { gate.wait() })
+        defer
+        {
+            gate.signal()
+            worker.wait()
+        }
+
+        let before = device.stats()
+        gpu.destroyDescriptor(entry)
+        gpu.destroyTexture(texture)
+        let pending = expect renderer.serviceStreaming()
+        Swag.check(pending and not renderer.isStreamingSettled(), "service went idle while an image destruction was held")
+        let held = device.stats()
+        Swag.require(held.retiringBytes > 0 and held.usedBytes == before.usedBytes and held.allocatedBytes == before.allocatedBytes)
+
+        gate.signal()
+        finishService(ref renderer)
+        let after = device.stats()
+        Swag.require(after.retiringBytes == 0 and after.usedBytes < before.usedBytes and after.allocatedBytes < before.allocatedBytes)
+
+        let replacement = expect gpu.createTexture(desc, [])
+        defer gpu.destroyTexture(replacement)
+        let reused = expect gpu.createTextureDescriptor(replacement)
+        defer gpu.destroyDescriptor(reused)
+        Swag.require(reused == entry)
+    }
+}

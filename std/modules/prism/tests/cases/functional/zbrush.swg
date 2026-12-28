@@ -257,6 +257,56 @@ impl Writer
     Swag.require(deferred.ignoredExtensions.count == 1 and deferred.ignoredExtensions[0] == "GoZ sculpt mask")
 }
 
+// Deferred maps keep their import limits, including when a larger copy is already cooked.
+#test
+{
+    let folder = CookDirectory.create("prism-goz-map-budget")
+    let pixels = Pixel.Image.create(2, 1, .RGB8, [180_u8, 24, 40, 35, 175, 60])
+    let png    = expect pixels.encodeToBytes(".png")
+    expect File.writeAllBytes(folder.file("paint.png"), png.toSlice())
+    let writer = Writer.mappedSculpt("paint.png", "")
+    let path   = folder.file("sculpt.goz")
+    expect File.writeAllBytes(path, writer.bytes.toSlice())
+
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: folder.file("cache")}]})
+    let unbounded = expect Scene.load(path, {deferImageFiles: true})
+    let cold      = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(cold)
+    cold.loader = Streaming.Loader.create({manual: true})
+    cold.add(0, unbounded.imageFiles[0], {color: true})
+    let original = ref cold.images[0]
+    cold.loader.waitFor(original.head)
+    cold.readLookup(original)
+    cold.loader.waitFor(original.whole)
+    Swag.require(cold.loader.state(original.whole) == .Ready)
+    cache.waitPublications()
+    Swag.require(cache.lookup(TextureCook.cooker(), original.cook.key).isHit())
+
+    for limits in [ImportOptions{deferImageFiles: true, maxImagePixels: 1}, ImportOptions{deferImageFiles: true, maxImageBytes: 4}]
+    {
+        let scene = expect Scene.load(path, limits)
+        for warm in [false, true]
+        {
+            let stream = ImageStreaming.create({}, warm ? ref cache : null, true)
+            defer ImageStreaming.close(stream)
+            stream.loader = Streaming.Loader.create({manual: true})
+            stream.add(0, scene.imageFiles[0], {color: true})
+            let mapped = ref stream.images[0]
+            if warm
+            {
+                stream.loader.waitFor(mapped.head)
+                stream.readLookup(mapped)
+                Swag.require(mapped.cook.key != original.cook.key and mapped.whole.isValid())
+            }
+
+            stream.loader.waitFor(mapped.whole)
+            Swag.require(stream.loader.state(mapped.whole) == .Failed)
+            Swag.require(not stream.loader.data(mapped.whole).count)
+        }
+    }
+}
+
 // Scalar displacement gives UV relief with a tangent frame, even when the diffuse map is deferred.
 #test
 {

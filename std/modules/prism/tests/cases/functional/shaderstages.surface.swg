@@ -227,19 +227,22 @@ impl SurfaceStand
 
         // The cells of the grid of the decals have the two of them, or one, or none.
         const GridCells = 3 * 4 * 5_u32
-        const First     = 3 + GridCells + 2
+        const First     = Shading.DecalGridHeaderRows + GridCells + 1
+        const IndexBase = (First - 1) * Shading.DecalIndicesPerRow
         var decals: Array!{Vector4}
-        decals.resize(3 + GridCells)
+        decals.resize(Shading.DecalGridHeaderRows + GridCells)
         decals[0] = {-2, -1.5, -2, 0}
         decals[1] = {0.75, 1.3, 1.6, 0}
         decals[2] = {3, 4, 5, 0}
+        decals[3] = {-2, -1.5, -2, 0}
+        decals[4] = {2, 1.6, 2, 0}
         for i in GridCells
         {
-            let begin = First - (i % 7 == 0 ? 1_u32 : 2)
-            decals[3 + i] = {cast #bit (f32, begin), cast #bit (f32, i % 11 == 5 ? begin : First), 0, 0}
+            let begin = IndexBase + (i % 7 == 0 ? 1_u32 : 0)
+            decals[Shading.DecalGridHeaderRows + i] = {cast #bit (f32, begin), cast #bit (f32, i % 11 == 5 ? begin : IndexBase + 2), 0, 0}
         }
 
-        decals.add([Vector4{cast #bit (f32, First), 0, 0, 0}, Vector4{cast #bit (f32, First + 4), 0, 0, 0}])
+        decals.add(Vector4{cast #bit (f32, First), cast #bit (f32, First + 4), 0, 0})
         for i in 2
         {
             decals.add([Vector4{0, 0, 0.8, 0}, Vector4{0, 1.5, 0, 0.2}, i == 0 ? Vector4{0.9, 0.5, 0, 0.1} : Vector4{1.2, 0.2, 0, -0.4}, Vector4{1, 0, i == 0 ? 0 : 1.1, 0}])

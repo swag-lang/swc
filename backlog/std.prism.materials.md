@@ -1623,28 +1623,21 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.049 — Reject receivers outside the decal domain before walking border lists
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Add a conservative world bounds test in projectDecals after computing gradients. Compare a
-  full receiver outside the domain with points on both faces, at corners and just inside after
-  shear, tiny scales and origin changes.
-- Evidence: Clamping coordinates before lookup sends exterior pixels into edge lists. With 10,000
-  coincident unit boxes every cell holds all 10,000 indices even for an exterior point.
-- Done when: Count zero list iterations outside the conservative bounds. Match interior paint and
-  face inclusivity against exhaustive projection. Preserve subsequent wetness shading. Report GPU
-  time at 0%, 1% and full coverage.
+- Next: Compare frame time on hardware at 0%, 1% and full projected coverage with sparse and
+  coincident boxes. Compare the projected paint and subsequent wetness with the exhaustive
+  path while moving the origin.
+- Done when: Report the timings and confirm face inclusivity across origin changes on hardware.
 - Related: std.prism.materials.005, std.prism.materials.050
 
 ### std.prism.materials.050 — Bound decal grid storage and dense candidate lists
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Compare packed u32 references, local grids and screen tiles with separate oversized
-  projectors. Sweep 100 to 100,000 boxes along a street, on a facade and at one point. Inject a
-  small descriptor limit and test both sides.
-- Evidence: uploadDecals uses 16 bytes per reference. For N coincident unit boxes, a 4 cubed grid
-  uses 16 times (67 + 68N) bytes. Its entry cap bounds storage growth but leaves candidate counts
-  unbounded as N grows.
-- Done when: Stay within host and descriptor limits before allocation or return an early
-  diagnostic. Verify exact paint order across pages. Report build time, bytes, candidate
-  p50/p95/max, accepted fraction and GPU time at equal coverage.
+- Next: Compare local grids and screen tiles with separate oversized projectors. Sweep 100 to
+  100,000 boxes along a street, on a facade and at one point.
+- Evidence: The packed table fits the storage-buffer descriptor budget or reports an error
+  before allocating it. A cell can still hold every projector when their bounds coincide.
+- Done when: Bound the work of dense lists and verify exact paint order across pages. Report
+  build time, bytes, candidate p50/p95/max, accepted fraction and GPU time at equal coverage.
 - Related: std.prism.materials.049, std.prism.materials.052
 
 ### std.prism.materials.051 — Cull projected texture demand before per-view material requests

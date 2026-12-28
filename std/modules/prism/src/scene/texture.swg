@@ -63,12 +63,14 @@ struct ImageFile
 {
     public
     {
-        path:     String     // File holding the encoded image; empty when the image was decoded at import.
-        offset:   u64        // First byte of the encoded image in the file.
-        size:     u64        // Bytes of the encoded image.
-        modified: Core.Time.DateTime     // When the file was last written; with the path and range, it identifies the cooked copy.
-        ktx2:     bool       // Whether this range holds KTX2 levels, even when the file has another extension.
-        name:     String     // Source image name, when supplied by the importer.
+        path:            String     // File holding the encoded image; empty when the image was decoded at import.
+        offset:          u64        // First byte of the encoded image in the file.
+        size:            u64        // Bytes of the encoded image.
+        modified:        Core.Time.DateTime     // When the file was last written; with the path and range, it identifies the cooked copy.
+        ktx2:            bool       // Whether this range holds KTX2 levels, even when the file has another extension.
+        name:            String     // Source image name, when supplied by the importer.
+        maxPixels:       u64        // Additional pixel limit at decode, zero for the decoder's defaults.
+        maxDecodedBytes: u64        // Additional decoded byte limit, zero for the decoder's defaults.
     }
 }
 

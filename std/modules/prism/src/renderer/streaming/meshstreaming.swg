@@ -165,6 +165,15 @@ internal struct MeshTransfer
     level:    u32
     buffers:  GeometryBuffers
     progress: u64
+    sequence: u64     // Last captured Vulkan transfer that can still use these buffers.
+}
+
+// A cancelled upload whose memory stays charged until its transfer has finished.
+internal struct GeometryUploadRetirement
+{
+    sequence: u64
+    bytes:    u64
+    page:     ClusterPagePlace
 }
 
 internal impl MeshTransfer
@@ -392,6 +401,8 @@ internal struct MeshStreaming
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
     transferDevice:  maybe IDevice
     transfer:        MeshTransfer     // One large delivery reserves its buffers across frames.
+    reservedBytes:   u64              // Submitted or retiring geometry that is not counted as resident.
+    retiredUploads:  Array!{GeometryUploadRetirement}
     delivered:       Array!{Streaming.Request}
     byPrimitive:     Array!{u32}     // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
     bytes:           u64             // Bytes of geometry written since the upload.
@@ -605,6 +616,8 @@ internal impl MeshStreaming
         .cutClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
+        .reservedBytes   = 0
+        .retiredUploads.clear()
         .hasClusters     = false
         .clusterRevision += 1
         .clusterActivity += 1
@@ -1019,28 +1032,37 @@ internal impl MeshStreaming
         return true
     }
 
+    // Retires the buffers of a cancelled delivery or of an unfinished incremental upload.
+    mtd retireGeometry(mesh: maybe *StreamedMesh, request: Streaming.Request)
+    {
+        if .transfer.request == request
+        {
+            if .transfer.sequence
+            {
+                .reservedBytes += .transfer.buffers.bytes
+                .retiredUploads.add({sequence: .transfer.sequence, bytes: .transfer.buffers.bytes})
+            }
+
+            .transfer.release()
+        }
+
+        if mesh and mesh.uploadSequence and mesh.uploadRequest == request
+        {
+            .retiredUploads.add({sequence: mesh.uploadSequence, bytes: mesh.uploadBuffers.bytes})
+            mesh.uploadBuffers.release(unwrap .transferDevice)
+            mesh.uploadRequest  = {}
+            mesh.uploadSequence = 0
+        }
+    }
+
     // Releases a request a primitive holds, and forgets its owner.
     mtd forget(request: Streaming.Request)
         where ends .loader
     {
         if request.isValid()
         {
-            if .transfer.request == request
-            {
-                .transfer.release()
-            }
-
-            if let owner = .owners.tryFind(request.id())
-            {
-                let mesh = ref .meshes[owner.value]
-                if mesh.uploadRequest == request
-                {
-                    mesh.uploadBuffers.release(unwrap .transferDevice)
-                    mesh.uploadRequest  = {}
-                    mesh.uploadSequence = 0
-                }
-            }
-
+            let owner = .owners.tryFind(request.id())
+            .retireGeometry(owner ? ref .meshes[owner.value] : null, request)
             .owners.remove(request.id())
             .loader.release(request)
         }
@@ -2317,8 +2339,8 @@ impl Renderer
     //
     // Geometry uploaded with the scene, primitives drawn whole, and required base levels
     // take priority. Finer levels compete for the remaining bytes by screen need, with
-    // resident levels weighted twice as heavily. A drawn primitive releases levels finer than the
-    // screen needs. When the budget shrinks, the least needed levels are released first and
+    // resident levels weighted twice as heavily. An in-flight upload reserves its eventual
+    // geometry bytes. A drawn primitive releases levels finer than the screen needs. When the budget shrinks, the least needed levels are released first and
     // reloaded when the screen needs them and the budget has room. A primitive outside all
     // views keeps its levels until their memory is needed elsewhere. Images have a separate budget
     // ([[Prism.Renderer.setImageMemoryBudget]]). The budget set holds until
@@ -2823,13 +2845,50 @@ internal impl Renderer
     }
 
     // Reports whether geometry no view asks for may leave to make room for others.
-    mtd const isMeshMemoryTight()->bool => .meshResidentBytes() > .meshMemoryBudget - .meshMemoryBudget / 8
+    mtd const isMeshMemoryTight()->bool => .meshAdmissionBytes() > .meshMemoryBudget - .meshMemoryBudget / 8
 
     // Returns resident geometry bytes, including scene uploads, streamed whole meshes and levels.
     mtd const meshResidentBytes()->u64
     {
         let whole = .meshStreaming ? .meshStreaming.wholeBytes : 0
         return .eagerMeshBytes + .meshLevelBytes + whole
+    }
+
+    // Counts the resident geometry and the space already promised to transfers.
+    mtd const meshAdmissionBytes()->u64
+    {
+        let transfers = .meshStreaming ? .meshStreaming.reservedBytes + .meshStreaming.transfer.buffers.bytes : 0
+        return .meshResidentBytes() + transfers
+    }
+
+    mtd const meshUploadFits(bytes: u64)->bool
+    {
+        let used = .meshAdmissionBytes()
+        return used <= .meshMemoryBudget and bytes <= .meshMemoryBudget - used
+    }
+
+    // A transfer cancelled before submission still holds its allocation while the worker may use it.
+    mtd collectRetiredMeshUploads(streaming: *MeshStreaming, device: *VulkanDevice)
+    {
+        var kept = 0_u64
+        for upload in streaming.retiredUploads
+        {
+            if not device.streamDone(upload.sequence)
+            {
+                streaming.retiredUploads[kept] = upload
+                kept += 1
+                continue
+            }
+
+            if upload.page.chunk != ClusterPagePool.NoChunk
+            {
+                .clusterPages.release(.device, upload.page)
+            }
+
+            streaming.reservedBytes -= upload.bytes
+        }
+
+        streaming.retiredUploads.resize(kept)
     }
 
     // Drops the resident levels of each primitive finer than the level its plan gives it, its
@@ -2920,15 +2979,14 @@ internal impl Renderer
                 }
 
                 let buffers = mesh.uploadBuffers
+                streaming.reservedBytes -= buffers.bytes
                 mesh.uploadBuffers  = {}
                 mesh.uploadSequence = 0
                 mesh.uploadRequest  = {}
                 return buffers
             }
 
-            mesh.uploadBuffers.release(.device)
-            mesh.uploadSequence = 0
-            mesh.uploadRequest  = {}
+            streaming.retireGeometry(mesh, mesh.uploadRequest)
         }
 
         let room = .meshUploadRoom(deref spent)
@@ -2976,6 +3034,11 @@ internal impl Renderer
                 transfer.level   = level
             }
 
+            if vulkan
+            {
+                transfer.sequence = vulkan.transferSequence()
+            }
+
             try transfer.write(view, room, spent, ref streaming.bytes)
             if transfer.progress != transfer.buffers.bytes
             {
@@ -2993,10 +3056,30 @@ internal impl Renderer
             mesh.uploadRequest       = delivery.request
             mesh.uploadLevel         = level
             mesh.uploadSequence      = vulkan.transferSequence()
+            streaming.reservedBytes += buffers.bytes
             return {}
         }
 
         return buffers
+    }
+
+    // A level already filling its buffers spends no new bytes. If the budget shrinks, keep
+    // the request for a later attempt and let its old buffers retire before spending their bytes.
+    private mtd admitMeshRefinement(streaming: *MeshStreaming, mesh: *StreamedMesh, delivery: MeshDelivery, level: u32, bytes: u64)->bool
+    {
+        if streaming.transfer.matches(delivery.request, level) or
+           (mesh.uploadSequence and mesh.uploadRequest == delivery.request and mesh.uploadLevel == level)
+        {
+            if .meshUploadFits(0)
+            {
+                return true
+            }
+
+            streaming.retireGeometry(mesh, delivery.request)
+            return false
+        }
+
+        return .meshUploadFits(bytes)
     }
 
     // Writes a ready level, a whole geometry, or the next levels of a cold cook. A partial
@@ -3013,15 +3096,11 @@ internal impl Renderer
         {
             let slot     = ref streamed.levels[delivery.level]
             let geometry = try geometryOf(streaming.loader.data(slot.request))
-            if streaming.planner and delivery.level < streamed.proxy
+            if delivery.level < streamed.proxy and
+               ((streaming.planner and delivery.level < streamed.target) or
+                not .admitMeshRefinement(streaming, streamed, delivery, delivery.level, geometry.view.byteCount()))
             {
-                let resident = .meshResidentBytes()
-                if delivery.level < streamed.target or
-                   resident >= .meshMemoryBudget or
-                   geometry.view.byteCount() > .meshMemoryBudget - resident
-                {
-                    return
-                }
+                return
             }
 
             let buffers = try .uploadMeshGeometry(streaming, delivery, delivery.level, geometry.view, spent)
@@ -3120,7 +3199,7 @@ internal impl Renderer
                 }
 
                 let geometry = try geometryOf(cooked.parts[part])
-                if level < streamed.proxy and .meshResidentBytes() + geometry.view.byteCount() > .meshMemoryBudget
+                if level < streamed.proxy and not .admitMeshRefinement(streaming, streamed, delivery, cast(u32, level), geometry.view.byteCount())
                 {
                     break
                 }

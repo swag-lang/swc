@@ -28,7 +28,7 @@ struct MeshCluster
 impl MeshCluster
 {
     // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
-    mtd const poolBytes()->u64 => .resident ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
+    mtd const poolBytes()->u64 => .resident or .uploadSequence ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
 }
 
 // A group of the hierarchy: the clusters it merged are its children.
@@ -922,7 +922,7 @@ private impl Renderer
             return
         }
 
-        var resident = 0_u64
+        var candidateBytes = 0_u64
         .meshClusterKeys.clear()
         for ref load, number in streaming.clusterDemand
         {
@@ -939,16 +939,16 @@ private impl Renderer
                 continue
             }
 
-            if cluster.resident
+            if cluster.resident or cluster.uploadSequence
             {
-                resident += cluster.place.bytes
+                candidateBytes += cluster.place.bytes
             }
 
             .meshClusterKeys.add((cast(u64, ~orderedBits(cluster.priority)) << 32) | number)
         }
 
-        let classic   = .meshResidentBytes() - resident
-        var remaining = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
+        let alreadyUsed = .meshAdmissionBytes() - candidateBytes
+        var remaining = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
         var full      = false
         Slice.sort(.meshClusterKeys.toSlice())
         for key in .meshClusterKeys
@@ -1089,7 +1089,7 @@ private impl Renderer
 
         if cluster.uploadSequence
         {
-            .clusterPages.release(.device, cluster.place)
+            streaming.retiredUploads.add({sequence: cluster.uploadSequence, bytes: cluster.place.bytes, page: cluster.place})
             cluster.place = {}
             cluster.uploadSequence = 0
         }
@@ -1181,10 +1181,22 @@ private impl Renderer
             let device = expect cast(*VulkanDevice, .device)
             if device.streamDone(cluster.uploadSequence)
             {
+                if not .meshUploadFits(0)
+                {
+                    .dropMeshCluster(streaming, dag, number)
+                    return
+                }
+
+                streaming.reservedBytes -= cluster.place.bytes
                 cluster.uploadSequence = 0
                 .publishMeshCluster(streaming, mesh, number)
             }
 
+            return
+        }
+
+        if not .meshUploadFits(cluster.poolBytes())
+        {
             return
         }
 
@@ -1221,7 +1233,8 @@ private impl Renderer
 
             try keepStreamRead(device, ref streaming.loader, cluster.request)
             cluster.place = try .clusterPages.place(.device, data)
-            cluster.uploadSequence = device.transferSequence()
+            cluster.uploadSequence   = device.transferSequence()
+            streaming.reservedBytes += cluster.place.bytes
             return
         }
 

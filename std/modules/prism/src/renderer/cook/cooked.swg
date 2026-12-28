@@ -25,6 +25,25 @@ func cookerOf(name: string)->Cook.Cooker => {name: name, version: CookedLayout}
 // parameter of every key of Prism, so that another build cooks again.
 func buildIdentity()->String => Format.toString("swc %.%.%", #swcversion, #swcrevision, #swcbuildnum)
 
+// Simplification and page packing use native floating-point code. Code generation
+// policies can change rounded costs and the resulting geometry with the same compiler.
+private struct GeometryCookCodegen
+{
+    modes:     [9] u32
+    optimizer: Swag.Build.Optimizer
+}
+
+private const GeometryBackend = #run Swag.compiler().getBuildCfg()!.backend
+private const GeometryCodegen = GeometryCookCodegen{
+    modes: [cast(u32, GeometryBackend.optimLevel), cast(u32, GeometryBackend.vectorize), cast(u32, GeometryBackend.inlineMode),
+            cast(u32, GeometryBackend.math.fma), cast(u32, GeometryBackend.math.noNaN), cast(u32, GeometryBackend.math.noInf),
+            cast(u32, GeometryBackend.math.noSignedZero), cast(u32, GeometryBackend.math.unsafe), cast(u32, GeometryBackend.math.approxFunc)],
+    optimizer: GeometryBackend.optimizer}
+
+// The policy words are part of each geometry key, along with the compiler version.
+func geometryCookCodegen()->[..] const u8
+    => Swag.makeSlice(cast([*] const u8, ref GeometryCodegen), #sizeof(GeometryCookCodegen))
+
 // Returns the payload of resource `name` of section `section` in the pack file `path`, empty when
 // there is no such file, or when it is not a pack, was written by another cooker, under another
 // key, without that resource, or is damaged.

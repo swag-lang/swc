@@ -112,10 +112,8 @@ impl Renderer
                     continue
                 }
 
-                let resident = .meshResidentBytes()
-                let fits     = resident < .meshMemoryBudget and cluster.poolBytes() <= .meshMemoryBudget - resident
                 if room and
-                   fits and
+                   .meshUploadFits(cluster.poolBytes()) and
                    mesh.pack and
                    not mesh.clustersFailed and
                    mesh.priority > 0 and
@@ -142,16 +140,16 @@ impl Renderer
             return
         }
 
-        var resident = 0_u64
+        var candidateBytes = 0_u64
         planner.entries.clear()
         planner.order.clear()
         for load in streaming.clusterDemand
         {
             let mesh    = ref streaming.meshes[load.mesh]
             let cluster = ref mesh.clusters.clusters[load.cluster]
-            if cluster.resident
+            if cluster.resident or cluster.uploadSequence
             {
-                resident += cluster.place.bytes
+                candidateBytes += cluster.place.bytes
             }
 
             // Inactive or failed pages go after the last eligible page and are retired.
@@ -164,8 +162,8 @@ impl Renderer
             planner.entries.add({load, eligible ? cluster.poolBytes() : Swag.U64.Max, cluster.resident})
         }
 
-        let classic  = .meshResidentBytes() - resident
-        let capacity = classic < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - classic) : 0
+        let alreadyUsed = .meshAdmissionBytes() - candidateBytes
+        let capacity = alreadyUsed < .meshMemoryBudget ? Math.min(room, .meshMemoryBudget - alreadyUsed) : 0
         planner.revision = streaming.clusterRevision
         planner.running  = true
         scheduler.submit(ref planner.work, func|planner, scheduler, capacity|()

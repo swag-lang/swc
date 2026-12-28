@@ -139,7 +139,12 @@ func whiteFurnace()->Pixel.Image
         scene.decals.add(Prism.Decal{boxToWorld: layer, material: 2})
     }
 
-    scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    // Paint order crosses a packed reference row in the middle projector stack.
+    for _ in 5
+    {
+        scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    }
+
     let upper = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 27)
     Swag.require(upper.r > 150 and upper.g < 100 and upper.b < 100)
     scene.decals.add(Prism.Decal{boxToWorld: box, material: 2})

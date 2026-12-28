@@ -604,7 +604,10 @@ private func wetnessAt(sources: U32x4, place: F32x3)->f32
 
 // The materials that the scene projects on its surfaces.
 //
-// Their table has a header, which places a grid of 16 by 16 cells, the range of the list of each cell, then the lists and the decals.
+// The header gives the grid origin, cells per meter, dimensions and conservative world bounds.
+const DecalGridHeaderRows = 5_u32
+const DecalIndicesPerRow  = 4_u32
+
 private struct Decal
 {
     depth, v, u: F32x4     // Rows of the inverse projection.
@@ -617,19 +620,30 @@ private func sampleDecal(map: U32x2, uv, dx, dy: F32x2)->F32x4
     return Swag.Shader.sampleGradient(textureAt(map.x), samplerAt(map.y), uv, dx, dy)
 }
 
+func decalCandidates(rows: [*] const F32x4, place: F32x3)->U32x2
+{
+    if Swag.vecAny(place < rows[3].xyz) or Swag.vecAny(place > rows[4].xyz)
+    {
+        return [0, 0]
+    }
+
+    let size  = rows[2].xyz
+    let cell  = cast(U32x3, clamp((place - rows[0].xyz) * rows[1].xyz, splat3(0), size - 1))
+    let index = (cell.z * cast(u32, size.y) + cell.y) * cast(u32, size.x) + cell.x
+    return (cast #bit (U32x4, rows[DecalGridHeaderRows + index])).xy
+}
+
 impl SurfaceCore
 {
     // Puts the decals of `table` that cover `place` on the surface. `dx` and `dy` are the derivatives of the place.
     mtd projectDecals(table, materialTable: u32, place, face, dx, dy: F32x3)
     {
-        // The grid has its origin, its cells by meter and their counts, then the lists of the cells.
         let rows  = bufferAt!{F32x4}(table)
-        let size  = rows[2].xyz
-        let cell  = cast(U32x3, clamp((place - rows[0].xyz) * rows[1].xyz, splat3(0), size - 1))
-        let range = cast #bit (U32x4, rows[3 + (cell.z * cast(u32, size.y) + cell.y) * cast(u32, size.x) + cell.x])
+        let range = decalCandidates(rows, place)
         for i in range.x until range.y
         {
-            let decal        = cast(*const Decal, ref rows[cast #bit (u32, rows[i].x)])
+            let indices      = cast #bit (U32x4, rows[i / DecalIndicesPerRow])
+            let decal        = cast(*const Decal, ref rows[indices[i % DecalIndicesPerRow]])
             let at           = withAlpha(place, 1)
             let u            = decal.u
             let v            = decal.v

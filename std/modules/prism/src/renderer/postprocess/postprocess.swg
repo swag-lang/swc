@@ -60,7 +60,7 @@ impl PostProcess
 {
     const SourceSwag = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
 
-    // The compute shaders, in both languages.
+    // The compute stages of the optional effects.
     const BloomShaders = ShaderSources{
         compute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
         name: "bloom.comp"}
@@ -94,9 +94,6 @@ impl PostProcess
         return features.compute and features.storageBuffers
     }
 
-    // Reports whether `create` made the passes.
-    mtd const isCreated()->bool => .sourcePipeline.isValid()
-
     // Returns the description of the pass that halves the scene color into the source.
     func sourceDesc()->PipelineDesc
     {
@@ -107,48 +104,98 @@ impl PostProcess
                 pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 
-    // Starts building the pipelines of the passes on the shared task pool of `device`.
-    internal func preparePipelines(device: *VulkanDevice)
-        where ends any DebugDraw.Hud.groups
-        where ends device
+    private func requestCompute(device: IDevice, deferred: maybe *VulkanDevice, shaders: ShaderSources, pushBytes: u32)->PipelineHandle fail
     {
-        device.preparePipeline(sourceDesc())
-        for shaders in [BloomShaders, HistogramShaders, LocalShaders, ResolveShaders]
+        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: pushBytes}
+        return deferred ? deferred.adoptCompute(desc) : try device.createComputePipeline(desc)
+    }
+
+    private mtd createMeteringBuffers(device: IDevice) fail
+    {
+        var bins: [HistogramBins] u32
+        let histogram = try device.createBuffer(BufferDesc{size: #sizeof(bins), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref bins[0]), #sizeof(bins)))
+        defer #fail device.destroyBuffer(histogram)
+        let histogramEntry = try device.createBufferDescriptor(histogram, 0, 0)
+        defer #fail device.destroyDescriptor(histogramEntry)
+
+        let state = Vector4{0, 1, 0, 0}
+        let exposure = try device.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref state), #sizeof(Vector4)))
+        defer #fail device.destroyBuffer(exposure)
+        let exposureEntry = try device.createBufferDescriptor(exposure, 0, 0)
+
+        .histogram      = histogram
+        .histogramEntry = histogramEntry
+        .exposure       = exposure
+        .exposureEntry  = exposureEntry
+    }
+
+    // Requests only the pipelines used by this view. The graph can draw with the
+    // stages already available while a deferred pipeline cooks.
+    mtd prepareFrame(device: IDevice, width, height: u32, settings: RenderSettings, deferred: maybe *VulkanDevice = null) fail
+    {
+        .prepare(width, height, settings.bloom)
+        let bloom = .levels.count > 1
+        let meter = settings.autoExposure.enabled
+        if not bloom and not meter
         {
-            device.prepareComputePipeline({shaders: shaders})
+            return
+        }
+
+        if not .sourcePipeline.isValid()
+        {
+            .sourcePipeline = deferred ? deferred.adoptGraphics(sourceDesc()) : try device.createPipeline(sourceDesc())
+        }
+
+        if bloom and not .bloomPipeline.isValid()
+        {
+            .bloomPipeline = try requestCompute(device, deferred, BloomShaders, cast(u32, #sizeof(Shading.BloomPush)))
+        }
+
+        if meter
+        {
+            if not .histogramPipeline.isValid()
+            {
+                .histogramPipeline = try requestCompute(device, deferred, HistogramShaders, cast(u32, #sizeof(Shading.HistogramPush)))
+            }
+
+            if not .resolvePipeline.isValid()
+            {
+                .resolvePipeline = try requestCompute(device, deferred, ResolveShaders, cast(u32, #sizeof(Shading.ExposurePush)))
+            }
+
+            if settings.autoExposure.localStrength > 0 and not .localPipeline.isValid()
+            {
+                .localPipeline = try requestCompute(device, deferred, LocalShaders, cast(u32, #sizeof(Shading.LocalExposurePush)))
+            }
+        }
+
+        let meterReady = meter and .histogramPipeline.isValid() and .resolvePipeline.isValid()
+        if not .sourcePipeline.isValid() or (not meterReady and (not bloom or not .bloomPipeline.isValid()))
+        {
+            return
+        }
+
+        if not .sampler.isValid()
+        {
+            let sampler = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+            defer #fail
+            {
+                device.destroyDescriptor(.samplerEntry)
+                device.destroySampler(sampler)
+                .samplerEntry = {}
+                .sampler      = {}
+            }
+            .samplerEntry = try device.createSamplerDescriptor(sampler)
+            .sampler      = sampler
+        }
+
+        if meterReady and not .exposure.isValid()
+        {
+            try .createMeteringBuffers(device)
         }
     }
 
-    // Compiles the pipelines and creates the metering buffers on `device`.
-    func create(device: IDevice)->PostProcess fail
-    {
-        var result: #returntype
-        defer #fail result.release(device)
-
-        result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline  = try device.createComputePipeline({shaders: BloomShaders,
-                                                                  pushConstantBytes: cast(u32, #sizeof(Shading.BloomPush))})
-        result.histogramPipeline = try device.createComputePipeline({shaders: HistogramShaders,
-                                                                     pushConstantBytes: cast(u32, #sizeof(Shading.HistogramPush))})
-        result.localPipeline = try device.createComputePipeline({shaders: LocalShaders,
-                                                                 pushConstantBytes: cast(u32, #sizeof(Shading.LocalExposurePush))})
-        result.resolvePipeline = try device.createComputePipeline({shaders: ResolveShaders,
-                                                                   pushConstantBytes: cast(u32, #sizeof(Shading.ExposurePush))})
-
-        result.sampler      = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
-        result.samplerEntry = try device.createSamplerDescriptor(result.sampler)
-
-        var bins: [HistogramBins] u32
-        result.histogram      = try device.createBuffer(BufferDesc{size: #sizeof(bins), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref bins[0]), #sizeof(bins)))
-        result.histogramEntry = try device.createBufferDescriptor(result.histogram, 0, 0)
-
-        let state = Vector4{0, 1, 0, 0}
-        result.exposure      = try device.createBuffer(BufferDesc{size: #sizeof(Vector4), usage: .Storage | .CopySource}, Swag.makeSlice(cast([*] const u8, ref state), #sizeof(Vector4)))
-        result.exposureEntry = try device.createBufferDescriptor(result.exposure, 0, 0)
-        return result
-    }
-
-    // Releases what `create` made.
+    // Releases the stages and resources created by `prepareFrame`.
     mtd release(device: IDevice)
     {
         device.destroyDescriptor(.samplerEntry)
@@ -173,6 +220,7 @@ impl PostProcess
         .histogramPipeline = {}
         .localPipeline     = {}
         .resolvePipeline   = {}
+        .resetExposure()
     }
 
     // Returns the bloom levels of a scene color of `width` by `height`, at most `wanted`: level
@@ -217,10 +265,11 @@ impl PostProcess
         where ends graph
         where ends recorders
     {
-        let auto     = settings.autoExposure
-        let bloom    = settings.bloom.intensity > 0 and .levels.count > 1
-        let metering = auto.enabled
-        if auto.enabled
+        let auto        = settings.autoExposure
+        let sourceReady = .sourcePipeline.isValid() and .sampler.isValid()
+        let bloom       = sourceReady and .bloomPipeline.isValid() and settings.bloom.intensity > 0 and .levels.count > 1
+        let metering    = sourceReady and .exposure.isValid() and auto.enabled
+        if metering
         {
             output.constants.shadowRange = auto.shadowRange
             let gain  = auto.colorGain
@@ -290,7 +339,7 @@ impl PostProcess
             graph.write(metered, output.exposure)
             recorders.add(ref .exposurePass)
 
-            if auto.localStrength > 0
+            if auto.localStrength > 0 and .localPipeline.isValid()
             {
                 let width  = (level.width + LocalMapStep - 1) / LocalMapStep
                 let height = (level.height + LocalMapStep - 1) / LocalMapStep

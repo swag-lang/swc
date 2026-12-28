@@ -75,13 +75,14 @@ internal enum StreamedStage
     Failed       // It could not be read or decoded: what is resident stays.
 }
 
-// What the decode of a range of KTX2 levels needs, captured by value by its closure.
+// What the decode of a range of KTX2 levels reads from the request parameters.
 internal struct LevelDecode
 {
     first:       u32                    // Largest level of the range.
     count:       u32                    // Levels of the range, down to the smallest.
     format:      TextureFormat          // Representation selected for the whole chain.
     compression: TextureCompression    // Block format universal textures are transcoded to.
+    options:     Pixel.DecodeOptions     // Limits inherited from the import.
 }
 
 // Head of the data a decode delivers, followed by the levels, largest first, as the device
@@ -520,6 +521,8 @@ internal impl ImageStreaming
             }
         }
 
+        image.cook.maxPixels       = file.maxPixels
+        image.cook.maxDecodedBytes = file.maxDecodedBytes
         if active
         {
             .active.add(index)
@@ -573,9 +576,10 @@ internal impl ImageStreaming
 
         var desc = .fileRead(image)
         desc.priority = .headPriority(image)
+        desc.parameters = image.cook.decodeParameters()
         desc.decode   = func(context: *Streaming.DecodeContext) fail
         {
-            try decodeWhole(context)
+            try decodeWhole(context, TextureCook.fromDecode(context))
         }
 
         if image.cook.enabled
@@ -583,7 +587,6 @@ internal impl ImageStreaming
             // ImageStreaming waits for its decodes before releasing their shared encoder.
             let streaming = me
             trackViewCook(ref desc, .activity, .Textures, retry)
-            desc.parameters = image.cook.decodeParameters()
             desc.decode = func|streaming|(context: *Streaming.DecodeContext) fail
             {
                 let cook     = TextureCook.fromDecode(context)
@@ -645,6 +648,14 @@ internal impl ImageStreaming
         if needed
         {
             .requestHead(image, needed)
+            return
+        }
+
+        catch image.cook.checkOutput(cast(s32, levels.levelWidth(0)), cast(s32, levels.levelHeight(0)))
+        {
+            .loader.release(image.head)
+            image.head  = {}
+            image.stage = .Failed
             return
         }
 
@@ -861,10 +872,13 @@ internal impl ImageStreaming
 
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
-        let job    = LevelDecode{first, count, image.levels.format, .compression}
-        let decode = func|job|(context: *Streaming.DecodeContext) fail
+        let job    = LevelDecode{first, count, image.levels.format, .compression, image.cook.decodeOptions()}
+        let decode = func(context: *Streaming.DecodeContext) fail
         {
-            try decodeLevels(context, job)
+            var parameters: LevelDecode
+            Swag.assert(context.parameters.count == #sizeof(LevelDecode))
+            Memory.copy(ref parameters, context.parameters.buffer, #sizeof(LevelDecode))
+            try decodeLevels(context, parameters)
         }
 
         var desc = .fileRead(image)
@@ -872,6 +886,7 @@ internal impl ImageStreaming
         desc.size     = high - low
         desc.priority = .levelPriority(image, first, count)
         desc.after    = after
+        desc.parameters = Swag.makeSlice(cast([*] const u8, ref job), #sizeof(LevelDecode))
         desc.decode   = decode
         return .loader.request(desc)
     }
@@ -1075,8 +1090,9 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
         let bytes = Swag.makeSlice(context.input.buffer + (range.offset - base), range.size)
         if job.format != .Rgba8
         {
-            let target = transcodeTargetOf(job.compression)
-            var source = try levels.readCompressedLevel(metadata, level, bytes, {transcodeTarget: target})
+            var options = job.options
+            options.transcodeTarget = transcodeTargetOf(job.compression)
+            var source = try levels.readCompressedLevel(metadata, level, bytes, options)
             if blockFormatOf(source.format) != job.format or not source.turnTopDown()
             {
                 fail Errors.InvalidFormatError{"the KTX2 level disagrees with the planned block format"}
@@ -1086,7 +1102,7 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
         }
         else
         {
-            let image  = try levels.decodeLevel(metadata, level, bytes)
+            let image  = try levels.decodeLevel(metadata, level, bytes, job.options)
             var pixels = image.convertedSamplesTo(.RGBA8)
             pixels.flip()
             context.output.add(pixels.pixels.toSlice())
@@ -1098,9 +1114,10 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
 
 // Decodes a whole image file into RGBA8 texels, as [[Prism.Renderer.upload]] uploads a decoded
 // image: the device builds its levels.
-internal func decodeWhole(context: *Streaming.DecodeContext) fail
+internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook) fail
 {
-    let image  = try Pixel.Image.decode(context.input)
+    let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
+    try cook.checkOutput(image.width, image.height)
     var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()
     let head = StreamedLevels{TextureFormat.Rgba8, cast(u32, pixels.width), cast(u32, pixels.height), 0}

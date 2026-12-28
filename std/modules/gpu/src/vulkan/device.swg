@@ -234,10 +234,11 @@ struct VulkanDevice
     uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
     captureTransfers:       bool
     streamSequence:         u64
-    streamCompleted:        u64
+    streamCompleted:        u64            // Last successful transfer the owner can publish.
+    streamRetired:          u64            // Last transfer that stopped using its staging and resources.
     streamTimeline:         VkSemaphore
     streamSubmitted:        u64
-    streamFailure:          String
+    streamFailure:          Swag.Error
     flightLog:              VulkanFlightLog
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:            maybe *VulkanStreamBatch
@@ -249,6 +250,7 @@ struct VulkanDevice
     streamBatches:          Array!{maybe *VulkanStreamBatch}
     streamReleased:         Array!{maybe *VulkanStreamBatch}
     streamChunks:           Array!{VulkanStreamChunk}
+    streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
@@ -298,8 +300,13 @@ impl VulkanDevice
         .streamDraft!.payloads.add(#move bytes)
     }
 
-    // Reports whether any background transfer or non-warmup proxy work remains.
-    mtd const hasTransferWork()->bool => not .streamBatches.isEmpty() or not .imagePreparations.isEmpty()
+    // Reports whether uploads or their deferred resource releases still need service.
+    mtd const hasTransferWork()->bool
+    {
+        return not .streamBatches.isEmpty() or not .streamReleased.isEmpty() or
+               not .imagePreparations.isEmpty() or not .imageRetirements.isEmpty() or
+               .streamGarbage != 0
+    }
 
     mtd const hasRetiringProxyWork()->bool
     {

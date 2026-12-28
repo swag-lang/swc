@@ -61,6 +61,13 @@ private func giveSourceStaging(block: StagingBlock)
     g_SourceStaging.trim(SourceStagingLimit)
 }
 
+// Temporary bytes beside the read's destination, before and after the storage callback.
+internal struct ReadStaging
+{
+    reading:  u64
+    decoding: u64
+}
+
 // One read of a [[Prism.Streaming.Pack.Source]] and the read of its chunks.
 #[Swag.NoDoc,
   Swag.NoCopy]
@@ -139,6 +146,45 @@ impl Source
         discard .pendingReads.sub(count)
     }
 
+    internal mtd const readStaging(read: *const Read)->ReadStaging
+    {
+        let index    = .packIndex()
+        let resource = index.find(read.resource)
+        if resource == NoResource or not fitsResource(read, index.resources[resource].size)
+        {
+            return {}
+        }
+
+        let entry = index.resources[resource]
+        let end   = read.offset + read.size
+        let first = index.chunkAt(entry, read.offset)
+        let last  = index.chunkAt(entry, end - 1)
+        if .readsInPlace(read, first, last)
+        {
+            return {}
+        }
+
+        let span = storedSpan(index, first, last)
+        let head = index.chunks[first]
+        let tail = index.chunks[last]
+        var scratch = 0_u64
+        if read.offset != index.chunkStarts[first] and Index.codecOf(head.codec) == .Zstd
+        {
+            scratch = head.outputSize
+        }
+
+        if end != index.chunkStarts[last] + tail.outputSize and Index.codecOf(tail.codec) == .Zstd
+        {
+            scratch = Math.max(scratch, tail.outputSize)
+        }
+
+        // Completion copies the stored span before giving back the aligned source block.
+        // On the decode worker, a partial compressed chunk can need a whole output chunk.
+        let storage  = StagingArena.capacityFor(span.size)
+        let decoding = Cook.addWorkingBytes(span.size, scratch, 1)
+        return {Cook.addWorkingBytes(span.size, Math.max(storage, scratch), 1), decoding}
+    }
+
     // Returns the index of the pack.
     mtd const packIndex()->*const Index => .borrowedIndex orelse ref .index
 
@@ -213,11 +259,7 @@ impl ISource for Source
             }
 
             let entry = index.resources[resource]
-            if read.codec != .None or
-               read.offset > entry.size or
-               read.size > entry.size - read.offset or
-               not read.size or
-               read.size > read.destination.count
+            if not fitsResource(read, entry.size) or read.size > read.destination.count
             {
                 read.setFailed("the range is outside the pack resource")
                 failed.add(read)
@@ -228,25 +270,24 @@ impl ISource for Source
             let first = index.chunkAt(entry, read.offset)
             let last  = index.chunkAt(entry, read.offset + read.size - 1)
 
-            let start = index.chunks[first].fileOffset
-            let end   = index.chunks[last].fileOffset + index.chunks[last].storedSize
-            let job   = Memory.new!{SourceRead}()
+            let span = storedSpan(index, first, last)
+            let job  = Memory.new!{SourceRead}()
             job.outer       = read
             job.completions = completions
             job.firstChunk  = first
             job.lastChunk   = last
-            job.inPlace     = (read.borrowedDestination or .directLocalRead) and .storesContiguously(read, first, last)
+            job.inPlace     = .readsInPlace(read, first, last)
             if not job.inPlace
             {
-                job.block = takeSourceStaging(end - start)
+                job.block = takeSourceStaging(span.size)
             }
 
             with job.stored
             {
                 .resource       = String.from(me.path)
-                .offset         = start
-                .size           = end - start
-                .outputSize     = end - start
+                .offset         = span.offset
+                .size           = span.size
+                .outputSize     = span.size
                 .destination    = job.inPlace ? read.destination : job.block.bytes(job.block.capacity)
                 .owner          = cast(*void, job)
                 .transientFile  = me.transientFile
@@ -287,6 +328,19 @@ private impl Source
             discard .callbackReady.raise()
         }
     }
+
+    func fitsResource(read: *const Read, size: u64)->bool
+        => read.codec == .None and read.size != 0 and read.offset <= size and read.size <= size - read.offset
+
+    func storedSpan(index: *const Index, first, last: u32)->struct {offset, size: u64}
+    {
+        let start = index.chunks[first].fileOffset
+        let end   = index.chunks[last].fileOffset + index.chunks[last].storedSize
+        return {start, end - start}
+    }
+
+    mtd const readsInPlace(read: *const Read, first, last: u32)->bool
+        => (read.borrowedDestination or .directLocalRead) and .storesContiguously(read, first, last)
 
     // A read fits directly in the destination when it covers whole raw chunks with no file padding.
     mtd const storesContiguously(read: *const Read, first, last: u32)->bool

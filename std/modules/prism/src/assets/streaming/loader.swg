@@ -298,7 +298,7 @@ struct LoaderOptions
     {
         maxReadsInFlight:   u32 = 16                            // Reads given to sources and not yet harvested.
         maxDecodesInFlight: u32                                 // Decodes running at once; zero for one per processor.
-        stagingBudget:      u64 = 256 * 1024 * 1024             // Bytes of read and decoded data the loader holds before it stops starting reads; it also bounds the free staging memory kept beside them.
+        stagingBudget:      u64 = 256 * 1024 * 1024             // Staged data and read reservations allowed before admission pauses, including temporary decompression buffers.
         submitOnWorker:     bool                                // Whether to submit selected reads to sources on a dedicated thread. Manual loaders submit inside `pump`.
         manual:             bool                                // Whether requests advance only inside `pump`, decodes included, for deterministic tests.
         decodePriority:     Swag.TaskPriority = .Background     // Priority of the decodes on the runtime pool: `Normal` for loads a frame waits to show, which must not queue behind other background work.
@@ -455,9 +455,9 @@ struct LoaderStats
         waiting:          u32     // Loads read and waiting for their dependencies or a decode slot.
         decoding:         u32     // Decodes running.
         ready:            u32     // Loads ready or failed, held by their requests.
-        stagingBytes:     u64     // Bytes of read and decoded data held now.
-        peakStagingBytes: u64     // Most bytes held at once.
-        stagingCapacity:  u64     // Bytes of staging memory allocated, in use or kept for the next reads.
+        stagingBytes:     u64     // Staged data and reserved temporary read buffers.
+        peakStagingBytes: u64     // Largest simultaneous staging charge.
+        stagingCapacity:  u64     // Bytes allocated by the loader's staging arena, including its free blocks.
         bytesRead:        u64     // Stored bytes read since creation.
         completed:        u64     // Loads that became ready.
         failed:           u64     // Loads that failed.
@@ -488,6 +488,7 @@ struct LoadEntry
     work:               Work
     source:             maybe ISource
     pendingPack:        maybe *Pack.Source
+    packStaging:        Pack.ReadStaging
     decode:             maybe func||(*DecodeContext) fail
     meshBounds:         MeshBoundsInput
     drawBounds:         Array!{WorldBox}
@@ -1039,7 +1040,7 @@ impl Loader
         }
 
         let room = .options.stagingBudget - Math.min(.statistics.stagingBytes, .options.stagingBudget)
-        return readStagingBytes(.readQueue[0]) > room and not .fittingRead(room)
+        return readStaging(.readQueue[0]).charged > room and not .fittingRead(room)
     }
 
     // Lets an inactive owner release free staging blocks. In-flight reads and decodes
@@ -1358,6 +1359,7 @@ private impl Loader
                 {
                     pack.holdPendingRead()
                     entry.pendingPack = pack
+                    entry.packStaging  = pack.readStaging(ref entry.read)
                 }
             }
 
@@ -1621,6 +1623,7 @@ private impl Loader
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
+        entry.packStaging = {}
         .updateSharedStaging(charged, 0)
         entry.error.clear()
         entry.failOnRead  = false
@@ -1787,6 +1790,8 @@ private impl Loader
 
         entry.skipped = null
         .releasePendingPack(entry)
+        entry.read.stored.free()
+        entry.read.chunks.free()
         .releaseStaged(entry)
         entry.output.free()
         .chargeStaging(entry, 0)
@@ -1853,7 +1858,7 @@ private impl Loader
             var entry = .readQueue[0]
             let used  = .statistics.stagingBytes
             let room  = .options.stagingBudget - Math.min(used, .options.stagingBudget)
-            if used and readStagingBytes(entry) > room
+            if used and readStaging(entry).charged > room
             {
                 // Check the head again after each admission. Limit the search under the loader
                 // lock to nearby heap entries when the head cannot fit.
@@ -1921,7 +1926,7 @@ private impl Loader
 
                 let others = .statistics.stagingBytes - forDependents
                 let room   = .options.stagingBudget - Math.min(others, .options.stagingBudget)
-                if not others or readStagingBytes(chosen) <= room
+                if not others or readStaging(chosen).charged <= room
                 {
                     discard .startRead(chosen, batch, dependency: true)
                 }
@@ -1942,7 +1947,7 @@ private impl Loader
         for index in 1 until Math.min(.readQueue.count, SearchLimit)
         {
             let entry = .readQueue[index]
-            if (not chosen or .isBefore(entry, chosen)) and readStagingBytes(entry) <= room
+            if (not chosen or .isBefore(entry, chosen)) and readStaging(entry).charged <= room
             {
                 chosen = entry
             }
@@ -1951,19 +1956,40 @@ private impl Loader
         return chosen
     }
 
-    // A source that decompresses the read writes directly to the larger destination.
-    func readStagingBytes(entry: *const LoadEntry)->u64
+    // CPU inflation keeps the compressed block while allocating the output. Reserve both
+    // size classes at read admission so a decode can always finish beside other held data.
+    func readStaging(entry: *const LoadEntry)->struct {received, charged: u64}
     {
         let read = ref entry.read
-        return read.codec != .None and (unwrap entry.source).decompresses(read.codec) ? read.outputSize : read.size
+        if read.codec != .None and (unwrap entry.source).decompresses(read.codec)
+        {
+            return {read.outputSize, read.outputSize}
+        }
+
+        if read.codec == .Zstd
+        {
+            let input  = StagingArena.capacityFor(read.size)
+            let output = StagingArena.capacityFor(read.outputSize)
+            return {read.size, Cook.addWorkingBytes(input, output, 1)}
+        }
+
+        if entry.packStaging.reading
+        {
+            return {read.size, Cook.addWorkingBytes(packDestinationBytes(entry), entry.packStaging.reading, 1)}
+        }
+
+        return {read.size, read.size}
     }
+
+    func packDestinationBytes(entry: *const LoadEntry)->u64
+        => entry.read.borrowedDestination ? entry.read.size : StagingArena.capacityFor(entry.read.size)
 
     // Moves a queued entry to the reading state and adds its read to a batch.
     mtd startRead(entry: *LoadEntry, batch: *Array!{*Read}, dependency = false)->bool
     {
-        let received = readStagingBytes(entry)
-        let budget = .sharedStaging
-        if budget and not budget.reserve(unwrap .dispatcher, .stagingOwner, received, dependency)
+        let staging = readStaging(entry)
+        let budget  = .sharedStaging
+        if budget and not budget.reserve(unwrap .dispatcher, .stagingOwner, staging.charged, dependency)
         {
             return false
         }
@@ -1971,11 +1997,11 @@ private impl Loader
         .removeHeap(ref .readQueue, entry)
         if not entry.releaseDestination
         {
-            entry.staged = .staging.take(Math.max(received, 1))
+            entry.staged = .staging.take(Math.max(staging.received, 1))
             entry.read.destination = entry.staged.bytes(entry.staged.capacity)
         }
 
-        .chargeStaging(entry, received, reserved: budget != null)
+        .chargeStaging(entry, staging.charged, reserved: budget != null)
         entry.state         = .Reading
         .statistics.queued  -= 1
         .statistics.reading += 1
@@ -2231,8 +2257,12 @@ private impl Loader
                     continue
                 }
 
-                // Chunks the source left to check and decompress hold their stored bytes until the decode.
-                if read.chunks.count
+                // A pack no longer needs its I/O block once the stored bytes reach the loader.
+                if entry.packStaging.reading
+                {
+                    .chargeStaging(entry, Cook.addWorkingBytes(packDestinationBytes(entry), entry.packStaging.decoding, 1))
+                }
+                else if read.chunks.count
                 {
                     .chargeStaging(entry, entry.charged + read.stored.count)
                 }
@@ -2550,6 +2580,11 @@ private impl Loader
             else if context.retryMemory
             {
                 Swag.assert(entry.read.codec == .None and not entry.read.chunks.count and context.output.isEmpty())
+                if entry.packStaging.reading
+                {
+                    .chargeStaging(entry, packDestinationBytes(entry))
+                }
+
                 entry.state           = .Waiting
                 entry.memoryRevision  = context.memoryRevision
                 entry.memoryWaitIndex = .memoryWaits.count
@@ -2575,12 +2610,13 @@ private impl Loader
                     .releaseStaged(entry)
                     entry.staged       = inflated
                     entry.resultStaged = true
-                    .chargeStaging(entry, entry.read.outputSize)
+                    .chargeStaging(entry, inflated.capacity)
                 }
                 else
                 {
                     entry.resultStaged = entry.staged.memory != null
-                    .chargeStaging(entry, entry.read.outputSize)
+                    let retained = entry.packStaging.reading ? packDestinationBytes(entry) : entry.read.outputSize
+                    .chargeStaging(entry, retained)
                 }
 
                 entry.drawBounds = #move drawBounds

@@ -152,7 +152,7 @@ private func readVaryings(text: string, result: *Array!{Swag.Shader.Varying})->b
     var havePosition = false
     for word in Tokenize.split(text, ','_u8) where word.count != 0
     {
-        let parsed = catch StrConv.parseU64(word) { return false; }
+        let parsed = catch StrConv.parseU64(word) { return false }
         let bits = parsed.value
         if havePosition
         {

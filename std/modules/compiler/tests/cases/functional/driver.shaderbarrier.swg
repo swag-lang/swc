@@ -26,7 +26,10 @@ using Core
              #[Swag.Shader.Compute(4, 2)]
              func returned()
              {
-                 if Swag.Shader.globalInvocationId().y == 0 { return; }
+                 if Swag.Shader.globalInvocationId().y == 0
+                 {
+                     return
+                 }
                  Swag.Shader.workgroupBarrier()
              }
 
@@ -34,7 +37,10 @@ using Core
              func third()
              {
                  sync()
-                 if Swag.Shader.localInvocationIndex() % 2 == 1 { return; }
+                 if Swag.Shader.localInvocationIndex() % 2 == 1
+                 {
+                     return
+                 }
                  sync()
              }
 
@@ -48,7 +54,7 @@ using Core
              }
              """)
     let actual = work.run("sema -f bad.swg")
-    for item in ["11:13-14", "19:33-34", "27:9-10", "35:13-14"]
+    for item in ["11:13-14", "22:33-34", "33:9-10", "41:13-14"]
     {
         Swag.require(Utf8.contains(actual, Format.toString("bad.swg:%: error[sema_err_shader_refused]", item).toString()), actual.toString())
     }
@@ -77,7 +83,10 @@ using Core
              func valid(push: Push)
              {
                  let id = Swag.Shader.localInvocationId().x
-                 if Swag.Shader.workgroupId().x != 0 { return; }
+                 if Swag.Shader.workgroupId().x != 0
+                 {
+                     return
+                 }
                  if id % 2 == 0 { table[id] = 3 }
                  sync()
                  if id == 0 { Swag.Shader.memoryBarrier(.Workgroup) }

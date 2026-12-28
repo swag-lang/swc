@@ -138,7 +138,8 @@
                 var pixels: [100] u32
                 expect parallel for #gpu |ref pixels| cell in Swag.grid2(0, 7) { pixels[cell.index] = cell.x }
                 catch parallel for #gpu |ref pixels| cell in Swag.grid2(1, 1) { pixels[cell.index] = cell.y }
-                as error { Swag.require(error is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable)
+                    Swag.print("unavailable\n") }
                 Swag.registerParallelGridProvider(ref observe)
                 let grid = Swag.grid2(9, 7)
                 expect parallel for #gpu |ref pixels| cell in grid
@@ -146,7 +147,8 @@
                     pixels[cell.index] = 100 * cell.y + cell.x + cast(u32, cell.index)
                 }
                 catch parallel for #gpu |ref pixels| cell in Swag.grid2(65536, 65536) { pixels[cell.index] = cell.x }
-                as error { Swag.require(error is Swag.ParallelComputeRangeError); Swag.print("range\n") }
+                as error { Swag.require(error is Swag.ParallelComputeRangeError)
+                    Swag.print("range\n") }
             }
             """
     expectOutput(source, "unavailable\n9 7 63\nrange\n")
@@ -197,15 +199,19 @@
                 let shape = Swag.grid2(9, 7)
                 expect parallel for #gpu |ref a, const b| at in Swag.grid2(0, 7) { a[at.index] = b[at.index] }
                 catch parallel for #gpu |ref a, const b| at in shape { a[at.index] = b[at.index] }
-                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable)
+                    Swag.print("unavailable\n") }
                 Swag.registerParallelGridTransformProvider(ref observe)
                 expect parallel for #gpu |const b, ref a| at in shape { a[at.index] = b[at.index] ^ at.y }
                 catch parallel for #gpu |ref a, bits = mask(), const b| at in shape { a[at.index] = b[at.index] ^ bits }
-                as e { Swag.require(e is Swag.BaseError); Swag.print("failure\n") }
+                as e { Swag.require(e is Swag.BaseError)
+                    Swag.print("failure\n") }
                 catch parallel for #gpu |ref a, const src = a| at in shape { a[at.index] = src[at.index] }
-                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overlap\n") }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError)
+                    Swag.print("overlap\n") }
                 catch parallel for #gpu |ref a, const b| at in Swag.grid2(10, 7) { a[at.index] = b[at.index] }
-                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("bounds\n") }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError)
+                    Swag.print("bounds\n") }
                 Swag.require(calls == 2 and reads == 1)
             }
             """
@@ -257,9 +263,11 @@
                 parallel for |reduce count with +| _ in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 0) { count += 1 }
                 Swag.print(count, "\n")
                 catch parallel for || _ in Swag.grid3(65536, 32768, 2) { fail Swag.BaseError{"stop"} }
-                as e { Swag.require(e is Swag.BaseError); Swag.print("wide\n") }
+                as e { Swag.require(e is Swag.BaseError)
+                    Swag.print("wide\n") }
                 catch parallel for |reduce count with +| _ in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 2) { count += 1 }
-                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overflow\n") }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError)
+                    Swag.print("overflow\n") }
             }
             """
     expectOutput(source, "1 0 24 100 624\n276\nwide\noverflow\n")
@@ -298,13 +306,16 @@
                 let shape = Swag.grid3(5, 3, 7)
                 expect parallel for #gpu |ref a| at in Swag.grid3(0, 3, 7) { a[at.index] = at.z }
                 catch parallel for #gpu |ref a| at in shape { a[at.index] = at.z }
-                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable\n") }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable)
+                    Swag.print("unavailable\n") }
                 Swag.registerParallelVolumeProvider(ref observe)
                 expect parallel for #gpu |ref a| at in shape { a[at.index] = 100 * at.z + 10 * at.y + at.x }
                 catch parallel for #gpu |ref a| at in Swag.grid3(5, 3, 8) { a[at.index] = at.x }
-                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("bounds\n") }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError)
+                    Swag.print("bounds\n") }
                 catch parallel for #gpu |ref a| at in Swag.grid3(Swag.U32.Max, Swag.U32.Max, 2) { a[at.index] = at.x }
-                as e { Swag.require(e is Swag.ParallelComputeRangeError); Swag.print("overflow\n") }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError)
+                    Swag.print("overflow\n") }
             }
             """
     expectOutput(source, "unavailable\n5 3 7 105\nbounds\noverflow\n")

@@ -89,7 +89,8 @@
                 parallel for |ref b, const a| i in 15 { b[i] = a[i] + 1 }
                 parallel for |ref b, const a| i in 15 { b[i] = a[i + 1] }
                 parallel for |ref b, const a| i in 15 { b[i] = identity(a[i]) }
-                parallel for |ref b, const a| i in 15 { let v = a[i] + 1; b[i] = v ^ 3 }
+                parallel for |ref b, const a| i in 15 { let v = a[i] + 1
+                    b[i] = v ^ 3 }
                 parallel for |ref b, const a| i in 15 { b[i] = a[i] ^ (2 | 4) }
             }
             """

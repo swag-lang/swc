@@ -79,6 +79,8 @@ impl Renderer
     // in the same order and is reset at the start of the call. A failed view can leave issued
     // queue tickets in its entry. Wait for those tickets before reusing its targets. Only entries
     // marked [[Prism.ViewSubmissionStatus.Submitted]] name outputs from this batch.
+    // Batch validation checks whether visible transmissive surfaces can supply the pane depth
+    // required by any GPU particles in their view.
     mtd renderViews(world: *const RenderWorld, views: [..] const RenderView, submissions: [..] ViewSubmission = []) fail
     {
         for ref submission in submissions
@@ -153,8 +155,37 @@ impl Renderer
             }
         }
 
+        var particlesReady: Threading.TaskNode
+        for request, index in views where request.gpuParticles and request.gpuParticles.initialized
+        {
+            if gpuParticleRegion(request.gpuParticles, ref .cameraFrames[index]).isEmpty()
+            {
+                continue
+            }
+
+            // Use the cameras' culled draws and the primitive keys that also select the draw pipelines.
+            // Every view waits for this check so an incompatible consumer leaves its producers untouched.
+            particlesReady = .addDeviceJob(jobs, func|renderer, views, sampledDepth = features.sampledDepth|(_) fail
+            {
+                for particleView, viewIndex in views where particleView.gpuParticles and particleView.gpuParticles.initialized
+                {
+                    if not gpuParticleRegion(particleView.gpuParticles, ref renderer.cameraFrames[viewIndex]).isEmpty()
+                    {
+                        let state = unwrap renderer.stateOf(particleView.view)
+                        try renderer.validateGpuParticlePanes(state.drawItems.toSlice(), sampledDepth)
+                    }
+                }
+            })
+            .frameJobs.precede(prepare, particlesReady)
+            break
+        }
+
         var previous = .scheduleDrawTable(jobs, world, profiler, .drawTableSlot, culling)
         .frameJobs.precede(prepare, previous)
+        if particlesReady.isValid()
+        {
+            .frameJobs.precede(particlesReady, previous)
+        }
 
         var submitted    = 0_u64
         var bounds:         Bounds
@@ -188,6 +219,11 @@ impl Renderer
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)
+            }
+
+            if particlesReady.isValid() and request.gpuParticles and request.gpuParticles.initialized
+            {
+                .frameJobs.precede(cull, particlesReady)
             }
 
             // The view takes the renderer's state, prepares its draws, records and submits its

@@ -45,11 +45,14 @@ struct ImagePlanner
     scheduler: maybe *StreamingScheduler
     work:      Swag.Work
 
-    demand:      Array!{ImageDemand}
-    demandFrame: u64
-    sample:      Array!{ImageDemand}
-    sampleFrame: u64
-    edits:       Array!{ImageEdit}   // The device thread queues edits while the worker owns the image records.
+    demand:          Array!{ImageDemand}
+    demandFrame:     u64
+    sample:          Array!{ImageDemand}
+    sampleFrame:     u64
+    demanded:        Array!{u32}      // Only images touched by the current demand sample.
+    sampleCount:     u64
+    priorityChanged: bool
+    edits:           Array!{ImageEdit}   // The device thread queues edits while the worker owns the image records.
 
     ready:          bool
     budget:         u64
@@ -63,6 +66,46 @@ struct ImagePlanner
     cancelled:      Array!{*Gpu.VulkanImagePreparation}
     stats:          ImageStreamingStats
     nextStats:      ImageStreamingStats
+}
+
+impl ImagePlanner
+{
+    // Unchanged frames can publish a sample every draw. Only a change in coverage, scale or
+    // membership needs to wake a renderer that has already processed its last sample.
+    mtd const hasPendingInput()->bool
+    {
+        if .priorityChanged
+        {
+            return true
+        }
+
+        if .sampleFrame == .demandFrame
+        {
+            return false
+        }
+
+        if .demanded.count != .sampleCount
+        {
+            return true
+        }
+
+        for index in .demanded
+        {
+            if index >= .sample.count
+            {
+                return true
+            }
+
+            let before = ref .sample[index]
+            let after  = ref .demand[index]
+            if before.frame != .sampleFrame or before.scale != after.scale or before.coverage != after.coverage
+            {
+                return true
+            }
+        }
+
+        return false
+    }
 }
 
 impl ImageStreaming
@@ -172,8 +215,10 @@ impl ImageStreaming
         {
             swap(ref planner.sample, ref planner.demand)
             planner.sampleFrame = planner.demandFrame
+            planner.sampleCount = planner.demanded.count
         }
 
+        planner.priorityChanged = false
         .viewDemandOnly = viewDemandOnly
         .frame += 1
         let images    = me

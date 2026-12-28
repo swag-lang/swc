@@ -74,6 +74,7 @@ struct InfoSheet
     actionTop:        f32      // Top of the action, from the latest layout.
     fillHeight:       bool     // The host requests stable viewport height instead of fitting the content.
     contentHeight:    f32      // Body height before the window clips it to the available room.
+    glide:            RowGlide
     scrollOffset:     f32      // Portion of a long body already passed by the reader.
     late closeButton: *IconButton
 }
@@ -450,7 +451,7 @@ impl IWnd for InfoSheet
             }
 
         case .Wheel:
-            .scrollBy(-evt.delta.y * .themeMetrics().infoSheet_LineHeight * 3)
+            .scrollBy(-evt.delta.y * .themeMetrics().infoSheet_LineHeight * 3, Math.trunc(evt.delta.y) == evt.delta.y)
 
         default:
             break
@@ -494,10 +495,10 @@ impl IWnd for InfoSheet
             }
 
         case .PageUp:
-            .scrollBy(-page)
+            .scrollBy(-page, true)
 
         case .PageDown:
-            .scrollBy(page)
+            .scrollBy(page, true)
 
         case .Home:
             .scrollBy(-.scrollOffset)
@@ -752,6 +753,7 @@ impl InfoSheet
         }
 
         .pageIndex    = index
+        .app().animator.cancel(.glide.motion)
         .scrollOffset = 0
         .copyIndex    = Swag.U64.Max
         .updateCopyFocus()
@@ -954,6 +956,7 @@ impl InfoSheet
         .hotTab       = Swag.U64.Max
         .copyIndex    = Swag.U64.Max
         .focusPolicy  = .None
+        .app().animator.cancel(.glide.motion)
         .scrollOffset = 0
         .relayout()
     }
@@ -1277,15 +1280,14 @@ impl InfoSheet
     // Reports whether the glyph of the subject heads the sheet on its tile: no picture does.
     private mtd hasTile()->bool => not .subjectFile.isEmpty() and not (.picture.isValid() and .picturePage == .pageIndex)
 
-    private mtd scrollBy(delta: f32)
+    private mtd scrollBy(delta: f32, glide = false)
     {
-        let next = Math.clamp(.scrollOffset + delta, 0, Math.max(.contentHeight - .position.height, 0))
-        if next != .scrollOffset
+        let limit = Math.max(.contentHeight - .position.height, 0)
+        .glide.step(me, .scrollOffset, delta, limit, glide, func(sheet, value)
         {
-            .scrollOffset = next
-            .itf.onLayout()
-            .invalidate()
-        }
+            sheet.scrollOffset = value
+            sheet.itf.onLayout()
+        })
     }
 
     private mtd updateCopyFocus()

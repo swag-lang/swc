@@ -1405,13 +1405,21 @@ internal impl PdfView
             dy = target.y - PageMargin - top
         }
 
-        if dx == 0 and dy == 0
+        let position = .scroll.scrollPosition()
+        let next     = Math.Point{position.x + dx, position.y + dy}
+        if next == .scroll.scrollTarget()
         {
             return
         }
 
-        let position = .scroll.scrollPosition()
-        .scroll.setScrollPos(position.x + dx, position.y + dy)
+        if Math.abs(dx) <= viewport.x and Math.abs(dy) <= viewport.y
+        {
+            .scroll.smoothScrollTo(next)
+        }
+        else
+        {
+            .scroll.setScrollPos(next)
+        }
     }
 }
 

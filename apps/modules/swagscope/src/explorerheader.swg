@@ -328,19 +328,22 @@ impl Explorer
         }
     }
 
-    // Stands the two ways out of an empty filter result under the sentence that announces it.
+    // Keep recovery actions under the explanation, including on narrow panes.
     private mtd layoutEmptyActions()
     {
-        let empty = .listingMatchesRequest and
+        let vacant = .listingMatchesRequest and
                     not .treeMode and
                     not .showingPlaces() and
                     not .search.running and
                     not .failure.isLocallyVisible() and
-                    .shown.isEmpty() and
-                    (.filter.text().count != 0 or .hasKindFilter())
+                    .shown.isEmpty()
+        let empty = vacant and (.filter.text().count != 0 or .hasKindFilter())
+        let hidden = vacant and not empty and not .search.active and not .entries.isEmpty() and not .window.showHiddenItems
+        let entering = not .emptyClear.isLocallyVisible() and not .emptyReveal.isLocallyVisible()
+        .emptyReveal.show(hidden)
         .emptyBelow.show(empty and .filter.text().count != 0 and not .search.below and .canSearchBelow())
         .emptyClear.show(empty)
-        if not empty
+        if not empty and not hidden
         {
             return
         }
@@ -348,6 +351,7 @@ impl Explorer
         let text = appStrings()
         .emptyBelow.setQuietText(text.explore_SearchBelow)
         .emptyClear.setQuietText(text.explore_ClearFilters)
+        .emptyReveal.setQuietText(text.explore_ShowHidden)
 
         // Each page writes its sentence at its own height.
         let rows  = .list.isLocallyVisible()
@@ -355,12 +359,25 @@ impl Explorer
         let start = .surfaceToLocal(Math.Point{page.x, page.y})
         let line  = rows ? .list.lineHeight() * 2.5 : .themeMetrics().floating_Inset * 2
         let below = .emptyBelow.isLocallyVisible()
-        let width = .emptyClear.position.width + (below ? .emptyBelow.position.width + HeaderGap : 0)
+        let action = hidden ? .emptyReveal : .emptyClear
+        let width = action.position.width + (below ? .emptyBelow.position.width + HeaderGap : 0)
         var x     = Math.round(start.x + (page.width - width) * 0.5)
-        for button in [.emptyBelow, .emptyClear] where button.isLocallyVisible()
+        let stack = width > page.width
+        var y = Math.round(start.y + line + ControlSize * 0.5)
+        for button in [.emptyBelow, action] where button.isLocallyVisible()
         {
-            button.setPosition({x, Math.round(start.y + line + ControlSize * 0.5), button.position.width, ControlSize})
-            x += button.position.width + HeaderGap
+            let w = Math.min(button.position.width, page.width)
+            button.setPosition({stack ? Math.round(start.x + (page.width - w) * 0.5) : x, y, w, ControlSize})
+            if entering
+            {
+                discard .app().animator.fadeIn(button, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+            }
+
+            x += w + HeaderGap
+            if stack
+            {
+                y += ControlSize + HeaderGap
+            }
         }
     }
 

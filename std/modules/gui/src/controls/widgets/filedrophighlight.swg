@@ -104,7 +104,11 @@ impl FileDropHighlight
             .itf.onLayout()
         }
 
-        .show()
+        if not .isLocallyVisible()
+        {
+            discard .app().animator.fadeIn(me, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
+
         .bringToFront()
     }
 

@@ -109,6 +109,7 @@ struct View
     noticeButton:      maybe *PushButton
     noticeActionWidth: f32
     noticeTextWidth:   f32
+    glide:            RowGlide
     scroll:            f32
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
@@ -382,7 +383,7 @@ impl IWnd for View
             let scroll = -evt.delta.y
             if not .pageAtScrollEdge(scroll)
             {
-                .scrollBy(scroll * .themeMetrics().lens_RowHeight)
+                .wheelRows(scroll)
             }
 
         case .Released where evt.button == .Right:
@@ -1013,6 +1014,7 @@ impl View
         .openSoleCommand()
         .buildRows()
         .buildInlineChoices()
+        .app().animator.cancel(.glide.motion)
         .scroll = 0
         .chosen = Swag.U64.Max
         .moveChoice(1)
@@ -2191,8 +2193,19 @@ private impl View
         return Swag.U64.Max
     }
 
+    mtd wheelRows(rows: f32)
+    {
+        let step = rows * .themeMetrics().lens_RowHeight
+        .glide.step(me, .scroll, step, .maxScroll(), Math.trunc(rows) == rows, func(view, value)
+        {
+            view.scroll = Math.clamp(value, 0, view.maxScroll())
+            view.placePaging()
+        })
+    }
+
     mtd scrollBy(delta: f32)
     {
+        .app().animator.cancel(.glide.motion)
         .scroll = Math.clamp(.scroll + delta, 0, .maxScroll())
         .placePaging()
         .invalidate()
@@ -2200,6 +2213,7 @@ private impl View
 
     mtd revealChosen()
     {
+        .app().animator.cancel(.glide.motion)
         if .chosen >= .rows.count
         {
             return

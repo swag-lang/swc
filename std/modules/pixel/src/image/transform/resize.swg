@@ -544,7 +544,8 @@ namespace ResizeTools
     }
 
     // Sums the premultiplied float pixels of the column pass that start at the byte `start` of each contributing row.
-    func sumColFloats(sums: [..] Math.Simd.F32x4, imgSrc: *const Image, start: u64, crow: *const Contribution)
+    #[Swag.StrictFloat]
+    func sumColFloats!{Packed: bool}(sums: [..] Math.Simd.F32x4, imgSrc: *const Image, start: u64, crow: *const Contribution)
     {
         for ref sum in sums
         {
@@ -557,7 +558,15 @@ namespace ResizeTools
             let line   = rowOf(imgSrc, cast(u64, crow.left) + row)[start to][until sums.count * 16]
             for i in sums.count
             {
-                sums[i] += Slice.loadAt!{Math.Simd.F32x4}(line, i * 16) * factor
+                let sample = Slice.loadAt!{Math.Simd.F32x4}(line, i * 16)
+                #static if Packed
+                {
+                    sums[i] = Swag.fusedMulAdd(sample, factor, sums[i])
+                }
+                else
+                {
+                    sums[i] += sample * factor
+                }
             }
         }
     }
@@ -571,7 +580,7 @@ namespace ResizeTools
         {
             let run  = target[start to][until Math.min(target.count - start, Run * 16)]
             let sums = storage[until run.count / 16]
-            sumColFloats(sums, imgSrc, start, ref contrib.row[row])
+            sumColFloats!{false}(sums, imgSrc, start, ref contrib.row[row])
             for sum, i in sums
             {
                 Slice.storeAt(run, i * 16, sum)
@@ -693,6 +702,9 @@ namespace ResizeTools
     }
 
     // Premultiplies row `row` of the source as floats and filters it along the row.
+    // Packed straight-alpha pictures round each weighted contribution once in both passes.
+    // A second rounding can change the final byte at a half step after unassociation.
+    #[Swag.StrictFloat]
     func widenRow!{BLUEFIRST: bool}(output: [..] u8, imgSrc: *const Image, row: u64, contrib: *const LineContrib)
     {
         using Math.Simd
@@ -715,7 +727,7 @@ namespace ResizeTools
             let values  = line.toSlice()[crow.left to][until weights.count]
             for i in weights.count
             {
-                sum += values[i] * splat(cast(f32, weights[i]))
+                sum = Swag.fusedMulAdd(values[i], splat(cast(f32, weights[i])), sum)
             }
 
             Slice.storeAt(output, x * 16, sum)
@@ -733,7 +745,7 @@ namespace ResizeTools
         {
             let run  = output[start to][until Math.min(output.count - start, Run * 4)]
             let sums = storage[until run.count / 4]
-            sumColFloats(sums, imgSrc, start * 4, ref contrib.row[row])
+            sumColFloats!{true}(sums, imgSrc, start * 4, ref contrib.row[row])
             for value, i in sums
             {
                 let pixel = run[i * 4 to][until 4]

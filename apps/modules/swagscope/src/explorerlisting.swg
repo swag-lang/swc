@@ -40,6 +40,7 @@ struct ExplorerEntry
     albumTrack:     String     // First direct audio file when this folder is an album.
     archiveIndex:   u64 = Swag.U64.Max
     texture:        Texture
+    previewStart:   f32 = -1     // Grid animation time when this preview was published.
     framing:        ThumbnailFraming
     previewReader:  String
     previewFailure: ThumbnailFailure

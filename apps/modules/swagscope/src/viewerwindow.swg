@@ -209,6 +209,7 @@ struct ViewerWindow
     privacy:                 ViewerPrivacy
     historyCleanup:          ViewerHistoryCleanup
     privacyTimer:            maybe *Timer
+    nextPicture:             NextPicture
     fileWatchTimer:          maybe *Timer
     readingState:            ViewerReadingState
     linkHistory:             Viewer.History!{LinkVisit}     // Documents left by following links.
@@ -686,6 +687,7 @@ impl IWnd for ViewerWindow
                 return
             }
 
+            .prepareNextPicture(Time.monotonicMicroseconds())
             var text: maybe *Viewers.PlainText.Panel
             if .currentView is Viewers.PlainText.Panel as view
             {
@@ -843,6 +845,7 @@ impl IWnd for ViewerWindow
         .privacy.flush()
         .historyCleanup.task.cancel()
         .historyCleanup.wait()
+        .nextPicture.discardPicture()
         .stopTimer(ref .fileWatchTimer)
         .stopTimer(ref .viewerBarTimer)
 

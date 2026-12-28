@@ -144,8 +144,15 @@ private const ConvertedColorsMark = " sRGB"
 
 // The limits of one picture. A decoded picture costs what its pixels take, so a share of the memory
 // that is free now bounds it, and a panorama opens wherever it fits.
-private func pictureOptions()->DecodeOptions
+private func pictureOptions(speculative = false)->DecodeOptions
 {
+    if speculative
+    {
+        return {maxFrames: 1, maxInputBytes: 4 * 1024 * 1024, maxPixels: 4 * 1024 * 1024,
+                maxDecodedBytes: 16 * 1024 * 1024, maxRetainedBytes: 20 * 1024 * 1024,
+                useDisplayColors: true, useExrDisplayWindow: true, useDisplayRange: true}
+    }
+
     let memory = Swag.availablePhysicalMemory()
     let budget = memory.valid ? Math.clamp(memory.bytes / 2, 512 * 1024 * 1024_u64, 4 * 1024 * 1024 * 1024_u64) : 512 * 1024 * 1024_u64
     return {maxPixels: budget, maxDecodedBytes: budget, maxInputBytes: budget, maxRetainedBytes: 2 * budget,
@@ -444,7 +451,12 @@ private func pictureExtension(fileName: string)->String
     return extension
 }
 
-private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {})->ViewerContent fail
+func decodeNeighbor(fileName: string)->ViewerContent fail
+{
+    return try loadViewerContentWithProgress(fileName, {}, speculative: true)
+}
+
+private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {}, speculative = false)->ViewerContent fail
 {
     var result: #returntype
     let extension = pictureExtension(fileName)
@@ -542,7 +554,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             {
                 var file   = try File.MappedFile.open(fileName)
                 let region = try file.mapAll()
-                result.image = try Image.decode(fileName, region.bytes(), pictureOptions())
+                result.image = try Image.decode(fileName, region.bytes(), pictureOptions(speculative))
             } into decodeError
             if not decodeError.isEmpty()
             {
@@ -570,7 +582,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else
         {
-            try result.movie.load(fileName, pictureOptions())
+            try result.movie.load(fileName, pictureOptions(speculative))
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {
@@ -801,6 +813,7 @@ struct Panel
     lastCompletedLoops:          u32      // Playback cycles observed by the latest frame refresh.
     handedOff:                   bool     // The host was told the animation has run its cycle, and answered that it moves on.
     load:                        Viewer.BackgroundLoad!{ViewerContent}
+    prepared:                    ViewerContent
     loadPhase:                   u32      // Updated atomically by the opening worker.
     waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
     failure:                     Viewer.FailureDiagnostic
@@ -1991,7 +2004,17 @@ private impl Panel
         }
 
         result.applyLayout()
-        result.startContentLoad(host.fileName())
+        if takeNextPicture(host, ref result.prepared)
+        {
+            result.load.fileName     = host.fileName()
+            result.waitingForPicture = true
+            result.load.start(func|view = result|()->ViewerContent fail { return #move view.prepared }, result)
+        }
+        else
+        {
+            result.startContentLoad(host.fileName())
+        }
+
         return result
     }
 

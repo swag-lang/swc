@@ -334,7 +334,7 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
         return false
     }
 
-    let position = scroll.scrollPosition()
+    let position = scroll.scrollTarget()
     let viewport = scroll.view.paddedClientRect()
     let page     = Math.max(viewport.height - scroll.verticalScrollStep, scroll.verticalScrollStep)
     var target   = position.y
@@ -347,7 +347,7 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
         }
 
         let delta = evt.key == .Left ? -scroll.horizontalScrollStep : scroll.horizontalScrollStep
-        scroll.setScrollPos(position.x + delta, position.y)
+        scroll.smoothScrollTo({position.x + delta, position.y})
         return true
 
     case .Up where evt.modifiers == .None:
@@ -378,7 +378,15 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
         return false
     }
 
-    scroll.setScrollPos(position.x, target)
+    if evt.key == .Home or evt.key == .End
+    {
+        scroll.setScrollPos(position.x, target)
+    }
+    else
+    {
+        scroll.smoothScrollTo({position.x, target})
+    }
+
     return true
 }
 

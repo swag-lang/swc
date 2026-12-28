@@ -467,6 +467,14 @@ func rowCenter(sheet: *OptionSheet.View, label: string)->Math.Point
 
                  host.mouseWheel(rowCenter(sheet, "Off"), -1)
                  Swag.require(sheet.levels.back().scroll > 0)
+                 host.keyPress(.Home)
+                 host.setReducedMotion(false)
+                 host.mouseWheel(rowCenter(sheet, "Off"), -1)
+                 host.advanceAnimations(0.04)
+                 Swag.require(sheet.levels.back().scroll > 0 and sheet.levels.back().scroll < sheet.glide.target)
+                 host.keyPress(.Home)
+                 host.finishAnimations()
+                 Swag.require(sheet.levels.back().scroll == 0)
              },
              buttonRect: {300, 8, 40, 36})
 }

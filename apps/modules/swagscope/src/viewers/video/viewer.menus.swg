@@ -373,7 +373,10 @@ impl Panel
         .helpLine.addHint(Input.formatKeyShortcut(.None, .Space), texts().hint_Pause)
         .helpLine.addHint("← →", texts().hint_Seek)
         .helpLine.addHint(Input.formatKeyShortcut(.Control, .Space), appStrings().ui_HintLens)
-        .helpLine.show()
+        if not .helpLine.isLocallyVisible()
+        {
+            discard .app().animator.fadeIn(.helpLine, Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds))
+        }
     }
 
     // Keeps bottom subtitles and the playback hint above the floating transport.

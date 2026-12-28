@@ -421,6 +421,14 @@ impl SceneTabs
                        .closeRect(.items[hovered].rect).contains(point)
         if hovered != .hovered or closeHot != .closeHot
         {
+            if hovered != .hovered and hovered < .items.count
+            {
+                var options: AnimationOptions
+                options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+                options.easing   = .EaseOut
+                discard .app().animator.animateF32(.presentation, AnimationChannel.from("Scope.SceneTabs.Hover"), 0, 1, func(view, value) { view.hoverOpacity = value }, options)
+            }
+
             .hovered  = hovered
             .closeHot = closeHot
             .invalidate()
@@ -866,6 +874,7 @@ struct SceneDivider
     late workspace: *ViewerWorkspace
     track:          u64
     columns:        bool
+    hoverOpacity:   f32
     hot:            bool
     dragging:       bool
     grabOffset:     f32
@@ -893,6 +902,7 @@ impl SceneDivider
         {
             .stopDrag()
             .hot = false
+            .hoverOpacity = 0
             .hide()
             return
         }
@@ -922,7 +932,7 @@ impl IWnd for SceneDivider
 {
     mtd impl onPaint(evt: *PaintEvent)
     {
-        if not .hot and not .dragging
+        if .hoverOpacity == 0 and not .dragging
         {
             return
         }
@@ -931,7 +941,7 @@ impl IWnd for SceneDivider
         let size = .themeMetrics().splitView_HotRule
         let line = .columns ? Math.Rectangle{Math.floor(area.horzCenter() - size * 0.5), 0, size, area.height} :
                    Math.Rectangle{0, Math.floor(area.vertCenter() - size * 0.5), area.width, size}
-        evt.paintContext.painter.fillRect(line, .themeColors().arc)
+        evt.paintContext.painter.fillRect(line, .themeColors().arc.withAlphaF32(.dragging ? 1 : .hoverOpacity))
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -946,6 +956,10 @@ impl IWnd for SceneDivider
 
         case .Enter, .Leave:
             .hot = evt.kind == .Enter
+            var options: AnimationOptions
+            options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+            options.easing   = .EaseOut
+            discard .app().animator.animateF32(me, AnimationChannel.from("Scope.Divider.Hover"), .hoverOpacity, .hot ? 1 : 0, func(divider, value) { divider.hoverOpacity = value }, options)
             .invalidate()
 
         case .Pressed where hit and evt.button == .Left:

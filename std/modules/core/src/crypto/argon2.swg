@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global namespace Crypto
 #global #[Swag.Safety(.Overflow, false)]
 
@@ -276,6 +277,24 @@ private func nextAddresses(addresses, input: *Argon2Block, zero: *const Argon2Bl
     compress(addresses, zero, addresses, scratch, false)
 }
 
+// Fills the slice `slice` of every lane, one lane per task.
+private func fillSlice(blocks: [..] Argon2Block, layout: *const Argon2Layout, pass, slice: u64)
+    where lends blocks
+{
+    // The structured join is Argon2's slice boundary. No worker waits on a
+    // sibling, and the owning memory stays alive until every lane is finished.
+    let sliceSize = layout.lanes * layout.segmentLength
+    let start     = Swag.splitAt(blocks, slice * sliceSize)
+    let end       = Swag.splitAt(start.after, sliceSize)
+    let segments  = Swag.partsOf(end.before, layout.segmentLength)
+    var turn      = Argon2Turn{deref layout, pass, slice, start.before, end.after}
+    parallel for |ref turn, segments| lane in segments.count()
+    {
+        let segment = segments[lane]
+        fillSegment(ref turn, segment, lane)
+    }
+}
+
 // A segment owns its destination blocks and scratch. References into other lanes only
 // reach completed slices, so joining each slice makes those reads safe.
 private func fillSegment(turn: *const Argon2Turn, segment: [..] Argon2Block, lane: u64)
@@ -491,17 +510,7 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     {
         for slice in Argon2SyncPoints
         {
-            // The structured join is Argon2's slice boundary. No worker waits on a
-            // sibling, and the owning memory stays alive until every lane is finished.
-            let sliceSize = lanes * segmentLength
-            let first     = cast(u64, slice) * sliceSize
-            let segments  = Swag.partsOf(blocks[first until first + sliceSize], segmentLength)
-            var turn      = Argon2Turn{layout, pass, slice, blocks[until first], blocks[first + sliceSize until]}
-            parallel for |ref turn, const segments| lane in segments.count()
-            {
-                let segment = segments[lane]
-                fillSegment(ref turn, segment, lane)
-            }
+            fillSlice(blocks, ref layout, pass, cast(u64, slice))
         }
     }
 

@@ -76,6 +76,9 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   queue dependencies. Conflicting state or lifetime declarations fail before submission. A
   recording-device regression checks that a compute write reaches the graphics reader through
   a second buffer import. Vulkan integration covers multi-view, particles, fog, shadows and water.
+  The graph tracks each target's color and depth queues and restores their states after their
+  individual last uses. A graphics depth reader no longer waits for an unrelated compute color
+  reader, and a pooled target remains unavailable to graphics while its color is on compute.
 - Done when: Single-queue and distinct-family runs match under Vulkan synchronization
   validation. Cover concurrent and exclusive sharing, several last readers, cancelled
   imports and a resource imported twice. An unrelated buffer continues without a global

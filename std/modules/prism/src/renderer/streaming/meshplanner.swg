@@ -262,14 +262,21 @@ struct MeshPlanner
     budget:        u64
     clusterBudget: u64
 
-    nextDelivery: u64
-    nextRequest:  u64
-    nextUpload:   u64
-    nextCleanup:  u64
+    layoutRevision: u64     // A published header can replace the LODs and reset the target.
+    capturedLayout: u64
+    appliedLayout:  u64
+
+    nextDelivery:    u64
+    nextRequest:     u64
+    requestsToVisit: u64     // Active meshes to revisit after applying a new budget or layout.
+    nextUpload:      u64
+    nextCleanup:     u64
 }
 
 impl MeshPlanner
 {
+    mtd const hasPendingResidency()->bool => .requestsToVisit != 0 or .appliedLayout != .layoutRevision
+
     mtd clearPlan()
     {
         .entries.clear()
@@ -290,6 +297,11 @@ impl MeshPlanner
         {
             .clearPlan()
             .inputRevision = streaming.active.revision
+        }
+
+        if not .input
+        {
+            .capturedLayout = .layoutRevision
         }
 
         let active = streaming.active.items.toSlice()
@@ -354,7 +366,7 @@ impl MeshPlanner
 
 impl Renderer
 {
-    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64)->bool
+    mtd prepareMeshPlan(streaming: *MeshStreaming, planner: *MeshPlanner, budget: u64, budgetChanged: bool)->bool
     {
         // A clock that never starts keeps every time limit below open.
         var clock: Time.Stopwatch
@@ -366,8 +378,8 @@ impl Renderer
         var published = false
         if planner.running and not planner.work.isPending()
         {
-            // Moving into or out of a trim invalidates the plan with the old policy.
-            if (planner.budget == 0) != (budget == 0)
+            // A manual budget change must not publish the old cap and put the renderer back to sleep.
+            if (planner.budget == 0) != (budget == 0) or (budgetChanged and planner.budget != budget)
             {
                 planner.clearPlan()
             }
@@ -398,6 +410,12 @@ impl Renderer
             {
                 published = true
                 streaming.clusterBudget = planner.clusterBudget
+                if budgetChanged or planner.appliedLayout != planner.capturedLayout
+                {
+                    planner.requestsToVisit = streaming.active.items.count
+                }
+
+                planner.appliedLayout = planner.capturedLayout
                 planner.clearPlan()
             }
         }
@@ -429,6 +447,7 @@ impl Renderer
             }
 
             let count = meshes.active.items.count
+            planner.requestsToVisit = Math.min(count, planner.requestsToVisit)
             if count
             {
                 for _ in Math.min(count, 64_u64)
@@ -441,6 +460,10 @@ impl Renderer
                     planner.nextRequest %= count
                     meshes.followDemandOf(meshes.active.items[planner.nextRequest])
                     planner.nextRequest += 1
+                    if planner.requestsToVisit
+                    {
+                        planner.requestsToVisit -= 1
+                    }
                 }
             }
         })

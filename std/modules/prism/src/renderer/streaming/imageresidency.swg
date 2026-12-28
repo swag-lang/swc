@@ -961,8 +961,9 @@ impl Renderer
     // follows the memory of the device.
     mtd setImageMemoryBudget(bytes: u64)
     {
-        .imageMemoryBudget = bytes
-        .imageBudgetSet    = true
+        .imageBudgetPending = .imageBudgetPending or bytes != .imageMemoryBudget
+        .imageMemoryBudget  = bytes
+        .imageBudgetSet     = true
     }
 }
 

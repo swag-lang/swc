@@ -20,9 +20,10 @@ enum RecordedKind
 // the depth image of a target.
 struct RecordedState
 {
-    main:    Prism.ResourceState
-    depth:   Prism.ResourceState
-    pending: u32     // One more than the queue a transfer released the resource to.
+    main:         Prism.ResourceState
+    depth:        Prism.ResourceState
+    pendingMain:  u32     // One more than the queue a transfer released the main image or buffer to.
+    pendingDepth: u32     // One more than the queue a transfer released the depth image to.
 }
 
 // One entry of a bindless table of a [[RecordingDevice]]; a zero id is a free entry.
@@ -407,14 +408,16 @@ impl RecordingDevice
         let id = barrier.resourceId()
         Swag.require(.owns(id, kind), "a barrier names a resource the device does not own")
         Swag.require(barrier.after != .Undefined, "a barrier moves a resource to the undefined state")
-        let held  = ref .states[id - 1]
-        let place = barrier.aspect == .Depth and kind == .Target ? ref held.depth : ref held.main
+        let held    = ref .states[id - 1]
+        let depth   = barrier.aspect == .Depth and kind == .Target
+        let place   = depth ? ref held.depth : ref held.main
+        let pending = depth ? ref held.pendingDepth : ref held.pendingMain
         if barrier.isQueueTransfer() and queue == barrier.toQueue
         {
             // The acquiring half of a transfer, after the releasing half moved the state.
-            .check(held.pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
+            .check(deref pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
             .check(deref place == barrier.after, "the halves of a queue transfer disagree")
-            held.pending = 0
+            deref pending = 0
             return
         }
 
@@ -443,7 +446,7 @@ impl RecordingDevice
         if barrier.isQueueTransfer()
         {
             .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
-            held.pending = cast(u32, barrier.toQueue) + 1
+            deref pending = cast(u32, barrier.toQueue) + 1
         }
     }
 

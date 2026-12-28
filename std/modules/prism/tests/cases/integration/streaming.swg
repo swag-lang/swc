@@ -533,7 +533,7 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
             renderer.setImageMemoryBudget(stats.resident - detailBytes)
             let released = func|renderer = ref renderer|()->bool
             {
-                discard expect renderer.advanceStreaming(ref renderer.frameProfiler, false)
+                discard expect renderer.serviceStreaming()
                 return renderer.imageStreamingStats().evicted > 1
             }
 
@@ -725,4 +725,38 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
     let color = expect Prism.readTexture(gpu, {renderer.colorTextures[0], level: 1})
     let data  = expect Prism.readTexture(gpu, {renderer.dataTextures[0], level: 1})
     requireSameFrame(color, data)
+}
+
+// A settled texture can drop and regain detail when only streaming service is called.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let path = writeLevelsFile()
+    defer catch File.delete(path)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = streamedSquare(path)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+    renderer.finishFrames()
+
+    let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("the full texture settles", quiet)
+    let fine = renderer.imageStreamingStats()
+    renderer.setImageMemoryBudget(1)
+    Swag.require(expect renderer.serviceStreaming(), "the new image budget was ignored while idle")
+    Threading.waitUntil("the texture sheds detail without another draw", quiet)
+    let small = renderer.imageStreamingStats()
+    Swag.require(small.drawable == 1 and small.resident < fine.resident and small.evicted > fine.evicted)
+    requireLevels(gpu, ref renderer, 0, 1, 0)
+
+    renderer.setImageMemoryBudget(fine.resident)
+    Swag.require(expect renderer.serviceStreaming())
+    Threading.waitUntil("the texture regains mip zero without another draw", quiet)
+    Swag.require(renderer.imageStreamingStats().complete == 1 and renderer.isStreamingSettled())
+    requireLevels(gpu, ref renderer, 0, 0, 0)
 }

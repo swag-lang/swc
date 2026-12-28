@@ -25,6 +25,12 @@ struct ClusterPlanner
 
 impl ClusterPlanner
 {
+    mtd pending(revision: u64)->bool
+    {
+        return .running and .revision == revision and
+               (.work.isPending() or .drop != .order.count or .raise < .kept)
+    }
+
     mtd select(room: u64)
     {
         Slice.sort(.order.toSlice())

@@ -42,9 +42,12 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.013 — Give each Fluid output cell a single writer and measure the baseline
 
 - Tags: #test #validate #concurrency #gpu #rendering
-- Next: Run the permanent Fluid fixture on an integrated and a discrete GPU with Vulkan validation.
-  From the checkout, set `SWAG_TEST_FLUID_VULKAN=1` and `SWAG_TEST_FLUID_TRACE=1`, then run
-  `swc test -f examples/scripts/shaders.swgs -bc release` with the checkout-local compiler.
+- Evidence: `a8d55dc0ec` passes the permanent Fluid fixture and six offscreen scenes under Vulkan
+  validation on Windows 11 build 26300, Intel Iris Xe driver 32.0.101.5768 and NVIDIA RTX 4050 Laptop
+  driver 32.0.15.5599. For a repeat, set `SWAG_TEST_FLUID_VULKAN=1`, `SWAG_TEST_FLUID_TRACE=1` and
+  `SWAG_VULKAN_ADAPTER`, then run `swc test -f examples/scripts/shaders.swgs -bc release -e native`.
+- Next: capture the pressure stage's barrier and wait counts on both physical devices, and measure
+  pressure timing with validation off.
 - The fixture counts writes and checks the five stencils on exact and partial workgroups, checks
   empty and narrow frame geometry, and reports the number of barriers before and between 24 pressure
   dispatches. Keep the SoftGpu run in headless validation. Use its counts for comparison when
@@ -56,10 +59,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.014 — Dispatch typed Swag functions without a window or manual resource bindings
 
 - Tags: #feature #refactor #robustness #memory #gpu #api
-- Next: Extend the one-buffer `Gpu.ComputeContext.dispatchToBuffer` path to typed input and output
-  bindings in a single call. Infer extents only when the output uniquely defines the domain.
-  Add failure-injection tests for descriptor allocation, submission and readback. Run
-  `examples/scripts/gpu-compute-typed.swgs` with `hardware` on Vulkan.
+- Evidence: typed output-only dispatch infers its extent. A named typed transform carries disjoint
+  input and output descriptors. Failure-injection tests cover allocation, submission and readback.
+- Next: run the current typed example on both hardware adapters and handle arguments beyond the push
+  constant limit through a checked parameter buffer.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a
@@ -99,11 +102,12 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.016 — Explain placement and compare native CPU, SoftGpu and physical devices
 
 - Tags: #feature #test #validate #robustness #gpu #tooling
-- Next: Extend the shader statistics and source locations documented in docs/design/shaders/README.md.
-  Combine `ComputeContext.stats` with actual placement and reasons, then expose a stable trace for
-  both the synchronous and resident pipelines. Include requested and actual target, reason, source
-  location, kernel, device capabilities, cache hit, upload and download bytes, barriers by resource,
-  submissions, waits and timing. Expose runtime inspection via typed Core.Commands operations.
+- Evidence: Pixel batches report requested and actual target, reason, device, transfer bytes, dispatches,
+  barriers, submissions, waits and pipeline activity. The image benchmark contains commands and the
+  first native Windows inversion measurements.
+- Next: include kernel source, device capabilities, per-resource barriers and the stage timing in a
+  trace shared by the synchronous and resident paths. Expose runtime inspection through typed
+  Core.Commands operations.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical
   Vulkan. Report first differing index or pixel, channel, inputs, expected and actual values, tolerance
   and seed. Never report a software ICD as hardware. Keep no-driver tests mandatory in the normal

@@ -23,6 +23,20 @@ const NoImageComputeDriverPeer = "--pixel-compute-without-driver"
         Swag.require(Utf8.contains(maps.toString(), "[stack]"))
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"), "CPU processing must leave the Vulkan loader unmapped")
 
+        var batch: ImageBatch
+        batch.resize(13, 7)
+        batch.gamma(2.2)
+        let original = Image.create(2, 1, .RGBA8, Input)
+        let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 100_000,
+                                          uploadBytesPerMs: 100_000, downloadBytesPerMs: 100_000}
+        var trace: ImageBatchTrace
+        let result = expect batch.run(ref original, profile: ref profile, trace: ref trace)
+        let reference = expect batch.run(ref original, .Cpu)
+        Swag.require(result.placement == .Cpu and trace.decision.reason == .GpuFailed)
+        Swag.require(trace.fallbackError.value() is Gpu.VulkanStartupError and trace.submissions == 0)
+        Swag.require(Slice.equals(result.image.pixels.toSlice(), reference.image.pixels.toSlice()))
+        Swag.require(Slice.equals(original.pixels.toSlice(), Input))
+
         var image = Image.create(2, 1, .RGBA8, Input)
         var failure: Swag.Error
         discard catch image.invert(.Gpu) into failure

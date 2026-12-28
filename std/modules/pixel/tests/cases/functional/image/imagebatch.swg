@@ -18,7 +18,8 @@ using Core
         input.metadata.add({signature: 7_u32})
         let before = input
         let stats = device.stats()
-        let actual = expect batch.evaluateOnComputeDevice(ref input, device, ref options)
+        var trace: ImageBatchTrace
+        let actual = expect batch.evaluateOnComputeDevice(ref input, device, ref options, ref trace)
         let after = device.stats()
 
         var reference = input
@@ -35,6 +36,10 @@ using Core
         Swag.require(Slice.equals(input.pixels.toSlice(), before.pixels.toSlice()))
         Swag.require(after.dispatches == stats.dispatches + 5)
         Swag.require(after.submissions == stats.submissions + 1 and after.copies == stats.copies + 2)
+        Swag.require(trace.requested == .Gpu and trace.decision.placement == .Gpu and trace.decision.reason == .RequestedGpu)
+        Swag.require(trace.dispatches == 5 and trace.submissions == 1 and trace.waits == 1 and trace.barriers > 0)
+        Swag.require(trace.pipelinesCreated == 3 and trace.pipelineReuses == 2)
+        Swag.require(trace.uploadBytes > input.byteCount and trace.readbackBytes > actual.image.byteCount)
     }
 }
 
@@ -93,4 +98,22 @@ using Core
     var rejected: Swag.Error
     discard catch batch.run(ref input, .Gpu) into rejected
     Swag.require(rejected.value() is ImageProcessingError)
+}
+
+#test
+{
+    var batch: ImageBatch
+    batch.crop(2, 1, 12, 7)
+    batch.resize(19, 11)
+    batch.gamma(2.2)
+    let input = colorTableInput(.BGRA8)
+    let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 100_000,
+                                      uploadBytesPerMs: 100_000, downloadBytesPerMs: 100_000,
+                                      smallHostUnits: 1_000}
+    var trace: ImageBatchTrace
+    let result = expect batch.run(ref input, profile: ref profile, trace: ref trace)
+    Swag.require(result.placement == .Cpu and trace.decision.reason == .SmallHostWork and trace.uploadBytes == 0)
+    batch.resize(7, 5, .Area)
+    discard expect batch.run(ref input, profile: ref profile, trace: ref trace)
+    Swag.require(trace.decision.reason == .Unsupported)
 }

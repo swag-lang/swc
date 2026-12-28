@@ -30,3 +30,36 @@ run full-image parity, including all 256 input byte values for gamma and contras
 ```text
 python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
 ```
+
+## Physical inversion baseline
+
+Revision `a8d55dc0ec6ebab1833a2c4374c3ede63c17e607` on Windows 11 build 26300, native Release.
+Intel Iris Xe driver 32.0.101.5768 and NVIDIA RTX 4050 Laptop driver 32.0.15.5599.
+Each cell gives first call, warm median and warm p95 in microseconds. The warm series is 20 calls.
+
+| Input | CPU | Intel Iris Xe | NVIDIA RTX 4050 Laptop |
+| --- | ---: | ---: | ---: |
+| 1 × 1 | 0 / 0 / 0 | 32,982 / 1,764 / 2,197 | 15,178 / 3,714 / 6,756 |
+| 1,920 × 1,080 | 135 / 80 / 109 | 32,237 / 8,310 / 9,789 | 7,532 / 9,170 / 10,283 |
+| 3,840 × 2,160 | 717 / 581 / 707 | 28,119 / 19,644 / 22,535 | 18,190 / 21,984 / 24,215 |
+
+Device startup took 243,098 µs on Intel and 831,046 µs on NVIDIA. Both allocated a peak of
+335,544,320 driver bytes. Keep native placement for standalone host inversion at these sizes.
+
+## Resident batch
+
+`batch.swgs` runs a centered crop, nearest resize back to the original dimensions, gamma,
+and a full histogram. The timed interval includes the final image and histogram readback.
+It reports per-run upload and readback bytes, passes, barriers, waits and pipeline activity.
+The device startup and the peak allocated driver memory are reported separately. Use the same
+machine, adapter and process conditions for the native and hardware probes. Each iteration
+compares the whole image and all histogram bins outside the timed interval.
+
+```text
+swc run -f bench/image-compute-benchmark/batch.swgs -e native -bc release
+swc run -f bench/image-compute-benchmark/batch.swgs -e native -bc release --run-arg gpu
+```
+
+Append `--run-arg quick` to omit the 4K row. Append `--run-arg auto` for the default Auto
+policy, which uses CPU when the caller provides no profile. Select a physical adapter with
+`SWAG_VULKAN_ADAPTER` when running the GPU probe.

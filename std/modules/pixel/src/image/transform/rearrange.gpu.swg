@@ -157,6 +157,8 @@ internal struct ImageBatchReadback
     uploadedHistogramStateBytes: u64
     downloadedBytes:             u64
     downloadedHistogramBytes:    u64
+    computeStats:                 Gpu.ComputeContextStats
+    barriers:                    u64
 }
 
 impl Image
@@ -177,7 +179,7 @@ impl Image
 
     internal mtd const rearrangedBatchGpu(maps: [..] const ImagePixelMap, device: Gpu.IDevice,
                                           colorTable: maybe *const ([256] u8) = null,
-                                          histogramOptions: maybe *const ImageHistogramOptions = null)->ImageBatchReadback fail
+                                          histogramOptions: maybe *const ImageHistogramOptions = null, trace = false)->ImageBatchReadback fail
     {
         try .checkPixelMapCompute()
         if colorTable or histogramOptions
@@ -302,8 +304,17 @@ impl Image
             histogram.setByteCounts(ref counters, histogramPixels)
         }
 
+        var barriers = 0_u64
+        if trace
+        {
+            for command in commands.commands where command.kind == .Barrier
+            {
+                barriers += 1
+            }
+        }
         return {image: #move image, histogram: #move histogram, imageUploads: uploadCount, uploadedImageBytes: inputBytes,
                 uploadedTableBytes: tableBytes, uploadedHistogramStateBytes: histogramStateBytes,
-                downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes}
+                downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes,
+                computeStats: compute.stats(), barriers: barriers}
     }
 }

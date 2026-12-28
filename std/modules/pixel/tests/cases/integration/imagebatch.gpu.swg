@@ -16,8 +16,16 @@ func verifyVulkanImageBatch(hardware: bool) fail
 
     let input = colorTableInput(.BGRA8)
     let options = ImageHistogramOptions{thresholds: {0.25, 0.75}}
-    let actual = hardware ? try batch.runWithHistogram(ref input, options, .Gpu, device) :
-                            try batch.evaluateOnComputeDevice(ref input, device, ref options)
+    let profile = Swag.ComputeProfile{nativeUnitsPerMs: 1, gpuUnitsPerMs: 100_000,
+                                      uploadBytesPerMs: 100_000, downloadBytesPerMs: 100_000}
+    var trace: ImageBatchTrace
+    let actual = hardware ? try batch.runWithHistogram(ref input, options, .Auto, device, ref profile, ref trace) :
+                            try batch.evaluateOnComputeDevice(ref input, device, ref options, ref trace)
+    if hardware
+    {
+        Swag.require(trace.requested == .Auto and trace.decision.reason == .GpuCost and not trace.deviceName.isEmpty())
+    }
+    Swag.require(trace.decision.placement == .Gpu and trace.dispatches == 4 and trace.submissions == 1 and trace.waits == 1)
     let reference = try batch.runWithHistogram(ref input, options, .Cpu)
     Swag.require(actual.placement == .Gpu)
     Swag.require(actual.image.width == 19 and actual.image.height == 11)

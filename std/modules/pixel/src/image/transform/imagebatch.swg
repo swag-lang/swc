@@ -22,6 +22,27 @@ private struct ImageBatchPlan
     maps:       Array!{ImagePixelMap}
     gammaTable: [256] u8
     hasGamma:   bool
+    work:       Swag.ComputeWork
+}
+
+// Placement and work observed during a completed image batch.
+public struct ImageBatchTrace
+{
+    public readonly
+    {
+        requested:          Swag.ComputePlacement
+        decision:           Swag.ComputeDecision
+        deviceName:         String
+        fallbackError:      Swag.Error
+        uploadBytes:        u64
+        readbackBytes:      u64
+        dispatches:         u64
+        barriers:           u64
+        submissions:        u64
+        waits:              u64
+        pipelinesCreated:   u64
+        pipelineReuses:     u64
+    }
 }
 
 // A reusable sequence of image operations.
@@ -68,16 +89,19 @@ public impl ImageBatch
 
     // Runs the sequence and returns an owned image and the placement that ran it.
     //
-    // Auto currently uses the native CPU implementation. Gpu requires a compatible hardware
+    // Auto uses native execution unless a supplied profile predicts a faster GPU run. Work
+    // units for the profile are visited pixels. Gpu requires a compatible hardware
     // device. Crop and nearest resize accept packed images. Batches that contain gamma require
     // straight RGBA8 or BGRA8.
     // The input is borrowed for this call and keeps its original pixels and metadata.
     // A supplied device is borrowed. Otherwise Gpu opens a device for the call.
     mtd const run(source: *const Image, placement = Swag.ComputePlacement.Auto,
-                  device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
+                  device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
+                  trace: maybe *ImageBatchTrace = null)->{image: Image, placement: Swag.ComputePlacement} fail
         where waits
+        where ends trace
     {
-        var result = try .evaluate(source, placement, device, null)
+        var result = try .evaluate(source, placement, device, null, profile, trace)
         return {#move result.image, result.placement}
     }
 
@@ -88,63 +112,107 @@ public impl ImageBatch
     // pixels resident and publishes both results after the final readback. Cancellation of a
     // GPU histogram returns an error. A native histogram can return a partial count.
     mtd const runWithHistogram(source: *const Image, options: ImageHistogramOptions = {}, placement = Swag.ComputePlacement.Auto,
-                               device: maybe *Gpu.VulkanDevice = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                               device: maybe *Gpu.VulkanDevice = null, profile: maybe *const Swag.ComputeProfile = null,
+                               trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
         where waits
+        where ends trace
     {
-        return try .evaluate(source, placement, device, ref options)
+        return try .evaluate(source, placement, device, ref options, profile, trace)
     }
 }
 
 impl ImageBatch
 {
     private mtd const evaluate(source: *const Image, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice,
-                               options: maybe *const ImageHistogramOptions)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                               options: maybe *const ImageHistogramOptions, profile: maybe *const Swag.ComputeProfile,
+                               trace: maybe *ImageBatchTrace)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
         where waits
     {
-        let plan = try .preflight(source, placement == .Gpu, options != null)
-        if placement != .Gpu
+        if placement == .Gpu
         {
-            var image = deref source
-            for step in .steps
-            {
-                switch step.operation
-                {
-                case .Crop:   image.crop(step.x, step.y, step.width, step.height)
-                case .Resize: image.resize(step.width, step.height, step.mode)
-                case .Gamma:  image.gamma(step.level)
-                }
-            }
-
-            var histogram: ImageHistogram
-            if let settings = options
-            {
-                histogram = image.histogram(deref settings)
-            }
-            return {#move image, #move histogram, .Cpu}
+            let decision = Swag.chooseCompute(placement, {})
+            return try .evaluateHardware(source, device, options, placement, decision, trace)
         }
 
+        let plan = try .preflight(source, false, options != null, placement == .Auto and profile != null)
+        var work = plan.work
+        work.deviceOpen = device != null
+        if work.gpuLegal and device
+        {
+            work.gpuLegal = device.hasHardwareCompute()
+        }
+        var decision = Swag.chooseCompute(placement, work, profile)
+        var hardwareError: Swag.Error
+        if decision.placement == .Gpu
+        {
+            var accelerated = #move catch .evaluateHardware(source, device, options, placement, decision, trace) into hardwareError orelse {Image{}, ImageHistogram{}, Swag.ComputePlacement.Cpu}
+            if hardwareError.isEmpty()
+            {
+                return #move accelerated
+            }
+            if Swag.isCancelled()
+            {
+                try hardwareError.raise()
+            }
+
+            // The input was borrowed read-only and the GPU did not publish its output.
+            decision.placement = .Cpu
+            decision.reason = .GpuFailed
+        }
+
+        var image = deref source
+        for step in .steps
+        {
+            switch step.operation
+            {
+            case .Crop:   image.crop(step.x, step.y, step.width, step.height)
+            case .Resize: image.resize(step.width, step.height, step.mode)
+            case .Gamma:  image.gamma(step.level)
+            }
+        }
+
+        var histogram: ImageHistogram
+        if let settings = options
+        {
+            histogram = image.histogram(deref settings)
+        }
+        if let report = trace
+        {
+            deref report = {requested: placement, decision: decision, fallbackError: #move hardwareError}
+        }
+        return {#move image, #move histogram, .Cpu}
+    }
+
+    private mtd const evaluateHardware(source: *const Image, device: maybe *Gpu.VulkanDevice,
+                                       options: maybe *const ImageHistogramOptions, requested: Swag.ComputePlacement,
+                                       decision: Swag.ComputeDecision, trace: maybe *ImageBatchTrace)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+        where waits
+    {
+        let plan = try .preflight(source, true, options != null)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
             {
                 fail ImageProcessingError{"Image processing batch needs a hardware compute device"}
             }
-            return try executeImageBatchPlan(ref plan, source, borrowed, options)
+            return try executeImageBatchPlan(ref plan, source, borrowed, options, requested, decision, trace)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try executeImageBatchPlan(ref plan, source, owned, options)
+        return try executeImageBatchPlan(ref plan, source, owned, options, requested, decision, trace)
     }
 
     internal mtd const evaluateOnComputeDevice(source: *const Image, device: Gpu.IDevice,
-                                               options: maybe *const ImageHistogramOptions = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                                               options: maybe *const ImageHistogramOptions = null,
+                                               trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+        where ends trace
     {
         let plan = try .preflight(source, true, options != null)
-        return try executeImageBatchPlan(ref plan, source, device, options)
+        return try executeImageBatchPlan(ref plan, source, device, options, trace: trace)
     }
 
-    private mtd const preflight(source: *const Image, gpu, histogram: bool)->ImageBatchPlan fail
+    private mtd const preflight(source: *const Image, gpu, histogram: bool, estimate = false)->ImageBatchPlan fail
     {
         if not source.isValid()
         {
@@ -158,6 +226,16 @@ impl ImageBatch
         var plan: ImageBatchPlan
         var width  = source.width
         var height = source.height
+        var hasGamma = false
+        var hasMap = false
+        var work: Swag.ComputeWork
+        let inputBytes = source.byteCount
+        if estimate and inputBytes <= ImageMapStorageBytes
+        {
+            work.gpuLegal = true
+            work.uploadBytes = (inputBytes + 3) & ~3_u64
+            work.deviceBytes = work.uploadBytes
+        }
         for step, index in .steps
         {
             switch step.operation
@@ -206,6 +284,7 @@ impl ImageBatch
                 }
 
             case .Gamma:
+                hasGamma = true
                 if not Math.isFinite(step.level)
                 {
                     fail ImageProcessingError{Errors.mkString(Format.toString("Image batch gamma % needs a finite level", index + 1))}
@@ -227,6 +306,24 @@ impl ImageBatch
                     }
                 }
             }
+
+            if estimate and work.gpuLegal
+            {
+                let pixels = cast(u64, width) * cast(u64, height)
+                if pixels > ImageMapStorageBytes / source.bytesPerPixel or
+                   (step.operation == .Resize and step.mode != .Nearest)
+                {
+                    work.gpuLegal = false
+                    continue
+                }
+                work.nativeUnits += pixels
+                if step.operation != .Gamma
+                {
+                    hasMap = true
+                    work.gpuUnits += pixels
+                    work.deviceBytes += (pixels * source.bytesPerPixel + 3) & ~3_u64
+                }
+            }
         }
 
         if gpu and (plan.hasGamma or histogram)
@@ -238,6 +335,37 @@ impl ImageBatch
             }
         }
 
+        if estimate and work.gpuLegal
+        {
+            let pixels = cast(u64, width) * cast(u64, height)
+            work.downloadBytes = (pixels * source.bytesPerPixel + 3) & ~3_u64
+            if hasGamma or histogram
+            {
+                work.gpuLegal = (source.pixelFormat == .RGBA8 or source.pixelFormat == .BGRA8) and
+                                source.alphaMode == .Straight and width <= 8 * 65535 and height <= 8 * 65535
+            }
+            if hasGamma
+            {
+                work.gpuUnits += pixels
+                work.uploadBytes += 256
+                work.pipelineMisses += 1
+            }
+            if histogram
+            {
+                work.nativeUnits += pixels
+                work.gpuUnits += pixels
+                work.uploadBytes += #sizeof([ByteHistogramCounterCount] u32) + #sizeof(#decltype(byteLumaTies()))
+                work.downloadBytes += #sizeof([ByteHistogramCounterCount] u32)
+                work.pipelineMisses += 1
+            }
+            if hasMap
+            {
+                work.pipelineMisses += 1
+            }
+            work.deviceBytes += work.uploadBytes - ((inputBytes + 3) & ~3_u64) + work.downloadBytes
+            plan.work = work
+        }
+
         // Every spatial GPU step selects one input pixel. A byte lookup can move after
         // these steps while preserving the ordered, quantized output of each gamma call.
         return #move plan
@@ -245,17 +373,28 @@ impl ImageBatch
 }
 
 private func executeImageBatchPlan(plan: *const ImageBatchPlan, source: *const Image, device: Gpu.IDevice,
-                                   options: maybe *const ImageHistogramOptions)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
+                                   options: maybe *const ImageHistogramOptions, requested = Swag.ComputePlacement.Gpu,
+                                   decision = Swag.ComputeDecision{.Gpu, .RequestedGpu},
+                                   trace: maybe *ImageBatchTrace = null)->{image: Image, histogram: ImageHistogram, placement: Swag.ComputePlacement} fail
 {
     var result: ImageBatchReadback
     if plan.hasGamma
     {
         let table = plan.gammaTable
-        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, ref table, options)
+        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, ref table, options, trace != null)
     }
     else
     {
-        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, null, options)
+        result = try source.rearrangedBatchGpu(plan.maps.toSlice(), device, null, options, trace != null)
+    }
+    if let report = trace
+    {
+        deref report = {requested: requested, decision: decision, deviceName: String.from(device.features().name),
+                        uploadBytes: result.uploadedImageBytes + result.uploadedTableBytes + result.uploadedHistogramStateBytes,
+                        readbackBytes: result.downloadedBytes + result.downloadedHistogramBytes,
+                        dispatches: result.computeStats.recordedDispatches, barriers: result.barriers,
+                        submissions: 1, waits: 1, pipelinesCreated: result.computeStats.pipelinesCreated,
+                        pipelineReuses: result.computeStats.pipelineReuses}
     }
     result.image.metadata = source.metadata
     return {#move result.image, #move result.histogram, .Gpu}

@@ -1,0 +1,79 @@
+#import("pixel", location: "swag@std")
+
+using Core, Pixel, Swag
+
+func measure(width, height: s32, placement: ComputePlacement, device: maybe *Gpu.VulkanDevice) fail
+{
+    var image = Image.create(width, height, .RGBA8)
+    for i in image.pixels.count
+    {
+        let n = cast(u64, i)
+        image.pixels[i] = cast #wrap(u8, (n ^ (n >> 11)) * 151 + 37)
+    }
+
+    var batch: ImageBatch
+    batch.crop(width / 4, height / 4, Math.max(width / 2, 1), Math.max(height / 2, 1))
+    batch.resize(width, height)
+    batch.gamma(2.2)
+    let reference = try batch.runWithHistogram(ref image, placement: .Cpu)
+
+    const Samples = 20
+    var samples: [Samples] u64
+    var first: u64
+    var trace: ImageBatchTrace
+    for run in Samples + 1
+    {
+        var watch: Time.Stopwatch
+        watch.start()
+        let result = try batch.runWithHistogram(ref image, placement: placement, device: device, trace: ref trace)
+        watch.stop()
+        let elapsed = watch.elapsedMicroseconds()
+        if run == 0 { first = elapsed }
+        else        { samples[run - 1] = elapsed }
+
+        Swag.require(result.image.width == width and result.image.height == height and result.placement == trace.decision.placement)
+        Swag.require(Slice.equals(result.image.pixels.toSlice(), reference.image.pixels.toSlice()))
+        Swag.require(result.histogram.pixelCount == reference.histogram.pixelCount)
+        for channel, index in result.histogram.channels
+        {
+            Swag.require(Slice.equals(channel.bins.toSlice(), reference.histogram.channels[index].bins.toSlice()))
+        }
+    }
+
+    Slice.sort(samples)
+    Console.printf("width=% height=% request=% actual=% reason=% first_us=% p50_us=% p95_us=% samples=%\n",
+                   width, height, placement, trace.decision.placement, trace.decision.reason, first,
+                   samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples)
+    Console.printf("upload_bytes=% readback_bytes=% dispatches=% barriers=% submits=% waits=% pipeline_creates=% pipeline_reuses=%\n",
+                   trace.uploadBytes, trace.readbackBytes, trace.dispatches, trace.barriers, trace.submissions,
+                   trace.waits, trace.pipelinesCreated, trace.pipelineReuses)
+}
+
+#main
+{
+    let placement: ComputePlacement = Env.hasArgument("gpu") ? .Gpu : Env.hasArgument("auto") ? .Auto : .Cpu
+    var watch: Time.Stopwatch
+    watch.start()
+    let device = placement == .Gpu ? try Gpu.VulkanDevice.open({requireHardwareCompute: true}) : null
+    watch.stop()
+    defer
+    {
+        if let opened = device { Gpu.VulkanDevice.close(opened) }
+    }
+    if let opened = device
+    {
+        let adapter: Gpu.IDevice = opened
+        Console.printf("device=\"%\" startup_us=%\n", adapter.features().name, watch.elapsedMicroseconds())
+    }
+
+    try measure(17, 9, placement, device)
+    try measure(1920, 1080, placement, device)
+    if not Env.hasArgument("quick")
+    {
+        try measure(3840, 2160, placement, device)
+    }
+    if let opened = device
+    {
+        Console.printf("peak_device_bytes=%\n", opened.stats().peakAllocatedBytes)
+    }
+}

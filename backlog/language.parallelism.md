@@ -390,9 +390,11 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.019 — Specify portable placement and recovery for parallel for
 
 - Tags: #feature #design #robustness #memory #concurrency #gpu #language
-- Next: Extend the optional provider in `runtime/parallel.swg` beyond the first array-fill
-  ABI so one invocation can bind separate read and write captures safely. Keep the CPU and forced GPU
-  meanings in the reference. Verify checked fallback before enabling portable Auto placement.
+- Evidence: the optional provider handles 1D mutable destinations, disjoint read-only inputs and
+  scalar captures, rectangular outputs, and one checked unsigned reduction. These paths preserve
+  host writes until completion. Native and forced GPU meanings are documented in the reference.
+- Next: extend the typed capture ABI and test allocation, device loss and nested scheduling across
+  both implementations. Couple the generated loop to the opt-in cost policy only after parity tests.
 - Cpu runs natively and never initializes Vulkan. Gpu requires a compatible hardware adapter, gives a
   compile diagnostic for an illegal body and a typed runtime failure for unavailable hardware, capability
   or submission. Preserve a distinct explicit SoftGpu validation path. Auto chooses only legal variants.
@@ -411,9 +413,12 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.020 — Select execution by cost and residency without probing user work twice
 
 - Tags: #optim #validate #robustness #concurrency #gpu
-- Next: Build on runtime/parallel.swg profiling after language.parallelism.019 and design.gpu.015. Start
-  behind an opt-in switch. Compare serial CPU, native pool and GPU for the full chain using fixed
-  synthetic cost inputs in tests.
+- Evidence: `Swag.chooseCompute` accepts measured rates and explicit transfer and residency costs.
+  Pixel ImageBatch exposes it through an opt-in profile and trace. Tests cover tiny host work, cold
+  startup versus resident work, memory budget and fallback without a driver. The existing parallel
+  loop default is CPU.
+- Next: measure representative chains on both adapters and use the runtime's CPU profiling for the
+  native estimate. Learn rates from completed work, cache unavailable providers and expose loop choices.
 - Estimate setup, pipeline misses, transfer bytes and bandwidth, submission, work and final wait. Account
   for current data location, future consumers, memory budget and device capabilities. Avoid opening a
   device for tiny host inputs. Cache unavailable environments with explicit invalidation on device
@@ -430,8 +435,10 @@ of simplicity when every useful helper needs an unchecked contract.
 ### language.parallelism.021 — Extend parallel reductions and collective algorithms to both targets
 
 - Tags: #feature #test #concurrency #gpu #simd #api
-- Next: Use the existing reduce captures and tests/native/runtime/parallel_reduce.swg. Implement
-  workgroup partials and a final merge for integer sum and min/max before adding scans, histograms,
+- Evidence: one checked `u32` sum over a read-only array emits exact two-word GPU workgroup partials
+  and merges them on the host. Tests cover carry, partial groups, overflow, aliased destinations and
+  no-provider behavior. Empty ranges keep the initial total and do not open a device.
+- Next: add integer min/max with defined identity and merge behavior. Then cover scans, histograms,
   compaction, stable sort and indexed gather/scatter.
 - Specify identity, initial value, empty input, overflow, tie order, permitted floating point variation
   and collision handling per operation. Require explicit atomics or a defined merge for concurrent

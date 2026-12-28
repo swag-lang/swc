@@ -55,8 +55,16 @@ The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without imp
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
 supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
 to supply the optional hardware provider.
-Hardware startup remains lazy. A missing provider or device fails the forced operation before it
-changes the destination.
+The GPU also supports checked unsigned reductions over one contiguous input and bounded rectangular
+outputs for `Swag.grid2`. A missing provider or device fails the forced operation before it changes
+the destination. A sum includes the initial value once and publishes it only after checked merging.
+
+`Swag.chooseCompute` compares native work, startup, pipeline creation, transfers, submission and
+visibility costs without opening a device. Pixel's `ImageBatch` accepts a workload-specific profile
+for opt-in Auto selection. A small host job or a batch without a profile uses CPU. The native and
+device variants read the same immutable input, so Auto may recover from a failed device attempt
+before returning any output. `Pixel.ImageBatchTrace` reports the reason, actual device, transfers,
+barriers, submissions and waits for completed batches.
 
 Compare soft and physical execution separately. Use the checkout's Release compiler from the
 repository root. These commands exercise Fluid and all six scenes offscreen, the explicit

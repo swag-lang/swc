@@ -530,8 +530,8 @@ private func convertInks(source: *const Image, target: *Image, profile: *const I
         let light = parts[batch]
         for y in light.count / stride
         {
-            let inks = source.pixels.storage() + (batch * RowsPerBatch + y) * cast(u64, source.rowStride)
-            Icc.convertInkRow!{u8, false}(inks, light.buffer + y * stride, width, 4, profile, isLight: true)
+            let inks = source.pixels.toSlice()[(batch * RowsPerBatch + y) * cast(u64, source.rowStride) until]
+            Icc.convertInkRow!{u8, false}(inks, light[y * stride until], width, 4, profile, isLight: true)
         }
     }
 }

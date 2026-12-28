@@ -888,7 +888,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const Expected: [17] u8 = [204, 204, 30, 30, 30, 44, 44, 44, 5, 5, 5, 12, 12, 12, 255, 204, 204]
     var pixels: [Expected.count] u8
     Memory.set(pixels.buffer, 204, pixels.count)
-    expect Tiff.unpackBits(pixels.buffer + 2, 13, Encoded.buffer, Encoded.buffer + Encoded.count)
+    expect Tiff.unpackBits(pixels[2 until 15], Encoded)
     Swag.require(Memory.compare(pixels.buffer, Expected.buffer, pixels.count) == 0)
 }
 
@@ -1248,8 +1248,8 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var bytes: [10] u8
     bytes[0], bytes[9] = 0xA5
     var dictionary: Array!{u64}
-    let dst = cast([*] u8, ref bytes[1])
-    expect Tiff.unpackLzw(dst, Expected.count, writer.bytes.storage(), cast(u32, writer.bytes.count), ref dictionary)
+    let dst = bytes[1 until 1 + Expected.count]
+    expect Tiff.unpackLzw(dst, writer.bytes.toSlice(), ref dictionary)
     Swag.require(bytes[0] == 0xA5 and bytes[9] == 0xA5)
     for value, index in Expected
     {
@@ -1282,8 +1282,8 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var bytes: [Expected + 2] u8
     bytes[0], bytes[Expected + 1] = 0xA5
     var dictionary: Array!{u64}
-    let destination = bytes.buffer + 1
-    expect Tiff.unpackLzw(destination, Expected, writer.bytes.storage(), cast(u32, writer.bytes.count), ref dictionary)
+    let destination = bytes[1 until 1 + Expected]
+    expect Tiff.unpackLzw(destination, writer.bytes.toSlice(), ref dictionary)
     Swag.require(bytes[0] == 0xA5 and bytes[Expected + 1] == 0xA5)
     for i in Expected
     {
@@ -1357,8 +1357,8 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     output.resize(expected.count + 2)
     output[0], output[expected.count + 1] = 0xA5
     var dictionary: Array!{u64}
-    let destination = output.storage() + 1
-    expect Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size, ref dictionary)
+    let destination = output.toSlice()[1 until 1 + expected.count]
+    expect Tiff.unpackLzw(destination, writer.bytes.toSlice(), ref dictionary)
     Swag.require(output[0] == 0xA5 and output[expected.count + 1] == 0xA5)
     for sample, index in expected
     {
@@ -1366,9 +1366,9 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     }
 
     // Without its last byte the stream only loses the end code, and without three it loses samples.
-    expect Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary)
-    Swag.require(Memory.compare(destination, expected.storage(), expected.count) == 0)
-    requireError(try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 3, ref dictionary))
+    expect Tiff.unpackLzw(destination, writer.bytes.toSlice()[until size - 1], ref dictionary)
+    Swag.require(Slice.equals(destination, expected.toSlice()))
+    requireError(try Tiff.unpackLzw(destination, writer.bytes.toSlice()[until size - 3], ref dictionary))
 }
 
 // Exercise independent literal streams across every TIFF LZW code-width edge.
@@ -1668,8 +1668,8 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 {
     const Pixels: [1] u8 = [17]
     let single = buildTiff(true, 1, 1, 1, 1, 1, 1, 8, Pixels, null, false)
-    let first  = Tiff.rd32(single.storage() + 4, true)
-    let size   = 6_u64 + cast(u64, Tiff.rd16(single.storage() + first, true)) * 12
+    let first  = Tiff.rd32(single.toSlice(), 4, true)
+    let size   = 6_u64 + cast(u64, Tiff.rd16(single.toSlice(), first, true)) * 12
     let entry  = Swag.makeSlice(single.storage() + first, size)
     var pages: Array!{u8}
     pages.add(single.toSlice())
@@ -1697,14 +1697,14 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     const Pixels: [1] u8 = [17]
     var fixture = buildTiff(false, 1, 1, 1, 1, 1, 1, 8, Pixels, null, false)
     let start   = cast(u32, fixture.count)
-    let first   = fixture.storage() + Tiff.rd32(fixture.storage() + 4, false)
-    let entries = Tiff.rd16(first, false)
+    let first   = fixture.toSlice()[Tiff.rd32(fixture.toSlice(), 4, false) until]
+    let entries = Tiff.rd16(first, 0, false)
     var directory: ConcatBuffer
     tw16(ref directory, false, cast(u16, entries + 1))
     for i in entries
     {
-        let entry = first + 2 + (entries - i - 1) * 12
-        directory.addBytes(Swag.makeSlice(entry, 12))
+        let entry = 2 + (entries - i - 1) * 12
+        directory.addBytes(first[entry until entry + 12])
     }
 
     entLong(ref directory, false, 256, 0)
@@ -1726,7 +1726,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     let payload = cast(u32, fixture.count)
     fixture.add(Values)
     let bytes = fixture.storage()
-    let width = bytes + Tiff.rd32(bytes + 4, true) + 2
+    let width = bytes + Tiff.rd32(fixture.toSlice(), 4, true) + 2
     deref cast(*u32, (width + 4)) = 2
     deref cast(*u32, (width + 8)) = payload
 

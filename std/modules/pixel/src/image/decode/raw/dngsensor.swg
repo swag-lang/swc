@@ -781,7 +781,7 @@ private impl DngRaster
         {
             let table = unwrap .linearization
             let entry = Math.min(cast(u64, sample), table.count / 2 - 1)
-            sample = Tiff.rd16(table.buffer + entry * 2, .layout.littleEndian)
+            sample = Tiff.rd16(table, entry * 2, .layout.littleEndian)
         }
 
         return Math.saturate((cast(f32, sample) - black) * inverseRange)
@@ -1295,7 +1295,7 @@ internal func decodeDngSensorPreview(bytes: [..] const u8, candidate: *const Dng
             for index in 256
             {
                 let offset = 2 * Math.min(index, values.count / 2 - 1)
-                let sample = cast(f32, Tiff.rd16(values.buffer + offset, candidate.littleEndian))
+                let sample = cast(f32, Tiff.rd16(values, offset, candidate.littleEndian))
                 for phase in 4
                 {
                     byteTable[phase * 256 + index] = Math.saturate((sample - candidate.black[phase]) * candidate.inverseRange)

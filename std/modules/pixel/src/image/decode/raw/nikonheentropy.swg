@@ -312,8 +312,8 @@ private func unpackNikonHePacket(input: [..] const u8, layout: *const NikonHeLay
         fail InvalidFormatError{"Nikon HE packet header is truncated"}
     }
 
-    let header = (cast(u64, Tiff.rd32(input.buffer, false)) << 24) |
-                 (cast(u64, Tiff.rd16(input.buffer + 4, false)) << 8) | input[6]
+    let header = (cast(u64, Tiff.rd32(input, 0, false)) << 24) |
+                 (cast(u64, Tiff.rd16(input, 4, false)) << 8) | input[6]
     let raw       = header >> 55 != 0
     let dataBytes = (header >> 35) & 0xF_FFFF_u64
     let codeBytes = (header >> 15) & 0xF_FFFF_u64

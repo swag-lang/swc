@@ -214,7 +214,7 @@ internal func nikonCaptureOrientation(capture: [..] const u8, inherited: u32)->u
     if capture.count < 22 or
        capture.count > 1_048_576 or
        not Slice.equals(capture[until CaptureId.count], CaptureId) or
-       Tiff.rd16(capture.buffer + 16, true) != 2
+       Tiff.rd16(capture, 16, true) != 2
     {
         fail UnsupportedFormatError{"Nikon sensor preview needs a supported Capture edit record"}
     }
@@ -224,9 +224,9 @@ internal func nikonCaptureOrientation(capture: [..] const u8, inherited: u32)->u
     var cursor = 22_u64
     while capture.count - cursor >= 22 and (not rotation or not flipped)
     {
-        let record = capture.buffer + cursor
-        let kind   = Tiff.rd32(record, true)
-        let size   = Tiff.rd32(record + 18, true)
+        let record = capture[cursor until]
+        let kind   = Tiff.rd32(record, 0, true)
+        let size   = Tiff.rd32(record, 18, true)
         cursor += 22
         if size < 4 or size - 4 > capture.count - cursor
         {
@@ -254,7 +254,7 @@ internal func nikonCaptureOrientation(capture: [..] const u8, inherited: u32)->u
                 fail InvalidFormatError{"Nikon Capture rotation record is invalid"}
             }
 
-            degrees  = Tiff.rd16(capture.buffer + cursor, true)
+            degrees  = Tiff.rd16(capture, cursor, true)
             rotation = true
         }
 

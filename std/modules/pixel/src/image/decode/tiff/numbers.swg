@@ -21,3 +21,11 @@ func rd32(bytes: [..] const u8, offset: u64, le: bool)->u32
     let value = Slice.loadAt!{u32}(bytes, offset)
     return le ? Math.littleEndianToNative(value) : Math.bigEndianToNative(value)
 }
+
+// Returns the 64-bit number at `offset` of `bytes`, which must hold all of it.
+#[Swag.Inline]
+func rd64(bytes: [..] const u8, offset: u64, le: bool)->u64
+{
+    let value = Slice.loadAt!{u64}(bytes, offset)
+    return le ? Math.littleEndianToNative(value) : Math.bigEndianToNative(value)
+}

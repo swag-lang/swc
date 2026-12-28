@@ -5,7 +5,7 @@
 
 using Swag, Core, Core.Errors
 
-private func dngOpcodeU32(bytes: [..] const u8, offset: u64)->u32 => Tiff.rd32(bytes.buffer + offset, false)
+private func dngOpcodeU32(bytes: [..] const u8, offset: u64)->u32 => Tiff.rd32(bytes, offset, false)
 
 private func dngOpcodeF64(bytes: [..] const u8, offset: u64)->f64
 {

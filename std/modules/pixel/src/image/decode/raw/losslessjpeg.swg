@@ -345,8 +345,8 @@ private impl LosslessFrame
 
         .components = components
         .bitDepth   = bytes[0]
-        .height     = Tiff.rd16(bytes.buffer + 1, false)
-        .width      = Tiff.rd16(bytes.buffer + 3, false)
+        .height     = Tiff.rd16(bytes, 1, false)
+        .width      = Tiff.rd16(bytes, 3, false)
         if .bitDepth < 2 or .bitDepth > 16 or not .width or not .height
         {
             fail InvalidFormatError{"lossless JPEG frame dimensions or precision are out of range"}
@@ -438,7 +438,7 @@ private impl LosslessFrame
             }
 
             let marker = bytes[offset]
-            let length = Tiff.rd16(bytes.buffer + offset + 1, false)
+            let length = Tiff.rd16(bytes, offset + 1, false)
             if length < 2 or length > end - offset - 1
             {
                 fail InvalidFormatError{"lossless JPEG marker extends beyond the strip"}
@@ -476,7 +476,7 @@ private impl LosslessFrame
                     fail InvalidFormatError{"lossless JPEG restart interval has an invalid length"}
                 }
 
-                result.restartInterval = Tiff.rd16(segment.buffer, false)
+                result.restartInterval = Tiff.rd16(segment, 0, false)
 
             default:
                 if (marker < 0xE0 or marker > 0xEF) and marker != 0xFE

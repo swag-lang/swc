@@ -36,6 +36,13 @@ struct ImageEdit
     priority: f32
 }
 
+struct CameraImageDemand
+{
+    image:    u32
+    scale:    f32
+    coverage: f32
+}
+
 // The device thread owns the demand buffer and the worker owns its sample. While planning,
 // the worker borrows the image records and loader. GPU handles remain published until the
 // device thread takes the plan. No frame waits for the worker to return the records.
@@ -53,6 +60,11 @@ struct ImagePlanner
     sampleCount:     u64
     priorityChanged: bool
     edits:           Array!{ImageEdit}   // The device thread queues edits while the worker owns the image records.
+
+    cameraBatch:     u64
+    replayPending:   bool
+    demandViews:     Array!{RenderViewHandle}
+    cameraDemand:    Array!{CameraImageDemand}   // CPU demand before adding the batch's GPU samples.
 
     ready:          bool
     budget:         u64
@@ -106,10 +118,29 @@ impl ImagePlanner
 
         return false
     }
+
+    mtd captureCameraDemand()
+    {
+        .cameraDemand.clear()
+        for index in .demanded
+        {
+            let sample = ref .demand[index]
+            .cameraDemand.add({index, sample.scale, sample.coverage})
+        }
+    }
 }
 
 impl ImageStreaming
 {
+    mtd restoreCameraDemand(planner: *ImagePlanner)
+    {
+        .resetDemand()
+        for sample in planner.cameraDemand
+        {
+            .addDemand(sample.image, sample.scale, sample.coverage)
+        }
+    }
+
     mtd const imageStatus(image: *const StreamedImage)->PublishedImageStatus
     {
         let settled  = .isSettled(image)

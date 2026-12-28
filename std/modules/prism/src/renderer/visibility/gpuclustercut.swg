@@ -3236,7 +3236,7 @@ impl Renderer
 
     // The cluster cut and its occlusion pass run on the graphics queue. Service can
     // consume their feedback without waiting for a future frame to recycle the slot.
-    mtd recordClusterDemandSubmission()
+    mtd recordClusterDemandSubmission(ticket: SubmitTicket)
     {
         let culling = ref .gpuCulling
         if let streaming = .meshStreaming where culling.cutDeclared
@@ -3246,11 +3246,7 @@ impl Renderer
             if frame.feedbackDemand
             {
                 frame.demandBatch  = streaming.plans
-                frame.demandTicket = {}
-                for ticket in .graph.submissions() where ticket.queue == .Graphics
-                {
-                    frame.demandTicket = ticket
-                }
+                frame.demandTicket = ticket
             }
         }
     }

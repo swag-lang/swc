@@ -375,6 +375,11 @@ struct GpuCulling
     measured:      bool
     seedsMeasured: bool
 
+    imageDemandBatch:   u64
+    imageDemandWeight:  f32
+    imageDemandSlots:   Array!{u64}     // Material slots overridden by the view that measured demand.
+    finalImageSample:   bool            // This batch's readback is complete and available to the device thread.
+
     treeCulling: bool = true     // Whether the pass tests the hierarchy of boxes over the slots before the slots; off only to measure what it saves.
 }
 
@@ -409,6 +414,8 @@ struct GpuCullBuffer
     demandRevision:   u64      // Revision of the culling filter of that frame.
     imageDemand:      bool     // Whether that frame measured for the streamed images,
     seedDemand:       bool     // and for the meshes of the instances it seeded the cut's views of ([[ClusterSeeding]]).
+    imageBatch:       u64
+    imageTicket:      SubmitTicket
 }
 
 impl GpuCulling
@@ -523,10 +530,7 @@ impl GpuCulling
         .demand.resize(count)
         for ref demand, index in .demand
         {
-            demand.scale = cast #bit (f32, buffer.readbackData[index * DemandWords])
-            let low  = buffer.readbackData[index * DemandWords + 1]
-            let high = buffer.readbackData[index * DemandWords + 2]
-            demand.coverage = cast(f32, (cast(u64, high) << 32) | cast(u64, low)) / CoverageUnit
+            deref demand = buffer.demandOf(index)
         }
 
         .measured      = buffer.imageDemand
@@ -550,6 +554,9 @@ impl GpuCulling
         .measured       = false
         .seedsMeasured  = false
         .demand.clear()
+        .imageDemandSlots.clear()
+        .imageDemandBatch = 0
+        .finalImageSample = false
         .releaseVisibility(device)
         .cut.release(device)
         .clusters = false
@@ -705,6 +712,15 @@ impl MeasuredRoom
 
 impl GpuCullBuffer
 {
+    mtd const demandOf(primitive: u64)->CullDemand
+    {
+        let first = primitive * GpuCulling.DemandWords
+        let scale = cast #bit (f32, .readbackData[first])
+        let low   = .readbackData[first + 1]
+        let high  = .readbackData[first + 2]
+        return {scale, cast(f32, (cast(u64, high) << 32) | cast(u64, low)) / GpuCulling.CoverageUnit}
+    }
+
     // Returns `inputWords` writable words of the culling input of frame slot `slot` of `buffers`,
     // whose work is complete, and makes its culled buffer hold at least `outputWords` words.
     func reserve(device: IDevice, buffers: *Array!{GpuCullBuffer}, slot: u32, inputWords, outputWords: u64)->[..] u32 fail
@@ -1443,6 +1459,7 @@ impl Renderer
         try .prepareInstanceCullPipelines(occludes)
 
         // The demand goes back through the readback buffer of the slot.
+        buffer.imageBatch       = 0
         buffer.demandPrimitives = 0
         if demands
         {

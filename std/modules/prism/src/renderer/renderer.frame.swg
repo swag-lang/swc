@@ -464,7 +464,18 @@ internal impl Renderer
     // Ends the frame of a view whose passes are submitted.
     mtd finishView(world: *const RenderWorld, tracing: bool, keepsTemporal: bool)
     {
-        .recordClusterDemandSubmission()
+        if .gpuCulling.cutDeclared or .gpuCulling.instanceDeclared
+        {
+            var graphics: SubmitTicket
+            for ticket in .graph.submissions() where ticket.queue == .Graphics
+            {
+                graphics = ticket
+            }
+
+            .recordClusterDemandSubmission(graphics)
+            .recordImageDemandSubmission(graphics)
+        }
+
         if tracing and .rayScene.frame.hasTop()
         {
             .rayStructures.submitted()

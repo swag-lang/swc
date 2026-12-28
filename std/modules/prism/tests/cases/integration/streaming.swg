@@ -827,3 +827,101 @@ func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulka
         Swag.require(renderer.isStreamingSettled(), "an identical view must stay settled")
     }
 }
+
+// A surface culled and measured only on the GPU can request new texture detail in the final frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.Renderer.supportsInstanceCulling(gpu.features())
+    {
+        return
+    }
+
+    let path = writeLevelsFile()
+    defer catch File.delete(path)
+    let target = expect gpu.createTarget({width: 768, height: 768})
+    defer gpu.destroyTarget(target)
+    let scene = streamedSquare(path)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var near: Prism.OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance    *= 32
+    far.sceneRadius *= 32
+
+    let feed = expect gpu.createTarget({width: 32, height: 32, sampled: true})
+    defer gpu.destroyTarget(feed)
+    for borrowed in [false, true]
+    {
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+        renderer.settings.gpuCulling = true
+        expect renderer.upload(ref scene)
+        renderer.setImageStreamingActive(0, true)
+        let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming(viewDemandOnly: true))
+        Threading.waitUntil("the texture tail settles without a view", quiet)
+        for _ in 6
+        {
+            expect renderer.render(ref world, far, target, {})
+        }
+
+        renderer.finishFrames()
+        Threading.waitUntil("the distant GPU view needs only the texture tail", quiet)
+        let tail = renderer.imageStreamingStats()
+        Swag.require(tail.visible == 1 and tail.drawable == 1 and tail.complete == 0)
+
+        var state = ref renderer.viewState
+        var nearView, farView: Prism.RenderViewHandle
+        defer
+        {
+            if borrowed
+            {
+                renderer.destroyView(nearView)
+                renderer.destroyView(farView)
+            }
+        }
+
+        if borrowed
+        {
+            nearView = renderer.createView()
+            farView = renderer.createView()
+            let bindings: [1] Prism.ViewTexture = [{material: 0, target: feed}]
+            var views: [2] Prism.RenderView = [{view: farView, camera: far, target: feed, settings: renderer.settings},
+                                               {view: nearView, camera: near, target: target, settings: renderer.settings, textures: bindings}]
+            expect renderer.renderViews(ref world, views)
+            expect renderer.frames.waitIdle(gpu)
+            Threading.waitUntil("the batch with an overridden near texture settles", quiet)
+            Swag.require(renderer.imageStreamingStats().complete == 0,
+                         "the near view should not request detail for an image it overrides")
+            views[1].textures = []
+            expect renderer.renderViews(ref world, views)
+            state = unwrap renderer.stateOf(nearView)
+        }
+        else
+        {
+            expect renderer.render(ref world, near, target, {})
+        }
+
+        renderer.finishFrames()
+        expect renderer.frames.waitIdle(gpu)
+        let culling = ref state.gpuCulling
+        Swag.require(culling.instanced)
+        let buffer = ref culling.buffers[culling.current]
+        Swag.require(buffer.imageDemand and buffer.demandPrimitives == 1)
+        expect gpu.invalidateBuffer(buffer.readback, 0, Prism.GpuCulling.DemandWords * #sizeof(u32))
+        Swag.require(cast #bit (f32, buffer.readbackData[0]) > 0)
+
+        Threading.waitUntil("the texture from the final GPU view settles without another draw", quiet)
+        Swag.require(renderer.imageStreamingStats().complete == 1,
+                     "the final instance demand did not request mip zero")
+        Swag.require(renderer.isStreamingSettled())
+    }
+}

@@ -52,8 +52,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   device push limit in read-only storage. One- and two-input transforms and in-place dispatch are
   covered by the same test. The tests verify resource cleanup on parameter descriptor exhaustion,
   the raw API's size check, pipeline reuse and traced parameter bytes.
-- Next: verify the current typed example and the parameter-buffer test on both hardware adapters.
-  Extend the convenience to Canvas while preserving explicit draw and command-list bindings.
+- Named Canvas dispatch can infer the extent of one non-atomic whole output, using the current
+  shader resource manifest and the Canvas allocation shape. Explicit extents still support
+  subviews, scatter and reduction. The descriptor index resolves within the current Canvas.
+- Next: verify typed examples and parameter-buffer tests on both adapters. Extend oversized
+  bindings to Canvas once their storage can retire with the submitted list.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a

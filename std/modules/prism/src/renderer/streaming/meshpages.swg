@@ -816,7 +816,7 @@ private impl Renderer
     // Replaces the camera's draws of dense primitives by the clusters of a cut of their hierarchy.
     // A view whose frame cuts on the GPU submits its pages only after publishing residency
     // ([[GpuClusterCut]]). If publication fails, keep the resident classic draws for that view.
-    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, screenSpace: bool, frame: maybe *const CameraFrame) fail
+    mtd expandClusterDraws(world: *const RenderWorld, viewProjection: Matrix4x4, screenSpace: bool, frame: maybe *const CameraFrame, pickOnly = false) fail
     {
         .meshPageDrawLevels.clear()
         .gpuCulling.classicCameraPages.clear()
@@ -886,7 +886,7 @@ private impl Renderer
                 let first = .meshPageDraws.count
                 if .measureMeshClusters(world, deref item, viewProjection, index, view.scale, .lodEye, .lodPixels, draw: true)
                 {
-                    if first == .meshPageDraws.count or
+                    if first == .meshPageDraws.count or pickOnly or
                        try .pagedCameraReady(gpu, mirrored, deformed and .deformation.deforms(item.primitive), cellFade, screenSpace)
                     {
                         continue

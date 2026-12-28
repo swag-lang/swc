@@ -1195,16 +1195,16 @@ interface IDevice
     // Runs the lists of `desc` in order on its queue, after the work of its waits, and returns the
     // point of the queue's timeline that completes with them.
     //
-    // Fails when a command names a resource the device does not own, and then submits nothing.
+    // Rejects a foreign wait or a command naming a resource of another device before submission.
     mtd submit(desc: SubmitDesc)->SubmitTicket fail
 
-    // Reports whether the work of `ticket` is complete. The zero ticket always is.
+    // Reports completion for an empty ticket or a completed submission of this device.
     // Submitted tickets may be polled while another thread records or submits work.
     mtd isComplete(ticket: SubmitTicket)->bool
 
     // Blocks the calling thread until the work of `ticket` is complete.
     //
-    // Fails when the device is lost.
+    // Fails when a nonempty ticket is foreign or the device is lost.
     mtd wait(ticket: SubmitTicket) fail
 
     // Copies color image zero of `target`, resolved to one sample, into owned native texels.

@@ -43,7 +43,7 @@ private struct ViewTargetSlot
     generation: u64
     state:      ViewTargetState
     frame:      BorrowedViewFrame
-    retirement: u64     // Last graphics submission that can reference this slot.
+    retirement: Gpu.SubmitTicket     // Last graphics submission that can reference this slot.
 }
 
 // Passes the newest completed same-device target between a view and its presenter.
@@ -70,7 +70,7 @@ impl ViewTargetExchange
     mtd reserve(graphicsCompleted: u64)->ViewTargetLease
     {
         Sync.scopedLock(ref .lock)
-        for ref slot, index in .slots where slot.state == .Idle or (slot.state == .Retired and slot.retirement <= graphicsCompleted)
+        for ref slot, index in .slots where slot.state == .Idle or (slot.state == .Retired and slot.retirement.value <= graphicsCompleted)
         {
             slot.generation += 1
             slot.state      = .Recording
@@ -97,7 +97,7 @@ impl ViewTargetExchange
         }
 
         slot.frame      = {lease, target, ready, serial}
-        slot.retirement = ready.value
+        slot.retirement = ready
         slot.state      = serial > .taken ? .Ready : .Retired
         return true
     }
@@ -117,7 +117,7 @@ impl ViewTargetExchange
             return false
         }
 
-        slot.retirement = lastUse.value
+        slot.retirement = lastUse
         slot.state      = .Retired
         return true
     }
@@ -160,12 +160,13 @@ impl ViewTargetExchange
 
         Sync.scopedLock(ref .lock)
         let slot = .find(lease, .Held)
-        if not slot or (lastUse.isValid() and lastUse.value < slot.frame.ready.value)
+        if not slot or (lastUse.isValid() and
+                          (not lastUse.sameDevice(slot.frame.ready) or lastUse.value < slot.frame.ready.value))
         {
             return false
         }
 
-        slot.retirement = Math.max(lastUse.value, slot.frame.ready.value)
+        slot.retirement = lastUse.isValid() ? lastUse : slot.frame.ready
         slot.state      = .Retired
         return true
     }
@@ -184,7 +185,7 @@ impl ViewTargetExchange
     mtd isDrained(graphicsCompleted: u64)->bool
     {
         Sync.scopedLock(ref .lock)
-        for slot in .slots where slot.state != .Idle and (slot.state != .Retired or slot.retirement > graphicsCompleted)
+        for slot in .slots where slot.state != .Idle and (slot.state != .Retired or slot.retirement.value > graphicsCompleted)
         {
             return false
         }
@@ -196,7 +197,7 @@ impl ViewTargetExchange
     internal mtd drainTicket()->struct {ready: bool, ticket: Gpu.SubmitTicket}
     {
         Sync.scopedLock(ref .lock)
-        var value = 0_u64
+        var ticket: Gpu.SubmitTicket
         for slot in .slots
         {
             if slot.state != .Idle and slot.state != .Retired
@@ -204,10 +205,13 @@ impl ViewTargetExchange
                 return {false, {}}
             }
 
-            value = Math.max(value, slot.retirement)
+            if slot.retirement.value > ticket.value
+            {
+                ticket = slot.retirement
+            }
         }
 
-        return {true, {.Graphics, value}}
+        return {true, ticket}
     }
 
     private mtd find(lease: ViewTargetLease, state: ViewTargetState)->maybe *ViewTargetSlot

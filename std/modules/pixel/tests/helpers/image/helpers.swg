@@ -193,14 +193,25 @@ func weightedResizeInput(format: PixelFormat, alphaMode = AlphaMode.Straight)->I
 
     var image = Image.create(17, 9, format, alphaMode: alphaMode)
     image.setColorEncoding(.Linear)
-    for i in image.byteCount / 16
+    let bytes = image.pixels.toSlice()
+    let stride = cast(u64, image.bytesPerPixel)
+    for i in image.byteCount / stride
     {
         let red   = (cast(f32, (37 * i) % 257) - 128.0) / 128.0
         let green = (cast(f32, (101 * i) % 257) - 128.0) / 128.0
         let blue  = (cast(f32, (151 * i) % 257) - 128.0) / 128.0
         let alpha = i < 3 ? cast #bit(f32, cast(u32, i)) : cast(f32, (97 * i) % 257) / 256.0
         let exposure = alphaMode == .Premultiplied ? 32752.0_f32 * alpha : 1.0_f32
-        Slice.storeAt(image.pixels.toSlice(), i * 16, cast(Math.Simd.F32x4, [red * exposure, green * exposure, blue * exposure, alpha]))
+        if format == .RGBF32
+        {
+            Slice.storeAt(bytes, i * stride, red)
+            Slice.storeAt(bytes, i * stride + 4, green)
+            Slice.storeAt(bytes, i * stride + 8, i < 3 ? cast #bit(f32, 0x80000000_u32 + cast(u32, i)) : blue)
+        }
+        else
+        {
+            Slice.storeAt(bytes, i * stride, cast(Math.Simd.F32x4, [red * exposure, green * exposure, blue * exposure, alpha]))
+        }
     }
 
     return image
@@ -227,7 +238,8 @@ func assertWeightedResize(actual, reference: *const Image)
     {
         let a = Slice.loadAt!{f32}(samples, index * 4)
         let b = Slice.loadAt!{f32}(expected, index * 4)
-        let agrees = index % 4 == 3 or reference.alphaMode == .Premultiplied ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
+        let exact = reference.pixelFormat == .RGBF32 or index % 4 == 3 or reference.alphaMode == .Premultiplied
+        let agrees = exact ? cast #bit(u32, a) == cast #bit(u32, b) : Math.abs(a - b) <= 1.0e-6_f32
         if not agrees
         {
             Console.printf("weighted resize %x% sample % actual % (%) expected % (%)\n", actual.width, actual.height,

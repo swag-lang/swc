@@ -259,7 +259,7 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding
   readbacks and release leases during shutdown.
-- Related: std.prism.geometry.022, std.prism.geometry.035, std.prism.geometry.067,
+- Related: std.prism.geometry.022, std.prism.geometry.035,
   std.prism.frame.007
 
 ### std.prism.frame.018 — Exercise Prism inside a minimal game loop

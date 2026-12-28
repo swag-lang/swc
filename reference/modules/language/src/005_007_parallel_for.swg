@@ -255,7 +255,9 @@ one element at 'cell.index'. Use the coordinates and the index cast to
 The compiler generates 4 by 4 by 4 workgroups with a guard on each axis.
 A volume transform can read one disjoint 'const' input array of 'u32' at
 'input[cell.index]' and capture an optional 'u32' scalar. The input must
-also cover the entire volume.
+also cover the entire volume. A strict 'f32' volume transform uses one
+disjoint 'f32' input and optional scalar, with the same index and float
+operations as a numeric range.
 */
 #test
 {
@@ -416,7 +418,9 @@ positional 'u32' arguments. The helper returns 'u32' from a single expression
 using literals, parameters and the same checked or wrapped operators as the loop.
 Scalar 'f32' range and rectangular maps can likewise call a helper taking and returning
 'f32'. Apply '#[Swag.StrictFloat]' to the helper when it adds, subtracts or multiplies.
-The arguments are evaluated once in order. A block body can initialize up to eight
+The arguments are evaluated once in order. A helper can call another eligible helper in the
+same file. A kernel accepts up to four active helper bodies and 16 calls in total. Recursion is
+rejected. A block body can initialize up to eight
 immutable scalar 'let' bindings before one return. Each initializer can read the
 parameters and earlier bindings. Initializers and the return expression share a
 32-node expression limit. Each kernel can expand at most 16 calls, and a helper

@@ -311,7 +311,7 @@ func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, capture
             return NoValue
         }
 
-        var inputs = KernelInputs{partition: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name}
+        var inputs = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name}
         let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, false)
         if shader.isError()
         {
@@ -375,8 +375,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     // Every capture of a floating transform has the same element type, in any order.
-    var floating = not volume and
-                   reduction == .Invalid and
+    var floating = reduction == .Invalid and
                    captured.count != 0 and
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
@@ -406,9 +405,10 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    if floating and (not valid or source.name == 0 or (second.name != 0 and not grid))
+    let binaryGrid = grid and not volume
+    if floating and (not valid or source.name == 0 or (second.name != 0 and not binaryGrid))
     {
-        let what = grid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
+        let what = binaryGrid ? "one 'ref' f32 grid and either two 'const' f32 inputs or one input and an optional f32 value"
                    : "one 'ref' f32 array, one 'const' f32 input and optionally one f32 value"
         discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
@@ -480,7 +480,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let gridEntry  = second.name != 0 and floating ? "__parallelFloatBinaryGridTransform"
                      : second.name != 0 ? "__parallelBinaryGridTransform"
                      : floating ? "__parallelFloatGridTransform" : transform ? "__parallelGridTransform" : "__parallelGridKernel"
-    let volumeEntry = transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
+    let volumeEntry = floating ? "__parallelFloatVolumeTransform" : transform ? "__parallelVolumeTransform" : "__parallelVolumeKernel"
     let entry       = volume ? volumeEntry : grid ? gridEntry : rangeEntry
     let symbol      = program.find(runtimeScope(program), program.names.intern(entry))
     if symbol == 0
@@ -501,7 +501,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
     let bindings   = statements[until statements.count - 1]
     let count      = body.typeOf(target.value.type).count
-    var inputs     = KernelInputs{partition: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, vector: vector}
+    var inputs     = KernelInputs{owner: partition, index: iteration, source: source.name, second: second.name, scalar: scalar.name, floating: floating, vector: vector}
     inputs.last = Math.min(count == 0 ? 0_u64 : count - 1, cast(u64, Swag.U32.Max))
     let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, grid, volume)
     if shader.isError()
@@ -782,12 +782,14 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let floatPush       = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
     let floatGridPush   = scalar != 0 ? "ParallelFloatGridTransformScalarPush" : "ParallelFloatGridTransformPush"
     let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
+    let floatVolumePush = scalar != 0 ? "ParallelFloatVolumeTransformScalarPush" : "ParallelFloatVolumeTransformPush"
     let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
     let name            = binary and grid and floating ? "ParallelFloatBinaryGridTransformPush"
                           : binary and grid ? "ParallelBinaryGridTransformPush"
                           : binary ? "ParallelBinaryTransformPush"
                           : inputs.vector and floating ? floatVectorPush
                           : inputs.vector ? vectorPush
+                          : floating and volume ? floatVolumePush
                           : floating and grid ? floatGridPush
                           : floating ? floatPush
                           : volume ? volumePush
@@ -967,7 +969,7 @@ private func elementAddress(builder: *FunctionBuilder, push, offset: IrValue, re
 
 private struct KernelInputs
 {
-    partition:  u32
+    owner:      u32     // Partition or helper whose typed calls are read.
     push:       IrValue = NoValue
     width:      IrValue = NoValue
     height:     IrValue = NoValue
@@ -987,7 +989,8 @@ private struct KernelInputs
     z:          IrValue = NoValue
     floating:   bool
     vector:     bool
-    helper:     bool
+    active:     [4] u32     // Callee indices on this path, after evaluating actual arguments.
+    level:      u32
     strict:     bool     // The selected helper itself promises to round after each floating operation.
     calls:      u32
     nodes:      u32
@@ -1012,7 +1015,7 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
        tree.node(node).flags != NodeFlag.VarLet or
        tree.node(node).modifiers != 0
     {
-        discard refuseKernel(body, node, inputs.helper ? "only simple 'let' bindings before the helper return"
+        discard refuseKernel(body, node, inputs.level != 0 ? "only simple 'let' bindings before the helper return"
                              : "only simple 'let' bindings before the final assignment")
         return false
     }
@@ -1040,7 +1043,7 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
        name == inputs.second or
        inputs.locals.contains(name)
     {
-        discard refuseKernel(body, node, inputs.helper ? "a local name distinct from the parameters and earlier bindings"
+        discard refuseKernel(body, node, inputs.level != 0 ? "a local name distinct from the parameters and earlier bindings"
                              : "a local name distinct from the captures, the loop index and earlier bindings")
         return false
     }
@@ -1159,7 +1162,7 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     let tree   = body.tree()
     let callee = tree.child(call, Slot.CallExpr.Callee)
     let args   = tree.childList(call, Slot.CallExpr.Arguments)
-    let key    = factKey(inputs.partition, callee)
+    let key    = factKey(inputs.owner, callee)
     if tree.kindOf(callee) != .MemberAccessExpr or
        not named(body, tree.child(callee, Slot.MemberAccessExpr.Left), inputs.index) or
        tree.kindOf(tree.child(callee, Slot.MemberAccessExpr.Name)) != .Identifier
@@ -1259,19 +1262,30 @@ private func neighborValue(body: *Body, builder: *FunctionBuilder, call: NodeId,
     return {value, Swag.U32.Max}
 }
 
-// Bind only calls resolved by normal overload selection in the typed partition.
+private func pointwiseHelper(info: *const FunctionInfo)->bool
+{
+    return info.kind == .Normal and not info.isMethod and
+           not info.isLambda and not info.isClosure and not info.isFallible and not info.isInferred and
+           info.generic == 0 and info.bindings == 0 and not info.hasConstraints and
+           info.paramCount != 0 and info.paramCount <= 2 and
+           info.attributes.flags & (.Macro | .Mixin | .Compiler | .NoReturn) == .Zero
+}
+
+// Bind only calls resolved by normal overload selection in the partition or a scalar helper.
 // A function value (including a shadowing local), method or macro cannot qualify
 // by sharing a declaration's spelling. No speculative candidate is recorded.
 func noteParallelHelper(body: *Body, site: *const CallSite, index: u32)
 {
     let program = body.program
     let info    = program.function(index)
-    if info.unit != body.unit or info.kind != .Normal or info.isMethod or
-       info.isLambda or info.isClosure or info.isFallible or info.isInferred or
-       info.generic != 0 or info.bindings != 0 or info.hasConstraints or
-       info.paramCount == 0 or info.paramCount > 2 or info.paramCount != site.arguments.count or
-       info.attributes.flags & (.Macro | .Mixin | .Compiler | .NoReturn) != .Zero or
+    if info.unit != body.unit or not pointwiseHelper(info) or info.paramCount != site.arguments.count or
        site.target.isValue() or site.hasReceiver or site.isCommuted or site.calleeNode == 0
+    {
+        return
+    }
+
+    let caller = program.function(body.function)
+    if not isPartition(body) and (caller.returnType != info.returnType or not pointwiseHelper(caller))
     {
         return
     }
@@ -1301,20 +1315,30 @@ func noteParallelHelper(body: *Body, site: *const CallSite, index: u32)
 
 // Evaluate arguments once in the caller, even if a parameter is used multiple
 // times. Only the resulting scalar values are visible in the callee. Reusing the
-// scalar proof preserves overflow checks, and forbids globals or nested calls.
+// scalar proof preserves overflow checks and keeps each callee isolated from caller locals.
 private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
 {
-    let tree      = body.tree()
-    let program   = body.program
-    let found     = program.parallelHelpers.tryFind(factKey(inputs.partition, node))
-    let arguments = tree.childList(node, Slot.CallExpr.Arguments)
-    let scalar    = inputs.floating ? Native.F32 : Native.U32
+    let program = body.program
+    let found   = program.parallelHelpers.tryFind(factKey(inputs.owner, node))
+    let scalar  = inputs.floating ? Native.F32 : Native.U32
     if found == null or program.function(found.value).unit != body.unit or
-       program.function(found.value).returnType != scalar or arguments.count != program.function(found.value).paramCount
+       program.function(found.value).returnType != scalar or
+       body.tree().childList(node, Slot.CallExpr.Arguments).count != program.function(found.value).paramCount
     {
         return refuseKernel(body, node, inputs.floating
                             ? "a named helper in the same file with one or two positional f32 arguments and an f32 result"
                             : "a named helper in the same file with one or two positional u32 arguments and a u32 result")
+    }
+
+    let index = found.value
+    for i in inputs.level where inputs.active[i] == index
+    {
+        return refuseKernel(body, node, "a helper call chain without recursion")
+    }
+
+    if inputs.level == inputs.active.count
+    {
+        return refuseKernel(body, node, "at most 4 active helpers on a call path")
     }
 
     if inputs.calls >= 16
@@ -1323,8 +1347,20 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     }
     inputs.calls += 1
 
-    let index = found.value
-    let info  = deref program.function(index)
+    // A later declaration may only have a signature. Use normal body
+    // checking to get the selected overloads of its calls, never a name lookup.
+    if program.function(index).bodyState == .Waiting
+    {
+        lowerFunction(program, index)
+    }
+
+    let info = deref program.function(index)
+    if info.bodyState != .Done
+    {
+        return refuseKernel(body, node, "a fully checked scalar helper body")
+    }
+
+    let tree = body.tree()
     var bindings: [..] const NodeId = []
     var expression = bodyOf(program, info)
     if expression != 0 and tree.kindOf(expression) == .EmbeddedBlock
@@ -1348,8 +1384,8 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
         return refuseKernel(body, node, "a helper with a single return expression")
     }
 
-    var local = KernelInputs{helper: true, floating: inputs.floating, strict: info.attributes.flags & .StrictFloat != .Zero}
-    for argument, i in arguments
+    var local = KernelInputs{owner: index, floating: inputs.floating, strict: info.attributes.flags & .StrictFloat != .Zero}
+    for argument, i in tree.childList(node, Slot.CallExpr.Arguments)
     {
         var value = kernelValue(body, builder, argument, inputs, depth + 1)
         if value.value == NoValue
@@ -1360,6 +1396,14 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
         value.literal = false
         local.locals.add(program.paramsOf(index)[i].name, value)
     }
+
+    // Evaluate arguments before making the callee active, so f(f(x)) is
+    // legal. Descendants and siblings share the kernel's 16-call budget.
+    local.active = inputs.active
+    local.active[inputs.level] = index
+    local.level  = inputs.level + 1
+    local.calls  = inputs.calls
+    defer inputs.calls = local.calls
 
     // Only parameters and earlier declarations in this block are visible.
     // Share the node budget across all initializers and the return expression.
@@ -1384,7 +1428,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return refuseKernel(body, node, "an expression with at most 64 levels")
     }
 
-    if inputs.helper
+    if inputs.level != 0
     {
         inputs.nodes += 1
         if inputs.nodes > 32
@@ -1457,7 +1501,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
             return local.value
         }
 
-        if inputs.helper
+        if inputs.level != 0
         {
             return refuseKernel(body, node, inputs.floating ? "a helper that reads only its f32 parameters and earlier bindings"
                                 : "a helper that reads only its u32 parameters and earlier bindings")
@@ -1482,11 +1526,6 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     if not inputs.vector and tree.kindOf(node) == .CallExpr and
        tree.kindOf(tree.child(node, Slot.CallExpr.Callee)) == .Identifier
     {
-        if inputs.helper
-        {
-            return refuseKernel(body, node, "a helper expression without calls")
-        }
-
         return kernelHelper(body, builder, node, inputs, depth)
     }
 
@@ -1547,7 +1586,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         // A strict caller does not constrain an independently compiled callee.
         // Copies need no annotation. Arithmetic must have the same contract on
         // the host as the generated kernel, which always uses NoContraction.
-        if inputs.helper and not inputs.strict
+        if inputs.level != 0 and not inputs.strict
         {
             return refuseKernel(body, node, "'#[Swag.StrictFloat]' on a helper that performs f32 arithmetic")
         }

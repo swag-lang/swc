@@ -159,7 +159,8 @@ impl DeviceTable
     defer gpu.destroyBuffer(readback)
     expect device.finishUploads()
 
-    let before = device.queues[0].submitted
+    let accepted = device.graphicsTicket()
+    let before   = accepted.value
     let a: [4] u8 = [35, 198, 71, 140]
     let b: [4] u8 = [201, 49, 62, 18]
     expect gpu.writeBuffer(first, 0, a)
@@ -173,7 +174,7 @@ impl DeviceTable
         requireError(try device.flushUploads(), ResultError)
         gpu.destroyBuffer(freed)
         Swag.require(device.uploads == pending and device.queues[0].submitted == before)
-        expect gpu.wait({value: before})
+        expect gpu.wait(accepted)
         var protected = false
         for item in device.garbage
         {

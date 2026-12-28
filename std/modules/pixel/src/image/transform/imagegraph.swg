@@ -12,12 +12,13 @@ internal impl ImageGraphJoin
         => .mode == .Copy or (source.hasFastByteAdjustment() and source.alphaMode == .Straight)
 }
 
-// Two immutable image batches that share one input and rejoin by compositing their results.
+// Two immutable image branches that share one input and rejoin by compositing their results.
+// An optional shared batch runs once before both branches.
 // The graph owns its steps and borrows the source only while it runs.
 #[Swag.Opaque]
 public struct ImageGraph
 {
-    base, overlay: ImageBatch
+    shared, base, overlay: ImageBatch
     join: ImageGraphJoin
 }
 
@@ -29,15 +30,24 @@ public impl ImageGraph
     func mix(base, overlay: ImageBatch, x = 0, y = 0, mode = Image.MixMode.Copy)->ImageGraph
         where result from nothing
     {
-        return {base: base, overlay: overlay, join: {x, y, mode}}
+        return mix(ImageBatch{}, base, overlay, x, y, mode)
     }
 
-    // Evaluates both branches and the join using one placement. The result has
+    // Runs the shared batch once before both branches. Each branch takes that
+    // batch's result as its input. The position and clipping match [[Pixel.Image.mixed]].
+    // The graph owns all three batches.
+    func mix(shared, base, overlay: ImageBatch, x = 0, y = 0, mode = Image.MixMode.Copy)->ImageGraph
+        where result from nothing
+    {
+        return {shared: shared, base: base, overlay: overlay, join: {x, y, mode}}
+    }
+
+    // Evaluates the shared batch, both branches and the join using one placement. The result has
     // independent pixels and retains metadata from the source image.
     //
     // Auto defaults to Cpu and may retry there after a failed profiled GPU run.
-    // Gpu uses one shared input upload and reads back only the final image.
-    // Both branches must support the requested placement. Branch precision
+    // Gpu uploads the input once, keeps the shared result on the device and reads back only the final image.
+    // All stages must support the requested placement. Batch precision
     // follows [[Pixel.ImageBatch.run]]. Copy is byte-exact. GPU SourceOver needs
     // straight RGBA8 or BGRA8 and keeps exact alpha with at most one byte of color deviation.
     mtd const run(source: *const Image, placement = Swag.ComputePlacement.Auto,
@@ -47,7 +57,7 @@ public impl ImageGraph
         where ends trace
         where result from nothing
     {
-        var result = try .base.evaluatePair(source, ref .overlay, placement, device, profile, trace, ref .join)
+        var result = try .base.evaluatePair(source, ref .overlay, placement, device, profile, trace, ref .join, ref .shared)
         return {#move result.first, result.placement}
     }
 }
@@ -62,7 +72,7 @@ internal impl ImageGraph
         {
             fail ImageProcessingError{"GPU SourceOver in an image graph requires straight RGBA8 or BGRA8"}
         }
-        var result = try .base.evaluatePairOnComputeDevice(source, ref .overlay, device, trace, ref .join)
+        var result = try .base.evaluatePairOnComputeDevice(source, ref .overlay, device, trace, ref .join, ref .shared)
         return #move result.first
     }
 }

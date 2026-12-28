@@ -3,6 +3,7 @@
 //! Not supported: Packets that code several channels together.
 //! Role: This file presents the frames with their channels in WAVE order, so that no reader of a sound has to know about the stored order.
 //
+#global #[Swag.StrictSafety]
 #global internal
 
 using Core, Core.Errors
@@ -26,11 +27,11 @@ struct ReorderedFrames
 
 impl ReorderedFrames
 {
-    // Indexes `packets`, which address the file, and returns the same packets addressing the presented stream.
+    // Indexes `packets`, which address the file, and gives the same packets in `presented`, addressing the presented stream.
     //
     // Fails when `order` does not name each of the `channels` once, or when a packet ends inside a frame.
-    mtd index(packets: [..] const SoundPacket, order: [..] const u8, unitSize, channels: u32, fileSize: u64)->Array!{SoundPacket} fail
-        where ends .entries
+    func create(packets: [..] const SoundPacket, order: [..] const u8, unitSize, channels: u32, fileSize: u64, presented: *Array!{SoundPacket})->ReorderedFrames fail
+        where ends presented
     {
         if order.count != channels
         {
@@ -42,19 +43,20 @@ impl ReorderedFrames
             fail BadParameterError{"channel order must name every channel once"}
         }
 
-        .order.add(order)
-        .unitSize = unitSize
-        let frameSize = cast(u64, unitSize) * channels
         var result: #returntype
-        result.reserve(packets.count)
-        .entries.reserve(packets.count)
+        result.order.add(order)
+        result.unitSize = unitSize
+        result.entries.reserve(packets.count)
+        let frameSize = cast(u64, unitSize) * channels
+        var moved: Array!{SoundPacket}
+        moved.reserve(packets.count)
         for stored in packets
         {
             var packet: SoundPacket = stored
             if not stored.byteSize
             {
                 packet.sourceOffset = 0
-                result.add(packet)
+                moved.add(packet)
                 continue
             }
 
@@ -65,12 +67,13 @@ impl ReorderedFrames
                 fail InvalidFormatError{"sound packet has incomplete frames, or runs past the end of its source file"}
             }
 
-            packet.sourceOffset = .count
-            .entries.add({.count, stored.sourceOffset, stored.byteSize})
-            result.add(packet)
-            .count += stored.byteSize
+            packet.sourceOffset = result.count
+            result.entries.add({result.count, stored.sourceOffset, stored.byteSize})
+            moved.add(packet)
+            result.count += stored.byteSize
         }
 
+        deref presented = #move moved
         return result
     }
 

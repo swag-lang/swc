@@ -3,6 +3,7 @@
 //! Not supported: More than 1,024 edits.
 //! Role: This file reads an edit list into segments of the movie timeline. Its names are public for the video module and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -29,6 +30,7 @@ struct EditSegment
 // A track without an edit list has none, and shows its media from the start of the movie.
 #[Swag.NoDoc]
 func readEditSegments(source: *ByteSource, box: Box, movieTimescale, mediaTimescale: u32)->Array!{EditSegment} fail
+    where ends source.window
 {
     var result: #returntype
     if not box.kind
@@ -63,14 +65,12 @@ func readEditSegments(source: *ByteSource, box: Box, movieTimescale, mediaTimesc
         let rate      = try source.readBigEndian!{u32}()
 
         // A final segment without a duration lasts as long as its media.
-        with let segment = result.emplaceInitAddress()
-        {
-            .movieStart = movieStart
-            .duration   = duration or index + 1 < count ? cast(f64, duration) / movieTimescale : Swag.F64.Inf
-            .mediaStart = cast(f64, Math.max(mediaTime, 0)) / mediaTimescale
-            .isEmpty    = mediaTime < 0
-            .isPaced    = rate == 0x0001_0000
-        }
+        result.add({
+            movieStart: movieStart,
+            duration: duration or index + 1 < count ? cast(f64, duration) / movieTimescale : Swag.F64.Inf,
+            mediaStart: cast(f64, Math.max(mediaTime, 0)) / mediaTimescale,
+            isEmpty: mediaTime < 0,
+            isPaced: rate == 0x0001_0000})
 
         movieStart += cast(f64, duration) / movieTimescale
     }

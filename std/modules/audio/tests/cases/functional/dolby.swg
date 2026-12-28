@@ -1000,7 +1000,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     {
         var baseline, mixed:  [6] Dolby.Imdct
         var stereo:           Dolby.StereoImdct
-        var spectrum:         [6, 256] f64
+        var spectrum:         [6] Dolby.Spectrum
         var expected, actual: [512] s16
 
         for block in 8
@@ -1011,10 +1011,10 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
                 for bin in 256
                 {
                     let centered = cast(s32, ((bin * 13 + channel * 53 + block * 17) & 63)) - 32
-                    spectrum[channel, bin] = cast(f64, centered) / 16_384.0
+                    spectrum[channel][bin] = cast(f64, centered) / 16_384.0
                 }
 
-                baseline[channel].process(ref spectrum[channel, 0], shortBlock, ref expected[channel], 2)
+                baseline[channel].process(spectrum[channel], shortBlock, expected[channel to], 2)
             }
 
             if shortBlock
@@ -1022,18 +1022,18 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
                 stereo.restore(ref mixed)
                 for channel in 2
                 {
-                    mixed[channel].process(ref spectrum[channel, 0], true, ref actual[channel], 2)
+                    mixed[channel].process(spectrum[channel], true, actual[channel to], 2)
                 }
             }
             else
             {
                 if fused
                 {
-                    stereo.processFused(ref mixed, ref spectrum, ref actual[0])
+                    stereo.processFused(ref mixed, spectrum, actual)
                 }
                 else
                 {
-                    stereo.process(ref mixed, ref spectrum, ref actual[0])
+                    stereo.process(ref mixed, spectrum, actual)
                 }
             }
 
@@ -1051,7 +1051,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     const StreamChannel: [6] u32 = [0, 2, 1, 5, 3, 4]
     var baseline, mixed:  [6] Dolby.Imdct
     var surround:         Dolby.SurroundImdct
-    var spectrum:         [6, 256] f64
+    var spectrum:         [6] Dolby.Spectrum
     var expected, actual: [6 * 256] s16
 
     for block in 8
@@ -1069,13 +1069,13 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
             for bin in 256
             {
                 let centered = cast(s32, ((bin * 13 + source * 53 + block * 17) & 63)) - 32
-                spectrum[source, bin] = cast(f64, centered) / 16_384.0
+                spectrum[source][bin] = cast(f64, centered) / 16_384.0
             }
 
-            baseline[source].process(ref spectrum[source, 0], useShort, ref expected[output], 6)
+            baseline[source].process(spectrum[source], useShort, expected[output to], 6)
         }
 
-        surround.process(ref mixed, ref spectrum, ref shortWindow, ref actual[0])
+        surround.process(ref mixed, spectrum, ref shortWindow, actual)
 
         for sample in actual.count
         {
@@ -1095,8 +1095,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         {
             for width in 17
             {
-                var unsigned = Dolby.BitReader.create(ref bytes[0], size)
-                var signed   = Dolby.BitReader.create(ref bytes[0], size)
+                var unsigned = Dolby.BitReader.create(bytes, size)
+                var signed   = Dolby.BitReader.create(bytes, size)
                 unsigned.skip(start)
                 signed.skip(start)
 
@@ -1124,7 +1124,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 
                 if width == 1
                 {
-                    var flag = Dolby.BitReader.create(ref bytes[0], size)
+                    var flag = Dolby.BitReader.create(bytes, size)
                     flag.skip(start)
                     Swag.require(flag.readBit() == wanted)
                     Swag.require(flag.overrun == (start >= end))
@@ -1139,7 +1139,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 #test
 {
     var bytes: [32] u8 = [0x6B, 0x5A, 0xD0]     // Four groups of three zeros on three levels.
-    var reader         = Dolby.BitReader.create(ref bytes[0], bytes.count)
+    var reader         = Dolby.BitReader.create(bytes, bytes.count)
     var block: Dolby.Ac3Block
     var gains: Dolby.PreparedMantissaGains
     block.coupling            = true
@@ -1155,14 +1155,14 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     }
 
     var noise = Dolby.DitherGenerator{1}
-    var coefficients: [Dolby.SamplesPerBlock] f64
-    Dolby.readPreparedMantissas!{true, true}(ref reader, ref block, 1, false, ref coefficients, ref gains, ref noise)
+    var coefficients: [1] Dolby.Spectrum
+    Dolby.readPreparedMantissas!{true, true}(ref reader, ref block, 1, false, coefficients, ref gains, ref noise)
     for bin in 37 until 48
     {
-        Swag.require(coefficients[bin] == 0)
+        Swag.require(coefficients[0][bin] == 0)
     }
 
-    Swag.require(coefficients[48] != 0)
+    Swag.require(coefficients[0][48] != 0)
 }
 
 // The hybrid transform makes the dither of its coefficients louder: at exponent zero, a uniform value
@@ -1170,7 +1170,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 #test
 {
     var bytes:      [16] u8
-    var reader = Dolby.BitReader.create(ref bytes[0], bytes.count)
+    var reader = Dolby.BitReader.create(bytes, bytes.count)
     var allocation: [Dolby.SamplesPerBlock] s32
     var gains:      [Dolby.SamplesPerBlock] f64
     for bin in gains.count
@@ -1180,7 +1180,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 
     var noise = Dolby.DitherGenerator{1}
     var spectra: Dolby.HybridSpectra
-    Dolby.readHybridSpectra(ref reader, ref allocation, ref gains, gains.count, ref noise, ref spectra)
+    Dolby.readHybridSpectra(ref reader, allocation, gains, gains.count, ref noise, ref spectra)
     for block in 6
     {
         var energy = 0.0_f64

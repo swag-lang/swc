@@ -2,6 +2,7 @@
 //! Supported: fixed retry intervals on a caller-supplied monotonic clock.
 //! Role: This file keeps a recording timeline alive while its input device is unavailable.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -17,6 +18,7 @@ struct CaptureRecovery
 {
     private
     {
+        #[Swag.View]
         late queue: *CaptureQueue
         retryDelay: u64
         nextRetry:  u64

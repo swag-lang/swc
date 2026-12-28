@@ -57,6 +57,7 @@ impl SoundFile
     // })
     // ```
     mtd const decodePcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
+        where lends me
     {
         try .checkDecodeRange(firstFrame, frameCount)
         if not frameCount
@@ -401,50 +402,102 @@ internal impl SampleRange
 }
 
 private alias AacPacketBytes = [..] const u8
+
+// Decodes the packets of a span of the source, which starts with the first one.
+private func decodeAacPackets!{T}(codec: IPacketCodec, bytes: [..] const u8, packets: [..] const SoundPacket, samples: [..] T, lanes: u64) fail
+{
+    let start = packets[0].sourceOffset
+    var units: Array!{AacPacketBytes}
+    units.reserve(packets.count)
+    for packet in packets
+    {
+        let offset = packet.sourceOffset - start
+        units.add(bytes[offset until offset + packet.byteSize])
+    }
+
+    try Aac.decodePacketBatch!{T}(codec, units.toSlice(), samples, lanes)
+}
+
 private const AacBatchPacketFrames    = 1024_u64
 private const SoundAacMinBatchPackets = 32_u64
 
-private struct FlacDecodeJob
+// What the tasks that decode FLAC packets read of a sound.
+private struct FlacDecodeInput
 {
-    nextPacket: u64
-    endPacket:  u64
-    error:      Swag.Error
+    #[Swag.View]
+    path: string
+    #[Swag.View]
+    packets: [..] const SoundPacket
+    #[Swag.View]
+    config:     [..] const u8
+    sampleRate: u32
+    channels:   u32
 }
 
-// Reads and decodes `packet`, whose output takes `bytesPerFrame` for each sample frame, and fills `destination`.
-internal func readPacketSamples(codec: IPacketCodec,
-                                source: *ByteSource,
-                                scratch: *Array!{u8},
-                                packet: SoundPacket,
-                                bytesPerFrame: u64,
-                                destination: [..] u8) fail
-    where ends codec
+// A run of FLAC packets that one task decodes, with the samples of its own.
+private struct FlacDecodeJob!{T}
+{
+    firstPacket: u64
+    nextPacket:  u64
+    endPacket:   u64
+    error:       Swag.Error
+    pcm:         Array!{T}     // Only grows, so that the batches share it.
+}
+
+private impl FlacDecodeJob
+{
+    // Decodes the packets, and keeps the error that stops them.
+    mtd run(input: FlacDecodeInput, layout: maybe const IByteLayout)
+    {
+        catch .decode(input, layout) as e
+        {
+            .error.capture(e)
+        }
+    }
+
+    mtd decode(input: FlacDecodeInput, layout: maybe const IByteLayout) fail
+    {
+        let channels = input.channels
+        let packets  = input.packets
+
+        var codec: Flac.Codec
+        codec.configure(.Flac, #typeof(T) == f32 ? .Float32 : .Pcm16, #typeof(Flac.Codec), unwrap Swag.getContext().allocator)
+        let packetCodec: IPacketCodec = ref codec
+        try packetCodec.initialize(input.config, input.sampleRate, channels)
+
+        var source = try ByteSource.openFile(input.path, .ReadWrite, layout)
+        var offset = 0_u64
+        while .nextPacket < .endPacket
+        {
+            let packet  = packets[.nextPacket]
+            let count   = cast(u64, packet.sampleFrameCount) * channels
+            let part    = .pcm.toSlice()[offset until offset + count]
+            let payload = packet.byteSize ? try packetPayload(ref source, packet) : []
+            try decodePayload(packetCodec, packet, payload, channels * #sizeof(T), Slice.asMutableBytes(part))
+            offset      += count
+            .nextPacket += 1
+        }
+    }
+}
+
+// Returns the stored bytes of `packet`.
+internal func packetPayload(source: *ByteSource, packet: SoundPacket)->[..] const u8 fail
     where ends source.window
-    where ends scratch
+{
+    try source.seek(packet.sourceOffset)
+    let window = try source.peek(packet.byteSize)
+    return window[until packet.byteSize]
+}
+
+// Decodes `packet` from its `payload`. The output takes `bytesPerFrame` for each sample frame, and fills `destination`.
+internal func decodePayload(codec: IPacketCodec, packet: SoundPacket, payload: [..] const u8, bytesPerFrame: u64, destination: [..] u8) fail
+    where ends codec
 {
     // A packet without payload is a gap in the stream, delivered as silence.
     if not packet.byteSize
     {
         Slice.clear(destination)
         return
-    }
-
-    try source.seek(packet.sourceOffset)
-    var payload: [..] const u8
-    if packet.byteSize <= ByteSource.WindowSize
-    {
-        let window = try source.peek(packet.byteSize)
-        payload = window[until packet.byteSize]
-    }
-    else
-    {
-        if scratch.count != packet.byteSize
-        {
-            scratch.resize(packet.byteSize)
-        }
-
-        try source.readExact(scratch.toSlice())
-        payload = scratch.toSlice()
     }
 
     var whole: Array!{u8}
@@ -590,28 +643,26 @@ private impl SoundFile
 
         let config = .packetConfig(beginPacket)
         try packetCodec.initialize(config, .sampleRate, .channelCount)
-        if descriptor.prepareOffline and
+        if descriptor.hasPageBatches and
            .channelCount >= 6 and
            not Swag.jit() and
            Swag.workerCount() > 1
         {
-            try descriptor.prepareOffline(packetCodec, config)
+            try Vorbis.enablePageBatches(packetCodec, config)
         }
 
         var source        = try .openSource(.ReadWrite)
-        var packetBytes:  Array!{u8}
         var decoded:      Array!{T}
         let firstPacket   = .firstDecodedPacket(ref descriptor, beginPacket, firstFrame)
         let decodedTarget = .leadingTrim + firstFrame
         var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
-        let packetDecoder = packetCodec
         var aacLanes      = 0_u64
         var aacEnd        = 0_u64
         var batchSamples: Array!{T}
         if .encoding == .AacLc and
            frameCount >= SoundAacMinBatchPackets * AacBatchPacketFrames and
            not Swag.jit() and
-           Aac.canDecodePacketBatch(packetDecoder)
+           Aac.canDecodePacketBatch(packetCodec)
         {
             let workers = Swag.workerCount()
             if workers > 1
@@ -627,18 +678,35 @@ private impl SoundFile
             if aacLanes and index != firstPacket and index < aacEnd
             {
                 var deferred: Swag.Error
-                let count = catch .prepareAacBatch!{T}(packetDecoder, ref source, index, aacEnd, aacLanes, ref batchSamples) into deferred orelse 0
+                let batch = .measureAacBatch(index, aacEnd, #sizeof(T))
+                if batch.packets
+                {
+                    catch {
+                        batchSamples.resize(batch.packets * AacBatchPacketFrames * .channelCount)
+                        try source.seek(.packets[index].sourceOffset)
+
+                        // Borrow one bounded compressed span. Each access unit may leave gaps between
+                        // payloads, but all slices remain valid until the batch joins.
+                        let bytes = try source.peek(batch.length)
+                        let spans = .packets.toSlice()[index until index + batch.packets]
+                        try decodeAacPackets(packetCodec, bytes, spans, batchSamples.toSlice(), aacLanes)
+                    } as e
+                    {
+                        deferred.capture(e)
+                    }
+                }
+
                 if not deferred.isEmpty()
                 {
                     // Preparation and synthesis leave the decoder unchanged on failure.
                     // Revisit the same packets normally so callbacks can cancel first.
                     aacLanes = 0
                 }
-                else if count
+                else if batch.packets
                 {
                     let samplesPerPacket = AacBatchPacketFrames * .channelCount
                     let samples = batchSamples.toSlice()
-                    for packetIndex in count
+                    for packetIndex in batch.packets
                     {
                         let offset = packetIndex * samplesPerPacket
                         if not range.publish(samples[offset until offset + samplesPerPacket], .channelCount, consumer)
@@ -647,14 +715,15 @@ private impl SoundFile
                         }
                     }
 
-                    index += count
+                    index += batch.packets
                     continue
                 }
             }
 
             let packet = .packets[index]
             decoded.resize(cast(u64, packet.sampleFrameCount) * .channelCount)
-            try readPacketSamples(packetDecoder, ref source, ref packetBytes, packet, .channelCount * #sizeof(T), Slice.asMutableBytes(decoded.toSlice()))
+            let payload = packet.byteSize ? try packetPayload(ref source, packet) : []
+            try decodePayload(packetCodec, packet, payload, .channelCount * #sizeof(T), Slice.asMutableBytes(decoded.toSlice()))
             if not range.publish(decoded.toSlice(), .channelCount, consumer)
             {
                 return
@@ -693,24 +762,23 @@ private impl SoundFile
         let packet0 = .packets[0]
         try source.seek(packet0.sourceOffset)
         let window = try source.peek(packet0.byteSize)
-        try pipeline.decode(window[until packet0.byteSize], ref first[0])
+        try pipeline.decode(window[until packet0.byteSize], first)
         if not range.publish(first[until packetSamples], channels, consumer)
         {
             return true
         }
 
-        var batches: [2] Dolby.Ac3DecodeBatch!{T}
-        batches[0].initialize(channels)
-        batches[1].initialize(channels)
-        var next:  u64
-        var index   = 1_u64
+        // The caller reads the packets of one batch while a task synthesizes the one before.
+        var loading: Dolby.Ac3DecodeBatch!{T}
+        var lane:    Dolby.Ac3SynthesisLane!{T}
+        loading.initialize(channels)
+        lane.batch.initialize(channels)
+        pipeline.copySynthesis(ref lane)
+        var index = 1_u64
         var tasks: Swag.TaskGroup
-        let decoder = ref pipeline
         while index < end
         {
-            let loading = ref batches[next]
-            let pending = ref batches[next ^ 1]
-            let stop    = Math.min(end, index + loading.capacity())
+            let stop = Math.min(end, index + loading.capacity())
             var error: Swag.Error
             catch {
                 while index < stop
@@ -718,7 +786,7 @@ private impl SoundFile
                     let packet = .packets[index]
                     try source.seek(packet.sourceOffset)
                     let compressed = try source.peek(packet.byteSize)
-                    try pipeline.prepare!{T}(loading, compressed[until packet.byteSize])
+                    try pipeline.prepare(ref loading, compressed[until packet.byteSize])
                     index += 1
                 }
             } as e
@@ -727,15 +795,16 @@ private impl SoundFile
             }
 
             try tasks.join()
-            if not publishAc3Batch(pending, ref range, channels, consumer)
+            if not publishAc3Batch(ref lane.batch, ref range, channels, consumer)
             {
                 return true
             }
 
+            swap(ref loading, ref lane.batch)
             if not error.isEmpty()
             {
-                decoder.synthesize!{T}(loading)
-                if not publishAc3Batch(loading, ref range, channels, consumer)
+                lane.synthesize()
+                if not publishAc3Batch(ref lane.batch, ref range, channels, consumer)
                 {
                     return true
                 }
@@ -743,30 +812,24 @@ private impl SoundFile
                 try error.raise()
             }
 
-            if loading.count
+            if lane.batch.count
             {
-                tasks.spawn(func|decoder, loading|() { decoder.synthesize!{T}(loading) })
+                tasks.spawn(func|ref lane|() { lane.synthesize() })
             }
-
-            next ^= 1
         }
 
         try tasks.join()
-        discard publishAc3Batch(ref batches[next ^ 1], ref range, channels, consumer)
+        discard publishAc3Batch(ref lane.batch, ref range, channels, consumer)
         return true
     }
 
+    // Returns the packets from `begin` that one batch can decode, with the length of the span that holds them. No packet when they are too few.
     #[Swag.NoInline]
-    mtd const prepareAacBatch!{T}(decoder: IPacketCodec,
-                                  source: *ByteSource,
-                                  begin,
-                                  end,
-                                  lanes: u64,
-                                  samples: *Array!{T})->u64 fail
+    mtd const measureAacBatch(begin, end, sampleBytes: u64)->{packets: u64, length: u64}
     {
         let start            = .packets[begin].sourceOffset
         let samplesPerPacket = AacBatchPacketFrames * .channelCount
-        let pcmLimit         = SoundDecodeBatchBytes / (samplesPerPacket * #sizeof(T))
+        let pcmLimit         = SoundDecodeBatchBytes / (samplesPerPacket * sampleBytes)
         let maxCount         = Math.min(end - begin, Aac.MaxPacketBatchSize, pcmLimit)
         var count            = 0_u64
         var length           = 0_u64
@@ -793,25 +856,10 @@ private impl SoundFile
 
         if count < SoundAacMinBatchPackets
         {
-            return 0
+            return {0, 0}
         }
 
-        // Borrow one bounded compressed span. Each access unit may leave gaps between
-        // payloads, but all slices remain valid until the batch joins.
-        try source.seek(start)
-        let bytes = try source.peek(length)
-        var packetSlices: Array!{AacPacketBytes}
-        packetSlices.reserve(count)
-        for index in count
-        {
-            let entry  = .packets[begin + index]
-            let offset = entry.sourceOffset - start
-            packetSlices.add(bytes[offset until offset + entry.byteSize])
-        }
-
-        samples.resize(count * samplesPerPacket)
-        try Aac.decodePacketBatch!{T}(decoder, packetSlices.toSlice(), samples.toSlice(), lanes)
-        return count
+        return {count, length}
     }
 
     // The range lies inside one recording of a chained file.
@@ -825,8 +873,10 @@ private impl SoundFile
         let nativeFrames  = config.count >= 4 and config[until 4] == cast([..] const u8, "fLaC")
         let lanes         = cast(u64, workers) + (nativeFrames ? 1_u64 : 0)
         var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
-        var pcm:  Array!{T}
-        var jobs: Array!{FlacDecodeJob}
+        var jobs: Array!{FlacDecodeJob!{T}}
+        jobs.resize(lanes)
+        let layout = .sourceLayout()
+        let input  = FlacDecodeInput{.path.toString(), .packets.toSlice(), config, .sampleRate, .channelCount}
 
         var batchFirst = firstPacket
         while batchFirst < packetEnd
@@ -856,9 +906,7 @@ private impl SoundFile
 
             let batchFrame = .packetStarts[batchFirst]
             let jobCount   = Math.min(lanes, batchEnd - batchFirst, Math.max(1_u64, batchFrames * bytesPerFrame / SoundDecodeReadSize))
-            jobs.clear()
-            jobs.resize(jobCount)
-            var first = batchFirst
+            var first      = batchFirst
             for index in jobCount
             {
                 var end = batchEnd
@@ -868,106 +916,58 @@ private impl SoundFile
                     end = Math.clamp(.packetAtDecodedFrame(splitFrame), first + 1, batchEnd - (jobCount - index - 1))
                 }
 
-                jobs[index].nextPacket = first
-                jobs[index].endPacket  = end
+                let job = ref jobs[index]
+                job.firstPacket = first
+                job.nextPacket  = first
+                job.endPacket   = end
+                job.error       = {}
+
+                let last    = .packets[end - 1]
+                let samples = (.packetStarts[end - 1] - .packetStarts[first] + last.sampleFrameCount) * .channelCount
+                if job.pcm.count < samples
+                {
+                    job.pcm.clear()
+                    #[Swag.Trusted("'decode' writes the samples of a packet before 'nextPacket' counts it, and nothing reads the samples of another")]
+                    {
+                        job.pcm.resizeUninitialized(samples)
+                    }
+                }
+
                 first = end
             }
 
-            // Successful jobs write every sample before its packet is published.
-            pcm.reserve(Math.max(1_u64, batchFrames * .channelCount))
-            let dst  = pcm.storage()
-            let work = jobs.storage()
             if jobCount == 1
             {
-                catch .decodeFlacJob!{T}(work, dst, batchFrame) as e
-                {
-                    work.error.capture(e)
-                }
-            }
-            else if nativeFrames
-            {
-                .decodeNativeFlacBatch!{T}(work, jobCount, dst, batchFrame)
+                jobs[0].run(input, layout)
             }
             else
             {
-                let sound = me
-                parallel for |sound, work, dst, batchFrame| index in jobCount
+                parallel for |ref jobs, const input, layout| index in jobCount
                 {
-                    let job = work + index
-                    catch sound.decodeFlacJob!{T}(job, dst, batchFrame) as e
-                    {
-                        job.error.capture(e)
-                    }
+                    jobs[index].run(input, layout)
                 }
             }
 
             // Publish on the caller in packet order. A cancelled range never exposes an
             // error from read-ahead that the sequential consumer would not have reached.
-            var packetIndex = batchFirst
-            for ref job in jobs
+            for ref job in jobs.toSlice()[until jobCount]
             {
-                while packetIndex < job.nextPacket
+                var offset = 0_u64
+                for packet in input.packets[job.firstPacket until job.nextPacket]
                 {
-                    let packet = .packets[packetIndex]
-                    let offset = (.packetStarts[packetIndex] - batchFrame) * .channelCount
                     let length = cast(u64, packet.sampleFrameCount) * .channelCount
-                    if not range.publish(dst[offset until offset + length], .channelCount, consumer)
+                    if not range.publish(job.pcm.toSlice()[offset until offset + length], .channelCount, consumer)
                     {
                         return
                     }
 
-                    packetIndex += 1
+                    offset += length
                 }
 
                 try job.error.raise()
             }
 
             batchFirst = batchEnd
-        }
-    }
-
-    #[Swag.NoInline]
-    mtd const decodeNativeFlacBatch!{T}(work: [*] FlacDecodeJob, jobCount: u64, dst: [*] T, batchFrame: u64)
-    {
-        // Keep one job on the caller and give the remaining jobs to the workers.
-        var group: Swag.TaskGroup
-        let sound = me
-        for index in 1 until jobCount
-        {
-            let job = work + index
-            group.spawn(func|sound, job, dst, batchFrame|()
-            {
-                catch sound.decodeFlacJob!{T}(job, dst, batchFrame) as e
-                {
-                    job.error.capture(e)
-                }
-            })
-        }
-
-        catch .decodeFlacJob!{T}(work, dst, batchFrame) as e
-        {
-            work.error.capture(e)
-        }
-
-        group.wait()
-    }
-
-    mtd const decodeFlacJob!{T}(job: *FlacDecodeJob, destination: [*] T, batchFrame: u64) fail
-    {
-        var codec: Flac.Codec
-        codec.configure(.Flac, #typeof(T) == f32 ? .Float32 : .Pcm16, #typeof(Flac.Codec), unwrap Swag.getContext().allocator)
-        let packetCodec: IPacketCodec = ref codec
-        try packetCodec.initialize(.packetConfig(job.nextPacket), .sampleRate, .channelCount)
-
-        var source = try .openSource(.ReadWrite)
-        var scratch: Array!{u8}
-        while job.nextPacket < job.endPacket
-        {
-            let packet = .packets[job.nextPacket]
-            let offset = (.packetStarts[job.nextPacket] - batchFrame) * .channelCount
-            let count  = cast(u64, packet.sampleFrameCount) * .channelCount
-            try readPacketSamples(packetCodec, ref source, ref scratch, packet, .channelCount * #sizeof(T), Slice.asMutableBytes(destination[offset until offset + count]))
-            job.nextPacket += 1
         }
     }
 }

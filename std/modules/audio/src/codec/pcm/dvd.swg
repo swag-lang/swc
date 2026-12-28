@@ -100,7 +100,8 @@ impl IPacketCodec for DvdPcmCodec
     }
 
     // Every packet stands on its own.
-    mtd impl reset() {}
+    mtd impl reset()
+        where ends me {}
 
     mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {

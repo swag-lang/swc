@@ -3,6 +3,7 @@
 //! Not supported: MACE, companded formats other than G.711, and padded samples.
 //! Role: These tracks count one sample for each instant. This file reads their sample entries, and indexes them by pieces of chunks instead of by sample.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -413,8 +414,7 @@ impl Track
 
     // Opens uncompressed samples. They are cut at any frame, so the trimmed ones leave the index.
     mtd openChunkedPcm(path: string, packets: *SoundPackets, options: *PacketStreamOptions)->SoundFile fail
-        where result from options
-        where ends packets.packets
+        where result from options.layout
     {
         var leading = options.leadingTrimFrames
         var first   = 0_u64
@@ -442,12 +442,14 @@ impl Track
 
         // The padding is shorter than a packet, and can still hold all that is left of the last one.
         var trailing = options.trailingTrimFrames
-        while trailing and trailing >= packets.packets.back().sampleFrameCount
+        var end      = packets.packets.count
+        while trailing and trailing >= packets.packets[end - 1].sampleFrameCount
         {
-            trailing -= packets.packets.popBack().sampleFrameCount
+            end      -= 1
+            trailing -= packets.packets[end].sampleFrameCount
         }
 
-        with let last = packets.packets.backPtr()
+        with ref packets.packets[end - 1]
         {
             .sampleFrameCount -= cast(u32, trailing)
             .byteSize         -= .byteSize ? cast(u32, trailing) * me.packetBytes : 0
@@ -455,7 +457,7 @@ impl Track
 
         options.leadingTrimFrames  = 0
         options.trailingTrimFrames = 0
-        return try SoundFile.openPcmPacketStream(path, .encoding, .sampleRate, .channelCount, packets.packets.toSlice()[first until], deref options)
+        return try SoundFile.openPcmPacketStream(path, .encoding, .sampleRate, .channelCount, packets.packets.toSlice()[first until end], deref options)
     }
 }
 

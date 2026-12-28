@@ -3,6 +3,7 @@
 //! Not supported: Files older than version 4, which have no blocks.
 //! Role: This file splits a WavPack packet into blocks and a block into chunks, for the file reader and the decoder.
 //
+#global #[Swag.StrictSafety]
 #global namespace WavPack
 #global internal
 
@@ -221,6 +222,7 @@ func packetFrameCount(strippedVersion: u32, packet: [..] const u8)->u32 fail
 
 // Returns the width of the samples of a stream, which the header of each block states.
 func sampleBits(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->u32 fail
+    where ends source.window
 {
     for packet in packets where packet.byteSize
     {

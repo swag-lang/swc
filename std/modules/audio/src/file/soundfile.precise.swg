@@ -3,6 +3,7 @@
 //! Not supported: Resampling, channel remixing, and the lowest bits of integer samples wider than 24 bits.
 //! Role: This file owns the output that keeps the precision of its source, beside the PCM16 one.
 //
+#global #[Swag.StrictSafety]
 #global public
 
 using Core, Core.Errors
@@ -12,6 +13,16 @@ using Core, Core.Errors
 // The slice remains valid only for the duration of the call, and holds complete sample frames. Return `true`
 // to continue or `false` to stop successfully.
 alias SoundFloat32Consumer = func||([..] const f32)->bool
+
+// Gives the Float32 form of `part` to `consumer`, in the storage of `samples`.
+private func deliverWide(samples: *Array!{f32}, part: [..] const s16, consumer: SoundFloat32Consumer)->bool
+    where ends samples
+    where samples apart from part
+{
+    samples.resize(part.count)
+    widenPcm16(samples.toSlice(), part)
+    return consumer(samples.toSlice())
+}
 
 impl SoundFile
 {
@@ -70,6 +81,7 @@ impl SoundFile
     // })
     // ```
     mtd const decodeFloat32(firstFrame, frameCount: u64, consumer: SoundFloat32Consumer) fail
+        where lends me
     {
         try .checkDecodeRange(firstFrame, frameCount)
         if not frameCount
@@ -92,9 +104,7 @@ impl SoundFile
         var samples: Array!{f32}
         try .decodePackets!{s16}(firstFrame, frameCount, func|ref samples, ref consumer|(part)
         {
-            samples.resize(part.count)
-            widenPcm16(samples.toSlice(), part)
-            return consumer(samples.toSlice())
+            return deliverWide(ref samples, part, consumer)
         })
     }
 
@@ -170,6 +180,7 @@ impl SoundFile
 //
 // What cannot be read here fails when the packets are decoded.
 internal func codedSampleBits(encoding: SoundFileEncoding, config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->u32
+    where ends source.window
 {
     switch encoding
     {

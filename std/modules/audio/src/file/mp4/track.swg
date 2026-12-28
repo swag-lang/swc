@@ -3,6 +3,7 @@
 //! Not supported: Tracks with more than 33,554,432 samples in classic tables, and encrypted samples.
 //! Role: This file reads the boxes of any track, and places its samples. The video module extends the track with pictures and text, so the type is public and left out of the documentation.
 //
+#global #[Swag.StrictSafety]
 #global namespace Mp4
 #global public
 
@@ -145,12 +146,14 @@ interface ITrackReader
     // Reads `box`, a child of the track box or of the box named `parent` in it.
     mtd readChild(source: *ByteSource, parent: u32, box: Box) fail
         where ends me
+        where ends source.window
 }
 
 // Hands every child of the box named `parent`, which ends at `end`, to `reader`.
 #[Swag.NoDoc]
 func readTrackBoxes(source: *ByteSource, parent: u32, end: u64, reader: ITrackReader) fail
     where ends reader
+    where ends source.window
 {
     while source.position() + BoxHeaderSize <= end
     {
@@ -163,12 +166,13 @@ func readTrackBoxes(source: *ByteSource, parent: u32, end: u64, reader: ITrackRe
 #[Swag.NoDoc]
 impl Track
 {
-    // Reads a box that every kind of track has, or that describes sound. The children of a container
-    // go to `reader`, and a container counts only inside the parent that the format gives it.
-    mtd readBox(source: *ByteSource, parent: u32, box: Box, reader: ITrackReader) fail
+    // Reads a box that every kind of track has, or that describes sound.
+    //
+    // Returns true for a container, whose children the caller gives to its reader with [[Audio.Mp4.readTrackBoxes]]. A container
+    // counts only inside the parent that the format gives it.
+    mtd readBox(source: *ByteSource, parent: u32, box: Box)->bool fail
         where ends me
         where ends source.window
-        where ends reader
     {
         switch parent
         {
@@ -177,7 +181,7 @@ impl Track
             {
             case TrackHeaderId:         discard try .parseTrackId(source, box.end)
             case ParsedEditContainerId: try .parseEdits(source, box.end)
-            case MediaId:               try readTrackBoxes(source, MediaId, box.end, reader)
+            case MediaId:               return true
             }
 
         case MediaId:
@@ -185,14 +189,11 @@ impl Track
             {
             case MediaHeaderId: try .parseMediaHeader(source, box.end)
             case HandlerId:     try .parseHandler(source, box.end)
-            case MediaInfoId:   try readTrackBoxes(source, MediaInfoId, box.end, reader)
+            case MediaInfoId:   return true
             }
 
         case MediaInfoId:
-            if box.kind == SampleTableId
-            {
-                try readTrackBoxes(source, SampleTableId, box.end, reader)
-            }
+            return box.kind == SampleTableId
 
         case SampleTableId:
             switch box.kind
@@ -207,10 +208,13 @@ impl Track
             case CompositionId:       try .parseCompositionOffsets(source, box.end)
             }
         }
+
+        return false
     }
 
     // Reads the identity of the track, and returns the version of the header that goes on after it.
     mtd parseTrackId(source: *ByteSource, end: u64)->u8 fail
+        where ends source.window
     {
         const EnabledFlag = 1_u32
         if end - source.position() < 4

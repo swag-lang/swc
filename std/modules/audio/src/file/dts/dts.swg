@@ -3,6 +3,7 @@
 //! Not supported: Transport wrappers, and writing.
 //! Role: This file walks native DTS Core frames and builds the packet index used for streamed decoding.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 #global internal
 
@@ -162,10 +163,10 @@ internal func openElementaryStream(path: string)->SoundFile fail
         }
         // Repeated core headers carry the same decoded dimensions and packet size.
         // Own the previous bytes so a window refill cannot invalidate the comparison.
-        else if headerSize != previousSize or Memory.compare(header.buffer, ref previousHeader[0], headerSize) != 0
+        else if headerSize != previousSize or header != previousHeader[until headerSize]
         {
             info = try frameInfo(header)
-            Memory.copy(ref previousHeader[0], header.buffer, headerSize)
+            Slice.copy(previousHeader[until headerSize], header)
             previousSize = headerSize
         }
 

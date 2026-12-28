@@ -22,7 +22,6 @@ pixel | Pixel.Svg.Drawing.parseVector | ends any LinePath.polygon.points | only 
 pixel | Pixel.Svg.Drawing.parseWithRasterResolver | ends any LinePath.polygon.points | only the paths of the new drawing change
 
 # What the bodies rely on since the checker judges `apart from`: written in these signatures by the next lot of design.safety.004.
-audio | Audio.Mp4.Track.openChunkedPcm | packets.packets apart from options | the next lot writes it
 core | Array.IConvert.convert | buf.firstBucket apart from me | the next lot writes it
 core | Array.add | .buffer apart from value | the next lot writes it
 core | Array.addBorrowed | .buffer apart from value | the next lot writes it

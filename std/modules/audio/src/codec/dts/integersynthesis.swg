@@ -3,6 +3,7 @@
 //! Not supported: Faster playback of a core alone, which `synthesis.swg` does in floating point.
 //! Role: This file turns subbands into 24-bit samples that are the same on every machine.
 //
+#global #[Swag.StrictSafety]
 #global namespace Dts
 
 using Core
@@ -22,11 +23,14 @@ struct IntegerSynthesis
 
 impl IntegerSynthesis
 {
-    mtd reset() => Memory.clear(me, #sizeof(IntegerSynthesis))
+    mtd reset()
+    {
+        deref me = {}
+    }
 
     // Turns blocks of subbands into `Bands` samples each. The samples of one band are together,
     // `stride` values after the ones of the band before. Bands from `count` on are silent.
-    mtd run!{Bands: u32}(subbands: [*] const f64, stride, count, blocks: u32, isPerfect: bool, output: [*] s32)
+    mtd run!{Bands: u32}(subbands: [..] const f64, stride, count, blocks: u32, isPerfect: bool, output: [..] s32)
     {
         #static if Bands == 32
         {
@@ -45,7 +49,6 @@ impl IntegerSynthesis
 
         const Mask = SynthesisHistory - 1
         const Half = 1_s64 << (Shift - 1)
-        let filter = table.buffer
         for block in blocks
         {
             var bands: [Bands] s64
@@ -79,9 +82,9 @@ impl IntegerSynthesis
                 {
                     let first  = (.next - #wrap 2 * phase) & Mask
                     let second = (.next - #wrap 2 * phase - #wrap 1) & Mask
-                    let row    = filter + 2 * Bands * phase + index
-                    even += cast(s64, row[0]) * (cast(s64, .history[first, index]) - .history[first, mirror])
-                    odd  += cast(s64, row[Bands]) * (-cast(s64, .history[second, index]) - .history[second, mirror])
+                    let row    = 2 * Bands * phase + index
+                    even += cast(s64, table[row]) * (cast(s64, .history[first, index]) - .history[first, mirror])
+                    odd  += cast(s64, table[row + Bands]) * (-cast(s64, .history[second, index]) - .history[second, mirror])
                 }
 
                 let sample = ((even + Half) >> Shift) + ((odd + Half) >> Shift)

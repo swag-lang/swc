@@ -3,6 +3,7 @@
 //! Not supported: SMPTE times, notes, and markers of one channel, which count as the ones of the sound.
 //! Role: This file walks the chunks of the file and turns its markers into sound frames.
 //
+#global #[Swag.StrictSafety]
 #global namespace Caf
 #global internal
 
@@ -39,7 +40,7 @@ private func readEntry(chunk: [..] const u8, offset: u64)->MarkerEntry fail
     }
 
     var result: MarkerEntry
-    Memory.copy(ref result.kind, chunk.buffer + offset, 4)
+    Slice.copy(result.kind, chunk[offset until offset + 4])
     result.position = cast(u64, position)
     result.id       = Math.readBigEndian!{u32}(chunk, offset + 12)
     return result

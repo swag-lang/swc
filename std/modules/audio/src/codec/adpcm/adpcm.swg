@@ -3,6 +3,7 @@
 //! Not supported: IMA ADPCM at two, three, or five bits a sample, more than two channels, and other WAVE compression tags.
 //! Role: This file owns ADPCM block syntax, predictor adaptation, and PCM output.
 //
+#global #[Swag.StrictSafety]
 #global namespace Adpcm
 
 using Core, Core.Errors
@@ -206,7 +207,7 @@ private impl Codec
         .coefficients.add(MsCoefficients)
     }
 
-    mtd decodeMs(destination: [*] s16, packet: [..] const u8, frames: u64) fail
+    mtd decodeMs(destination: [..] s16, packet: [..] const u8, frames: u64) fail
     {
         let channelCount = cast(u64, .channels)
         var states: [MaxChannels] MsChannel
@@ -249,7 +250,7 @@ private impl Codec
         }
     }
 
-    mtd decodeIma(destination: [*] s16, packet: [..] const u8, frames: u64) fail
+    mtd decodeIma(destination: [..] s16, packet: [..] const u8, frames: u64) fail
     {
         let channelCount = cast(u64, .channels)
         var states: [MaxChannels] ImaChannel
@@ -309,7 +310,7 @@ private impl Codec
 private impl Codec
 {
     // Decodes consecutive QuickTime blocks, one for each channel in turn.
-    mtd decodeImaQt(destination: [*] s16, packet: [..] const u8, frames: u64) fail
+    mtd decodeImaQt(destination: [..] s16, packet: [..] const u8, frames: u64) fail
     {
         for block in frames / ImaQtBlockSamples * .channels
         {
@@ -331,7 +332,7 @@ private impl Codec
                 state.stepIndex = index
             }
 
-            let target = destination + block / .channels * ImaQtBlockSamples * .channels + channel
+            let target = destination[block / .channels * ImaQtBlockSamples * .channels + channel to]
             for byte, at in bytes[2 until]
             {
                 target[2 * at * .channels]       = state.expand(cast(u32, byte & 15))
@@ -346,6 +347,8 @@ impl IPacketCodec for Codec
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AdpcmMs or encoding == .AdpcmIma or encoding == .AdpcmImaQt
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends me
+        where ends .coefficients
     {
         if not sampleRateHz or not channels or channels > MaxChannels
         {
@@ -361,6 +364,7 @@ impl IPacketCodec for Codec
     }
 
     mtd impl reset()
+        where ends me
     {
         for ref state in .quickTime
         {
@@ -368,10 +372,8 @@ impl IPacketCodec for Codec
         }
     }
 
-    mtd impl decodePacket(target: [..] u8, packet: [..] const u8)->u64 fail
+    mtd impl decodePacket(destination: [..] u8, packet: [..] const u8)->u64 fail
     {
-        let destination: [*] void = target.buffer
-        let destinationSize = target.count
         let frames = blockFrameCount(.sourceEncoding, .channels, packet.count)
         if not frames
         {
@@ -379,12 +381,12 @@ impl IPacketCodec for Codec
         }
 
         let producedBytes = frames * .channels * #sizeof(s16)
-        if destinationSize < producedBytes
+        if destination.count < producedBytes
         {
             fail BadParameterError{"ADPCM destination buffer is too small"}
         }
 
-        let samples = cast([*] s16, destination)
+        let samples = samplesOf!{s16}(destination)
         if .sourceEncoding == .AdpcmMs
         {
             try .decodeMs(samples, packet, frames)

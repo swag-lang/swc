@@ -32,7 +32,6 @@ struct ShallowWaterDesc
         west, east:    ShallowWaterBoundary     // Boundaries at minimum and maximum X.
         north, south:  ShallowWaterBoundary     // Boundaries at minimum and maximum Z.
         dryingTime:    f32                      // E-folding time of residual surface wetness, in seconds. Zero disables wetting.
-        reconstructWaves: bool                  // Use limited wave reconstruction and a two-stage time step in wet reaches.
     }
 }
 
@@ -53,9 +52,10 @@ struct ShallowWaterSample
 //
 // The simulation integrates the nonlinear shallow-water equations on square cells. It uses
 // hydrostatic reconstruction at steps in the bed, a local Lax–Friedrichs flux, and a time step
-// limited by wave speed. With `reconstructWaves`, wet reaches use limited face reconstruction
-// and a two-stage Runge–Kutta step. Foam shares the conservative water flux, gains coverage at hydraulic
-// fronts and decays with time. Coordinates and heights use world meters and durations use seconds.
+// limited by wave speed. The `UltraHigh` and `Reference` [[Prism.RenderQuality]] presets use
+// limited face reconstruction and a two-stage Runge–Kutta step in wet reaches. Foam shares
+// the conservative water flux, gains coverage at hydraulic fronts and decays with time.
+// Coordinates and heights use world meters and durations use seconds.
 #[Swag.Opaque, Swag.NoCopy]
 struct ShallowWater
 {
@@ -477,9 +477,10 @@ private impl ShallowWater
         let count = .cells.count
         let inverseCellSize = 1 / .desc.cellSize
         let scale = seconds * inverseCellSize
-        if not .desc.reconstructWaves or not .tryReconstructStep(seconds, scale, budget)
+        let reconstructWaves = not .stage.isEmpty()
+        if not reconstructWaves or not .tryReconstructStep(seconds, scale, budget)
         {
-            if let measured = budget where .desc.reconstructWaves
+            if let measured = budget where reconstructWaves
             {
                 measured.reconstructionFallbacks += 1
             }
@@ -601,9 +602,10 @@ impl ShallowWater
 {
     // Creates a lake at rest with one bed elevation per cell, in increasing Z row order.
     //
+    // Pass the renderer's [[Prism.RenderQuality]] to use the same preset for the solver.
     // The bathymetry is copied. The call fails if the dimensions, units or boundary parameters
     // are invalid, or the bed contains a nonfinite height.
-    func create(desc: ShallowWaterDesc, bed: [..] const f32)->ShallowWater fail
+    func create(desc: ShallowWaterDesc, bed: [..] const f32, quality: RenderQuality = .High)->ShallowWater fail
     {
         let count = cast(u64, desc.width) * desc.height
         if not desc.width or
@@ -638,7 +640,7 @@ impl ShallowWater
         result.bed.add(bed)
         result.cells.resize(count)
         result.next.resize(count)
-        if desc.reconstructWaves
+        if quality == .UltraHigh or quality == .Reference
         {
             result.stage.resize(count)
         }
@@ -815,7 +817,7 @@ impl ShallowWater
     mtd const queuedTime()->f64 => Math.max(.requestedTime - .clock, 0)
 
     // Returns the time of the interpolated surface used by
-    // [[Prism.ShallowWaterTexture.updateInterpolated]]. It lags behind the most
+    // [[Prism.ShallowWaterTexture.update]]. It lags behind the most
     // recent solver state by at most one completed step and stops at that state
     // while the solver catches up after a long frame.
     mtd const displayTime()->f64

@@ -102,7 +102,7 @@ struct ShallowWaterTexture
 
 impl ShallowWaterTexture
 {
-    // Allocates a texture on the device and uploads the current simulation state.
+    // Allocates a texture on the device and uploads the surface at [[Prism.ShallowWater.displayTime]].
     // Fails if the device cannot allocate or upload the texture.
     func create(device: IDevice, simulation: *const ShallowWater)->ShallowWaterTexture fail
     {
@@ -121,7 +121,7 @@ impl ShallowWaterTexture
             result.frame.wetness.elevation = grid.level
         }
 
-        result.writeTexels(simulation, simulation.cells.toSlice())
+        result.packSurface(simulation)
         result.frame.texture            = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.texels.toSlice()))
         result.frame.descriptor         = try device.createTextureDescriptor(result.frame.texture)
         result.frame.velocity           = try device.createTexture({grid.width, grid.height, format: .Rgba16Float, mipmaps: false}, bytes(result.flow.toSlice()))
@@ -138,32 +138,23 @@ impl ShallowWaterTexture
         return result
     }
 
-    // Replaces the texture with the current simulation state before the next draw.
-    // The grid origin, dimensions, cell size and whether wetness is stored must match creation.
-    mtd update(simulation: *const ShallowWater) fail => try .updateSurface(simulation, 1)
-
     // Replaces the texture with the surface at [[Prism.ShallowWater.displayTime]].
     // Depth, discharge and transported foam interpolate between the last two
     // completed states. Residual wet marks use the last physical wetness sample.
-    // The grid and wetness configuration must match creation.
-    mtd updateInterpolated(simulation: *const ShallowWater) fail
-    {
-        try .updateSurface(simulation, cast(f32, simulation.displayFraction()))
-    }
+    // The grid origin, dimensions, cell size and whether wetness is stored must match creation.
+    mtd update(simulation: *const ShallowWater) fail => try .updateSurface(simulation, null)
 
-    // Updates the texture and measures the interpolation, packing and device-write phases.
-    // With `interpolated` set, uses [[Prism.ShallowWater.displayTime]]. The returned CPU
-    // durations include any blocking inside device writes. An asynchronous transfer can
-    // still be in flight when this method returns. Fails as in [[Prism.ShallowWaterTexture.update]].
-    mtd updateTimed(simulation: *const ShallowWater, interpolated = false)->ShallowWaterTextureTiming fail
+    // Updates the texture as in [[Prism.ShallowWaterTexture.update]] and measures the
+    // interpolation, packing and device-write phases. Durations include any blocking inside
+    // device writes. An asynchronous transfer can still be in flight when this method returns.
+    mtd updateTimed(simulation: *const ShallowWater)->ShallowWaterTextureTiming fail
     {
         var timing: ShallowWaterTextureTiming
-        let blend = interpolated ? cast(f32, simulation.displayFraction()) : 1.0_f32
-        try .updateSurface(simulation, blend, ref timing)
+        try .updateSurface(simulation, ref timing)
         return timing
     }
 
-    private mtd updateSurface(simulation: *const ShallowWater, blend: f32, timing: maybe *ShallowWaterTextureTiming = null) fail
+    private mtd updateSurface(simulation: *const ShallowWater, timing: maybe *ShallowWaterTextureTiming) fail
     {
         let grid = simulation.desc
         if not .frame.texture.isValid() or
@@ -180,10 +171,34 @@ impl ShallowWaterTexture
             fail Errors.BadParameterError{"shallow-water texture needs its original wetness configuration"}
         }
 
+        .packSurface(simulation, timing)
         var clock: Time.Stopwatch
+        if timing
+        {
+            clock.start()
+        }
+
+        try .device.writeTexture({.frame.texture}, bytes(.texels.toSlice()))
+        try .device.writeTexture({.frame.velocity}, bytes(.flow.toSlice()))
+        if .frame.wetness.texture.isValid()
+        {
+            try .device.writeTexture({.frame.wetness.texture}, bytes(.wet.toSlice()))
+        }
+
+        if let measured = timing
+        {
+            measured.uploadUs    = clock.elapsedMicroseconds()
+            measured.uploadBytes = (.texels.count + .flow.count + .wet.count) * #sizeof(u16)
+        }
+    }
+
+    private mtd packSurface(simulation: *const ShallowWater, timing: maybe *ShallowWaterTextureTiming = null)
+    {
+        let blend = cast(f32, simulation.displayFraction())
         var cells: [..] const Vector4 = simulation.cells.toSlice()
         if blend < 1
         {
+            var clock: Time.Stopwatch
             if timing
             {
                 clock.start()
@@ -204,23 +219,6 @@ impl ShallowWaterTexture
         }
 
         .writeTexels(simulation, cells, timing)
-        if timing
-        {
-            clock.restart()
-        }
-
-        try .device.writeTexture({.frame.texture}, bytes(.texels.toSlice()))
-        try .device.writeTexture({.frame.velocity}, bytes(.flow.toSlice()))
-        if .frame.wetness.texture.isValid()
-        {
-            try .device.writeTexture({.frame.wetness.texture}, bytes(.wet.toSlice()))
-        }
-
-        if let measured = timing
-        {
-            measured.uploadUs    = clock.elapsedMicroseconds()
-            measured.uploadBytes = (.texels.count + .flow.count + .wet.count) * #sizeof(u16)
-        }
     }
 
     // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].

@@ -1925,8 +1925,12 @@ private impl RenderGraph
             resource.aliased   = false
         }
 
+        // Add transients at their first use and retire them after their last live pass. Their
+        // memory counts at both endpoints, including when a single pass uses the resource.
+        var alive = 0_u64
         for passEntry, passIndex in .passes where passEntry.live
         {
+            let pass = cast(u32, passIndex) + 1
             for binding in passEntry.firstBinding until passEntry.firstBinding + passEntry.bindingCount
             {
                 let resource = ref .resources[.bindings[binding]]
@@ -1937,32 +1941,25 @@ private impl RenderGraph
 
                 if not resource.firstLive
                 {
-                    resource.firstLive = cast(u32, passIndex) + 1
+                    resource.firstLive   = pass
+                    resource.memory      = try .memoryOf(device, resource)
+                    .stats.resources     += 1
+                    .stats.resourceBytes += resource.memory.size
+                    alive                += resource.memory.size
                 }
 
-                resource.lastLive = cast(u32, passIndex) + 1
-                resource.queues   |= 1_u32 << cast(u32, passEntry.queue)
-            }
-        }
-
-        for ref resource in .resources where resource.transient and resource.firstLive
-        {
-            resource.memory      = try .memoryOf(device, resource)
-            .stats.resources     += 1
-            .stats.resourceBytes += resource.memory.size
-        }
-
-        // The memory alive during each live pass bounds what any layout reaches.
-        for passEntry, passIndex in .passes where passEntry.live
-        {
-            let pass  = cast(u32, passIndex) + 1
-            var alive = 0_u64
-            for resource in .resources where resource.firstLive and resource.firstLive <= pass and pass <= resource.lastLive
-            {
-                alive += resource.memory.size
+                resource.queues |= 1_u32 << cast(u32, passEntry.queue)
             }
 
             .stats.peakBytes = Math.max(.stats.peakBytes, alive)
+            var released = passEntry.firstRelease
+            while released
+            {
+                let resource = ref .resources[released - 1]
+                resource.lastLive = pass
+                alive             -= resource.memory.size
+                released           = resource.nextRelease
+            }
         }
 
         if not .aliasing

@@ -169,6 +169,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   and list layout separately. Compare full compilation with cached topology and a separate
   placement cache keyed by compatible requirements. Include formats, samples, usage,
   device capabilities and queue constraints. Rebind handles, tickets and history each run.
+- Progress: Lifetime analysis adds each transient at its first live use and subtracts it after
+  its last live pass. Peak accounting follows the declared bindings and release lists, including
+  lifetimes that span otherwise independent passes. It uses no extra allocation.
+- Evidence: In a Release chain with culled side passes and placement disabled, three paired runs
+  of 80 timed samples measured median `layoutMemory` times of 18.1 to 2.9 µs at 128 passes,
+  508 to 11.6 µs at 512, and 7.85 ms to 50.0 µs at 2,048. At 2,048, the p95 fell from
+  23.8 ms to 69.9 µs. Both versions reported the same peak of 768 bytes at each size.
 - Evidence: beginExecution recompiles each execution. Existing pools and memory requirement
   caches reuse allocations and descriptions. Placement still compares each resource with
   earlier placements in its group and orders overlapping spans.

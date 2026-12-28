@@ -156,6 +156,66 @@ func parallelFloatTransformHardware(kernel: *const Swag.Shader.Code, values: [..
     try parallelFloatTransformOn(device, kernel, values, source, first, scalar)
 }
 
+func parallelU32x2TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x2,
+                              source: [..] const Math.Simd.U32x2, first: u32, scalar: Math.Simd.U32x2) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelU32x2TransformHardware(kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x2,
+                                    source: [..] const Math.Simd.U32x2, first: u32, scalar: Math.Simd.U32x2) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelU32x2TransformOn(device, kernel, values, source, first, scalar)
+}
+
+func parallelF32x2TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x2,
+                              source: [..] const Math.Simd.F32x2, first: u32, scalar: Math.Simd.F32x2) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelF32x2TransformHardware(kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x2,
+                                    source: [..] const Math.Simd.F32x2, first: u32, scalar: Math.Simd.F32x2) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelF32x2TransformOn(device, kernel, values, source, first, scalar)
+}
+
+func parallelU32x3TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x3,
+                              source: [..] const Math.Simd.U32x3, first: u32, scalar: Math.Simd.U32x3) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelU32x3TransformHardware(kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x3,
+                                    source: [..] const Math.Simd.U32x3, first: u32, scalar: Math.Simd.U32x3) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelU32x3TransformOn(device, kernel, values, source, first, scalar)
+}
+
+func parallelF32x3TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x3,
+                              source: [..] const Math.Simd.F32x3, first: u32, scalar: Math.Simd.F32x3) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelF32x3TransformHardware(kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x3,
+                                    source: [..] const Math.Simd.F32x3, first: u32, scalar: Math.Simd.F32x3) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelF32x3TransformOn(device, kernel, values, source, first, scalar)
+}
+
 func parallelU32x4TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.U32x4,
                               source: [..] const Math.Simd.U32x4, first: u32, scalar: Math.Simd.U32x4) fail
     where waits
@@ -547,6 +607,10 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelAutoTransformProvider(ref parallelAutoTransform, ref parallelAutoTransformState)
     Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
     Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
+    Swag.registerParallelU32x2TransformProvider(ref parallelU32x2TransformHardware)
+    Swag.registerParallelF32x2TransformProvider(ref parallelF32x2TransformHardware)
+    Swag.registerParallelU32x3TransformProvider(ref parallelU32x3TransformHardware)
+    Swag.registerParallelF32x3TransformProvider(ref parallelF32x3TransformHardware)
     Swag.registerParallelU32x4TransformProvider(ref parallelU32x4TransformHardware)
     Swag.registerParallelF32x4TransformProvider(ref parallelF32x4TransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)

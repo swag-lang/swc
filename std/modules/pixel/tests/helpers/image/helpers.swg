@@ -236,3 +236,26 @@ func assertWeightedResize(actual, reference: *const Image)
         Swag.require(agrees)
     }
 }
+
+const InvertIntegerFormats = [PixelFormat.BGR8, .BGRA8, .RGB8, .RGBA8, .Gray8, .GrayAlpha8, .Gray16, .GrayAlpha16, .RGB16, .RGBA16]
+
+func packedInvertTestImage(format: PixelFormat, alphaMode: AlphaMode, width, height: s32)->Image
+{
+    var image = Image.create(width, height, format, alphaMode: alphaMode)
+    if format.bitDepth() == 8
+    {
+        for i in image.pixels.count
+        {
+            image.pixels[i] = cast #wrap(u8, 193 * i + 71 * (i / 19))
+        }
+    }
+    else
+    {
+        for i in image.pixels.count / 2
+        {
+            let sample = cast #wrap(u16, 3623 * i + 911 * (i / 17))
+            Slice.storeAt(image.pixels.toSlice(), 2 * i, sample)
+        }
+    }
+    return image
+}

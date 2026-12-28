@@ -6,8 +6,8 @@ public impl Image
     //
     // Returns the placement that ran the operation. Auto currently uses the native CPU path.
     // Cpu and Auto use the same image formats as the eager [[Pixel.Image.invert]].
-    // Gpu requires a compatible hardware adapter and a valid, straight RGBA8 or BGRA8 image
-    // within the compute buffer and grid limits. A supplied device is borrowed until the
+    // Gpu requires a compatible hardware adapter and valid packed integer pixels within the
+    // compute buffer limit. A supplied device is borrowed until the
     // operation returns. With no device, Gpu opens and closes one for this operation.
     // If Gpu fails, the image retains its original pixels and metadata.
     mtd invert(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
@@ -20,7 +20,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkStraightColorCompute()
+        try .checkInvertGpu()
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -67,10 +67,25 @@ private func invertImageShader(push: InvertImagePush)
 
 impl Image
 {
+    private mtd const checkInvertGpu() fail
+    {
+        if not .isValid() or .pixelFormat.isFloat() or .byteCount > ImageMapStorageBytes
+        {
+            fail ImageProcessingError{"GPU image inversion needs valid packed integer pixels within the compute buffer limit"}
+        }
+    }
+
     internal mtd invertGpu(device: Gpu.IDevice) fail
         where lends me
         where waits
     {
+        let packedColor = .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
+        if not (packedColor and .alphaMode == .Straight and .width <= 8 * 65535 and .height <= 8 * 65535)
+        {
+            try .invertPackedGpu(device)
+            return
+        }
+
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()

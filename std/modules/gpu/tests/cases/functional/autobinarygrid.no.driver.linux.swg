@@ -11,6 +11,7 @@ const NoBinaryGridDriverPeer = "--binary-grid-without-vulkan-driver"
     {
         autoFloatFixture(65, false)
         autoFloatGridFixture(17, 13)
+        autoFloatBinaryGridFixture(17, 13)
         let profile = mapFixtureProfile()
         Swag.setParallelComputeProfile(ref profile)
         let run = func||() fail
@@ -21,6 +22,7 @@ const NoBinaryGridDriverPeer = "--binary-grid-without-vulkan-driver"
             Swag.require(trace.decision.reason == .SmallHostWork and not trace.attempted)
             autoFloatFixture(7, true)
             autoFloatGridFixture(3, 3)
+            autoFloatBinaryGridFixture(3, 3)
             let maps = try File.readAllText("/proc/self/maps")
             Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"))
 
@@ -64,6 +66,16 @@ const NoBinaryGridDriverPeer = "--binary-grid-without-vulkan-driver"
             Swag.require(parallelAutoComputeStats().compute.submissions == 0)
         }
         expect withParallelAutoCompute(grid)
+        let grids = func||() fail
+        {
+            var trace: Swag.ParallelPlacementTrace
+            let map = func||() fail { autoFloatBinaryGridFixture(17, 13) }
+            try Swag.traceParallelPlacement(ref trace, map)
+            Swag.require(trace.attempted and trace.decision.placement == .Cpu and trace.decision.reason == .GpuFailed)
+            Swag.require(trace.gpuFailure.value() is VulkanStartupError)
+            Swag.require(parallelAutoComputeStats().compute.submissions == 0)
+        }
+        expect withParallelAutoCompute(grids)
         Env.exit(0)
     }
 }

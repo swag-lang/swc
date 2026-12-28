@@ -1393,3 +1393,40 @@ private impl Renderer
         Swag.require(cluster.wanted == (number == 70) and cluster.planned == (number == 70))
     }
 }
+
+// Cold demand has no page to retire. Keep live reads, transfers and resident pages
+// across both a normal admission and a batch that does not reach admission.
+#test
+{
+    const ColdPages = 32_000_u32
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.retention = 8
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.clusters.clusters.resize(ColdPages + 3)
+    let pages = mesh.clusters.clusters.toSlice()
+    pages[ColdPages].resident = true
+    pages[ColdPages + 1].request = streaming.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
+    pages[ColdPages + 2].uploadSequence = 1
+
+    for page in ColdPages + 3
+    {
+        streaming.addClusterDemand([MeshClusterDemand{0, page, 1}])
+    }
+
+    pages[0].planned = true
+    streaming.resetClusterDemand()
+    Swag.require(streaming.previousDemand.count == 3)
+    Swag.require(not pages[0].wanted and not pages[0].planned and pages[0].priority == 0)
+
+    streaming.resetClusterDemand()
+    renderer.keepPreviousClusters(streaming)
+    Swag.require(streaming.clusterDemand.count == 3)
+    for load, index in streaming.clusterDemand
+    {
+        Swag.require(load.cluster == ColdPages + index and pages[load.cluster].wanted)
+    }
+}

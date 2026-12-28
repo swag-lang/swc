@@ -1423,27 +1423,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.streaming.003
 
 
-### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: historical streaming depth is accepted when
-  the world and depth revision still match. Updating joint
-  matrices or morph weights without moving the placement
-  leaves that revision unchanged. Animated placement through
-  the rig can also move an otherwise rigid occluder without
-  changing the depth revision. Demand can still omit a
-  mesh that the old pose covered, even though its current
-  draw is visible.
-- Next: capture depth behind a skinned or morphed opaque
-  panel, then uncover a streamed object using only its pose
-  at a fixed camera. Repeat with a rigid panel moved by a
-  translation track and use a direct placement edit as a control.
-- Done when: the uncovered object's detail can be requested
-  immediately and a stationary panel still suppresses demand.
-- Next: compare requested page IDs with occlusion disabled for the uncovered object.
-  Repeat with a paused neighbor and a recycled slot to catch stale depth after reuse.
-- Related: std.prism.streaming.087, std.prism.animation.005, std.prism.animation.021
-
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Tags: #optim #concurrency #gpu #image #3d #streaming
@@ -1511,11 +1490,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Tags: #optim #concurrency #3d #streaming
 - Evidence: the Vulkan cluster planner sorts on a worker.
   Before scheduling it, `pumpClusterPlan` still walks every
-  demanded page and builds two arrays on the frame thread.
+  demanded page and copies its admission state on the frame thread.
   The clock bounds applying an older plan but does not bound
-  this capture. `keepPreviousClusters` also walks the entire
-  previous demand even after its drop quota is exhausted.
-- Next: hold the resident budget fixed while raising the
+  this capture.
+- Progress: reset keeps only pages that own a read, transfer or allocation
+  for retirement. The worker builds the sort keys from captured records.
+  With a fixed 64 KiB budget and 262,144 cold candidates, the median reset
+  and previous-demand time fell from 6.04 to 2.70 ms across 40 warmed
+  samples. Candidate capture still took 4.59 ms on the device thread.
+- Next: measure retirement with a large live working set, then bound it
+  and the remaining candidate capture. Hold the resident budget fixed while raising the
   demanded page count. Time capture and previous-demand
   processing separately from sorting and uploads. Hand off
   an immutable demand batch or capture it in bounded slices
@@ -1524,23 +1508,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   window under dense cuts, ready bases keep progressing and
   applying the resulting plan preserves priority and residency.
 - Related: std.prism.streaming.003
-
-### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
-
-- Tags: #bug #rendering #3d #streaming
-- Evidence: prefetched cells have no draw instances until the
-  HLOD transition confirms their residency. The expired-window
-  reserve requires a visible base, so it cannot make a hidden
-  prefetched child drawable while each window stays expired.
-  The visible proxy then remains active despite a ready CPU
-  delivery for the child.
-- Next: keep a proxy visible, prefetch a hidden child and hold
-  the publication window expired after the child's decode.
-  Reserve bounded progress for bases needed by a prefetched
-  cell without placing the child early.
-- Done when: the child reaches readiness and the transition
-  starts while the proxy continues covering pending geometry.
-- Related: std.prism.streaming.050
 
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
@@ -1573,20 +1540,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   base and include a pending exact pipeline as a control.
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
-
-### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: reserving HLOD table capacity creates a mesh
-  streaming controller before a cell is mounted. Early frame
-  preparation treats controller existence as active streaming,
-  so it gives up overlap even when there are no cell loads.
-- Next: profile an overlapped readback view with an empty HLOD
-  reserve and compare its frame dependencies before and after
-  reservation. Apply the same check after retiring the last cell.
-- Done when: empty reserves keep frame preparation overlapped,
-  and pending changes still publish at a safe frame boundary.
-- Related: std.prism.streaming.003, std.prism.streaming.078
 
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 

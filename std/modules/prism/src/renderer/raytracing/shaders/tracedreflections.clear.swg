@@ -4,12 +4,20 @@
 // The push constants of [[clearReflectionMisses]].
 struct ReflectionClearPush
 {
-    misses: Elements!{ReflectionMissHeader}
+    misses:   Elements!{ReflectionMissHeader}
+    finalize: u32
 }
 
-// Resets the indirect arguments and the count of the compacted rays before tracing.
+// Resets the miss list before compaction or finishes its indirect grid afterward.
 #[Swag.Shader.Compute(1)]
 func clearReflectionMisses(push: ReflectionClearPush)
 {
-    push.misses[0] = {groupsY: 1, groupsZ: 1}
+    if push.finalize != 0
+    {
+        finishReflectionMisses(ref push.misses[0])
+    }
+    else
+    {
+        push.misses[0] = {groupsY: 1, groupsZ: 1}
+    }
 }

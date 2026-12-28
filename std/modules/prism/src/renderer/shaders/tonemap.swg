@@ -6,7 +6,7 @@ struct TonemapPush
 {
     background:                         F32x4     // Display color shown where nothing was drawn.
     toneAndGrain:                       u32       // Tone curve in bits 0–7, grain strength in bits 8–15, frame phase above.
-    bloomLevels:                        s32       // Levels of the bloom chain the upsampled level zero adds up.
+    bloomLevels:                        s32       // Total weight of the bloom levels that the upsample adds up.
     localGrid:                          S32x2     // Local exposure map size, or zero when it is off.
     bloom, bloomTexel, exposure, local: u32       // Bloom chain, first texel of its upsampled level zero, exposure state and local map; zero for none.
     post:                               F32x4     // Bloom intensity, width and height of the bloom and metering source, saturation minus one.

@@ -266,7 +266,13 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
         return
     }
 
-    let scene = screenCube()
+    var scene = screenCube()
+    let emittingMaterial = cast(u32, scene.materials.count)
+    scene.materials.add(Material{emissive: {1, 0.5, 0.25}})
+    var lamp = scene.meshes[0]
+    lamp.primitives[0].material = emittingMaterial
+    let lampMesh = cast(u32, scene.meshes.count)
+    scene.meshes.add(#move lamp)
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     let settings = RenderSettings{globalIllumination: {enabled: true}}
     expect renderer.upload(ref scene, [settings])
@@ -274,6 +280,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     world.extract(ref scene)
     let moved = world.instanceOf(0)
     let secondary = world.add(0, Matrix4x4.createTranslation({2, 0, 0}))
+    discard world.add(lampMesh, Matrix4x4.createTranslation({0, 0, 5}))
     for i in 2 until 128
     {
         discard world.add(0, Matrix4x4.createTranslation({cast(f32, i % 16) * 2, cast(f32, i / 16) * 2, 0}))
@@ -288,8 +295,11 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     let rays = ref renderer.rayScene
     let buffer = rays.tlasNodeArray.buffer
     let records = rays.instanceArray.buffer
+    let lights = rays.lightArray.buffer
+    let lightBytes = rays.lights.count * #sizeof(EmissiveTriangle)
+    let originalLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
     let buildCost = rays.placementBuildCost
-    Swag.require(buffer.isValid() and buildCost > 0)
+    Swag.require(buffer.isValid() and buildCost > 0 and rays.lightWeights.count == 12)
     for x in [-1.0_f32, -2, 0]
     {
         world.setTransform(moved, Matrix4x4.createTranslation({x, 0, 0}))
@@ -303,5 +313,8 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
         let recordBytes = rays.ordered.count * #sizeof(TracedInstance)
         let uploadedRecords = readFloats(gpu, records, 0, recordBytes / #sizeof(f32))
         Swag.require(Memory.compare(uploadedRecords.toSlice().buffer, rays.ordered.toSlice().buffer, recordBytes) == 0)
+        Swag.require(rays.lightArray.buffer.id == lights.id)
+        let uploadedLights = readFloats(gpu, lights, 0, lightBytes / #sizeof(f32))
+        Swag.require(Memory.compare(uploadedLights.toSlice().buffer, originalLights.toSlice().buffer, lightBytes) == 0)
     }
 }

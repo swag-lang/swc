@@ -1788,3 +1788,75 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     expect renderer.setEnvironment(red, options)
     Swag.require(renderer.environments.count == 2 and renderer.environment == first)
 }
+
+// Reserving a catalog does not serialize frame preparation. An active cell does.
+#test
+{
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.deviceThread = ref executor
+    let scene = shadowedScene()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    func prepareBatch(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, hold = false)->bool
+    {
+        var request = RenderView{camera: camera, target: target, settings: renderer.settings}
+        var lastCamera = camera
+        lastCamera.yaw += Angle.fromDegrees(20)
+        var overlay = HoldingOverlay{renderer: renderer, eye: lastCamera.position(), hold: 2}
+        let overlays: [1] IRenderOverlay = [ref overlay]
+        if hold
+        {
+            request.overlays = overlays
+        }
+
+        let prepare = func(_: Threading.TaskJob) fail {}
+        let done    = func(failure: string) { Swag.require(failure == "", failure) }
+        for _ in 3
+        {
+            expect renderer.renderPrepared(world, prepare, request, done)
+            request.camera.yaw += Angle.fromDegrees(10)
+        }
+
+        renderer.finishFrames()
+        return renderer.frameSlots[0].early and renderer.frameSlots[1].early and (not hold or overlay.overlapped)
+    }
+
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target))
+    expect cells.reserveHlod(64, 64)
+    Swag.require(renderer.meshStreaming and not renderer.hasStreamingDemand())
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target), "an empty HLOD reserve serialized preparation")
+    Swag.require(prepareBatch(ref renderer, ref world, camera, target, hold: true))
+
+    var files = documentFiles()
+    let pack = expect WorldPack.open(writeWorldPack(ref files, "overlap.swagpack", 4, 60).toString())
+    let mounted = expect cells.mountPack(ref pack)
+    expect cells.prefetch(0, [StreamCellPlacement{mounted.firstMesh, Matrix4x4.createIdentity()}])
+    Swag.require(renderer.hasStreamingDemand())
+    Swag.require(not prepareBatch(ref renderer, ref world, camera, target), "active streaming overlapped preparation")
+
+    let request = RenderView{camera: camera, target: target, settings: renderer.settings}
+    let prepare = func(_: Threading.TaskJob) fail {}
+    let done    = func(failure: string) { Swag.require(failure == "", failure) }
+    let retire  = func|cells = ref cells|(_: Threading.TaskJob) fail { Swag.require(cells.remove(0)) }
+    expect renderer.renderPrepared(ref world, prepare, request, done, prepareScene: retire)
+    Threading.waitUntil("overlapped preparation after the last cell retires", func|renderer = ref renderer, world = ref world, request = ref request|()->bool
+    {
+        expect renderer.renderPrepared(world, func||(_: Threading.TaskJob) fail {}, deref request,
+                                       func||(failure: string) { Swag.require(failure == "", failure) })
+        return renderer.frameSlots[renderer.frameSlot].early
+    })
+    renderer.finishFrames()
+    Swag.require(renderer.meshStreaming and not renderer.hasStreamingDemand())
+}

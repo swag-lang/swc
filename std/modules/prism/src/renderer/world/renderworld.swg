@@ -316,7 +316,7 @@ struct RenderWorld
     freeSlots:         Array!{u32}
     irradianceSlots:   HashTable!{u32, u32}     // World slot to baked irradiance index plus one, for authored bindings only.
     liveCount:         u64
-    depthRevision:     u64     // Changes when placements or wind can change the depth of the scene.
+    depthRevision:     u64     // Changes when placements, deformation or wind can change scene depth.
     localBoxes:        Array!{WorldBox}     // Box of each instance in its own space: its mesh's, or the deformed one.
 
     // Range reservations survive dropped tail slots so a returning instance can reuse them.
@@ -532,8 +532,7 @@ impl RenderWorld
         .deformRefreshed(scene)
         if result or beforeDeformation != .changeEnd
         {
-            .notePlacementChange()
-            .depthRevision += 1
+            .notePlacementChange(depthChanged: true)
         }
 
         return result
@@ -616,8 +615,7 @@ impl RenderWorld
         Swag.assert(.contains(instance), "the instance was removed")
         if .moveIfChanged(instance.slot, transform)
         {
-            .notePlacementChange()
-            .depthRevision += 1
+            .notePlacementChange(depthChanged: true)
         }
     }
 
@@ -960,11 +958,15 @@ internal impl RenderWorld
     // shadow maps follow the majority representation, preferring detail at a tie.
     func tracesCell(fade: f32)->bool => fade == 0 or fade >= 0.5 or (fade < 0 and fade > -0.5)
 
-    // Publishes a new revision after adding, removing or moving instances. Disjoint writers
-    // can publish together. The renderer reads the revision once the writers are done.
-    mtd notePlacementChange()
+    // Publishes a new revision after adding, removing or moving instances. Set `depthChanged`
+    // when the batch moved geometry. The renderer reads the revisions once the writers are done.
+    mtd notePlacementChange(depthChanged = false)
     {
         Swag.atomicStore(ref .placementRevision, g_PlacementRevision.add(1) + 1)
+        if depthChanged
+        {
+            discard Swag.atomicAdd(ref .depthRevision, 1)
+        }
     }
 
     // Marks a change to the direct lights. Jobs can place disjoint lights in parallel.
@@ -1049,6 +1051,8 @@ internal impl RenderWorld
         .changeRing[serial & (.changeRing.count - 1)] = slot
         if deformed
         {
+            // Pose writers can change disjoint instances concurrently, without moving their roots.
+            discard Swag.atomicAdd(ref .depthRevision, 1)
             if let palette = .deformationSerials.tryFind(slot)
             {
                 palette.value = serial + 1

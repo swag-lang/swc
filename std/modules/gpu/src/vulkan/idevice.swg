@@ -1994,3 +1994,8 @@ impl IStorageTextureLayers for VulkanDevice
         return descriptor
     }
 }
+
+impl ISubmissionTicketValidation for VulkanDevice
+{
+    mtd impl ownsSubmissionTicket(ticket: SubmitTicket)->bool => .ownsTicket(ticket)
+}

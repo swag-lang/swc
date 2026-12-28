@@ -25,7 +25,9 @@ struct DepthOfFieldPush
     wideFarGuide:  u32
 }
 
-private const MaxDefocusRadius = 12.0_f32
+private const BaseDefocusRadius     = 12.0_f32
+private const ExtendedFarRadius    = 16.0_f32
+private const DefocusReferenceHeight = 1080_s32
 const ApertureBlock = 8_s32
 
 private const WideStart       = 8.0_f32
@@ -36,7 +38,7 @@ private const MaxApertureEdge = 5.0_f32
 private func wideAperture(radius: f32)->f32 => smoothstep(WideStart, WideFull, radius)
 
 // Returns a signed circle of confusion in half-resolution pixels. Positive is behind the focus plane.
-private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, pixel: S32x2)->f32
+private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, pixel: S32x2, farLimit: f32)->f32
 {
     let uv    = (cast(F32x2, pixel) + 0.5) / cast(F32x2, push.size.xy) + push.mapping.zw
     let at    = Swag.min(Swag.max(cast(S32x2, Swag.floor(uv * push.mapping.xy)), 0), cast(S32x2, push.mapping.xy) - 1)
@@ -55,7 +57,7 @@ private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, p
     }
 
     let inverseZ = depth < 1 ? (2 * depth - 1 + push.optics.z) / push.optics.w : 0
-    return clamp(push.optics.x - push.optics.y * inverseZ, -MaxDefocusRadius, MaxDefocusRadius)
+    return clamp(push.optics.x - push.optics.y * inverseZ, -BaseDefocusRadius, farLimit)
 }
 
 private groupshared var ApertureNear:   [64] F32x4
@@ -184,6 +186,7 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
         var foreground, background: F32x4
         var fullRadius: F32x4
         var coverage, count, nearRadius, farRadius: f32
+        let farLimit = clamp(BaseDefocusRadius * cast(f32, push.size.y) / DefocusReferenceHeight, BaseDefocusRadius, ExtendedFarRadius)
         for i in 4_s32
         {
             let at = cell * 2 + cast(S32x2, [i & 1, i / 2])
@@ -192,7 +195,7 @@ func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
                 continue
             }
 
-            let radius = defocusCircle!{Multisampled}(ref push, at)
+            let radius = defocusCircle!{Multisampled}(ref push, at, farLimit)
             fullRadius[i] = radius
             let weight = smoothstep(0.35, 1.1, -radius)
             let source = Swag.min(push.color.fetch(at), 65504)
@@ -239,9 +242,10 @@ private groupshared var NeedsBackground:         u32
 private groupshared var NeedsWideFar:            u32
 private groupshared var WideFrontGuides:         [25] F32x4
 private groupshared var WideFrontColors:         [25] F32x4
-private groupshared var WideBackGuides:          [25] F32x4
-private groupshared var WideBackColors:          [25] F32x4
-private groupshared var WideEdges:               [25] F32x2
+private groupshared var WideFrontEdges:          [25] f32
+private groupshared var WideBackGuides:           [49] F32x4
+private groupshared var WideBackColors:           [49] F32x4
+private groupshared var WideBackEdges:            [49] f32
 
 private struct ApertureSum
 {
@@ -251,20 +255,32 @@ private struct ApertureSum
 
 // Integrate coarse footprints over a disk. Every footprint has a continuous radial
 // response, so a small bright source fills its aperture rather than lighting just a few taps.
-private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: S32x2, reach, centerRadius: f32)->ApertureSum
+private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: S32x2, reach, centerRadius: f32, cacheRadius: s32)->ApertureSum
 {
     let pad   = cast(s32, Swag.ceil(reach + MaxApertureEdge))
     let tile  = cast(S32x2, Swag.Shader.workgroupId().xy)
-    let first = Swag.max(Swag.max(cell - pad, 0) / ApertureBlock, tile - 2)
-    let last  = Swag.min(Swag.min(cell + pad, push.size.zw - 1) / ApertureBlock, tile + 2)
+    let first = Swag.max(Swag.max(cell - pad, 0) / ApertureBlock, tile - cacheRadius)
+    let last  = Swag.min(Swag.min(cell + pad, push.size.zw - 1) / ApertureBlock, tile + cacheRadius)
     var sum: ApertureSum
     for y in first.y to last.y
     {
-        for x in first.x to last.x
+        var rowFirst = first.x
+        var rowLast  = last.x
+        if cacheRadius > 2
+        {
+            // Bound this row by the closest point of its tiles to the receiver.
+            let top        = y * ApertureBlock
+            let separation = Swag.max(Swag.max(top - cell.y, cell.y - (top + ApertureBlock - 1)), 0)
+            let rowPad     = cast(s32, Swag.ceil(Swag.sqrt(cast(f32, pad * pad - separation * separation))))
+            rowFirst = Swag.max(rowFirst, Swag.max(cell.x - rowPad, 0) / ApertureBlock)
+            rowLast  = Swag.min(rowLast, (cell.x + rowPad) / ApertureBlock)
+        }
+
+        for x in rowFirst to rowLast
         {
             let at       = cast(S32x2, [x, y])
-            let relative = at - tile + 2
-            let index    = relative.y * 5 + relative.x
+            let relative = at - tile + cacheRadius
+            let index    = relative.y * (2 * cacheRadius + 1) + relative.x
             let guide    = Foreground ? WideFrontGuides[index] : WideBackGuides[index]
             let order    = clamp(guide.x - centerRadius + (Foreground ? 1 : 2), 0.0_f32, 1.0_f32)
             if guide.y <= 0 or order <= 0
@@ -273,8 +289,7 @@ private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: 
             }
 
             let radius = Foreground ? guide.x : Swag.min(centerRadius, guide.x)
-            let edges  = WideEdges[index]
-            let edge   = Swag.min(Foreground ? edges.x : edges.y, radius * 0.75)
+            let edge   = Swag.min(Foreground ? WideFrontEdges[index] : WideBackEdges[index], radius * 0.75)
             let offset = cast(F32x2, cell - at * ApertureBlock) - guide.zw
             let inner  = radius - edge
             let outer  = radius + edge
@@ -298,6 +313,20 @@ private func diskTexel(cell: S32x2, offset: F32x2, last: S32x2)->S32x2
     return Swag.min(Swag.max(cell + cast(S32x2, Swag.floor(offset + 0.5)), 0), last)
 }
 
+private func cacheFarAperture(push: *const DepthOfFieldPush, tile: S32x2, index: s32, edge: f32)
+{
+    var guide, color: F32x4
+    if edge != 0
+    {
+        guide = fetchTexel(push.wideFarGuide, tile)
+        color = fetchTexel(push.wideFarColor, tile)
+    }
+
+    WideBackGuides[index] = guide
+    WideBackColors[index] = color
+    WideBackEdges[index]  = Swag.abs(edge)
+}
+
 // Gathers a disk of each layer and finds how much of the background its foreground covers.
 #[Swag.Shader.Compute(8, 8)]
 func gatherDefocus(push: DepthOfFieldPush)
@@ -316,18 +345,20 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     Swag.Shader.workgroupBarrier()
 
+    let farCacheRadius = push.size.y > DefocusReferenceHeight and push.optics.x > BaseDefocusRadius ? 3 : 2
+    let tileExtent     = (push.size.zw + ApertureBlock - 1) / ApertureBlock
+
     // A tile whose aperture cannot reach this group cannot contribute foreground bokeh.
     if lane < 25
     {
         WideFrontGuides[lane] = [0, 0, 0, 0]
         WideFrontColors[lane] = [0, 0, 0, 0]
-        WideBackGuides[lane]  = [0, 0, 0, 0]
-        WideBackColors[lane]  = [0, 0, 0, 0]
         let offset = cast(S32x2, [lane % 5, lane / 5]) - 2
         let at     = tile + offset
-        if Swag.vecAll(at >= 0) and Swag.vecAll(at < (push.size.zw + 7) / 8)
+        var range: F32x4
+        if Swag.vecAll(at >= 0) and Swag.vecAll(at < tileExtent)
         {
-            let range      = fetchTexel(push.tiles, at)
+            range = fetchTexel(push.tiles, at)
             let separation = Swag.max(Swag.abs(offset) * 8 - 7, 0)
             let distance   = Swag.vecLength(cast(F32x2, separation))
             if range.x + 1 >= distance
@@ -343,18 +374,28 @@ func gatherDefocus(push: DepthOfFieldPush)
                 WideFrontColors[lane] = fetchTexel(push.wideNearColor, at)
             }
 
-            if NeedsWideFar != 0 and range.w != 0
-            {
-                WideBackGuides[lane] = fetchTexel(push.wideFarGuide, at)
-                WideBackColors[lane] = fetchTexel(push.wideFarColor, at)
-            }
-
-            WideEdges[lane] = [range.z, Swag.abs(range.w)]
-            if NeedsBackground != 0 and range.w != 0 and MaxDefocusRadius + 1 >= distance
+            if NeedsBackground != 0 and range.w != 0 and BaseDefocusRadius + 1 >= distance
             {
                 discard Swag.Shader.atomicOr(ref ReachableBackground, 1_u32)
             }
         }
+
+        WideFrontEdges[lane] = range.z
+        if NeedsWideFar != 0
+        {
+            let relative = offset + farCacheRadius
+            cacheFarAperture(ref push, at, relative.y * (2 * farCacheRadius + 1) + relative.x, range.w)
+        }
+    }
+    else if NeedsWideFar != 0 and farCacheRadius == 3 and lane < 49
+    {
+        // Fill the extra ring only for wide background bokeh at high resolution.
+        // The first 14 slots cover the top and bottom rows, the rest the two sides.
+        let ring   = lane - 25
+        let index  = ring < 14 ? (ring < 7 ? ring : ring + 35) : ((ring - 14) / 2 + 1) * 7 + (ring & 1) * 6
+        let at     = tile + cast(S32x2, [index % 7, index / 7]) - 3
+        let edge   = Swag.vecAll(at >= 0) and Swag.vecAll(at < tileExtent) ? fetchTexel(push.tiles, at).w : 0
+        cacheFarAperture(ref push, at, index, edge)
     }
 
     Swag.Shader.workgroupBarrier()
@@ -403,7 +444,7 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     if wideNearReach > 0
     {
-        let wide = gatherWide!{true}(ref push, cell, wideNearReach, center.x)
+        let wide = gatherWide!{true}(ref push, cell, wideNearReach, center.x, 2)
         nearSum.color  += wide.color
         nearSum.weight += wide.weight
     }
@@ -444,7 +485,7 @@ func gatherDefocus(push: DepthOfFieldPush)
 
     if useWideFar > 0
     {
-        let wide = gatherWide!{false}(ref push, cell, farReach, center.y)
+        let wide = gatherWide!{false}(ref push, cell, farReach, center.y, farCacheRadius)
         if wide.weight > 0.0001
         {
             let value = wide.color / wide.weight

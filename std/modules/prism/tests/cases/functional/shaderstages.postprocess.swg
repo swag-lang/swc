@@ -32,20 +32,25 @@ func sceneTexels()->Array!{Shading.F32x4}
     chain.add(texels.toSlice())
     for sizes in [cast(Shading.S32x4, [90, 61, 45, 30]), [32, 32, 16, 16], [16, 16, 8, 8], [8, 8, 4, 4], [4, 4, 2, 2], [5, 3, 2, 1]]
     {
-        for isUp in [false, true]
+        for kind in 3_u32
         {
+            let isUp     = kind != 0
+            let weighted = kind == 2
             var trial: StageTrial
             trial.add(chain.toSlice())
             trial.addTexture(Width, Height, .Rgba32Float, texels.toSlice())
             let half    = cast(u32, sizes.x * sizes.y)
             let isFirst = sizes.x == cast(s32, Width)
+            let shaders = weighted ? PostProcess.BloomSpreadShaders : PostProcess.BloomShaders
+            let coarse  = cast #bit (u32, 0.6_f32)
+            let detail  = cast #bit (u32, isFirst ? 0.0_f32 : 0.4_f32)
             let push    = Shading.BloomPush{
-                tables: [0, 0, 0, isUp ? 1 : 0],
+                tables: [0, 0, coarse, isUp ? 1 : 0],
                 sizes: isUp ? sizes.zwxy : sizes,
-                offsets: isUp ? [0, half, isFirst ? Source : half, 0] : [isFirst ? Source : 0, half, 0, 0]}
-            trial.run!{Shading.BloomPush}(PostProcess.BloomShaders, push, func(push: *Shading.BloomPush, tables: [..] const u32)
+                offsets: isUp ? [0, half, isFirst ? Source : half, detail] : [isFirst ? Source : 0, half, 0, 0]}
+            trial.run!{Shading.BloomPush}(shaders, push, func(push: *Shading.BloomPush, tables: [..] const u32)
             {
-                push.tables = [tables[0], tables[1], tables[2], push.tables.w]
+                push.tables = [tables[0], tables[1], push.tables.z, push.tables.w]
             }, [cast(u32, push.sizes.z + 7) / 8, cast(u32, push.sizes.w + 7) / 8, 1])
         }
     }

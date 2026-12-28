@@ -8,6 +8,7 @@ struct ClusterPlanEntry
     bytes:    u64
     resident:  bool
     needsDrop: bool     // A resident page, pending read or submitted upload.
+    rank:      u32
 }
 
 #[Swag.NoCopy]
@@ -159,9 +160,8 @@ impl Renderer
         }
 
         var candidateBytes = 0_u64
-        planner.entries.clear()
-        planner.order.clear()
-        for load in streaming.clusterDemand
+        planner.entries.resize(streaming.clusterDemand.count)
+        for load, index in streaming.clusterDemand
         {
             let mesh    = ref streaming.meshes[load.mesh]
             let cluster = ref mesh.clusters.clusters[load.cluster]
@@ -176,10 +176,8 @@ impl Renderer
                            not mesh.clustersFailed and
                            (mesh.priority > 0 or cluster.resident)
             let key      = eligible ? ~orderedBits(cluster.priority) : Swag.U32.Max
-            planner.order.add((cast(u64, key) << 32) | planner.entries.count)
-            planner.entries.add({load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max,
-                                 resident: cluster.resident,
-                                 needsDrop: cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0})
+            planner.entries[index] = {load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max,
+                                      resident: cluster.resident, needsDrop: cluster.holdsResources(), rank: key}
         }
 
         let alreadyUsed = .meshAdmissionBytes() - candidateBytes
@@ -190,6 +188,12 @@ impl Renderer
         {
             let span = scheduler.beginWork("Plan mesh cluster residency")
             defer span.finish()
+            planner.order.resize(planner.entries.count)
+            for ref key, index in planner.order
+            {
+                deref key = (cast(u64, planner.entries[index].rank) << 32) | index
+            }
+
             planner.select(capacity)
         })
     }

@@ -16,10 +16,8 @@ struct ReflectionScreenPush
     rays:          Texels!{.Rgba32F}
     radiance:      Texels!{.Rgba16F}
     misses:        u32
+    finalize:      u32
 }
-
-private const MaxDispatch    = 65535_u32
-private const SceneGroupSize = 64_u32
 
 private groupshared var MissCount: u32
 private groupshared var MissBase:  u32
@@ -134,11 +132,7 @@ func traceScreenReflections(push: ReflectionScreenPush)
     Swag.Shader.workgroupBarrier()
     if Swag.Shader.localInvocationIndex() == 0 and MissCount != 0
     {
-        let header = writableAt!{ReflectionMissHeader}(push.misses)
-        MissBase = Swag.Shader.atomicAdd(ref header[0].count, MissCount)
-        let groups = (MissBase + MissCount + SceneGroupSize - 1) / SceneGroupSize
-        discard Swag.Shader.atomicMax(ref header[0].groupsX, Swag.min(groups, MaxDispatch))
-        discard Swag.Shader.atomicMax(ref header[0].groupsY, (groups + MaxDispatch - 1) / MaxDispatch)
+        MissBase = reserveReflectionMisses(push.misses, MissCount, push.finalize)
     }
 
     Swag.Shader.workgroupBarrier()

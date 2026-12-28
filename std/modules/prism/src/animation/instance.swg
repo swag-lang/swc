@@ -167,7 +167,7 @@ impl AnimationInstance
 
         if .evaluatePose(world)
         {
-            world.notePlacementChange()
+            world.notePlacementChange(depthChanged: true)
         }
 
         .settle(world)

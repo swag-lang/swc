@@ -470,6 +470,7 @@ struct RayScene
     relit:              bool                // Whether an animated emission changed since `lightWeights` was filled.
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
     lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
+    emittingArea:       f32                // Area of the current mesh-light proposals.
     sparseEmitters:     bool
     mixedEmitters:      bool
     lightRevision:      u64
@@ -630,6 +631,7 @@ impl RayScene
         .placementBuildCost = 0
         .placementCost      = 0
         .unwrittenLights    = false
+        .emittingArea       = 0
         .instanceDirty = {}
         .unwrittenIrradiance = false
         .hierarchyDirty = {}
@@ -1237,9 +1239,9 @@ internal impl RayScene
         .instanceDirty.markAll()
     }
 
-    // Small edits to a nonblended, nonemissive placement set need only the changed world slots.
-    // Validate the whole batch before changing any CPU tables so a hole, fade or topology change
-    // can still take the full builder path.
+    // Small edits in a nonblended scene need only the changed world slots if none is an emitter.
+    // Validate the whole batch before changing the tables: topology and moved lights need
+    // the full builder.
     private mtd tryPlaceChanges(world: *const RenderWorld, revision: u64)->bool
     {
         if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
@@ -1249,7 +1251,7 @@ internal impl RayScene
             return false
         }
 
-        if .hasBlendedMaterials or .hasVariant or .primitivesChanged or not .lightKeys.isEmpty() or
+        if .hasBlendedMaterials or .hasVariant or .primitivesChanged or
            not world.irradianceSlots.isEmpty() or not .irradianceIndices.isEmpty()
         {
             return false
@@ -1309,6 +1311,14 @@ internal impl RayScene
                 return false
             }
 
+            if not .lightKeys.isEmpty()
+            {
+                for instance in .instances.toSlice()[start until start + span] where instance.lightAndPose >> 1 != 0
+                {
+                    return false
+                }
+            }
+
             slots[unique] = slot
             unique += 1
         }
@@ -1344,9 +1354,14 @@ internal impl RayScene
             }
         }
 
-        if movedCount and .updatePlacementHierarchy(true, moved[0 until movedCount])
+        if movedCount
         {
-            .repackOrderedInstances()
+            if .updatePlacementHierarchy(true, moved[0 until movedCount])
+            {
+                .repackOrderedInstances()
+            }
+
+            .updateEmitterSparsity()
         }
 
         if changed or movedCount
@@ -1416,7 +1431,7 @@ internal impl RayScene
         var coverageSeeds: Array!{u32}
         let hasIrradiance = not world.irradianceSlots.isEmpty()
         let trackSlots = not hasIrradiance and world.liveCount >= MinRefitPlacements and
-                         not .hasBlendedMaterials and not .hasVariant and .lightKeys.isEmpty()
+                         not .hasBlendedMaterials and not .hasVariant
         .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
         if not hasIrradiance and not .irradianceIndices.isEmpty()
         {
@@ -1539,14 +1554,7 @@ internal impl RayScene
 
         if trackSlots
         {
-            if emitters
-            {
-                .placementStarts = {}
-            }
-            else
-            {
-                .placementStarts[world.slotCount()] = cast(u32, count)
-            }
+            .placementStarts[world.slotCount()] = cast(u32, count)
         }
 
         rebuild = rebuild or count != .instances.count
@@ -1592,7 +1600,7 @@ internal impl RayScene
         reassigned = reassigned or emitters != .lightKeys.count
         .lightKeys.resize(emitters)
         .lightAreas.resize(.lights.count)
-        let emittingArea = .updateLightDistribution()
+        .updateLightDistribution()
         for ref light, index in .lights
         {
             // A reservoir is weighted per unit area. Rigid transforms can round
@@ -1606,10 +1614,7 @@ internal impl RayScene
             }
         }
 
-        // Estimate how often a diffuse ray can find an emitter. Use total area
-        // so units, triangle order and subdivision do not affect the choice.
-        let root = .tlasNodes[0]
-        .sparseEmitters = emittingArea > 0 and emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
+        .updateEmitterSparsity()
         if reassigned
         {
             .lightRevision += 1
@@ -1648,15 +1653,23 @@ internal impl RayScene
             deref weight = lightWeight(.materials[.lights[index].material].emission, .lightShares[index])
         }
 
-        discard .updateLightDistribution()
+        .updateLightDistribution()
         .unwrittenLights = true
+    }
+
+    // Estimates how often a diffuse ray can find an emitter within the current world bounds.
+    // The total area is independent of triangle order and subdivision.
+    private mtd updateEmitterSparsity()
+    {
+        let root = .tlasNodes[0]
+        .sparseEmitters = .emittingArea > 0 and .emittingArea * 4096 < Gpu.boxArea({min: root.lo, max: root.hi})
     }
 
     // Keep each triangle's PDF with its geometry. A large emitting area can
     // hide small, much brighter lamps from the sparse-emitter test. Compare
     // peak channel radiance with its area-weighted mean so splitting a panel
     // into more triangles or scaling all lights leaves the decision unchanged.
-    private mtd updateLightDistribution()->f32
+    private mtd updateLightDistribution()
     {
         .lightTable.build(.lightWeights.toSlice())
         var area, integral, peak: f32
@@ -1673,8 +1686,8 @@ internal impl RayScene
             }
         }
 
+        .emittingArea  = area
         .mixedEmitters = peak * area > 2 * integral
-        return area
     }
 
     // Returns the power of a triangle of share `share` under a material of emission `emission`.

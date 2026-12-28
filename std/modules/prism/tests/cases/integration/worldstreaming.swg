@@ -760,3 +760,55 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().active == 0, expectedMeshBytes: ref baseBytes, waitForLoader: false)
     }
 }
+
+// A hidden replacement can publish its first drawable data even when every upload window
+// has expired. The proxy continues to cover the view until the replacement is ready.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let packed = expect WorldPack.open(writeWorldPack(ref files, "hidden.swagpack", 128, 40).toString())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    var scene = texturedSquares(1, {})
+    scene.materials[0].setTexture(.BaseColor, {})
+    scene.nodes.clear()
+    scene.roots.clear()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.prefetch(0, [StreamCellPlacement{0, Matrix4x4.createIdentity()}])
+    Swag.require(cells.setVisible(0, true))
+    let proxy = (unwrap cells.cells.tryFind(0)).value.instances[0]
+    let mounted = expect cells.mountPack(ref packed)
+    expect cells.prefetch(1, [StreamCellPlacement{mounted.firstMesh, Matrix4x4.createIdentity()}])
+    Swag.require(world.instanceCount() == 1 and not cells.isReady(1))
+
+    let geometry = unwrap renderer.meshStreaming
+    var deadline = StreamingFrameBudget.start(true, 33)
+    Threading.Thread.sleep(5_ms)
+    Swag.require(not deadline.hasRoom())
+    Threading.waitUntil("the hidden geometry is prepared without publishing it", func|renderer = ref renderer, geometry, ref deadline|()->bool
+    {
+        expect renderer.admitStreaming(renderer.imageStreaming, geometry, capped: true, viewDemandOnly: true, budget: deadline)
+        return not geometry.ready.isEmpty()
+    })
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125))
+    Swag.require(world.instanceCount() == 1 and not cells.isReady(1))
+
+    Swag.require(cells.setHandoffPriority(1, true))
+    var passes = 0_u32
+    Threading.waitUntil("the hidden replacement becomes drawable with an expired budget", func|renderer = ref renderer, geometry, ref deadline, cells = ref cells, world = ref world, proxy, ref passes|()->bool
+    {
+        expect renderer.admitStreaming(renderer.imageStreaming, geometry, capped: true, viewDemandOnly: true, budget: deadline)
+        passes += 1
+        Swag.require(world.instanceCount() == 1 and world.contains(proxy))
+        return cells.isReady(1)
+    })
+    Console.printf("hidden handoff: ready in % expired pass(es), % live proxy instance\n", passes, world.instanceCount())
+    Swag.require(not cells.advanceDetail(0, [1], true, 0.125) and world.instanceCount() == 2 and world.contains(proxy))
+    Swag.require(cells.advanceDetail(0, [1], true, 0.125) and world.instanceCount() == 1 and not world.contains(proxy))
+}

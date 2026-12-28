@@ -3468,8 +3468,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   reused handles, a new world and lost journal history take the full scan. The one-cube move among
   1,000,000 placements took about 1 µs median in the placement microbenchmark, before shading or
   GPU work. One 32-bit range start per tracked world slot permits the lookup.
-- Next: Extend direct updates to emissive and baked bindings, and compare 1%, 10% and 100% motion
-  with traversal cost on physical adapters.
+- Progress: An opaque receiver can move without rebuilding static mesh-light proposals.
+  A moved emitter still uses the full builder, and changing the scene bounds recomputes emitter
+  sparsity. With one fixed mesh emitter among 1,000,000 placements, receiver translation took
+  57.6 ms before and 1.04 µs after in the CPU placement benchmark (median of three Release runs).
+  Vulkan readback verifies that the light table and the updated hierarchy stay consistent.
+- Next: Extend direct updates to retained baked bindings and moving emitters, and compare 1%,
+  10% and 100% motion with traversal cost on physical adapters.
 - Done when: A single rigid edit on fixed topology avoids a full scan and upload. Compare hits,
   coverage seeds, emitter IDs and irradiance slots after holes, handle reuse and rebuild. Record CPU
   p95/p99, bytes and node visits to set the rebuild threshold.
@@ -3639,10 +3644,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.174 — Reduce idle reflection invocations at the indirect dispatch boundary
 
 - Tags: #optim #gpu #rendering #3d
-- Next: Replay zero, one, 4,194,240, 4,194,241 and 8,294,400 misses. Compare the current rectangle
-  with a final pass that derives balanced dispatch dimensions from the compacted count.
-- Evidence: At 64 lanes and 65,535 groups on X, one additional miss after the first full row
-  issues 8,388,480 invocations. The index guard avoids extra scene traversals.
+- Progress: When the ray image exceeds one dispatch row, a final pass derives the smallest
+  valid row count and balances the workgroups across those rows. Smaller images size one row
+  during compaction. A validated Vulkan replay checks zero, one, the old row boundary and full
+  UHD, counting each compacted cell exactly once.
+- Evidence: At 4,194,241 misses the grid issues 4,194,304 lanes instead of 8,388,480. In a
+  Lavapipe replay with 21 warm runs, the median for compaction, synchronization and an indirect
+  index consumer was 32.3 ms before and 22.6 ms after. At 8,294,400 misses the medians were
+  46.7 and 47.6 ms, within run variance.
+- Next: Measure occupancy and full scene traversal on a physical GPU at the same boundaries.
 - Done when: Check one visit per miss and no out-of-range access with GPU validation. Report
   issued lanes, occupancy and total compaction plus traversal time including synchronization. Keep
   a change only if its gain exceeds run variance.

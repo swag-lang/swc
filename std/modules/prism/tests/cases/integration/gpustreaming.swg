@@ -874,3 +874,98 @@ func pixelDifference(a, b: Pixel.Image)->struct {pixels: u32, largest: s32}
     Console.printf("cluster page demand after cut: % former-view pages, % fixed-view pages\n", oldPages, fixedPages)
     Swag.require(oldPages == 0 and fixedPages > 0, "the cluster feedback does not follow the producing view")
 }
+
+// A morph, a rigid translation track and a direct placement edit all uncover the same
+// streamed draw at a fixed camera. Its first visible frame must measure demand.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().sampledDepth or not gpu.features().storageTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var squares = hiddenSquare(first, second)
+    let front = ref squares.scene.meshes[0]
+    var offset: Prism.MorphTarget
+    for _ in front.primitives[0].positions.count
+    {
+        offset.positions.add(Vector3{8, 0, 0})
+    }
+
+    front.primitives[0].targets.add(#move offset)
+    front.weights.add(0)
+    var translation: Prism.AnimationSampler
+    translation.components = 3
+    translation.times.add([0.0_f32, 1])
+    translation.values.add([0.0_f32, 0, 0, 16, 0, 0])
+    var clip: Prism.Animation
+    clip.samplers.add(#move translation)
+    clip.channels.add({target: 0, path: .Translation, sampler: 0})
+    squares.scene.animations.add(#move clip)
+
+    var world: Prism.RenderWorld
+    world.extract(ref squares.scene)
+    let panel = world.instanceOf(0)
+    let depthCamera = squares.camera
+    var renderer = streamingRenderer(gpu, ref squares.scene, false, false)
+    renderer.settings.samples = 1
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.usable and renderer.viewState.occlusion.hidden == 1)
+
+    let initialDepth = world.depthRevision
+    world.setMorphWeights(panel, [0.0_f32])
+    expect renderer.render(ref world, depthCamera, target, {})
+    Swag.require(world.depthRevision == initialDepth and renderer.viewState.occlusion.hidden == 1)
+
+    func requireUncovered(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera,
+                          target: Prism.TargetHandle, previousDepth: u64, motion: string)
+    {
+        expect renderer.render(world, camera, target, {})
+        let plan = unwrap (unwrap renderer.imageStreaming).planner
+        let current = plan.demand[1].frame == plan.demandFrame
+        Console.printf("%: depth revision % to %, % draw(s) hidden, uncovered draw demanded %\n",
+                       motion, previousDepth, world.depthRevision, renderer.viewState.occlusion.hidden, current)
+        Swag.require(world.depthRevision != previousDepth and current and renderer.viewState.occlusion.hidden == 0,
+                     "historical depth still suppresses demand from the uncovered draw")
+    }
+
+    world.setMorphWeights(panel, [1.0_f32])
+    requireUncovered(ref renderer, ref world, depthCamera, target, initialDepth, "morph")
+
+    world.setMorphWeights(panel, [0.0_f32])
+    let rig = Prism.AnimationRig.create(ref squares.scene)
+    var pose = Prism.AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(Prism.AnimationPlayer{clip: 0, looping: false})
+    pose.evaluate(ref world)
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.hidden == 1)
+
+    let beforeTrack = world.depthRevision
+    pose.players[0].time = 1
+    pose.evaluate(ref world)
+    requireUncovered(ref renderer, ref world, depthCamera, target, beforeTrack, "translation track")
+
+    pose.players[0].time = 0
+    pose.evaluate(ref world)
+    discard drawHiddenSquare(gpu, ref renderer, ref world, depthCamera, target)
+    Swag.require(renderer.viewState.occlusion.hidden == 1)
+    let beforePlacement = world.depthRevision
+    world.setTransform(panel, Matrix4x4.createTranslation({16, 0, 0}))
+    requireUncovered(ref renderer, ref world, depthCamera, target, beforePlacement, "placement")
+}

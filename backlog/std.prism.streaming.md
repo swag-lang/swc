@@ -2213,8 +2213,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   takes the world from 100,000 to 200,000 placements before retiring the old cells. Bounded buffer
   headroom reduced median arrival upload time from 20.11 ms to 3.98 ms on the CPU backend.
   Software Vulkan measured 50.41 ms after the change, including 44.94 ms median hierarchy work.
-- Next: bring the final publication tail within the frame budget. Reduce hierarchy rebuild cost
-  during bursts and measure actual GPU handoff and overlapping residency on a camera teleport.
+- Evidence: a follow-up software Vulkan replay reduced median hierarchy ordering and rebuild
+  time from 51.04 ms to 30.93 ms by ordering disjoint subtrees in parallel. The reference leaf
+  memberships still agree and the rebuild itself remains over budget.
+- Next: bring the final publication tail within the frame budget. Evaluate deferring dense
+  hierarchy rebuilds during bursts and measure GPU handoff and residency on a camera teleport.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

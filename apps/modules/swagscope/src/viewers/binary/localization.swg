@@ -530,7 +530,7 @@ private var g_Texts: Gui.TextTable!{Texts}
 // A decoder keeps the language snapshot it started with even when the GUI changes language while
 // it is running. Only a borrowed pointer lives in TLS; the owning viewer waits for the worker
 // before replacing that snapshot.
-tls private var g_TextsOverride: maybe *const Texts
+private tls var g_TextsOverride: maybe *const Texts
 
 // Returns the visible strings of the binary viewer.
 //

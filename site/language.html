@@ -1926,6 +1926,7 @@ swc test -w path/to/workspace -m messages</span></div>
 </div>
 <div class="code-block"><span class="SCde"><span class="SKwd">tls</span> <span class="SKwd">var</span> <span class="SCst">G</span> = <span class="SNum">0</span>     <span class="SCmt">// One copy per thread, each starting at 0</span></span></div>
 <h4 id="_003_005_variables_swg_Global_Variables">Global Variables</h4>
+<p>Write a visibility modifier before a storage modifier, as in <span class="code-inline">public global var count: u32</span>.</p>
 <p>A local variable can be marked with <span class="code-inline">global</span> to make it global within its function’s scope. It behaves similarly to <span class="code-inline">static</span> variables in C/C++, retaining its value between function calls.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {

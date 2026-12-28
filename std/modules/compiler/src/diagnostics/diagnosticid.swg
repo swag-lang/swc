@@ -69,6 +69,7 @@ enum DiagnosticId: u16
     ParserErrMemberSemicolon
     ParserErrStatementSemicolon
     ParserErrConstraintIntroducer
+    ParserErrStorageBeforeAccess
     ParserErrMultipleInitializers
     ParserErrElifSpelling
     ParserErrConstParameter
@@ -723,6 +724,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
     {.ParserErrMemberSemicolon,                   "parser_err_member_semicolon",                       .Error,   "declarations in this body need a comma or a line break; [help] replace ';' with ',' or put each declaration on its own line"},
     {.ParserErrStatementSemicolon,                "parser_err_statement_semicolon",                    .Error,   "';' can only be used in a C-style 'for' header; [help] move the next statement to a new line or remove the trailing ';'"},
+    {.ParserErrStorageBeforeAccess,              "parser_err_storage_before_access",                .Error,   "access modifier '{tok}' comes after a storage modifier; [help] put the access modifier first"},
     {.ParserErrConstraintIntroducer,              "parser_err_constraint_introducer",                .Error,   "'where' introduces a signature clause; [help] write '#when' before a declaration constraint"},
     {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
     {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},

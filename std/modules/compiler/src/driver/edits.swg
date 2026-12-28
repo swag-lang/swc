@@ -42,7 +42,7 @@ struct EditSet
     public
     {
         files: Array!{EditedFile}     // One for each source
-        left:  u32     // Number of records whose text cannot be read back, as it held other bytes than printable ASCII
+        left:  u32     // Number of records with an unsupported byte escape
     }
 }
 
@@ -61,7 +61,11 @@ impl EditSet
                 continue
             }
 
-            if Utf8.contains(cast([..] const u8, edit.text), "\\x")
+            if edit.text == "\\x0A"
+            {
+                edit.text = "\n"
+            }
+            else if Utf8.contains(cast([..] const u8, edit.text), "\\x")
             {
                 .left += 1
                 continue

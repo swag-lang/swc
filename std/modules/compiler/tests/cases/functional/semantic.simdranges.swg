@@ -137,7 +137,8 @@ using Core
             }
             #main
             {
-            for groups in 8_u64 { for seed in 4_u64 { check(groups, seed, false); check(groups, seed, true); } }
+            for groups in 8_u64 { for seed in 4_u64 { check(groups, seed, false)
+                check(groups, seed, true) } }
             }
             """
     expectOutput(source, "")
@@ -238,12 +239,13 @@ using Core
             #main
             {
             var from, other: [32] u8
-            for i in 32 { from[i] = cast(u8, i + 1); other[i] = cast(u8, 200 - i) }
+            for i in 32 { from[i] = cast(u8, i + 1)
+                other[i] = cast(u8, 200 - i) }
 
             """)
         for ref shape in Shapes
         {
-            text.append(Format.toString("scope { let x = deref cast(*const %, ref from[0]); let y = deref cast(*const %, ref other[0])\n", shape.type, shape.type))
+            text.append(Format.toString("scope { let x = deref cast(*const %, ref from[0])\n    let y = deref cast(*const %, ref other[0])\n", shape.type, shape.type))
             let count = shape.count
             let half  = count / 2
             for turn in 18_u32
@@ -278,10 +280,10 @@ using Core
                     lane %= limit
                     pattern.append(i ? ", " : "")
                     pattern.append(Format.toString("%", lane))
-                    checks.append(Format.toString("check(\"%.%/\", %, r[%], %[%]); ", shape.lane, count, turn, i, lane < count ? "x" : "y", lane % count))
+                    checks.append(Format.toString("check(\"%.%/\", %, r[%], %[%])\n    ", shape.lane, count, turn, i, lane < count ? "x" : "y", lane % count))
                 }
 
-                text.append(Format.toString("scope { let r = %(x%, [%]); % }\n", isPair ? "Swag.vecShuffle2" : "Swag.vecShuffle", isPair ? ", y" : "", pattern, checks))
+                text.append(Format.toString("scope { let r = %(x%, [%])\n    % }\n", isPair ? "Swag.vecShuffle2" : "Swag.vecShuffle", isPair ? ", y" : "", pattern, checks))
             }
 
             text.append("}\n")

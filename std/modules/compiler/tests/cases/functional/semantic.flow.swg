@@ -828,7 +828,10 @@ using Core
             #[Swag.NoInline] func touch() {}
             func fill(list: *List)
             {
-                if not list.items or not list.one { return; }
+                if not list.items or not list.one
+                {
+                    return
+                }
                 for i in list.count
                 {
                     let item = ref list.items[i]
@@ -857,16 +860,24 @@ using Core
     // The place itself, or what holds it, changes.
     expectMessages("""
         struct List { items: maybe [*] u64 }
-        func f(list: *List) { if not list.items { return; }
-        for i in 3 { list.items[i] = 1; list.items = null } }
+        func f(list: *List) { if not list.items
+        {
+            return
+        }
+        for i in 3 { list.items[i] = 1
+            list.items = null } }
         """,
-                   """3:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
+                   """6:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
     expectMessages("""
         struct List { items: maybe [*] u64 }
-        func f(list: *List, other: List) { if not list.items { return; }
-        for i in 3 { list.items[i] = 1; deref list = other } }
+        func f(list: *List, other: List) { if not list.items
+        {
+            return
+        }
+        for i in 3 { list.items[i] = 1
+            deref list = other } }
         """,
-                   """3:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
+                   """6:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
 }
 
 #test
@@ -882,7 +893,10 @@ using Core
                 if not list.items
                 {
                     let items = give()
-                    if not items { return; }
+                    if not items
+                    {
+                        return
+                    }
                     list.items = items
                 }
 
@@ -891,7 +905,7 @@ using Core
 
             func first(text: maybe string)->u8
             {
-                if not text { return 0; }
+                if not text { return 0 }
                 return text.buffer[0]
             }
 
@@ -915,7 +929,10 @@ using Core
             {
                 var x = 1_u64
                 let p = give(ref x)
-                if not p { return; }
+                if not p
+                {
+                    return
+                }
                 deref p = 4
                 deref p += 5
                 for i in 2 { deref p = deref p + i }
@@ -927,7 +944,9 @@ using Core
 
 private const LetTypes = """
     struct Inner { v: s32 }
-    impl Inner { mtd put() { .v = 9 }; mtd look()->s32 => .v; mtd const read()->s32 => .v }
+    impl Inner { mtd put() { .v = 9 }
+        mtd look()->s32 => .v
+        mtd const read()->s32 => .v }
     struct Box { a: s32, list: [2] s32, part: Inner, away: maybe *s32 }
     func set(p: *s32) { deref p = 7 }
     func give(p: *Box) { p.a = 7 }
@@ -940,12 +959,12 @@ private const LetTypes = """
 {
     // A method that is not proven to write its receiver takes a 'let', whatever it writes elsewhere.
     for code in ["=> .a", "=> .list[1]", "=> .part.look()", "=> .part.read()", "=> see(me)", "=> (deref me).a",
-                 "{ var sum = 0; for v in .list { sum += v }; return sum }", "{ if .away { deref .away = 3 }; return .a }",
-                 "{ var other = deref me; other.a = 5; return .a }", "{ let p = ref .list[1]; return deref p }",
-                 "{ let v = 3; var p = ref v; p = same(ref .a); return deref p }", "{ var s = Inner{1}; with s { .v = 7 }; return s.v }",
-                 "{ let look = me; return look.a }"]
+                 "{ var sum = 0\n    for v in .list { sum += v }\n    return sum }", "{ if .away { deref .away = 3 }\n    return .a }",
+                 "{ var other = deref me\n    other.a = 5\n    return .a }", "{ let p = ref .list[1]\n    return deref p }",
+                 "{ let v = 3\n    var p = ref v\n    p = same(ref .a)\n    return deref p }", "{ var s = Inner{1}\n    with s { .v = 7 }\n    return s.v }",
+                 "{ let look = me\n    return look.a }"]
     {
-        let source = Format.toString("%impl Box { mtd look()->s32 % }\n#[Swag.NoInline] func make()->Box => Box{a: 7}\n#main { let box = make(); discard box.look(); Swag.print(box.a) }", LetTypes, code)
+        let source = Format.toString("%impl Box { mtd look()->s32 % }\n#[Swag.NoInline] func make()->Box => Box{a: 7}\n#main { let box = make()\n    discard box.look()\n    Swag.print(box.a) }", LetTypes, code)
         expectOutput(source.toString(), "7")
     }
 }
@@ -954,26 +973,32 @@ private const LetTypes = """
 {
     // One that is proven to write it by itself, through a part of it, or through what it calls does not.
     for code in [".a = 7", ".list[1] = 7", ".part.v = 7", ".part.put()", ".clear()", "me.clear()", "set(ref .a)",
-                 "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "with .part { .v = 7 }",
-                 "let f = func|ref a = .a|() { a = 7 }; f()"]
+                 "set(ref .list[0])", "give(me)", "let p = me\np.a = 7", "with .part { .v = 7 }",
+                 "let f = func|ref a = .a|() { a = 7 }\nf()"]
     {
-        let source = Format.toString("%impl Box { mtd clear() { .a = 7 }; mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make(); box.act() }", LetTypes, code)
-        expectMessages(source.toString(), "10:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")
+        let source = Format.toString("%impl Box { mtd clear() { .a = 7 }\n    mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make()\n    box.act() }", LetTypes, code)
+        var callLine = 14_u32
+        for ch in code where ch == '\n'_u8
+        {
+            callLine += 1
+        }
+        let expected = Format.toString("%:5 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver", callLine)
+        expectMessages(source.toString(), expected.toString())
     }
 }
 
 // A part of a constant receiver takes such a method too when a dot comes first, and nothing else constant does.
 #test
 {
-    let types  = "struct S { x: s32 }\nimpl S { mtd get()->s32 => .x; mtd put() { .x = 1 } }\n"
-    let source = Format.toString("%struct T { part: S, list: [2] S }\nimpl T { mtd const sum()->s32 => .part.get() + .list[1].get() }\n#main { let t = T{S{3}, [S{4}, S{5}]}; Swag.print(t.sum()) }", types)
+    let types  = "struct S { x: s32 }\nimpl S { mtd get()->s32 => .x\n    mtd put() { .x = 1 } }\n"
+    let source = Format.toString("%struct T { part: S, list: [2] S }\nimpl T { mtd const sum()->s32 => .part.get() + .list[1].get() }\n#main { let t = T{S{3}, [S{4}, S{5}]}\n    Swag.print(t.sum()) }", types)
     expectOutput(source.toString(), "8")
 
     for code, i in ["me.part.get()", ".away.get()", ".part.put()"]
     {
-        let refused  = Format.toString("%struct T { part: S, away: *const S }\nimpl T { mtd const act() { % } }\n#main { let s = S{3}; let t = T{S{4}, ref s}; t.act() }", types, code)
+        let refused  = Format.toString("%struct T { part: S, away: *const S }\nimpl T { mtd const act() { % } }\n#main { let s = S{3}\n    let t = T{S{4}, ref s}\n    t.act() }", types, code)
         let name     = i == 2 ? "put" : "get"
-        let expected = Format.toString("4:28 sema_err_cannot_cast_const: '%' needs a receiver of type '*S', but it is called on '*const S'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver", name)
+        let expected = Format.toString("5:28 sema_err_cannot_cast_const: '%' needs a receiver of type '*S', but it is called on '*const S'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver", name)
         expectMessages(refused.toString(), expected.toString())
     }
 }
@@ -987,7 +1012,9 @@ private const LetTypes = """
             struct H { p: maybe *P, q: P }
             var G: P
             func mk()->*P => ref G
-            #main { var h: H; with h.p = mk() { .a = 2; .b = 3 }
+            #main { var h: H
+                with h.p = mk() { .a = 2
+                .b = 3 }
             with h.q = P{1,2} { .b += 5 }
             Swag.print(G.a, G.b, h.q.b) }
             """
@@ -1001,18 +1028,28 @@ private const LetTypes = """
         """
             struct P { a: s32, q: maybe *P }
             impl P { mtd go() { .a += 1 }
-            mtd set(n: s32)->*P { .a = n; return me }
+            mtd set(n: s32)->*P { .a = n
+                return me }
             mtd s()->maybe *P => .q }
             struct S { p: maybe *P, h: u64, k: s32 }
             impl S
             {
                 mtd nat()->s32 => .k
                 mtd one()->s32 { if not .h or not .p { return 0 }
-            let n = .nat(); let z = n >= 1 ? n - .k : 0; return Math2.min(.k + z, .p.a) }
-                mtd two() { with me.p { .go(); .go(); .a = 4; .a = 5 } }
+            let n = .nat()
+            let z = n >= 1 ? n - .k : 0
+            return Math2.min(.k + z, .p.a) }
+                mtd two() { with me.p { .go()
+                    .go()
+                    .a = 4
+                    .a = 5 } }
             }
             namespace Math2 { func min(a, b: s32)->s32 => a < b ? a : b }
-            #main { var p = P{3}; var s = S{ref p, 1, 9}; Swag.print(s.one()); s.two(); Swag.print(p.a) }
+            #main { var p = P{3}
+                var s = S{ref p, 1, 9}
+                Swag.print(s.one())
+                s.two()
+                Swag.print(p.a) }
             """
     expectOutput(source, "35")
 }
@@ -1068,7 +1105,8 @@ private const LetTypes = """
             impl Other
             {
                 #[Swag.Mixin]
-                func next(k: s32)->s32 { found = null; return k }
+                func next(k: s32)->s32 { found = null
+                    return k }
             }
 
             func next(k: s32)->s32 => k + 1
@@ -1077,7 +1115,10 @@ private const LetTypes = """
             {
                 var item: Item
                 var found: maybe *Item = item.x == 0 ? ref item : null
-                if not found { return; }
+                if not found
+                {
+                    return
+                }
                 for i in 3 { found.x += next(i) }
                 Swag.print(item.x, "\\n")
             }
@@ -1092,19 +1133,23 @@ private const LetTypes = """
         """
             struct Item { x: s32 }
             #[Swag.Mixin]
-            func next(k: s32)->s32 { found = null; return k }
+            func next(k: s32)->s32 { found = null
+                return k }
 
             #main
             {
                 var item: Item
                 var found: maybe *Item = item.x == 0 ? ref item : null
-                if not found { return; }
+                if not found
+                {
+                    return
+                }
                 for i in 3 { found.x += next(i) }
                 Swag.print(item.x, "\\n")
             }
             """
     let expected =
-        """10:18 sema_err_nullable_member_access: member access through 'maybe *Item' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+        """14:18 sema_err_nullable_member_access: member access through 'maybe *Item' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -1118,7 +1163,8 @@ private const LetTypes = """
             func store(line: [*] u8, value: u8) { line[0] = value }
             impl Holder
             {
-                mtd fill(value: u8) { store(ref .data[0], value); .total += 1 }
+                mtd fill(value: u8) { store(ref .data[0], value)
+                    .total += 1 }
                 mtd run()->s32
                 {
                     let item = unwrap .current

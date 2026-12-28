@@ -27,7 +27,7 @@ cmd_LoadSky       Charger un ciel HDR...
 cmd_ResetSky      Utiliser le ciel HDR intégré
 cmd_ForgetSkies   Oublier les ciels récents
 ui_Sky            Ciel
-ui_BuiltInSky     Couvert (intégré)
+ui_BuiltInSky     Kiara à l’aube (intégré)
 ui_ModelSky       Ciel du modèle
 ui_RecentSkies    Récents
 ui_SkyNotFound    Introuvable

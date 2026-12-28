@@ -345,7 +345,7 @@ internal impl Renderer
     {
         return .lighting and
                not settings.neutralLighting and
-               (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled)))
+               (settings.globalIllumination.enabled or (settings.shadows.enabled and (hasLights or settings.solarSky.enabled or settings.environmentIntensity > 0)))
     }
 
     // Probes and shadows enclose the live instances, including moved and deformed meshes. An

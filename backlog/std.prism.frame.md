@@ -500,8 +500,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Preflight terrain, scatter, HLOD and host coordinates before changing any controller.
   Use 128 m terrain and 8 m scatter at terrain X 134217727 then 134217728. Repeat at the
   negative edge and with a nondividing width.
-- Evidence: TerrainStreaming.setGridOrigin and setScatterOrigin update separately. A valid
-  terrain coordinate can overflow the signed scatter grid after multiplication by 16.
+- Evidence: A valid terrain coordinate can overflow the signed scatter grid after multiplication
+  by 16. The sequential terrain and scatter updates leave the terrain changed on that error.
+- Progress: The grouped TerrainStreaming.setGridOrigin validates every participating grid before
+  mutating any of them, then rebases terrain and followers under one history reset. Tests cover
+  both signed edges, an unaligned follower and a duplicate streamer. A rejected request preserves
+  the placements, wind origin and view histories. Vulkan restores identical terrain and scatter
+  pixels after shifting the shared origin while a frame is in flight.
 - Done when: Reject invalid changes without modifying any participant. Publish camera, actors,
   lights, physics, effects and cells under one epoch. Convert or discard delayed picks and
   uploads by their source epoch. Test failure, cancellation and WorldHandoff saturation.

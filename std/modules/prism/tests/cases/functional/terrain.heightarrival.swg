@@ -189,8 +189,7 @@ func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldSt
     }
 
     requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + full)
-    expect terrain.setGridOrigin({cell.x + 1, cell.z})
-    expect terrain.setScatterOrigin(ref scatter, 2)
+    expect terrain.setGridOrigin({cell.x + 1, cell.z}, [{ref scatter, 2}])
     camera.target.x -= 4
     let rebased = sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
     Swag.require(Math.abs(rebased - full) < 1e-4 and world.contains(instance))

@@ -13,6 +13,7 @@ internal struct ViewSceneWork
     environment: Pixel.Image            // The environment to bake, when `relight`.
     options:     EnvironmentOptions
     relight:     bool
+    extractSun:  bool
     shown:       maybe *const Scene     // The scene whose material variant changes, or null.
     variant:     u32      // The variant `shown` takes, after `scene` is uploaded.
     extracted:   bool     // Whether `scene` was extracted.
@@ -75,7 +76,7 @@ internal impl ViewSceneWork
         if .relight
         {
             let baking = renderer.profiler().beginJob("environment")
-            catch renderer.useEnvironment(.environment, .options) as error
+            catch renderer.useEnvironment(.environment, .options, extractSun: .extractSun) as error
             {
                 result = Format.toString("cannot use the environment: %", Errors.message(error))
             }

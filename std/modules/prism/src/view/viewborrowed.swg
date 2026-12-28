@@ -272,6 +272,7 @@ internal impl BorrowedView
                 work.relight     = true
                 work.environment = #move view.environment
                 work.options     = Renderer.StudioOptions
+                work.extractSun  = view.extractSun
                 view.relight     = false
             }
 
@@ -307,6 +308,7 @@ internal impl BorrowedView
         if work.relight and work.environment.pixels.isEmpty()
         {
             work.environment = Environment.studioImage()
+            work.extractSun  = false
         }
 
         .drawn.clear()

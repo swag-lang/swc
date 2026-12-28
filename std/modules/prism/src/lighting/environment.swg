@@ -73,6 +73,7 @@ struct EnvironmentUniforms
 #[Swag.NoCopy]
 struct Environment
 {
+    panoramaSun: RenderLight     // Integrated light removed from the panorama before filtering.
     contentKey: u64     // Stable across descriptor changes and independent of recycled texture slots.
     device:     maybe IDevice     // Null for an environment that holds nothing.
 

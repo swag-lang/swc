@@ -283,7 +283,7 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("glb/scene.glb"), false)
     defer host.shutdown()
     let view = assume cast(*ModelView, window.currentView)
-    let sky  = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let sky  = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "kiara-dawn.hdr"))
     let bad  = Testing.tempFilePath("scope-bad-sky-", ".hdr")
     defer discard catch File.delete(bad)
     expect File.writeAllBytes(bad, [0x00_u8])

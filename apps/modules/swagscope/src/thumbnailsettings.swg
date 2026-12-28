@@ -105,7 +105,7 @@ impl ThumbnailSettings
         // Model previews use studio lighting without the viewer's screen-space passes.
         if Prism.Scene.canLoad(media)
         {
-            identity += "\nprism-studio-2"
+            identity += "\nprism-studio-3"
         }
         else if Path.hasExtension(media, ".pdf")
         {

@@ -115,8 +115,11 @@ the tone mapper and local exposure strength. Resetting a view restores Prism's d
 In **Lighting**, choose **Load HDR Sky...** to use an equirectangular Radiance HDR, RGBE or OpenEXR
 panorama. It also lights the models opened later, until **Use Built-in HDR Sky** restores the
 default. Switching **Sky** off removes both the background and its light.
-The bundled [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) panorama is
-by Sergej Majboroda and Jarod Guest, distributed by Poly Haven under CC0.
+For models without lights or an embedded environment, a concentrated bright region above
+the horizon can cast shadows. Prism subtracts that light from the panorama and rotates
+it with the sky. A diffuse sky continues to light the scene as a whole.
+The bundled [Kiara 1 Dawn](https://polyhaven.com/a/kiara_1_dawn) panorama is
+distributed by Poly Haven under [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 OpenDocument drawings and presentations can show their first page with authored shapes and text.
 MP3 and FLAC use local cover art when available and otherwise try a waveform. Textual previews

@@ -2,6 +2,16 @@
 
 using Core, Core.Math
 
+// A scatter or HLOD grid that shares the render origin of a [[Prism.TerrainStreaming]].
+struct TerrainOriginGrid
+{
+    public
+    {
+        stream:   *WorldStreaming     // A distinct controller of the same renderer and world.
+        cellSize: u32                // Width in meters. A positive divisor of the finest terrain cell width.
+    }
+}
+
 // Sets the LOD and admission budgets for a stream of terrain tiles.
 struct TerrainStreamingOptions
 {
@@ -204,6 +214,49 @@ impl TerrainStreaming
         .gridOrigin = origin
     }
 
+    // Rebases visible terrain and the given scatter or HLOD grids in one update.
+    //
+    // Call between frames on the renderer thread. Every grid is checked before any placements
+    // or view histories change. Fails with BadParameterError for a different renderer or world,
+    // a duplicate streamer, an unaligned cell width or an origin outside a grid's signed range.
+    // The host can move its camera and other objects once this call succeeds.
+    mtd setGridOrigin(origin: WorldCell, grids: [..] const TerrainOriginGrid) fail
+    {
+        var seen: HashSet!{*WorldStreaming}
+        discard seen.add(ref .cells)
+        var changes: Array!{struct {stream: *WorldStreaming, origin: WorldCell, width: u32}}
+        if not .cells.matchesGridOrigin(origin, .cellSize)
+        {
+            changes.add({ref .cells, origin, .cellSize})
+        }
+
+        for grid in grids
+        {
+            if seen.contains(grid.stream)
+            {
+                fail Errors.BadParameterError{"each origin grid needs a distinct streamer"}
+            }
+
+            discard seen.add(grid.stream)
+            let converted = try .scatterOrigin(grid.stream, origin, grid.cellSize)
+            if not grid.stream.matchesGridOrigin(converted, grid.cellSize)
+            {
+                changes.add({grid.stream, converted, grid.cellSize})
+            }
+        }
+
+        if not changes.isEmpty()
+        {
+            .cells.prepareGridRebase()
+            for change in changes
+            {
+                change.stream.applyGridOrigin(change.origin, change.width)
+            }
+        }
+
+        .gridOrigin = origin
+    }
+
     // Rebases a scatter streamer to the terrain's render origin.
     //
     // Use this before registering or updating cell-local details and HLOD proxies. The two
@@ -212,20 +265,26 @@ impl TerrainStreaming
     // BadParameterError. The streamer keeps its current instances and residency.
     mtd const setScatterOrigin(stream: *WorldStreaming, cellSize: u32) fail
     {
+        let converted = try .scatterOrigin(stream, .gridOrigin, cellSize)
+        try stream.setGridOrigin(converted, cellSize)
+    }
+
+    private mtd const scatterOrigin(stream: *const WorldStreaming, origin: WorldCell, cellSize: u32)->WorldCell fail
+    {
         if not cellSize or .cellSize % cellSize or stream.renderer != .cells.renderer or stream.world != .cells.world
         {
             fail Errors.BadParameterError{"scatter needs a matching terrain world and aligned cells"}
         }
 
         let ratio = cast(s64, .cellSize / cellSize)
-        let x = cast(s64, .gridOrigin.x) * ratio
-        let z = cast(s64, .gridOrigin.z) * ratio
+        let x = cast(s64, origin.x) * ratio
+        let z = cast(s64, origin.z) * ratio
         if x < Swag.S32.Min or x > Swag.S32.Max or z < Swag.S32.Min or z > Swag.S32.Max
         {
             fail Errors.BadParameterError{"terrain origin is outside the scatter grid"}
         }
 
-        try stream.setGridOrigin({cast(s32, x), cast(s32, z)}, cellSize)
+        return {cast(s32, x), cast(s32, z)}
     }
 
     // Reports whether a finest-grid cell is covered by drawn terrain at or below `maxLevel`.

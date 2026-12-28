@@ -76,6 +76,47 @@ struct ViewSubmission
     {
         status:  ViewSubmissionStatus     // Whether the view submitted a complete output.
         tickets: [3] SubmitTicket         // Latest ticket per [[Prism.QueueKind]], indexed by queue. Zero means no work on that queue.
+        serial:  u64                     // Acceptance order within this renderer's view batches. Zero for a skipped draw.
+    }
+}
+
+impl ViewSubmission
+{
+    // Polls the successful output without waiting. Pass the renderer's device.
+    //
+    // Fails on a device error when the backend provides [[Gpu.ISubmissionTicketPolling]].
+    // Other backends report completion through [[Gpu.IDevice.isComplete]].
+    mtd const pollReady(device: IDevice)->bool fail
+    {
+        if .status != .Submitted
+        {
+            return false
+        }
+
+        var ready = true
+        for ticket in .tickets where ticket.isValid()
+        {
+            if device is Gpu.ISubmissionTicketPolling as timeline
+            {
+                ready = (try timeline.pollSubmissionTicket(ticket)) and ready
+            }
+            else
+            {
+                ready = device.isComplete(ticket) and ready
+            }
+        }
+
+        return ready
+    }
+
+    // Waits for this view's issued work on the renderer's device before the caller reuses its
+    // targets. Includes work issued by a failed draw. Fails if waiting on a ticket fails.
+    mtd const waitForUses(device: IDevice) fail
+    {
+        for ticket in .tickets where ticket.isValid()
+        {
+            try device.wait(ticket)
+        }
     }
 }
 

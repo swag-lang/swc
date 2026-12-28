@@ -13,6 +13,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   submission ordering and the result of a request replaced before acceptance.
 - Evidence: Renderer.render returns after CPU submission. The overlap callback of renderPrepared
   is internal and may run on a later call. View.request updates the latest wanted frame.
+- Progress: Renderer.renderViews assigns a serial on acceptance and reports each draw's final
+  CPU status and issued graph tickets. The host can poll output with ViewSubmission.pollReady
+  and retire partial work with waitForUses without another render request. Tests distinguish
+  skipped, failed and submitted draws in a batch and verify typed Vulkan device loss on poll.
 - Done when: A host submits and observes a frame without a Prism-owned window or calls into
   renderer internals. Every accepted serial has one terminal outcome even when no later frame
   arrives. Retain the standalone and synchronous paths with matching output.

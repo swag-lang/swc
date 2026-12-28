@@ -4,11 +4,58 @@ using Core
 
 struct ClusterPlanEntry
 {
-    load:     MeshClusterLoad
-    bytes:    u64
+    load:      MeshClusterLoad
+    bytes:     u64
     resident:  bool
     needsDrop: bool     // A resident page, pending read or submitted upload.
+    needsRoot: bool
     rank:      u32
+    rootPages: u32      // Number of pages in the root group, or zero for a detail page.
+}
+
+struct ClusterRootPlan
+{
+    bytes:   u64
+    needed:  u32
+    present: u32
+    fresh:   bool
+    tried:   bool
+    kept:    bool
+}
+
+impl ClusterRootPlan
+{
+    mtd admit(remaining: *u64)->bool
+    {
+        if not .tried
+        {
+            .tried = true
+            .kept  = .present == .needed and .bytes != Swag.U64.Max and .bytes <= deref remaining
+            if .kept
+            {
+                deref remaining -= .bytes
+            }
+        }
+
+        return .kept
+    }
+}
+
+func eligibleCluster(mesh: *const StreamedMesh, cluster: *const MeshCluster)->bool
+{
+    return mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
+           (mesh.priority > 0 or cluster.resident)
+}
+
+func captureCluster(load: MeshClusterLoad, mesh: *const StreamedMesh, cluster: *const MeshCluster)->ClusterPlanEntry
+{
+    let dag = ref mesh.clusters
+    let needsRoot = not dag.isEmpty()
+    let rootPages = needsRoot and cluster.group == dag.root() ? dag.groups[cluster.group].childCount : 0_u32
+    let eligible = eligibleCluster(mesh, cluster)
+    return {load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max, resident: cluster.resident,
+            needsDrop: cluster.holdsResources(), needsRoot: needsRoot,
+            rank: eligible ? ~orderedBits(load.priority) : Swag.U32.Max, rootPages: rootPages}
 }
 
 #[Swag.NoCopy]
@@ -17,6 +64,8 @@ struct ClusterPlanner
     work:     Swag.Work
     entries:  Array!{ClusterPlanEntry}
     order:    Array!{u64}
+    roots:    HashTable!{u32, ClusterRootPlan}
+    retired:  Array!{u64}
     revision: u64
     room:     u64
     budget:   u64
@@ -116,59 +165,124 @@ impl ClusterPlanner
                     .capturedBytes += cluster.place.bytes
                 }
 
-                let live = cluster.holdsResources()
-                if live
+                let entry = captureCluster(load, mesh, cluster)
+                if entry.needsDrop
                 {
                     cluster.captureSerial = .captureSerial
                     cluster.captureIndex  = cast(u32, index)
                 }
 
-                // Inactive or failed pages go after the last eligible page and are retired.
-                let eligible = mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
-                               (mesh.priority > 0 or cluster.resident)
-                let key = eligible ? ~orderedBits(load.priority) : Swag.U32.Max
-                .entries[index] = {load: load, bytes: eligible ? cluster.poolBytes() : Swag.U64.Max,
-                                   resident: cluster.resident, needsDrop: live, rank: key}
+                .entries[index] = entry
             }
         }
     }
 
     mtd select(room: u64)
     {
+        .order.resize(.entries.count)
+        .roots.clear()
+        var freshRoots = 0_u64
+        for ref key, index in .order
+        {
+            let entry = ref .entries[index]
+            deref key = (cast(u64, entry.rank) << 32) | index
+            if not entry.rootPages
+            {
+                continue
+            }
+
+            let root = ref .roots.findOrAdd(entry.load.mesh).value
+            root.needed = entry.rootPages
+            if entry.load.priority > 0 and not root.fresh
+            {
+                root.fresh = true
+                freshRoots += 1
+            }
+
+            if entry.bytes != Swag.U64.Max
+            {
+                root.present += 1
+                root.bytes = Cook.addWorkingBytes(root.bytes, 1, entry.bytes)
+            }
+        }
+
         Slice.sort(.order.toSlice())
+
+        // Reserve complete roots of the current views first. A rejected root does
+        // not block a smaller root of another mesh.
         var remaining = room
-        var accepted  = 0_u64
-        .kept = 0
         for key in .order
         {
-            let entry = .entries[key & 0xFFFF_FFFF]
-            let bytes = entry.bytes
-            if bytes > remaining
+            if not freshRoots
             {
                 break
             }
 
-            remaining -= bytes
-            accepted  += 1
-
-            // Resident pages count against the budget. Only missing pages require service.
-            if not entry.resident
+            let entry = ref .entries[key & 0xFFFF_FFFF]
+            if entry.rootPages and entry.load.priority > 0
             {
-                .order[.kept] = key
-                .kept         += 1
+                let root = ref (unwrap .roots.tryFind(entry.load.mesh)).value
+                if not root.tried
+                {
+                    discard root.admit(ref remaining)
+                    freshRoots -= 1
+                }
             }
         }
 
-        // Retire only pages with resources to release. This runs on the planner worker so
-        // a long suffix of cold pages cannot delay admissions across render frames.
-        var end = .kept
-        for key in .order.toSlice()[accepted to] where .entries[key & 0xFFFF_FFFF].needsDrop
+        var detailFull = false
+        .kept = 0
+        .retired.clear()
+        for key in .order
         {
-            .order[end] = key
-            end        += 1
+            let entry = ref .entries[key & 0xFFFF_FFFF]
+            var chosen = false
+            if entry.rootPages
+            {
+                let root = ref (unwrap .roots.tryFind(entry.load.mesh)).value
+                chosen = root.admit(ref remaining)
+
+                // Retention visits live pages in bounded passes. A partially
+                // observed retained root can keep its existing pages if they fit.
+                if not chosen and root.present < root.needed and entry.resident and
+                   entry.load.priority <= 0 and entry.bytes != Swag.U64.Max and entry.bytes <= remaining
+                {
+                    remaining -= entry.bytes
+                    chosen = true
+                }
+            }
+            else if not detailFull and entry.bytes != Swag.U64.Max
+            {
+                let root = entry.needsRoot ? .roots.tryFind(entry.load.mesh) : null
+                if not entry.needsRoot or (root and root.value.admit(ref remaining))
+                {
+                    // The refinement stays a prefix so a rejected ancestor cannot
+                    // be replaced by one of its descendants.
+                    detailFull = entry.bytes > remaining
+                    if not detailFull
+                    {
+                        remaining -= entry.bytes
+                        chosen = true
+                    }
+                }
+            }
+
+            if chosen
+            {
+                if not entry.resident
+                {
+                    .order[.kept] = key
+                    .kept += 1
+                }
+            }
+            else if entry.needsDrop
+            {
+                .retired.add(key)
+            }
         }
 
-        .order.resize(end)
+        .order.resize(.kept)
+        .order.add(.retired.toSlice())
         .drop  = .kept
         .raise = 0
     }
@@ -333,12 +447,6 @@ impl Renderer
         {
             let span = scheduler.beginWork("Plan mesh cluster residency")
             defer span.finish()
-            planner.order.resize(planner.entries.count)
-            for ref key, index in planner.order
-            {
-                deref key = (cast(u64, planner.entries[index].rank) << 32) | index
-            }
-
             planner.select(capacity)
         })
     }

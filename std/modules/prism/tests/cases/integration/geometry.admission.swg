@@ -555,6 +555,132 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Swag.require(planner.captureSerial > serial and planner.entries[0].rank == ~orderedBits(10_f32))
 }
 
+// The small root becomes drawable while the larger root waits for enough pages.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let path = writeWavesDocument(ref files, 28, 0.025)
+    let eager = expect Scene.load(path.toString())
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let second = scene.meshes[0].primitives[0]
+    scene.meshes[0].primitives.add(second)
+    let primitive = ref eager.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(primitive)
+    let geometry = streams.view(primitive.indices.toSlice())
+    let cooked = MeshPageCook.build(primitive, geometryHead(primitive, streams), geometry)
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 7)
+    MeshPageCook.writeDag(ref writer, cooked)
+    let bytes = writer.finish()
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let template = readMeshClusters(ref index, cast(u32, primitive.indices.count))
+    let sourceRoot = template.groups[template.root()]
+    var page = template.clusters[sourceRoot.firstChild]
+    page.source = MeshPageCook.NoGroup
+    page.group = 0
+
+    var source: Streaming.MemorySource
+    source.add("roots.pack", bytes.toSlice())
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let idle = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("the classic fallback is ready before admitting roots", idle)
+    let scheduler = unwrap renderer.streamScheduler
+    let meshes = unwrap renderer.meshStreaming
+    Swag.require(meshes.meshes.count == 2)
+    let planner = ref meshes.planner!.clusters
+    meshes.hasClusters = true
+    meshes.untimed = true
+    meshes.clusterRevision += 1
+    let cost = page.poolBytes()
+    for ref mesh, number in meshes.meshes
+    {
+        let children = number == 0 ? 2_u32 : 1_u32
+        var root = sourceRoot
+        root.firstChild = 0
+        root.childCount = children
+        root.firstParent = 0
+        root.parentCount = 0
+        root.bytes = children * page.bytes
+        root.poolBytes = children * cost
+        mesh.clusters.groups.add(root)
+        mesh.stage = .Levels
+        mesh.priority = 1
+        let pack = Memory.new!{Streaming.Pack.Source}()
+        pack.open(index, "roots.pack", ref source)
+        mesh.pack = pack
+        for child in children
+        {
+            mesh.clusters.clusters.add(page)
+            meshes.wantCluster(cast(u32, number), child, number == 0 ? 2 : 1)
+        }
+    }
+
+    let base = renderer.meshAdmissionBytes()
+    renderer.setMeshMemoryBudget(base + cost)
+    func pump(renderer: *Renderer, meshes: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64)
+    {
+        planner.work.wait()
+        var spent = 0_u64
+        expect renderer.pumpClusterPlan(meshes, planner, scheduler, room, ref spent)
+    }
+
+    Threading.waitUntil("the small root becomes resident under the tight allowance",
+                        func|renderer = ref renderer, meshes, planner, scheduler, cost|()->bool
+    {
+        pump(renderer, meshes, planner, scheduler, cost)
+        return meshes.residentRegions == 1
+    })
+
+    let large = ref meshes.meshes[0].clusters
+    let small = ref meshes.meshes[1].clusters.clusters[0]
+    Swag.require(small.resident and not large.clusters[0].holdsResources() and not large.clusters[1].holdsResources())
+    Swag.require(renderer.meshAdmissionBytes() <= base + cost)
+    renderer.poolClusterPages = true
+    if expect renderer.refreshClusterResidency()
+    {
+        Swag.require(renderer.clusterTables.isResident(1, 0) and not renderer.clusterTables.isResident(0, 0))
+    }
+
+    renderer.setMeshMemoryBudget(base + 3 * cost)
+    Threading.waitUntil("the larger root becomes resident when the allowance grows",
+                        func|renderer = ref renderer, meshes, planner, scheduler, cost|()->bool
+    {
+        pump(renderer, meshes, planner, scheduler, 3 * cost)
+        return meshes.residentRegions == 3
+    })
+
+    Swag.require(renderer.meshAdmissionBytes() <= base + 3 * cost)
+    if expect renderer.refreshClusterResidency()
+    {
+        Swag.require(renderer.clusterTables.isResident(0, 0) and renderer.clusterTables.isResident(1, 0))
+    }
+
+    renderer.setMeshMemoryBudget(base + cost)
+    Threading.waitUntil("trim again leaves the smaller complete root",
+                        func|renderer = ref renderer, meshes, planner, scheduler, cost|()->bool
+    {
+        pump(renderer, meshes, planner, scheduler, cost)
+        return meshes.residentRegions == 1
+    })
+
+    Swag.require(small.resident and not large.clusters[0].holdsResources() and not large.clusters[1].holdsResources())
+    Swag.require(renderer.meshAdmissionBytes() <= base + cost)
+    if expect renderer.refreshClusterResidency()
+    {
+        Swag.require(renderer.clusterTables.isResident(1, 0) and not renderer.clusterTables.isResident(0, 0))
+    }
+
+    Console.printf("cluster roots: % bytes admits the smaller root; % bytes admits both roots; trimming restores the smaller root\n", cost, 3 * cost)
+}
+
 // Cancelling the second partial upload keeps both reservations charged until their transfers finish.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

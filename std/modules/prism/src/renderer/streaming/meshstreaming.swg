@@ -1870,9 +1870,7 @@ internal impl MeshStreaming
 
         let mesh = ref .meshes[demand.mesh]
         let cluster = ref mesh.clusters.clusters[demand.cluster]
-        let eligible = mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
-                       (mesh.priority > 0 or cluster.resident)
-        return eligible == (known.bytes != Swag.U64.Max)
+        return eligibleCluster(mesh, cluster) == (known.bytes != Swag.U64.Max)
     }
 
     // Reports whether a view needs a cluster the plans have not read yet: only its demand, renewed

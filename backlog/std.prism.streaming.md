@@ -949,25 +949,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   geometry under the existing mandatory-tail rules.
 - Related: std.prism.geometry.001, std.prism.streaming.001
 
-### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
-
-- Tags: #bug #memory #rendering #3d #streaming
-- Evidence: the cluster planners stop at the first page that will not
-  fit the remaining budget. GPU seeding requires every page of the root.
-  With 6 KiB free, a higher-priority root of two 4 KiB pages admits one
-  unusable page and prevents a lower-priority 2 KiB root from loading,
-  leaving both meshes on classic fallback.
-- Next: compare admitting missing root pages as a residency unit with
-  the current prefix rule. Keep transfers incremental and measure
-  root readiness and draw paths across steady and changing budgets.
-  Give two independent single-page roots 64 KiB of remaining room and order an
-  80 KiB root before a 16 KiB root. Repeat with the smaller page dependent on the
-  missing root. Admit only complete drawable hierarchies and count unused bytes.
-- Done when: a root that cannot fit does not strand a usable smaller
-  root, and admitted roots can become drawable without exceeding the
-  residency budget.
-- Related: std.prism.geometry.006, std.prism.streaming.010
-
 ### std.prism.streaming.015 — Retire superseded asynchronous image replacements
 
 - Tags: #bug #memory #gpu #image #3d #streaming

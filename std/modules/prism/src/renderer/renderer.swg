@@ -237,7 +237,7 @@ struct Renderer
     meshClusterDraws:                    Array!{u32}
     meshClusterResident:                 Array!{f32}
     meshClusterDemand:                   Array!{u32}
-    meshClusterKeys:                     Array!{u64}
+    meshClusterPlan:                     ClusterPlanner
     meshClusterUploads:                  Array!{u64}                  // Clusters read and admitted by the upload budget, by mesh then number.
     clusterPages:                        ClusterPagePool              // Geometry of the resident clusters of the cluster hierarchies (std.prism.012).
     clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.

@@ -369,7 +369,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   throughput, dispatch count, transfer bytes and peak host memory. Exercise both sides
   of the batch boundary, clipped counts and oversized cells. Compare end-to-end costs
   before choosing CPU sampling, overlapping transfers or a resident GPU consumer.
-- Related: std.prism.geometry.091, std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
+- Related: std.prism.streaming.158, std.prism.streaming.159, std.prism.validation.019
 
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 
@@ -439,3 +439,41 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   parity on moving views. Document which depth consumers require the prepass. Keep the
   control wherever a safe eligibility rule fails to predict a gain.
 - Related: std.prism.geometry.001, std.prism.validation.020
+
+### std.prism.validation.023 — Measure shallow-water conservation, phase and damping independently
+
+- Tags: #test #validate #3d
+- Next: add a one-row native case to [shallowwater.swg](../std/modules/prism/tests/cases/functional/shallowwater.swg).
+  Use a flat 9.6 m closed basin, reflecting ends, 0.25 m mean depth, zero velocity and
+  drag, and a 1 mm cosine over the length sampled at cell centres. Run 16, 32, 64 and
+  128 cells at 60 Hz. End each period exactly at T = 9.6 / sqrt(9.80665 × 0.25)
+  seconds by shortening its final call. Record the signed cosine projection relative
+  to the initial amplitude at T, 2T and 3T. Measure phase separately from zero crossings.
+- Evidence: a double-precision Python restriction to one dimension retained 30.73%,
+  56.92%, 77.48% and 88.07% respectively at T. At 32 cells the linearized prediction
+  is 56.97% and the nonlinear probe retains 18.41% at 3T. These are comparison values,
+  not accuracy targets for a replacement scheme.
+- Done when: report native amplitude, phase, volume drift, substeps and runtime by spacing
+  and cadence. Check a resting stepped lake, wet and dry dam breaks, slope runup, an
+  emerged obstacle and axial versus diagonal flow. Account for inlet and outlet fluxes,
+  negative-depth corrections and losses below the 0.00001 m dry threshold. Include
+  constant foam transport and decay. Fail on nonfinite state or a broken balance tolerance.
+- Related: std.prism.materials.020, std.prism.materials.030, std.prism.materials.031,
+  std.prism.materials.033, std.prism.materials.039
+
+### std.prism.validation.024 — Verify water optics against controlled radiance references
+
+- Tags: #test #validate #gpu #rendering #3d
+- Next: extend the [surface tests](../std/modules/prism/tests/cases/functional/water.swg)
+  and [caustic tests](../std/modules/prism/tests/cases/functional/watercaustics.swg)
+  with a flat interface between uniform emitters. Disable glints, foam, exposure changes
+  and capillary slopes. Isolate reflected light, direct transmission and in-scattering
+  in linear HDR. Sweep incidence from both media and bracket the critical angle.
+- Evidence: index 1.333 gives 2.0373% normal-incidence reflectance and 48.6066° critical
+  incidence from water. A matched camera crossing also exercises the near-plane mask.
+- Done when: assert Fresnel, total internal reflection and RGB attenuation within declared
+  reference tolerances on CPU and Vulkan. Check orthographic and perspective views,
+  opaque foreground, sky, clear and turbid water and MSAA 1× and 4×. Reject nonfinite
+  values and isolate radiance discontinuities from changes in sample coverage.
+- Related: std.prism.materials.008, std.prism.materials.019, std.prism.materials.029,
+  std.prism.materials.036

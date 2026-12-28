@@ -73,12 +73,38 @@ impl Palette
 
 struct Face
 {
-    apex:    Vector3
-    edgeB:   Vector3
-    edgeC:   Vector3
-    normal:  Vector3
-    areaEnd: f64
-    seed:    u32
+    apex:   Vector3
+    edgeB:  Vector3
+    edgeC:  Vector3
+    normal: Vector3
+    weight: f64
+    key:    u64
+}
+
+impl Face
+{
+    func compare(left, right: Face)->s32
+    {
+        if left.key != right.key
+        {
+            return left.key <=> right.key
+        }
+
+        if left.weight != right.weight
+        {
+            return left.weight <=> right.weight
+        }
+
+        // Coincident faces may share a key. Resolve hash collisions independently of input order.
+        let a = [left.apex.x, left.apex.y, left.apex.z, left.edgeB.x, left.edgeB.y, left.edgeB.z, left.edgeC.x, left.edgeC.y, left.edgeC.z]
+        let b = [right.apex.x, right.apex.y, right.apex.z, right.edgeB.x, right.edgeB.y, right.edgeB.z, right.edgeC.x, right.edgeC.y, right.edgeC.z]
+        for value, i in a where value != b[i]
+        {
+            return value <=> b[i]
+        }
+
+        return 0
+    }
 }
 
 struct Plan
@@ -102,8 +128,7 @@ impl Plan
         }
 
         var result: #returntype
-        var area = 0.0_f64
-        for triangle, index in triangles
+        for triangle in triangles
         {
             if not triangle.a.isFinite() or
                not triangle.b.isFinite() or
@@ -134,9 +159,20 @@ impl Plan
                 continue
             }
 
-            area += cast(f64, size) * 0.5 * triangle.density
-            result.faces.add({triangle.a, edgeB, edgeC, cross / size, area,
-                              Shading.mixBits(options.seed ^ cast(u32, index))})
+            let corners = [triangle.a, triangle.b, triangle.c]
+            let bytes   = Swag.makeSlice(cast([*] const u8, corners.buffer), #sizeof(corners))
+            let key     = Hash.xxHash64(bytes, options.seed)
+            let weight  = cast(f64, size) * 0.5 * triangle.density
+            result.faces.add({triangle.a, edgeB, edgeC, cross / size, weight, key})
+        }
+
+        // Scramble the weighted intervals so mesh topology cannot lock the prefix to one
+        // diagonal half of a grid. Use the same order for both sums and for both samplers.
+        result.faces.sort(ref Face.compare)
+        var area = 0.0_f64
+        for face in result.faces
+        {
+            area += face.weight
         }
 
         // The shifted prefix assigns even sub-sample faces a share without independent rounding.
@@ -148,12 +184,24 @@ impl Plan
             return result
         }
 
+        var prefix   = 0.0_f64
         var kept     = 0_u64
         var previous = 0_u32
+        var lastKey  = 0_u64
+        var ordinal  = 0_u32
         for face, index in result.faces
         {
+            if face.key != lastKey
+            {
+                lastKey = face.key
+                ordinal = 0
+            }
+
+            let seed = Shading.mixBits(cast(u32, face.key >> 32) ^ cast(u32, face.key & 0xFFFF_FFFF_u64) ^ ordinal)
+            ordinal += 1
+            prefix  += face.weight
             let end = cast(u32,
-                           Math.min(Math.floor(face.areaEnd / area * result.count + phase),
+                           Math.min(Math.floor(prefix / area * result.count + phase),
                                     cast(f64, result.count)))
             if end == previous
             {
@@ -161,7 +209,7 @@ impl Plan
             }
 
             result.faces[kept] = result.faces[index]
-            result.spans.add({end, face.seed})
+            result.spans.add({end, seed})
             previous = end
             kept     += 1
         }

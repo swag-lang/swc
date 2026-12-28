@@ -61,6 +61,110 @@ func sceneWithPrototypes()->Scene
     Swag.require(onFlat > 1_170 and onFlat < 1_190 and onFlat + onSlope == count)
 }
 
+func gridReceivers(side: u32, flipDiagonal: bool)->Array!{Scatter.Triangle}
+{
+    var result: #returntype
+    result.reserve(side * side * 2)
+    for z in side
+    {
+        for x in side
+        {
+            let a = Vector3{cast(f32, x), 0, cast(f32, z)}
+            let b = a + Vector3.UnitZ
+            let c = a + Vector3.UnitX
+            let d = b + Vector3.UnitX
+            if flipDiagonal
+            {
+                result.add({a, b, c: d})
+                result.add({a, b: d, c})
+            }
+            else
+            {
+                result.add({a, b, c})
+                result.add({a: c, b, c: d})
+            }
+        }
+    }
+
+    return result
+}
+
+#test
+{
+    const Side       = 128_u32
+    const Squares    = Side * Side
+    const Prototypes = [Scatter.Prototype{mesh: 0}]
+    const Cases      = [Scatter.Options{density: 0.5, maxInstances: Squares / 2},
+                        {density: 1.0, maxInstances: Squares},
+                        {density: 1.1, maxInstances: 18_022},
+                        {density: 2.0, maxInstances: Squares * 2},
+                        {density: 3.0, maxInstances: Squares * 3}]
+
+    for flipped in [false, true]
+    {
+        let faces = gridReceivers(Side, flipped)
+        for seed in [0_u32, 39, 93]
+        {
+            for scenario in Cases
+            {
+                var scene   = sceneWithPrototypes()
+                let options = Scatter.Options{density: scenario.density, maxInstances: scenario.maxInstances, seed: seed}
+                let count   = expect Scatter.place(ref scene, faces.toSlice(), Prototypes, options)
+                Swag.require(count == options.maxInstances and scene.nodes[0].instances.count == count)
+
+                var firstHalf = 0_u32
+                for placement in scene.nodes[0].instances
+                {
+                    let point = placement.position
+                    let x     = point.x - Math.floor(point.x)
+                    let z     = point.z - Math.floor(point.z)
+                    if flipped ? x < z : x + z < 1
+                    {
+                        firstHalf += 1
+                    }
+                }
+
+                Swag.require(firstHalf * 100 >= count * 45 and firstHalf * 100 <= count * 55)
+            }
+        }
+    }
+}
+
+#test
+{
+    const Side       = 128_u32
+    const Prototypes = [Scatter.Prototype{mesh: 0, minScale: 0.5, maxScale: 2}]
+    let faces    = gridReceivers(Side, false)
+    let options  = Scatter.Options{seed: 93}
+    var original = sceneWithPrototypes()
+    let count    = expect Scatter.place(ref original, faces.toSlice(), Prototypes, options)
+    Swag.require(count == Side * Side)
+
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    for rearrange, run in [faces.count - 1, 8191_u64]
+    {
+        var reordered: Array!{Scatter.Triangle}
+        reordered.reserve(faces.count)
+        for index in faces.count
+        {
+            // Odd multipliers permute this power-of-two grid without repeating any face.
+            let source = ((index + 1) * rearrange) % faces.count
+            reordered.add(faces[source])
+        }
+
+        var scene = sceneWithPrototypes()
+        let gpu: maybe IDevice = run == 0 ? null : device
+        Swag.require(expect Scatter.place(ref scene, reordered.toSlice(), Prototypes, options, gpu) == count)
+        for placement, index in scene.nodes[0].instances
+        {
+            let expected = ref original.nodes[0].instances[index]
+            Swag.require(placement.position == expected.position and placement.scale == expected.scale)
+            Swag.require(placement.rotation.rotate(Vector3.UnitZ) == expected.rotation.rotate(Vector3.UnitZ))
+        }
+    }
+}
+
 #test
 {
     var mesh:      Mesh

@@ -19,6 +19,7 @@ struct MeshCluster
     resident:       bool     // Whether its geometry is on the GPU.
     wanted:         bool     // Whether a view of the current batch asks for it, or the plan retains it.
     planned:        bool     // Whether the memory plan of the last batch kept it.
+    queuedPrevious: bool     // Whether retirement still needs to consider this page.
     priority:       f32
     needed:         u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
     request:        Streaming.Request
@@ -995,37 +996,54 @@ private impl Renderer
 
     mtd keepPreviousClusters(streaming: *MeshStreaming)
     {
+        let bounded = streaming.planner != null
+        var visited = 0_u32
         var dropped = 0_u32
         var clock: Time.Stopwatch
-        if streaming.planner and not streaming.untimed
+        if bounded and not streaming.untimed
         {
             clock.start()
         }
 
-        for load in streaming.previousDemand
+        while streaming.hasPreviousClusterDemand()
         {
-            let dag     = ref streaming.meshes[load.mesh].clusters
+            if bounded and (visited >= 256 or dropped >= 32 or clock.elapsedMicroseconds() >= 500)
+            {
+                break
+            }
+
+            if streaming.nextRetiring == streaming.retiringDemand.count
+            {
+                // Swap the storage to resume the oldest batch without moving any page records.
+                var done = #move streaming.retiringDemand
+                streaming.retiringDemand = #move streaming.previousDemand
+                streaming.previousDemand = #move done
+                streaming.previousDemand.clear()
+                streaming.nextRetiring = 0
+            }
+
+            let load = streaming.retiringDemand[streaming.nextRetiring]
+            streaming.nextRetiring += 1
+            visited += 1
+            let mesh    = ref streaming.meshes[load.mesh]
+            let dag     = ref mesh.clusters
             let cluster = ref dag.clusters[load.cluster]
+            cluster.queuedPrevious = false
             if cluster.wanted
             {
                 continue
             }
 
-            // Retiring a cluster that holds nothing costs nothing. Kept, it would be read once the budget has room.
             if not cluster.holdsResources()
             {
                 cluster.planned = false
                 continue
             }
 
-            let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
-
-            // A cached shadow page issues no new cut. Keep its outstanding reads through
-            // gaps in feedback so the next arrival can invalidate and refine the page.
-            // Retained work ranks after fresh demand and still obeys the memory budget.
-            // A paused mesh reads nothing again: its resident pages stay while the budget holds them.
-            let paused = cluster.resident and streaming.meshes[load.mesh].priority <= 0
-            if deferred or paused or streaming.plans - cluster.needed < streaming.retention
+            // Cached shadows can go several plans between cuts. Retained work ranks after
+            // fresh demand. A paused mesh keeps its resident pages while the budget holds them.
+            let paused = cluster.resident and mesh.priority <= 0
+            if paused or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.clusterDemand.add(load)
                 cluster.wanted = true
@@ -1036,7 +1054,7 @@ private impl Renderer
             dropped += 1
         }
 
-        streaming.previousDemand.clear()
+        streaming.retirementPending = streaming.hasPreviousClusterDemand()
     }
 
     // Retires a dormant mesh's pages while retaining its hierarchy for a later activation.
@@ -1050,16 +1068,17 @@ private impl Renderer
 
         for ref cluster, number in dag.clusters
         {
-            cluster.wanted   = false
-            cluster.priority = 0
+            cluster.wanted         = false
+            cluster.queuedPrevious = false
+            cluster.priority       = 0
             .dropMeshCluster(streaming, dag, cast(u32, number))
         }
 
         // Neither the old planner result nor an older GPU cut can renew these requests.
-        func forget!{T}(list: *Array!{T}, mesh: u32)
+        func forget!{T}(list: *Array!{T}, mesh: u32, start = 0_u64)
         {
             var kept = 0_u64
-            for entry, sourceIndex in deref list where entry.mesh != mesh
+            for sourceIndex in start until list.count where list[sourceIndex].mesh != mesh
             {
                 list[kept] = list[sourceIndex]
                 kept       += 1
@@ -1070,6 +1089,9 @@ private impl Renderer
 
         forget(ref streaming.clusterDemand, index)
         forget(ref streaming.previousDemand, index)
+        forget(ref streaming.retiringDemand, index, streaming.nextRetiring)
+        streaming.nextRetiring = 0
+        streaming.retirementPending = streaming.retirementPending and streaming.hasPreviousClusterDemand()
         forget(ref .viewState.gpuCulling.cut.demand, index)
         for view in .views where view.state
         {

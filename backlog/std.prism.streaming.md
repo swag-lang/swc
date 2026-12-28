@@ -1498,12 +1498,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   With a fixed 64 KiB budget and 262,144 cold candidates, the median reset
   and previous-demand time fell from 6.04 to 2.70 ms across 40 warmed
   samples. Candidate capture still took 4.59 ms on the device thread.
-- Next: measure retirement with a large live working set, then bound it
-  and the remaining candidate capture. Hold the resident budget fixed while raising the
-  demanded page count. Time capture and previous-demand
-  processing separately from sorting and uploads. Hand off
-  an immutable demand batch or capture it in bounded slices
-  while retaining its generation and retirement state.
+  Previous live demand now resumes in batches of up to 256 pages, with at
+  most 32 releases per pass. Across 40 warmed samples with 262,144 live
+  pages held for retention, median time per pass fell from 10.50 ms to
+  12 microseconds. The batch reset in the live test took 3.31 ms.
+- Next: bound the reset and candidate capture. Hold the resident budget
+  fixed while raising the demanded page count. Hand off an immutable
+  demand batch or capture it in bounded slices while retaining its
+  generation and retirement state.
 - Done when: device preparation stops within its admission
   window under dense cuts, ready bases keep progressing and
   applying the resulting plan preserves priority and residency.

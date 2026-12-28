@@ -89,6 +89,7 @@ impl Renderer
                meshes.pendingPacks or
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
+               meshes.retirementPending or
                not meshes.ready.isEmpty() or
                not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or
@@ -855,6 +856,7 @@ internal impl Renderer
                meshes.pendingPacks or
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
+               meshes.retirementPending or
                not meshes.ready.isEmpty() or
                not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or

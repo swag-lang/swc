@@ -424,6 +424,7 @@ internal struct MeshStreaming
     hasClusters:     bool                          // At least one pack supplies a cluster hierarchy.
     clusterRevision: u64                           // Changes when a primitive's cluster hierarchy is read or the streaming is cleared.
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
+    clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
     cutClusters:     Array!{MeshClusterDemand}     // Clusters the cuts of the GPU read back since the last plan need ([[GpuClusterCut]]).
@@ -624,6 +625,7 @@ internal impl MeshStreaming
         .reservedWholeBytes   = 0
         .retiredUploads.clear()
         .hasClusters     = false
+        .clusterFeedbackPending = false
         .clusterRevision += 1
         .clusterActivity += 1
         .visible         = 0

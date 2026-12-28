@@ -179,6 +179,7 @@ internal enum ImageComputePassKind
     ColorTable
     Convolve
     WeightedResize
+    Grayscale
 }
 
 internal struct ImageComputePass
@@ -186,6 +187,7 @@ internal struct ImageComputePass
     kind:   ImageComputePassKind
     map:    ImagePixelMap
     table:  [256] u8
+    grayAmount: f32
     kernel = Image.Kernel.GaussianBlur3x3Light
     mode = Image.ResizeMode.Nearest
 }
@@ -260,6 +262,14 @@ private func planImagePasses(source: *const Image, passes: [..] const ImageCompu
             {
                 slots.addOutput(bytes)
             }
+
+        case .Grayscale:
+            try source.checkStraightByteColorFormat()
+            if width > ByteGrayscaleMaxSide or height > ByteGrayscaleMaxSide
+            {
+                fail ImageProcessingError{"Image batch grayscale exceeds the compute extent"}
+            }
+            slots.addOutput(outputBytes)
 
         case .Convolve:
             try source.checkStraightByteColorFormat()
@@ -361,6 +371,19 @@ private func recordImagePasses(source: *const Image, passes: [..] const ImageCom
                                                       buffers, latest, target, resize)
             width  = pass.map.width
             height = pass.map.height
+        }
+        else if pass.kind == .Grayscale
+        {
+            let table = try uploadByteGrayscaleTable(device, pass.grayAmount)
+            if table.handle.id
+            {
+                buffers.add(table)
+                tableBytes += ByteGrayscaleTableBytes
+            }
+            tracker.transition(commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.read(table.handle),
+                                           Gpu.ComputeAccess.write(target.handle)])
+            try recordByteGrayscaleGpu(commands, compute, latest.descriptor, target.descriptor, table.descriptor,
+                                       source.pixelFormat, cast(u32, width), cast(u32, height))
         }
         else
         {

@@ -620,6 +620,9 @@ struct ClusterCutFrame
     feedbackDemand:   u32                               // Words of the demand of that frame, after them.
     demandActivity:   u64                               // Changes when a streamed hierarchy is deactivated.
     demandRevision:   u64                               // Revision of the tables whose clusters that demand counts.
+    demandBatch:      u32                               // Camera batch that submitted this feedback.
+    demandRead:       bool
+    demandTicket:     SubmitTicket
     pending:          Array!{ClusterGateEntry}          // What that frame decides from its wanted indices.
     casters:          Array!{ClusterCasterFeedback}     // The gated primitives of that frame, casters then camera views, in the order of their feedback.
     casterPoolWords:  u64                               // The words of the value pool of the seeded casters of that frame,
@@ -1151,6 +1154,8 @@ impl GpuClusterCut
         frame.feedbackViews   = cast(u32, views.count)
         frame.feedbackCasters = cast(u32, seeding.feedbackWords)
         frame.feedbackDemand  = cast(u32, demands)
+        frame.demandBatch     = 0
+        frame.demandRead      = false
         frame.casterPoolWords = seeding.casterPoolWords
         frame.poolWords       = seeding.poolWords
         frame.seedCapacity    = seeds ? seeding.seeds : 0
@@ -2306,7 +2311,7 @@ impl Renderer
                 culling.gate.endFeedback()
 
                 .readSeedFeedback(last, words[0 until GpuClusterCut.HeaderWords], words[casters until demand])
-                if last.feedbackDemand and last.demandRevision == .clusterTables.revision
+                if last.feedbackDemand and not last.demandRead and last.demandRevision == .clusterTables.revision
                 {
                     .readClusterDemand(words[demand until words.count], last.demandActivity)
                 }
@@ -3227,6 +3232,86 @@ impl Renderer
         {
             .shadows.virtual.redrawDrawn()
         }
+    }
+
+    // The cluster cut and its occlusion pass run on the graphics queue. Service can
+    // consume their feedback without waiting for a future frame to recycle the slot.
+    mtd recordClusterDemandSubmission()
+    {
+        let culling = ref .gpuCulling
+        if let streaming = .meshStreaming where culling.cutDeclared
+        {
+            let cut   = ref culling.cut
+            let frame = ref cut.frames[cut.current]
+            if frame.feedbackDemand
+            {
+                frame.demandBatch  = streaming.plans
+                frame.demandTicket = {}
+                for ticket in .graph.submissions() where ticket.queue == .Graphics
+                {
+                    frame.demandTicket = ticket
+                }
+            }
+        }
+    }
+
+    // Checks the last camera batch while no frame can be writing its state. Pending native
+    // submissions keep service awake without making the device thread wait for readback.
+    mtd collectLastClusterDemand()->bool fail
+    {
+        if let streaming = .meshStreaming where streaming.hasClusters and streaming.plans
+        {
+            if .device is VulkanDevice as device
+            {
+                var waiting = try .collectClusterDemand(device, streaming, ref .viewState.gpuCulling.cut)
+                for view in .views where view.state
+                {
+                    let pending = try .collectClusterDemand(device, streaming, ref view.state!.gpuCulling.cut)
+                    waiting = waiting or pending
+                }
+
+                return waiting
+            }
+        }
+
+        return false
+    }
+
+    private mtd collectClusterDemand(device: *VulkanDevice, streaming: *MeshStreaming, cut: *GpuClusterCut)->bool fail
+    {
+        if cut.current >= cut.frames.count
+        {
+            return false
+        }
+
+        let frame = ref cut.frames[cut.current]
+        if not frame.feedbackDemand or not frame.demandTicket.isValid() or frame.demandRead or frame.demandBatch != streaming.plans or
+           frame.demandRevision != .clusterTables.revision or frame.demandActivity != streaming.clusterActivity
+        {
+            return false
+        }
+
+        if not (try device.pollTicket(frame.demandTicket))
+        {
+            return true
+        }
+
+        let words = try cut.feedback(device, cut.current)
+        let first = cast(u64, GpuClusterCut.HeaderWords) + frame.feedbackViews + frame.feedbackCasters
+        frame.demandRead = true
+        if words.count == first + frame.feedbackDemand
+        {
+            let previous = streaming.cutClusters.count
+            .readClusterDemand(words[first to], frame.demandActivity)
+            if streaming.cutClusters.count != previous
+            {
+                streaming.addClusterDemand(streaming.cutClusters.toSlice()[previous to])
+                streaming.cutClusters.resize(previous)
+                streaming.clusterFeedbackPending = true
+            }
+        }
+
+        return false
     }
 
     // Adds to the demand of the next plan the clusters a frame's cuts needed, `words` holding the

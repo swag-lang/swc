@@ -304,7 +304,7 @@ internal impl BorrowedView
 
         .output.hudState.updateModes(ref view.hud, request.settings)
         let slot  = ref .targets[lease.slot - 1]
-        let frame = .output.hold(request, .worlds.players.toSlice(), slot.target)
+        let frame = .output.hold(request, .worlds.players.toSlice(), slot.target, mirrored)
         var failure: String
         defer .output.complete(view, ref .renderer, .backend, failure)
         catch
@@ -377,20 +377,13 @@ internal impl BorrowedView
             return
         }
 
-        var mirrored: bool
-        scope
-        {
-            Sync.scopedLock(ref view.handoffMutex)
-            mirrored = view.handoff != null
-        }
-
         let published = ref .output.published
         var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
         if not changingScene
         {
             for ref rendered in published.recent where rendered.request.serial == pick.frame
             {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, mirrored, not .scene.animations.isEmpty(), rendered, pick)
+                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick)
                 break
             }
         }

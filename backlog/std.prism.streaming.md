@@ -1374,22 +1374,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   texture updates still publish their records.
 - Related: std.prism.streaming.078, std.prism.streaming.114
 
-### std.prism.streaming.145 — Reuse Vulkan command pools across streaming batches
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: each recorded streaming batch creates a Vulkan
-  command pool and allocates a command buffer, then destroys
-  the pool when released. Many small mesh and mip deliveries
-  repeat those driver calls even though recording is serial
-  and at most four batches are in flight.
-- Next: count pool creations for successive single-delivery
-  batches and test reusing slots on the stream executor after
-  the corresponding timeline value completes. Exercise drains
-  and submission failures.
-- Done when: driver allocations scale with concurrent batches
-  instead of total deliveries, and resets never touch commands
-  still in use.
-
 ### std.prism.streaming.147 — Preserve visible Bistro geometry through the first cold camera turn
 
 - Tags: #bug #investigate #rendering #startup #3d #streaming

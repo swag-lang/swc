@@ -258,6 +258,8 @@ struct VulkanDevice
     submitLock:             Swag.Mutex     // Orders native graphics, compute and streaming submissions.
     streamDraft:            maybe *VulkanStreamBatch
     streamExecutor:         Swag.Executor
+    streamRecordings:       [VulkanDevice.StreamBatchesInFlight] VulkanStreamRecording
+    streamRecordingsBusy:   u32            // Reserved by the owner until recording and GPU use end.
     streamRetireExecutor:   Swag.Executor
     proxyExecutor:          Swag.Executor
     proxyWarmupAttempted:   bool
@@ -534,6 +536,7 @@ impl VulkanDevice
             .streamExecutor.close()
             .streamRetireExecutor.close()
             .observeStatus(.vkd.vkDeviceWaitIdle(.device), "vkDeviceWaitIdle")
+            .destroyStreamRecordings()
             .collectRetiredProxyRecordings(true)
             for block in .streamChunks
             {

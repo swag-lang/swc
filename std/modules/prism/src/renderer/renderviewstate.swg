@@ -23,6 +23,7 @@ struct RenderViewState
     depthOfField:               DepthOfField           // Optical defocus of the resolved color.
     motionBlur:                 MotionBlur             // Shutter blur of the resolved color.
     dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
+    fogTile:                    u32                    // Tile of the last planned fog grid, for its resolution hysteresis.
     measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
     fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.

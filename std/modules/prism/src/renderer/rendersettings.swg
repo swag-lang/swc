@@ -146,8 +146,9 @@ struct VolumetricFogSettings
         maxDistance:          f32     = 120               // Depth of the far end of the volume, in world units.
         horizon:              f32     = 4000              // Distance to which the medium goes on past `maxDistance`, unshadowed and without noise; zero ends it there.
         dimsSunlight:         bool                        // Whether directional light reaching surfaces is dimmed by the height profile it crosses, as the medium's own light is.
-        tileSize:             u32     = 16                // Scene pixels per cell column along each axis, from 4 to 32.
+        tileSize:             u32     = 16                // Requested scene pixels per cell column, from 4 to 32. The grid budget can coarsen it.
         slices:               u32     = 64                // Cells along the depth of each column, from 16 to 128.
+        gridMemoryBudget:     u64     = 256 * 1024 * 1024  // Logical bytes for one view's fog textures, including optional extinction. Keeps at least one column.
         temporalBlend:        f32     = 0.08              // Minimum current-frame share after reprojection, from 0 to 1.
         noiseStrength:        f32     = 0.35              // Density variation from world-space detail noise, from 0 to 1; zero skips the noise.
         wind:                 Vector3 = {0.6, 0, 0.3}     // World units per second the noise drifts by.

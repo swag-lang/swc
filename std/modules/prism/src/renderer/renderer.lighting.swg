@@ -131,7 +131,7 @@ internal impl Renderer
     // the pages too, unless the device cannot write from fragment shaders, where the light keeps
     // its cascades for the transparent surfaces. The filter pools exist while the scene holds
     // casters that filter light.
-    mtd prepareVirtualShadows(world: *const RenderWorld)->VirtualShadowFrame fail
+    mtd prepareVirtualShadows(world: *const RenderWorld, fogTile: u32)->VirtualShadowFrame fail
         where result from me or world
         where ends .shadows
     {
@@ -181,8 +181,8 @@ internal impl Renderer
         // reaches; the transparent surfaces mark after it, for the next frame.
         let cascades: u32 = not .transparentKeys.isEmpty() and not .device.features().fragmentStores ? Swag.U32.Max : 0
         let fog           = .settings.volumetricFog
-        let fogged        = fog.hasMedium(world.fogVolumeCount())
-        let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
+        let fogged        = fogTile != 0 and fog.hasMedium(world.fogVolumeCount())
+        let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, fogTile)))) : 0
         let lateFar       = fogged ? Math.max(fog.maxDistance, 0.01) : 0
         return {active: true, world: world, cascades: cascades, lateReach: lateReach, lateFar: lateFar, streamed: .shadows.virtual.streamed.toSlice(),
                 filtering: .shadows.virtual.filtering.toSlice()}

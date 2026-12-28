@@ -49,6 +49,7 @@ struct CameraFrame
     lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.
     planes:            CullPlanes
     resolution:        DynamicResolution     // The render scale, from the frames before, then the frame's own.
+    fogGrid:           FogGridLayout          // Chosen from the view's previous tile and this frame’s render size.
     measuredFrame:     u64
     measured:          FrameMeasure     // The last frame published as this one starts.
     requestedScale:    f32
@@ -71,6 +72,7 @@ impl CameraFrame
     mtd follow(state: *const RenderViewState)
     {
         .resolution     = state.dynamicResolution
+        .fogGrid.tile   = state.fogTile
         .measuredFrame  = state.measuredFrame
         .measured       = state.fixedPacing ? FrameMeasure{} : FrameMeasure.of(ref state.frameProfiler)
         .requestedScale = state.requestedScale
@@ -83,6 +85,7 @@ impl CameraFrame
     mtd followFrame(previous: *const CameraFrame, requestedScale: f32, measured: FrameMeasure)
     {
         .resolution     = previous.resolution
+        .fogGrid.tile   = previous.fogGrid.tile
         .measuredFrame  = previous.measuredFrame
         .measured       = measured
         .requestedScale = requestedScale
@@ -172,6 +175,8 @@ impl CameraFrame
             .viewProjection = TemporalState.jittered(.outputProjection, .jitter)
         }
 
+        .fogGrid = .screenSpace and settings.volumetricFog.enabled and features.volumeTextures
+                   ? FogGridLayout.fit(.width, .height, settings.volumetricFog, .fogGrid.tile) : FogGridLayout{}
         .planes = CullPlanes.from(.viewProjection)
     }
 

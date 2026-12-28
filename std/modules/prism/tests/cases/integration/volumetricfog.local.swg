@@ -180,3 +180,66 @@ func fogFrame(gpu: IDevice, scene: *const Scene, localLights: u32)->Pixel.Image 
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// A tighter budget in one view changes only that grid and invalidates its history once.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let scene = screenCube()
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    expect renderer.upload(ref scene)
+    let one = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(one)
+    let two = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(two)
+    let first = renderer.createView()
+    defer renderer.destroyView(first)
+    let second = renderer.createView()
+    defer renderer.destroyView(second)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var world: RenderWorld
+    world.extract(ref scene)
+    var settings = lightingSettings()
+    settings.samples = 1
+    settings.shadows.enabled = false
+    settings.volumetricFog = {enabled: true, density: 0.1, noiseStrength: 0, horizon: 0, tileSize: 8, slices: 24,
+                              inscattering: {enabled: true, color: {0.4, 0.3, 0.2}}}
+    var requests: [2] RenderView = [{view: first, camera: camera, target: one, settings: settings},
+                                  {view: second, camera: camera, target: two, settings: settings}]
+    for frame in 4
+    {
+        if frame == 2
+        {
+            requests[0].settings.volumetricFog.gridMemoryBudget = 80_000
+        }
+
+        expect renderer.renderViews(ref world, requests)
+        let firstFog = unwrap renderer.stateOf(first)
+        let secondFog = unwrap renderer.stateOf(second)
+        let limited = ref firstFog.screenSpace.fogFrame
+        let original = ref secondFog.screenSpace.fogFrame
+        Swag.require(original.columns == 16 and original.rows == 12 and original.slices == 24)
+        Swag.require(limited.columns == (frame < 2 ? 16 : 12) and limited.rows == (frame < 2 ? 12 : 9) and limited.slices == 24)
+        Swag.require(original.valid == (frame != 0))
+        Swag.require(limited.valid == (frame == 1 or frame == 3))
+    }
+
+    for view in requests
+    {
+        let result = expect Prism.readTarget(gpu, view.target)
+        Swag.require(result.width == 128 and result.height == 96)
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

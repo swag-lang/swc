@@ -14,6 +14,9 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 - Evidence: The device check tests ordered alpha at 1×1. The actual view needs one sample and 16
   bytes per internal pixel under the smaller of the descriptor limit and 32 MiB. Output and internal
   sizes can differ.
+- Check: Repeat at 1440p and 4K output with a 1080p internal view, then switch only the internal
+  size. Query required bytes and missing variants before recording. Retry the rejected view
+  beside a valid one and assert exactly one simulation advance per host tick.
 - Done when: Expose the selected composition path and reason per view before recording. Compatible
   requests never fail late. Unsupported requests receive a predictable early diagnostic or fallback.
   Dynamic resizing, pipeline readiness and a second camera preserve simulation time.
@@ -233,6 +236,11 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 - Evidence: The two closest samples use 24-bit depth, 11-bit square-root alpha and shared-exponent
   RGB. A scalar pack predicts (1024, 3, 1) becomes (1024, 0, 0). At maximum weight and brightness
   128 full-alpha tail terms can sum to 65,280 in one channel.
+- Check: Add two black front layers at alpha 0.1 over red and blue layers at alpha 0.9 and depths
+  0.98 and 0.99 on black. Both tail weights hit the same floor. With encoded alpha, sorted
+  linear RGB is about (0.729, 0, 0.073) versus (0.401, 0, 0.401) for the weighted tail.
+  Swap depths independently of submission order. Compare two and four retained layers at
+  equal peak bytes on dense tiles and repeat with meshes interleaved with ribbons.
 - Done when: Report alpha, linear energy, hue and display error before and after refraction. Check
   finite results, weak channel loss and temporal stability under FP16 and FP32 accumulation. Define
   where additional precision or another path is required.

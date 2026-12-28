@@ -326,13 +326,13 @@ func astcHdrEndpoints(mode: u32, v: [8] s32)->[2] Simd.U32x4
 #[Swag.Inline]
 func astcLogarithmsToHalves(values: Simd.U32x4)->Simd.U32x4
 {
-    const LargestHalf = cast(Simd.S32x4, [0x7BFF_s32, 0x7BFF, 0x7BFF, 0x7BFF])
+    const LargestHalf = 0x7BFF_s32
 
     // Each piece of the mantissa is steeper than the one before it, so the highest line holds.
     let mantissa = cast #bit(Simd.S32x4, values & 0x7FF)
     let linear   = Math.max(Math.max(mantissa * 3_s32, mantissa * 4_s32 - 512_s32), mantissa * 5_s32 - 2048_s32)
     let halves   = cast #bit(Simd.S32x4, (values >> 11) << 10) | (linear >> 3)
-    return cast #bit(Simd.U32x4, Math.min(halves, LargestHalf))
+    return cast #bit(Simd.U32x4, Math.min(halves, Simd.splat(LargestHalf)))
 }
 
 // Converts UNORM16 samples, truncating the bits that a half float cannot hold.
@@ -342,9 +342,6 @@ func astcNormalizedToHalves(values: Simd.U32x4)->Simd.U32x4
     // A 32-bit float holds each sample over 65536 exactly, and its exponent is 112 above the one of a half float.
     let floats = cast(Simd.F32x4, cast #bit(Simd.S32x4, values)) * (1.0_f32 / 65536.0_f32)
     let normal = (cast #bit(Simd.U32x4, floats) >> 13) - (112_u32 << 10)
-    const Four = cast(Simd.U32x4, [4_u32, 4, 4, 4])
-    const Full = cast(Simd.U32x4, [0xFFFF_u32, 0xFFFF, 0xFFFF, 0xFFFF])
-    const One = cast(Simd.U32x4, [0x3C00_u32, 0x3C00, 0x3C00, 0x3C00])
-    let halves = Simd.select(values < Four, values << 8, normal)
-    return Simd.select(values == Full, One, halves)
+    let halves = Simd.select(values < Simd.splat(4_u32), values << 8, normal)
+    return Simd.select(values == Simd.splat(0xFFFF_u32), Simd.splat(0x3C00_u32), halves)
 }

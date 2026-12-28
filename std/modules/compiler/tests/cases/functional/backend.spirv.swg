@@ -1345,3 +1345,38 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         Swag.require(xors[0] < loop[0])
     }
 }
+
+// A helper that splats a dynamic scalar used to store its input in one slot
+// and read four undefined lanes from another. Each construct must instead
+// reference the very same value four times, for integers and floats alike.
+#test
+{
+    let report = shaders("""
+            alias U32x4 = #simd [4] u32
+            func spread(value: u32)->U32x4 => Swag.vecSplat(value)
+            #[Swag.Shader.Compute]
+            func packed(push: Push)
+            {
+                let i = Shader.globalInvocationId().x
+                Shader.buffer!{U32x4}(0, 2, push.target)[i] = spread(push.count) ^ Swag.vecSplat(4_u32)
+                Shader.buffer!{F32x4}(0, 2, push.target)[i + 1] = Swag.vecSplat(push.scale)
+            }
+        """)
+    Swag.require(report.count(.Store) == 2 and report.count(.CompositeConstruct) == 2)
+    let words = report.shaders[0].words.toSlice()
+    var at    = 5_u64
+    while at < words.count
+    {
+        let size = words[at] >> 16
+        if words[at] & 0xFFFF == cast(u32, SpvOp.CompositeConstruct)
+        {
+            Swag.require(size == 7)
+            for lane in 1_u64 until 4
+            {
+                Swag.require(words[at + 3 + lane] == words[at + 3])
+            }
+        }
+
+        at += size
+    }
+}

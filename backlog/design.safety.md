@@ -658,6 +658,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
 - Evidence: a tile of a splitter that is in an array was not looked at, so a turn could give the same tile as the others (`threads.parts_in_array.swg`).
   Splitters in an array are refused now, also when each index is right: each one needs a name of its own.
+- Open: splitters in the named fields of one structure are refused too since then. The loop would have to know that the fields show places that are
+  apart, which only the function that made the structure knows. The planes of `jxr` (`low.swg` of `pixel`) need it: a trusted block until then.
 - Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
   writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Decided: `rendercpu.swg` is cut in what a band reads and one target for each band, and one loop, `TargetPlanes.drawParts`, runs all the
@@ -704,6 +706,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
     of `runDeepBatches` (2) write something that they captured. These calls become loops over `Swag.partsOf`, or get trusted blocks. A type that only its
     module makes, as `WaveCell`, could be a part.
   - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
+  - The areas do not lead to the `Wavefront` any more, only to the values, so that strict code gives them to its lanes
+    (`wavefront.strict.swg` in the tests of `core`).
+  - Next: a function literal that waits is refused, since a type `func` does not say it, and the help asks for `where waits`, which a
+    literal cannot have. The help has to name what works: a method of an interface that says `where waits`, or a call by name.
 - Evidence: `where lends total` alone, which says that the task ends before the call returns, was believed when the body gives `total` to a group of the
   caller. A private function with one clause `lends` also hid from its callers what its body lends of the other parameters
   (`threads.lends_said.swg`). The random programs write both now: without the correction, 194 races of 25 seeds are accepted. The same shapes

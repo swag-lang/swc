@@ -43,9 +43,12 @@ The shared GPU architecture and its validation are documented in the [GPU design
 
 - Tags: #feature #refactor #robustness #memory #gpu #api
 - Evidence: typed output-only dispatch infers its extent. A named typed transform carries disjoint
-  input and output descriptors. Failure-injection tests cover allocation, submission and readback.
-- Next: run the current typed example on both hardware adapters and handle arguments beyond the push
-  constant limit through a checked parameter buffer.
+  input and output descriptors. The named synchronous helpers automatically stage arguments over the
+  device push limit in read-only storage. One- and two-input transforms and in-place dispatch are
+  covered by the same test. The tests verify resource cleanup on parameter descriptor exhaustion,
+  the raw API's size check, pipeline reuse and traced parameter bytes.
+- Next: verify the current typed example and the parameter-buffer test on both hardware adapters.
+  Extend the convenience to Canvas while preserving explicit draw and command-list bindings.
 - Accept a named function at dispatch and draw. Infer the domain only from a unique logical output. Keep
   explicit extents for shine, whose star count differs from the output pixels. Generate parameter
   packing, typed views, descriptor allocation, uploads, workgroup rounding and pipeline reuse. Use a

@@ -69,6 +69,7 @@ struct ComputeDispatchTrace
         stats:        ComputeContextStats // Work done by this call, including on failure.
         barriers:     u64               // Recorded resource transitions.
         copies:       u64               // Recorded buffer-copy commands.
+        parameterBytes: u64             // Bytes uploaded for an oversized named parameter record.
         elapsedNs:    u64               // Host time through cleanup, including any wait.
     }
 }
@@ -181,11 +182,13 @@ impl ComputeContext
     // Runs a named compute function over the elements of its only buffer.
     //
     // The buffer determines the 1D extent. The shader must skip trailing workgroup invocations.
+    // Oversized parameter records may use compiler-generated read-only storage when the device
+    // cannot fit the record in push constants.
     #[Swag.Macro]
     mtd dispatchToBuffer!{T, P}(entry: #code, values: [..] T,
                                 bind: func||(Canvas.Elements!{T})->P) fail
     {
-        try .dispatchBuffer(Swag.Shader.of!{P}(entry), values, bind, try computeOutputWidth(values.count))
+        try .dispatchToBuffer(entry, values, bind, try computeOutputWidth(values.count))
     }
 
     // Runs a named compute function with the buffer binding produced by `bind`.
@@ -196,7 +199,8 @@ impl ComputeContext
                                 bind: func||(Canvas.Elements!{T})->P,
                                 width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
-        try .dispatchBuffer(Swag.shaderOf(entry, P), values, bind, width, height, depth)
+        try .runBufferBytes(Swag.Shader.of!{P}(entry), Slice.asMutableBytes(values), bind,
+                            width, height, depth, preserve: true, allowParameterBuffer: true)
     }
 
     // Runs a compute shader with one read/write storage buffer and waits for the result.
@@ -244,13 +248,15 @@ impl ComputeContext
     // Runs a named compute function once per element of its output slice.
     //
     // The compiler verifies the binding's push constant type. The shader must skip any
-    // trailing workgroup invocations. See [[Gpu.ComputeContext.dispatchTransform]] for the
+    // trailing workgroup invocations. Oversized parameters may use the compiler's storage variant.
+    // See [[Gpu.ComputeContext.dispatchTransform]] for the
     // source snapshot, resource ownership and readback contract.
     #[Swag.Macro]
     mtd transformBuffer!{S, T, P}(entry: #code, source: [..] const S, result: [..] T,
                                  bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P) fail
     {
-        try .dispatchTransform(Swag.Shader.of!{P}(entry), source, result, bind, try computeOutputWidth(result.count))
+        try .runTransform(Swag.Shader.of!{P}(entry), source, result, bind, try computeOutputWidth(result.count),
+                          1, 1, allowParameterBuffer: true)
     }
 
     // Runs a compute shader with a read-only input buffer and a separate output buffer.
@@ -287,7 +293,8 @@ impl ComputeContext
     mtd transformBuffer!{L, R, T, P}(entry: #code, left: [..] const L, right: [..] const R, result: [..] T,
                                     bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P) fail
     {
-        try .dispatchTransform(Swag.Shader.of!{P}(entry), left, right, result, bind, try computeOutputWidth(result.count))
+        try .runBinaryTransform(Swag.Shader.of!{P}(entry), left, right, result, bind, try computeOutputWidth(result.count),
+                                1, 1, allowParameterBuffer: true)
     }
 
     // Runs a compute shader with two read-only inputs and a zeroed output buffer.
@@ -297,6 +304,18 @@ impl ComputeContext
     mtd dispatchTransform!{L, R, T, P}(shader: *const Swag.Shader.Code, left: [..] const L, right: [..] const R,
                                       result: [..] T, bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P,
                                       width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        try .runBinaryTransform(shader, left, right, result, bind, width, height, depth)
+    }
+}
+
+private impl ComputeContext
+{
+    mtd runBinaryTransform!{L, R, T, P}(shader: *const Swag.Shader.Code, left: [..] const L, right: [..] const R,
+                                       result: [..] T, bind: func||(Canvas.ConstElements!{L}, Canvas.ConstElements!{R}, Canvas.Elements!{T})->P,
+                                       width, height, depth: u32, allowParameterBuffer = false) fail
         where .pipelines keeps shader
         where waits
     {
@@ -310,12 +329,14 @@ impl ComputeContext
 
         let device   = try .openedDevice()
         let features = device.features()
-        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        let code     = try selectComputeCode(features, shader, #sizeof(P), allowParameterBuffer)
+        let groups   = try checkComputeDispatch(features, code, code == shader ? #sizeof(P) : #sizeof(u32),
+                                               [width, height, depth])
         discard try computeStorageSize(features, left.count, #sizeof(L))
         discard try computeStorageSize(features, right.count, #sizeof(R))
         discard try computeStorageSize(features, result.count, #sizeof(T))
         .tracePipeline(groups)
-        let pipeline = try .pipelineOf(shader)
+        let pipeline = try .pipelineOf(code)
         .traceStage(.Allocation)
 
         let leftInput = try .prepareInput(device, Slice.asBytes(left))
@@ -325,12 +346,9 @@ impl ComputeContext
         let lhs = try Canvas.ConstElements!{L}.fromDescriptor(leftInput.descriptor)
         let rhs = try Canvas.ConstElements!{R}.fromDescriptor(rightInput.descriptor)
         let bindOutput = func|ref bind, lhs, rhs|(output: Canvas.Elements!{T})->P => bind(lhs, rhs, output)
-        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
+        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
+                            useParameterBuffer: code != shader)
     }
-}
-
-private impl ComputeContext
-{
     mtd prepareInput(device: IDevice, bytes: [..] const u8)->ComputeInputBinding fail
     {
         let buffer = try device.createBuffer({size: bytes.count, usage: .Storage}, bytes)
@@ -340,9 +358,25 @@ private impl ComputeContext
         return {buffer, descriptor}
     }
 
+    #[Swag.Trusted("The byte view stays inside the parameter record and is copied before upload.")]
+    mtd prepareParameters!{P}(device: IDevice, parameters: *const P)->ComputeInputBinding fail
+    {
+        var words: Array!{u32}
+        words.resize((#sizeof(P) + 3) / 4)
+        let bytes = Slice.asMutableBytes(words.toSlice())
+        Slice.copy(bytes, Swag.makeSlice(cast([*] const u8, parameters), #sizeof(P)))
+        let binding = try .prepareInput(device, bytes)
+        if let trace = .trace
+        {
+            trace.parameterBytes = bytes.count
+        }
+
+        return binding
+    }
+
     mtd runBufferBytes!{T, P}(shader: *const Swag.Shader.Code, bytes: [..] u8,
                               bind: func||(Canvas.Elements!{T})->P,
-                              width, height, depth: u32, preserve: bool) fail
+                              width, height, depth: u32, preserve: bool, allowParameterBuffer = false) fail
         where .pipelines keeps shader
         where waits
     {
@@ -362,18 +396,20 @@ private impl ComputeContext
 
         let device   = try .openedDevice()
         let features = device.features()
-        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        let code     = try selectComputeCode(features, shader, #sizeof(P), allowParameterBuffer)
+        let groups   = try checkComputeDispatch(features, code, code == shader ? #sizeof(P) : #sizeof(u32),
+                                               [width, height, depth])
         discard try computeStorageSize(features, bytes.count, 1)
         .tracePipeline(groups)
-        let pipeline = try .pipelineOf(shader)
+        let pipeline = try .pipelineOf(code)
         .traceStage(.Allocation)
 
-        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve)
+        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve, useParameterBuffer: code != shader)
     }
 
     mtd runTransform!{S, T, P, Source, Output}(shader: *const Swag.Shader.Code, source: [..] const Source, result: [..] Output,
                                               bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P,
-                                              width, height, depth: u32) fail
+                                              width, height, depth: u32, allowParameterBuffer = false) fail
         where .pipelines keeps shader
         where waits
     {
@@ -404,22 +440,25 @@ private impl ComputeContext
 
         let device   = try .openedDevice()
         let features = device.features()
-        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        let code     = try selectComputeCode(features, shader, #sizeof(P), allowParameterBuffer)
+        let groups   = try checkComputeDispatch(features, code, code == shader ? #sizeof(P) : #sizeof(u32),
+                                               [width, height, depth])
         discard try computeStorageSize(features, source.count, #sizeof(Source))
         discard try computeStorageSize(features, result.count, #sizeof(Output))
         .tracePipeline(groups)
-        let pipeline = try .pipelineOf(shader)
+        let pipeline = try .pipelineOf(code)
         .traceStage(.Allocation)
 
         let sourceInput = try .prepareInput(device, Slice.asBytes(source))
         defer sourceInput.release(device)
         let input = try Canvas.ConstElements!{S}.fromDescriptor(sourceInput.descriptor)
         let bindOutput = func|ref bind, input|(output: Canvas.Elements!{T})->P => bind(input, output)
-        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false)
+        try .dispatchOutput(device, pipeline, Slice.asMutableBytes(result), bindOutput, groups, preserve: false,
+                            useParameterBuffer: code != shader)
     }
 
     mtd dispatchOutput!{T, P}(device: IDevice, pipeline: PipelineHandle, bytes: [..] u8,
-                              bind: func||(Canvas.Elements!{T})->P, groups: [3] u32, preserve: bool) fail
+                              bind: func||(Canvas.Elements!{T})->P, groups: [3] u32, preserve, useParameterBuffer: bool) fail
         where waits
     {
         let size = bytes.count
@@ -437,7 +476,18 @@ private impl ComputeContext
 
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
-        recordComputeDispatch(ref commands, pipeline, bind({entry.index}), groups)
+        let parameters = bind({entry.index})
+        var parameterBuffer: ComputeInputBinding
+        defer if parameterBuffer.descriptor.isValid() { parameterBuffer.release(device) }
+        if useParameterBuffer
+        {
+            parameterBuffer = try .prepareParameters(device, ref parameters)
+            recordComputeDispatch(ref commands, pipeline, parameterBuffer.descriptor.index, groups)
+        }
+        else
+        {
+            recordComputeDispatch(ref commands, pipeline, parameters, groups)
+        }
         .counters.recordedDispatches += 1
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
@@ -553,6 +603,24 @@ private func computeOutputWidth(count: u64)->u32 fail
     }
 
     return cast(u32, count)
+}
+
+// Named helpers can use the compiler's equivalent storage-backed code on smaller devices.
+private func selectComputeCode(features: DeviceFeatures, shader: *const Swag.ShaderCode, pushSize: u64,
+                               allowParameterBuffer: bool)->*const Swag.ShaderCode fail
+    where result from shader
+{
+    if allowParameterBuffer and pushSize > features.maxPushConstantBytes and
+       shader.stage == .Compute and shader.constantSize == pushSize
+    {
+        if let variant = shader.parameterVariant
+        {
+            discard try computeStorageSize(features, (pushSize + 3) / 4, #sizeof(u32))
+            return variant
+        }
+    }
+
+    return shader
 }
 
 // Checks the dynamic path before a dispatch changes its list.

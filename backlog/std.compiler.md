@@ -1023,6 +1023,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.132 — Keep shader types and resource effects through binding and live replacement
 
 - Tags: #feature #test #safety #gpu #api #compiler
+- Evidence: named compute shaders over the portable 128-byte push budget can carry a storage
+  variant alongside their original typed record. Compiler fixtures validate nested host padding,
+  dynamic indexing, specialization and strict floating point in both entries with spirv-val.
 - Next: In std/modules/compiler/src/semantic/deviceentry.swg and shadercode.swg, preserve the
   declared inputs and outputs for each graphics stage. Use these to reject an incompatible known
   vertex/fragment pair before recording. Add fixtures for equal-sized varyings with incompatible

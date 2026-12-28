@@ -811,7 +811,7 @@ internal impl Renderer
                 body.mask = graph.createTarget("waterline coverage", {d.width, d.height, samples: samples, format: .Rgba8, sampled: true}, descriptors: true)
                 let mask = ref passes.waterlineMask
                 deref mask = {body, try .water.prepareWaterlineMask(.device, samples)}
-                let crossed = graph.addPass("waterline mask")
+                let crossed = graph.addPass("waterline mask", recordSlots: 1)
                 graph.use(crossed, grids[cast(u32, body.simulation.texture.isValid())], .VertexInput)
                 for image in body.columnPass.cascades where image.isValid()
                 {
@@ -829,7 +829,7 @@ internal impl Renderer
 
             let medium = ref passes.waterMedium
             deref medium = {body, try .water.prepareMedium(.device, d.sceneColorDesc.samples)}
-            let shaded = graph.addPass("water camera medium")
+            let shaded = graph.addPass("water camera medium", recordSlots: 1)
             graph.read(shaded, d.sceneColor)
             graph.read(shaded, opaqueColor)
             graph.read(shaded, opaqueDepth)
@@ -862,7 +862,7 @@ internal impl Renderer
                 passes.recorders.add(ref pass.columnPass)
             }
 
-            let shaded = graph.addPass("water surface")
+            let shaded = graph.addPass("water surface", recordSlots: 1)
             graph.read(shaded, d.sceneColor)
             graph.read(shaded, opaqueColor)
             graph.read(shaded, details)
@@ -925,7 +925,7 @@ internal impl Renderer
             .curvature         = me.water.details.curvatureEntry.index
         }
 
-        let projected = graph.addPass("water caustics")
+        let projected = graph.addPass("water caustics", recordSlots: bodies.count <= WaterCausticPass.InlineBodies ? 2 : 1)
         graph.use(projected, depth, .DepthRead)
         graph.write(projected, output)
         graph.read(projected, graph.importTexture("capillary slope differences", .water.details.curvature, .ShaderRead))

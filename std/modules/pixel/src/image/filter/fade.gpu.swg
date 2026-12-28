@@ -6,7 +6,8 @@ public impl Image
 {
     // Blends toward a color and reports the processor used. Alpha is unchanged.
     // Cpu and Auto use the eager implementation. Gpu accepts straight packed integer
-    // formats and a finite factor in [0, 1]. It preserves the input if processing fails.
+    // formats and premultiplied RGBA8, BGRA8 and GrayAlpha8, with a finite factor in [0, 1].
+    // It preserves the input if processing fails.
     mtd fade(color: Color, factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where waits
@@ -17,7 +18,7 @@ public impl Image
             return .Cpu
         }
         try checkFadeFactor(factor)
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .fadePackedOnHardware(color, factor, device)
             return .Gpu
@@ -36,7 +37,7 @@ internal impl Image
         where waits
     {
         try checkFadeFactor(factor)
-        if not .hasFastByteAdjustment()
+        if not .hasFastByteAdjustment() or .alphaMode == .Premultiplied
         {
             try .fadePackedOnDevice(color, factor, device)
             return
@@ -50,7 +51,7 @@ internal impl Image
         where lends me
         where waits
     {
-        try .checkPackedAdjustmentGpu()
+        try .checkPackedAdjustmentGpu(true)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -70,11 +71,13 @@ internal impl Image
         where lends me
         where waits
     {
-        try .checkPackedAdjustmentGpu()
-        var ramp = packedAdjustmentRamp(.pixelFormat)
+        try .checkPackedAdjustmentGpu(true)
+        let associated = .alphaMode == .Premultiplied
+        var ramp = associated ? associatedAdjustmentRamp(.pixelFormat) : packedAdjustmentRamp(.pixelFormat)
         ramp.fade(color, factor)
-        let table = packedAdjustmentTable(ref ramp, perChannel: true)
-        let result = try .mappedPackedCurveGpu(table.toSlice(), device, perChannel: true)
+        let table = associated ? associatedAdjustmentTable(ref ramp, perChannel: true) :
+                                 packedAdjustmentTable(ref ramp, perChannel: true)
+        let result = try .mappedPackedCurveGpu(table.toSlice(), device, perChannel: true, byAlpha: associated)
         Slice.copy(.pixels.toSlice(), result.pixels.toSlice())
     }
 }

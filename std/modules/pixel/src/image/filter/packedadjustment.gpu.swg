@@ -61,7 +61,7 @@ internal func packedAdjustmentTable(ramp: *const Image, perChannel = false)->Arr
     return table
 }
 
-private func associatedAdjustmentRamp(format: PixelFormat)->Image
+internal func associatedAdjustmentRamp(format: PixelFormat)->Image
 {
     var ramp = Image.create(256, 256, format, alphaMode: .Premultiplied)
     let bytes = ramp.pixels.toSlice()
@@ -79,6 +79,24 @@ private func associatedAdjustmentRamp(format: PixelFormat)->Image
     return #move ramp
 }
 
+internal func associatedAdjustmentTable(ramp: *const Image, perChannel = false)->Array!{u32}
+{
+    const Samples = 256_u32 * 256
+    let bytes = ramp.pixels.toSlice()
+    let channels = cast(u32, ramp.pixelFormat.channels())
+    let curves = perChannel ? channels - 1 : 1_u32
+    var colors: Array!{u32}
+    colors.resize(Samples * curves)
+    for channel in curves
+    {
+        for index in Samples
+        {
+            colors[channel * Samples + index] = bytes[index * channels + channel]
+        }
+    }
+    return #move colors
+}
+
 private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjustment, factor: f32, associated: bool)->Array!{u32}
 {
     var ramp = associated ? associatedAdjustmentRamp(format) : packedAdjustmentRamp(format)
@@ -91,19 +109,7 @@ private func packedAdjustmentCurve(format: PixelFormat, adjustment: PackedAdjust
     case .Lightness: ramp.lightness(factor)
     }
 
-    if associated
-    {
-        let bytes = ramp.pixels.toSlice()
-        let channels = cast(u32, format.channels())
-        var colors: Array!{u32}
-        colors.resize(256 * 256)
-        for ref value, index in colors
-        {
-            deref value = bytes[index * channels]
-        }
-        return #move colors
-    }
-    return packedAdjustmentTable(ref ramp)
+    return associated ? associatedAdjustmentTable(ref ramp) : packedAdjustmentTable(ref ramp)
 }
 
 internal impl Image

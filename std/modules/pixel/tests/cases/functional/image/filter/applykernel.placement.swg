@@ -14,7 +14,7 @@ using Core
             for kernel in ByteKernelTestKernels
             {
                 let reference = source.withKernelApplied(kernel)
-                let actual = expect source.withByteKernelAppliedGpu(kernel, device)
+                let actual = expect source.withPackedKernelAppliedGpu(kernel, device)
                 assertByteKernelParity(ref actual, ref reference, ref input, kernel)
                 Swag.require(Slice.equals(source.pixels.toSlice(), input.pixels.toSlice()))
             }
@@ -35,7 +35,7 @@ using Core
 
     for kernel in ByteKernelTestKernels where kernelFiltersAlpha(cast([..] const s32, kernel))
     {
-        let actual = expect hidden.withByteKernelAppliedGpu(kernel, device)
+        let actual = expect hidden.withPackedKernelAppliedGpu(kernel, device)
         Swag.require(Slice.equals(actual.pixels.toSlice(), hidden.pixels.toSlice()))
     }
 
@@ -45,7 +45,7 @@ using Core
     Slice.fill(tie.pixels.toSlice(), 0_u8)
     Slice.storeAt(tie.pixels.toSlice(), 0, 0xFF000000_u32)
     Slice.storeAt(tie.pixels.toSlice(), 8, 0xFF010101_u32)
-    let actual = expect tie.withByteKernelAppliedGpu(.BoxBlur3x3, device)
+    let actual = expect tie.withPackedKernelAppliedGpu(.BoxBlur3x3, device)
     let reference = tie.withKernelApplied(.BoxBlur3x3)
     assertByteKernelParity(ref actual, ref reference, ref tie, .BoxBlur3x3)
     Swag.require(Slice.loadAt!{u32}(actual.pixels.toSlice(), 16) == 0x00010101)

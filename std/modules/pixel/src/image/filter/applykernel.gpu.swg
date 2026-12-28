@@ -26,6 +26,14 @@ private func readByteKernelPixel!{Rgb: bool}(source: Gpu.Canvas.ConstElements!{u
     }
 }
 
+#[Swag.Inline]
+internal func kernelSourceRow(y, radius, row, height: s32)->s32
+    => Math.clamp(y + radius - row, 0, height - 1)
+
+#[Swag.Inline]
+internal func kernelSourceColumn(x, radius, column, width: s32)->s32
+    => Math.clamp(x - radius + column, 0, width - 1)
+
 private func convolvedBytePixel!{Rgb: bool}(push: ByteKernelPush, x, y: s32)->u32
 {
     let radius      = push.size / 2
@@ -36,7 +44,7 @@ private func convolvedBytePixel!{Rgb: bool}(push: ByteKernelPush, x, y: s32)->u3
     for row in push.size
     {
         // The image buffer is bottom-up, while the coefficients start at the top.
-        let sourceY   = Math.clamp(y + radius - row, 0, push.height - 1)
+        let sourceY   = kernelSourceRow(y, radius, row, push.height)
         let sourceRow = sourceY * push.width
         for column in push.size
         {
@@ -46,7 +54,7 @@ private func convolvedBytePixel!{Rgb: bool}(push: ByteKernelPush, x, y: s32)->u3
                 continue
             }
 
-            let sourceX = Math.clamp(x - radius + column, 0, push.width - 1)
+            let sourceX = kernelSourceColumn(x, radius, column, push.width)
             let sample  = readByteKernelPixel!{Rgb}(push.source, cast(u32, sourceRow + sourceX))
             let channels: S32x3 = [cast(s32, sample & 255), cast(s32, (sample >> 8) & 255), cast(s32, (sample >> 16) & 255)]
             if filterAlpha
@@ -182,11 +190,12 @@ public impl Image
 {
     // Convolves the image and returns the compute placement used.
     //
-    // Cpu and Auto use the eager implementation. Gpu accepts the predefined kernels on
-    // straight RGB8, BGR8, RGBA8 and BGRA8. A supplied hardware compute device is borrowed.
-    // The GPU repeats the nearest border sample and preserves center alpha exactly. RGB8,
-    // BGR8 and signed or unnormalized kernels match the CPU exactly. Nonnegative normalized
-    // kernels with alpha stay within one color byte of the CPU. Failure leaves the input intact.
+    // Cpu and Auto use the eager implementation. Gpu accepts predefined kernels on straight
+    // RGB8, BGR8, RGBA8, BGRA8 and Gray or GrayAlpha at 8 or 16 bits. A supplied hardware compute
+    // device is borrowed. The GPU repeats the nearest border sample and preserves center alpha.
+    // Integer gray layouts require strict float32 controls and match the native samples exactly.
+    // RGB8, BGR8 and signed or unnormalized kernels also match the CPU exactly. Nonnegative
+    // normalized RGBA8 and BGRA8 kernels stay within one color byte. Failure leaves the input intact.
     mtd applyKernel(kernel: Kernel, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where ends .pixels
@@ -200,7 +209,14 @@ public impl Image
         }
 
         var result = try .kernelAppliedOnHardware(kernel, device)
-        .applyWorkingImage(ref result)
+        if .pixelFormat.isGrayscale()
+        {
+            Slice.copy(.pixels.toSlice(), result.pixels.toSlice())
+        }
+        else
+        {
+            .applyWorkingImage(ref result)
+        }
         return .Gpu
     }
 
@@ -227,41 +243,52 @@ impl Image
     private mtd const kernelAppliedOnHardware(kernel: Kernel, device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        let push = try .packedByteKernelArgs(kernel)
+        let push = try .packedKernelArgs(kernel)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
             {
                 fail ImageProcessingError{"Image convolution needs a hardware compute device"}
             }
-            return try .convolveBytesGpu(push, borrowed)
+            return try .convolvePackedGpu(push, borrowed)
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return try .convolveBytesGpu(push, owned)
+        return try .convolvePackedGpu(push, owned)
     }
 
-    internal mtd const withByteKernelAppliedGpu(kernel: Kernel, device: Gpu.IDevice)->Image fail
+    internal mtd const withPackedKernelAppliedGpu(kernel: Kernel, device: Gpu.IDevice)->Image fail
         where waits
     {
-        let push = try .packedByteKernelArgs(kernel)
-        return try .convolveBytesGpu(push, device)
+        let push = try .packedKernelArgs(kernel)
+        return try .convolvePackedGpu(push, device)
     }
 
-    private mtd const packedByteKernelArgs(kernel: Kernel)->ByteKernelPush fail
+    private mtd const packedKernelArgs(kernel: Kernel)->ByteKernelPush fail
     {
         try .checkPixelMapCompute()
-        if not .hasStraightByteColors() or .width > 8 * 65535 or .height > 8 * 65535
+        let gray = .pixelFormat.isGrayscale() and .pixelFormat.isNormalizedInteger() and .alphaMode == .Straight
+        if not gray and not .hasStraightByteColors()
         {
-            fail ImageProcessingError{"GPU convolution requires straight packed byte colors within the compute extent"}
+            fail ImageProcessingError{"GPU convolution requires straight packed byte colors or 8- or 16-bit integer gray"}
+        }
+        if .width > 8 * 65535 or .height > 8 * 65535
+        {
+            fail ImageProcessingError{"GPU convolution exceeds the supported compute extent"}
         }
         return try byteKernelArgs(kernel, .width, .height)
     }
 
-    private mtd const convolveBytesGpu(push: ByteKernelPush, device: Gpu.IDevice)->Image fail
+    private mtd const convolvePackedGpu(push: ByteKernelPush, device: Gpu.IDevice)->Image fail
         where waits
     {
+        if .pixelFormat.isGrayscale()
+        {
+            let divisor = push.filterAlpha != 0 and .pixelFormat.hasAlpha() ? -push.divisor : Math.max(push.divisor, 1)
+            return try .convolvePackedGrayGpu(push.weights, push.size, divisor, device)
+        }
+
         if not .pixelFormat.hasAlpha()
         {
             return try .convolvePackedRgbGpu(push, device)

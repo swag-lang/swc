@@ -86,6 +86,30 @@ using Core, Core.Math
     Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
 }
 
+// Odd 8K output keeps the full half-size source. Only its final level needs a separate binding.
+#test
+{
+    var post: PostProcess
+    let bloom = BloomSettings{intensity: 0.025, levels: 6}
+    var limits = DeviceFeatures{maxStorageBufferBytes: 128 * 1024 * 1024, maxDispatchGroups: [480, 270, 1]}
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels[0].width == 3840 and post.levels[0].height == 2160)
+    let finalBytes = 3840_u64 * 2160 * #sizeof(Vector4)
+    let chainBytes = post.chainTexels * #sizeof(Vector4)
+    Swag.require(post.splitBloom and post.bloomOffset == 0 and post.levels.count >= 6)
+    Swag.require(finalBytes <= limits.maxStorageBufferBytes and chainBytes <= limits.maxStorageBufferBytes)
+    Swag.require(finalBytes + chainBytes > limits.maxStorageBufferBytes)
+
+    limits.maxStorageBufferBytes = finalBytes - 1
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+
+    limits.maxStorageBufferBytes = 128 * 1024 * 1024
+    limits.maxDispatchGroups[0] = 479
+    post.prepare(7681, 4321, bloom, limits: ref limits)
+    Swag.require(post.levels.count == 1 and post.chainTexels == 0 and not post.splitBloom)
+}
+
 // An unused pipeline may be unavailable even though the requested effect can draw.
 #test
 {

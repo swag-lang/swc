@@ -107,6 +107,71 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     expect graph.execute(gpu, recorders.toSlice())
 }
 
+// The complete odd-sized chain exceeds the storage range. Splitting the final level
+// preserves the displayed pixels and the stored bloom values. A tighter limit keeps metering.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not PostProcess.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    const Size = 131_u32
+    const FinalBytes = (Size / 2) * (Size / 2) * #sizeof(Vector4)
+    let display = expect gpu.createTarget({width: Size, height: Size})
+    defer gpu.destroyTarget(display)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let paint = PaintPass{pipeline, constants: {inside: {6, 2, 1, 1}, outside: {0.24, 0.19, 0.14, 1},
+                                               rect: {63, 53, 65, 55}}}
+    var settings: RenderSettings
+    settings.bloom = {intensity: 0.25, levels: 5}
+    settings.autoExposure = {enabled: true, adaptationSpeed: 0, localStrength: 0.25}
+
+    var regular: RenderGraph
+    defer regular.release(gpu)
+    showPainted(gpu, ref renderer, ref regular, display, paint, settings, Size)
+    let reference = expect Prism.readTarget(gpu, display)
+    let full = readFloats(gpu, regular.buffer(renderer.post.bloomPass.chain), renderer.post.bloomOffset * #sizeof(Vector4), FinalBytes / 4, .ShaderRead)
+
+    var noBloom = settings
+    noBloom.bloom.intensity = 0
+    showPainted(gpu, ref renderer, ref regular, display, paint, noBloom, Size)
+    let unbloomed = expect Prism.readTarget(gpu, display)
+    Swag.require(reference.pixels.toSlice() != unbloomed.pixels.toSlice())
+
+    let limit = gpu.features().maxStorageBufferBytes
+    defer Gpu.Diagnostics.setStorageBufferLimit(device, limit)
+    Gpu.Diagnostics.setStorageBufferLimit(device, FinalBytes)
+    var bounded: RenderGraph
+    defer bounded.release(gpu)
+    showPainted(gpu, ref renderer, ref bounded, display, paint, settings, Size)
+
+    var output: BufferHandle
+    for resource in bounded.resources where resource.name == "bloom output"
+    {
+        output = resource.buffer
+    }
+
+    Swag.require(output.isValid(), "the final level needs its own binding under the split limit")
+    let split = readFloats(gpu, output, 0, FinalBytes / 4, .ShaderRead)
+    Swag.require(split.toSlice() == full.toSlice())
+    let splitImage = expect Prism.readTarget(gpu, display)
+    Swag.require(splitImage.pixels.toSlice() == reference.pixels.toSlice())
+
+    Gpu.Diagnostics.setStorageBufferLimit(device, 16 * 1024)
+    showPainted(gpu, ref renderer, ref bounded, display, paint, settings, Size)
+    let fallback = expect Prism.readTarget(gpu, display)
+    Swag.require(fallback.pixels.toSlice() == unbloomed.pixels.toSlice())
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // A delayed stage leaves the painted frame available. Metering, bloom and local
 // exposure enter the graph separately as the pipelines they need become ready.
 #[Swag.TestTag("integration.renderer.vulkan")]

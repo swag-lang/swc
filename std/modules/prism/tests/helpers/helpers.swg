@@ -386,17 +386,17 @@ func requireClustersWithin(grid: *const LightGrid)
 }
 
 // Returns `count` floats of `buffer` from byte `offset`, copied through readback memory once
-// the GPU is idle. The buffer rests in the `AnyRead` state, as the render graph leaves it.
-func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u64)->Array!{f32}
+// the GPU is idle. The buffer rests in `state` before and after the copy.
+func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u64, state: Prism.ResourceState = .AnyRead)->Array!{f32}
 {
     let size     = count * #sizeof(f32)
     let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
     defer gpu.destroyBuffer(readback)
 
     var commands: Prism.CommandList
-    commands.barrier(Prism.Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, state, .CopySource))
     commands.copyBuffer(buffer, offset, readback, 0, size)
-    commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, .AnyRead))
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, state))
     let lists: [1] *const Prism.CommandList = [ref commands]
     expect gpu.wait(expect gpu.submit(Prism.SubmitDesc{lists: lists}))
 

@@ -4,7 +4,8 @@
 // The push constants of the bloom shader.
 struct BloomPush
 {
-    tables:  U32x4     // Chain buffer, source texture, float bits of the coarser weight, and the operation (0 down, 1 up).
+    tables:  U32x4     // Chain buffer, source texture, float bits of the coarser weight, and the output selector.
+                      // Zero downsamples, one upsamples into the chain, and a separate output encodes its entry plus one.
     sizes:   S32x4     // Width and height of the level read, then of the level written.
     offsets: U32x4     // First texel of the level read, written and added, then float bits of the added level's weight.
 }
@@ -181,7 +182,8 @@ private func spread!{Weighted: bool}(push: BloomPush)
         result = upsample!{Weighted}(ref push, texel, scale, firstBase)
     }
 
-    writableAt!{F32x4}(push.tables.x)[push.offsets.y + cast(u32, texel.y * push.sizes.z + texel.x)] = [result.x, result.y, result.z, 1]
+    let output = push.tables.w > 1 ? push.tables.w - 1 : push.tables.x
+    writableAt!{F32x4}(output)[push.offsets.y + cast(u32, texel.y * push.sizes.z + texel.x)] = [result.x, result.y, result.z, 1]
 }
 
 #[Swag.Shader.Compute(8, 8)]

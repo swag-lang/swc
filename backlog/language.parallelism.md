@@ -453,27 +453,9 @@ of simplicity when every useful helper needs an unchecked contract.
   no-provider behavior. Empty ranges keep the initial total and do not open a device.
 - Evidence: unsigned `min` and `max` use atomic partition merges on CPU and GPU workgroup partials.
   The initial value participates once. An empty domain leaves it in place.
-- Evidence: `Core.Slice.minMax` returns both signed `s32` extrema from one native or device pass.
-  The checked seeded overload includes its initial bounds once, including for empty input. The GPU
-  path reads eight bytes per workgroup after one copy and wait. Tests distinguish the unseeded empty error from the seeded no-device case.
-- Evidence: `Core.Slice.gather` and `scatter` for `u32` snapshot overlapping
-  read views, reject invalid indices before duplicate scatter destinations, and preserve the
-  output on failure. Successful scatter preserves unselected cells. CPU and Auto run without a
-  driver. The Vulkan provider validates indices and claims destinations in one compute pass, with
-  one submission and one wait. The native, SoftGpu and Vulkan validation fixtures cover overlap,
-  malformed indices, duplicate targets across workgroups, and transactional publication.
-- Evidence: `Core.Slice.stableSortByKey` sorts equal-length disjoint `u32` key and value slices
-  in ascending unsigned order and preserves value order on ties. CPU and Auto run without a driver.
-  The Vulkan provider keeps 32 stable radix partitions resident and publishes both slices after
-  one submission, one wait, and a single readback of the pairs. Fixtures compare ties, unsigned boundaries,
-  partial workgroups and failure cleanup. Use the `sort` mode of the collective benchmark.
-- Evidence: `Core.Slice.histogram` replaces `u32` bin counts with checked exact-index counts.
-  The source length bounds each bin count. Overlap reads the original source. Invalid indices
-  and device failures preserve the bins. Empty input clears them without opening a device.
-  One Vulkan pass increments the private bins atomically and reads the counts and status together
-  after one submission and one wait. Use the histogram mode of the collective benchmark.
-- Next: generalize integer reductions, measure the new collectives physically, and compare
-  group-local accumulation with the current exact-index histogram on skewed data.
+- Next: generalize integer reductions. Collectives without a caller (extrema, gather, scatter,
+  sort, histogram, compaction, prefix sums) were removed on the owner's decision; add one only
+  with a measured use.
 - Specify identity, initial value, empty input, overflow, tie order, permitted floating point variation
   and collision handling per operation. Require explicit atomics or a defined merge for concurrent
   destinations. Support subgroup vote, shuffle and reduction by capability with portable alternatives.

@@ -158,8 +158,11 @@ python tools/tool.py scripts run pixel-compute -bc release --run-arg gpu
 GPU. The two finite extrema include the nominal interval, with the same result for CPU execution.
 
 [[Pixel.Image.inspected]] can render straight RGBA8 and BGRA8 on the GPU, including the individual
-channels, composite, opaque and unmarked luminance views. [[Pixel.ImageHistogram.add]] accepts
-placement when accumulating regions of these byte formats.
+channels, composite, opaque and unmarked luminance views. Straight packed F16 and F32 images support
+the channel, composite and opaque views. Clipping is decided in the original sample domain before
+linear light is shown in sRGB. CPU and GPU agree on all returned bytes, including how undefined
+samples and infinities are displayed. [[Pixel.ImageHistogram.add]] accepts placement when
+accumulating regions of the straight RGBA8 and BGRA8 formats.
 
 [[Pixel.YuvPlanarView.convertToRgb]] and [[Pixel.YuvPlanarView.convertToImage]] use the same
 fixed-point matrix and chroma interpolation on CPU and GPU. A GPU call keeps the input planes

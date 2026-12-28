@@ -41,3 +41,53 @@ using Core
     discard catch source.inspected(settings, .Gpu) into failure
     Swag.require(failure.value() is ImageProcessingError)
 }
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    for format in [PixelFormat.RGBA8, .BGRA8]
+    {
+        let source = grayTieStressImage(format)
+        let settings = ImageInspection{rendition: .Luminance}
+        let native = source.inspected(settings)
+        let actual = expect source.inspectedGpu(settings, device)
+        Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+    }
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    for format in FloatInspectionFormats
+    {
+        for encoding in [ColorEncoding.Srgb, .Linear]
+        {
+            let source = floatInspectionFixture(format, encoding)
+            for rendition in FloatInspectionRenditions
+            {
+                for levels in [ClippingThresholds{}, {0.25, 0.75}, {cast #bit(f32, 0x7FC00000_u32), 0.5}]
+                {
+                    let settings = ImageInspection{rendition: rendition, markClipping: true, thresholds: levels,
+                                                   shadowColor: Color.fromArgb(17_u8, 63_u8, 101_u8, 202_u8),
+                                                   highlightColor: Color.fromArgb(23_u8, 91_u8, 35_u8, 103_u8)}
+                    let native = source.inspected(settings)
+                    let actual = expect source.inspectedGpu(settings, device)
+                    Swag.require(actual.colorEncoding == .Srgb and actual.alphaMode == .Straight)
+                    for pixel in native.pixels.count / 4
+                    {
+                        let at = pixel * 4
+                        Swag.require(Slice.equals(actual.pixels[at until at + 4], native.pixels[at until at + 4]),
+                                     Format.toString("% % % % %", format, encoding, rendition, levels, pixel).toString())
+                    }
+                }
+            }
+
+            let settings = ImageInspection{rendition: .Opaque}
+            let native = source.inspected(settings)
+            let gpu = expect source.inspectedGpu(settings, device)
+            Swag.require(Slice.equals(gpu.pixels.toSlice(), native.pixels.toSlice()))
+        }
+    }
+}

@@ -27,6 +27,18 @@ func verifyVulkanInspection(hardware: bool) fail
             }
         }
     }
+    for format in FloatInspectionFormats
+    {
+        let source = floatInspectionFixture(format, .Linear)
+        for rendition in FloatInspectionRenditions
+        {
+            let settings = ImageInspection{rendition: rendition, markClipping: true, thresholds: {0.25, 0.75}}
+            let native = source.inspected(settings)
+            let actual = try source.inspectedGpu(settings, device)
+            Swag.require(actual.colorEncoding == .Srgb)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), native.pixels.toSlice()))
+        }
+    }
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

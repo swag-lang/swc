@@ -93,11 +93,14 @@ private const ThresholdTolerance = 1.0e-6
 
 internal impl ClippingThresholds
 {
-    #[Swag.Inline]
-    mtd const isShadow(value: f32)->bool => value <= .shadow + ThresholdTolerance
+    mtd const shadowLimit()->f64 => .shadow + ThresholdTolerance
+    mtd const highlightLimit()->f64 => .highlight - ThresholdTolerance
 
     #[Swag.Inline]
-    mtd const isHighlight(value: f32)->bool => value >= .highlight - ThresholdTolerance
+    mtd const isShadow(value: f32)->bool => value <= .shadowLimit()
+
+    #[Swag.Inline]
+    mtd const isHighlight(value: f32)->bool => value >= .highlightLimit()
 
     #[Swag.Inline]
     mtd const isShadowColor(value: PixelValue)->bool => .isShadow(value.r) and .isShadow(value.g) and .isShadow(value.b)

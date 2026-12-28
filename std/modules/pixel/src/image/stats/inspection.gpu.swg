@@ -64,7 +64,7 @@ private func inspectByteImage(push: InspectBytePush)
     push.target[index] = output
 }
 
-private func inspectionColorWord(color: Color)->u32
+internal func inspectionColorWord(color: Color)->u32
 {
     return cast(u32, color.r) | (cast(u32, color.g) << 8) | (cast(u32, color.b) << 16) | (cast(u32, color.a) << 24)
 }
@@ -72,7 +72,8 @@ private func inspectionColorWord(color: Color)->u32
 public impl Image
 {
     // Returns the inspected picture and the processor used. Gpu accepts straight RGBA8 and
-    // BGRA8 with encoded colors, including unmarked luminance and clipping marks in other views.
+    // BGRA8 with unmarked luminance, and straight packed floats for all individual channels,
+    // the composite view and the opaque view.
     mtd const inspected(inspection: ImageInspection, placement: Swag.ComputePlacement,
                         device: maybe *Gpu.VulkanDevice = null)->{image: Image, placement: Swag.ComputePlacement} fail
         where waits
@@ -100,10 +101,20 @@ impl Image
 {
     private mtd const checkInspectionGpu(inspection: ImageInspection) fail
     {
-        try .checkStraightColorCompute()
-        if .colorEncoding == .Linear or (inspection.rendition == .Luminance and inspection.markClipping)
+        if .pixelFormat.isFloat()
         {
-            fail ImageProcessingError{"GPU byte inspection needs encoded samples and unmarked luminance"}
+            try .checkPixelMapCompute()
+            if .alphaMode != .Straight or inspection.rendition == .Luminance
+            {
+                fail ImageProcessingError{"GPU float inspection needs straight samples and a channel, composite or opaque view"}
+            }
+            return
+        }
+
+        try .checkStraightColorCompute()
+        if inspection.rendition == .Luminance and inspection.markClipping
+        {
+            fail ImageProcessingError{"GPU byte luminance inspection needs clipping marks disabled"}
         }
     }
 
@@ -111,6 +122,11 @@ impl Image
         where waits
     {
         try .checkInspectionGpu(inspection)
+        if .pixelFormat.isFloat()
+        {
+            return try .inspectedFloatGpu(inspection, device)
+        }
+
         var push = InspectBytePush{width: cast(u32, .width), height: cast(u32, .height),
                                    blueFirst: .pixelFormat == .BGRA8 ? 1_u32 : 0_u32,
                                    rendition: inspection.rendition, firstHighlight: 256,
@@ -126,7 +142,7 @@ impl Image
         defer if ties.handle.id { releaseImageComputeBuffer(device, ties) }
         if inspection.rendition == .Luminance
         {
-            let bits = byteLumaTies()
+            let bits = byteLumaTies(forGrayStorage: true)
             let bytes = Slice.asBytes(bits)
             ties = try createImageComputeBuffer(device, bytes.count, bytes)
             push.ties = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(ties.descriptor)

@@ -1341,11 +1341,10 @@ You are the coordinator. Spawn three implementation agents when capacity permits
 workers and take the remaining work yourself if necessary. Assign disjoint files before each
 round. Start these three jobs together.
 
-1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Begin with
-   std.compiler.131 and name-resolution fixtures. Then preserve typed bindings and effects in
-   std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases. Group attributes and
-   intrinsics in Swag.Shader, separate from Gpu and Gpu.Canvas. Plan the migration of the old
-   Swag.Shader attribute with every consumer before changing its meaning.
+1. Compiler agent. Own std/modules/compiler and runtime shader declarations. Extend the typed
+   bindings and effects in std.compiler.132. Keep F32x3 and the other Core.Math.Simd aliases.
+   Keep shader attributes, types and intrinsics in Swag.Shader, and the execution services in
+   Gpu and Gpu.Canvas.
 2. GPU agent. Own std/modules/gpu and the Fluid fixtures. Start with design.gpu.013. Check one
    writer per valid cell, especially 480 by 270 with groups of 8 by 8. Measure actual barriers,
    copies and waits. Extract the windowless dispatch service in design.gpu.014, then implement

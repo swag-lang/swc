@@ -18,7 +18,7 @@ The shared GPU architecture and its validation are documented in the [GPU design
   [Pixel operations](std.pixel.md) and [codec stages](std.pixel.image.md).
 - Phase 0: establish reference outputs and access counts in design.gpu.013. Start the Pixel inventory in
   std.pixel.059 immediately.
-- Phase 1: migrate shader symbols in std.compiler.131. Phase 2: preserve signatures in std.compiler.132
+- Phase 2: complete signature and stage checks in std.compiler.132
   and use them for standalone and Canvas calls in design.gpu.014. Exercise the first Pixel filter without
   creating a window.
 - Phase 3: implement the placement contract in language.parallelism.019 and dual compilation in

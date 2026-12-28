@@ -1084,36 +1084,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: make the lookup of a runtime source stop at the runtime.
 - Done when: the script compiles, and a test declares a structure with the name of one of the runtime.
 
-### std.compiler.131 — Unify shader declarations and intrinsics under Swag.Shader
-
-- Tags: #refactor #design #api #language #compiler #tooling
-- Next: Inventory runtime/attributes.swg, runtime/gpu.swg and all compiler lookups of Swag.Shader,
-  Swag.Gpu and shaderOf. Add resolution tests for the existing Shader attribute colliding with the new
-  namespace and for importing Gpu alongside Swag.Shader.
-- Use Swag.Shader for attributes, shader-only types and intrinsics. Leave IDevice and Canvas in Gpu.
-  Preserve Core.Math.Simd aliases such as F32x3 = #simd [3] f32 without adding built-in types. With using
-  Swag, target #[Shader.Compute(8, 8)] for Shader(.Compute) plus Workgroup, Shader.Vertex, Fragment, Task
-  and Mesh. Preserve explicit group sizes, field locations, interpolation, Position, Flat, StageInput,
-  Specialize and EarlyDepthTest. Verify short names with using Swag.Shader and diagnose ambiguous
-  imports.
-- Move globalInvocationId, barriers, atomics, resource operations and ImageFormat together. Consider
-  Shader.Code, Shader.Stage and Shader.of for reflection. Check collisions before fixing spellings.
-  Migrate by symbol including generated sources, compiler bootstrap, runtime mirrors, Prism variants,
-  Pixel, GUI live compilation, examples and tests. If the names cannot coexist, coordinate the bootstrap
-  and provide an actionable migration diagnostic. Update reference, formatter, VSCode, cache identity and
-  shader documentation.
-- Done when: all 13 compute and six fragment entries of examples/scripts/shaders.swgs compile, generated
-  variants and explicit task/mesh tests pass, old spellings are migrated or diagnosed, and stage, layout
-  and specialization metadata agree before and after the migration.
-- Related: std.compiler.132, design.gpu.012
-
 ### std.compiler.132 — Keep shader types and resource effects through binding and live replacement
 
 - Tags: #feature #test #safety #gpu #api #compiler
-- Next: In std/modules/compiler/src/semantic/shadercode.swg preserve a named entry’s signature until the
-  call is checked. Generate a manifest alongside ShaderCode and its CodeRecord mirror. Test
-  canvas.dispatch(press, push, width, FlowHeight) and canvas.draw(display, push) with valid and invalid
-  arguments.
+- Next: In std/modules/compiler/src/semantic/deviceentry.swg and shadercode.swg, preserve the
+  declared inputs and outputs for each graphics stage. Use these to reject an incompatible known
+  vertex/fragment pair before recording. Add fixtures for equal-sized varyings with incompatible
+  locations, types or interpolation, and matching stages with a renamed interface structure.
 - Describe stage, root parameter roles, field offsets, sizes, strides, formats, mutability,
   specialization, capabilities, workgroup and source locations. Infer actual read, write, atomic and
   unknown effects per reachable resource through specialized callees. Produce host packing and SPIR-V
@@ -1127,7 +1104,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: wrong stage, missing resource, wrong format and unrelated same-size arguments fail before
   submission. Static calls point to the source argument. Dynamic and hot reload tests exercise both
   compatible and incompatible layouts, including a changed loaded helper.
-- Related: std.compiler.131, design.gpu.014, design.gpu.015
+- Related: design.gpu.014, design.gpu.015
 
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 

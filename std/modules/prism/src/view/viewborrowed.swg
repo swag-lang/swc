@@ -20,9 +20,7 @@ internal struct BorrowedView
     scene:             Scene
     worlds:            ViewWorlds
     output:            ViewOutput
-    pickReadback:      PickReadback
-    pickSerial:        u64
-    pickResult:        ViewPick
+    pickCopy:          ViewPickCopy
     targets:           [ViewTargetExchange.Slots] BorrowedViewTarget
     exchange:          ViewTargetExchange
     graphicsCompleted: Swag.AtomicValue!{u64}
@@ -139,8 +137,7 @@ internal impl BorrowedView
         Swag.require(draining.ready, "release every borrowed Prism frame before closing its view")
         let gpu: Gpu.IDevice = .backend
         catch gpu.wait(draining.ticket)
-        catch gpu.wait(.pickReadback.ticket)
-        gpu.destroyBuffer(.pickReadback.buffer)
+        .pickCopy.release(gpu)
         for slot in .targets where slot.target.isValid()
         {
             gpu.destroyTarget(slot.target)
@@ -225,10 +222,9 @@ internal impl BorrowedView
                 view.scene = null
                 .scene     = #move deref scene
                 Memory.delete(scene)
-                if .pickReadback.ticket.isValid()
+                if .pickCopy.pending()
                 {
-                    .pickResult.available = false
-                    .pickResult.inBounds  = false
+                    .pickCopy.cancel()
                 }
 
                 .exchange.discardReady()
@@ -377,16 +373,9 @@ internal impl BorrowedView
 
     private mtd finishPick(view: *View, gpu: IDevice, completed: u64)
     {
-        if not .pickReadback.ticket.isValid() or .pickReadback.ticket.value > completed
+        if not .pickCopy.pending() or .pickCopy.readback.ticket.value > completed
         {
             return
-        }
-
-        var result = .pickResult
-        defer
-        {
-            .pickReadback.ticket = {}
-            view.publishPick(.pickSerial, result)
         }
 
         scope
@@ -394,29 +383,16 @@ internal impl BorrowedView
             Sync.scopedLock(ref view.mutex)
             if view.scene
             {
-                result.available = false
-                result.inBounds  = false
+                .pickCopy.cancel()
             }
         }
 
-        if not result.available
-        {
-            return
-        }
-
-        result.surface = catch .pickReadback.read(gpu)
-        {
-            result.available = false
-            result.inBounds  = false
-            return
-        }
-
-        result.hit = result.surface.isValid()
+        .pickCopy.publish(view, gpu)
     }
 
     private mtd startPick(view: *View)
     {
-        if .pickReadback.ticket.isValid()
+        if .pickCopy.pending()
         {
             return
         }
@@ -445,19 +421,11 @@ internal impl BorrowedView
         {
             for ref rendered in published.recent where rendered.request.serial == pick.frame
             {
-                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickReadback)
+                result = pickRenderedFrame(ref .renderer, ref .worlds, not .scene.animations.isEmpty(), rendered, pick, readback: ref .pickCopy.readback)
                 break
             }
         }
 
-        if .pickReadback.ticket.isValid()
-        {
-            .pickSerial = pick.serial
-            .pickResult = result
-        }
-        else
-        {
-            view.publishPick(pick.serial, result)
-        }
+        .pickCopy.offer(view, pick.serial, result)
     }
 }

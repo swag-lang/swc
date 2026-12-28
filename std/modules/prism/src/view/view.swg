@@ -1004,6 +1004,7 @@ internal impl View
         var worlds:        ViewWorlds
         var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
+        var pickCopy:      ViewPickCopy
         var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
@@ -1043,6 +1044,7 @@ internal impl View
             output.presenting.wait()
             paneDevice.release(ref renderer, device)
             output.published.notifier.close()
+            pickCopy.release(device)
             output.published.readback.release(device)
         }
 
@@ -1066,7 +1068,9 @@ internal impl View
             }
 
             var woke = true
-            if output.published.notifier.signaledTicket() == observed or renderer.hasFrameInFlight()
+            let notified = output.published.notifier.signaledTicket()
+            let pickReady = pickCopy.pending() and notified >= pickCopy.readback.ticket.value
+            if not pickReady and (notified == observed or renderer.hasFrameInFlight())
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -1086,6 +1090,39 @@ internal impl View
             }
 
             let signaled = output.published.notifier.signaledTicket()
+            if pickCopy.pending()
+            {
+                var failed = false
+                catch output.published.notifier.check("wait for a pick copy", pickCopy.readback.ticket.value)
+                {
+                    failed = true
+                }
+
+                if failed or signaled >= pickCopy.readback.ticket.value
+                {
+                    renderer.finishFrames()
+                    output.presenting.wait()
+                    if failed
+                    {
+                        pickCopy.cancel()
+                    }
+                    else
+                    {
+                        Sync.scopedLock(ref view.mutex)
+                        if view.scene
+                        {
+                            pickCopy.cancel()
+                        }
+                    }
+
+                    pickCopy.publish(view, device)
+                    if failed
+                    {
+                        pickCopy.release(device)
+                    }
+                }
+            }
+
             if signaled != observed and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()
@@ -1143,9 +1180,19 @@ internal impl View
                 }
 
                 pickRequests.clear()
-                for pending in view.picks where not pending.ready
+                if pickCopy.pending()
                 {
-                    pickRequests.add(pending.request)
+                    if newScene
+                    {
+                        pickCopy.cancel()
+                    }
+                }
+                else
+                {
+                    for pending in view.picks where not pending.ready
+                    {
+                        pickRequests.add(pending.request)
+                    }
                 }
 
                 requested = view.requested
@@ -1247,16 +1294,27 @@ internal impl View
             {
                 let published = ref output.published
                 var result    = ViewPick{frameRequest: published.recent[published.latest].request.serial}
-                if not newScene
+                var canRead = true
+                catch published.notifier.check("start a pick copy")
+                {
+                    canRead = false
+                }
+
+                if not newScene and canRead
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
-                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick)
+                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick, ref pickCopy.readback)
                         break
                     }
                 }
 
-                view.publishPick(pick.serial, result)
+                pickCopy.offer(view, pick.serial, result)
+                if pickCopy.pending()
+                {
+                    published.notifier.watch(TargetReadback.Slots, pickCopy.readback.ticket)
+                    break
+                }
             }
 
             // Release the overlays no longer drawn, and remember the new ones.

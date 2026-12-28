@@ -19,7 +19,67 @@ private struct ViewFrameRecord
     hasStats:         bool
 }
 
-#assert(TargetReadback.Slots <= Gpu.VulkanFrameNotifier.MaxSlots)
+// Owns one queued pick copy and the metadata to publish when it retires.
+internal struct ViewPickCopy
+{
+    readback: PickReadback
+    serial:   u64
+    result:   ViewPick
+}
+
+internal impl ViewPickCopy
+{
+    mtd const pending()->bool => .readback.ticket.isValid()
+
+    mtd offer(view: *View, serial: u64, result: ViewPick)
+    {
+        if .pending()
+        {
+            .serial = serial
+            .result = result
+        }
+        else
+        {
+            view.publishPick(serial, result)
+        }
+    }
+
+    mtd cancel()
+    {
+        .result.available = false
+        .result.inBounds  = false
+    }
+
+    mtd publish(view: *View, device: IDevice)
+    {
+        defer
+        {
+            .readback.ticket = {}
+            view.publishPick(.serial, .result)
+        }
+
+        if .result.available
+        {
+            .result.surface = catch .readback.read(device)
+            {
+                .cancel()
+                return
+            }
+
+            .result.hit = .result.surface.isValid()
+        }
+    }
+
+    mtd release(device: IDevice)
+    {
+        catch device.wait(.readback.ticket)
+        device.destroyBuffer(.readback.buffer)
+        .readback.ticket = {}
+        .readback.buffer = {}
+    }
+}
+
+#assert(TargetReadback.Slots < Gpu.VulkanFrameNotifier.MaxSlots)
 
 // What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
 // picks.
@@ -384,7 +444,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
                                 pick: PickRequest,
-                                readback: maybe *PickReadback = null)->ViewPick
+                                readback: *PickReadback)->ViewPick
     where ends worlds.pose.players
 {
     let request = ref rendered.request
@@ -437,30 +497,12 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     renderer.settings = request.settings
-    if readback
-    {
-        catch renderer.beginPickPixel(unwrap world, request.camera, width, height, x, y, readback)
-        {
-            result.available = false
-            result.inBounds  = false
-        }
-
-        return result
-    }
-
-    result.surface = catch renderer.pickPixel(unwrap world,
-                                                 request.camera,
-                                                 width,
-                                                 height,
-                                                 x,
-                                                 y)
+    catch renderer.beginPickPixel(unwrap world, request.camera, width, height, x, y, readback)
     {
         result.available = false
         result.inBounds  = false
-        return result
     }
 
-    result.hit = result.surface.isValid()
     return result
 }
 

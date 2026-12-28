@@ -654,6 +654,19 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     Swag.require(otherPane.available and not otherPane.inBounds and not otherPane.hit)
     Swag.require(view.pickFrame(36, 18, second).hit)
 
+    // The notifier also retires consecutive pick copies when no new frame is requested.
+    let queued = [view.requestPick(36, 18, second), view.requestPick(37, 18, second)]
+    for serial in queued
+    {
+        var hit: ViewPick
+        Threading.waitUntil("the queued pane pick completes", func|view, serial, ref hit|()->bool
+        {
+            return view.takePick(serial, ref hit)
+        })
+
+        Swag.require(hit.hit and hit.frameRequest == second)
+    }
+
     let orthographic = displayPanes(view, camera, [{left, .Top}, {right, .Front}])
     let noCamera = view.pickFrame(24, 18, orthographic)
     Swag.require(noCamera.available and not noCamera.inBounds and not noCamera.hit)

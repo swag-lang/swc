@@ -32,6 +32,7 @@ struct ShallowWaterDesc
         west, east:    ShallowWaterBoundary     // Boundaries at minimum and maximum X.
         north, south:  ShallowWaterBoundary     // Boundaries at minimum and maximum Z.
         dryingTime:    f32                      // E-folding time of residual surface wetness, in seconds. Zero disables wetting.
+        reconstructWaves: bool                  // Use limited wave reconstruction and a two-stage time step in wet reaches.
     }
 }
 
@@ -52,7 +53,8 @@ struct ShallowWaterSample
 //
 // The simulation integrates the nonlinear shallow-water equations on square cells. It uses
 // hydrostatic reconstruction at steps in the bed, a local Lax–Friedrichs flux, and a time step
-// limited by wave speed. Foam shares the conservative water flux, gains coverage at hydraulic
+// limited by wave speed. With `reconstructWaves`, wet reaches use limited face reconstruction
+// and a two-stage Runge–Kutta step. Foam shares the conservative water flux, gains coverage at hydraulic
 // fronts and decays with time. Coordinates and heights use world meters and durations use seconds.
 #[Swag.Opaque, Swag.NoCopy]
 struct ShallowWater
@@ -61,6 +63,7 @@ struct ShallowWater
     bed:           Array!{f32}
     cells:         Array!{Vector4}     // Depth, X and Z discharge, and foam mass per unit area.
     next:          Array!{Vector4}
+    stage:         Array!{Vector4}
     clock:         f64
     requestedTime: f64
     previousTime:  f64
@@ -79,6 +82,12 @@ private struct ShallowWaterFlux
     contactFoam:  f32     // Positive on the near side, negative on the far side.
 }
 
+private struct ShallowWaterFaces
+{
+    near, far: Vector4
+    usable:    bool
+}
+
 internal struct ShallowWaterBudget
 {
     substeps:      u64
@@ -86,6 +95,7 @@ internal struct ShallowWaterBudget
     outflow:       f64    // Volume leaving the grid, in cubic meters.
     depthRestored: f64    // Volume added by clamping negative depth to zero.
     dryLoss:       f64    // Positive volume discarded below the dry threshold.
+    reconstructionFallbacks: u64
 }
 
 private impl ShallowWaterBudget
@@ -265,7 +275,50 @@ private impl ShallowWater
                {h, velocity(interior).x * h, discharge, foam}
     }
 
-    mtd sweep(axis: u32, scale: f32, budget: maybe *ShallowWaterBudget)
+    // Extrapolate a cell-average quadratic to the two faces, limiting each
+    // increment against both neighbors and flattening local extrema.
+    func faceOffsets(back, forward: f32)->Vector2
+    {
+        let lower  = Math.min(back, forward)
+        let upper  = Math.max(back, forward)
+        const Third = 1.0_f32 / 3
+        const Sixth = 1.0_f32 / 6
+        let near   = back * Third + forward * Sixth
+        let far    = back * Sixth + forward * Third
+        if lower > 0
+        {
+            return {Math.min(near, lower), Math.min(far, lower)}
+        }
+
+        if upper < 0
+        {
+            return {Math.max(near, upper), Math.max(far, upper)}
+        }
+
+        return {}
+    }
+
+    func reconstructFaces(a, b, c: Vector4, riseBefore, riseAfter, cellSize: f32)->ShallowWaterFaces
+    {
+        let maxRise = 0.5 * ContactSlope * cellSize
+        if Math.min(Math.min(a.x, b.x), c.x) <= 2 * Thin or
+           Math.max(Math.abs(riseBefore), Math.abs(riseAfter)) > maxRise
+        {
+            return {}
+        }
+
+        // Limit free-surface elevation relative to this cell's bed. A resting
+        // lake therefore retains the original hydrostatic pressure balance.
+        let surface = faceOffsets((b.x - a.x) + riseBefore, (c.x - b.x) + riseAfter)
+        let qx      = faceOffsets(b.y - a.y, c.y - b.y)
+        let qz      = faceOffsets(b.z - a.z, c.z - b.z)
+        let near    = b.x - Math.clamp(surface.x, -0.4 * b.x, 0.4 * b.x)
+        let far     = b.x + Math.clamp(surface.y, -0.4 * b.x, 0.4 * b.x)
+        return {{near, b.y - qx.x, b.z - qz.x, b.w * (near / b.x)},
+                {far, b.y + qx.y, b.z + qz.y, b.w * (far / b.x)}, true}
+    }
+
+    mtd sweep!{Reconstruct: bool}(axis: u32, scale: f32, seconds: f64, budget: maybe *ShallowWaterBudget)
     {
         let width       = cast(u64, .desc.width)
         let height      = cast(u64, .desc.height)
@@ -276,20 +329,60 @@ private impl ShallowWater
         let start       = axis == 0 ? .desc.west : .desc.north
         let stop        = axis == 0 ? .desc.east : .desc.south
         let alongOrigin = axis == 0 ? .desc.origin.y : .desc.origin.x
-        let phase0      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, start.period)) / start.period
-        let phase1      = Math.ConstF64.TwoPi * Math.wrap(.clock, 0_f64, cast(f64, stop.period)) / stop.period
+        let phase0      = Math.ConstF64.TwoPi * Math.wrap(seconds, 0_f64, cast(f64, start.period)) / start.period
+        let phase1      = Math.ConstF64.TwoPi * Math.wrap(seconds, 0_f64, cast(f64, stop.period)) / stop.period
         let area        = cast(f64, .desc.cellSize) * .desc.cellSize
         for along in alongCount
         {
             let at       = alongOrigin + (cast(f64, along) + 0.5) * .desc.cellSize
             var i        = along * alongStride
-            let first    = exterior(start, .cells[i], .bed[i], at, phase0, 1, axis)
-            let entrance = flux(first, .cells[i], .bed[i], .bed[i], .desc.cellSize, axis)
+            var edge     = .cells[i]
+            var first    = exterior(start, edge, .bed[i], at, phase0, 1, axis)
+            var left: ShallowWaterFaces
+            #static if Reconstruct
+            {
+                if not start.open and lineCount > 1
+                {
+                    let neighbor = i + lineStride
+                    left = reconstructFaces(first, edge, .cells[neighbor], 0, .bed[neighbor] - .bed[i], .desc.cellSize)
+                    if left.usable
+                    {
+                        edge  = left.near
+                        first = exterior(start, edge, .bed[i], at, phase0, 1, axis)
+                    }
+                }
+            }
+
+            let entrance = flux(first, edge, .bed[i], .bed[i], .desc.cellSize, axis)
             .next[i] += corrected(entrance.transfer, entrance.farPressure, axis) * scale
-            for _ in lineCount - 1
+            for faceIndex in lineCount - 1
             {
                 let j    = i + lineStride
-                let face = flux(.cells[i], .cells[j], .bed[i], .bed[j], .desc.cellSize, axis)
+                var face: ShallowWaterFlux
+                #static if Reconstruct
+                {
+                    // Closed walls supply a mirrored cell. Open boundaries retain their original fluxes.
+                    var right: ShallowWaterFaces
+                    let rise = .bed[j] - .bed[i]
+                    if faceIndex + 2 < lineCount
+                    {
+                        let neighbor = j + lineStride
+                        right = reconstructFaces(.cells[i], .cells[j], .cells[neighbor], rise, .bed[neighbor] - .bed[j], .desc.cellSize)
+                    }
+                    else if not stop.open
+                    {
+                        let ghost = exterior(stop, .cells[j], .bed[j], at, phase1, -1, axis)
+                        right = reconstructFaces(.cells[i], .cells[j], ghost, rise, 0, .desc.cellSize)
+                    }
+
+                    face = left.usable and right.usable ? flux(left.far, right.near, .bed[i], .bed[j], .desc.cellSize, axis)
+                                                       : flux(.cells[i], .cells[j], .bed[i], .bed[j], .desc.cellSize, axis)
+                    left = right
+                }
+                else
+                {
+                    face = flux(.cells[i], .cells[j], .bed[i], .bed[j], .desc.cellSize, axis)
+                }
                 .next[i] -= corrected(face.transfer, face.nearPressure, axis) * scale
                 .next[j] += corrected(face.transfer, face.farPressure, axis) * scale
                 if face.contactFoam != 0
@@ -301,8 +394,17 @@ private impl ShallowWater
                 i = j
             }
 
-            let last = exterior(stop, .cells[i], .bed[i], at, phase1, -1, axis)
-            let exit = flux(.cells[i], last, .bed[i], .bed[i], .desc.cellSize, axis)
+            edge = .cells[i]
+            #static if Reconstruct
+            {
+                if not stop.open and left.usable
+                {
+                    edge = left.far
+                }
+            }
+
+            let last = exterior(stop, edge, .bed[i], at, phase1, -1, axis)
+            let exit = flux(edge, last, .bed[i], .bed[i], .desc.cellSize, axis)
             .next[i] -= corrected(exit.transfer, exit.nearPressure, axis) * scale
             if let measured = budget
             {
@@ -312,15 +414,78 @@ private impl ShallowWater
         }
     }
 
+    mtd fluxStep!{Reconstruct: bool}(scale: f32, time: f64, budget: maybe *ShallowWaterBudget)
+    {
+        Slice.copy(.next.toSlice(), .cells.toSlice())
+        .sweep!{Reconstruct}(0, scale, time, budget)
+        .sweep!{Reconstruct}(1, scale, time, budget)
+    }
+
+    mtd const validWaveStage()->bool
+    {
+        for state in .next
+        {
+            if not (state.x >= 0 and Math.isFinite(state.x) and Math.isFinite(state.y) and Math.isFinite(state.z) and Math.isFinite(state.w))
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    mtd tryReconstructStep(seconds, scale: f32, budget: maybe *ShallowWaterBudget)->bool
+    {
+        var stageBudget: ShallowWaterBudget
+        let measured = budget ? ref stageBudget : null
+        .fluxStep!{true}(scale, .clock, measured)
+        if not .validWaveStage()
+        {
+            return false
+        }
+
+        // The second flux uses the fully advanced predictor and the forcing at
+        // the end of the step. The final state is the average with the original.
+        swap(ref .cells, ref .next)
+        swap(ref .next, ref .stage)
+        .fluxStep!{true}(scale, .clock + seconds, measured)
+        swap(ref .cells, ref .stage)
+        for ref cell, i in .next
+        {
+            deref cell = cell * 0.5 + .cells[i] * 0.5
+        }
+
+        // Reject the whole high-order step if it would make a negative depth.
+        // Recomputing both sweeps keeps the fallback conservative at every face.
+        if not .validWaveStage()
+        {
+            return false
+        }
+
+        if let total = budget
+        {
+            total.inflow  += stageBudget.inflow * 0.5
+            total.outflow += stageBudget.outflow * 0.5
+        }
+
+        return true
+    }
+
     mtd step(seconds: f32, budget: maybe *ShallowWaterBudget)
     {
         let width = cast(u64, .desc.width)
         let count = .cells.count
         let inverseCellSize = 1 / .desc.cellSize
         let scale = seconds * inverseCellSize
-        Slice.copy(.next.toSlice(), .cells.toSlice())
-        .sweep(0, scale, budget)
-        .sweep(1, scale, budget)
+        if not .desc.reconstructWaves or not .tryReconstructStep(seconds, scale, budget)
+        {
+            if let measured = budget where .desc.reconstructWaves
+            {
+                measured.reconstructionFallbacks += 1
+            }
+
+            .fluxStep!{false}(scale, .clock, budget)
+        }
 
         let decay = Math.exp(-seconds / .desc.foamLifetime)
         let area  = cast(f64, .desc.cellSize) * .desc.cellSize
@@ -473,6 +638,10 @@ impl ShallowWater
         result.bed.add(bed)
         result.cells.resize(count)
         result.next.resize(count)
+        if desc.reconstructWaves
+        {
+            result.stage.resize(count)
+        }
         if desc.dryingTime > 0
         {
             result.wetness.resize(count)

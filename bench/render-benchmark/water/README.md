@@ -96,3 +96,43 @@ The adaptive clock, driven by 60 Hz frame arrivals, used 827, 827, 961 and 1,923
 16, 32, 64 and 128 cells. At 32 cells it retained 58.00% after one period and 19.42% after three.
 The forced channel also gives identical depth, discharge, foam and wetness at common solver times
 under 24, 60 and 120 Hz arrivals and jitter including a 710 ms delay.
+
+## Limited shallow-wave reconstruction
+
+`--reconstruct-waves` selects limited quadratic face values for free surface and discharge with
+SSP-RK2 for the flux update. Reconstruct closed walls with a reflected exterior state. The
+hydrostatic flux uses the original cell values near dry fronts, steep bed steps and open boundaries.
+A negative depth or nonfinite state in the trial update causes both
+directions to rerun from the original state with the first-order flux. The default simulation
+continues to use the first-order scheme. The reconstructed scheme needs one extra CPU grid of
+16 bytes per cell.
+
+The 60 Hz standing-wave test gave these median solver times across five native Release runs on
+the same Linux AMD EPYC 7763 host. Phase error is the absolute error of the first zero crossing,
+as a fraction of a wave period.
+
+| Flux update | Cells | Solver ms | Retained at one period | Retained at three periods | Phase error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First order | 32 | 5.21 | 56.92% | 18.41% | 0.1209% |
+| First order | 64 | 9.82 | 77.47% | 46.51% | 0.0213% |
+| Reconstructed | 32 | 11.44 | 99.42% | 98.25% | 0.0229% |
+| Reconstructed | 64 | 21.13 | 99.94% | 99.79% | 0.0039% |
+
+Run `python3 bench/render-benchmark/water/standing-wave-model.py` with NumPy to isolate the
+flux, time integrator and wall changes in a double-precision flat basin. The 32-cell baseline
+retains 56.92% of the mode after one period. HLL on the same constant states and Euler steps
+retains 56.96%, and SSP-RK2 on the original flux retains 53.98%. Linear reconstruction with
+Euler grows the 64-cell mode to 111.96% after three periods. With SSP-RK2, the quadratic
+reconstruction and mirrored walls retain 98.24% after three periods at 32 cells. This model
+covers fully wet one-dimensional flow. The native tests also check non-flat beds, dry fronts,
+inlet and outlet budgets, and foam transport.
+
+For a fixture comparison, replay the last frame of the Alder Lake shot after its prescribed
+disturbance, then use a second output directory and append `--run-arg=--reconstruct-waves`.
+
+```sh
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/alder-lake.gltf \
+  --run-arg /path/to/benchmark-output \
+  --run-arg lake --run-arg 960 --run-arg 0 --run-arg 65 --run-arg=--snapshot --run-arg=--physics-clock
+```

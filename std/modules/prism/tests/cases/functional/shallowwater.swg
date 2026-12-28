@@ -126,36 +126,40 @@ using Core, Core.Math
         deref height = -0.60
     }
 
-    var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
-                                                 west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
-                                                bed)
-    var originalFoam   = 0.0_f32
-    var originalMoment = 0.0_f32
-    for ref cell, i in simulation.cells
+    for reconstructWaves in [false, true]
     {
-        cell.y = Speed * cell.x
-        let x = i % Width
-        if x >= 18 and x < 24
+        var simulation = expect ShallowWater.create({width: Width, height: Height, cellSize: 0.18, drag: 0, foamLifetime: 3,
+                                                     reconstructWaves: reconstructWaves,
+                                                     west: {open: true, inwardSpeed: Speed}, east: {open: true, transmissive: true}},
+                                                    bed)
+        var originalFoam   = 0.0_f32
+        var originalMoment = 0.0_f32
+        for ref cell, i in simulation.cells
         {
-            cell.w         = 0.65 * cell.x
-            originalFoam   += cell.w
-            originalMoment += cast(f32, x) * cell.w
+            cell.y = Speed * cell.x
+            let x = i % Width
+            if x >= 18 and x < 24
+            {
+                cell.w         = 0.65 * cell.x
+                originalFoam   += cell.w
+                originalMoment += cast(f32, x) * cell.w
+            }
         }
-    }
 
-    expect simulation.advance(1.05)
-    var foam   = 0.0_f32
-    var moment = 0.0_f32
-    for cell, i in simulation.cells
-    {
-        foam   += cell.w
-        moment += cast(f32, i % Width) * cell.w
-    }
+        expect simulation.advance(1.05)
+        var foam   = 0.0_f32
+        var moment = 0.0_f32
+        for cell, i in simulation.cells
+        {
+            foam   += cell.w
+            moment += cast(f32, i % Width) * cell.w
+        }
 
-    // One-dimensional uniform flow has an exact tracer centroid and decay.
-    let travel = (moment / foam - originalMoment / originalFoam) * 0.18
-    Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
-    Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+        // One-dimensional uniform flow has an exact tracer centroid and decay.
+        let travel = (moment / foam - originalMoment / originalFoam) * 0.18
+        Swag.require(Math.abs(travel - Speed * 1.05) < 0.025)
+        Swag.require(Math.abs(foam / originalFoam - Math.exp(-1.05_f32 / 3)) < 0.002)
+    }
 }
 
 #test

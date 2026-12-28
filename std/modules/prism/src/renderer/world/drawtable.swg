@@ -62,6 +62,7 @@ impl DrawTable
 {
     const DrawHeadroom = 4 * 1024 * 1024_u64 / #sizeof(Vector4)
     const CullHeadroom = 1024 * 1024_u64 / #sizeof(Vector4)
+    const CopyPrefixMin = 1024 * 1024_u64 / #sizeof(Vector4)
     const DrawElements = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
     const BackgroundTreeSlots = 32768_u64
     const DenseCullChanges = 4096_u64
@@ -107,18 +108,28 @@ impl DrawTable
         }
 
         let previousCullCount = .cullRecords.count
-        .changes.clear()
-        if .records.count and world.changedSlots(.cursor, ref .changes)
+        scope
         {
-            .refreshChanged(world)
-        }
-        else
-        {
-            .refreshAll(world)
+            let preparing = profiler?.beginJob("prepare draw records", parent) orelse ProfileJob{}
+            defer profiler?.endJob(preparing)
+            .changes.clear()
+            if .records.count and world.changedSlots(.cursor, ref .changes)
+            {
+                .refreshChanged(world)
+            }
+            else
+            {
+                .refreshAll(world)
+            }
         }
 
-        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
-        try .dirty.write(device, ref .buffer, records, DrawElements, DrawHeadroom)
+        scope
+        {
+            let writing = profiler?.beginJob("write draw records", parent) orelse ProfileJob{}
+            defer profiler?.endJob(writing)
+            let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
+            try writeRecords(device, ref .buffer, ref .dirty, records, DrawElements, DrawHeadroom)
+        }
 
         if culling
         {
@@ -130,8 +141,10 @@ impl DrawTable
 
             let dense = .cullDirty.whole or .cullDirty.indices.count >= DenseCullChanges or previousCullCount >= count + DenseCullChanges
             try .uploadHierarchy(device, world, profiler, parent, dense)
+            let writing = profiler?.beginJob("write cull records", parent) orelse ProfileJob{}
+            defer profiler?.endJob(writing)
             let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
-            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull, CullHeadroom)
+            try writeRecords(device, ref .cullBuffer, ref .cullDirty, culls, PerCull, CullHeadroom)
             if .catalogStale
             {
                 try .writeCatalog(device, world)
@@ -146,6 +159,36 @@ impl DrawTable
 
         .revision = revision
         .cursor   = world.changeCursor()
+    }
+
+    // A replacement can take an unchanged prefix from the previous buffer. The upload queue
+    // carries that copy and the staged suffix before the new descriptor is read.
+    private func writeRecords(device: IDevice, buffer: *ElementArray, dirty: *DirtyRecords, records: [..] const Vector4, stride, headroom: u64) fail
+    {
+        if device is VulkanDevice as vulkan where not dirty.whole and records.count > buffer.count and buffer.count >= CopyPrefixMin
+        {
+            // The first new record is dirty too, so no reserved but unwritten storage is copied.
+            var kept = buffer.count / stride
+            for index in dirty.indices
+            {
+                kept = Math.min(kept, cast(u64, index))
+            }
+
+            kept *= stride
+            if kept >= CopyPrefixMin
+            {
+                let capacity = records.count + Math.min(headroom, records.count / 4)
+                var replacement = ElementArray{concurrentRead: buffer.concurrentRead}
+                defer #fail replacement.release(device)
+                try replacement.replace(device, capacity, [], minimumCapacity: records.count)
+                try replacement.writeAfterCopy(vulkan, buffer.buffer, records, kept)
+                buffer.publishSnapshot(device, ref replacement)
+                dirty.indices.clear()
+                return
+            }
+        }
+
+        try dirty.write(device, buffer, records, stride, headroom)
     }
 
     // Destroys the table on `device`; the next upload writes every record again.
@@ -295,11 +338,6 @@ impl DrawTable
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
         .records.resize(count)
-        if count * DrawElements > .buffer.count
-        {
-            .dirty.markAll()
-        }
-
         for slot in .changes where slot < uploaded
         {
             if .records[slot].refresh(world, slot, uploaded: true)

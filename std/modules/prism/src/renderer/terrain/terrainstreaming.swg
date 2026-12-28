@@ -16,7 +16,8 @@ struct TerrainStreamingOptions
         pixelError:        f32 = 2        // Refinement threshold for a camera update, in pixels.
         pixelHysteresis:   f32 = 0.25     // Fraction below the pixel threshold required to coarsen.
         geomorphSeconds:   f32            // Geometric parent-child transition in seconds. Zero uses the original cut policy.
-        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the finest resident tiles.
+        tessellation:      TerrainTessellationOptions   // Optional GPU detail on the visible terrain.
+        coarseScatterAnchors: bool        // Keeps base heights for [[Prism.TerrainStreaming.alignScatterCell]] across LODs.
     }
 }
 
@@ -652,7 +653,7 @@ impl TerrainStreaming
 
         if .options.tessellation.maxPatches
         {
-            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds)
+            try .refinement.update(ref .cells, .options.tessellation, elapsedSeconds, .options.coarseScatterAnchors)
             .refinement.sample(ref .stats)
         }
 
@@ -687,6 +688,14 @@ impl TerrainStreaming
         if .stats.newRequests >= .options.requestsPerFrame or .requested.count >= .options.maxTiles
         {
             return false
+        }
+
+        if .options.coarseScatterAnchors
+        {
+            let renderer = unwrap .cells.renderer
+            let streaming = unwrap renderer.meshStreaming
+            let entry = ref streaming.meshes[renderer.streamedPrimitivesOf(mesh)[0]]
+            entry.scatterAnchorQuads = terrainGridQuads(unwrap entry.file)
         }
 
         let placement: [1] StreamCellPlacement = [{mesh, Matrix4x4.createIdentity()}]

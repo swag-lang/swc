@@ -3342,7 +3342,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: Probes, gather misses and reflection hits query a world-space hierarchy of finite
   ranges. Directional and unbounded sources still visit the exhaustive list for those classes.
   A Vulkan fixture with 10,002 sources visits at most 17 lamp records at its sampled hits, agrees
-  with exhaustive linear radiance, and uses 251,968 bytes for the index.
+  with exhaustive linear radiance, and uses 251,968 bytes for the index. The index is reused
+  across camera and radiance changes, so measure rebuilds on range and placement edits.
 - Next: Measure node and lamp visits, update cost, memory, cache hits and nonzero contributions
   for probe, gather and reflection passes separately on physical GPUs. Compare a world grid and
   wider local bounds under moving edits, varied density and different receiver distributions.

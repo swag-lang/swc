@@ -296,6 +296,53 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     Swag.require(hierarchical.count == 1 and hierarchical[0] == wanted)
 }
 
+// Growing the device tables preserves the unchanged prefix and uploads a changed old
+// slot and the new slots before a later GPU submission reads them.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var table: Prism.DrawTable
+    defer table.release(gpu)
+    var scene = cullingScene()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let original = Matrix4x4.createTranslation({5000, 0, 0})
+    for 34000
+    {
+        discard world.add(0, original)
+    }
+
+    let moved = world.add(0, original)
+    for 1999
+    {
+        discard world.add(0, original)
+    }
+
+    expect table.upload(gpu, ref world, true)
+    let drawBuffer = table.buffer.buffer
+    let cullBuffer = table.cullBuffer.buffer
+    world.setTransform(moved, Matrix4x4.createTranslation({1, 2, 3}))
+    for 10000
+    {
+        discard world.add(1, Matrix4x4.createTranslation({0, 10, 0}))
+    }
+
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer != drawBuffer and table.cullBuffer.buffer != cullBuffer)
+    const DrawBytes = #sizeof(Prism.Shading.DrawConstants)
+    const CullBytes = #sizeof(Prism.CullRecord)
+    for slot in [0_u32, moved.slot, cast(u32, world.slotCount() - 1)]
+    {
+        let draw = readFloats(gpu, table.buffer.buffer, cast(u64, slot) * DrawBytes, DrawBytes / #sizeof(f32))
+        let cull = readFloats(gpu, table.cullBuffer.buffer, cast(u64, slot) * CullBytes, CullBytes / #sizeof(f32))
+        Swag.require(Memory.compare(draw.storage(), ref table.records[slot], DrawBytes) == 0)
+        Swag.require(Memory.compare(cull.storage(), ref table.cullRecords[slot], CullBytes) == 0)
+    }
+}
+
 // Returns the casters of each shadow view `renderer` drew in its last frame, one identifier per
 // instance and primitive ([[Prism.DrawItem.id]]), in increasing order: those it culled on the CPU
 // and, read back from its culled shadow buffer, those it culled on the GPU.

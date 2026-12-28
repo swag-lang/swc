@@ -676,3 +676,87 @@ impl Streaming.ISource for CatalogReadSource
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1 and renderer.meshStreamingStats().resident == 1)
     Swag.require(cells.isReady(1))
 }
+
+// A cell switch edits image demand while the worker still owns the former cell's plan.
+// The stale upload for the departed cell must be skipped when the plan comes back.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var pixels = Pixel.Image.create(4, 4, .RGBA8)
+    pixels.fill(Pixel.Color.fromRgb(255, 0, 0))
+    let png   = expect pixels.encode("cell.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("cell.png", bytes)
+    var scene = texturedSquares(3, {})
+    for _ in 3
+    {
+        addImageFile(ref scene, path)
+    }
+
+    var proceed = Sync.Event.create()
+    var edited  = Sync.Event.create()
+    var held, watchdog: Swag.Work
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    defer scheduler.executor.close()
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    expect cells.prefetch(0, [{0, Matrix4x4.createIdentity()}])
+    expect cells.prefetch(2, [{2, Matrix4x4.createIdentity()}])
+
+    let images = unwrap renderer.imageStreaming
+    images.loader.waitFor(images.images[0].whole)
+    images.loader.waitFor(images.images[2].whole)
+    let planner = Memory.new!{ImagePlanner}()
+    images.planner    = planner
+    planner.scheduler = ref scheduler
+    planner.demand.resize(3)
+    planner.demandFrame = 1
+    planner.demand[0] = {frame: 1, scale: 4, coverage: 0.25}
+    planner.demand[2] = {frame: 1, scale: 4, coverage: 0.25}
+
+    scope
+    {
+        let gate = ref proceed
+        let done = ref edited
+        scheduler.submit(ref held, func|gate|() { gate.wait() })
+        images.startPlan(renderer.imageMemoryBudget, renderer.imageUploadBudget, trim: false, viewDemandOnly: true)
+        Swag.require(planner.work.isPending())
+        watchdog.submit(func|done, gate|()
+        {
+            discard expect done.waitFor(1_s)
+            gate.signal()
+        })
+
+        defer
+        {
+            edited.signal()
+            watchdog.wait()
+            held.wait()
+        }
+
+        Swag.require(cells.remove(0))
+        expect cells.prefetch(1, [{1, Matrix4x4.createIdentity()}])
+        cells.setHandoffPriority(1, true)
+        renderer.setImagePriority(1, 2)
+        Swag.check(planner.work.isPending(), "changing cells waited for the image plan")
+    }
+
+    planner.work.wait()
+    Swag.check(planner.ready and planner.uploads.count == 2, "the test needs uploads for the departed and retained cells")
+    expect renderer.pumpStreaming(images, null, viewDemandOnly: true)
+    planner.work.wait()
+    Swag.require(images.images[0].stage == .Dormant and not images.images[0].residentBytes)
+    Swag.require(images.images[1].priority == 2 and images.images[1].handoffRefs == 1)
+    Swag.require(images.images[2].stage == .Complete and images.images[2].residentBytes > 0,
+                 "an unrelated ready upload was discarded with the departed cell")
+}

@@ -373,6 +373,7 @@ internal impl ImageStreaming
         {
             planner.demand.clear()
             planner.sample.clear()
+            planner.edits.clear()
             planner.stats = {}
         }
 
@@ -1247,14 +1248,11 @@ impl Renderer
     // large. Zero means the image is not needed: the reads of its finer levels are cancelled, the
     // levels it holds stay until the memory budget needs them
     // ([[Prism.Renderer.setImageMemoryBudget]]), and a positive priority resumes them. Does
-    // nothing for an image the renderer does not stream.
+    // nothing for an image the renderer does not stream. An in-flight plan applies this change
+    // at its publication boundary.
     mtd setImagePriority(image: u32, priority: f32)
     {
-        if let streaming = .imageStreaming
-        {
-            streaming.invalidatePlan()
-            streaming.setPriority(image, priority)
-        }
+        .editStreamedImage({image: image, kind: .Priority, priority: priority})
     }
 
     // Sets direct streaming demand for the file-backed image at `index`.
@@ -1263,7 +1261,8 @@ impl Renderer
     // When direct demand and all [[Prism.WorldStreaming]] cell references are gone, reads are
     // cancelled and the image is replaced with a neutral texel. GPU allocations are reclaimed
     // after queued frames finish using them. Call on the renderer's thread between frames.
-    // Unknown images and images decoded at import are ignored.
+    // An in-flight image plan applies the change at its publication boundary. Unknown images
+    // and images decoded at import are ignored.
     mtd setImageStreamingActive(index: u32, active: bool)
     {
         let streaming = .imageStreaming
@@ -1294,8 +1293,11 @@ impl Renderer
 
     internal mtd applyImageStreamingActive(index: u32, active: bool)
     {
-        let streaming = unwrap .imageStreaming
-        streaming.invalidatePlan()
+        .editStreamedImage({image: index, kind: .Activation, enabled: active})
+    }
+
+    internal mtd setImageActivity(streaming: *ImageStreaming, index: u32, active: bool)
+    {
         let image = ref streaming.images[index]
         if image.stage == .Idle or active == (image.stage != .Dormant)
         {

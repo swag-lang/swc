@@ -1064,21 +1064,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
 
-### std.prism.streaming.020 — Keep image planning waits off cell transitions
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: `setImagePriority` and `setImageStreamingActive` join the
-  in-flight image plan before applying an edit, even before activation
-  checks for a no-op. World streaming invokes those edits as cells
-  gain or lose their first or last image references, so a cell
-  transition can wait on an entire plan outside the admission budget.
-- Next: profile a boundary crossing with a large image plan still
-  running. Skip no-op edits and compare queuing real edits at plan
-  boundaries with versioned inputs and publication.
-- Done when: steady cell transitions do not wait for the full plan
-  and late plan results cannot publish a superseded texture.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
 
 - Tags: #bug #memory #gpu #3d #streaming
@@ -1554,7 +1539,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: independent cell changes progress while metadata is
   pending, and stale source generations cannot produce cache hits
   for different input bytes.
-- Related: std.prism.streaming.020, std.prism.streaming.064
+- Related: std.prism.streaming.064
 
 ### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
 

@@ -24,7 +24,7 @@ struct ClusterPageHead
     extraStart:  u32     // and its second stream.
     words:       u32
     texelScales: [2] f32
-    flags:       u32     // Bit 0 marks two density words for UV2 and UV3 after the second stream.
+    flags:       u32     // Trailing UV densities and optional lengths after each vertex.
 }
 
 // The head of the second stream of a page: six coordinates of more sets, then the four channels of a color.
@@ -64,6 +64,11 @@ impl ClusterPageView
     const HasFlatNormals    = 1_u32 << 28     // The primitive has no normals of its own.
     const ExtraSetShift     = 29_u32          // Coordinate sets of the second stream, 2 bits.
     const HasExactPositions = 1_u32 << 31     // Upper bound at vertexStart, then three float fields per position.
+    // Flags in ClusterPageHead.flags.
+    const HasExtraDensities = 1_u32
+    const HasNormalLengths  = 1_u32 << 1
+    const HasTangentLengths = 1_u32 << 2
+
     const ColorField        = 6_u32           // First field of the color in the second stream, after those of three sets.
 
     mtd const head()->*const ClusterPageHead => recordAt!{ClusterPageHead}(.words, .page)
@@ -175,7 +180,28 @@ impl ClusterPageView
         let u = coordinates.steps((head.layout >> 15) & 31, head.texCoordMin[0])
         let v = coordinates.steps((head.layout >> 20) & 31, head.texCoordMin[1])
         result.texCoord = cast(F32x2, [u, v]) * powerOfTwo(signedByte(head.exponents, 8))
+        if head.flags & (HasNormalLengths | HasTangentLengths)
+        {
+            let lengths = .directionLengths(index)
+            result.normal *= lengths.x
+            result.tangent = withAlpha(result.tangent.xyz * lengths.y, result.tangent.w)
+        }
+
         return result
+    }
+
+    // The optional float lengths are the last fields of a vertex, normal first.
+    mtd const directionLengths(index: u32)->F32x2
+    {
+        let head       = .head()
+        let normal     = head.flags & HasNormalLengths != 0
+        let tangent    = head.flags & HasTangentLengths != 0
+        let boundsBits = head.layout & HasExactPositions != 0 ? 96_u32 : 0_u32
+        let end        = (.page + head.vertexStart) * 32 + boundsBits + (index + 1) * (head.vertexBits & 0xFFFF)
+        let at         = end - (normal ? 32 : 0) - (tangent ? 32 : 0)
+        let fields     = .fieldsAt!{3}(at).words
+        return [normal ? cast #bit (f32, fields.x) : 1,
+                tangent ? cast #bit (f32, normal ? fields.y : fields.x) : 1]
     }
 
     // Returns what reads the second stream of a vertex.

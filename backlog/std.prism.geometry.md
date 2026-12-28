@@ -768,21 +768,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   positions and raster coverage on both paths. Record the page size cost of exact storage.
 - Related: std.prism.geometry.009, std.prism.geometry.043
 
-### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
-
-- Tags: #bug #rendering #3d
-- Evidence: the HLOD builder normalizes transformed normals
-  and tangents before storing them. Instance rendering interpolates
-  those transformed vectors before normalization. At the midpoint
-  between +X and +Z normals with an X scale of four, the two
-  paths give normals about 31 degrees apart even at ratio one.
-- Next: compare an instanced smooth triangle with its ratio-one
-  proxy under nonuniform scale and shear. Preserve the same
-  interpolation through proxy cooking and publication.
-- Done when: equivalent proxy and detailed surfaces produce matching
-  normals and normal-mapped shading within the encoding tolerance.
-- Related: std.prism.geometry.003, std.prism.geometry.027
-
 ### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
 
 - Tags: #bug #rendering #3d
@@ -1405,7 +1390,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   bidirectional surface deviation and silhouette loss against original geometry.
   Reject a proxy that seals a visible opening, exposes a seam or loses coverage while
   mounting. Document when joint reduction is suitable and when to retain source groups.
-- Related: std.prism.geometry.003, std.prism.geometry.031, std.prism.geometry.043,
+- Related: std.prism.geometry.003, std.prism.geometry.043,
   std.prism.geometry.074, std.prism.geometry.084
 
 ### std.prism.geometry.119 — Choose the impostor handoff by angular and silhouette error

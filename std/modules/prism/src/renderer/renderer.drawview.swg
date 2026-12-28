@@ -559,7 +559,7 @@ internal impl Renderer
                         // The filter pass uses the spare pair for the layer to peel.
                         lightFrame.emissiveLighting[2] = layer == 0 ? 0 : view.filterEntry.index
                         lightFrame.emissiveLighting[3] = me.clampEntry.index
-                        let pass = .addPass("shadow transmission", recordSlots: 1)
+                        let pass = .addPass("shadow transmission", recordSlots: view.filterKeys.count ? 1 : 0)
                         readViewTextures(graph, pass, d.inputs.toSlice())
                         if layer != 0
                         {

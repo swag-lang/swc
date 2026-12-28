@@ -1470,26 +1470,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: obsolete feedback cannot raise demand after the
   discontinuity and valid feedback from the fixed view survives.
 
-### std.prism.streaming.090 — Charge the residency delta of a recooked texture
-
-- Tags: #bug #memory #image #3d #streaming
-- Evidence: when a cooked mip read fails, the texture can retain
-  its resident tail until a whole-image replacement is published.
-  The planner adds the full replacement size to the logical
-  budget even though the old tail leaves during the swap.
-  With a 2 MiB tail and 10 MiB of other textures, an 8 MiB
-  replacement should fit an 18 MiB logical budget but the plan
-  can evict 2 MiB from unrelated textures.
-- Next: reproduce the replacement with enough GPU memory for
-  both old and new allocations during the transfer. Admit the
-  net logical growth and keep the transient allocation check.
-- Next: Record simultaneously resident old and new allocations, staging and deferred destruction
-  by frame slot. Inject cancellation and device pressure during the swap. Check that rollback
-  restores both logical charges and physical availability without evicting valid unrelated mips.
-- Done when: the replacement publishes without evicting
-  unrelated detail when the resulting residency fits.
-- Related: std.prism.streaming.072
-
 ### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
 
 - Tags: #bug #robustness #memory #image #3d #streaming
@@ -1505,7 +1485,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: repair preserves the drawable base and the fine
   mips can be dropped and requested again like those in a
   warm pack.
-- Related: std.prism.streaming.090
 
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
@@ -2110,7 +2089,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same
   timestamp. Verify tracing overhead and a return to the expected idle owners after teardown.
-- Related: std.prism.streaming.010, std.prism.streaming.090
+- Related: std.prism.streaming.010
 
 ### std.prism.streaming.168 — Derive pressure from the heap an upload can use
 

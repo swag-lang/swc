@@ -30,14 +30,43 @@ private func decodedSample(ordered, sign, mask: u32)->u32
     return (ordered & sign) == 0 ? ~ordered & mask : ordered & ~sign
 }
 
-#[Swag.Shader.Compute(8, 8)]
-private func imageSampleRangeShader(push: SampleRangePush)
+private func readRangeSample(push: SampleRangePush, index: u32)->u32
+{
+    if push.sampleBits == 16
+    {
+        return (push.source[index / 2] >> ((index & 1) * 16)) & 0xFFFF
+    }
+    return push.source[index]
+}
+
+private func wideRangeSample(push: SampleRangePush, index: u32)->u32
+{
+    let sample = readRangeSample(push, index)
+    return push.sampleBits == 16 ? cast #bit(u32, halfBitsToFloat(sample)) : sample
+}
+
+private func unassociatedRangeSample(sample, alpha: u32)->u32
+{
+    // Nonfinite colors are omitted. Zero, negative and NaN alpha clear the
+    // colors on the host. A positive infinite alpha leaves zero or NaN.
+    if alpha == 0 or alpha >= 0x7F80_0000 or (sample & 0x7FFF_FFFF) >= 0x7F80_0000
+    {
+        return 0
+    }
+    if alpha == 0x3F80_0000
+    {
+        return sample
+    }
+    return divideFiniteFloatBits(sample, alpha)
+}
+
+private func reduceSampleRange!{Associated: bool}(push: SampleRangePush)
 {
     let cell = Swag.Shader.globalInvocationId()
     let local = Swag.Shader.localInvocationId()
     let lane = local.y * 8 + local.x
     let index = cell.y * push.gridWidth + cell.x
-    let half = push.sampleBits == 16
+    let half = push.sampleBits == 16 and not Associated
     let mask = half ? 0xFFFF_u32 : Swag.U32.Max
     let sign = half ? 0x8000_u32 : 0x8000_0000_u32
     let infinity = half ? 0x7C00_u32 : 0x7F80_0000_u32
@@ -48,12 +77,19 @@ private func imageSampleRangeShader(push: SampleRangePush)
         let x = push.left + index % push.areaWidth
         let y = push.bottom + index / push.areaWidth
         let first = (y * push.sourceWidth + x) * push.channels
-        let perWord = 32 / push.sampleBits
+        let colors = push.channels - 1
+        let alpha = Associated ? wideRangeSample(push, first + colors) : 0_u32
         for channel in push.channels
         {
-            let at = first + channel
-            let word = push.source[at / perWord]
-            let sample = (word >> ((at % perWord) * push.sampleBits)) & mask
+            var sample: u32
+            if Associated
+            {
+                sample = channel == colors ? alpha : unassociatedRangeSample(wideRangeSample(push, first + channel), alpha)
+            }
+            else
+            {
+                sample = readRangeSample(push, first + channel)
+            }
             if (sample & ~sign) < infinity
             {
                 let value = orderedSample(sample, sign, mask)
@@ -84,11 +120,24 @@ private func imageSampleRangeShader(push: SampleRangePush)
     }
 }
 
+#[Swag.Shader.Compute(8, 8)]
+private func imageSampleRangeShader(push: SampleRangePush)
+{
+    reduceSampleRange!{false}(push)
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func imageAssociatedSampleRangeShader(push: SampleRangePush)
+{
+    reduceSampleRange!{true}(push)
+}
+
 public impl Image
 {
     // Returns the finite sample range, including alpha and the nominal interval [0, 1].
-    // Cpu and Auto use the native scan. Gpu supports straight packed float formats and
-    // reports cancellation as a failure. Empty regions after clipping and nominal integer
+    // Cpu and Auto use the native scan. Gpu supports packed float formats with either
+    // alpha association and reports cancellation as a failure. Premultiplied samples
+    // are divided by alpha with native binary32 rounding. Empty regions and nominal integer
     // ranges return the constant result on Cpu without opening a device.
     mtd const sampleRange(region: Math.Rectangle, placement: Swag.ComputePlacement,
                           device: maybe *Gpu.VulkanDevice = null)->struct { minimum, maximum: f32, placement: Swag.ComputePlacement } fail
@@ -126,9 +175,9 @@ impl Image
     private mtd const checkSampleRangeGpu() fail
     {
         try .checkPixelMapCompute()
-        if .alphaMode != .Straight or not .pixelFormat.isFloat()
+        if not .pixelFormat.isFloat()
         {
-            fail ImageProcessingError{"GPU sample range needs a straight packed floating-point image"}
+            fail ImageProcessingError{"GPU sample range needs a packed floating-point image"}
         }
         if Swag.isCancelled()
         {
@@ -146,21 +195,14 @@ impl Image
             return {0, 1}
         }
 
-        let bytes = .pixels.toSlice()
-        let whole = bytes.count & ~3_u64
-        let input = try createImageComputeBuffer(device, (bytes.count + 3) & ~3_u64, bytes[until whole])
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
-        if whole < bytes.count
-        {
-            var tail: [4] u8
-            Slice.copy(tail[until bytes.count - whole], bytes[whole to])
-            try device.writeBuffer(input.handle, whole, tail)
-        }
-        let half = .pixelFormat.bitDepth() == 16
-        let bits = half ? 16_u32 : 32_u32
-        let sign = half ? 0x8000_u32 : 0x8000_0000_u32
-        let mask = half ? 0xFFFF_u32 : Swag.U32.Max
-        let nominalMaximum = half ? 0xBC00_u32 : 0xBF80_0000_u32
+        let associated = .alphaMode == .Premultiplied and .pixelFormat.hasAlpha()
+        let bits = cast(u32, .pixelFormat.bitDepth())
+        let halfRange = bits == 16 and not associated
+        let sign = halfRange ? 0x8000_u32 : 0x8000_0000_u32
+        let mask = halfRange ? 0xFFFF_u32 : Swag.U32.Max
+        let nominalMaximum = halfRange ? 0xBC00_u32 : 0xBF80_0000_u32
         let pixels = cast(u32, area.width) * cast(u32, area.height)
         let width  = Swag.min(4096_u32, pixels)
         let height = (pixels + width - 1) / width
@@ -179,13 +221,15 @@ impl Image
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()
-        try compute.dispatchToBuffer(imageSampleRangeShader, result, bind, width, height)
+        let shader = associated ? Swag.Shader.of!{SampleRangePush, .Compute}(imageAssociatedSampleRangeShader) :
+                                  Swag.Shader.of!{SampleRangePush, .Compute}(imageSampleRangeShader)
+        try compute.dispatchBuffer(shader, result, bind, width, height)
         if Swag.isCancelled()
         {
             fail ImageProcessingError{"Image sample range was cancelled"}
         }
         let low  = decodedSample(result[0], sign, mask)
         let high = decodedSample(result[1], sign, mask)
-        return {half ? halfBitsToFloat(low) : cast #bit(f32, low), half ? halfBitsToFloat(high) : cast #bit(f32, high)}
+        return {halfRange ? halfBitsToFloat(low) : cast #bit(f32, low), halfRange ? halfBitsToFloat(high) : cast #bit(f32, high)}
     }
 }

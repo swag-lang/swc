@@ -101,12 +101,13 @@ impl ReflectionCaptureTable
 
         var bounds:     Array!{Bounds}
         var placements: Array!{u32}
+        var refused:    HashSet!{u32}
         let features = renderer.device.features()
         .cubes.resize(scene.reflectionCubes.count)
         for ref capture, index in scene.reflectionCaptures
         {
             let source = ref scene.reflectionCubes[capture.cube]
-            if capture.intensity == 0 or not features.samplesFormat(source.format)
+            if capture.intensity == 0 or not features.samplesFormat(source.format) or refused.contains(capture.cube)
             {
                 continue
             }
@@ -114,7 +115,16 @@ impl ReflectionCaptureTable
             let cube = ref .cubes[capture.cube]
             if not cube.texture.isValid()
             {
-                try .uploadCube(renderer, source, cube)
+                catch .uploadCube(renderer, source, cube) as error
+                {
+                    if not renderer.lightingFallbacks or not (error is GpuMemoryBudgetError)
+                    {
+                        fail error
+                    }
+
+                    discard refused.add(capture.cube)
+                    continue
+                }
             }
 
             bounds.add(capture.influenceBounds())
@@ -150,7 +160,15 @@ impl ReflectionCaptureTable
                       {inverse.x, inverse.y, inverse.z, inverse.w}, {cast(f32, cube.levels - 1), capture.intensity, 0, 0}])
         }
 
-        try .buffer.write(renderer.device, data.toSlice())
+        catch .buffer.write(renderer.device, data.toSlice()) as error
+        {
+            if not renderer.lightingFallbacks or not (error is GpuMemoryBudgetError)
+            {
+                fail error
+            }
+
+            .release(renderer.device)
+        }
     }
 
     private func writeNode(data: *Array!{Vector4}, nodes: [..] const BvhNode, index: u32)
@@ -170,11 +188,10 @@ impl ReflectionCaptureTable
 
     private mtd uploadCube(renderer: *Renderer, source: *const ReflectionCube, result: *CubeMap) fail
     {
-        let desc   = source.description()
-        let texels = source.pixels.toSlice()
-        result.texture = try renderer.createMaterialTexture(desc, desc.format.bytesPerBlock() != 0 or desc.levels == 1 ? texels : [])
-        result.size    = desc.width
-        result.levels  = desc.levels
+        let desc    = source.description()
+        let texels  = source.pixels.toSlice()
+        let texture = try renderer.createMaterialTexture(desc, desc.format.bytesPerBlock() != 0 or desc.levels == 1 ? texels : [])
+        defer #fail renderer.device.destroyTexture(texture)
         if desc.format.bytesPerBlock() == 0 and desc.levels > 1
         {
             var offset = 0_u64
@@ -184,14 +201,15 @@ impl ReflectionCaptureTable
                 let bytes = desc.format.byteCount(size, size)
                 for face in 6_u32
                 {
-                    try renderer.device.writeTexture({result.texture, cast(u32, level), face}, texels[offset until offset + bytes])
+                    try renderer.device.writeTexture({texture, cast(u32, level), face}, texels[offset until offset + bytes])
                     offset += bytes
                 }
             }
         }
 
-        result.entry = try renderer.device.createTextureDescriptor(result.texture)
-        .bytes       += texels.count
+        let entry    = try renderer.device.createTextureDescriptor(texture)
+        deref result = {texture, size: desc.width, levels: desc.levels, entry}
+        .bytes += texels.count
     }
 
     mtd release(device: IDevice)

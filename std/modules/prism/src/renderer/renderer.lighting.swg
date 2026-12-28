@@ -140,7 +140,34 @@ internal impl Renderer
             return {}
         }
 
-        try .shadows.virtual.prepare(.device, .settings.shadows.virtual)
+        let maps     = ref .shadows.virtual
+        let settings = .settings.shadows.virtual
+        let size     = VirtualShadowMaps.poolColumns(settings.poolSize) * VirtualShadowMaps.PageTexels
+        if maps.poolSize != size
+        {
+            let now = Time.monotonicMilliseconds()
+            if size != maps.poolRetrySize or now >= maps.poolRetryAt
+            {
+                catch maps.prepare(.device, settings) as error
+                {
+                    if not .lightingFallbacks or not (error is GpuMemoryBudgetError)
+                    {
+                        fail error
+                    }
+
+                    // Keep the resident pages on a denied resize. A cold view uses cascades
+                    // until it can afford a pool, without requesting it again every frame.
+                    maps.poolRetrySize = size
+                    maps.poolRetryAt   = now + VirtualShadowMaps.PoolRetryMs
+                }
+            }
+
+            if not maps.pool.isValid()
+            {
+                return {}
+            }
+        }
+
         try .shadows.virtual.prepareGpu(.device)
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index

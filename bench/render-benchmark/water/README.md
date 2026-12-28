@@ -24,3 +24,27 @@ script saves one image before timing the held state. The repeated frames wait fo
 copying the target. For a held breaker, pass a timed-frame count and an animation-frame count with
 `breaker --measure` using the argument order above. Add `--spray` to measure a supported breaker
 shot with its particles active.
+
+## Shallow-water solver baseline
+
+The native standing-wave test measures three periods in a closed 9.6 m basin at 0.25 m resting
+depth. Run it in Release to time the volume-accounted solver alone, excluding initialization and
+diagnostic sampling. The other shallow-water tests check conservation and compare the reported
+boundary fluxes with the exact fluxes of uniform axial and diagonal flows.
+
+```sh
+PRISM_SHALLOW_MEASURE=1 python3 tools/tool.py std test prism -bc release --test-file /functional/shallow
+```
+
+One Linux run on an AMD EPYC 7763 gave the following substep counts and total solver times in ms.
+
+| Cadence | 16 cells | 32 cells | 64 cells | 128 cells |
+| --- | ---: | ---: | ---: | ---: |
+| 24 Hz | 885 / 2.03 | 885 / 3.69 | 1,326 / 12.06 | 2,208 / 37.55 |
+| 60 Hz | 1,104 / 2.31 | 1,104 / 4.52 | 1,104 / 9.02 | 2,208 / 38.68 |
+| 120 Hz | 2,208 / 4.79 | 2,208 / 11.35 | 2,208 / 22.27 | 2,208 / 38.62 |
+
+At 60 Hz, these four resolutions retained 30.73%, 56.92%, 77.47% and 88.07% of the initial mode
+after one period. At 32 cells, 24, 60 and 120 Hz retained 19.18%, 18.41% and 16.98% after three
+periods. The first zero-crossing error stayed below 0.62% of a period and relative volume drift
+below 0.0000005 at 32 cells across those three cadences.

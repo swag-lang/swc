@@ -1213,23 +1213,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Next: profile topology creation and upload bytes during sustained travel after adaptive
   subdivision. If topology churn remains material, prototype one camera-centred clipmap
   ring with shared indices over the existing far quadtree. Keep parent coverage on misses.
+- Evidence: the flight reports the number of GPU topology builds and generated index bytes
+  separately from peak patch residency. A native factor-two to four to two transition writes
+  10,368 index bytes in three builds. Stationary and budget-blocked updates build no topology.
 - Done when: record the adoption decision from a matched comparison of update p95, upload
   volume, residency, silhouette error and seams on flat and alpine routes. Require stable
   joins to the far cut through negative coordinates, origin shifts and teleports.
 - Related: std.prism.geometry.098, std.prism.streaming.161, std.prism.validation.020
-
-### std.prism.geometry.102 — Define how local overhang meshes meet streamed height fields
-
-- Tags: #design #rendering #3d #streaming
-- Next: check whether target landscapes need walkable overhangs or cave entrances.
-  For a required case, use a rock arch crossing a tile boundary to compare overlapping
-  local meshes with an explicit terrain cutout and a shared contact strip.
-- Evidence: a height field provides one elevation per XZ point. An arch needs more than one.
-- Done when: document the supported authoring boundary. If the scene requires an opening,
-  demonstrate a clear passage without terrain occlusion, light leaks or floating scatter
-  through level changes, delayed mesh arrival and proxy replacement. Otherwise close with
-  the scope decision.
-- Related: std.prism.geometry.002, std.prism.validation.021
 
 ### std.prism.geometry.103 — Resolve shallow fronts on bounded water meshes
 

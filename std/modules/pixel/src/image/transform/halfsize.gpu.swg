@@ -153,16 +153,40 @@ private func halvePackedIntegerImage(push: PackedHalfPush)
     push.target[word] = packed
 }
 
+// Uploads the packed source without copying the complete image into padded host memory.
+internal func uploadHalfSource(device: Gpu.IDevice, source: [..] const u8)->ImageComputeBuffer fail
+{
+    let aligned = source.count & ~3_u64
+    let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned], .Storage)
+    defer #fail releaseImageComputeBuffer(device, input)
+    if aligned < source.count
+    {
+        var tail: [4] u8
+        Slice.copy(tail[until source.count - aligned], source[aligned to])
+        try device.writeBuffer(input.handle, aligned, tail)
+    }
+    return input
+}
+
 public impl Image
 {
     // Halves the image with a 2-by-2 box filter and returns the compute placement used.
     //
     // Cpu and Auto use the eager implementation. Gpu accepts all packed 8-bit and 16-bit
-    // integer formats. If supplied, the hardware compute device is borrowed for this call.
+    // integer formats. It also accepts RGBF16/RGBF32 and RGBAF16/RGBAF32
+    // on devices with strict binary32 controls. If supplied, the hardware device is borrowed.
     // Both dimensions must be at least two. The last stored row or column of an odd extent
     // is omitted. RGB8, BGR8 and premultiplied RGBA8/BGRA8 round down, matching the CPU.
     // Straight samples average color with alpha weights. Other integer results can differ
     // from the CPU by one stored sample unit at rounding ties.
+    // Floating samples used by the filter must be finite, and binary32 magnitudes may be at most
+    // one quarter of the largest finite binary32 value. This bounds all intermediate additions.
+    // Straight alpha must be in [0, 1]. The GPU uses correctly rounded division to match the
+    // native conversion back to straight color, leaving fully transparent pixels black. Rounding
+    // that quotient takes up to three integer word divisions per color sample. Every float mode
+    // reads back one validation word with the image.
+    // GPU float results match the native operation bit for bit with round-to-nearest-even,
+    // preserved subnormals and signed zeros. Binary16 is decoded and rounded in integer words.
     // Failure leaves the previous image intact.
     mtd halve(placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -202,9 +226,9 @@ impl Image
     private mtd const checkHalfCompute() fail
     {
         try .checkPixelMapCompute()
-        if not .pixelFormat.isNormalizedInteger()
+        if not .pixelFormat.isNormalizedInteger() and not supportsHalfFloatFormat(.pixelFormat)
         {
-            fail ImageProcessingError{"GPU half-size filtering requires a packed integer image"}
+            fail ImageProcessingError{"GPU half-size filtering accepts packed integers, RGB and RGBA floats"}
         }
         if .width < 2 or .height < 2
         {
@@ -233,13 +257,17 @@ impl Image
     internal mtd const halvedIntegerGpu(device: Gpu.IDevice)->Image fail
         where waits
     {
-        try .checkHalfCompute()
         return try .halveOnDevice(device)
     }
 
-    private mtd const halveOnDevice(device: Gpu.IDevice)->Image fail
+    internal mtd const halveOnDevice(device: Gpu.IDevice)->Image fail
         where waits
     {
+        try .checkHalfCompute()
+        if .pixelFormat.isFloat()
+        {
+            return try .halveFloatOnDevice(device)
+        }
         if .pixelFormat == .RGBA8 or .pixelFormat == .BGRA8
         {
             return try .halveBytesOnDevice(device)
@@ -272,16 +300,8 @@ impl Image
     private mtd const halvePackedOnDevice(device: Gpu.IDevice)->Image fail
         where waits
     {
-        let source = .pixels.toSlice()
-        let aligned = source.count & ~3_u64
-        let input = try createImageComputeBuffer(device, (source.count + 3) & ~3_u64, source[until aligned])
+        let input = try uploadHalfSource(device, .pixels.toSlice())
         defer releaseImageComputeBuffer(device, input)
-        if aligned < source.count
-        {
-            var tail: [4] u8
-            Slice.copy(tail[until source.count - aligned], source[aligned to])
-            try device.writeBuffer(input.handle, aligned, tail)
-        }
 
         var result = .createSimilar(.width / 2, .height / 2)
         let words = cast(u32, (result.byteCount + 3) / 4)

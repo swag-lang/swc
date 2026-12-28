@@ -92,7 +92,7 @@ using Core
     Swag.require(Slice.equals(thin.pixels.toSlice(), before.pixels.toSlice()))
     Swag.require(thin.metadata[0].signature == 37)
 
-    let unsupported = byteHalfTestImage(.RGBF16, .Straight, 3, 5)
+    let unsupported = byteHalfTestImage(.GrayF16, .Straight, 3, 5)
     error = {}
     discard catch unsupported.halved(.Gpu) into error
     Swag.require(error.value() is ImageProcessingError)

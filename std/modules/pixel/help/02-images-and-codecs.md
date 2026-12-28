@@ -131,6 +131,9 @@ source pixel, the result consists of the fill color.
 packed 8-bit and 16-bit integer layout. The filter uses complete boxes starting at the
 bottom-left pixel. RGB8, BGR8 and premultiplied RGBA8/BGRA8 match the CPU exactly. Straight
 samples weight colors by alpha. Quantization differences are bounded to one stored sample unit.
+RGB and RGBA in F16 and F32 use strict float32 controls and keep the native operation order.
+The GPU checks finite samples from complete boxes, magnitudes up to a quarter of the largest
+finite F32 value, and straight alpha in [0, 1] before publishing.
 
 Use [[Pixel.ImageBatch]] to record a sequence and run it against an image. The batch borrows its
 input while it runs and owns no device. Gpu placement keeps crops, resize, color adjustments,

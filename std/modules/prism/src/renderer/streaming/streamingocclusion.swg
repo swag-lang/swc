@@ -350,12 +350,12 @@ impl StreamingOcclusion
 struct StreamingDepthPass
 {
     pipeline: PipelineHandle
-    sampler:  Descriptor
     depth:    GraphResource
     output:   GraphResource
     target:   GraphResource
     slot:     *const StreamingDepthSlot
     shift:    u32     // Zero for raw depth, otherwise log2 of the reduction block.
+    pyramidWidth, pyramidHeight: u32
     copy:     bool
 }
 
@@ -372,7 +372,8 @@ impl IRenderPass for StreamingDepthPass
 
         let depth = .shift ? graph.textureDescriptor(.depth) : graph.depthDescriptor(.depth)
         Swag.assert(depth.isValid(), "streaming feedback needs a sampled depth descriptor")
-        let tables: Shading.U32x4 = [depth.index, .sampler.index, .slot.entry.index, .shift]
+        let extent = .pyramidWidth | (.pyramidHeight << 16)
+        let tables: Shading.U32x4 = [depth.index, extent, .slot.entry.index, .shift]
         let block = 1_u32 << .shift
         let size:   Shading.U32x4 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
         commands.setPipeline(.pipeline)

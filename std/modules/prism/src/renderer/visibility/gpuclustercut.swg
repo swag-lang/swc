@@ -1184,7 +1184,7 @@ impl GpuClusterCut
                                  seedCapacity: seeds ? cast(u32, seeding.seeds) : 0}
         if occlusion.occludes
         {
-            let layout = HzbLayout.of(occlusion.width, occlusion.height)
+            let layout = HzbLayout.forCulling(occlusion.width, occlusion.height)
             with ref .constants
             {
                 .occlusion    = Shading.ClusterCutPush.HidesClusters | (me.hides ? Shading.ClusterCutPush.HidesGroups : 0)

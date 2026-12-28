@@ -1193,6 +1193,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   against a CPU reduction over the entire footprint used by each query.
 - Evidence: Rounding each dimension before halving raises the RG32F mip chain from
   5.33 MiB at 2,048 × 1,024 to 21.33 MiB at 2,049 × 1,025.
+- Progress: The culling pyramid aligns the first level to the reduction workgroup and folds
+  odd edges into the last texel of each mip. Instance and cluster tests clamp their queries to
+  the resulting extent. Streaming depth tiles use the same clamp to keep conservative ranges.
+  The shader tests compare every reduced texel to the raster footprint, including single-axis
+  images and a far-depth pixel at the final corner.
+- Progress: Lavapipe reports 21.33 to 5.48 MiB for the texture at 2,049 × 1,025 and 42.67 to
+  21.11 MiB at 3,840 × 2,160. In 24 paired warm submissions using the same culling shader,
+  submit-to-completion medians fell from 35.5 to 10.5 ms and from 78.0 to 39.9 ms, respectively.
 - Done when: Measure peak live bytes during resizes, build and query time at the boundary
   and at 1080p, 1440p and UHD. Demonstrate conservative results for instance and cluster
   queries and document whether the memory saving justifies the extra mapping work.

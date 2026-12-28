@@ -203,6 +203,8 @@ func clusterPoolTestPage(bytes: u64)->Array!{u8}
     let bulk = clusterPoolTestPage(ChunkBytes - PageBytes)
     var pool: ClusterPagePool
     defer pool.releaseAll(gpu)
+    let refused = expect pool.place(gpu, small.toSlice(), room: PageBytes)
+    Swag.require(refused.chunk == ClusterPagePool.NoChunk and not pool.committedBytes)
     var pages: [Chunks] ClusterPagePlace
     var fillers: [Chunks] ClusterPagePlace
     var driverBaseline = 0_u64
@@ -231,7 +233,7 @@ func clusterPoolTestPage(bytes: u64)->Array!{u8}
 
     Swag.require(pool.committedBytes == committed and pool.payloadBytes == Chunks * PageBytes)
     Swag.require(device.stats().allocatedBytes - driverBaseline == committed)
-    let reused = expect pool.place(gpu, small.toSlice())
+    let reused = expect pool.place(gpu, small.toSlice(), room: 0)
     Swag.require(reused.chunk == pages[0].chunk and pool.committedBytes == committed)
     pool.release(gpu, reused)
     for page in pages

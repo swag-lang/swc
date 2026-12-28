@@ -176,7 +176,10 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
                 context.output.add(page)
             }})
             streaming.loader.waitFor(cluster.request)
-            renderer.setMeshMemoryBudget(admitted + cluster.poolBytes())
+            let size = cluster.poolBytes() + cast(u64, ClusterPagePool.SpareWords) * 4
+            let gpu: IDevice = device
+            let required = (expect gpu.bufferMemory({size: size, usage: .Storage | .Index})).size
+            renderer.setMeshMemoryBudget(admitted + required)
             expect renderer.recordAdmissionPage(streaming, mesh, root)
             let failed = cluster.uploadSequence
             Swag.require(failed != 0 and not cluster.resident)
@@ -624,7 +627,14 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     }
 
     let base = renderer.meshAdmissionBytes()
-    renderer.setMeshMemoryBudget(base + cost)
+    func chunkBytes(gpu: IDevice, payload: u64)->u64
+    {
+        let size = payload + cast(u64, ClusterPagePool.SpareWords) * 4
+        return (expect gpu.bufferMemory({size: size, usage: .Storage | .Index})).size
+    }
+    let smallCommit = chunkBytes(device, cost)
+    let bothCommit  = smallCommit + chunkBytes(device, 2 * cost)
+    renderer.setMeshMemoryBudget(base + smallCommit)
     func pump(renderer: *Renderer, meshes: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler, room: u64)
     {
         planner.work.wait()
@@ -645,13 +655,15 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Swag.require(renderer.meshAdmissionBytes() <= base + cost)
     let memory = renderer.memoryReport()
     Swag.require(memory.clusterPayload == cost and memory.clusterCommitted >= cost)
+    Console.printf("cluster root pool: % committed bytes under a % byte allowance\n", memory.clusterCommitted, smallCommit)
+    Swag.require(memory.clusterCommitted <= smallCommit)
     renderer.poolClusterPages = true
     if expect renderer.refreshClusterResidency()
     {
         Swag.require(renderer.clusterTables.isResident(1, 0) and not renderer.clusterTables.isResident(0, 0))
     }
 
-    renderer.setMeshMemoryBudget(base + 3 * cost)
+    renderer.setMeshMemoryBudget(base + bothCommit)
     Threading.waitUntil("the larger root becomes resident when the allowance grows",
                         func|renderer = ref renderer, meshes, planner, scheduler, cost|()->bool
     {
@@ -660,12 +672,13 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     })
 
     Swag.require(renderer.meshAdmissionBytes() <= base + 3 * cost)
+    Swag.require(renderer.memoryReport().clusterCommitted <= bothCommit)
     if expect renderer.refreshClusterResidency()
     {
         Swag.require(renderer.clusterTables.isResident(0, 0) and renderer.clusterTables.isResident(1, 0))
     }
 
-    renderer.setMeshMemoryBudget(base + cost)
+    renderer.setMeshMemoryBudget(base + smallCommit)
     Threading.waitUntil("trim again leaves the smaller complete root",
                         func|renderer = ref renderer, meshes, planner, scheduler, cost|()->bool
     {
@@ -675,6 +688,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
 
     Swag.require(small.resident and not large.clusters[0].holdsResources() and not large.clusters[1].holdsResources())
     Swag.require(renderer.meshAdmissionBytes() <= base + cost)
+    Swag.require(renderer.memoryReport().clusterCommitted <= smallCommit)
     if expect renderer.refreshClusterResidency()
     {
         Swag.require(renderer.clusterTables.isResident(1, 0) and not renderer.clusterTables.isResident(0, 0))

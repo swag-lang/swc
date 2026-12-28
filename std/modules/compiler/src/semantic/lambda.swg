@@ -234,7 +234,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
         if isPartition and
            flags == 0 and
            isVector(program, value.type) and
-           body.typeOf(value.type).element == Native.U32 and
+           (body.typeOf(value.type).element == Native.U32 or body.typeOf(value.type).element == Native.F32) and
            body.typeOf(value.type).count == 4
         {
             let copy = body.addStorage(value.type)

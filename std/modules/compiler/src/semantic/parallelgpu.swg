@@ -38,7 +38,7 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
             continue
         }
 
-        // A read-only mask gives the CPU and GPU the same capture syntax.
+        // A borrowed vector gives the CPU and GPU the same capture syntax.
         // Snapshot the borrowed vector now, after all capture initializers.
         if tree.node(capture).flags == NodeFlag.CaptureConst and
            scalar.name == 0 and
@@ -342,29 +342,34 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     // Every capture of a floating transform has the same element type, in any order.
-    let floating = not grid and
+    var floating = not grid and
                    reduction == .Invalid and
                    captured.count != 0 and
                    (captured[0].type == Native.F32 or
                     (body.typeOf(captured[0].type).kind == .Array and body.typeOf(captured[0].type).element == Native.F32))
 
     // A SIMD type itself is represented as an array. Match only a fixed array
-    // of vectors here, so a captured mask may precede the input or destination.
+    // of vectors here, so a captured vector may precede the input or destination.
     var vector = false
     if not grid and reduction == .Invalid
     {
         for value in captured where body.typeOf(value.type).kind == .Array and isVector(program, body.typeOf(value.type).element)
         {
-            vector = true
+            let item = body.typeOf(body.typeOf(value.type).element)
+            vector   = true
+            floating = item.element == Native.F32
             break
         }
     }
 
-    let element = vector ? program.types.arrayOf(Native.U32, 4, .Simd) : floating ? Native.F32 : Native.U32
+    let lane    = floating ? Native.F32 : Native.U32
+    let element = vector ? program.types.arrayOf(lane, 4, .Simd) : lane
     let valid   = reduction != .Invalid or matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar, element)
     if vector and (not valid or source.name == 0 or second.name != 0)
     {
-        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", "one 'ref' and one 'const' array of '#simd [4] u32' and optionally one mask of that type"})
+        let what = floating ? "one 'ref' and one 'const' array of '#simd [4] f32' and optionally one vector of that type"
+                   : "one 'ref' and one 'const' array of '#simd [4] u32' and optionally one mask of that type"
+        discard body.rejectToken(.SemaErrParallelGpu, node, {"what", what})
         return
     }
 
@@ -435,6 +440,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     discard loadContext(program)
     let transform      = source.name != 0
     let transformEntry = second.name != 0 ? "__parallelBinaryTransform"
+                         : vector and floating ? "__parallelF32x4Transform"
                          : vector ? "__parallelU32x4Transform"
                          : floating ? "__parallelFloatTransform"
                          : "__parallelTransform"
@@ -488,7 +494,7 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
             return
         }
 
-        // A vector is passed by address, even for the implicit all-zero mask.
+        // A vector is passed by address, even for the implicit zero value.
         let argument = scalar.name != 0 ? scalar.value
                        : vector ? Operand.data(element, program.addData(16, 16))
                        : Operand.constant(element, 0)
@@ -725,24 +731,27 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     let members      = sourceOffset / 4 + (source != 0 ? 1_u32 : 0_u32) + (scalar != 0 or binary ? 1_u32 : 0_u32)
     let size         = inputs.vector and scalar != 0 ? 32_u32 : members * 4
 
-    let vectorPush = scalar != 0 ? "ParallelU32x4TransformScalarPush" : "ParallelU32x4TransformPush"
-    let rangePush  = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
-    let floatPush  = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
-    let gridPush   = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
-    let volumePush = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
-    let name       = binary ? "ParallelBinaryTransformPush"
-                       : inputs.vector ? vectorPush
-                       : floating ? floatPush
-                       : volume ? volumePush
-                       : grid ? gridPush : rangePush
+    let floatVectorPush = scalar != 0 ? "ParallelF32x4TransformScalarPush" : "ParallelF32x4TransformPush"
+    let vectorPush      = scalar != 0 ? "ParallelU32x4TransformScalarPush" : "ParallelU32x4TransformPush"
+    let rangePush       = scalar != 0 ? "ParallelTransformScalarPush" : source != 0 ? "ParallelTransformPush" : "ParallelKernelPush"
+    let floatPush       = scalar != 0 ? "ParallelFloatTransformScalarPush" : "ParallelFloatTransformPush"
+    let gridPush        = scalar != 0 ? "ParallelGridTransformScalarPush" : source != 0 ? "ParallelGridTransformPush" : "ParallelGridPush"
+    let volumePush      = scalar != 0 ? "ParallelVolumeTransformScalarPush" : source != 0 ? "ParallelVolumeTransformPush" : "ParallelVolumePush"
+    let name            = binary ? "ParallelBinaryTransformPush"
+                          : inputs.vector and floating ? floatVectorPush
+                          : inputs.vector ? vectorPush
+                          : floating ? floatPush
+                          : volume ? volumePush
+                          : grid ? gridPush : rangePush
     device.layouts.add(IrLayout{kind: .Structure, size: size, count: members, name: name})
 
     // Descriptor indices and range bounds remain integer words in every layout.
-    let element = inputs.vector ? IrType.I32x4 : floating ? IrType.F32 : IrType.I32
+    let lane    = floating ? IrType.F32 : IrType.I32
+    let element = inputs.vector ? vectorTypeOf(lane, 4) : lane
     let layout  = floating or inputs.vector ? 2_u32 : 0_u32
     if inputs.vector
     {
-        device.layouts.add(IrLayout{kind: .Vector, type: .I32, count: 4, size: 16})
+        device.layouts.add(IrLayout{kind: .Vector, type: lane, count: 4, size: 16})
     }
     else if floating
     {
@@ -887,6 +896,13 @@ private func rangeKernel(body: *Body, loop, node: NodeId, bindings: [..] const N
     builder.begin(done)
     builder.leave()
     builder.finish()
+    if floating and inputs.vector
+    {
+        // Vector operations carry their own rounding mark. Preserve it even
+        // when a consumer could combine a multiply with the following add.
+        roundFloats(builder.target.code.toSlice())
+    }
+
     module.functions.add(#move builder.target)
     return kernelRecord(body, loop, ref module)
 }
@@ -951,7 +967,7 @@ private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId,
     let init = tree.child(node, Slot.SingleVarDecl.Init)
     if inputs.vector and (type != 0 or init == 0)
     {
-        discard refuseKernel(body, node, "an inferred '#simd [4] u32' let binding")
+        discard refuseKernel(body, node, inputs.floating ? "an inferred '#simd [4] f32' let binding" : "an inferred '#simd [4] u32' let binding")
         return false
     }
 
@@ -1145,7 +1161,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     }
 
     var literal: Operand
-    if inputs.floating
+    if inputs.floating and not inputs.vector
     {
         var number = node
         if tree.kindOf(node) == .SuffixLiteral
@@ -1265,6 +1281,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
     let modifiers = tree.node(node).modifiers
     if inputs.vector and
+       not inputs.floating and
        (tree.kindOf(node) != .BinaryExpr or
         modifiers != 0 or
         (body.operatorOf(node) != .SymAmpersand and
@@ -1279,7 +1296,10 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         modifiers != 0 or
         (body.operatorOf(node) != .SymPlus and body.operatorOf(node) != .SymAsterisk))
     {
-        return refuseKernel(body, node, "f32 input elements, scalar values, addition or multiplication")
+        return refuseKernel(body,
+                            node,
+                            inputs.vector ? "'#simd [4] f32' input elements, a captured vector, addition or multiplication"
+                            : "f32 input elements, scalar values, addition or multiplication")
     }
 
     if tree.kindOf(node) != .BinaryExpr or (modifiers != 0 and modifiers != NodeModifier.Wrap)
@@ -1304,7 +1324,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return refuseKernel(body, node, "a single literal for a constant subexpression")
     }
 
-    if inputs.vector
+    if inputs.vector and not inputs.floating
     {
         let op = body.operatorOf(node) == .SymAmpersand ? IrOp.And : body.operatorOf(node) == .SymPipe ? IrOp.Or : IrOp.Xor
         return {emitDeviceLanes(builder, op, .I32x4, a.value, b.value), Swag.U32.Max}
@@ -1313,6 +1333,11 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
     if inputs.floating
     {
         let op = body.operatorOf(node) == .SymPlus ? IrOp.AddF : IrOp.MulF
+        if inputs.vector
+        {
+            return {emitDeviceLanes(builder, op, .F32x4, a.value, b.value)}
+        }
+
         return {builder.compute(op, .F32, a.value, b.value, imm: RoundedFloat)}
     }
 

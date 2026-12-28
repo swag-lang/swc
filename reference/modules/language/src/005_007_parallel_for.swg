@@ -402,6 +402,11 @@ its lanes with '&', '^' and '|', using an optional immutable vector mask.
 Capture the mask as 'const mask' or by value with the same list on CPU and
 GPU. A value expression initializes its immutable snapshot once before the
 turns start. Each turn still writes only 'output[i]'.
+
+'Core.Math.Simd.F32x4' works with the same direct reads and writes for copy,
+addition and multiplication. Use 'Swag.StrictFloat' when comparing a native
+result with the strict GPU result. The GPU provider needs rounding-to-nearest,
+denormal handling and signed-zero, infinity and NaN preservation.
 */
 
 /**

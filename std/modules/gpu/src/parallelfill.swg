@@ -171,6 +171,21 @@ func parallelU32x4TransformHardware(kernel: *const Swag.Shader.Code, values: [..
     try parallelU32x4TransformOn(device, kernel, values, source, first, scalar)
 }
 
+func parallelF32x4TransformOn(device: IDevice, kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x4,
+                              source: [..] const Math.Simd.F32x4, first: u32, scalar: Math.Simd.F32x4) fail
+    where waits
+{
+    try parallelTransformTyped(device, kernel, values, source, first, scalar)
+}
+
+func parallelF32x4TransformHardware(kernel: *const Swag.Shader.Code, values: [..] Math.Simd.F32x4,
+                                    source: [..] const Math.Simd.F32x4, first: u32, scalar: Math.Simd.F32x4) fail
+{
+    let device = try VulkanDevice.open({requireHardwareCompute: true})
+    defer VulkanDevice.close(device)
+    try parallelF32x4TransformOn(device, kernel, values, source, first, scalar)
+}
+
 private struct ParallelBinaryTransformPush
 {
     values: Canvas.Elements!{u32}
@@ -463,6 +478,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
     Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
     Swag.registerParallelU32x4TransformProvider(ref parallelU32x4TransformHardware)
+    Swag.registerParallelF32x4TransformProvider(ref parallelF32x4TransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)
     Swag.registerParallelVolumeProvider(ref parallelVolumeHardware)
     Swag.registerParallelVolumeTransformProvider(ref parallelVolumeTransformHardware)

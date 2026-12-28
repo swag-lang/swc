@@ -2059,6 +2059,43 @@ internal func __parallelU32x4Transform(kernel: *const ShaderCode, values: [..] P
     try provider(kernel, write, read, cast(u32, begin), scalar)
 }
 
+private alias ParallelF32x4 = #simd [4] f32
+private alias ParallelF32x4TransformProvider = func(*const ShaderCode, [..] ParallelF32x4, [..] const ParallelF32x4, u32, ParallelF32x4) fail
+private var g_ParallelF32x4TransformProvider: maybe ParallelF32x4TransformProvider
+
+// Supplies the optional hardware provider for strict four-lane floating-point transforms.
+#[Swag.NoDoc]
+public func registerParallelF32x4TransformProvider(provider: ParallelF32x4TransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelF32x4TransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelF32x4Transform(kernel: *const ShaderCode, values: [..] ParallelF32x4, source: [..] const ParallelF32x4,
+                                       begin, end: u64, inclusive: bool, scalar: ParallelF32x4) fail
+{
+    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelF32x4TransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
 private alias ParallelGridProvider = func(*const ShaderCode, [..] u32, u32, u32) fail
 private var g_ParallelGridProvider: maybe ParallelGridProvider
 

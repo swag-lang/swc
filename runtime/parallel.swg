@@ -1611,7 +1611,7 @@ public struct ParallelPlacementTrace
     }
 }
 
-tls private var g_ParallelPlacementTrace: maybe *ParallelPlacementTrace
+private tls var g_ParallelPlacementTrace: maybe *ParallelPlacementTrace
 
 // Reports the final eligible loop in the synchronous body. A nested trace restores its parent
 // on return. Unrecognized or explicitly placed loops do not write an Auto decision.

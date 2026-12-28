@@ -21,7 +21,7 @@ struct ParallelAutoScope
     startupNs:    u64
 }
 
-tls private var ActiveParallelAutoScope: maybe *ParallelAutoScope
+private tls var ActiveParallelAutoScope: maybe *ParallelAutoScope
 
 // Counters from the calling thread's active Auto scope.
 public struct ParallelAutoComputeStats

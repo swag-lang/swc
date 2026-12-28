@@ -206,8 +206,22 @@ public func exchangeQueueSubmitEntry(device: *VulkanDevice, entry: Vulkan.PFN_vk
     return device.vkd.exchangeQueueSubmitEntry(entry)
 }
 
+// Substitutes the image creation entry point while reproducing a preparation error.
+#[Swag.NoDoc]
+public func exchangeImageCreateEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkCreateImage)->Vulkan.PFN_vkCreateImage
+{
+    return device.vkd.exchangeImageCreateEntry(entry)
+}
+
 private impl Vulkan.DeviceTable
 {
+    mtd exchangeImageCreateEntry(entry: Vulkan.PFN_vkCreateImage)->Vulkan.PFN_vkCreateImage
+    {
+        let previous = .vkCreateImage
+        .vkCreateImage = entry
+        return previous
+    }
+
     mtd exchangeCommandPoolEntry(entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
     {
         let previous = .vkCreateCommandPool

@@ -426,7 +426,8 @@ A forced '#gpu' range can read one or two fixed 's32' arrays and write a separat
 's32' output array. Each access uses the loop index. The inputs may share storage.
 Use '&', '^' or '|', or mark each addition, subtraction and multiplication with
 '#wrap' to compute modulo 2³². For example, 'output[i] = input[i] + #wrap bias'
-uses a captured 's32' value as the bias. Capture constants as values. For two inputs,
+uses a captured 's32' value as the bias. Signed literals and immutable local constants
+are also available. Write 'let bias: s32 = -7' or 'let bias = -7_s32'. For two inputs,
 use the second array in place of the scalar. Unqualified signed maps stay on CPU.
 */
 

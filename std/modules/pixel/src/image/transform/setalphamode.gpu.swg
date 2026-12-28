@@ -96,8 +96,11 @@ private func convertGrayAlphaImageShader(push: AssociateGrayAlphaPush)
 
 public impl Image
 {
-    // Converts alpha association and returns the processor used. Gpu accepts RGBA8, BGRA8 and GrayAlpha8.
-    // The alpha sample is preserved. A GPU error leaves the encoding and samples unchanged.
+    // Converts alpha association and returns the processor used.
+    //
+    // Gpu accepts RGBA8, BGRA8, GrayAlpha8, RGBA16 and GrayAlpha16. The 16-bit formats
+    // require strict 32-bit floating-point controls for an association change. The alpha
+    // samples and metadata are preserved. Failed processing leaves the image intact.
     mtd convertAlphaTo(newMode: AlphaMode, placement: Swag.ComputePlacement,
                        device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -146,9 +149,14 @@ impl Image
     internal mtd const checkAlphaGpu() fail
     {
         try .checkPixelMapCompute()
+        if .hasPackedAlpha16()
+        {
+            return
+        }
+
         if (not .hasFastByteAdjustment() and .pixelFormat != .GrayAlpha8) or .width > 8 * 65535 or .height > 8 * 65535
         {
-            fail ImageProcessingError{"GPU alpha conversion needs RGBA8, BGRA8 or GrayAlpha8 within the compute extent"}
+            fail ImageProcessingError{"GPU alpha conversion needs RGBA8, BGRA8, GrayAlpha8, RGBA16 or GrayAlpha16 within the compute extent"}
         }
     }
 
@@ -166,6 +174,13 @@ impl Image
     {
         if newMode == .alphaMode
         {
+            return
+        }
+
+        if .hasPackedAlpha16()
+        {
+            try .transformPackedAlpha16Gpu(newMode == .Straight ? .Unassociate : .Associate, device)
+            .alphaMode = newMode
             return
         }
 

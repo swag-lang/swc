@@ -1187,7 +1187,7 @@ internal impl Renderer
                         .releaseImageLevels(index, image)
                         image.recovering = image.priority <= 0
                         image.stage      = .Levels
-                        image.requests.resize(image.levels.levelCount)
+                        streaming.openLevelRequests(image)
                         continue
                     }
 
@@ -1205,6 +1205,7 @@ internal impl Renderer
     // `dropTo` on, copied on the GPU: the move of a raise, toward a smaller allocation.
     mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage)->bool fail
         where ends image.requests
+        where ends image.mapped
     {
         var watch: Time.Stopwatch
         if not streaming.untimed
@@ -1270,7 +1271,7 @@ internal impl Renderer
         if image.stage == .Complete
         {
             image.stage = image.priority > 0 ? .Levels : .Paused
-            image.requests.resize(image.levels.levelCount)
+            streaming.openLevelRequests(image)
         }
 
         return true

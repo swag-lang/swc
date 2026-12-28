@@ -678,7 +678,9 @@ ships; history lives in Git, not here.
   grayscale blends on premultiplied RGBA8 and BGRA8 share native luminance and quantization and
   preserve stored alpha. Premultiplied GrayAlpha16 and RGBA16 support exact replacement alpha
   with native saturation and luminance rounding. Nonzero replacement uploads a single 256 KiB
-  normalization table and uses strict FP32 arithmetic. Wider curves and float adjustments stay open.
+  normalization table and uses strict FP32 arithmetic. The same shader converts between both
+  alpha associations on these formats with exact stored alpha and native color samples. Wider
+  curves and float adjustments stay open.
   Planar PQ and HLG display conversion uses native coded rows and strict device transfer, gamut
   conversion and packing. Alpha is exact and a per-pixel check bounds RGB to one byte before
   publishing. Chroma reconstruction and native Auto remain available on a machine without Vulkan.

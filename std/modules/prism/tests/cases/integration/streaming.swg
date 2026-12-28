@@ -438,6 +438,13 @@ func streamedSquare(path: string)->Prism.Scene
     return result
 }
 
+#[Swag.CallingConvention(.C)]
+func refuseStreamedImageCreate(_: Gpu.Vulkan.VkDevice, _: maybe *const Gpu.Vulkan.VkImageCreateInfo,
+                               _: maybe *const Gpu.Vulkan.VkAllocationCallbacks, _: maybe *Gpu.Vulkan.VkImage)->Gpu.Vulkan.VkResult
+{
+    return .VK_ERROR_OUT_OF_DEVICE_MEMORY
+}
+
 // A PNG streamed by a renderer with a cache directory is cooked once, on a worker, into a pack of
 // its levels in the block format the device samples, and drawn whole; a second renderer streams
 // the pack by level, tail first, one change a frame, to the same final frame, which equals the
@@ -502,6 +509,44 @@ func streamedSquare(path: string)->Prism.Scene
         Swag.require(stats.changes == 3 and stats.failed == 0)
         Swag.require(stats.mappedUploadBytes == index.resourceSize(texture) + detail.resourceSize(mip0))
         requireSameFrame(cold, warm)
+
+        let detailBytes = detail.resourceSize(mip0)
+        renderer.setImageMemoryBudget(stats.resident - detailBytes)
+        discard drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.evicted == 1)
+        let lowered = renderer.imageStreamingStats()
+        Swag.require(lowered.drawable == 1 and lowered.complete == 0)
+        Swag.require(lowered.resident == stats.resident - detailBytes)
+        Swag.require(lowered.mappedUploadBytes == stats.mappedUploadBytes)
+
+        renderer.setImageMemoryBudget(stats.resident)
+        requireSameFrame(warm, drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1))
+        let restored = renderer.imageStreamingStats()
+        Swag.require(restored.mappedUploadBytes - lowered.mappedUploadBytes == detailBytes,
+                     "reopening mip zero staged bytes that could be mapped")
+
+        // The same drop must release the entire texture if the smaller replacement cannot be allocated.
+        scope
+        {
+            renderer.finishFrames()
+            let create = Gpu.Diagnostics.exchangeImageCreateEntry(device, ref refuseStreamedImageCreate)
+            defer discard Gpu.Diagnostics.exchangeImageCreateEntry(device, create)
+            renderer.setImageMemoryBudget(stats.resident - detailBytes)
+            let released = func|renderer = ref renderer|()->bool
+            {
+                discard expect renderer.advanceStreaming(ref renderer.frameProfiler, false)
+                return renderer.imageStreamingStats().evicted > 1
+            }
+
+            Threading.waitUntil("the denied mip drop releases the old image", released)
+            Swag.require(renderer.imageStreamingStats().drawable == 0 and renderer.imageStreamingStats().resident == 0)
+            Swag.require(renderer.imageStreamingStats().evicted == 1 + cooked.levels.count)
+        }
+
+        renderer.setImageMemoryBudget(stats.resident)
+        requireSameFrame(warm, drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1))
+        let reloaded = renderer.imageStreamingStats()
+        Swag.require(reloaded.mappedUploadBytes - restored.mappedUploadBytes == stats.mappedUploadBytes,
+                     "reopening all mips staged bytes that could be mapped")
 
         // The same blocks, uploaded with the scene.
         if blocks

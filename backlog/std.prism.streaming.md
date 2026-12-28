@@ -1127,24 +1127,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   alone does not reread an already evicted level.
 - Related: std.prism.streaming.001, std.prism.streaming.022
 
-### std.prism.streaming.037 — Restore mapped uploads when evicted texture levels return
-
-- Tags: #bug #optim #gpu #image #3d #streaming
-- Evidence: reaching mip zero clears both level requests and
-  mapped upload slots. Dropping residency reopens requests
-  without restoring the mapped slots. `requestCookedRange` sends
-  compatible cooked mips through CPU staging on reacquisition.
-  The low-memory path that releases the whole texture does the same.
-- Next: restore mapped slots with requests when reopening level
-  streaming. Load a cooked block-compressed image to mip zero,
-  evict its fine levels and request them again on Vulkan.
-- Next: Force a return trip after dropping just mip zero and again after full release. Count
-  mapped and staged bytes, canceled reads and publication latency. Repeat with a deferred pack
-  and incompatible format to verify staging still works when required.
-- Done when: reacquired levels are identical and the mapped byte
-  counter increases again for compatible mips.
-- Related: std.prism.streaming.003, std.prism.streaming.015
-
 ### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
 
 - Tags: #bug #memory #concurrency #3d #streaming

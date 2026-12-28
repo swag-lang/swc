@@ -715,13 +715,21 @@ internal impl ImageStreaming
         image.resident = levels.levelCount
         image.target   = image.tailFirst
         image.levels   = levels
+        .openLevelRequests(image)
+        image.stage = .Levels
+    }
+
+    // Reopens requests after a complete load or a pause. Cooked ranges keep the mapped
+    // path on Vulkan even when the previous requests and their upload slots were released.
+    mtd const openLevelRequests(image: *StreamedImage)
+        where ends image.mapped
+        where ends image.requests
+    {
         image.requests.resize(image.levels.levelCount)
         if .uploads.device and image.pack
         {
             image.mapped.resize(image.levels.levelCount)
         }
-
-        image.stage = .Levels
     }
 
     // Parses the level index of a KTX2 file of `size` bytes from the start of the file in `data`.
@@ -959,11 +967,7 @@ internal impl ImageStreaming
 
             if image.levels.levelCount
             {
-                image.requests.resize(image.levels.levelCount)
-                if .uploads.device and image.pack
-                {
-                    image.mapped.resize(image.levels.levelCount)
-                }
+                .openLevelRequests(image)
 
                 image.stage   = .Levels
                 image.urgency = .need(image)

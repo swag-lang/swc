@@ -25,6 +25,25 @@ func verifyVulkanAlphaConversion(hardware: bool) fail
             assertRearrangedImage(ref image, ref reference)
         }
     }
+    let adapter = hardware ? device : null
+    let start = device.stats().pipelineBinds
+    try verifyPackedAlpha16Identity(device, adapter)
+    Swag.require(device.stats().pipelineBinds == start)
+    try verifyPackedAlpha16Conversion(device, adapter)
+    if supportsPremultipliedAlpha16Gpu(device)
+    {
+        let limit = device.features().maxStorageBufferBytes
+        Gpu.Diagnostics.setStorageBufferLimit(device, 256 * 1024)
+        defer Gpu.Diagnostics.setStorageBufferLimit(device, limit)
+        let submitted = device.stats().pipelineBinds
+        try verifyPackedAlpha16ConversionStorageLimit(device, adapter)
+        Swag.require(device.stats().pipelineBinds == submitted)
+    }
+    else
+    {
+        Swag.require(device.stats().pipelineBinds == start)
+    }
+
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
 

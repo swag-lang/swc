@@ -414,10 +414,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.020 — Benchmark identical terrain cuts on physical GPUs
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: split [flight](../bench/render-benchmark/terrain/flight.swg) into timing and image
-  replays. Move readback and PNG writes outside timing. Freeze tile IDs, morph factors,
-  patches, mip levels and camera for forward, hardware visibility and compute visibility.
-  Also run free streaming with cold and warm caches, rapid turns and a ground-to-air return.
+- Next: freeze tile IDs, morph factors, patches, mip levels and camera for forward, hardware
+  visibility and compute visibility. Use [flight timing](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
+  for free-streaming runs with cold and warm caches, rapid turns and a ground-to-air return.
 - Evidence: the historical lavapipe comparison ended with six versus three refined patches
   at the same pose. The software round trip reached 27.76 MiB of a 28 MiB geometry budget.
 - Done when: reject mismatched cuts in pass comparisons. Record device, driver, pack hash,

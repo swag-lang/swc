@@ -814,8 +814,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
 - Next: First verify whole-mip demand and filtering against std.prism.streaming.006,
-  std.prism.streaming.018, std.prism.streaming.019, std.prism.streaming.049 and
-  std.prism.streaming.051. Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
+  std.prism.streaming.018, std.prism.streaming.019 and std.prism.streaming.051.
+  Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
   demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
   std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
@@ -1346,25 +1346,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: reloading reads the replacement and the source index
   cannot record one file's content under another file's stamp.
 - Related: std.prism.streaming.001, std.assets.001
-
-### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
-
-- Tags: #bug #memory #rendering #image #3d #streaming
-- Evidence: the Vulkan and CPU samplers with mipmapping disabled
-  sample the first mip of the bound texture. Image streaming ranks
-  finer levels by screen footprint without the sampler mode.
-  A minified draw can settle with a tail as its first mip even
-  when enough residency budget exists for the authored base mip.
-- Next: include base-level-only use when deriving demand. Draw a
-  texture with distinct authored mips under a non-mipmapped sampler
-  and a trilinear control, using view-only demand and spare budget.
-- Next: Bind one image to base-only and trilinear samplers together, then remove the base-only
-  user. Record effective base, sampled mip and fallback reason before and after restoring
-  budget. Ensure obsolete high-resolution demand is released.
-- Done when: the base-level-only binding can reach the same
-  sampled level as the resident image while normal mipmapped
-  bindings retain their footprint-based residency policy.
-- Related: std.prism.streaming.006
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 

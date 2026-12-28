@@ -1143,18 +1143,6 @@ interface IDevice
     // Fails without [[Gpu.DeviceFeatures.storageTextures]], or when the level is missing.
     mtd createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
 
-    // Binds exactly one mip and a nonempty contiguous layer range of a storage 2D array.
-    //
-    // A one-layer range is a 2D storage image. Larger ranges are 2D array storage images
-    // whose shader layer zero is `firstLayer`. Barriers still take the underlying texture's
-    // mip and layer indices. Keep the texture and descriptor alive until the last submission
-    // using them completes. The shader must use the view's dimension and texture format.
-    // Fails without storage texture support, for another texture dimension, or an invalid range.
-    mtd createStorageTextureDescriptor(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
-    {
-        fail Errors.BadParameterError{"The device does not support storage texture layer views"}
-    }
-
     // Writes a sampler into the bindless sampler table and returns its entry.
     mtd createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
 

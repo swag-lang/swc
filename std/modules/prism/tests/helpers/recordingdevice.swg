@@ -1041,11 +1041,6 @@ impl Prism.IDevice for RecordingDevice
         return .addEntry(.StorageTexture, {id: texture.id, level: level})
     }
 
-    mtd impl createStorageTextureDescriptor(_: Prism.TextureHandle, _, _, _: u32)->Prism.Descriptor fail
-    {
-        fail Errors.BadParameterError{"the recording device has no storage texture layer views"}
-    }
-
     mtd impl createAccelerationStructureDescriptor(structure: Prism.AccelerationStructureHandle)->Prism.Descriptor fail
     {
         if not .featureSet.rayQuery

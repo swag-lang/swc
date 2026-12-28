@@ -630,31 +630,6 @@ impl IDevice for VulkanDevice
         return descriptor
     }
 
-    mtd impl createStorageTextureDescriptor(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
-    {
-        if not .storageImages
-        {
-            fail Swag.SystemError{"the Vulkan device has no storage textures"}
-        }
-
-        let owned = try .texture(texture)
-        try checkStorageTextureLayers(owned.dimension, owned.image.storage, owned.image.levels, owned.image.faces,
-                                      level, firstLayer, layerCount)
-        let viewType = layerCount == 1 ? VkImageViewType.VK_IMAGE_VIEW_TYPE_2D : VkImageViewType.VK_IMAGE_VIEW_TYPE_2D_ARRAY
-        let view = try .createView(owned.image, viewType, level, 1, firstLayer, layerCount)
-        defer #fail .vkd.vkDestroyImageView(.device, view, null)
-        let descriptor = try .takeDescriptor(.StorageTexture)
-        if descriptor.index >= .storageDescriptorViews.count
-        {
-            .storageDescriptorViews.resize(cast(u64, descriptor.index) + 1)
-        }
-
-        .storageDescriptorViews[descriptor.index] = {texture, view}
-        owned.layerViews += 1
-        .writeStorageImage(descriptor.index, view)
-        return descriptor
-    }
-
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
     {
         let owned = try .structure(structure)
@@ -1989,5 +1964,33 @@ internal impl VulkanDevice
 
         .collect(false)
         return {desc.queue, value, .ticketIssuer}
+    }
+}
+
+impl IStorageTextureLayers for VulkanDevice
+{
+    mtd impl createStorageTextureLayers(texture: TextureHandle, level, firstLayer, layerCount: u32)->Descriptor fail
+    {
+        if not .storageImages
+        {
+            fail Swag.SystemError{"the Vulkan device has no storage textures"}
+        }
+
+        let owned = try .texture(texture)
+        try checkStorageTextureLayers(owned.dimension, owned.image.storage, owned.image.levels, owned.image.faces,
+                                      level, firstLayer, layerCount)
+        let viewType = layerCount == 1 ? VkImageViewType.VK_IMAGE_VIEW_TYPE_2D : VkImageViewType.VK_IMAGE_VIEW_TYPE_2D_ARRAY
+        let view = try .createView(owned.image, viewType, level, 1, firstLayer, layerCount)
+        defer #fail .vkd.vkDestroyImageView(.device, view, null)
+        let descriptor = try .takeDescriptor(.StorageTexture)
+        if descriptor.index >= .storageDescriptorViews.count
+        {
+            .storageDescriptorViews.resize(cast(u64, descriptor.index) + 1)
+        }
+
+        .storageDescriptorViews[descriptor.index] = {texture, view}
+        owned.layerViews += 1
+        .writeStorageImage(descriptor.index, view)
+        return descriptor
     }
 }

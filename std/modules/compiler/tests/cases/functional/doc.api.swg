@@ -179,12 +179,12 @@ const PublicApi = #raw """
         #[Swag.NoDoc]
         mtd hiddenMethod() {}
 
-        #[Swag.Inline]
-        #[Swag.NoDoc]
+        #[Swag.Inline,
+          Swag.NoDoc]
         mtd hiddenAfterInline() {}
 
-        #[DocLabel("]")]
-        #[Swag.NoDoc]
+        #[DocLabel("]"),
+          Swag.NoDoc]
         mtd hiddenAfterBracket() {}
 
         // Attribute arguments do not name documentation attributes.

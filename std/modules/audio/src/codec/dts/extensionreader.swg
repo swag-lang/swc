@@ -86,8 +86,8 @@ impl ExtensionReader
     }
 
     // Reads a Rice code with `width` low bits, as a value whose lowest bit is its sign.
-    #[Swag.Inline]
-    #[Swag.Safety(.Overflow, false)]
+    #[Swag.Inline,
+      Swag.Safety(.Overflow, false)]
     mtd readRice(width: u32)->s32
     {
         let word  = .peek()

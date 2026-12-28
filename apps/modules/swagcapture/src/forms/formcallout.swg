@@ -6,8 +6,8 @@ using Core, Gui, Pixel
 // rendered by reusing FormText so glyph layout/outline/caching is not duplicated here.
 // Field order below is the display order of the generated properties panel;
 // serialization matches fields by canonical key, so it is free to follow the UI.
-#[Swag.Using(Properties)]
-#[Serialization.TypeKey("swag.capture.form.callout")]
+#[Swag.Using(Properties),
+  Serialization.TypeKey("swag.capture.form.callout")]
 struct FormCallout
 {
     using base: BaseForm

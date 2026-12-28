@@ -26,7 +26,7 @@ func writeInterface(source: LoweringSource, index: u32, program: *const LoweredP
 
     for ref it in program.functions where it.source == index and not it.isKept
     {
-        writer.removeBody(it.node, Format.toString("#[Swag.Foreign(\"%\", \"%\")] ", library, it.symbol.toString()))
+        writer.removeBody(it.node, Format.toString("Swag.Foreign(\"%\", \"%\")", library, it.symbol.toString()))
     }
 
     let tree = ref source.syntax.tree
@@ -188,7 +188,17 @@ private impl InterfaceWriter
             start -= 1
         }
 
-        .changes.add(TextChange{.startOf(start), .startOf(start), attribute})
+        let close = .attributeEndBefore(start)
+        if close == NoToken
+        {
+            .changes.add(TextChange{.startOf(start), .startOf(start), String.join("#[", attribute, "] ")})
+        }
+        else
+        {
+            let previous = .syntax.tokens.items[close - 1].kind
+            let prefix = previous == .SymAttrStart ? "" : (previous == .SymComma ? " " : ", ")
+            .changes.add(TextChange{.startOf(close), .startOf(close), String.join(prefix, attribute)})
+        }
 
         var end = last
         while .syntax.tokens.items[end + 1].kind == .SymSemiColon
@@ -200,6 +210,56 @@ private impl InterfaceWriter
         let following = .syntax.tokens.items[end + 1].kind
         let separator = following == .SymLeftCurly ? "," : (.isStatementEnd(end) ? "" : "\n")
         .changes.add(TextChange{.endOf(first - 1), .endOf(end), separator})
+    }
+
+    // Finds the attribute list that belongs to the function, across a visibility modifier if present.
+    mtd const attributeEndBefore(start: TokenId)->TokenId
+    {
+        let items = ref .syntax.tokens.items
+        var at    = start
+        while at > 0
+        {
+            let word = items[at - 1].kind
+            if word != .KwdPublic and word != .KwdPrivate and word != .KwdInternal
+            {
+                break
+            }
+
+            at -= 1
+        }
+
+        if at == 0 or items[at - 1].kind != .SymRightBracket
+        {
+            return NoToken
+        }
+
+        let close = at - 1
+        var depth = 1_u32
+        at = close
+        while at > 0
+        {
+            at -= 1
+            let kind = items[at].kind
+            if kind == .SymRightBracket
+            {
+                depth += 1
+            }
+            else if kind == .SymLeftBracket or kind == .SymAttrStart
+            {
+                depth -= 1
+                if depth == 0
+                {
+                    if kind == .SymAttrStart and (at == 0 or items[at - 1].kind != .CompilerGlobal)
+                    {
+                        return close
+                    }
+
+                    break
+                }
+            }
+        }
+
+        return NoToken
     }
 
     // Lists the tokens of the texts that `#include` receives without a computation.

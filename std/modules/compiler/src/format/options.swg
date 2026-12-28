@@ -61,8 +61,7 @@ enum ShortBlockStyle: u8
 enum AttributePlacement: u8
 {
     Preserve
-    OwnLine     // Each list on its own line, above the declaration
-    Grouped     // One list that holds them all, above the declaration
+    OwnLine     // The list on its own line, above the declaration
     Inline      // On the line of the declaration
 }
 

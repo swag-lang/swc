@@ -12,8 +12,8 @@ enum FormStepType
 }
 
 // A numbered marker that labels one step of a procedure.
-#[Swag.Using(Properties)]
-#[Serialization.TypeKey("swag.capture.form.step")]
+#[Swag.Using(Properties),
+  Serialization.TypeKey("swag.capture.form.step")]
 struct FormStep
 {
     using base: BaseForm

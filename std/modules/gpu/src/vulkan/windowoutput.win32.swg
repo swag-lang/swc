@@ -17,8 +17,8 @@ private struct CompositionWindowImage
 // Open the application device for the first native window. Use the same device and graphics
 // queue for each window. Close the output before closing the HWND or the device, on the owning
 // thread.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 struct VulkanWindow
 {
     gpu:           maybe *VulkanDevice

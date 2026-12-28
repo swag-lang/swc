@@ -334,7 +334,7 @@ using Core
     const Native  = "Swag.CallingConvention(.C)"
     expectOutput(sourceOf(Format.toString("#[%, %]", Library, Native), ""), "32")
     expectOutput(sourceOf(Format.toString("#[%, %]", Native, Library), ""), "32")
-    expectOutput(sourceOf(Format.toString("#[%]\n#[%]", Library, Native), ""), "32")
+    expectOutput(sourceOf(Format.toString("#[%,\n  %]", Library, Native), ""), "32")
     expectOutput(sourceOf(Format.toString("#[%]\n{\n#[%]", Library, Native), "}"), "32")
     expectOutput(sourceOf(Format.toString("#[%]\n{\n#[%]", Native, Library), "}"), "32")
     expectOutput(sourceOf("#[Swag.Foreign(\"libc.so.6\", callconv: .C), Swag.CallingConvention(.Swag)]", ""), "32")

@@ -6,8 +6,8 @@ const C: [5] u64 = [2, 3, 5, 7, 11]
 
 // Branches within a counted loop must keep their destinations when the
 // constant-index table reads are folded into each unrolled copy.
-#[Swag.NoInline]
-#[Swag.Optimize(true)]
+#[Swag.NoInline,
+  Swag.Optimize(true)]
 func weightedScore(seed: u64)->u64
 {
     var total = seed

@@ -47,8 +47,8 @@ struct Source
 }
 
 // One read of a [[Prism.Streaming.Pack.Source]] and the read of its chunks.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct SourceRead
 {
     stored:      Read

@@ -436,8 +436,8 @@ private struct Transfer
     followsBySelf:        bool     // The caller follows redirects, and has no use for their bodies.
 }
 
-#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and a place for 'length' bytes")]
-#[Swag.CallingConvention(.C)]
+#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and a place for 'length' bytes"),
+  Swag.CallingConvention(.C)]
 private func sendBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
@@ -464,8 +464,8 @@ private func sendChunk(transfer: *Transfer, bytes: [..] u8)->u64
     return read
 }
 
-#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes")]
-#[Swag.CallingConvention(.C)]
+#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
+  Swag.CallingConvention(.C)]
 private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count
@@ -507,8 +507,8 @@ private func receiveChunk(transfer: *Transfer, bytes: [..] const u8)->u64
     return length
 }
 
-#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes")]
-#[Swag.CallingConvention(.C)]
+#[Swag.Trusted("libcurl gives back the transfer of the running 'perform', and 'length' bytes"),
+  Swag.CallingConvention(.C)]
 private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
     let length = size * count

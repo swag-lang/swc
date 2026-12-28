@@ -301,8 +301,8 @@ internal enum RequestFailureKind
 }
 
 // One load, shared by the handles of its holders.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct LoadEntry
 {
     decodeWorker:       u32    = Swag.U32.Max

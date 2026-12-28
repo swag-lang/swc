@@ -12,13 +12,13 @@ func sums(data: [*] const u8, count: u64)->u64 { discard data
     return count }
 #[Swag.NeedsTrust("the number is not written")]
 func opens()->u64 => 5
-#[Swag.NeedsTrust(Reason)]
-#[Swag.Inline]
+#[Swag.NeedsTrust(Reason),
+  Swag.Inline]
 func opensInline()->u64 => 5
 #[Swag.NeedsTrust("the value is not written")]
 func opensAs!{T}(value: T)->T => value
-#[Swag.NeedsTrust("the value is not written")]
-#[Swag.Macro]
+#[Swag.NeedsTrust("the value is not written"),
+  Swag.Macro]
 func opensMacro()->u64 { return 5 }
 #[Swag.NeedsTrust("it can fail")]
 func mayFail()->u64 fail { return 5 }

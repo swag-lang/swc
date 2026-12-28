@@ -71,8 +71,8 @@ internal func retireCookFile(path: string)
 }
 
 // One I/O thread of a [[Prism.Streaming.FileSource]] and the reads waiting for it.
-#[Swag.NoDoc]
-#[Swag.NoCopy]
+#[Swag.NoDoc,
+  Swag.NoCopy]
 struct FileLane
 {
     executor: Executor

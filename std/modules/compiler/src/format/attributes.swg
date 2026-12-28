@@ -3,7 +3,7 @@
 
 using Core
 
-// Sorts, groups and places the attribute lists.
+// Sorts and places attribute lists.
 func arrangeAttributes(model: *Model)
     where ends model
 {
@@ -21,11 +21,6 @@ func arrangeAttributes(model: *Model)
                 sorter.sort(model, ignoreCase: false)
             }
         }
-    }
-
-    if model.options.attributePlacement == .Grouped
-    {
-        groupLists(model)
     }
 
     placeLists(model)
@@ -76,42 +71,12 @@ private func collectArguments(model: *Model, open: u32, sorter: *SegmentSorter)-
     return sorter.ranges.count > 1
 }
 
-// Makes one list of the lists that follow each other: `] #[` becomes a comma.
-private func groupLists(model: *Model)
-{
-    for i in model.count() where model.pieces[i].has(.AttrClose) and model.canEditPiece(i)
-    {
-        let next = model.next(i)
-        if next == NoPiece or not model.pieces[next].has(.AttrOpen) or not model.canEditGap(next)
-        {
-            continue
-        }
-
-        let content = model.next(next)
-        if content == NoPiece
-        {
-            continue
-        }
-
-        let close = ref model.pieces[i]
-        close.roles &= ~Roles.AttrClose
-        close.roles |= .AttrComma
-        model.replaceText(i, ",")
-        model.setSpaces(i, 0)
-        model.pieces[next].roles   &= ~Roles.AttrOpen
-        model.pieces[next].removed = true
-        model.setSpaces(content, 1)
-    }
-
-    model.computeBrackets()
-}
-
 // Breaks or joins the line between a list and what it applies to.
 private func placeLists(model: *Model)
 {
     let after     = model.options.breakAfterAttribute
     let placement = model.options.attributePlacement
-    let isBroken  = after == .Yes or placement == .OwnLine or placement == .Grouped
+    let isBroken  = after == .Yes or placement == .OwnLine
     let isJoined  = after == .No or placement == .Inline
     if not isBroken and not isJoined
     {

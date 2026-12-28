@@ -120,8 +120,8 @@ var Conversions: u32
 
 impl Converted
 {
-    #[Swag.Implicit]
-    #[Swag.NoInline]
+    #[Swag.Implicit,
+      Swag.NoInline]
     mtd opSet(value: string)
     {
         Conversions += 1

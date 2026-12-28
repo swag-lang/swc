@@ -55,8 +55,8 @@ private struct SoftwareAudioTrack
 // One video producer and one producer per audio track may encode concurrently. Container writes
 // are serialized after encoding. Create and finish the recording with all producers stopped;
 // query each encoder's counters only from its producer or after joining it.
-#[Swag.NoCopy]
-#[Swag.Opaque]
+#[Swag.NoCopy,
+  Swag.Opaque]
 struct SoftwareRecording
 {
     private

@@ -9698,7 +9698,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>An attribute written on a block applies to every declaration the block contains, and each of those declarations is checked against <span class="code-inline">AttrUsage</span> separately. A declaration the attribute does not accept simply does not receive it, so one block can carry an attribute meant for only some of its members.</p>
 <p><span class="code-inline">AttributeUsage.Scope</span> marks an attribute that acts on the lexical scope itself instead of on a declaration; <span class="code-inline">Swag.Safety</span>, <span class="code-inline">Swag.Sanity</span>, <span class="code-inline">Swag.Warning</span>, and <span class="code-inline">Swag.Optimize</span> are the predefined ones.</p>
 <h3 id="_010_001_user_attributes_swg_Applying_Attributes">Applying Attributes</h3>
-<p>Apply attributes with the syntax '#[attribute, attribute...]' placed immediately before the code element. Multiple attributes are comma-separated.</p>
+<p>Apply attributes with the syntax '#[attribute, attribute...]' placed immediately before the code element. List all attributes for that element inside one pair of brackets and separate them with commas. A <span class="code-inline">#global</span> attribute list applies to the file.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[AttributeA, AttributeB(0, 0, "string")]</span>
 <span class="SKwd">func</span> <span class="SFct">function1</span>()
 {

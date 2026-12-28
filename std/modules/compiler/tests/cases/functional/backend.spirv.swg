@@ -332,6 +332,34 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(report.count(.TypeImage) == 3 and report.shaders[0].statistics.splitVectors == 0)
 }
 
+// A storage image with array layers has a three-component coordinate but a two-dimensional image type.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader.Compute]
+            func layers(push: Push)
+            {
+                let src = Shader.image2DArray(0, 3, push.source, .R32F)
+                let dst = Shader.image2DArray(0, 3, push.target, .R32F)
+                Shader.store(dst, Shader.extent(src) - 1, Shader.load(src, [0, 0, 0]))
+            }
+        """)
+    Swag.require(report.count(.TypeImage) == 1 and report.count(.ImageQuerySize) == 1)
+    Swag.require(report.count(.ImageRead) == 1 and report.count(.ImageWrite) == 1)
+    let words = report.shaders[0].words.toSlice()
+    var at = 5_u64
+    while at < words.count
+    {
+        if words[at] & 0xFFFF == cast(u32, SpvOp.TypeImage)
+        {
+            // Dim 2D, no depth, arrayed, single sample, storage, R32f.
+            Swag.require(words[at + 3] == 1 and words[at + 4] == 0 and words[at + 5] == 1)
+            Swag.require(words[at + 6] == 0 and words[at + 7] == 2 and words[at + 8] == 3)
+        }
+        at += words[at] >> 16
+    }
+}
+
 // A texture is read where the program does it, and not for a choice that does not need it.
 #test
 {
@@ -1238,6 +1266,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
 
     for it in [
         ("Shader.store(Shader.image2D(0, 3, 0, push.count == 0 ? Swag.Shader.ImageFormat.R32F : .Rgba8), [1, 2], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
+        ("Shader.store(Shader.image2DArray(0, 3, 0, push.count == 0 ? Swag.Shader.ImageFormat.R32F : .Rgba8), [1, 2, 0], [1, 2, 3, 4])", "a shader cannot have an image whose format is not a constant"),
         ("Shader.buffer!{F32x4}(0, 2, 0)[0] = Shader.gather(Shader.texture2D(0, 0, 0), Shader.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
         ("Shader.memoryBarrier(cast(Swag.Shader.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
         ("var x = 1_u32\nShader.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),

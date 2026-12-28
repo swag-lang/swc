@@ -242,6 +242,12 @@ struct Image2D
     private unused: u32
 }
 
+// A storage view of equal-sized layers. The third coordinate is relative to the first layer in the view.
+struct Image2DArray
+{
+    private unused: u32
+}
+
 // Image of three dimensions that a shader reads and writes texel by texel, which only an address names.
 struct Image3D
 {
@@ -344,6 +350,9 @@ func sampler(set, binding, index: u32)->*const Sampler
 
 // Returns an image that a table of descriptors holds. `format` is a constant, which must be the one of the image.
 func image2D(set, binding, index: u32, format: ImageFormat)->*Image2D
+
+// Returns a storage image array. The layer coordinate starts at zero in the selected view.
+func image2DArray(set, binding, index: u32, format: ImageFormat)->*Image2DArray
 func image3D(set, binding, index: u32, format: ImageFormat)->*Image3D
 
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one.
@@ -405,6 +414,8 @@ func extent(texture: *const Texture2DArray, level: s32 = 0)->#simd [3] s32
 // Returns the number of texels in each direction of what has no mip levels.
 func extent(texture: *const Texture2DMultisampled)->#simd [2] s32
 func extent(image: *const Image2D)->#simd [2] s32
+// Returns the width, height and layer count of the selected view.
+func extent(image: *const Image2DArray)->#simd [3] s32
 func extent(image: *const Image3D)->#simd [3] s32
 
 // Returns the number of mip levels of a texture.
@@ -418,10 +429,12 @@ func sampleCount(texture: *const Texture2DMultisampled)->u32
 
 // Reads the texel of an image at `at`. A channel that the format does not have is 0, or 1 for the last one.
 func load(image: *const Image2D, at: #simd [2] s32)->#simd [4] f32
+func load(image: *const Image2DArray, at: #simd [3] s32)->#simd [4] f32
 func load(image: *const Image3D, at: #simd [3] s32)->#simd [4] f32
 
 // Writes the texel of an image at `at`. A write out of the image does nothing.
 func store(image: *Image2D, at: #simd [2] s32, value: #simd [4] f32)
+func store(image: *Image2DArray, at: #simd [3] s32, value: #simd [4] f32)
 func store(image: *Image3D, at: #simd [3] s32, value: #simd [4] f32)
 
 // Adds to a number that other invocations change too, and returns what it was.

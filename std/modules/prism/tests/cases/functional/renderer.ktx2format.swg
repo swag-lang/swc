@@ -82,6 +82,7 @@ func blockKtx2(redOnly, topDown: bool)->Array!{u8}
         let path    = files.write("chain.ktx2", content.toSlice())
         var scene = texturedSquare({})
         addImageFile(ref scene, path)
+        scene.imageFiles[0].maxDecodedBytes = cast(u64, Width) * Height * 4
         var device: RecordingDevice
         device.featureSet.bcTextures = trial.bc
         let gpu: IDevice = ref device
@@ -127,4 +128,22 @@ func blockKtx2(redOnly, topDown: bool)->Array!{u8}
             Swag.require(context.output.toSlice()[#sizeof(StreamedLevels) to] == expected.toSlice())
         }
     }
+}
+
+// Reject an oversized base level before scheduling even a small mip tail.
+#test
+{
+    var files   = documentFiles()
+    let content = blockKtx2(redOnly: false, topDown: true)
+    let path    = files.write("bounded.ktx2", content.toSlice())
+    let stream  = ImageStreaming.create({}, null, false)
+    defer ImageStreaming.close(stream)
+    stream.loader = Streaming.Loader.create({manual: true})
+    const Pixels = cast(u64, Width) * Height
+    let image = ImageFile{path: path, size: content.count, maxPixels: Pixels - 1}
+    stream.add(0, image, {color: true})
+    let mapped = ref stream.images[0]
+    stream.loader.waitFor(mapped.head)
+    stream.readHeader(mapped)
+    Swag.require(mapped.stage == .Failed and mapped.requests.isEmpty() and not mapped.head.isValid())
 }

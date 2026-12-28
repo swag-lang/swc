@@ -94,6 +94,12 @@ struct TracedMaterial
 
 #assert(#sizeof(TracedMaterial) == 27 * #sizeof(Vector4))
 
+private struct TracedPlacementTransform
+{
+    toWorld, toObject: [3] Vector4
+    deformation: u8
+}
+
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
 {
@@ -433,6 +439,8 @@ struct RayScene
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
     preparedOffsets:    bool
     preparedWorld:      u64     // Lifetime of the world whose placement order the hierarchy covers.
+    placementCursor:    ChangeCursor     // World slot edits incorporated into the traced tables.
+    placementStarts:    Array!{u32}      // First traced record of each world slot, plus one end index.
     preparedInstances:  u64     // Revision of its live instance set.
     placementBuildCost: f64     // Surface-area cost of the last full top-level build.
     placementCost:      f64     // Current cost, updated when a refit changes bounds.
@@ -610,6 +618,8 @@ impl RayScene
         .hierarchyStarts.clear()
         .preparedPlacement  = 0
         .preparedWorld      = 0
+        .placementCursor    = {}
+        .placementStarts.clear()
         .preparedInstances  = 0
         .placementBuildCost = 0
         .placementCost      = 0
@@ -1100,6 +1110,171 @@ internal impl RayScene
         return true
     }
 
+    private func transformOfPlacement(world: *const RenderWorld, slot: u64)->TracedPlacementTransform
+    {
+        let transform = world.transforms[slot]
+        // The rows of the normal matrix are the inverse's columns for the shader.
+        let inverse = world.normalMatrices[slot].m
+        let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
+                                     {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
+                                     {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
+        let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
+        let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
+        return {affineRows(transform), toObject, skin | morph}
+    }
+
+    private mtd const instanceOfPlacement(primitive: u32, transform: Matrix4x4, placement: *const TracedPlacementTransform)->TracedInstance
+    {
+        var instance = TracedInstance{toWorld: placement.toWorld, toObject: placement.toObject, primitive: primitive}
+        if .offsets and .errors[primitive] > 0
+        {
+            instance.offset = .errors[primitive] * largestScale(transform)
+        }
+
+        instance.lightAndPose = cast(u32, (.deformation[primitive] & placement.deformation) != 0)
+        return instance
+    }
+
+    private mtd repackOrderedInstances()
+    {
+        .ordered.clear()
+        .ordered.reserve(Math.max(.instances.count, 1))
+        for index in .instanceOrder
+        {
+            .ordered.add(.instances[index])
+        }
+
+        if .ordered.isEmpty()
+        {
+            .ordered.add(TracedInstance{})
+        }
+
+        .instanceDirty.markAll()
+    }
+
+    // Small edits to a nonblended, nonemissive placement set need only the changed world slots.
+    // Validate the whole batch before changing any CPU tables so a hole, fade or topology change
+    // can still take the full builder path.
+    private mtd tryPlaceChanges(world: *const RenderWorld, revision: u64)->bool
+    {
+        if .preparedPlacement == 0 or .preparedWorld != world.lifetime or .preparedInstances != world.instancesRevision or
+           .preparedOffsets != .offsets or .placementStarts.count != world.slotCount() + 1 or .tlasNodes.isEmpty() or
+           .instances.count < MinRefitPlacements or .placementBuildCost <= 0 or not Math.isFinite(.placementBuildCost)
+        {
+            return false
+        }
+
+        if .hasBlendedMaterials or .hasVariant or .primitivesChanged or not .lightKeys.isEmpty() or
+           not world.irradianceSlots.isEmpty() or not .irradianceIndices.isEmpty()
+        {
+            return false
+        }
+
+        let cursor = world.changeCursor()
+        if cursor.origin != .placementCursor.origin or cursor.serial <= .placementCursor.serial or
+           cursor.serial - .placementCursor.serial > SparseRefitLimit
+        {
+            return false
+        }
+
+        var slots: Array!{u32}
+        if not world.changedSlots(.placementCursor, ref slots)
+        {
+            return false
+        }
+
+        Slice.sort(slots.toSlice())
+        var touched = 0_u64
+        var unique = 0_u64
+        for i in slots.count
+        {
+            let slot = slots[i]
+            if unique and slots[unique - 1] == slot
+            {
+                continue
+            }
+
+            if slot >= world.slotCount()
+            {
+                return false
+            }
+
+            let start = .placementStarts[slot]
+            let span = .placementStarts[slot + 1] - start
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh or world.singular[slot] or not RenderWorld.tracesCell(world.cellFades[slot])
+            {
+                if span
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            let first = world.meshFirst[mesh]
+            if span != world.meshFirst[mesh + 1] - first or (span != 0 and .instances[start].primitive != first)
+            {
+                return false
+            }
+
+            touched += span
+            if touched > Math.min(SparseRefitLimit, .instances.count / 16)
+            {
+                return false
+            }
+
+            slots[unique] = slot
+            unique += 1
+        }
+
+        var moved: [SparseRefitLimit] u32
+        var movedCount = 0_u64
+        var changed = false
+        for slot in slots.toSlice()[0 until unique]
+        {
+            let transform = world.transforms[slot]
+            let placement = transformOfPlacement(world, slot)
+            for index in .placementStarts[slot] until .placementStarts[slot + 1]
+            {
+                let primitive = .instances[index].primitive
+                let instance = .instanceOfPlacement(primitive, transform, ref placement)
+                if not Memory.bytesEqual(ref .instances[index], ref instance)
+                {
+                    .instances[index] = instance
+                    let location = .orderedLocations[index]
+                    .ordered[location] = instance
+                    .instanceDirty.mark(location)
+                    changed = true
+                }
+
+                let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
+                if not Memory.bytesEqual(ref .instanceBoxes[index], ref box)
+                {
+                    .instanceBoxes[index] = box
+                    moved[movedCount] = index
+                    movedCount += 1
+                }
+            }
+        }
+
+        if movedCount and .updatePlacementHierarchy(true, moved[0 until movedCount])
+        {
+            .repackOrderedInstances()
+        }
+
+        if changed or movedCount
+        {
+            .instanceRevision += 1
+            .placementHashKnown = false
+        }
+
+        .preparedPlacement = revision
+        .placementCursor = cursor
+        .relight()
+        return true
+    }
+
     // Builds the view-independent ray instances and emissive lights of `world` when their inputs
     // changed since the last build, on the CPU alone; [[RayScene.writePlacements]] copies them to
     // the GPU. A frame builds them while the passes of the frame before record, which read none of
@@ -1117,6 +1292,11 @@ internal impl RayScene
         if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
         {
             .relight()
+            return
+        }
+
+        if .tryPlaceChanges(world, revision)
+        {
             return
         }
 
@@ -1149,6 +1329,9 @@ internal impl RayScene
         var reassigned = false
         var coverageSeeds: Array!{u32}
         let hasIrradiance = not world.irradianceSlots.isEmpty()
+        let trackSlots = not hasIrradiance and world.liveCount >= MinRefitPlacements and
+                         not .hasBlendedMaterials and not .hasVariant and .lightKeys.isEmpty()
+        .placementStarts.resize(trackSlots ? world.slotCount() + 1 : 0)
         if not hasIrradiance and not .irradianceIndices.isEmpty()
         {
             .irradianceIndices.clear()
@@ -1157,6 +1340,11 @@ internal impl RayScene
 
         for slot in world.slotCount()
         {
+            if trackSlots
+            {
+                .placementStarts[slot] = cast(u32, count)
+            }
+
             let mesh = world.meshes[slot]
             if mesh == NoMesh or
                world.singular[slot] or
@@ -1166,19 +1354,11 @@ internal impl RayScene
             }
 
             let transform = world.transforms[slot]
-            let toWorld   = affineRows(transform)
+            let placement = transformOfPlacement(world, slot)
             let irradiance = hasIrradiance ? world.bakedIrradianceOf(cast(u32, slot)) : 0
-
-            // The rows of the normal matrix are the inverse's columns for the shader.
-            let inverse = world.normalMatrices[slot].m
-            let toObject: [3] Vector4 = [{inverse[0, 0], inverse[0, 1], inverse[0, 2], inverse[0, 3]},
-                                         {inverse[1, 0], inverse[1, 1], inverse[1, 2], inverse[1, 3]},
-                                         {inverse[2, 0], inverse[2, 1], inverse[2, 2], inverse[2, 3]}]
-            let skin  = world.jointCounts[slot] != 0 ? SkinDeformation : 0_u8
-            let morph = world.weightCounts[slot] != 0 ? MorphDeformation : 0_u8
             for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                var instance = TracedInstance{toWorld: toWorld, toObject: toObject, primitive: cast(u32, primitive)}
+                var instance = .instanceOfPlacement(cast(u32, primitive), transform, ref placement)
                 if .hasBlendedMaterials and .materials[.primitives[primitive].material].flags & BlendedFlag
                 {
                     if coverageSeeds.isEmpty()
@@ -1189,12 +1369,6 @@ internal impl RayScene
                     instance.coverageSeed = coverageSeeds[slot]
                 }
 
-                if .offsets and .errors[primitive] > 0
-                {
-                    instance.offset = .errors[primitive] * largestScale(transform)
-                }
-
-                instance.lightAndPose = cast(u32, (.deformation[primitive] & (skin | morph)) != 0)
                 if not .emission[primitive].isEmpty()
                 {
                     // A transform change moves a proposal but preserves its barycentrics.
@@ -1277,6 +1451,18 @@ internal impl RayScene
             }
         }
 
+        if trackSlots
+        {
+            if emitters
+            {
+                .placementStarts = {}
+            }
+            else
+            {
+                .placementStarts[world.slotCount()] = cast(u32, count)
+            }
+        }
+
         rebuild = rebuild or count != .instances.count
         var reordered = false
         if rebuild
@@ -1289,19 +1475,7 @@ internal impl RayScene
 
         if reordered or repackInstances
         {
-            .ordered.clear()
-            .ordered.reserve(Math.max(count, 1))
-            for index in .instanceOrder
-            {
-                .ordered.add(.instances[index])
-            }
-
-            if .ordered.isEmpty()
-            {
-                .ordered.add(TracedInstance{})
-            }
-
-            .instanceDirty.markAll()
+            .repackOrderedInstances()
         }
 
         if reordered or irradianceChanged
@@ -1363,6 +1537,7 @@ internal impl RayScene
         .preparedInstances = world.instancesRevision
         .preparedPlacement = revision
         .preparedOffsets   = .offsets
+        .placementCursor   = world.changeCursor()
     }
 
     // Weighs the emissive triangles again after an animated emission changed and nothing moved.
@@ -1899,7 +2074,7 @@ private impl RayScene
     // Copies to the GPU the instance and light tables [[RayScene.place]] built since the last copy.
     mtd writePlacements(device: IDevice) fail
     {
-        if not .unwrittenLights
+        if not .unwrittenLights and not .unwrittenIrradiance and .hierarchyDirty.isClean() and .instanceDirty.isClean()
         {
             return
         }
@@ -1932,9 +2107,12 @@ private impl RayScene
             .unwrittenIrradiance = false
         }
 
-        try .lightArray.write(device, elementsOf(.lights.toSlice()))
-        try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
-        .unwrittenLights = false
+        if .unwrittenLights
+        {
+            try .lightArray.write(device, elementsOf(.lights.toSlice()))
+            try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
+            .unwrittenLights = false
+        }
     }
 
     // Authored nodes keep their identity when roots or siblings are submitted in another order.

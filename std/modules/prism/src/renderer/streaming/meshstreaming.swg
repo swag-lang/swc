@@ -255,7 +255,7 @@ internal struct StreamedMeshLevel
     threshold:  f32     // For a primitive whose levels are cuts of its hierarchy, the cut it is ([[ClusterLevel]]).
     error:      f32     // How far its surface may lie from level zero, in local units.
     indexCount: u32
-    bytes:      u64      // Bytes of its geometry as delivered, at least those of its buffers.
+    bytes:      u64      // Planned GPU bytes, measured from the geometry once a cut is decoded.
     request:    Streaming.Request     // Its load, while it is requested and not resident.
     priority:   f32      // Priority its load was last given.
     ready:      bool     // Whether its load delivered it and it waits for a frame.
@@ -1343,6 +1343,14 @@ internal impl MeshStreaming
         {
             mesh.resident = cast(u32, header.levels.count)
         }
+        else
+        {
+            // These allocations survive the new header. Keep their measured costs.
+            for level in mesh.resident until header.levels.count
+            {
+                header.levels[level].bytes = mesh.levels[level].bytes
+            }
+        }
 
         mesh.proxy         = proxyLevelOf(header.levels.toSlice(), mesh.proxyBound)
         mesh.target        = Math.min(mesh.resident, mesh.proxy)
@@ -1527,9 +1535,35 @@ internal impl MeshStreaming
                 return
             }
 
+            if streamed.cuts
+            {
+                // The pack's page ranges describe I/O, not the vertex, attribute and index
+                // buffers of the merged cut. Learn the latter even if admission refuses it.
+                catch
+                {
+                    let geometry = try geometryOf(.loader.data(request))
+                    .recordLevelCost(streamed, cast(u32, number), geometry.view.byteCount())
+                }
+            }
+
             level.ready = true
             .ready.add(MeshDelivery{index, cast(u32, number), request})
             return
+        }
+    }
+
+    mtd recordLevelCost(mesh: *StreamedMesh, level: u32, bytes: u64)
+    {
+        if mesh.levels[level].bytes == bytes
+        {
+            return
+        }
+
+        mesh.levels[level].bytes = bytes
+        mesh.levelRevision += 1
+        if let planner = .planner
+        {
+            planner.layoutRevision += 1
         }
     }
 
@@ -2769,6 +2803,7 @@ internal impl Renderer
         slot.indexCount = cast(u32, geometry.indices.count)
         slot.error      = error
         slot.bytes      = buffers.bytes
+        .meshStreaming?.recordLevelCost(streamed, level, buffers.bytes)
         if .device is VulkanDevice
         {
             slot.drawBounds = geometry.drawBounds()

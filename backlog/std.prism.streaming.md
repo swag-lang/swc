@@ -1038,22 +1038,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
 
-### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: a warm paged pack sets the classic LOD's planned size to
-  the sum of its packed page bytes. The Vulkan admission check uses
-  the actual decoded vertex and index bytes. With a 2 MiB packed cut,
-  a 5 MiB decoded cut and only 3 MiB free, the plan can repeatedly
-  request a ready level that admission cannot upload.
-- Next: keep packed read bytes separate from decoded allocation
-  bytes and update the planner when a cut is decoded. Compare cold
-  and warm residency under a budget between the two sizes.
-- Done when: the planner settles using actual allocation costs and
-  no rejected ready cut keeps competing indefinitely for unavailable
-  memory.
-- Related: std.prism.streaming.010
-
 ### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
 
 - Tags: #optim #archive #3d #streaming
@@ -1083,7 +1067,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   driven recook with bounded retries.
 - Done when: the mesh can regain its earlier detail after pressure
   subsides, or the necessary levels are explicitly kept and charged.
-- Related: std.prism.streaming.022
+- Related: std.prism.streaming.010
 
 ### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
 
@@ -1099,7 +1083,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: expiration releases level 0 alone, level 1 remains
   eligible until its own age or budget pressure, and retention
   alone does not reread an already evicted level.
-- Related: std.prism.streaming.001, std.prism.streaming.022
+- Related: std.prism.streaming.001, std.prism.streaming.010
 
 ### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
 

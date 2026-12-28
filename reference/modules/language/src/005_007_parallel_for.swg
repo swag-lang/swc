@@ -73,15 +73,25 @@ The placement spelling also works with the fallible forms.
 failure with 'try', 'catch', 'expect' or 'assume'. An empty range always
 succeeds without opening a device.
 
-The compiler currently recognizes a single assignment to a fixed array of
-'u32' captured by reference. Write 'a[i] = 100 + 3 * cast(u32, i)' with any
-two unsigned integer literals that fit in 'u32'. Use the same loop index for
-the destination and the cast. The index is absolute, even when the range
-starts above zero. Other loop bodies receive a compile error.
+The body writes one element of a fixed array of 'u32' captured by reference.
+Use 'a[i]' as the destination and 'cast(u32, i)' to compute with the index.
+The index is absolute, even when the range starts above zero.
+
+The compiler generates SPIR-V for arithmetic on the index and integer
+literals that fit in 'u32'. Combine them with '+', '-', '*', '&', '|'
+or '^'. Division and remainder need a positive literal divisor. A right
+shift needs a literal count below 32. Write a constant as a single literal.
+A call, a read from another element or an extra capture gets a compile error.
+
+For addition, subtraction and multiplication the compiler checks the range
+over the whole array. If it cannot prove the result fits in 'u32', it
+rejects the expression. Use '#wrap' on the operator when wrapping is
+intended. The form '100 + 3 * cast(u32, i)' with literal coefficients uses
+a shared kernel and checks the requested range at run time.
 
 Linking the 'Gpu' module installs a hardware provider. A program without it
 can still compile and handle 'Swag.ParallelComputeUnavailable'. A range
-outside the array or a result that exceeds 'u32' reports
+outside the array or a result that overflows the shared kernel reports
 'Swag.ParallelComputeRangeError'. Device errors propagate to the caller.
 The unqualified loop and '#cpu' both keep their CPU behavior.
 
@@ -91,22 +101,22 @@ the CPU when the provider is absent.
 #test
 {
     var values: [8] u32
-    expect parallel for #gpu |ref values| i in 0 { values[i] = 100 + 3 * cast(u32, i) }
+    expect parallel for #gpu |ref values| i in 0 { values[i] = cast(u32, i) * cast(u32, i) + 1 }
     catch parallel for #gpu |ref values| i in 2 to 6
     {
-        values[i] = 100 + 3 * cast(u32, i)
+        values[i] = cast(u32, i) * cast(u32, i) + 1
     }
         as error
     {
         Swag.require(error is Swag.ParallelComputeUnavailable)
         parallel for #cpu |ref values| i in 2 to 6
         {
-            values[i] = 100 + 3 * cast(u32, i)
+            values[i] = cast(u32, i) * cast(u32, i) + 1
         }
     }
 
-    Swag.require(values[1] == 0 and values[2] == 106)
-    Swag.require(values[6] == 118 and values[7] == 0)
+    Swag.require(values[1] == 0 and values[2] == 5)
+    Swag.require(values[6] == 37 and values[7] == 0)
 }
 
 /**

@@ -16,15 +16,15 @@ private const NoData = Swag.U64.Max
 // Mirrors `Swag.ShaderCode`.
 private struct CodeRecord
 {
-    name:               string
-    words:              [..] const u32
-    stage:              u32
-    workgroup:          [3] u32
-    constantSize:       u32
-    specializationSize: u32
-    arguments:          [..] const u64
-    structures:         [..] const u64
-    constantLayout:     u64
+    name:                 string
+    words:                [..] const u32
+    stage:                u32
+    workgroup:            [3] u32
+    constantSize:         u32
+    specializationSize:   u32
+    arguments:            [..] const u64
+    structures:           [..] const u64
+    constantLayout:       u64
     specializationLayout: u64
     resources:            [..] const SpirvResource
     hasResourceInfo:      bool
@@ -91,7 +91,7 @@ private func namedShaderCode(body: *Body, argument: NodeId, given: TypeId, pushT
             }
 
             let arguments = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
-            let function = specializeAlone(body, index, arguments, argument)
+            let function  = specializeAlone(body, index, arguments, argument)
             if function == NoValue
             {
                 return Operand.error()
@@ -303,6 +303,29 @@ private func reportShader(program: *Program, code: *const SpirvShader)
     program.reportAt(place, .SemaErrShaderRefused, start, 1, {"what", code.failure})
 }
 
+// A generated range has no declared entry point to resolve in a second program.
+func kernelRecord(body: *Body, node: NodeId, module: *IrModule)->Operand
+{
+    let program = body.program
+    if not verifyModule(module).isValid()
+    {
+        return body.rejectToken(.SemaErrParallelGpu, node, {"what", "a valid device function"})
+    }
+
+    var code = compileShader(module, 0)
+    if code.failure.count != 0
+    {
+        return body.reject(.SemaErrShaderRefused, node, {"what", code.failure})
+    }
+
+    let type = runtimeType(program, "ShaderCode")
+    completeType(program, type)
+    let place = program.addData(program.types.sizeOf(type), 8, isVariable: true)
+    writeCode(program, {NoValue, place}, ref code, module.device.shaders[0])
+    program.shaderCode.add(#move code)
+    return Operand.data(program.types.pointerTo(type, .Const), place)
+}
+
 // Fills the record of a shader in the module data.
 private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShader, shader: IrShader)
 {
@@ -326,9 +349,12 @@ private func writeCode(program: *Program, use: ShaderUse, code: *const SpirvShad
     program.writeData(place + #offsetof(CodeRecord.constantSize), 4, code.constantSize)
     program.writeData(place + #offsetof(CodeRecord.specializationSize), 4, code.specializationSize)
     var arguments: Array!{u64}
-    for argument in argumentsOf(program, use.function)
+    if use.function != NoValue
     {
-        arguments.add(argument.bits)
+        for argument in argumentsOf(program, use.function)
+        {
+            arguments.add(argument.bits)
+        }
     }
 
     writeNumbers(program, place + #offsetof(CodeRecord.arguments), arguments.toSlice())

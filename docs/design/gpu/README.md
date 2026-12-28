@@ -52,8 +52,9 @@ and accepts `hardware` to require a physical adapter. The context counts recorde
 pipeline creation and reuse, and the host bytes, submissions and waits of synchronous buffer calls.
 
 The [CPU loop](../../../examples/scripts/parallel-compute.swgs) runs without importing Gpu.
-The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the current
-affine fill subset of `parallel for #gpu`. It links Gpu to supply the optional hardware provider.
+The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
+supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
+to supply the optional hardware provider.
 Hardware startup remains lazy. A missing provider or device fails the forced operation before it
 changes the destination.
 

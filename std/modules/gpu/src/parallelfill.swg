@@ -63,7 +63,7 @@ func parallelKernelOn(device: IDevice, kernel: *const Swag.Shader.Code, values: 
     try compute.dispatchBuffer(kernel, values, bind, count)
 }
 
-private func parallelKernelHardware(kernel: *const Swag.Shader.Code, values: [..] u32, first: u32) fail
+func parallelKernelHardware(kernel: *const Swag.Shader.Code, values: [..] u32, first: u32) fail
 {
     let device = try VulkanDevice.open({requireHardwareCompute: true})
     defer VulkanDevice.close(device)

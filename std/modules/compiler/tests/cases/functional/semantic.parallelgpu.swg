@@ -57,15 +57,52 @@
                 expect parallel for #gpu |ref a| i in 1 { a[0] = 100 + 3 * cast(u32, i) }
                 expect parallel for #gpu |ref a| i in 1 { a[i] = a[i] + 3 * cast(u32, i) }
                 expect parallel for #gpu |ref a| i in 1 { a[i] = 2 + 3 * cast(u32, i); Swag.print(i) }
+                expect parallel for #gpu |ref a| i in 1 { a[i] = cast(u32, i) * 4294967295 }
+                expect parallel for #gpu |ref a| i in 1 { a[i] = cast(u32, i) - 1 }
+                expect parallel for #gpu |ref a| i in 1 { a[i] = cast(u32, i) / cast(u32, i) }
+                expect parallel for #gpu |ref a, ref b| i in 1 { a[i] = cast(u32, b[i]) }
             }
             """
     let expected =
         """
             5:5 sema_err_fallible_call_requires_handler: call to fallible function 'parallel for #gpu' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
             6:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one mutable u32 array captured by reference
-            7:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment 'a[i] = base + factor * cast(u32, i)' with u32 integer literals
-            8:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment 'a[i] = base + factor * cast(u32, i)' with u32 integer literals
-            9:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment 'a[i] = base + factor * cast(u32, i)' with u32 integer literals
+            7:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at the loop index
+            8:54 sema_err_parallel_gpu: 'parallel for #gpu' needs a u32 literal, the loop index cast to u32 or a supported arithmetic expression
+            9:45 sema_err_parallel_gpu: 'parallel for #gpu' needs one assignment to the captured array at the loop index
+            10:54 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            11:54 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            12:54 sema_err_parallel_gpu: 'parallel for #gpu' needs a positive literal divisor
+            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one mutable u32 array captured by reference
             """
     expectMessages(source, expected)
+}
+
+// The generated record reaches the same provider in interpreted and compiled programs.
+#test
+{
+    let source =
+        #raw """
+            func observe(kernel: *const Swag.ShaderCode, values: [..] u32, first: u32) fail
+            {
+                Swag.require(kernel.words[0] == 0x07230203 and kernel.stage == .Compute)
+                Swag.require(kernel.workgroup[0] == 64 and kernel.constantSize == 12)
+                Swag.require(kernel.hasResourceInfo and kernel.resources.count == 1)
+                let buffer = kernel.resources[0]
+                Swag.require(buffer.kind == .Buffer and buffer.access == .Write and buffer.stride == 4)
+                Swag.require(buffer.set == 0 and buffer.binding == 2 and buffer.descriptorOffset == 0)
+                Swag.print(first, " ", values.count, "\n")
+            }
+
+            #main
+            {
+                var a: [70] u32
+                expect parallel for #gpu |ref a| i in 0 { a[i] = cast(u32, i) }
+                catch parallel for #gpu |ref a| i in 1 { a[i] = cast(u32, i) }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable); Swag.print("unavailable ") }
+                Swag.registerParallelKernelProvider(ref observe)
+                expect parallel for #gpu |ref a| i in 2 to 66 { a[i] = cast(u32, i) * cast(u32, i) }
+            }
+            """
+    expectOutput(source, "unavailable 2 65\n")
 }

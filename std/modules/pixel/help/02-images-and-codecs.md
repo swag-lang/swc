@@ -168,6 +168,10 @@ accumulating regions of the straight RGBA8 and BGRA8 formats.
 fixed-point matrix and chroma interpolation on CPU and GPU. A GPU call keeps the input planes
 read-only and returns only the completed packed image.
 
+`ImageStatistics.extractHaarFeatures` accepts a processor choice for straight RGBA8 and BGRA8.
+A GPU with strict float32 controls resamples a grayscale thumbnail, decomposes its bands in one
+submission, and reads only the final coefficients. Cpu and Auto use the native path.
+
 ## Load, transform, save
 
 Set `DecodeOptions.orientationPlacement` to select the processor for turning decoded TIFF and

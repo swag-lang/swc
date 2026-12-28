@@ -65,6 +65,14 @@ identify later code and formats that still need a physical run.
 | `CompressedTextureSource` and block codecs | `src/image/compressedtexture.swg`, `src/image/encode/textureblocks.*.swg`, `cases/functional/image/blocks`. Cover block shape, format, subresource orientation, dimensions crossing block edges, and exact or lossy fixture limits. | Compute API coverage open. Existing `RenderGpu` block unpacking is a candidate for reuse. |
 | `ImageReader`, `ImageFileDecoder`, `ImageFileEncoder`, `IImageDecoder`, `IImageEncoder`, `IImageSetDecoder`, `ImageCodecs` | `src/image/imagereader.swg`, `filecodecs.swg`, codec fixtures. Compare whole image, preview, region, animated disposal, planar output and compression stages. Bounds and preflight apply to malformed data before GPU work. | Open by pixel stage. Format selection, stream mapping, parsing, metadata and lifecycle are host. |
 
+## Image statistics outside Image methods
+
+`ImageStatistics.extractHaarFeatures` computes a bilinear grayscale thumbnail and its multilevel
+wavelet coefficients. The straight RGBA8/BGRA8 GPU path keeps the thumbnail and all bands resident
+and observes the result once. Native and SoftGpu compare all coefficients in singleton and odd
+images, using an absolute tolerance of 1e-6 times the thumbnail side, and check one submission and
+copy. Vulkan fixtures require strict float32 controls and report capability rejection separately.
+
 ## Resident processing
 
 The crop, nearest resize, gamma and histogram chain keeps intermediate pixels in

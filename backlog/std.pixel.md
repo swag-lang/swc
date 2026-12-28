@@ -727,10 +727,14 @@ ships; history lives in Git, not here.
 ### std.pixel.062 — Process global statistics and content-aware crops on CPU and GPU
 
 - Tags: #feature #test #concurrency #gpu #image
-- Next: Extend the exact byte histogram in `src/image/stats/histogram.gpu.swg` to regional
-  accumulation and additional supported color and storage formats. Reuse its native merge and
-  summary contracts. Keep counter overflow and cancellation failures transactional. Port Haar,
-  sample ranges, inspection and smart crop after the shared reductions are in place.
+- Evidence: regional byte histogram accumulation, straight packed float sample ranges, and
+  byte and float inspection have GPU paths with transactional host publication. Haar extraction
+  resamples straight RGBA8 and BGRA8 and keeps the full decomposition resident until one final
+  coefficient observation. Its native and SoftGpu fixtures compare all coefficients and count the
+  actual submissions and copies. The device path requires strict float32 controls.
+- Next: cover more histogram storage formats, association modes, marked and floating luminance,
+  and content-aware crop stages. Reuse native merge and tie rules. Keep counter overflow and
+  cancellation failures transactional.
 - Use deterministic merge and tie rules. Keep exact bin counts, thresholds, channel masks and crop
   coordinates. Check counter overflow, flat images, all samples in one bin, empty or clipped regions,
   floats, odd dimensions and identical scores at different coordinates. Define pass boundaries for
@@ -744,11 +748,12 @@ ships; history lives in Git, not here.
 ### std.pixel.063 — Keep Pixel image chains resident and recover without double mutation
 
 - Tags: #feature #optim #robustness #memory #gpu #api #image
-- Evidence: reusable ImageBatch keeps crop, nearest resize, byte gamma and histogram resident. Two
-  alternating buffers bound memory for long map chains. Optional Auto profiles use measured costs,
-  recover an unpublished image on device failure and report the chosen placement.
-- Next: implement graph branches, resident weighted resize and convolution, and versioned host and
-  device observations. Keep single eager calls synchronous.
+- Evidence: reusable ImageBatch keeps crop, nearest and weighted resize, byte color adjustments,
+  convolution and terminal histogram resident. Two alternating buffers bound memory for long map
+  chains. Optional Auto profiles use measured costs and can recover an unpublished image on device
+  failure. A trace reports placement and actual device work.
+- Next: implement graph branches and versioned host and device observations. Keep single eager calls
+  synchronous.
 - Track host and device versions, borrowed textures, row pitch, dirty regions and last use. A host read
   waits only for the required output. A host write invalidates stale device regions. Reuse compatible
   textures across painter and image processing on the same device. Do not require a render target for

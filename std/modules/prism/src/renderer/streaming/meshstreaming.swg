@@ -450,9 +450,10 @@ internal struct MeshStreaming
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
-    previousDemand:  Array!{MeshClusterLoad}       // Live pages queued when a demand batch ends.
-    retiringDemand:  Array!{MeshClusterLoad}       // Older pages being considered in bounded slices.
-    nextRetiring:    u64                           // Resume retirement here across frames.
+    liveClusters:    Array!{MeshClusterLoad}       // Pages with a read, transfer or allocation.
+    liveWanted:      u64                           // Live pages already wanted or retained this demand batch.
+    retiringCount:   u64                           // Prefix of live pages left in the current scan.
+    retirementPlan:  u32                           // Demand batch when the scan began.
     retirementPending: bool                       // A bounded pass left older pages to service.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
@@ -651,9 +652,10 @@ internal impl MeshStreaming
         .nextUploadRetry = 0
         .byPrimitive.clear()
         .clusterDemand.clear()
-        .previousDemand.clear()
-        .retiringDemand.clear()
-        .nextRetiring = 0
+        .liveClusters.clear()
+        .liveWanted = 0
+        .retiringCount  = 0
+        .retirementPlan = .plans
         .retirementPending = false
         .shadowClusters.clear()
         .bytes           = 0
@@ -1712,33 +1714,61 @@ internal impl MeshStreaming
         }
     }
 
-    mtd const hasPreviousClusterDemand()->bool => .nextRetiring < .retiringDemand.count or not .previousDemand.isEmpty()
+    mtd const hasPreviousClusterDemand()->bool
+    {
+        return .liveWanted < .liveClusters.count and (.retiringCount != 0 or .retirementPlan != .plans)
+    }
+
+    mtd trackCluster(load: MeshClusterLoad, cluster: *MeshCluster)
+        where ends .liveClusters
+    {
+        Swag.assert(cluster.liveIndex == 0)
+        .liveClusters.add(load)
+        cluster.liveIndex = cast(u32, .liveClusters.count)
+        .liveWanted += cast(u64, cluster.isWanted(.plans))
+    }
+
+    mtd untrackCluster(cluster: *MeshCluster)
+    {
+        if not cluster.liveIndex
+        {
+            return
+        }
+
+        var position = cast(u64, cluster.liveIndex - 1)
+        if position < .retiringCount
+        {
+            // Keep every unvisited page in the prefix even when another plan drops a page.
+            .retiringCount -= 1
+            .moveLiveCluster(.retiringCount, position)
+            position = .retiringCount
+        }
+
+        .moveLiveCluster(.liveClusters.count - 1, position)
+        .liveClusters.resize(.liveClusters.count - 1)
+        .liveWanted -= cast(u64, cluster.isWanted(.plans))
+        cluster.liveIndex = 0
+    }
+
+    private mtd moveLiveCluster(source, destination: u64)
+    {
+        if source == destination
+        {
+            return
+        }
+
+        let load = .liveClusters[source]
+        .liveClusters[destination] = load
+        .meshes[load.mesh].clusters.clusters[load.cluster].liveIndex = cast(u32, destination + 1)
+    }
 
     mtd resetClusterDemand()
         where ends .clusterDemand
     {
-        // Queue each live page once. Pages waiting for their turn remain queued across
-        // new demand batches and across frames that skip admission entirely.
-        for load in .clusterDemand
-        {
-            let cluster = ref .meshes[load.mesh].clusters.clusters[load.cluster]
-            cluster.wanted   = false
-            cluster.priority = 0
-            if cluster.holdsResources()
-            {
-                if not cluster.queuedPrevious
-                {
-                    .previousDemand.add(load)
-                    cluster.queuedPrevious = true
-                }
-            }
-            else
-            {
-                cluster.planned = false
-            }
-        }
-
+        // Old demand is invalidated as a batch. Only pages with resources need a
+        // subsequent retirement pass. Cold pages require no individual reset.
         .clusterDemand.clear()
+        .liveWanted = 0
         .plans += 1
         .retryClusters()
 
@@ -1753,16 +1783,30 @@ internal impl MeshStreaming
     {
         for demand in demands where .meshes[demand.mesh].stage != .Dormant
         {
-            let cluster = ref .meshes[demand.mesh].clusters.clusters[demand.cluster]
-            if not cluster.wanted
-            {
-                .clusterDemand.add({demand.mesh, demand.cluster})
-                cluster.wanted = true
-            }
-
-            cluster.priority = Math.max(cluster.priority, demand.priority)
-            cluster.needed   = .plans
+            .wantCluster(demand.mesh, demand.cluster, demand.priority)
         }
+    }
+
+    mtd wantCluster(mesh, number: u32, priority: f32)
+        where ends .clusterDemand
+    {
+        let cluster = ref .meshes[mesh].clusters.clusters[number]
+        if not cluster.isWanted(.plans)
+        {
+            .keepCluster({mesh, number}, cluster)
+        }
+
+        cluster.priority = Math.max(cluster.priority, priority)
+        cluster.needed   = .plans
+    }
+
+    mtd keepCluster(load: MeshClusterLoad, cluster: *MeshCluster)
+        where ends .clusterDemand
+    {
+        .clusterDemand.add(load)
+        .liveWanted += cast(u64, cluster.liveIndex != 0)
+        cluster.wantedBatch = cast(u64, .plans) + 1
+        cluster.priority    = 0
     }
 
     // Reports whether a view needs a cluster the plans have not read yet: only its demand, renewed

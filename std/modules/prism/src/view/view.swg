@@ -44,8 +44,9 @@ private struct PendingViewPick
 
 internal struct RenderedViewFrame
 {
-    request: FrameRequest
-    players: Array!{AnimationPlayer}
+    request:  FrameRequest
+    players:  Array!{AnimationPlayer}
+    mirrored: bool
 }
 
 // Renders one scene on a dedicated thread with its own device, for a user interface.
@@ -418,7 +419,7 @@ impl View
     // since the frame before, as the first job of its graph, so no lock stands between that thread
     // and the renderer: a frame draws one published state as a whole, never an earlier one than
     // the frame before. Players set with [[Prism.View.setAnimation]] wait until the hand-off is
-    // detached, and picks read the world of the latest frame.
+    // detached. A pick reads the requested frame's world while its slot is retained.
     //
     // The view borrows `handoff` until [[Prism.View.detachWorld]] or [[Prism.View.close]]. A
     // hand-off feeds one view; attaching another one starts from its next whole copy.
@@ -519,8 +520,10 @@ impl View
     //
     // Coordinates start at the top left. Pass the presented request serial, or zero to pick
     // the latest completed frame at the time of the call. The view remembers recent frames,
-    // including the one retained by [[Prism.View.setPresentedFrame]]. Geometry and textures use
-    // their current residency. A pick does not present a frame or replace a view request.
+    // including the one retained by [[Prism.View.setPresentedFrame]]. For a frame drawn from a
+    // hand-off, a deferred pick returns unavailable once a newer frame reuses its world slot.
+    // Geometry and textures use their current residency. A pick does not present a frame or
+    // replace a view request.
     // Collect each request with [[Prism.View.takePick]] or release it with [[Prism.View.cancelPick]].
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
@@ -1151,7 +1154,7 @@ internal impl View
                 {
                     for ref rendered in published.recent where rendered.request.serial == pick.frame
                     {
-                        result = pickRenderedFrame(ref renderer, ref worlds, mirrored, not scene.animations.isEmpty(), rendered, pick)
+                        result = pickRenderedFrame(ref renderer, ref worlds, not scene.animations.isEmpty(), rendered, pick)
                         break
                     }
                 }
@@ -1270,7 +1273,7 @@ internal impl View
 
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
-            let frame      = output.hold(request, worlds.players.toSlice(), target)
+            let frame      = output.hold(request, worlds.players.toSlice(), target, mirrored)
             var overlapped = false
             if failure.isEmpty()
             {

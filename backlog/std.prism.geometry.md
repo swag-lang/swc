@@ -733,21 +733,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   re-admission, including overlapped frames and shadow casters.
 - Related: std.prism.geometry.006, std.prism.streaming.014
 
-### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
-
-- Tags: #bug #ui #api #3d
-- Evidence: `View.requestPick` can name a retained presented
-  frame. `ViewPublisher` keeps its camera and animation players,
-  while `pickRenderedFrame` queries the current mirrored world.
-  A front instance that moved away after that frame can therefore
-  return the rear instance under the old frame's serial.
-- Next: retain or identify the placement snapshot used by the
-  selected frame. Test a moved instance and a handoff detach
-  between presentation and a deferred pick of the old serial.
-- Done when: picks use the selected frame's placements, or report
-  unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006
-
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
 - Tags: #optim #validate #3d
@@ -835,7 +820,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   actual IDs while changing the camera with both levels resident.
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
-- Related: std.prism.geometry.022
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
@@ -1233,7 +1217,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Report bytes per live and allocated slot, peak copies, dirty upload bytes
   and GPU fetch time. Keep every binding in range and preserve picking IDs, previous
   transforms, normals under nonuniform scale and generation checks through slot reuse.
-- Related: std.prism.geometry.022, std.prism.geometry.078, std.prism.geometry.104
+- Related: std.prism.geometry.078, std.prism.geometry.104
 
 ### std.prism.geometry.106 — Reduce fragmentation of opaque instance batches
 

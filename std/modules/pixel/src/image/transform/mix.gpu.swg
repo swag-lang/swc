@@ -2,6 +2,13 @@
 
 using Core
 
+private enum ByteMixMode: u32
+{
+    Copy
+    StraightSourceOver
+    PremultipliedSourceOver
+}
+
 private struct ByteMixPush
 {
     base, overlay:    Gpu.Canvas.ConstElements!{u32}
@@ -10,7 +17,7 @@ private struct ByteMixPush
     overlayWidth:     s32
     region:           ImageMixRegion
     swapRedBlue:      u32
-    sourceOver:       u32
+    mode:             ByteMixMode
 }
 
 #[Swag.Shader.Compute(8, 8)]
@@ -41,23 +48,29 @@ private func mixByteImages(push: ByteMixPush)
     {
         source = (source & 0xFF00FF00_u32) | ((source & 255) << 16) | ((source >> 16) & 255)
     }
-    push.target[index] = push.sourceOver != 0 ? blendRgba8Pixel(source, destination) : source
+    switch #complete push.mode
+    {
+    case .Copy:                    push.target[index] = source
+    case .StraightSourceOver:      push.target[index] = blendRgba8Pixel(source, destination)
+    case .PremultipliedSourceOver: push.target[index] = blendPremultipliedRgba8Pixel(source, destination)
+    }
 }
 
 private func byteMixPush(overlay: ImageComputeBuffer, region: ImageMixRegion, width, height, overlayWidth: s32,
-                         swapRedBlue, sourceOver: bool)->ByteMixPush fail
+                         swapRedBlue: bool, mode: ByteMixMode)->ByteMixPush fail
 {
     return {overlay: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(overlay.descriptor),
             width: width, height: height, overlayWidth: overlayWidth, region: region,
-            swapRedBlue: swapRedBlue ? 1_u32 : 0_u32, sourceOver: sourceOver ? 1_u32 : 0_u32}
+            swapRedBlue: swapRedBlue ? 1_u32 : 0_u32, mode: mode}
 }
 
 internal func recordSourceOverGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
                                   base, overlay, target: ImageComputeBuffer, region: ImageMixRegion,
-                                  width, height, overlayWidth: s32) fail
+                                  width, height, overlayWidth: s32, alphaMode: AlphaMode) fail
     where ends commands.commands
 {
-    var push = try byteMixPush(overlay, region, width, height, overlayWidth, false, true)
+    let mode = alphaMode == .Premultiplied ? ByteMixMode.PremultipliedSourceOver : ByteMixMode.StraightSourceOver
+    var push = try byteMixPush(overlay, region, width, height, overlayWidth, false, mode)
     push.base = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(base.descriptor)
     push.target = try Gpu.Canvas.Elements!{u32}.fromDescriptor(target.descriptor)
     try compute.dispatch(commands, mixByteImages, push, cast(u32, width), cast(u32, height))
@@ -69,8 +82,9 @@ public impl Image
     //
     // The bottom-left position and clipping match the eager [[Pixel.Image.mix]] call.
     // Cpu and Auto use the eager implementation. Gpu Copy accepts any matching packed format
-    // and alpha association. All combinations of straight RGBA8 and BGRA8 also support Copy
-    // and SourceOver. A supplied hardware compute device is borrowed.
+    // and alpha association. Straight RGBA8 and BGRA8 also support Copy across channel orders.
+    // Gpu SourceOver accepts RGBA8 and BGRA8 in either channel order with matching alpha
+    // associations, straight or premultiplied. A supplied hardware compute device is borrowed.
     // Copy and pixels outside the region match the CPU exactly. SourceOver matches
     // CPU alpha exactly and stays within one color sample unit of the CPU.
     // The source is read as a snapshot. Failure leaves the previous image intact.
@@ -120,11 +134,32 @@ impl Image
             return
         }
 
-        try .checkStraightColorCompute()
-        try source.checkStraightColorCompute()
-        if mode != .Copy and mode != .SourceOver
+        switch mode
         {
+        case .Copy:
+            if .alphaMode != .Straight or source.alphaMode != .Straight
+            {
+                fail ImageProcessingError{"GPU Copy across layouts needs straight RGBA8 or BGRA8"}
+            }
+        case .SourceOver:
+            if .alphaMode != source.alphaMode
+            {
+                fail ImageProcessingError{"GPU SourceOver needs matching alpha associations"}
+            }
+        default:
             fail ImageProcessingError{"Unknown GPU image compositing mode"}
+        }
+
+        try .checkMixByteImage()
+        try source.checkMixByteImage()
+    }
+
+    private mtd const checkMixByteImage() fail
+    {
+        try .checkPixelMapCompute()
+        if not .hasFastByteAdjustment() or .width > 8 * 65535 or .height > 8 * 65535
+        {
+            fail ImageProcessingError{"GPU byte compositing needs RGBA8 or BGRA8 within the supported extent"}
         }
     }
 
@@ -166,8 +201,12 @@ impl Image
         let buffer = try createImageComputeBuffer(device, source.byteCount, source.pixels.toSlice())
         defer releaseImageComputeBuffer(device, buffer)
 
-        let push = try byteMixPush(buffer, region, .width, .height, source.width,
-                                  source.pixelFormat != .pixelFormat, mode == .SourceOver)
+        var blend = ByteMixMode.Copy
+        if mode == .SourceOver
+        {
+            blend = .alphaMode == .Premultiplied ? .PremultipliedSourceOver : .StraightSourceOver
+        }
+        let push = try byteMixPush(buffer, region, .width, .height, source.width, source.pixelFormat != .pixelFormat, blend)
         let bind = func|push|(base: Gpu.Canvas.ConstElements!{u32}, target: Gpu.Canvas.Elements!{u32})->ByteMixPush
         {
             var args = push

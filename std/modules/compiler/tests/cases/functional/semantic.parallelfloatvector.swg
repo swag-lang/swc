@@ -131,7 +131,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
                 expect parallel for #gpu |ref b, const a| i in 12 { b[i] = a[i] * 2.0 }
                 expect parallel for #gpu |ref b, const a| i in 12 { b[i] = a[i].wzyx }
                 expect parallel for #gpu |ref b, const a, value = 2.0_f32| i in 12 { b[i] = a[i] * value }
-                var x, y: [20] #simd [3] f32
+                var x, y: [20] #simd [8] f32
                 expect parallel for #gpu |ref x, const y| i in 12 { x[i] = y[i] }
             }
             """
@@ -143,7 +143,7 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
             9:71 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
             10:64 sema_err_parallel_gpu: 'parallel for #gpu' needs '#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication
             11:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' and one 'const' array of '#simd [4] f32' and optionally one vector of that type
-            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs one 'ref' and one 'const' array of '#simd [4] f32' and optionally one vector of that type
+            13:12 sema_err_parallel_gpu: 'parallel for #gpu' needs a two-, three- or four-lane vector of u32 or f32
             """
     expectMessages(source, expected)
 }
@@ -725,4 +725,84 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
         checkFloatOps(shader, 0, ops, ops)
     }
     expectOutput(source, "")
+}
+
+// Two lanes occupy one native word. Check the absent and present scalar,
+// including a by-value capture, an alias and a source shorter than the target.
+#test
+{
+    let source =
+        #raw """
+            #global #[Swag.StrictFloat]
+            alias V = #simd [2] f32
+            var calls: u32
+            func provider(kernel: *const Swag.ShaderCode, values: [..] V, source: [..] const V, first: u32, scalar: V) fail
+            {
+                calls += 1
+                Swag.require(#sizeof(V) == 8 and first == 3 and values.count == 65 and source.count == 65)
+                Swag.require(kernel.hasResourceInfo and kernel.resources.count == 2)
+                if calls == 1
+                {
+                    Swag.require(kernel.constantSize == 16 and scalar[0] == 0 and scalar[1] == 0)
+                    return
+                }
+
+                Swag.require(kernel.constantSize == 24 and scalar[0] == 5 and scalar[1] == 11)
+                values[0] = source[0] * scalar
+            }
+            #main
+            {
+                var a: [68] V
+                var b, host: [72] V
+                let operand: V = [5, 11]
+                a[3] = [3, 7]
+                catch parallel for #gpu |ref b, const a| i in 1 { b[i] = a[i] }
+                as e { Swag.require(e is Swag.ParallelComputeUnavailable) }
+                Swag.registerParallelF32x2TransformProvider(ref provider)
+                catch parallel for #gpu |ref b, const input = b| i in 1 { b[i] = input[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                catch parallel for #gpu |ref b, const a| i in 69 { b[i] = a[i] }
+                as e { Swag.require(e is Swag.ParallelComputeRangeError) }
+                parallel for #cpu |ref host, const a, operand| i in 3 to 67 { host[i] = a[i] * operand }
+                expect parallel for #gpu |ref b, const a| i in 3 until 68 { b[i] = a[i] }
+                expect parallel for #gpu |ref b, const a, operand| i in 3 to 67 { b[i] = a[i] * operand }
+                expect parallel for #gpu |ref b, const a, const operand| i in 3 to 67 { b[i] = a[i] * operand }
+                Swag.require(host[3][0] == b[3][0] and host[3][1] == b[3][1])
+                Swag.print(calls, "\n")
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 6)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 0, shader.constantSize == 24 ? 1_u32 : 0_u32)
+    }
+
+    expectOutput(source, "3\n")
+}
+
+// A copy and a strict scalar operand use distinct physical push sizes.
+#test
+{
+    let source =
+        #raw """
+            alias V = #simd [3] f32
+            #main
+            {
+                var a, b: [69] V
+                let factor: V = [1, 2, 4]
+                expect parallel for #gpu |ref b, const a| i in 3 to 67 { b[i] = a[i] }
+                expect parallel for #gpu |ref b, const a, const factor| i in 3 to 67 { b[i] = a[i] * factor }
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
+    for ref shader in program.shaders
+    {
+        Swag.require(shader.constantSize == 16 or shader.constantSize == 28)
+        checkFloatOps(shader, 0, shader.constantSize == 28 ? 1_u32 : 0_u32)
+        checkPackedTriple(shader)
+    }
 }

@@ -265,12 +265,18 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.015 — Bound per-view fog memory before allocating the grid
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Account for both history images, integrated volume, column textures and optional R32F
-  density in volumetricfog.swg. Compare a 12-pixel tile with 96 slices against 8 with 128 at 4K.
-  Fit grid dimensions to a byte budget with hysteresis and safe history transitions.
-- Evidence: Three RGBA16F volumes cost 24 bytes per cell. At internal 3840 × 2160 this gives
-  47.46 MiB High and 379.69 MiB UltraHigh before a possible 63.28 MiB density grid. Depth
-  rejection leaves dimensions unchanged.
+- Progress: `VolumetricFogSettings.gridMemoryBudget` defaults to 256 MiB per view. Planning
+  includes the two history images, the integrated volume, column depth and dilation, and an
+  allowance for R32F extinction. It coarsens the tile while retaining the depth slice count.
+  A constrained grid leaves ten percent headroom before restoring finer tiles, and the
+  virtual shadow plan uses the effective tile. A two-view Vulkan test checks independent
+  budgets and history invalidation on a grid change.
+- Evidence: At an internal 3840 × 2160, UltraHigh keeps 128 slices and moves from 8 to 11 pixels
+  per tile. The three RGBA16F volumes fall from 379.69 to 202.00 MiB. The total logical cost
+  including optional textures is 236.19 MiB, or 472.37 MiB for two such views. High stays at
+  16 pixels per tile and 64 slices.
+- Next: Measure peak resident bytes during allocation pressure and dynamic resolution,
+  including retired resources. Compare thin shafts and silhouette stability on physical GPUs.
 - Done when: Report logical and peak resident bytes with one and two views, dynamic resolution
   and virtual shadows. Test allocation pressure and empty scenes. Target at least 30% less
   UltraHigh memory while preserving thin shafts and silhouette stability under the image checks.

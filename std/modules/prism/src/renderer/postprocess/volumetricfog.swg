@@ -50,6 +50,65 @@ const FogComposeSwag = #run kept(swagStage("composeFog", [SwagCommon, SwagScreen
 // A separate 2D dilation pays off at the 128-slice budget, where every column reuses it most.
 const FogSharedReachSlices = 128_u32
 
+// The fog textures for one view: two histories, the integrated volume, column depth and
+// its optional dilation. Reserve R32F extinction for virtual shadow marking even when
+// this frame does not use it, so that a change in lighting does not resize the history.
+struct FogGridLayout
+{
+    tile, columns, rows, slices: u32
+}
+
+impl FogGridLayout
+{
+    private func of(width, height, tile, slices: u32)->FogGridLayout
+    {
+        return {tile, 1 + (Math.max(width, 1) - 1) / tile, 1 + (Math.max(height, 1) - 1) / tile, slices}
+    }
+
+    private mtd const count()->u64 => cast(u64, .columns) * .rows
+
+    // Keeps the requested depth resolution and coarsens the whole screen by the same tile
+    // size. A constrained view restores finer tiles once it has room below the limit.
+    func fit(width, height: u32, settings: VolumetricFogSettings, previousTile: u32)->FogGridLayout
+    {
+        let preferred = Math.clamp(settings.tileSize, 4_u32, 32_u32)
+        let slices    = Math.clamp(settings.slices, 16_u32, 128_u32)
+        let stride    = 28_u64 * slices + (slices >= FogSharedReachSlices ? 8 : 4)
+        var limit     = Math.max(settings.gridMemoryBudget / stride, 1_u64)
+        if previousTile > preferred
+        {
+            let previous = of(width, height, previousTile, slices).count()
+            if previous <= limit
+            {
+                limit = Math.max(previous, limit - limit / 10)
+            }
+        }
+
+        let requested = of(width, height, preferred, slices)
+        if requested.count() <= limit
+        {
+            return requested
+        }
+
+        var first = preferred + 1
+        var last  = Math.max(Math.max(width, height), first)
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if of(width, height, middle, slices).count() <= limit
+            {
+                last = middle
+            }
+            else
+            {
+                first = middle + 1
+            }
+        }
+
+        return of(width, height, first, slices)
+    }
+}
+
 // Texels of one fog volume in the fog volume data: the three columns of its transform from world
 // space to its own, then its density, edge and shape.
 const FogVolumeTexels = 4_u32
@@ -370,7 +429,7 @@ impl ScreenSpaceLighting
         let hasCandidates = settings.particleLimit > 0 and particles.count > 0
         let hasSceneFog = settings.hasMedium(world.fogVolumeCount())
         if not settings.enabled or (not hasSceneFog and not hasCandidates) or
-           not gbuffer.isValid() or
+           not gbuffer.isValid() or not camera.fogGrid.tile or
            not .fogComposePipeline.isValid()
         {
             .fogClock.reset()
@@ -381,10 +440,9 @@ impl ScreenSpaceLighting
         let width  = camera.width
         let height = camera.height
 
-        let tile    = Math.clamp(settings.tileSize, 4_u32, 32_u32)
-        let slices  = Math.clamp(settings.slices, 16_u32, 128_u32)
-        let columns = Math.max((width + tile - 1) / tile, 1_u32)
-        let rows    = Math.max((height + tile - 1) / tile, 1_u32)
+        let columns = camera.fogGrid.columns
+        let rows    = camera.fogGrid.rows
+        let slices  = camera.fogGrid.slices
 
         // A volume that ends at or before the near plane keeps a thin range past it, so that the
         // slices stay finite and the medium beyond starts there.

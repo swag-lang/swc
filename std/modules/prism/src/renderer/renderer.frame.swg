@@ -395,6 +395,7 @@ internal impl Renderer
         // The scene passes run at the render size; the upscaler brings their result to the output
         // size, the target's, where the passes after it work (std.prism.034).
         .dynamicResolution = cameraFrame.resolution
+        .viewState.fogTile = cameraFrame.fogGrid.tile
         .measuredFrame     = cameraFrame.measuredFrame
 
         let prepared = ref .viewPreparation

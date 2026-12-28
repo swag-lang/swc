@@ -86,7 +86,7 @@ private func grayscaleWideShader(push: GrayscaleWidePush)
     }
 }
 
-internal func supportsWideGrayscale(device: Gpu.IDevice)->bool
+internal func supportsGrayscaleFloat32(device: Gpu.IDevice)->bool
 {
     let features = device.features()
     return features.float32Rte and features.float32DenormPreserve and features.float32SignedZeroInfNanPreserve
@@ -98,7 +98,7 @@ internal impl Image
         where lends me
         where waits
     {
-        if not supportsWideGrayscale(device)
+        if not supportsGrayscaleFloat32(device)
         {
             fail ImageProcessingError{"GPU 16-bit grayscale needs strict 32-bit floating-point controls"}
         }

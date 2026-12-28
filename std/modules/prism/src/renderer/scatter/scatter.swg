@@ -90,8 +90,9 @@ func trianglesOf(mesh: *const Mesh, transform: Matrix4x4 = Matrix4x4.createIdent
 //
 // Each used prototype adds one root with compact [[Prism.Node.instances]]. Its geometry and
 // materials stay shared with the source mesh. Placement is stratified by weighted surface area,
-// with a low-discrepancy sequence on each triangle. When the budget is reached, the whole region
-// is thinned proportionally. Degenerate faces and zero-density regions add nothing.
+// with a low-discrepancy sequence on each triangle. Reordering the triangle list produces the
+// same placements. When the budget is reached, the whole region is thinned proportionally.
+// Degenerate faces and zero-density regions add nothing.
 //
 // `device` optionally samples the placements in compute. It must support
 // compute and storage buffers and be used from its submission thread. This cooking call waits

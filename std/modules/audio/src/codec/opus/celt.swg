@@ -71,7 +71,7 @@ private const PulseLimits: [MaxPulseDimensions + 1] u32 = #run
 // each row room for every pulse count reachable from that dimension or above.
 private const PulseLayout = #run
 {
-    var result: {offset: [MaxPulseDimensions + 1] u32, limit: [MaxPulseDimensions + 1] u32, count: u32}
+    var result: struct {offset: [MaxPulseDimensions + 1] u32, limit: [MaxPulseDimensions + 1] u32, count: u32}
     var maxPulses = 0_u32
     for i in PulseLimits.count
     {
@@ -116,7 +116,7 @@ private func pulseArrangements(dimensions, pulses: u32)->u32
 private const PulseTailLimits: [9] u32 = [0, 0, 0, 0, 6, 0, 0, 0, 3]
 private const PulseTailLayout = #run
 {
-    var result: {offset: [9, 7] u32, count: u32}
+    var result: struct {offset: [9, 7] u32, count: u32}
 
     // Zero is reserved for states that have no table.
     result.count = 1
@@ -200,7 +200,7 @@ private func pulseFloats(pulses: Simd.S32x4)->Simd.F32x4
 
 private const PulseChoiceRows = #run
 {
-    var result: {indices: [CeltCacheBits.count] u8, count: u32}
+    var result: struct {indices: [CeltCacheBits.count] u8, count: u32}
     var base = 0_u32
     while base < CeltCacheBits.count
     {
@@ -275,7 +275,7 @@ private const PulseChoices: [PulseChoiceRows.count, 256] u8 = #run
 // A rotation is used only when two times the pulse count is below the band dimension.
 private const SpreadLayout = #run
 {
-    var result: {offset: [MaxPulseDimensions + 1] u32, limit: [MaxPulseDimensions + 1] u32, count: u32}
+    var result: struct {offset: [MaxPulseDimensions + 1] u32, limit: [MaxPulseDimensions + 1] u32, count: u32}
     for pulses, samples in PulseLimits where pulses
     {
         result.limit[samples] = Math.min(pulses, cast(u32, (samples - 1) / 2))
@@ -367,7 +367,7 @@ private func lcgRand(seed: u32)->u32 => NoiseMultiplier * seed + NoiseIncrement
 
 private const CeltNoiseSteps = #run
 {
-    var result:     {multiplier: Simd.U32x4, increment: Simd.U32x4}
+    var result:     struct {multiplier: Simd.U32x4, increment: Simd.U32x4}
     var multiplier: [4] u32
     var increment:  [4] u32
     var power = 1_u32

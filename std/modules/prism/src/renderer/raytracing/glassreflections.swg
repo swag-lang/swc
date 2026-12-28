@@ -233,7 +233,7 @@ impl GlassReflectionPass
         }
     }
 
-    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
+    mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->struct {radiance, placements: GraphResource}
         where ends graph
     {
         let width      = .extent[0]

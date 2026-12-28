@@ -301,7 +301,7 @@ impl ShapeBuffer
 
     // Uploads every shape of `packing`, with room for half as many again; returns the buffer
     // and the bytes uploaded.
-    func create(device: IDevice, packing: *ShapePacking)->{buffer: ShapeBuffer, bytes: u64} fail
+    func create(device: IDevice, packing: *ShapePacking)->struct {buffer: ShapeBuffer, bytes: u64} fail
     {
         func room(count: u64)->u32
         {

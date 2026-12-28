@@ -32,7 +32,7 @@ using Core, Gui, Viewers
 // Each package reader retires a cancelled load without publishing a new deck or an error.
 #test
 {
-    let fixtures: [4] {path: string, load: func(string)->Pptx.Presentation fail} = [
+    let fixtures: [4] struct {path: string, load: func(string)->Pptx.Presentation fail} = [
         {"pptx/sample.pptx", ref Pptx.loadPresentationFile},
         {"odp/sample.odp",   ref Odp.load},
         {"odg/sample.odg",   ref Odg.load},

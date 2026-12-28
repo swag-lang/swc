@@ -95,7 +95,7 @@ private func startsWith(text: [..] const u8, name: string)->bool
 private func isDigit(value: u8)->bool => value >= '0' and value <= '9'
 
 // Reads the decimal digits at `at`, and says where they end.
-private func readNumber(text: [..] const u8, at: u64)->{value: u32, at: u64}
+private func readNumber(text: [..] const u8, at: u64)->struct {value: u32, at: u64}
 {
     var index = at
     var value = 0_u32

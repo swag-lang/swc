@@ -1151,7 +1151,7 @@ private impl GuardProver
                 continue
             }
 
-            let pairs: [2] {x, y: u32} = [def.op == .Add ? {def.a, result} : {def.a, def.b},
+            let pairs: [2] struct {x, y: u32} = [def.op == .Add ? {def.a, result} : {def.a, def.b},
                                           def.op == .Add ? {def.b, result} : {def.a, result}]
             if isPair(first, pairs[0].x, pairs[0].y) and isPair(second, pairs[1].x, pairs[1].y) or isPair(second, pairs[0].x, pairs[0].y) and isPair(first, pairs[1].x, pairs[1].y)
             {

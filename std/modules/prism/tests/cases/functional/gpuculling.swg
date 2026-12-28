@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Returns the indexed draws and indexed indirect draws `pass` records, and the instances of its
 // indexed draws.
-func countDraws(pass: RecordedSubmission)->{direct: u32, indirect: u32, instances: u32}
+func countDraws(pass: RecordedSubmission)->struct {direct: u32, indirect: u32, instances: u32}
 {
     var result: #returntype
     for command in pass.commands
@@ -312,7 +312,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     var camera: OrbitCamera
     camera.fit(world.bounds())
 
-    func gbufferDraws(device: *RecordingDevice)->{direct: u32, indirect: u32, instances: u32}
+    func gbufferDraws(device: *RecordingDevice)->struct {direct: u32, indirect: u32, instances: u32}
     {
         for submission in device.submissions.reversed()
         {
@@ -468,7 +468,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
 
 // Returns the indexed and indexed indirect draws, and the commands, that the shadow passes of
 // the submissions of `device` from `first` on record: the passes that begin by drawing depth alone.
-func shadowDraws(device: *const RecordingDevice, first: u64)->{direct: u32, indirect: u32, commands: u64}
+func shadowDraws(device: *const RecordingDevice, first: u64)->struct {direct: u32, indirect: u32, commands: u64}
 {
     var result: #returntype
     for index in first until device.submissions.count

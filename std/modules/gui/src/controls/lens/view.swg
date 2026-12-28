@@ -916,7 +916,7 @@ impl View
     mtd query()->string => .input.text()
 
     // Returns the ordered selection endpoints in the query input.
-    mtd querySelection()->{first: u64, last: u64}
+    mtd querySelection()->struct {first: u64, last: u64}
     {
         return {.input.selectionStartIndex(), .input.selectionEndIndex()}
     }
@@ -2240,7 +2240,7 @@ private impl View
     }
 
     // Returns the font of a section note and the height of one of its lines.
-    mtd noteFont()->{font: *Font, lineHeight: f32}
+    mtd noteFont()->struct {font: *Font, lineHeight: f32}
     {
         let font = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
         return {font, Math.round(font.height * 1.4)}
@@ -2334,7 +2334,7 @@ private impl View
 
     // Returns where the columns of the arguments in `section` start, from the left edge of the
     // words of the lens: what each takes, then what it does.
-    mtd argumentColumns(section: *Section)->{value: f32, about: f32}
+    mtd argumentColumns(section: *Section)->struct {value: f32, about: f32}
     {
         let metrics = .themeMetrics()
         let font    = .argumentFont()
@@ -3489,7 +3489,7 @@ private func refusal(entry: *const Entry)->String
 
 // Returns the bytes of a command line that hold the command's own name: after its family, before
 // its arguments.
-private func commandWords(text: string)->{first: u64, last: u64}
+private func commandWords(text: string)->struct {first: u64, last: u64}
 {
     var first = 0_u64
     for c, index in text

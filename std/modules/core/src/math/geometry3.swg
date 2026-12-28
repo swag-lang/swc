@@ -72,7 +72,7 @@ impl Plane3
     // Intersects this plane with a ray and returns whether the forward ray has a unique hit.
     //
     // `distance` is the ray parameter, so it is a world distance only for unit directions.
-    mtd const intersect(ray: Ray3)->{ intersects: bool, distance: f32, point: Vector3 }
+    mtd const intersect(ray: Ray3)->struct { intersects: bool, distance: f32, point: Vector3 }
     {
         let denominator = .normal.dot(ray.direction)
         if denominator == 0
@@ -346,7 +346,7 @@ impl Bounds3
     //
     // `distance` is the first forward parameter, or the exit parameter when the ray starts inside.
     // A miss returns false.
-    mtd const intersect(ray: Ray3)->{ intersects: bool, distance: f32, point: Vector3 }
+    mtd const intersect(ray: Ray3)->struct { intersects: bool, distance: f32, point: Vector3 }
     {
         if not .isValid()
         {
@@ -432,7 +432,7 @@ private func boundsIntersectsPlane(bounds: Bounds3, plane: Plane3)->bool
 // Returns the intersection of a ray and a sphere, or a miss when the ray points away.
 //
 // The returned distance uses the ray parameter and the nearest nonnegative root.
-func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->{ intersects: bool, distance: f32, point: Vector3 }
+func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->struct { intersects: bool, distance: f32, point: Vector3 }
 {
     Swag.assert(radius >= 0)
     let offset = ray.origin - center
@@ -466,7 +466,7 @@ func intersectRaySphere(ray: Ray3, center: Vector3, radius: f32)->{ intersects: 
 }
 
 // Returns the intersection of a ray with a triangle using a two-sided Möller–Trumbore test.
-func intersectRayTriangle(ray: Ray3, a, b, c: Vector3)->{ intersects: bool, distance: f32, barycentric: Vector3, point: Vector3 }
+func intersectRayTriangle(ray: Ray3, a, b, c: Vector3)->struct { intersects: bool, distance: f32, barycentric: Vector3, point: Vector3 }
 {
     let edge1       = b - a
     let edge2       = c - a

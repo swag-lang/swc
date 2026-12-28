@@ -546,7 +546,7 @@ private func matchesSwagNamespace(line: *RichEditLine, at: u64)->bool
 }
 
 // Scans a quoted run including its closing delimiter, if it appears on this line.
-private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = false, raw = false)->{end: u64, closed: bool}
+private func quotedEnd(line: *RichEditLine, start: u64, quote: rune, triple = false, raw = false)->struct {end: u64, closed: bool}
 {
     var seek = start
     while seek < line.length()

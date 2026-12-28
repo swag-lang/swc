@@ -521,7 +521,7 @@ private impl SpirvWriter
         .startLabel(header)
 
         // The next turn is not written yet, so its part of each merge comes later.
-        var merges: Array!{{variable: u64, place: u64}}
+        var merges: Array!{struct {variable: u64, place: u64}}
         for value, i in .variables where .liveness.isLive(node.block, value) and .isWrittenIn(node.block, value)
         {
             let type  = .typeOfVariable(value)
@@ -1041,7 +1041,7 @@ private impl SpirvWriter
     mtd assemble(inst: *IrInst, type: u32)->u32
     {
         let count = laneCount(inst.type)
-        var from: [4] {value: u32, lane: u32}
+        var from: [4] struct {value: u32, lane: u32}
         for i in count
         {
             let next = .needs.laneIn(inst, i)

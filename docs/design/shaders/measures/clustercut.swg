@@ -390,7 +390,7 @@ func lodDistance(offset, extent: F32x3, depth: F32x4)->f32
 }
 
 #[Swag.StrictFloat]
-func lodBox(center, extent: F32x3, m: Matrix)->{middle, reach: F32x3}
+func lodBox(center, extent: F32x3, m: Matrix)->struct {middle, reach: F32x3}
 {
     let lo   = center - extent
     let hi   = center + extent
@@ -918,7 +918,7 @@ impl Cut
         return result.xyz / result.w
     }
 
-    mtd placedBox(low, high: F32x3)->{low, high: F32x3}
+    mtd placedBox(low, high: F32x3)->struct {low, high: F32x3}
     {
         var boxLow  = .placed(low)
         var boxHigh = boxLow
@@ -969,7 +969,7 @@ impl Cut
         }
     }
 
-    mtd widenedReach(group: u32)->{low, high: F32x3}
+    mtd widenedReach(group: u32)->struct {low, high: F32x3}
     {
         let record = .groups + group * GroupWords
         let low    = .box(record, 12)
@@ -1502,7 +1502,7 @@ impl Cut
         }
     }
 
-    mtd gateRun(view, record, gate: u32)->{run, classic: u32}
+    mtd gateRun(view, record, gate: u32)->struct {run, classic: u32}
     {
         if (.output(record + 51) & ShadowFlag) != 0
         {

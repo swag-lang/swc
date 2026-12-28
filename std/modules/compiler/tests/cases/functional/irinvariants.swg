@@ -4,7 +4,7 @@
 using Core
 
 // Starts `sum = arguments[0]; for i in 0 until 1 + (arguments[1] & 15)`, and returns the counter of the turns.
-func startLoop(b: *IrWriter, sum: u32)->{turn: u32, count: u32, loop: u32}
+func startLoop(b: *IrWriter, sum: u32)->struct {turn: u32, count: u32, loop: u32}
 {
     let turn  = b.value(.I32)
     let count = b.op(.Add, .I32, b.op(.And, .I32, b.op(.Truncate, .I32, 1), b.integer(.I32, 15)), b.integer(.I32, 1))

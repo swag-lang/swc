@@ -14,11 +14,11 @@ struct TerrainSeamCapture
 }
 
 func captureTerrainSeam(renderer: *Renderer, terrain: *TerrainStreaming, world: *RenderWorld, camera: *const OrbitCamera,
-                        target: TargetHandle)->TerrainSeamCapture
+                        target: TargetHandle, viewport: u32)->TerrainSeamCapture
 {
-    Threading.waitUntil("all four terrain patches settle", func|renderer, terrain, world, camera, target|()->bool
+    Threading.waitUntil("all four terrain patches settle", func|renderer, terrain, world, camera, target, viewport|()->bool
     {
-        let cut = expect terrain.updateView(deref camera, SeamSide, 0.075, viewportWidth: SeamSide)
+        let cut = expect terrain.updateView(deref camera, viewport, 0.075, viewportWidth: viewport)
         expect renderer.render(world, deref camera, target, {})
         return cut.refinedPatches == 4 and not terrain.refinement.ticket.isValid()
     })
@@ -115,7 +115,7 @@ func requireTerrainSeamShadows(reference, adaptive: *const TerrainSeamCapture)
     let sun = Matrix4x4.createLookAt({}, {-0.42, -0.3, -0.85}, {0, 1, 0}).inverted()
     discard world.addLight({kind: .Directional, intensity: 2}, sun)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, {}, 4, 0,
-                        {regionRadius: 2, maxTiles: 25, tessellation: {radius: 12, relief: 0.08, seconds: 0.16, maxPatches: 4, materialHeight: true}})
+                        {regionRadius: 2, maxTiles: 25, tessellation: {radius: 12, relief: 0.08, seconds: 0.16, maxPatches: 4}})
     for z in 2_s32
     {
         for x in 2_s32
@@ -133,11 +133,10 @@ func requireTerrainSeamShadows(reference, adaptive: *const TerrainSeamCapture)
     let target = expect gpu.createTarget({width: SeamSide, height: SeamSide})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {4, 0.5, 4}, distance: 5, pitch: Angle.fromDegrees(14), sceneRadius: 12}
-    let reference = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target)
+    // A denser viewport requests factor four everywhere at the same projection.
+    let reference = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target, 2 * SeamSide)
     terrain.clear()
-    terrain.options.tessellation.reliefPixelThreshold = 2
-    terrain.refinement.adaptive = true
-    let adaptive = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target)
+    let adaptive = captureTerrainSeam(ref renderer, ref terrain, ref world, ref camera, target, SeamSide)
 
     Swag.require(reference.triangles == 4 * 544 and adaptive.triangles == 2 * (160 + 544))
     requireTerrainSeamCoverage(ref reference.picking, ref adaptive.picking)

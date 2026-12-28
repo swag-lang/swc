@@ -21,7 +21,7 @@ const SurrSelf = 0x10000
 //
 // An unpaired surrogate returns `RuneError` with `eat` 1, and an empty `buffer` returns
 // `RuneError` with `eat` 0.
-func decodeRune(buffer: [..] const u16)->{ c: rune, eat: u32 }
+func decodeRune(buffer: [..] const u16)->struct { c: rune, eat: u32 }
 {
     if not buffer.count
     {

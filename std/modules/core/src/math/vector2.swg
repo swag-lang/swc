@@ -473,7 +473,7 @@ impl Vector2
     func fromPolar(angle, radius: f32)->Vector2 => Vector2{radius * cos(angle), radius * sin(angle)}
 
     // Returns the polar coordinates of this vector: its angle in radians within [-π, π], and its length.
-    mtd const toPolar()->{ angle: f32, radius: f32 } => {angle: Math.atan2(.y, .x), radius: .length()}
+    mtd const toPolar()->struct { angle: f32, radius: f32 } => {angle: Math.atan2(.y, .x), radius: .length()}
 
     // Returns the angle of this vector from the positive X axis, in radians within [-π, π].
     //

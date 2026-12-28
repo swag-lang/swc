@@ -102,21 +102,27 @@ swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
 ## Simulate breaking waves and river foam
 
 Use [[Prism.ShallowWater]] with a bed sampled at the centers of an XZ grid. Set its boundary
-levels, incoming waves and river flow in [[Prism.ShallowWaterDesc]]. Advance the simulation in
-seconds before drawing. The solver wets and drains cells as waves pass over the bed. The same
+levels, incoming waves and river flow in [[Prism.ShallowWaterDesc]]. Advance the simulation with
+each frame's elapsed time before drawing. The solver wets and drains cells as waves pass over the bed. The same
 water flux carries the foam, and [[Prism.ShallowWaterDesc.foamLifetime]] controls how long its
 coverage persists. Hydraulic fronts and shear layers generate foam. The fragment shaders
 use the simulated velocity to align surface detail and carry small foam filaments along it.
 
 ```swag
-var simulation = try Prism.ShallowWater.create(grid, bed)
+var simulation = try Prism.ShallowWater.create(grid, bed, quality)
 var field      = try Prism.ShallowWaterTexture.create(gpu, ref simulation)
 var body       = Prism.WaterSurface{geometry: .Ocean, simulation: field.surface()}
 
 // Before each draw that uses body, while field remains alive on the same device.
-try simulation.advance(deltaSeconds)
+discard try simulation.advanceFrame(deltaSeconds)
 try field.update(ref simulation)
+view.waterTime = simulation.displayTime()
 ```
+
+Pass the renderer's [[Prism.RenderQuality]] as `quality`. `UltraHigh` and `Reference` use
+limited wave reconstruction in wet reaches. The texture and water effects follow the
+display time between the last two solved states. Use [[Prism.ShallowWater.advance]] for
+warm-up to a specific simulated time.
 
 The simulated region uses its own elevation, wet depth, foam and velocity. A transition at the grid
 edge blends back into the open-water spectrum. An ocean keeps a denser mesh near the camera
@@ -204,20 +210,17 @@ scene and fades them near opaque geometry. This setup estimates the flight time 
 
 Use the Tern Inlet fixture and the `breaker` or `backwash` shot in the preview tool to
 record the crest or isolate its foam on the beach. A positive timed-frame count
-on the `breaker` shot reports CPU solver, crest and foam, upload, and render timings. Each render
-run uses the same held simulation state. The baseline draws the height field, and the second run measures
-the local deformation with the same camera and target.
+on the `breaker` shot times two renders of the last displayed state. The baseline draws the
+height field, and the second run measures the local deformation with the same camera and target.
 
 ```sh
 swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
   --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
   --run-arg path/to/captures --run-arg breaker \
-  --run-arg 1280 --run-arg 32 --run-arg 1
+  --run-arg 1280 --run-arg 32 --run-arg 40 --run-arg=--measure
 ```
 
-To capture airborne droplets, add `--run-arg --spray` after the capture frame count.
-Choose `spray-detail` for a beach-side view of the impact and the ensuing backwash.
-For a matched movie, use the same arguments without the flag. A positive timed-frame
-count writes `capture-spray` rows for these views. Each row gives the frame index, live
-sprite count, CPU spray update in microseconds, and milliseconds for the water pass,
-sorted transparency pass and full GPU frame. Use 72 capture frames to include the reflux.
+Breaker shots include airborne droplets. Choose `spray-detail` for a beach-side view of the
+impact and the ensuing backwash. Use 72 capture frames to include the reflux. Use
+`--measure` for per-frame solve, texture update, spray and render timings, or
+`--snapshot` for a single image of the last frame.

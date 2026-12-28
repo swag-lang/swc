@@ -176,7 +176,7 @@ private func wordsOf(bytes: *const Array!{u8})->[..] const u32 => Swag.makeSlice
 // Culls the instances of a scene.
 //
 // Returns the instances that the lists hold.
-private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run: CullCase, visibility: [..] const u32)->{kept: u32, seeds: u32, classic: u32, visibility: Array!{u32}}
+private func cullScene(scene: *const CullScene, screen: *const ScreenScene, run: CullCase, visibility: [..] const u32)->struct {kept: u32, seeds: u32, classic: u32, visibility: Array!{u32}}
 {
     const Views   = 2_u32
     const Shadows = 128_u32

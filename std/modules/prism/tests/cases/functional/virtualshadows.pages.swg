@@ -309,7 +309,7 @@ func slotDrawWords(bench: *PageBench)->[..] const u32
 }
 
 // Returns the page of level `level` of the sun that holds the world point `point`.
-func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->{x: s32, y: s32}
+func pageOf(maps: *const VirtualShadowMaps, level: u32, point: Vector3)->struct {x: s32, y: s32}
 {
     let light = ref maps.lights[0]
     let lit   = light.rotation.transformPoint(point)

@@ -51,7 +51,7 @@ func fallbackItem(ok: bool)->*FallbackItem fail
     return ref g_fallbackItem
 }
 
-func fallbackTuple(ok: bool)->{value: s32, valid: bool} fail
+func fallbackTuple(ok: bool)->struct {value: s32, valid: bool} fail
 {
     if not ok
     {

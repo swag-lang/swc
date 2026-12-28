@@ -111,7 +111,7 @@ internal impl Input
         return value
     }
 
-    mtd prop()->{ kind: u32, data: [..] const u8 } fail
+    mtd prop()->struct { kind: u32, data: [..] const u8 } fail
     {
         let pair  = try .take(8)
         let kind  = read32(pair)

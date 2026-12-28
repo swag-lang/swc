@@ -218,7 +218,7 @@ impl Writer
 private impl Writer
 {
     // Returns two unit vectors that make a right-handed basis with `normal`.
-    func basis(normal: Vector3)->{ u: Vector3, v: Vector3 }
+    func basis(normal: Vector3)->struct { u: Vector3, v: Vector3 }
     {
         let n    = normal.normalizedOrZero()
         let seed = Math.abs(n.y) < 0.9 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
@@ -243,7 +243,7 @@ private impl Writer
     }
 
     // Returns two axes across `axis`, `radius` long, that make a right-handed frame with it.
-    func axisFrame(axis: Vector3, radius: f32)->{ x: Vector3, z: Vector3 }
+    func axisFrame(axis: Vector3, radius: f32)->struct { x: Vector3, z: Vector3 }
     {
         let frame = basis(axis)
         return {frame.u * radius, frame.u.cross(axis.normalizedOrZero()) * radius}

@@ -225,7 +225,7 @@ func parseGpos(face: *Face) fail
 // Returns the advance one pair-adjustment subtable states for two glyphs, when it covers the pair.
 //
 // A covered pair whose value record declares no horizontal advance still matches, with zero.
-private func pairAdjustment(table: [..] const u8, subTable: u64, leftGlyph, rightGlyph: u16)->{value: s16, matched: bool}
+private func pairAdjustment(table: [..] const u8, subTable: u64, leftGlyph, rightGlyph: u16)->struct {value: s16, matched: bool}
 {
     let coverage = coverageIndex(table, subTable + peekU16(table, subTable + 2), leftGlyph)
     if coverage < 0

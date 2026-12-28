@@ -8,7 +8,7 @@ struct NativeAssignDestructRet
     second: u32
 }
 
-func nativeMakeAnonymousAssignDestructRet(first, second: u32)->{ first, second: u32 }
+func nativeMakeAnonymousAssignDestructRet(first, second: u32)->struct { first, second: u32 }
 {
     return {first: first, second: second}
 }
@@ -130,7 +130,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     func run()->u32
     {
-        func read(value: u32)->{ next, sum: u32 }
+        func read(value: u32)->struct { next, sum: u32 }
         {
             if value >= 3
             {
@@ -155,7 +155,7 @@ func nativeMakeAssignDestructRet(first, second: u32)->NativeAssignDestructRet
 {
     let data: [16] u32 = [2, 3, 0, 3, 10, 11, 12, 1, 1, 0, 1, 99, 2, 1, 1, 2]
 
-    func read(n: [..] const u32, s: u32)->{ next, sum: u32 }
+    func read(n: [..] const u32, s: u32)->struct { next, sum: u32 }
     {
         var start    = s
         let (nc, nm) = (n[start], n[start + 1])

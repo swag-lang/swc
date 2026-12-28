@@ -446,7 +446,7 @@ private func fogColor(bytes: [..] const u8)->Vector3 fail
     return color
 }
 
-private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->{meter: Prism.AutoExposure, priority: f32} fail
+private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->struct {meter: Prism.AutoExposure, priority: f32} fail
 {
     var enabled  = true
     var unbound  = false

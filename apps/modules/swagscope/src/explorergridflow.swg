@@ -138,7 +138,7 @@ impl ExplorerGridFlow
     }
 
     // Returns the rows a viewport of `height` shows once scrolled to `scroll`.
-    mtd const visibleRange(scroll, height: f32)->{first: u64, end: u64}
+    mtd const visibleRange(scroll, height: f32)->struct {first: u64, end: u64}
     {
         if .bands.isEmpty()
         {
@@ -159,7 +159,7 @@ impl ExplorerGridFlow
 
     // Returns the band whose label is pinned at the top of a page scrolled to `scroll`, and where
     // the label ends in the viewport: the one that follows pushes it out. Zero when nothing is.
-    mtd const pinned(scroll: f32)->{band: u64, bottom: f32}
+    mtd const pinned(scroll: f32)->struct {band: u64, bottom: f32}
     {
         if not .headingHeight
         {

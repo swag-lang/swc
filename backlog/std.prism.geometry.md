@@ -1190,10 +1190,11 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.098 — Adapt near terrain subdivision to projected relief
 
 - Tags: #optim #memory #gpu #rendering #3d #streaming
-- Next: measure silhouettes and shadows against a matched reference before enabling
-  adaptation by default.
-- Evidence: the opt-in policy ranks by projected relief and cooked height span, uses
-  15% factor hysteresis and returns to the streamed tile before changing factors.
+- Next: measure native Vulkan GPU time during repeated upgrades and retreats under
+  shared geometry pressure.
+- Evidence: the default policy ranks by projected relief and cooked height span, uses
+  15% hysteresis and returns to the streamed tile before changing factors. Relief
+  below half a pixel stays on the base terrain.
   [The native regression](../std/modules/prism/tests/cases/functional/terrain.adaptive.swg)
   exercises a budget-blocked upgrade, unchanged coverage and charging retiring buffers
   to both the mesh budget and the patch limit. Six 32-quad tiles with cached heights
@@ -1223,13 +1224,13 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Scatter follows the current base triangles as a patch leaves the cut. The
   [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
   checks against the published child mesh through a reversal and both endpoints.
+  The coarse surface also anchors scatter on a device without compute.
   A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
   terrain publication. The 40-frame CPU descent with coarse anchors measured a
   median of 0.763 ms and p95 of 3.022 ms for the full scatter update.
   [Anchor measurement](../bench/render-benchmark/terrain/README.md#align-ground-cover-to-relief)
 - Done when: record and enforce vertical tolerances per object size throughout the route.
-  Verify meshes and impostors at cell edges, position continuity during handoff,
-  and the opted-in coarse anchoring path on a device without compute.
+  Verify mesh and impostor contact at cell edges and position continuity during handoff.
 - Related: std.prism.materials.026, std.prism.validation.021
 
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges

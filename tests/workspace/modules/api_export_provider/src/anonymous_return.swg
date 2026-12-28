@@ -4,14 +4,14 @@ alias DepResultWord = u32
 
 // Source exports replay these signatures when their imported bodies are requested.
 #[Swag.Inline]
-func depInlineNamedResult(value: DepResultWord)->{succeeded: bool, errorCode: DepResultWord}
+func depInlineNamedResult(value: DepResultWord)->struct {succeeded: bool, errorCode: DepResultWord}
 {
     let succeeded = value == 0
     return {succeeded: succeeded, errorCode: value}
 }
 
 #[Swag.NoInline]
-func depNamedResult(value: DepResultWord)->{succeeded: bool, errorCode: DepResultWord}
+func depNamedResult(value: DepResultWord)->struct {succeeded: bool, errorCode: DepResultWord}
 {
     let succeeded = value == 0
     return {succeeded: succeeded, errorCode: value}

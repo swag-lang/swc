@@ -6,19 +6,19 @@ using Core
 
 struct Starts
 {
-    pair: {left: u32, right: u32}
+    pair: struct {left: u32, right: u32}
     text: String
 }
 
 struct Kept
 {
     #[Swag.View]
-    pair: {left: *u32, right: *u32}
+    pair: struct {left: *u32, right: *u32}
 }
 
 public func sumOf(item: *const Starts)->u32 => item.pair.left + item.pair.right
 
-func readBoth(pair: {left: *u32, right: *u32})->u32 => deref pair.left + deref pair.right
+func readBoth(pair: struct {left: *u32, right: *u32})->u32 => deref pair.left + deref pair.right
 
 public func readAll(values: [..] u32)->u32
 {

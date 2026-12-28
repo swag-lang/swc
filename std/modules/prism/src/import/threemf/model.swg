@@ -224,7 +224,7 @@ impl Model
 }
 
 // Returns the next word of a list separated by white space, and the byte after it.
-func nextWord(list: string, offset: u64)->{value: string, next: u64}
+func nextWord(list: string, offset: u64)->struct {value: string, next: u64}
 {
     var start = offset
     while start < list.count and Latin1.isSpace(list[start])

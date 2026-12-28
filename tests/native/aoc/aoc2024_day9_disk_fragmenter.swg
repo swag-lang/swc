@@ -307,7 +307,7 @@ func analyzeDisk(text: string)->DiskReport
     return result
 }
 
-func getSpanInfo(text: string)->{spanCount: u32, firstFree: u32}
+func getSpanInfo(text: string)->struct {spanCount: u32, firstFree: u32}
 {
     using DiskLayout
     let dm = parseDiskMap(text)

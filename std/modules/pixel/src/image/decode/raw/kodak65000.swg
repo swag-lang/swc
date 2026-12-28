@@ -117,7 +117,7 @@ private func kodakPayloadBits(header: [..] const u8, count: u32)->s32
 }
 
 // A predictive block has two width codes per byte followed by a word-swapped bit stream.
-internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16, littleEndian: bool, indexed: bool, packed: bool)->{bytes: u32, absolute: bool} fail
+internal func unpackKodakBlock(data: [..] const u8, count: u32, output: [..] s16, littleEndian: bool, indexed: bool, packed: bool)->struct {bytes: u32, absolute: bool} fail
 {
     let padded = (count + 3) & ~3_u32
     let header = padded / 2

@@ -681,7 +681,7 @@ private impl SlotPromoter
     }
 
     // Counts the scalars in a range, and their bytes.
-    mtd coverageOf(origin: SlotOrigin, size: u64)->{count: u32, size: u64}
+    mtd coverageOf(origin: SlotOrigin, size: u64)->struct {count: u32, size: u64}
     {
         var count = 0_u32
         var total = 0_u64

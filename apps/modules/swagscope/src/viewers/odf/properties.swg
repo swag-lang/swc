@@ -38,7 +38,7 @@ func edgeCss(kind: EdgeKind)->string
 }
 
 // Reads `0.5pt solid #000000`. The page has no equivalent of some patterns, which take the closest one.
-private func parseEdge(value: string)->{ line: EdgeLine, valid: bool }
+private func parseEdge(value: string)->struct { line: EdgeLine, valid: bool }
 {
     if value == "none" or value == "hidden"
     {

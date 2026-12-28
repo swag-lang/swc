@@ -345,7 +345,7 @@ private func requireFill(html, label, fill: string)
     Swag.require(not document.stylesSimplified, html)
 
     // Pairs of the cell before the edge and the cell after it, and the edge that remains.
-    const Left: [10] { before, after, edge: string } = [
+    const Left: [10] struct { before, after, edge: string } = [
         {"T1L",  "T1R",  "4.0000px solid #FF0000"},
         {"T2L",  "T2R",  "4.0000px solid #FF0000"},
         {"T3L",  "T3R",  "2.0000px solid #0000FF"},
@@ -363,7 +363,7 @@ private func requireFill(html, label, fill: string)
         Swag.require(not Utf8.contains(cellTag(html, pair.before), "border-right"), pair.before)
     }
 
-    const Top: [4] { before, after, edge: string } = [
+    const Top: [4] struct { before, after, edge: string } = [
         {"T11U", "T11D", "4.0000px solid #FF0000"},
         {"T12U", "T12D", "4.0000px solid #FF0000"},
         {"T13U", "T13D", "2.0000px solid #0000FF"},

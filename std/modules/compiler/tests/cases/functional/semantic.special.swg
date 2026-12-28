@@ -1871,16 +1871,16 @@ using Core
             struct Long { x, y, z: s32 }
             struct Def { x: s32 = 3, y: s32 = 4 }
             struct Txt { s: string, n: u8 }
-            func one(p: {x, y: s32})->s32 => p.x * 10 + p.y
+            func one(p: struct {x, y: s32})->s32 => p.x * 10 + p.y
             func pos(p: (s32, s32))->s32 => p.item0 * 10 + p.item1
-            func txt(p: {s: string, n: u8})->string => p.s
+            func txt(p: struct {s: string, n: u8})->string => p.s
             #main
             {
             let w = W{1, 2}
             Swag.print(one(w), " ")
             Swag.print(one(Def{}), " ")
             Swag.print(txt(Txt{"ab", 3}), " ")
-            var r: {x, y: s32} = w
+            var r: struct {x, y: s32} = w
             r = Def{}
             Swag.print(r.x, r.y, "\n")
             }
@@ -1890,7 +1890,7 @@ using Core
         """
             struct A { x, z: s32 }
             struct B { x, y, z: s32 }
-            func f(p: {x, y: s32})->s32 => p.x
+            func f(p: struct {x, y: s32})->s32 => p.x
             #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }
             """
     expectMessages(wrong,
@@ -2057,7 +2057,7 @@ using Core
                     {
                         let a = A{1, 2}
                         let c = cast(C, a)
-                        let r: {x, y: f32} = a
+                        let r: struct {x, y: f32} = a
                         let b: B = r
                         Swag.print(f(cast(B, a)), " ", c.y, " ", b.x, " ", f({3, 4}), "\\n")
                     }

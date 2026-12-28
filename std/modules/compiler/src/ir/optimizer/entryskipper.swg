@@ -280,7 +280,7 @@ private impl EntrySkipper
     }
 
     // Returns what the branches before the call say of the test `value` of the short way.
-    mtd answerOf(function: *IrFunction, cut: *const EntryCut, value: u32)->{isKnown, isTrue: bool}
+    mtd answerOf(function: *IrFunction, cut: *const EntryCut, value: u32)->struct {isKnown, isTrue: bool}
     {
         if cut.writes[value] != 1
         {

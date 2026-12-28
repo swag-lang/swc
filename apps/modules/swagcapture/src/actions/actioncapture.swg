@@ -27,7 +27,7 @@ impl ActionCapture
     const ToClipboard        = "capture.screen.toClipboard"
 
     // The same still-image commands run from the hub, the editor and global shortcuts.
-    func pictureTarget(id: WndId)->{found: bool, mode: CaptureMode, monitor: u64}
+    func pictureTarget(id: WndId)->struct {found: bool, mode: CaptureMode, monitor: u64}
     {
         switch id
         {
@@ -41,7 +41,7 @@ impl ActionCapture
         return {found: monitor != Swag.U64.Max, mode: .Monitor, monitor: monitor}
     }
 
-    func destination(id: WndId)->{found: bool, value: PictureDestination}
+    func destination(id: WndId)->struct {found: bool, value: PictureDestination}
     {
         switch id
         {

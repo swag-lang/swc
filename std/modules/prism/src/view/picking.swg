@@ -50,7 +50,7 @@ struct PickingBuffer
 impl PickingBuffer
 {
     // Returns the output dimensions in pixels, or zeroes for an empty buffer.
-    mtd const size()->{width: u32, height: u32} => {.width, .height}
+    mtd const size()->struct {width: u32, height: u32} => {.width, .height}
 
     // Samples output pixel `(x, y)` without consuming the snapshot.
     //

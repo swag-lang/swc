@@ -150,7 +150,7 @@ private func isJpeg2000(bytes: [..] const u8)->bool
 //
 // Every plane of 'size' samples starts a new run. A leading byte below 128 copies up to 128
 // samples, and others repeat one sample from 3 to 130 times.
-private func readRuns(bytes: [..] const u8, planes: *Array!{u8}, planeCount, size: u64)->{ valid: bool, consumed: u64 }
+private func readRuns(bytes: [..] const u8, planes: *Array!{u8}, planeCount, size: u64)->struct { valid: bool, consumed: u64 }
 {
     planes.resize(planeCount * size)
     let target   = planes.toSlice()

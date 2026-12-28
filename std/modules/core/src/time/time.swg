@@ -88,7 +88,7 @@ func timeToTicks(hour, minute, second, millisecond: u16)->Ticks
 }
 
 // Returns the time of day of `ticks`.
-func ticksToTime(ticks: Ticks)->{ hour: u16, minute: u16, second: u16, millisecond: u16 }
+func ticksToTime(ticks: Ticks)->struct { hour: u16, minute: u16, second: u16, millisecond: u16 }
 {
     var result: #returntype
     result.hour        = cast(u16, ((ticks / TicksPerHour) % 24))
@@ -115,7 +115,7 @@ func dateToTicks(year, month, day: u16)->Ticks
 // Returns the Gregorian date that contains `ticks`, within years 1 through 9999.
 //
 // Panics when `ticks` exceeds the supported calendar range.
-func ticksToDate(ticks: Ticks)->{ year: u16, month: u16, day: u16 }
+func ticksToDate(ticks: Ticks)->struct { year: u16, month: u16, day: u16 }
 {
     Swag.assert(ticks <= MaxTicks, "overflow")
 

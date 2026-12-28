@@ -429,7 +429,7 @@ impl Context
         defer #fail .edited = #move previous
 
         let device = unwrap .device
-        var built: Array!{{index: u64, pipeline: PipelineHandle}}
+        var built: Array!{struct {index: u64, pipeline: PipelineHandle}}
         defer #fail
         {
             for replacement in built

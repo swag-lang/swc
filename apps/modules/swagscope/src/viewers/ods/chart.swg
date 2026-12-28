@@ -44,7 +44,7 @@ private struct LineStyle
 private const SeriesPalette = [0xFF004586_u32, 0xFFFF420E_u32, 0xFFFFD320_u32, 0xFF579D1C_u32,
                                0xFF7E0021_u32, 0xFF83CAFF_u32, 0xFF314004_u32, 0xFFAECF00_u32]
 
-func chartLength(value: string)->{pixels: f32, valid: bool}
+func chartLength(value: string)->struct {pixels: f32, valid: bool}
 {
     let size = Odf.canvasPoints(value)
     return {cast(f32, size.value * 4 / 3), size.valid}

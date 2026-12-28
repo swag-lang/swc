@@ -194,7 +194,7 @@ impl PictureRuns
     }
 
     // Returns how many pictures are shown, and the times of the first and of the last one.
-    mtd const shown()->{ count: u64, first, last: s64 }
+    mtd const shown()->struct { count: u64, first, last: s64 }
     {
         var result = {count: 0_u64, first: Swag.S64.Max, last: Swag.S64.Min}
         for run in .runs
@@ -359,7 +359,7 @@ impl JoinedStream
     mtd const width()->s32  => .runs[0].stream.width()
     mtd const height()->s32 => .runs[0].stream.height()
 
-    mtd const displaySize(width, height: s32)->{ width, height: s32 }
+    mtd const displaySize(width, height: s32)->struct { width, height: s32 }
     {
         let size = .runs[0].stream.displaySize(width, height)
         return {size.width, size.height}

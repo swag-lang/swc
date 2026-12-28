@@ -211,7 +211,7 @@ These can be accessed directly or destructured.
 
 #test
 {
-    func myFunction()->{ x, y: f32 }
+    func myFunction()->struct { x, y: f32 }
     {
         return {1.0, 2.0}
     }

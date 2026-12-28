@@ -1172,7 +1172,7 @@ internal func labGammaByte(value: f32)->u8
 
 // A bin is narrow enough for the eight-bit sRGB transfer to change by at most one.
 // Locate that boundary in f32 order, using the same rounding as the sample converter.
-private func buildLabGammaTable()->{values: [LabGammaBins] u8, thresholds: [LabGammaBins] f32}
+private func buildLabGammaTable()->struct {values: [LabGammaBins] u8, thresholds: [LabGammaBins] f32}
 {
     var result: #returntype
     for bin in LabGammaBins

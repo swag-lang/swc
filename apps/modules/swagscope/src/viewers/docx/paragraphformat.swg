@@ -217,7 +217,7 @@ impl ParagraphFormat
 
     mtd read(token: *const Package.Token)
     {
-        func distance(value: maybe string)->{valid: bool, value: s32}
+        func distance(value: maybe string)->struct {valid: bool, value: s32}
         {
             var result: #returntype
             if not value

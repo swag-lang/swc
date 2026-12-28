@@ -849,7 +849,7 @@ private struct PageAxes
 private impl PageAxes
 {
     // Returns the middle of a box, and how far it reaches.
-    mtd const project(center, extent: F32x3)->{middle, reach: F32x2}
+    mtd const project(center, extent: F32x3)->struct {middle, reach: F32x2}
     {
         let middle: F32x2 = [Swag.vecDot(.x.xyz, center), Swag.vecDot(.y.xyz, center)]
         let reach:  F32x2 = [Swag.vecDot(Swag.abs(.x.xyz), extent), Swag.vecDot(Swag.abs(.y.xyz), extent)]
@@ -1033,7 +1033,7 @@ private impl VirtualCullPush
     }
 
     // Returns what holds the boxes of the instances of a run of clusters in the clip space of the slots, or whether nothing bounds it.
-    mtd const boundRun(run: *const CutRun, count: u32, axes: *const PageAxes)->{low, high: F32x2, isBounded: bool}
+    mtd const boundRun(run: *const CutRun, count: u32, axes: *const PageAxes)->struct {low, high: F32x2, isBounded: bool}
     {
         let cut   = bufferAt!{u32}(.cut)
         let boxes = bufferAt!{F32x4}(.boxes)
@@ -1148,7 +1148,7 @@ private impl VirtualCullPush
     }
 
     // Returns the middle and the reach in clip space of a draw of a job, wider for the rounding.
-    mtd const boundDraw(job: *const BinJob, draw: u32, axes: *const PageAxes)->{middle, reach: F32x2}
+    mtd const boundDraw(job: *const BinJob, draw: u32, axes: *const PageAxes)->struct {middle, reach: F32x2}
     {
         let cut      = bufferAt!{u32}(.cut)
         let instance = cut[job.instances + draw]

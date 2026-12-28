@@ -56,10 +56,10 @@ impl GroupTexts
     }
 
     // Finds the group that says the most clauses of a list. The name is empty when none says enough of them.
-    mtd find(program: *Program, function: u32, list: [..] const String)->{index: u64, name: String}
+    mtd find(program: *Program, function: u32, list: [..] const String)->struct {index: u64, name: String}
         where ends me
     {
-        var best: {index: u64, name: String}
+        var best: struct {index: u64, name: String}
         var count = LeastLacking - 1
         var size  = 0_u64
         if list.count < LeastLacking

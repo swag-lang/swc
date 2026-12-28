@@ -47,6 +47,7 @@ enum DiagnosticId: u16
     ParserErrExpectedClosing
     ParserErrExpectedClosingBefore
     ParserErrInvalidType
+    ParserErrAnonymousStructNeedsKeyword
     ParserErrExpectedArrayDim
     ParserErrExpectedSepStmt
     ParserErrEmptyLiteralSuffix
@@ -704,6 +705,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrExpectedClosingBefore,              "parser_err_expected_closing_before",                .Error,   "expected closing '{expect-tok}' before {tok-fam} '{tok}'; [help] insert '{expect-tok}' to close the current construct"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type {because}; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
     {.ParserErrInvalidType,                        "parser_err_invalid_type",                           .Error,   "expected a type here; found {tok-fam} '{tok}'; [help] types can start with a builtin type, identifier or qualified name, pointer, array, 'func', 'mtd', 'struct', or 'union'"},
+    {.ParserErrAnonymousStructNeedsKeyword,       "parser_err_anonymous_struct_needs_keyword",       .Error,   "an anonymous struct type starts with 'struct'; [help] write 'struct { ... }' for the type"},
     {.ParserErrExpectedArrayDim,                   "parser_err_expected_array_dim",                     .Error,   "expected an array dimension or array specifier inside '[]'"},
     {.ParserErrExpectedSepStmt,                    "parser_err_expected_sep_stmt",                      .Error,   "a statement needs a line break before the next statement"},
     {.ParserErrEmptyLiteralSuffix,                 "parser_err_empty_literal_suffix",                   .Error,   "empty literal suffix after '_'; [help] remove the '_', or add a suffix such as 's32', 'u64', 'f64', 'bool', or 'rune'"},

@@ -48,7 +48,7 @@ impl Timeline
         }
     }
 
-    private mtd flowAnchor(plot: Math.Rectangle, location: Location, atEnd: bool)->{point: Math.Point, visible: bool}
+    private mtd flowAnchor(plot: Math.Rectangle, location: Location, atEnd: bool)->struct {point: Math.Point, visible: bool}
     {
         if not .document.contains(location)
         {

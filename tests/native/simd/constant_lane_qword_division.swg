@@ -58,7 +58,7 @@ func checkUnsigned(values: [4] u64)
 }
 
 #[Swag.NoInline]
-func scalarSigned(dividend, divisor: s64)->{quotient: s64, remainder: s64}
+func scalarSigned(dividend, divisor: s64)->struct {quotient: s64, remainder: s64}
 {
     if dividend == Swag.S64.Min and divisor == -1
     {

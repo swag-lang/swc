@@ -9,7 +9,7 @@
 using Core
 
 // The bytes every frame of an encoding starts with, and the bits that count in the second one.
-private func syncBytes(encoding: SoundFileEncoding)->{ first, second, mask: u8 }
+private func syncBytes(encoding: SoundFileEncoding)->struct { first, second, mask: u8 }
 {
     switch encoding
     {

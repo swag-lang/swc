@@ -1,6 +1,6 @@
 #global private
 
-func toto()->{x: s32, y: bool}
+func toto()->struct {x: s32, y: bool}
 {
     return {x: 42, y: true}
 }

@@ -107,7 +107,7 @@ union Numbers
 {
     whole: u64
     point: Point
-    pair:  {first: u32, last: u32}
+    pair:  struct {first: u32, last: u32}
     parts: [2] u32
     real:  f64
 }

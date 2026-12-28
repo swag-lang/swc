@@ -106,7 +106,7 @@ func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
 }
 
 // Returns the byte that follows the instruction, and whether there is one.
-func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
+func trailOf(op: IrVector, type: IrType, selector: u8)->struct { has: bool, byte: u8 }
 {
     switch op
     {

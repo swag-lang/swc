@@ -176,7 +176,7 @@ func frameThreadProcessors()->u32
 
 // Converts a codec pixel aspect ratio to display dimensions, returning zero dimensions for
 // square pixels so callers can preserve the StreamInfo convention.
-func pictureDisplaySize(width, height: s32, aspectWidth, aspectHeight: u32)->{ width, height: s32 }
+func pictureDisplaySize(width, height: s32, aspectWidth, aspectHeight: u32)->struct { width, height: s32 }
 {
     if width <= 0 or height <= 0 or not aspectWidth or not aspectHeight or aspectWidth == aspectHeight
     {
@@ -433,7 +433,7 @@ impl PictureStream
 
     // Applies a pixel aspect ratio without changing the coded frame dimensions. A zero ratio
     // means the caller has no container override and the codec ratio is used.
-    mtd const displaySize(width, height: s32, aspectWidth = 0, aspectHeight = 0)->{ width, height: s32 }
+    mtd const displaySize(width, height: s32, aspectWidth = 0, aspectHeight = 0)->struct { width, height: s32 }
     {
         let geometry    = .geometry()
         let ratioWidth  = aspectWidth ? aspectWidth : geometry.sampleAspectWidth

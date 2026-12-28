@@ -128,7 +128,7 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
 #test
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("ffmpeg-latm-stereo-32000.latm"))
-    let cases: [..] const {at: u64, value: u8, message: string} = [
+    let cases: [..] const struct {at: u64, value: u8, message: string} = [
         {at: 0, value: 0x57, message: "LATM element has no sync word"},
         {at: 2, value: 0x00, message: "LATM element carries no audio"},
         {at: 3, value: 0x60, message: "LATM multiplex uses a reserved version"},

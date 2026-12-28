@@ -79,7 +79,7 @@ struct HtmlRegionScrollBar
 // Lines are ordered by their laid-out top edge. Keeping one neighbour on either side covers the
 // small visual escape of superscript and subscript runs while a code listing with hundreds of
 // thousands of items still visits only the few lines a viewport can show.
-func htmlLineItemRange(box: *const HtmlBox, top, bottom: f32)->{ first: u64, last: u64 }
+func htmlLineItemRange(box: *const HtmlBox, top, bottom: f32)->struct { first: u64, last: u64 }
 {
     var result: #returntype
     if box.lines.isEmpty()
@@ -204,7 +204,7 @@ impl HtmlPainter
     }
 
     // Finds the adjacent non-zero stacking level on one side of normal flow.
-    private mtd const nextStackingLevel(box: u32, previous: s32, hasPrevious: bool, positive: bool, ascending: bool)->{ value: s32, found: bool }
+    private mtd const nextStackingLevel(box: u32, previous: s32, hasPrevious: bool, positive: bool, ascending: bool)->struct { value: s32, found: bool }
     {
         var result: #returntype
         for child in .layout.constBox(box).children
@@ -1399,7 +1399,7 @@ impl HtmlPainter
     // Returns the horizontal span a source-offset range covers inside an item, measured with the
     // same font the item is drawn with. An item whose drawn text no longer maps one-to-one onto
     // its source range answers with its whole width.
-    private mtd coveredSpan(item: *const HtmlInlineItem, rangeStart, rangeEnd: u64, x: f32)->{ left: f32, width: f32 }
+    private mtd coveredSpan(item: *const HtmlInlineItem, rangeStart, rangeEnd: u64, x: f32)->struct { left: f32, width: f32 }
     {
         var result: #returntype
         result.left  = x
@@ -1537,7 +1537,7 @@ impl HtmlPainter
     }
 
     // Returns the part of the marked passage falling inside one node's text, in that node's offsets.
-    private mtd const searchRangeInNode(node: u32)->{ start: u64, end: u64, has: bool }
+    private mtd const searchRangeInNode(node: u32)->struct { start: u64, end: u64, has: bool }
     {
         var result: #returntype
         if node == HtmlNoNode or
@@ -1557,7 +1557,7 @@ impl HtmlPainter
     // Returns the part of the selection falling inside one node's source text, in that node's
     // offsets. Node identifiers grow in document order, which is what lets a range spanning
     // several nodes cover every node between its two ends.
-    private mtd const selectionRangeInNode(node: u32)->{ start: u64, end: u64, has: bool }
+    private mtd const selectionRangeInNode(node: u32)->struct { start: u64, end: u64, has: bool }
     {
         var result: #returntype
         if node == HtmlNoNode or .selStartNode == HtmlNoNode or .selEndNode == HtmlNoNode
@@ -1964,7 +1964,7 @@ impl HtmlPainter
     // CSS hands the canvas the root element's background, or the body's when the root sets none,
     // and the element that gave it does not paint it again. Without that rule a page asking for a
     // white ground paints white over its own box and leaves the host's theme showing beside it.
-    mtd const canvasBackground()->{ color: Color, image: u32, box: u32 }
+    mtd const canvasBackground()->struct { color: Color, image: u32, box: u32 }
     {
         var result: #returntype
         result.box   = HtmlNoNode
@@ -1990,7 +1990,7 @@ impl HtmlPainter
         return result
     }
 
-    private mtd const backgroundOf(node: u32)->{ color: Color, image: u32, box: u32 }
+    private mtd const backgroundOf(node: u32)->struct { color: Color, image: u32, box: u32 }
     {
         var result: #returntype
         result.box   = HtmlNoNode

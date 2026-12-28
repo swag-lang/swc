@@ -457,7 +457,7 @@ impl Container
         return #move result
     }
 
-    mtd const resolveAlpha(id: u32, size: {width, height: s32})->ResolvedImage fail
+    mtd const resolveAlpha(id: u32, size: struct {width, height: s32})->ResolvedImage fail
     {
         let mask = try .resolveImage(id)
         if mask.alpha.item
@@ -787,7 +787,7 @@ struct ResolvedImage
     sourceLayout: Layout
     transforms:   Array!{Layout}
     alpha:        AlphaAssociation
-    alphaSize:    {width, height: s32}
+    alphaSize:    struct {width, height: s32}
 }
 
 impl ResolvedImage
@@ -846,7 +846,7 @@ impl Layout
         return {frame.studioRange, matrix, coefficients == 0}
     }
 
-    mtd const displaySize()->{width, height: s32}
+    mtd const displaySize()->struct {width, height: s32}
     {
         let width  = .aperture.width ? .aperture.width : .width
         let height = .aperture.height ? .aperture.height : .height
@@ -1750,7 +1750,7 @@ private func readApertureFraction(stream: *ByteStream, signed: bool)->ApertureFr
 }
 
 // Returns the whole pixels of a clean aperture along an axis of `extent` pixels.
-private func apertureSpan(size, offset: ApertureFraction, extent: s32, roundUp: bool)->{first, size: s32} fail
+private func apertureSpan(size, offset: ApertureFraction, extent: s32, roundUp: bool)->struct {first, size: s32} fail
 {
     // The offset is measured between the centers of the image and of its aperture.
     let divisor = 2 * size.denominator * offset.denominator

@@ -218,7 +218,7 @@ internal impl Item
     // needs the resolved face, which the page does not hold, so the run is bounded by what the
     // document itself declared about it — the advance it gave every code, and the size it set —
     // widened by the room a face needs above and below the em for its ascenders and descenders.
-    mtd const maskRegion()->{ rect: Math.Rectangle, known: bool }
+    mtd const maskRegion()->struct { rect: Math.Rectangle, known: bool }
     {
         var result: #returntype
         if .kind != .Text
@@ -360,7 +360,7 @@ impl Item
     mtd const itemTransform()->Transform2 => .type3Outline.path() ? .type3Placement : .transform
 
     // Returns the page-space region this item is confined to; `clipped` is false, and `rect` the whole page, without a clip.
-    mtd const itemClip()->{ rect: Math.Rectangle, clipped: bool } => {rect: .clip, clipped: .hasClip}
+    mtd const itemClip()->struct { rect: Math.Rectangle, clipped: bool } => {rect: .clip, clipped: .hasClip}
 
     // Returns the fill color of text and filled paths.
     mtd const itemFillColor()->Color => .fillColor

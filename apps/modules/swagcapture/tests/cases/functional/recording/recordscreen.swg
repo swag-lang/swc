@@ -4,7 +4,7 @@ using Swag, Core, Gui
 
 impl Recorder
 {
-    mtd testChromeGeometry()->{outer: Math.Rectangle, thick: f32, scale: f32} => .chromeGeometry()
+    mtd testChromeGeometry()->struct {outer: Math.Rectangle, thick: f32, scale: f32} => .chromeGeometry()
 }
 
 // The screen chooser moves the live frame and keeps the recording controls on another display.

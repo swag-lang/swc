@@ -240,7 +240,7 @@ struct Graph
     inFlight:  HashTable!{String, u32}     // Node cooking each final key, by key text.
     targets:   Array!{u32}
     ready:     Array!{u32}     // Nodes whose dependencies settled, to start.
-    memoryWait: Array!{{node: u32, revision: u64}}
+    memoryWait: Array!{struct {node: u32, revision: u64}}
     remaining: u32             // Nodes not settled.
     counters:  GraphStats
     options:   GraphOptions

@@ -24,7 +24,7 @@ func proxiedMesh(bytes: [4] u64, scale: f32, resident, proxy: u32, seen = true)-
 }
 
 // Returns the vertex streams and indices of a unit icosphere subdivided `levels` times.
-func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}}
+func sphereStreams(levels: u32)->struct {streams: GeometryStreams, indices: Array!{u32}}
 {
     let sphere = icosphere(levels)
     var primitive: Primitive

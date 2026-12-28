@@ -400,7 +400,7 @@ impl Program
     // Walking the compiled program rather than the pattern finds the prefix whatever spelling
     // produced it. 'complete' says the program holds nothing but that string, and a scan for
     // it is then the whole search.
-    mtd const startingLiteral()->{ bytes: Array!{u8}, complete: bool }
+    mtd const startingLiteral()->struct { bytes: Array!{u8}, complete: bool }
     {
         const LongestUsefulLiteral = 64_u64
 

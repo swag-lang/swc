@@ -308,7 +308,7 @@ impl IRenderer for RenderThread
 
     mtd impl clear() { .execute(func|me|() { me.backend.clear() }) }
 
-    mtd impl targetSize()->{ width, height: s32 }
+    mtd impl targetSize()->struct { width, height: s32 }
     {
         var result: #returntype
         .execute(func|me, ref result|() { result = me.backend.targetSize() })

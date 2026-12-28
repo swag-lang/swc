@@ -39,7 +39,7 @@ func jitWithVarMakePoint(x, y: s32)->JitWithVarPoint
 
 func jitWithAnonymous()->s32
 {
-    with var pair: { a, b: s32 }
+    with var pair: struct { a, b: s32 }
     {
         .a = 8
         .b = 13
@@ -48,7 +48,7 @@ func jitWithAnonymous()->s32
     return pair.a * 100 + pair.b
 }
 
-func jitWithRetval()->{ a, b: s32 }
+func jitWithRetval()->struct { a, b: s32 }
 {
     with var result: #returntype
     {
@@ -70,7 +70,7 @@ func jitWithLocalInit()->s32
     return pair.a * 100 + pair.b
 }
 
-func jitWithRetvalUndefined()->{ a, b: s32 }
+func jitWithRetvalUndefined()->struct { a, b: s32 }
 {
     with var result: #returntype
     {

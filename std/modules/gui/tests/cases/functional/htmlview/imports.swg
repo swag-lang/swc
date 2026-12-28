@@ -68,7 +68,7 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
     view.rebuild()
     let parseCount = view.styles.sheet.parseCount
 
-    let cases: [3] { viewport: u32, order: f32, media: f32 } = [{540, 100, 120}, {660, 100, 40}, {480, 40, 40}]
+    let cases: [3] struct { viewport: u32, order: f32, media: f32 } = [{540, 100, 120}, {660, 100, 40}, {480, 40, 40}]
     for sample in cases
     {
         Swag.require(view.setFixedViewport(sample.viewport, 300))

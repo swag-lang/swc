@@ -26,7 +26,7 @@ private func widenChannel8(first, second, mask: Simd.U8x16)->Simd.U16x8
 }
 
 #[Swag.Inline]
-private func convertPixels!{Pixels: u64}(source: [*] const u8, target: [*] u8, groupBytes: u64, redMask, greenMask, blueMask: Simd.U8x16)->{cb: Simd.S16x8, cr: Simd.S16x8}
+private func convertPixels!{Pixels: u64}(source: [*] const u8, target: [*] u8, groupBytes: u64, redMask, greenMask, blueMask: Simd.U8x16)->struct {cb: Simd.S16x8, cr: Simd.S16x8}
 {
     let first = Simd.load(source)
     var redLanes, greenLanes, blueLanes: Simd.U16x8

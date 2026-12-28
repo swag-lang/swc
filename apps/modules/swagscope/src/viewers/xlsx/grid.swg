@@ -460,7 +460,7 @@ impl Grid
     }
 
     // The pane under a client point.
-    mtd paneAt(point: Math.Point)->{right: bool, bottom: bool}
+    mtd paneAt(point: Math.Point)->struct {right: bool, bottom: bool}
     {
         var result: #returntype
         result.right  = .splitX() <= 0 or point.x >= .headerWidth() + .splitX()
@@ -1136,7 +1136,7 @@ impl Grid
         }
     }
 
-    mtd addressAt(point: Math.Point)->{address: Address, found: bool}
+    mtd addressAt(point: Math.Point)->struct {address: Address, found: bool}
     {
         if point.x < .headerWidth() or point.y < .headerHeight() or .rowOffsets.isEmpty()
         {

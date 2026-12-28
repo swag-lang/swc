@@ -415,7 +415,7 @@ impl Painter
     // spacing placed before this one. Positions are exact in every render mode: a bitmap glyph
     // reaches the device grid only when it is drawn, through the subpixel rasterization its
     // fraction selects, so a run measured with this function ends where its glyphs are drawn.
-    func advanceTextX(left, offsetX, advanceX: f32, info: TextDrawInfo)->{ glyphX: f32, rightX: f32 }
+    func advanceTextX(left, offsetX, advanceX: f32, info: TextDrawInfo)->struct { glyphX: f32, rightX: f32 }
     {
         var result: #returntype
 
@@ -866,7 +866,7 @@ impl Painter
         return info
     }
 
-    private func shapedGlyphCorners(placed: PlacedGlyph, offsetY, baselineY: f32, info: TextDrawInfo)->{first, last: Math.Vector2}
+    private func shapedGlyphCorners(placed: PlacedGlyph, offsetY, baselineY: f32, info: TextDrawInfo)->struct {first, last: Math.Vector2}
     {
         let refr = placed.desc
 

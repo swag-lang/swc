@@ -320,7 +320,7 @@ internal func isTruncatedSequence(bytes: [..] const u8)->bool
 //
 // An invalid or truncated trailing sequence returns `RuneError` with `eat` 1, and an empty
 // `buffer` returns `RuneError` with `eat` 0.
-func decodeLastRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
+func decodeLastRune(buffer: [..] const u8)->struct { c: rune, eat: u32 }
 {
     const MaxSequence = 4_u64
     if not buffer.count
@@ -349,7 +349,7 @@ func decodeLastRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
 //
 // An invalid or truncated sequence returns `RuneError` with `eat` 1, and an empty `buffer`
 // returns `RuneError` with `eat` 0.
-func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
+func decodeRune(buffer: [..] const u8)->struct { c: rune, eat: u32 }
 {
     if not buffer.count
     {
@@ -407,7 +407,7 @@ func decodeRune(buffer: [..] const u8)->{ c: rune, eat: u32 }
 
 // Decodes the next rune when the entire input has already passed UTF-8 validation.
 #[Swag.Inline]
-internal func decodeValidRune(input: [..] const u8)->{ c: u32, eat: u32 }
+internal func decodeValidRune(input: [..] const u8)->struct { c: u32, eat: u32 }
 {
     let first = cast(u32, input[0])
     if first < 0x80
@@ -674,7 +674,7 @@ func fromUtf16(dest: [..] u8, src: [..] const u16)->u64
 
 // Encodes a scalar prefix, finishing a surrogate pair that crosses the requested end.
 #[Swag.Inline]
-private func encodeUtf16Prefix(dest: [..] u8, src: [..] const u16, count: u64)->{ consumed: u64, written: u64 }
+private func encodeUtf16Prefix(dest: [..] u8, src: [..] const u16, count: u64)->struct { consumed: u64, written: u64 }
 {
     var result: #returntype
     while result.consumed < count
@@ -697,7 +697,7 @@ private func encodeUtf16Prefix(dest: [..] u8, src: [..] const u16, count: u64)->
 }
 
 #[Swag.Inline]
-private func decodeUtf16Unit!{Swapped: bool}(src: [..] const u16)->{ c: rune, eat: u32 }
+private func decodeUtf16Unit!{Swapped: bool}(src: [..] const u16)->struct { c: rune, eat: u32 }
 {
     #static if Swapped
     {
@@ -823,7 +823,7 @@ private func encodeUtf16!{Swapped: bool}(dest: [..] u8, src: [..] const u16)->u6
             }
 
             let available = Math.min(source.count, VectorSize + 1)
-            var decoded: {consumed: u64, written: u64}
+            var decoded: struct {consumed: u64, written: u64}
             #static if Swapped
             {
                 // Reuse the swapped block after the vector-width checks fail. The next unit
@@ -896,7 +896,7 @@ func countBytesAt(buffer: [..] const u8)->u32
 // Returns the byte offset of the rune at index `charIndex` in `buffer`.
 //
 // `success` is false when `buffer` holds `charIndex` runes or fewer.
-func byteIndex(buffer: [..] const u8, charIndex: u64)->{ index: u64, success: bool }
+func byteIndex(buffer: [..] const u8, charIndex: u64)->struct { index: u64, success: bool }
 {
     var result: #returntype
 
@@ -981,7 +981,7 @@ func indexOf(src: [..] const u8, what: rune, startByteIndex = 0_u64)->u64
     return indexOfAny(src, [what], startByteIndex)
 }
 
-private func matchUnicodeNoCaseAt(src: [..] const u8, start: u64, what: string)->{ found: bool, length: u64 }
+private func matchUnicodeNoCaseAt(src: [..] const u8, start: u64, what: string)->struct { found: bool, length: u64 }
 {
     var result: #returntype
     if start > src.count
@@ -1098,7 +1098,7 @@ func indexOf(src: [..] const u8, what: string, startByteIndex = 0_u64, compariso
 // Returns the first match and the number of subject bytes it occupies. Unicode simple case
 // mappings keep one rune per rune but can change UTF-8 width, so callers that slice or replace a
 // match need this length in addition to its byte offset.
-internal func indexOfMatch(src: [..] const u8, what: string, startByteIndex = 0_u64, comparisonType = ComparisonType.Latin1)->{ found: bool, index: u64, length: u64 }
+internal func indexOfMatch(src: [..] const u8, what: string, startByteIndex = 0_u64, comparisonType = ComparisonType.Latin1)->struct { found: bool, index: u64, length: u64 }
 {
     if comparisonType != .UnicodeNoCase
     {

@@ -19,7 +19,7 @@ private const StreamChunk     = "STRMDATA"
 private const ChunkHeaderSize = 16_u64
 
 // Finds the DTS stream of a file: all of it, or the content of one chunk of a `.dtshd` file.
-private func findStream(source: *ByteSource)->{start: u64, end: u64, isCut: bool} fail
+private func findStream(source: *ByteSource)->struct {start: u64, end: u64, isCut: bool} fail
 {
     var offset  = 0_u64
     var isFirst = true

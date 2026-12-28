@@ -260,7 +260,7 @@ private func readNode(form: BinaryChunk, wide: bool, document: *Document) fail
     }
 }
 
-private func nodeNames(bytes: [..] const u8)->{name: string, parent: string} fail
+private func nodeNames(bytes: [..] const u8)->struct {name: string, parent: string} fail
 {
     var cursor = BinaryCursor{bytes: bytes}
     let flags  = try cursor.read!{u8}()

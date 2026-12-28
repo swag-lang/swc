@@ -325,7 +325,7 @@ public impl RegExp
     //
     // The offsets are byte offsets into `str`. The capture groups of that occurrence are
     // readable afterwards, like after any other successful match.
-    mtd find(str: maybe string, start: u64 = 0)->{ found: bool, span: Span }
+    mtd find(str: maybe string, start: u64 = 0)->struct { found: bool, span: Span }
         where .subject keeps str
         where ends .backtracker
         where ends .forwardDfa
@@ -357,7 +357,7 @@ public impl RegExp
     // Offsets and captures follow the ordinary `find`. The search responds to cancellation of
     // the current task and returns a distinct status when a limit prevents an answer. Cancelled
     // and exhausted searches clear the last match and its captures.
-    mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->{ status: RegExpFindStatus, span: Span }
+    mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->struct { status: RegExpFindStatus, span: Span }
         where .subject keeps str
         where ends .backtracker
     {
@@ -466,7 +466,7 @@ public impl RegExp
     }
 
     // Returns where capture group `rank` matched in the last successful match.
-    mtd captureSpan(rank: u32)->{ found: bool, span: Span }
+    mtd captureSpan(rank: u32)->struct { found: bool, span: Span }
     {
         var result: #returntype
         if not .matched
@@ -1138,7 +1138,7 @@ private impl RegExp
     // An empty occurrence must not be found again where it was just found, and the offset it
     // resumes at is the next scalar value rather than the next byte: a match never starts
     // inside the encoding of one.
-    mtd nextMatch(subject: string, at: u64)->{ found: bool, span: Span, next: u64 }
+    mtd nextMatch(subject: string, at: u64)->struct { found: bool, span: Span, next: u64 }
         where .subject keeps subject
         where ends .backtracker
         where ends .forwardDfa

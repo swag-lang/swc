@@ -332,6 +332,9 @@ private impl SyntaxParser
         case .ParserErrInterfaceMethodMustUseMtd:
             .diagnostics.edit(length, "mtd")
 
+        case .ParserErrAnonymousStructNeedsKeyword:
+            .diagnostics.edit(0, "struct ")
+
         case .ParserErrReturnTypeNeedsArrow:
             .diagnostics.edit(length, length == 0 ? "-> " : "->")
 
@@ -2845,6 +2848,7 @@ private impl SyntaxParser
 
         case .SymLeftCurly:
             let token = .index
+            .error(.ParserErrAnonymousStructNeedsKeyword, token)
             return .add(.AnonymousStructDecl, token, .parseAnonymousBody())
 
         case .KwdFunc, .KwdMtd:
@@ -3412,7 +3416,7 @@ private impl SyntaxParser
         switch .kind
         {
         case .CompilerDeclType, .SymLeftBracket, .SymLeftCurly, .SymLeftParen,
-             .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .SymAsterisk, .KwdMaybe:
+             .KwdStruct, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .SymAsterisk, .KwdMaybe:
             break
 
         default:

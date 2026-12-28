@@ -316,7 +316,7 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
 #test
 {
     let palette = Code.genericSyntaxColors()
-    const Samples: [6] {language, source, token: string, style: Code.GenericLexer.Style} = [
+    const Samples: [6] struct {language, source, token: string, style: Code.GenericLexer.Style} = [
         {"js",         "import MarkdownIt from 'markdown-it'", "import",       .Keyword},
         {"JavaScript", "const décor = 'été';",                 "'été'",        .String},
         {"css",        ".wrapper {\n  display: grid;\n}",      "display",      .Type},

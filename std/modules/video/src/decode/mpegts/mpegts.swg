@@ -519,7 +519,7 @@ impl StreamIndex
 
     // Returns where the pictures of the selected program, found in track `picturePid` so far, go on, and in
     // which codec. Fails when it no longer is what the index was started for.
-    private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->{ pid: u32, codec: TrackCodec } fail
+    private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->struct { pid: u32, codec: TrackCodec } fail
     {
         for ref program in .table.programs where program.number == number and not program.isGone
         {
@@ -708,7 +708,7 @@ impl StreamIndex
 
     // Finds the picture stored shortly after packet `position` that states the 33-bit time `raw`, and
     // reports whether this index has it.
-    mtd const findPicture(position, raw: u64)->{ rank: u64, isFound: bool }
+    mtd const findPicture(position, raw: u64)->struct { rank: u64, isFound: bool }
     {
         if .marks.isEmpty() or position >= .layout.storedSize
         {

@@ -241,7 +241,7 @@ impl SequenceDecoder
     }
 
     // Reads the number of sequences, which must not be zero, and the three tables that code them.
-    private mtd readHeader(source: [..] const u8)->{ count: u32, end: u64 } fail
+    private mtd readHeader(source: [..] const u8)->struct { count: u32, end: u64 } fail
     {
         let first  = cast(u32, source[0])
         var count  = first

@@ -82,7 +82,7 @@ private const MaxCodeLength = 31_u32
 
 // Decodes the code at the top of `window`. The length is zero when there is none.
 #[Swag.Inline]
-private func readCode(window: u64, book: Codebook)->{ value, length: u32 }
+private func readCode(window: u64, book: Codebook)->struct { value, length: u32 }
 {
     let zeros = cast(u32, Swag.leadingZeros(window))
     if zeros <= book.limit

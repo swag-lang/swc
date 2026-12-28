@@ -625,7 +625,7 @@ private func readStatement(entry: *MaterialEntry, name, line: string, offset: u6
 
 // Reads a color: one to three linear components, the missing ones equal to the first, or CIE XYZ
 // ones after `xyz`. A spectral curve file is not read.
-private func readColor(line: string, offset: u64)->{value: Vector3, valid: bool}
+private func readColor(line: string, offset: u64)->struct {value: Vector3, valid: bool}
 {
     var token = nextToken(line, offset)
     let isXyz = token.value == "xyz"

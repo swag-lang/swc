@@ -219,7 +219,7 @@ public struct Transform
         useFullRange:      bool                             // Whether coordinates need the full integer range.
         preserveCollinear: bool                             // Whether collinear vertices survive the output.
         usingPolyTree:     bool                             // Whether the result is built as a hierarchy.
-        edgeList:          Array!{{ edge: [*] Edge, rank: u64 }}     // Edge pool of the input paths.
+        edgeList:          Array!{struct { edge: [*] Edge, rank: u64 }}     // Edge pool of the input paths.
         minimaList:        Array!{LocalMinimum}             // Local minima, in scanbeam order.
         polyOuts:          Array!{maybe *OutRec}            // Output records being stitched.
         joinList:          Array!{maybe *Join}              // Pending joins between output points.

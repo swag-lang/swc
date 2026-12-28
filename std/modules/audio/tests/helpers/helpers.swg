@@ -110,7 +110,7 @@ func audioVoiceSamples(voice: *Voice, buffer: maybe [*] const void, size: u64)->
 
 func audioDecodePcmToPcm16(sourceEncoding: SoundFileEncoding,
                            source: [..] u8,
-                           destinationCapacity: u64)->{ destination: Array!{u8}, progress: CodecProgress } fail
+                           destinationCapacity: u64)->struct { destination: Array!{u8}, progress: CodecProgress } fail
 {
     var codec: CodecPcmToPcm16
     let allocator = unwrap Swag.getContext().allocator

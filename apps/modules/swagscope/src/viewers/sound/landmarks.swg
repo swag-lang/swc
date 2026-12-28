@@ -33,7 +33,7 @@ func landmarkSourceText(source: LandmarkSource)->string
 
 // Reads the standard single-file sidecar beside a recording. The source file remains untouched;
 // session markers live only in the panel and are never folded into this list.
-func readCueSidecar(fileName: string)->{markers: Array!{Landmark}, invalid: bool}
+func readCueSidecar(fileName: string)->struct {markers: Array!{Landmark}, invalid: bool}
 {
     var result: #returntype
     let folder = Path.directoryName(fileName) orelse ""
@@ -128,7 +128,7 @@ private func cueFirstValue(value: string)->String
 }
 
 // CUE INDEX timestamps are minute:second:frame addresses at 75 frames per second.
-private func parseCueTime(value: string)->{seconds: f64, valid: bool}
+private func parseCueTime(value: string)->struct {seconds: f64, valid: bool}
 {
     var result: #returntype
     let parts = Tokenize.split(value, ':'_u8, removeEmpty: false)

@@ -46,7 +46,7 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
 
 // Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
 // clusters, then the casters drawn at their classic level.
-func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic: u64}
+func shadowCutDraws(gpu: IDevice, renderer: *Renderer)->struct {clusters: u64, classic: u64}
 {
     let culling  = ref renderer.viewState.gpuCulling
     let cut      = ref culling.cut
@@ -390,7 +390,7 @@ func shadowGrid(scene: *Scene)->RenderWorld
 // Returns the shadow views of the last frame of `renderer` that seed the casters the GPU's cut
 // draws, how many of them are pages of a virtual shadow map, and the casters the CPU listed in
 // those views.
-func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuCasters: u64}
+func seededShadowViews(renderer: *const Renderer)->struct {views: u32, pages: u32, cpuCasters: u64}
 {
     let submitted = ref renderer.frameSlots[renderer.frameSlot]
     var result: #returntype
@@ -529,7 +529,7 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and
 // returns that frame with the most shadow views that seeded their casters in a frame.
-func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32, bins: u32}
+func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->struct {image: Pixel.Image, seeded: u32, bins: u32}
 {
     var result: #returntype
     renderer.shadows.virtual.invalidateDrawn()
@@ -552,7 +552,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
 
 // Returns a scene of the rippled ground cooked into a new directory, with a world of it lit by a
 // low sun and a camera over it.
-func pagedWaves(files: *DocumentFiles)->{scene: Scene, world: RenderWorld, camera: OrbitCamera}
+func pagedWaves(files: *DocumentFiles)->struct {scene: Scene, world: RenderWorld, camera: OrbitCamera}
 {
     var result: #returntype
     let path = writeWavesDocument(files, 144, 0.06)
@@ -567,7 +567,7 @@ func pagedWaves(files: *DocumentFiles)->{scene: Scene, world: RenderWorld, camer
 
 // Draws the pages of the virtual shadow maps of `renderer` once its clusters settle under the
 // cascades, then every page again, and returns that last frame.
-func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->{image: Pixel.Image, seeded: u32, bins: u32}
+func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->struct {image: Pixel.Image, seeded: u32, bins: u32}
 {
     renderer.settings.shadows.virtual.enabled = false
     let cuts = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0 or renderer.meshStreamingStats().drawnRegions > 0

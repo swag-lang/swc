@@ -381,7 +381,7 @@ struct Painter
         sharedContours:   Array!{u64}                  // Path indices of the list being filled, grouped by region.
         sharedRegions:    Array!{FillRegion}           // The regions those contours form.
         sharedDirections: HashTable!{u64, Vector2}     // Outward direction of each contour point of a region.
-        sharedRoundTmp:   Array!{{ factor: f32, pos: Vector2 }}     // Reusable stroke-rounding workspace.
+        sharedRoundTmp:   Array!{struct { factor: f32, pos: Vector2 }}     // Reusable stroke-rounding workspace.
         tess: Poly2Tri.Tessellate                      // Reusable polygon tessellator.
 
         // Reusable shaped run for the immediate drawString path, so per-frame text drawing
@@ -617,7 +617,7 @@ impl Painter
     }
 
     // Gives the physical bounds of the target currently receiving recorded commands.
-    internal mtd recordingTargetSize()->{width, height: s32}
+    internal mtd recordingTargetSize()->struct {width, height: s32}
     {
         if .curRT
         {
@@ -655,7 +655,7 @@ impl Painter
         .submissionPending = false
     }
 
-    private func getTextureSize(brush: Brush)->{ w: s32, h: s32 }
+    private func getTextureSize(brush: Brush)->struct { w: s32, h: s32 }
     {
         var result: #returntype
 

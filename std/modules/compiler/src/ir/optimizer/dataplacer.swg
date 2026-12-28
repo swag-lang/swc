@@ -329,7 +329,7 @@ private impl DataPlacer
     }
 
     // Returns what an address leads to: a function, or a byte of a value.
-    mtd const linkTarget(module: *const IrModule, link: u32)->{owner: u32, offset: u64}
+    mtd const linkTarget(module: *const IrModule, link: u32)->struct {owner: u32, offset: u64}
     {
         let it = ref module.relocations[link]
         if it.isFunction

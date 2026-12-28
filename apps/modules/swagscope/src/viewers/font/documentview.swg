@@ -48,7 +48,7 @@ private
 }
 
 // Collects one page of mapped Unicode scalars without materializing the whole character map.
-func characterPage(face: *Face, start: u32, pageSize = CharacterPageSize)->{characters: Array!{rune}, end: u32, hasNext: bool}
+func characterPage(face: *Face, start: u32, pageSize = CharacterPageSize)->struct {characters: Array!{rune}, end: u32, hasNext: bool}
 {
     var result: #returntype
     result.end = Math.max(start, FirstCharacter)

@@ -637,7 +637,7 @@ impl ViewerSearchResults
         .advance()
     }
 
-    private mtd visibleRows()->{ first: u32, end: u32 }
+    private mtd visibleRows()->struct { first: u32, end: u32 }
     {
         var result: #returntype
         if not .isLocallyVisible() or .unavailable or not .list.lineCount()

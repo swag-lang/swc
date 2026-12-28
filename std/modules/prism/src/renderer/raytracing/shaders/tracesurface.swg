@@ -56,7 +56,7 @@ func refract(direction, normal: F32x3, ratio: f32)->F32x3
 
 // Returns the covariance of the weights of a triangle's second and third corners under a
 // circular ray footprint. The incidence floor bounds the footprint near grazing angles.
-func rayFootprint(ab, ac, area, direction: F32x3, width: f32)->{areaFactor: f32, covariance: F32x3}
+func rayFootprint(ab, ac, area, direction: F32x3, width: f32)->struct {areaFactor: f32, covariance: F32x3}
 {
     let square          = Swag.vecDot(area, area)
     let projected       = Swag.vecDot(area, direction)
@@ -413,7 +413,7 @@ impl TraceScene
     }
 
     // Returns the normal of a point for `mapped`, a normal in the tangent frame of its triangle.
-    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, mapped: F32x3)->{normal: F32x3, isOriented: bool}
+    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, mapped: F32x3)->struct {normal: F32x3, isOriented: bool}
     {
         let w     = at.weights
         let local = .vertexRow(rows.x + 2) * w.x + .vertexRow(rows.y + 2) * w.y + .vertexRow(rows.z + 2) * w.z

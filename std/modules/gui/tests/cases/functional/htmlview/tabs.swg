@@ -3,7 +3,7 @@
 using Core, Pixel
 
 // Returns the x of the first text item of `box` whose text is `text`, with its right edge in `right`.
-func itemOf(view: *HtmlView, id, text: string)->{ x: f32, right: f32 }
+func itemOf(view: *HtmlView, id, text: string)->struct { x: f32, right: f32 }
 {
     var result: #returntype
     let box = view.layout.constBox(view.boxOfNode(view.elementById(id)))

@@ -354,7 +354,7 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->Shading.DebugShape
 }
 
 // Returns a flat square of `side` by `side` cells, two triangles a cell.
-func floorMesh(side: u32)->{positions: Array!{Vector3}, indices: Array!{u32}}
+func floorMesh(side: u32)->struct {positions: Array!{Vector3}, indices: Array!{u32}}
 {
     var result: #returntype
     for z in side + 1

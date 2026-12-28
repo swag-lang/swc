@@ -40,7 +40,7 @@ private func appendColored(html: *String, code: string, links: *const LinkScope,
 }
 
 // Returns where the first line with a text starts, and where the last one ends.
-private func filledLines(code: string)->{ first: u64, last: u64 }
+private func filledLines(code: string)->struct { first: u64, last: u64 }
 {
     var result: #returntype
     for i in code.count where not isSpace(code[i])

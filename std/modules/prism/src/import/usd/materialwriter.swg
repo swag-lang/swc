@@ -478,7 +478,7 @@ private func wrapToken(wrap: TextureWrap)->string
 
 // Writes a skewed transform as a turn, a scale and another turn, for coordinates whose V points up:
 // a `UsdTransform2d` scales before it turns, and has no skew.
-private func unskewed(transform: TextureTransform)->{first: Angle, scale: Vector2, second: Angle}
+private func unskewed(transform: TextureTransform)->struct {first: Angle, scale: Vector2, second: Angle}
 {
     let axes     = transform.axes()
     let evenSum  = (axes.u.x + axes.v.y) / 2

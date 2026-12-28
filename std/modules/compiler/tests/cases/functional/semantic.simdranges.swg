@@ -48,7 +48,7 @@ using Core
                }
 
             """
-    const Shapes: [6] {name: string, count: string} = [
+    const Shapes: [6] struct {name: string, count: string} = [
         {"#simd [16] u8", "16"}, {"#simd [8] u16", "8"}, {"#simd [4] u32", "4"}, {"#simd [2] u64", "2"},
         {"#simd [8] u32", "8"}, {"#simd [4] u64", "4"}]
     var all: String

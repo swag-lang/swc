@@ -51,7 +51,7 @@ func renderFixed(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Image fai
 
 // Returns the largest channel difference between two images of the same size, and the number
 // of pixels that are not black in `a`.
-func compare(a, b: Pixel.Image)->{difference: s32, covered: u32}
+func compare(a, b: Pixel.Image)->struct {difference: s32, covered: u32}
 {
     var result: #returntype
     for y in a.height

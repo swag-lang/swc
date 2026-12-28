@@ -38,7 +38,7 @@ impl Box
 {
     mtd const get()->T => .value
 
-    mtd const pair!{U}(other: U)->{first: T, second: U}
+    mtd const pair!{U}(other: U)->struct {first: T, second: U}
     {
         return {first: me.value, second: other}
     }

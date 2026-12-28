@@ -389,7 +389,7 @@ private impl Lexer
             return at + 3
         }
 
-        const Marks: [?] { bytes: [4] u8, count: u8 } = [
+        const Marks: [?] struct { bytes: [4] u8, count: u8 } = [
             {[0xFE, 0xFF, 0x00, 0x00], 2},     // UTF-16, big endian
             {[0xFF, 0xFE, 0x00, 0x00], 2},     // UTF-16 or UTF-32, little endian
             {[0x00, 0x00, 0xFE, 0xFF], 4},     // UTF-32, big endian

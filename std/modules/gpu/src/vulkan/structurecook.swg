@@ -298,7 +298,7 @@ impl VulkanDevice
         return total
     }
 
-    private mtd accelerationStagingAddress(staging: VulkanRawBuffer)->{base, aligned: u64}
+    private mtd accelerationStagingAddress(staging: VulkanRawBuffer)->struct {base, aligned: u64}
     {
         let info = VkBufferDeviceAddressInfo{buffer: staging.buffer}
         let base = .vkd.vkGetBufferDeviceAddress(.device, ref info)

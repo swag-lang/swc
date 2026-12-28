@@ -12,7 +12,7 @@ var g_Width, g_Height: s32
 
 // How a size change of `delta` splits between the near and the far side when the anchor sits in
 // `cell` (0 near, 1 center, 2 far) along that axis.
-func anchorSplit(delta: s32, cell: u64)->{before: s32, after: s32}
+func anchorSplit(delta: s32, cell: u64)->struct {before: s32, after: s32}
 {
     switch cell
     {

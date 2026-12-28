@@ -38,7 +38,7 @@ func day7B0()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
 
-    var id: HashTable!{string, Array!{{ count: u32, name: string }}}
+    var id: HashTable!{string, Array!{struct { count: u32, name: string }}}
 
     var r = expect Parser.RegExp.create(#raw "\d+ \w+ \w+")
     for l in lines
@@ -80,7 +80,7 @@ func day7B1()
 {
     let lines = expect File.readAllLines(puzzleInputPath("day07.txt"))
 
-    var id: HashTable!{string, Array!{{ count: u32, name: string }}}
+    var id: HashTable!{string, Array!{struct { count: u32, name: string }}}
 
     var r = expect Parser.RegExp.create(#raw "(\d+) (\w+ \w+)")
     for l in lines

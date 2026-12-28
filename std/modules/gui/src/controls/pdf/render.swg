@@ -229,7 +229,7 @@ internal impl RenderFontCache
 
     // The mapping depends on the PDF font resource and the face, so it survives a change of
     // zoom or rasterization mode. Composite fonts keep their existing direct CID mapping.
-    mtd embeddedGlyph(index: u32, resource: *const FontResource, font: *Font, code: u32)->{index: u32, found: bool}
+    mtd embeddedGlyph(index: u32, resource: *const FontResource, font: *Font, code: u32)->struct {index: u32, found: bool}
         where ends any TrueType.Face
     {
         const ByteCodeCount = 256
@@ -401,7 +401,7 @@ private func cacheGlyphOutline(fonts: *RenderFontCache, key: u64, face: *const T
         return false
     }
 
-    var result:  {outline: LinePathList, advance: f32}
+    var result:  struct {outline: LinePathList, advance: f32}
     var outcome: Swag.Error
     catch { result = try face.buildGlyphOutline(glyph, OutlineReferenceSize) } into outcome
     if not outcome.isEmpty()
@@ -980,7 +980,7 @@ private func drawReplicatedImage(painter: *Painter, item: *const Item, snapped: 
 //
 // The size is the one [[snapToDevicePixels]] gives the image's placement, and only an image that
 // gets smaller along both sides is averaged: a mixed case keeps its smooth sampling.
-private func reducedImageSize(item: *const Item, image: *const Image, region: Math.Rectangle, scale: f32)->{width, height: s32}
+private func reducedImageSize(item: *const Item, image: *const Image, region: Math.Rectangle, scale: f32)->struct {width, height: s32}
 {
     var result: #returntype
     if image.pixelFormat != .RGB8 and
@@ -1058,7 +1058,7 @@ private func permitsPointMagnification(item: *const Item, transform: Transform2,
 // half-pixel offset, so its first and last device pixels hold the first and last source pixels
 // exactly. A texture sampler centers its samples, which is why the CPU path builds this
 // copy itself. The size is the one [[snapToDevicePixels]] gives the placement.
-private func smoothedImageSize(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->{width, height: s32}
+private func smoothedImageSize(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->struct {width, height: s32}
 {
     const MaxPixels = 4_194_304_u64
     var result: #returntype
@@ -1162,7 +1162,7 @@ private func smoothedImage(image: *const Image, width, height: s32)->Image
 // whose center falls inside the image takes one source pixel, so the edge is hard instead of
 // antialiased and the pixels are not blended with the ground. The area is the bounding box of the
 // image's corners, and is limited to what a copy of it can hold.
-private func turnedImageBounds(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->{left, top, width, height: s32}
+private func turnedImageBounds(item: *const Item, image: *const Image, placed: Transform2, scale: f32)->struct {left, top, width, height: s32}
 {
     const MaxPixels = 4_194_304_u64
     var result: #returntype
@@ -1235,7 +1235,7 @@ private func turnedImageBounds(item: *const Item, image: *const Image, placed: T
 //
 // An image that asks for smooth sampling is first resampled to the length of its sides with the
 // phase of [[smoothedImage]], as the reference rasterizer does before it turns it.
-private func turnedImage(item: *const Item, image: *const Image, placed: Transform2, scale: f32, bounds: {left, top, width, height: s32})->Image
+private func turnedImage(item: *const Item, image: *const Image, placed: Transform2, scale: f32, bounds: struct {left, top, width, height: s32})->Image
 {
     var result = Image.create(bounds.width, bounds.height, .RGBA8)
     Memory.clear(result.pixels.storage(), result.byteCount)

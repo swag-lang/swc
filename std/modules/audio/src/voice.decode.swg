@@ -97,7 +97,7 @@ impl Voice
     mtd const isBeforeLoopEnd()->bool => .readFrame < .loopEnd
 
     // Returns the next decoded buffer of the playback, empty once nothing remains to play.
-    mtd readBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+    mtd readBuffer()->struct { buffer: maybe [*] void, size: u64 } fail
         where ends .codec
         where ends .packetCodec
     {
@@ -115,7 +115,7 @@ impl Voice
     //
     // A range can last less than a buffer. It then repeats inside of it, because buffers of a few
     // frames would end before the driver had time to queue others.
-    private mtd readLoopBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+    private mtd readLoopBuffer()->struct { buffer: maybe [*] void, size: u64 } fail
     {
         let bytesPerFrame = .decodedBytesPerFrame()
         let wantedBytes   = Math.max(.decodedFillSize() / bytesPerFrame, 1) * bytesPerFrame
@@ -281,7 +281,7 @@ impl Voice
         return cast(u64, (cast(s64, heard) + shift))
     }
 
-    private mtd readSourceBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+    private mtd readSourceBuffer()->struct { buffer: maybe [*] void, size: u64 } fail
     {
         let file = unwrap .file
 

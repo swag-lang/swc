@@ -2578,7 +2578,7 @@ private impl PacketDecoder
     mtd interleaveSevenPcm(output: [..] u16, frames: u64)
     {
         #[Swag.Inline]
-        func storeFrames(target: [..] u16, group: {first, second, third: Simd.U16x8}, last: Simd.U16x8)
+        func storeFrames(target: [..] u16, group: struct {first, second, third: Simd.U16x8}, last: Simd.U16x8)
         {
             // Add the seventh channel to four frames whose first six channels are interleaved.
             let second = Simd.permute2(group.first, group.second, cast(Simd.U16x8, [7_u16, 8, 9, 10, 11, 12, 13, 0]))
@@ -2975,7 +2975,7 @@ private func writePcmPlane(output: [..] u16, saved, current: [..] const f32, ove
 
 // Packs the first six channels of four seven-channel frames.
 #[Swag.Inline]
-private func packSixOfSevenFrames(a, b, c: Simd.U16x8)->{first, second, third: Simd.U16x8}
+private func packSixOfSevenFrames(a, b, c: Simd.U16x8)->struct {first, second, third: Simd.U16x8}
 {
     let x      = cast #bit(Simd.U32x4, a)
     let y      = cast #bit(Simd.U32x4, b)

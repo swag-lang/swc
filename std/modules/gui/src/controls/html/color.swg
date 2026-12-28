@@ -18,7 +18,7 @@ struct HtmlColorValue
 //
 // `matched` is false for a name outside the list, which keeps `htmlParseColor` from turning a
 // keyword such as `inherit` into black.
-private func htmlNamedColor(name: string)->{ argb: u32, matched: bool }
+private func htmlNamedColor(name: string)->struct { argb: u32, matched: bool }
 {
     var result: #returntype
     result.matched = true
@@ -314,7 +314,7 @@ private func htmlColorFromHwb(hue, whiteness, blackness, alpha: f32)->Color
 
 // Converts the `color()` function's supported spaces. Display-P3 goes through its linear
 // matrix to sRGB, so a P3 color keeps its hue and clamps only what the narrower gamut loses.
-private func htmlColorFromColorSpace(space: string, c1, c2, c3, alpha: f32)->{ color: Color, matched: bool }
+private func htmlColorFromColorSpace(space: string, c1, c2, c3, alpha: f32)->struct { color: Color, matched: bool }
 {
     var result: #returntype
     result.matched = true
@@ -397,7 +397,7 @@ private func htmlParseHexColor(text: string)->HtmlColorValue
 
 // Splits the components of a color function, accepting both the legacy comma grammar and the
 // modern one, where components are separated by spaces and the alpha follows a slash.
-private func htmlColorFunctionParts(value: string, name, alternate: string)->{ parts: Array!{String}, matched: bool }
+private func htmlColorFunctionParts(value: string, name, alternate: string)->struct { parts: Array!{String}, matched: bool }
 {
     var call = htmlFunctionArguments(value, name)
     if not call.matched
@@ -437,7 +437,7 @@ private func htmlColorFunctionParts(value: string, name, alternate: string)->{ p
     return result
 }
 
-private func htmlColorMixStop(value: string)->{ color: Color, weight: f32 = -1, matched: bool }
+private func htmlColorMixStop(value: string)->struct { color: Color, weight: f32 = -1, matched: bool }
 {
     var result: #returntype
     let parts = htmlSplitValue(value)

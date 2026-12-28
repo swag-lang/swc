@@ -326,7 +326,7 @@ private func waterDot(a, b: Vector2)->f64 => cast(f64, a.x) * b.x + cast(f64, a.
 
 impl WaterPass
 {
-    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: {medium, clips: bool}, margin: f32)->WaterPass
+    func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: struct {medium, clips: bool}, margin: f32)->WaterPass
     {
         let exposure = d.frame.exposure.x
         var center   = surface.center
@@ -505,7 +505,7 @@ impl WaterPass
 
     // Bound the near rectangle with the local elevation range before picking
     // either camera-specific pass.
-    private func cameraWaterline(surface: *const WaterSurface, eye: Vector3, margin: f32)->{medium, clips: bool}
+    private func cameraWaterline(surface: *const WaterSurface, eye: Vector3, margin: f32)->struct {medium, clips: bool}
     {
         let p     = Vector2{eye.x, eye.z}
         let local = p - surface.center

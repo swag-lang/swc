@@ -20,7 +20,7 @@ private func readControlTag(scan: *Package.Scanner, token: *Package.Token, kind:
 
 // Jupyter's classic toolbar examples use an empty icon inside a button. Only whole class names
 // from that toolbar select a fixed label. The original element and its attributes stay inert.
-private func toolbarControl(source: string)->{label: string, length: u64}
+private func toolbarControl(source: string)->struct {label: string, length: u64}
 {
     const ControlLimit = 1024_u64
     const Close        = "</button>"
@@ -81,7 +81,7 @@ private func markerEnd(source: string, start: u64)->u64
 }
 
 // The direct Markdown image form is resolved against its own cell's attachment dictionary.
-private func attachmentImage(source: string)->{alt: string, name: string, length: u64}
+private func attachmentImage(source: string)->struct {alt: string, name: string, length: u64}
 {
     let result: #returntype = {alt: "", name: "", length: 0}
     const Destination = "](attachment:"

@@ -243,7 +243,7 @@ func escape(text: string)->String
 }
 
 // Returns the bytes of the authority of `text`, which are none without a `//`.
-private func authorityRange(text: string)->{ start: u64, end: u64 }
+private func authorityRange(text: string)->struct { start: u64, end: u64 }
 {
     var start = Utf8.indexOf(text, "//")
     if start == Swag.U64.Max or (start != 0 and (text[start - 1] != ':' or not isScheme(text[until start - 1])))

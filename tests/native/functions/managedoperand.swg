@@ -146,7 +146,7 @@ func readView(view: [..] const s64, drops: *u32)->s64
 }
 
 #[Swag.NoInline]
-func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->{owner: Owner, advance: f32} fail
+func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->struct {owner: Owner, advance: f32} fail
 {
     if not ready
     {
@@ -162,7 +162,7 @@ func buildOwnerRecord(dropCount, copyCount: *u32, ready: bool)->{owner: Owner, a
     var copies: u32
     scope
     {
-        var result:  {owner: Owner, advance: f32}
+        var result:  struct {owner: Owner, advance: f32}
         var outcome: Swag.Error
         catch { result = (try buildOwnerRecord(ref drops, ref copies, true)) } into outcome
         Swag.require(outcome.isEmpty())

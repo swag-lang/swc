@@ -41,7 +41,7 @@ private func redExtent(image: *const Image, view: *HtmlView, id: string)->Math.R
 #test
 {
     const Art = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10'%3E%3Crect width='20' height='10' fill='%23ff0000'/%3E%3C/svg%3E\")"
-    let cases: [18] { css: string, box: Math.Rectangle } = [
+    let cases: [18] struct { css: string, box: Math.Rectangle } = [
         {"background-image: $",                                                                                                        {0, 0, 100, 60}},
         {"background-image: $; background-repeat: no-repeat",                                                                          {0, 0, 20, 10}},
         {"background: blue $ no-repeat center",                                                                                        {40, 25, 20, 10}},

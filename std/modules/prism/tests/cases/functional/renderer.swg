@@ -1380,7 +1380,7 @@ func tablesOf(device: RecordingDevice, submissions: [..] const RecordedSubmissio
 
 // Returns the buffers of the joint matrices, then of the previous frame's, that the deformed
 // draws of `submissions` read, in order, each run of draws reading the same arrays once.
-func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{{frame: u32, previous: u32}}
+func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSubmission)->Array!{struct {frame: u32, previous: u32}}
 {
     var result: #returntype
     for submission in submissions

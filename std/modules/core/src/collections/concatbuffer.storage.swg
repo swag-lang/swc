@@ -68,7 +68,7 @@ impl ConcatBuffer
         }
     }
 
-    private mtd takeLinearStorage()->{ data: [*] u8, count: u64, capacity: u64 }
+    private mtd takeLinearStorage()->struct { data: [*] u8, count: u64, capacity: u64 }
     {
         // Only the storage of a linear buffer can be taken whole.
         Swag.assert(.lastBucket == .firstBucket)

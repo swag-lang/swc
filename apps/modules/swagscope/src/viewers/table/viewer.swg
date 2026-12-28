@@ -320,7 +320,7 @@ impl Document
         return first
     }
 
-    private mtd const recordData(record: u64)->{data: maybe *const Document, row: Row}
+    private mtd const recordData(record: u64)->struct {data: maybe *const Document, row: Row}
     {
         let cache = unwrap .cache
         if cache.error.count
@@ -459,7 +459,7 @@ impl Document
     }
 
     // Infers layout from the same opening sample for the reader and its worker.
-    mtd const columnLayout(index: u64)->{kind: ColumnKind, longest: u64}
+    mtd const columnLayout(index: u64)->struct {kind: ColumnKind, longest: u64}
     {
         var stats: ColumnSample
         if .cache
@@ -787,7 +787,7 @@ private func readRecordPage(fileName: string, version: File.Version, delimiter: 
 // Bounds the text handed to the single-line rich-text renderer. A table keeps the complete cell
 // for search, but shaping a megabyte-long CSV field merely to paint its first few glyphs makes
 // every virtual-row repaint linear in the hidden tail.
-func cellPreviewRange(value: string, focus = Swag.U64.Max)->{ start, end: u64 }
+func cellPreviewRange(value: string, focus = Swag.U64.Max)->struct { start, end: u64 }
 {
     var result: #returntype
     result.end = value.count

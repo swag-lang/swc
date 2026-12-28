@@ -247,7 +247,7 @@ impl PictureIndex
     }
 
     // Returns the last time stated up to the start code of a picture, and forgets those before.
-    private mtd takeTimes(limit: u64)->{ isStated: bool, time: ProgramTime }
+    private mtd takeTimes(limit: u64)->struct { isStated: bool, time: ProgramTime }
     {
         var count = 0_u64
         while count < .times.count and .times[count].offset <= limit
@@ -669,7 +669,7 @@ impl PictureIndex
         var placed = 0_u64
         while first < .frames.count
         {
-            var shown: Array!{{ order: s64, picture: u64 }}
+            var shown: Array!{struct { order: s64, picture: u64 }}
             var slots: Array!{s64}
             var end = first
             while end < .frames.count and .timings[end].group == .timings[first].group

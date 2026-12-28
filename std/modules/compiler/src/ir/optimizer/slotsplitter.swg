@@ -277,7 +277,7 @@ private impl SlotSplitter
     }
 
     // Returns the slot of a member, and the place in it, of what is `more` bytes after an address.
-    mtd placeOf(origin: MemberOrigin, more: u64)->{slot: u32, offset: u64}
+    mtd placeOf(origin: MemberOrigin, more: u64)->struct {slot: u32, offset: u64}
     {
         let offset = origin.offset + #wrap more
         let index  = .memberAt(origin.slot, offset)
@@ -321,7 +321,7 @@ private impl SlotSplitter
     }
 
     // Returns how many bytes from `done` on are in the same member. Nothing reads the ones between two members.
-    mtd partOf(address: u32, done, left: u64)->{size: u64, isHole: bool}
+    mtd partOf(address: u32, done, left: u64)->struct {size: u64, isHole: bool}
     {
         let origin = .origins[address]
         if not .isSplit(origin)

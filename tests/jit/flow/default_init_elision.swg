@@ -94,7 +94,7 @@ func fillDefaultValue(p: *s32)
     deref p = 42
 }
 
-func defaultPair()->{ x: s32, y: s32 }
+func defaultPair()->struct { x: s32, y: s32 }
 {
     var result: #returntype
     result.x = 1

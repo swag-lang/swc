@@ -338,7 +338,7 @@ private impl IfConverter
     {
         const MaxSize = 10_u32
 
-        var products: [MaxSize] {variable: u32, value: u32}
+        var products: [MaxSize] struct {variable: u32, value: u32}
         var count = 0_u32
         if block.count > MaxSize
         {

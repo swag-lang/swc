@@ -29,7 +29,7 @@ const FluteTrack: [25] u8 = [0x00_u8, 0xC0, 0x49, 0x00, 0x90, 0x45, 0x64, 0x81, 
                              0x81, 0x48, 0x80, 0x51, 0x00, 0x00, 0xFF, 0x2F, 0x00]
 const SecondTrack: [16] u8 = [0x00_u8, 0xC1, 0x10, 0x00, 0x91, 0x30, 0x64, 0x83, 0x10, 0x81, 0x30, 0x00, 0x00, 0xFF, 0x2F, 0x00]
 
-func openScore(host: *Testing.HeadlessHost, fileName: string)->{window: *ViewerWindow, view: *Midi.Panel}
+func openScore(host: *Testing.HeadlessHost, fileName: string)->struct {window: *ViewerWindow, view: *Midi.Panel}
 {
     let window = framedViewerWindow(host, fileName, false)
     let view   = assume cast(*Midi.Panel, window.currentView)

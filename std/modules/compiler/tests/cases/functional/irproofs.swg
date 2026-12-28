@@ -98,7 +98,7 @@ private func requireSame(seed: u64, source, module: *const IrModule)
 }
 
 // Optimizes a source, and returns its module with the function `run`.
-private func optimized(source: string, caller: Swag.SourceCodeLocation)->{module: IrModule, run: u32}
+private func optimized(source: string, caller: Swag.SourceCodeLocation)->struct {module: IrModule, run: u32}
 {
     let file = SourceFile.fromText("proofs.swg", source)
     var unit: SyntaxUnit

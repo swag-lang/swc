@@ -107,7 +107,7 @@ impl Curve
     }
 
     // Returns the control point that `source` gives to number `part` of key `index`, or `fallback`.
-    private func controlOf(source: *const Source, index, part, width: u64, fallback: Vector2)->{point: Vector2, isGiven: bool}
+    private func controlOf(source: *const Source, index, part, width: u64, fallback: Vector2)->struct {point: Vector2, isGiven: bool}
     {
         if index >= source.count
         {

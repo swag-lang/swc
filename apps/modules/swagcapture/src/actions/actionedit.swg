@@ -18,7 +18,7 @@ impl ActionEdit
 
 // Returns the face style of the selected text or callout; `found` is false when the selection is
 // neither.
-func selectedFontStyle(capture: maybe *Capture)->{found: bool, style: FontFamilyStyle}
+func selectedFontStyle(capture: maybe *Capture)->struct {found: bool, style: FontFamilyStyle}
 {
     switch capture?.getSelectedBaseForm()
     {

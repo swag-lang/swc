@@ -422,7 +422,7 @@ func streamFormat(record: [..] const u8, isLatm: bool, source: *ByteSource, pack
 // Returns the WAVE positions that the program of a configuration states for `channels` decoded channels.
 //
 // The result is empty when the channel count alone decides them.
-func programLayout(record: [..] const u8, channels: u32)->{speakerMask: u32, isUnmapped: bool}
+func programLayout(record: [..] const u8, channels: u32)->struct {speakerMask: u32, isUnmapped: bool}
 {
     let config = catch AudioConfig.parse(record) orelse {}
     if config.channelIndex or config.program.channels != channels

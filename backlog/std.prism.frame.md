@@ -535,9 +535,11 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   pane rule as the draw partition. A Vulkan chain of three sampled views rejects visible blended
   glass in the middle view with all reports skipped, then submits all three when the glass is
   outside that camera. Optional submission records still report backend errors after submission.
-- Next: Exercise a cold deferred material pipeline in the same chain, including capture and pane
-  depth variants that become ready between frames. Share the planned requirements with draw
-  preparation without blocking unrelated shader cooks.
+- Progress: When a compatible view needs an alpha capture or pane depth material pipeline,
+  draw preparation waits for that cook. A cold Vulkan fixture covers both required variants
+  after their ordinary material draws have warmed. Other views keep the deferred pipeline path.
+- Next: Measure the first-use wait and prewarm required variants when the exact material and
+  attachment keys are known.
 - Related: std.prism.frame.007, std.prism.frame.016, std.prism.particles.001
 
 ### std.prism.frame.040 — Budget secondary views by cadence and output age

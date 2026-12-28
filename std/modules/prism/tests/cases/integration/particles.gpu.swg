@@ -376,3 +376,69 @@ func changedParticlePixels(a, b: *const Pixel.Image, left, right: s32)->u32
 
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// GPU sprites can first need a pane depth or alpha capture variant after the materials are warm.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not Prism.GpuParticleSystem.isSupported(gpu) or not gpu.features().sampledDepth
+    {
+        reportSkippedCase()
+        return
+    }
+
+    for pane in [true, false]
+    {
+        var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true,
+                                                          brdfTableSize: 8, brdfTableSamples: 4, cook: {enabled: false}})
+        renderer.settings.samples = 1
+        renderer.settings.solarSky.enabled = false
+        renderer.settings.environmentIntensity = 0
+        var scene: Prism.Scene
+        scene.materials.add({unlit: true, baseColor: {0, 0, 0, 1}})
+        scene.materials.add({baseColor: {0.6, 0.9, 1, pane ? 1 : 0.5}, alphaMode: pane ? .Opaque : .Blend,
+                             transmission: pane ? 1 : 0, ior: 1, roughness: 0})
+        addSquare(ref scene, 4, -2, 0)
+        addSquare(ref scene, 0.9, 0, 1)
+        expect renderer.upload(ref scene)
+        var world: Prism.RenderWorld
+        world.extract(ref scene)
+
+        let target = expect gpu.createTarget({width: 48, height: 48})
+        defer gpu.destroyTarget(target)
+        let view = renderer.createView()
+        defer renderer.destroyView(view)
+        var requests: [1] Prism.RenderView = [{view: view, target: target, camera: frontCamera(), settings: renderer.settings}]
+        let clear = renderer.alphaClearPipeline
+        defer renderer.alphaClearPipeline = clear
+        if not pane
+        {
+            // Warm the ordinary transparent draw without requesting its capture variant.
+            renderer.alphaClearPipeline = {}
+        }
+
+        for _ in 2
+        {
+            expect renderer.renderViews(ref world, requests)
+            device.waitForShaderCooks()
+            device.publishCompletedPipelines()
+        }
+
+        Swag.require(livePasses(ref renderer, pane ? "transmission copy" : "transparent") == 1)
+        let composition = pane ? "transmission depth" : "alpha capture"
+        Swag.require(livePasses(ref renderer, composition) == 0)
+        renderer.alphaClearPipeline = clear
+        var system = expect Prism.GpuParticleSystem.create(gpu, 8)
+        let spawn = Prism.ParticleSpawn{sprite: {position: {0, 0, 0.5}, radius: 0.2, emission: 2}}
+        expect system.advance(0, {}, 0, {}, [spawn])
+        requests[0].gpuParticles = ref system
+        expect renderer.renderViews(ref world, requests)
+        Swag.require(livePasses(ref renderer, composition) == 1)
+        let stats = expect renderer.readGpuParticleStats(view)
+        Swag.require(stats.available and stats.visible == 1)
+        Swag.require(device.stats().stateMismatches == 0)
+    }
+}

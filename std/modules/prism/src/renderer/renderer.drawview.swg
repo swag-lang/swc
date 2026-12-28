@@ -1784,7 +1784,7 @@ internal impl Renderer
             var paneDepth: GraphResource
             if splitsAlpha or layersPanes
             {
-                if try me.preparePaneDepth(paneKeySlice)
+                if try me.preparePaneDepth(paneKeySlice, required: hasGpuParticles)
                 {
                     paneDepth = .createTexture("pane depth", {d.width, d.height, format: .Depth32Float, renderable: true, mipmaps: false})
                     paneDepthPass.keys  = paneKeySlice
@@ -1807,7 +1807,7 @@ internal impl Renderer
                     // clipped fragments. They also fill the copy outside the pane silhouettes.
                     let overlappingCount = blendKeys.count
                     blendKeys.add(behindGlass.keys)
-                    let prepared = blendKeys.isEmpty() or try me.prepareAlphaCapture(blendKeys.toSlice())
+                    let prepared = blendKeys.isEmpty() or try me.prepareAlphaCapture(blendKeys.toSlice(), required: hasGpuParticles)
                     blendKeys.resize(overlappingCount)
                     if prepared
                     {
@@ -1909,7 +1909,7 @@ internal impl Renderer
                 }
                 else
                 {
-                    d.alphaStages[4] = not transparentPass.keys.count ? hasParticles : try me.prepareAlphaCapture(transparentPass.keys)
+                    d.alphaStages[4] = not transparentPass.keys.count ? hasParticles : try me.prepareAlphaCapture(transparentPass.keys, required: hasGpuParticles)
                 }
             }
 

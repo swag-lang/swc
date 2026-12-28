@@ -449,6 +449,8 @@ internal struct MeshStreaming
     clusterActivity: u64                           // Invalidates delayed GPU demand when a cell retires pages.
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
+    matchingClusterDemand: u64                    // Rows identical to a finished plan with no pending work.
+    matchedClusterCapture: u32                    // Capture whose rows the current batch matches.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
     liveClusters:    Array!{MeshClusterLoad}       // Pages with a read, transfer or allocation.
     liveWanted:      u64                           // Live pages already wanted or retained this demand batch.
@@ -598,6 +600,7 @@ internal impl MeshStreaming
             planner.headers.clear()
             planner.cuts.clear(ref .loader)
             planner.clusters.running = false
+            planner.clusters.clearCapture()
             planner.clearPlan()
             planner.cameraDemand.clear()
             planner.appliedResidency = planner.residencyRevision
@@ -652,6 +655,8 @@ internal impl MeshStreaming
         .nextUploadRetry = 0
         .byPrimitive.clear()
         .clusterDemand.clear()
+        .matchingClusterDemand = 0
+        .matchedClusterCapture = 0
         .liveClusters.clear()
         .liveWanted = 0
         .retiringCount  = 0
@@ -1767,6 +1772,18 @@ internal impl MeshStreaming
     {
         // Old demand is invalidated as a batch. Only pages with resources need a
         // subsequent retirement pass. Cold pages require no individual reset.
+        .matchingClusterDemand = 0
+        .matchedClusterCapture = 0
+        if let planner = .planner
+        {
+            let capture = ref planner.clusters
+            capture.freezeDemand(ref .clusterDemand, .plans)
+            if capture.running and not capture.work.isPending() and capture.order.isEmpty()
+            {
+                .matchedClusterCapture = capture.captureSerial
+            }
+        }
+
         .clusterDemand.clear()
         .liveWanted = 0
         .plans += 1
@@ -1793,20 +1810,69 @@ internal impl MeshStreaming
         let cluster = ref .meshes[mesh].clusters.clusters[number]
         if not cluster.isWanted(.plans)
         {
-            .keepCluster({mesh, number}, cluster)
+            .keepCluster({mesh, number}, cluster, Math.max(priority, 0))
+        }
+        else if priority > cluster.priority
+        {
+            let entry = ref .clusterDemand[cluster.demandIndex]
+            .matchingClusterDemand -= cast(u64, entry.matchesPlan)
+            cluster.priority = priority
+            entry.priority = priority
+            entry.matchesPlan = .matchesClusterDemand(cluster.demandIndex, entry)
+            .matchingClusterDemand += cast(u64, entry.matchesPlan)
+            if let planner = .planner
+            {
+                let capture = ref planner.clusters
+                if capture.captureCount and capture.captureBatch == .plans and
+                   capture.frozenDemand.isEmpty() and cluster.demandIndex < capture.captureCount
+                {
+                    capture.captureDirty = true
+                }
+            }
         }
 
-        cluster.priority = Math.max(cluster.priority, priority)
-        cluster.needed   = .plans
+        cluster.needed = .plans
     }
 
-    mtd keepCluster(load: MeshClusterLoad, cluster: *MeshCluster)
+    mtd keepCluster(load: MeshClusterLoad, cluster: *MeshCluster, priority = 0_f32)
         where ends .clusterDemand
     {
-        .clusterDemand.add(load)
+        var demand = load
+        demand.priority = priority
+        cluster.demandIndex = cast(u32, .clusterDemand.count)
+        demand.matchesPlan = .matchesClusterDemand(cluster.demandIndex, ref demand)
+        .clusterDemand.add(demand)
+        .matchingClusterDemand += cast(u64, demand.matchesPlan)
         .liveWanted += cast(u64, cluster.liveIndex != 0)
         cluster.wantedBatch = cast(u64, .plans) + 1
-        cluster.priority    = 0
+        cluster.priority    = priority
+    }
+
+    private mtd const matchesClusterDemand(position: u32, demand: *const MeshClusterLoad)->bool
+    {
+        if not .matchedClusterCapture
+        {
+            return false
+        }
+
+        let planner = ref (unwrap .planner).clusters
+        if not planner.running or planner.captureSerial != .matchedClusterCapture or position >= planner.entries.count
+        {
+            return false
+        }
+
+        let known = ref planner.entries[position]
+        let same = known.load.mesh == demand.mesh and known.load.cluster == demand.cluster and known.load.priority == demand.priority
+        if not same
+        {
+            return false
+        }
+
+        let mesh = ref .meshes[demand.mesh]
+        let cluster = ref mesh.clusters.clusters[demand.cluster]
+        let eligible = mesh.stage != .Dormant and mesh.pack and not mesh.clustersFailed and
+                       (mesh.priority > 0 or cluster.resident)
+        return eligible == (known.bytes != Swag.U64.Max)
     }
 
     // Reports whether a view needs a cluster the plans have not read yet: only its demand, renewed

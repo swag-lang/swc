@@ -468,6 +468,93 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Console.printf("cluster trim: stale plans preserve the visible page, trimmed transfers return % bytes after completion\n", reserved)
 }
 
+// Dense capture yields between ranges and finishes a consistent cut across frame rollover.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    const Pages = cast(u32, ClusterPlanner.CapturePages * 2 + 5)
+    const Room = 8192_u64
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    var renderer = expect Renderer.create(device, {quality: .Reference})
+    let scheduler = unwrap renderer.streamingScheduler()
+    let meshes = MeshStreaming.create(null, false, scheduler)
+    renderer.meshStreaming = meshes
+    meshes.untimed = true
+    meshes.hasClusters = true
+    meshes.meshes.resize(1)
+    let mesh = ref meshes.meshes[0]
+    mesh.stage = .Levels
+    mesh.priority = 1
+    mesh.pack = Memory.new!{Streaming.Pack.Source}()
+    mesh.clusters.clusters.resize(Pages)
+    for ref page, index in mesh.clusters.clusters
+    {
+        page.bytes = Room
+        meshes.wantCluster(0, cast(u32, index), 1)
+    }
+
+    let page = ref mesh.clusters.clusters[0]
+    page.request = meshes.loader.request({decode: func(_: *Streaming.DecodeContext) {}})
+    meshes.trackCluster({0, 0}, page)
+    let planner = ref meshes.planner!.clusters
+    planner.entries.reserve(Pages)
+
+    var spent = 0_u64
+    let expired = StreamingFrameBudget.start(true, 33)
+    Threading.Thread.sleep(5_ms)
+    Swag.require(not expired.hasRoom())
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent, expired)
+    Swag.require(planner.entries.isEmpty())
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
+    Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.pending(meshes.clusterRevision))
+
+    // Late feedback changes the old cut before it is frozen. A new frame then asks
+    // for a different page. Neither change may produce a mixture of the two cuts.
+    meshes.wantCluster(0, Pages - 1, 4)
+    meshes.resetClusterDemand()
+    meshes.wantCluster(0, 0, 9)
+    meshes.clusterFeedbackPending = true
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
+    Swag.require(planner.entries.count == ClusterPlanner.CapturePages and planner.entries[0].needsDrop)
+
+    renderer.dropMeshCluster(meshes, ref mesh.clusters, 0)
+    while planner.captureCount
+    {
+        expect renderer.pumpClusterPlan(meshes, planner, scheduler, Room, ref spent)
+    }
+
+    planner.work.wait()
+    Swag.require(planner.entries.count == Pages and planner.kept == 1)
+    Swag.require((planner.order[0] & 0xFFFF_FFFF) == Pages - 1 and not planner.entries[0].needsDrop)
+    Swag.require(meshes.clusterFeedbackPending and spent == 0)
+
+    // Switch to trim before applying the old result. The next capture uses the new frame.
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    planner.work.wait()
+    Swag.require(planner.entries.count == 1 and planner.entries[0].rank == ~orderedBits(9_f32))
+    Swag.require(planner.kept == 0 and not meshes.clusterFeedbackPending)
+
+    // The same settled cut can be observed through more than one view.
+    let serial = planner.captureSerial
+    meshes.resetClusterDemand()
+    meshes.wantCluster(0, 0, 8)
+    meshes.wantCluster(0, 0, 9)
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    Swag.require(planner.captureSerial == serial and not planner.pending(meshes.clusterRevision))
+
+    meshes.resetClusterDemand()
+    meshes.wantCluster(0, 0, 10)
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    planner.work.wait()
+    Swag.require(planner.captureSerial > serial and planner.entries[0].rank == ~orderedBits(10_f32))
+}
+
 // Cancelling the second partial upload keeps both reservations charged until their transfers finish.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

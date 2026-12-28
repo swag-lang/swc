@@ -407,7 +407,7 @@ internal impl Renderer
             {
                 let clusters = .frameProfiler.beginJob("stream clusters")
                 defer .frameProfiler.endJob(clusters)
-                catch .pumpMeshClusters(meshes, trimming or blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded) as error
+                catch .pumpMeshClusters(meshes, trimming or blockedBase ? 0 : meshes.clusterBudget, ref meshUploaded, budget) as error
                 {
                     if not (error is GpuMemoryBudgetError)
                     {

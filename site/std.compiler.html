@@ -5129,7 +5129,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_oneEnumValuePerLine" class="code-type">oneEnumValuePerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Put every value of a multi-value enum on its own line</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_oneStatementPerLine" class="code-type">oneStatementPerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Split independent statements separated by <span class="code-inline">;</span></p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_oneStructFieldPerLine" class="code-type">oneStructFieldPerLine</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Put every field declaration of a multi-field struct on its own line</p>
 </td></tr>
@@ -5141,7 +5140,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_removeConditionParentheses" class="code-type">removeConditionParentheses</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop <span class="code-inline">( ... )</span> wrapping a whole control condition</p>
 </td></tr>
-<tr><td id="Compiler_Formatting_Options_removeRedundantSemicolons" class="code-type">removeRedundantSemicolons</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop <span class="code-inline">;</span> at end of line (same-line separators stay)</p>
 </td></tr>
 <tr><td id="Compiler_Formatting_Options_removeTrailingCommas" class="code-type">removeTrailingCommas</td><td class="code-type"><a href="#Compiler_Formatting_Toggle">Compiler.Formatting.Toggle</a></td><td><p>Drop a <span class="code-inline">,</span> sitting directly before its closing bracket</p>
 </td></tr>
@@ -11976,13 +11974,11 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "v|Compiler.Formatting.Options.normalizeHorizontalWhitespace|Compiler_Formatting_Options_normalizeHorizontalWhitespace|Collapse non-semantic same-line whitespace and enforce exact configured spacing",
 "v|Compiler.Formatting.Options.normalizeSectionSeparators|Compiler_Formatting_Options_normalizeSectionSeparators|Rewrite // ####... banners to a common width",
 "v|Compiler.Formatting.Options.oneEnumValuePerLine|Compiler_Formatting_Options_oneEnumValuePerLine|Put every value of a multi-value enum on its own line",
-"v|Compiler.Formatting.Options.oneStatementPerLine|Compiler_Formatting_Options_oneStatementPerLine|Split independent statements separated by ;",
 "v|Compiler.Formatting.Options.oneStructFieldPerLine|Compiler_Formatting_Options_oneStructFieldPerLine|Put every field declaration of a multi-field struct on its own line",
 "v|Compiler.Formatting.Options.parameterListLayout|Compiler_Formatting_Options_parameterListLayout|Layout of multiline declaration parameter lists",
 "v|Compiler.Formatting.Options.preserveBom|Compiler_Formatting_Options_preserveBom|Preserve UTF-8 BOM markers already present in the file",
 "v|Compiler.Formatting.Options.preserveTrailingWhitespace|Compiler_Formatting_Options_preserveTrailingWhitespace|Keep trailing whitespace on existing lines unchanged",
 "v|Compiler.Formatting.Options.removeConditionParentheses|Compiler_Formatting_Options_removeConditionParentheses|Drop ( ... ) wrapping a whole control condition",
-"v|Compiler.Formatting.Options.removeRedundantSemicolons|Compiler_Formatting_Options_removeRedundantSemicolons|Drop ; at end of line (same-line separators stay)",
 "v|Compiler.Formatting.Options.removeTrailingCommas|Compiler_Formatting_Options_removeTrailingCommas|Drop a , sitting directly before its closing bracket",
 "v|Compiler.Formatting.Options.sectionSeparatorWidth|Compiler_Formatting_Options_sectionSeparatorWidth|Target column count for // ### ... ### banners",
 "v|Compiler.Formatting.Options.singleLineArgumentColumnLimit|Compiler_Formatting_Options_singleLineArgumentColumnLimit|Break an authored single-line call when its full line exceeds this width",

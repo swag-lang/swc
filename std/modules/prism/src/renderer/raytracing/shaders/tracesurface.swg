@@ -54,6 +54,30 @@ func refract(direction, normal: F32x3, ratio: f32)->F32x3
     return square < 0 ? splat3(0) : direction * ratio - normal * (ratio * cosine + Swag.sqrt(square))
 }
 
+// Returns the covariance of the weights of a triangle's second and third corners under a
+// circular ray footprint. The incidence floor bounds the footprint near grazing angles.
+func rayFootprint(ab, ac, area, direction: F32x3, width: f32)->{areaFactor: f32, covariance: F32x3}
+{
+    let square          = Swag.vecDot(area, area)
+    let projected       = Swag.vecDot(area, direction)
+    let projectedSquare = projected * projected
+    let determinant     = Swag.max(projectedSquare, 0.04 * square)
+    let seen            = Swag.max(Swag.sqrt(determinant), 1e-16)
+    let areaFactor      = width * width / seen
+    if determinant <= 1e-32
+    {
+        return {areaFactor, splat3(0)}
+    }
+
+    let projection = clamp((square - determinant) / Swag.max(square - projectedSquare, 1e-32), 0.0_f32, 1.0_f32)
+    let b = Swag.vecDot(ab, direction)
+    let c = Swag.vecDot(ac, direction)
+    let gram: F32x3 = [Swag.vecDot(ac, ac) - projection * c * c,
+                        Swag.vecDot(ab, ab) - projection * b * b,
+                        projection * b * c - Swag.vecDot(ab, ac)]
+    return {areaFactor, gram * (areaFactor / seen)}
+}
+
 impl TraceScene
 {
     mtd const bakedIrradiance(tables: U32x2, instance: u32, at: *const TraceCoordinates, normal: F32x3, shadows: *BakedShadowVisibility)->F32x4
@@ -130,7 +154,9 @@ impl TraceScene
         var normal    = toObject.normal(a1.xyz * w.x + b1.xyz * w.y + c1.xyz * w.z)
 
         // Move the edges without the translation, which can be much larger than the triangle.
-        let area = Swag.vecCross(toWorld.direction(b0.xyz - a0.xyz), toWorld.direction(c0.xyz - a0.xyz))
+        let ab   = toWorld.direction(b0.xyz - a0.xyz)
+        let ac   = toWorld.direction(c0.xyz - a0.xyz)
+        let area = Swag.vecCross(ab, ac)
 
         // Follow the winding of the raster passes. A tilted normal of the shading must never change the side that emits.
         let isMirrored = Swag.vecDot(Swag.vecCross(toWorld.x.xyz, toWorld.y.xyz), toWorld.z.xyz) < 0
@@ -158,12 +184,16 @@ impl TraceScene
         let uvA: F32x2 = [a0.w, a1.w]
         let uvB: F32x2 = [b0.w, b1.w]
         let uvC: F32x2 = [c0.w, c1.w]
-        var at         = TraceCoordinates{triangle.xyz, primitive.w, w, uvA * w.x + uvB * w.y + uvC * w.z, 0, 0}
+        var at = TraceCoordinates{vertices: triangle.xyz, extra: primitive.w, weights: w, uv: uvA * w.x + uvB * w.y + uvC * w.z}
         if footprint > 0
         {
-            let seen = Swag.max(Swag.abs(Swag.vecDot(area, direction)), 0.2 * Swag.sqrt(Swag.vecDot(area, area)))
-            at.footprint = footprint * footprint / Swag.max(seen, 1e-16)
-            at.uvArea    = at.footprint * edgeArea(uvB - uvA, uvC - uvA)
+            let measure = rayFootprint(ab, ac, area, direction, footprint)
+            at.footprint = measure.areaFactor
+            at.uvArea    = measure.areaFactor * edgeArea(uvB - uvA, uvC - uvA)
+            at.barycentricCovariance = measure.covariance
+            let first  = uvB - uvA
+            let second = uvC - uvA
+            at.uvCovariance = transformFootprint(at.barycentricCovariance, [first.x, second.x], [first.y, second.y])
         }
 
         let material = .material(primitive.z)
@@ -278,6 +308,7 @@ impl TraceScene
             {
                 sample.uv     = terrainPlanar(point, axis)
                 sample.uvArea = at.footprint * Swag.abs(area[axis]) * scale * scale
+                sample.uvCovariance = splat3(0)
             }
 
             sample.uv = terrainDetailUv(sample.uv, material.terrainParameters.z)

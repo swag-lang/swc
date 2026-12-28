@@ -1114,7 +1114,7 @@
 
         """
 
-    requireUnchanged(Source, "one-statement-per-line = true\nremove-redundant-semicolons = true")
+    requireUnchanged(Source, "brace-style = allman")
 }
 
 // Remove condition parentheses.

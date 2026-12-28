@@ -90,6 +90,7 @@ impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
@@ -103,6 +104,7 @@ impl Renderer
                 plan.clusters.work.wait()
                 if (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
                    plan.nextDelivery < meshes.delivered.count or
+                   plan.cuts.pending() or
                    plan.headers.work.isPending() or
                    not plan.headers.waiting.isEmpty() or
                    not plan.headers.deferred.isEmpty() or
@@ -479,6 +481,15 @@ private impl Renderer
             let frame = ref frames[index]
             let size  = cast(f32, frame.outputWidth) * frame.outputHeight
             let state = .stateOf(request.view) orelse ref .viewState
+            let culling = ref state.gpuCulling
+            culling.updateDemandView(frame, request.camera)
+            let cut = ref culling.cut
+            if meshes and cut.demandRevision == meshes.clusterRevision and
+               culling.demandView.matches(ref cut.demandView)
+            {
+                meshes.addClusterDemand(cut.demand.toSlice())
+            }
+            cut.demand.clear()
             state.occlusion.poll(.device, world, frame, request.camera)
             var items: [..] const DrawItem = state.drawItems.toSlice()
             if state.occlusion.usable
@@ -521,7 +532,6 @@ private impl Renderer
                 continue
             }
 
-            let culling = ref state.gpuCulling
             let weight  = size / area
             if demand.images or demand.meshes
             {
@@ -577,10 +587,9 @@ private impl Renderer
             return
         }
 
-        let count = Math.min(culling.demand.count, meshes.byPrimitive.count)
-        for primitive in count where culling.demand[primitive].scale > 0
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < meshes.byPrimitive.count
         {
-            meshes.addInstanceDemand(primitive, culling.demand[primitive], weight)
+            meshes.addInstanceDemand(sample.primitive, sample, weight)
         }
     }
 
@@ -608,7 +617,7 @@ private impl Renderer
 
             let weight = culling.demandWeight
             let buffer = culling.finalDemandSample ? ref culling.buffers[culling.current] : null
-            if not buffer or buffer.demandRevision != .cullRevision
+            if not buffer or buffer.demandRevision != .cullRevision or not culling.demandView.matches(ref buffer.demandView)
             {
                 if images
                 {
@@ -635,9 +644,9 @@ private impl Renderer
                 .measureCulledMeshDemand(meshes, culling, weight)
             }
 
-            for primitive in buffer.demandPrimitives
+            for sample in buffer.samples
             {
-                let sample = buffer.demandOf(primitive)
+                let primitive = sample.primitive
                 if sample.scale <= 0
                 {
                     continue
@@ -663,11 +672,9 @@ private impl Renderer
             return
         }
 
-        let count = Math.min(culling.demand.count, images.texelScales.count)
-        for index in count where culling.demand[index].scale > 0
+        for sample in culling.demand where sample.scale > 0 and sample.primitive < images.texelScales.count
         {
-            let demand = culling.demand[index]
-            .addImageDemand(images, cast(u32, index), demand.scale, demand.coverage * weight)
+            .addImageDemand(images, sample.primitive, sample.scale, sample.coverage * weight)
         }
     }
 
@@ -733,7 +740,8 @@ internal impl Renderer
 
             let buffer = ref culling.buffers[culling.current]
             if buffer.demandBatch != demand.sequence or buffer.demandRevision != .cullRevision or
-               buffer.demandPrimitives != .primitives.count or not buffer.demandTicket.isValid()
+               buffer.demandPrimitives != .primitives.count or not buffer.demandTicket.isValid() or
+               not culling.demandView.matches(ref buffer.demandView)
             {
                 continue
             }
@@ -744,7 +752,7 @@ internal impl Renderer
                 continue
             }
 
-            try .device.invalidateBuffer(buffer.readback, 0, buffer.demandPrimitives * GpuCulling.DemandWords * #sizeof(u32))
+            try buffer.sampleDemand(.device)
             culling.finalDemandSample = true
             demand.replayPending = true
         }
@@ -848,6 +856,7 @@ internal impl Renderer
                meshes.pendingCooks or
                meshes.clusterFeedbackPending or
                not meshes.ready.isEmpty() or
+               not meshes.retryUploads.isEmpty() or
                meshes.hasPendingPackRetirement() or
                not meshes.retiredUploads.isEmpty()
             {
@@ -856,6 +865,7 @@ internal impl Renderer
 
             if let plan = meshes.planner where (not meshes.active.items.isEmpty() and plan.hasPendingResidency()) or
                                                plan.nextDelivery < meshes.delivered.count or
+                                               plan.cuts.pending() or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
                                                not plan.headers.deferred.isEmpty() or

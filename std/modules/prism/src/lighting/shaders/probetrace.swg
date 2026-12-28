@@ -167,6 +167,7 @@ impl ProbeTracer
 {
     // The sheets, the panes and the emitters of a scene ask for more than an opaque and diffuse one.
     private const IsRich = (Mode & .Plain) == .None
+    private const FactorsOnly = (Mode & .CoverageFactors) != .None
 
     // Returns the share of the light that crosses a segment.
     //
@@ -174,7 +175,7 @@ impl ProbeTracer
     // one blocks it too when the segment ends on an emitter: the leg behind a sheet already brings that light.
     private mtd shareTo(origin, direction: F32x3, reach: f32, sheet: U32x2, isEmitter: bool)->F32x3
     {
-        if not IsRich
+        if (Mode & (.Panes | .Sheets)) == .None
         {
             return .tracer.isBlocked(origin, direction, reach) ? splat3(0) : splat3(1)
         }
@@ -272,7 +273,7 @@ impl ProbeTracer
                 {
                     // The emissive pass gives the light of the emitters to the image. Sample it at the hit for the first bounce: the
                     // volume gives the others.
-                    if not IsRich or (request.wanted & LitMesh) == 0
+                    if not IsRich or FactorsOnly or (request.wanted & LitMesh) == 0
                     {
                         continue
                     }
@@ -571,7 +572,8 @@ impl ProbeTracer
         }
         else
         {
-            let surface = scene.surface!{SurfaceParts.Transmission | SurfaceParts.SharedEmission | SurfaceParts.FrontOnly}(hit, direction, 0.02 * hit.distance, ray.isPlacing)
+            const Parts = SurfaceParts.Transmission | .SharedEmission | .FrontOnly | (FactorsOnly ? .MaterialFactors : .None)
+            let surface = scene.surface!{Parts}(hit, direction, 0.02 * hit.distance, ray.isPlacing)
             if isFirst
             {
                 path.source   = [hit.instance, hit.triangle]
@@ -731,7 +733,7 @@ impl ProbeTracer
         // A probe across a thin partition can see the sky even when every surface in sight is indoors. Look once an update whether it
         // sees the visible side of the cell. What blocks the view farther away has no part in the interpolation. The studio is a fill
         // light: its light would change as the camera passes a partition.
-        if ray.index == ray.counts.y and
+        if not FactorsOnly and ray.index == ray.counts.y and
            (frame.counts.w & FramePanorama) != 0 and
            frame.environment.x > 0
         {
@@ -794,7 +796,7 @@ func traceProbes!{Mode: TraceMode}(push: ProbeTracePush)
 
     let probe    = passes.probeOf(slot)
     let grid     = tracer.field.gridOf(probe)
-    let hasMesh  = IsRich and push.scene.frame().counts.x != 0
+    let hasMesh  = IsRich and (Mode & .CoverageFactors) == .None and push.scene.frame().counts.x != 0
     let isDirect = hasMesh and tracer.field.constants().schedule.z != 0
     let isFixed  = at.x < rays.y
     tracer.unboundedSamples = isFixed ? 0 : push.unboundedSamples

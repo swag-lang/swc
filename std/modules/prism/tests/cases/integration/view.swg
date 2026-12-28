@@ -539,6 +539,12 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
 
         let first = display(view, camera, borrowed)
         view.setPresentedFrame(first)
+        if borrowed
+        {
+            let uncached = view.pickFrame(24, 18, first)
+            Swag.require(not uncached.available and uncached.frameRequest == first)
+        }
+
         Swag.require(pick(view, first, borrowed).surface.instance == front)
         world.setTransform(front, Matrix4x4.createTranslation({10, 0, 0}))
         Swag.require(handoff.publish(ref world))

@@ -556,6 +556,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     let rays = ref renderer.rayScene
     let fresh = ref reference.rayScene
     rays.place(ref world)
+    let originalHash = rays.probePlacementHash()
     Swag.require(rays.placementStarts[removed.slot] == rays.placementStarts[removed.slot + 1])
 
     func requireSamePlacements(rays, fresh: *RayScene, world: *const RenderWorld)
@@ -564,6 +565,7 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
         fresh.preparedPlacement = 0
         fresh.place(world)
         Swag.require(rays.instances.count == fresh.instances.count and rays.instanceBoxes.count == fresh.instanceBoxes.count)
+        Swag.require(rays.probePlacementHash() == fresh.probePlacementHash())
         let count = rays.instances.count
         Swag.require(Memory.compare(rays.instances.toSlice().buffer, fresh.instances.toSlice().buffer, count * #sizeof(TracedInstance)) == 0)
         Swag.require(Memory.compare(rays.instanceBoxes.toSlice().buffer, fresh.instanceBoxes.toSlice().buffer, count * #sizeof(Bounds)) == 0)
@@ -579,6 +581,22 @@ func requireHierarchyCoverage(boxes: [..] const Bounds, nodes: [..] const Gpu.Bv
     world.setTransform(first, Matrix4x4.createTranslation({-2, 0, 0}))
     world.setTransform(placements[0], Matrix4x4.createTranslation({2, -1, 0}))
     requireSamePlacements(rays, fresh, ref world)
+
+    let movedHash = rays.probePlacementHash()
+    Swag.require(movedHash != originalHash)
+    let far = placements[111]
+    let farTransform = world.transforms[far.slot]
+    world.setTransform(far, Matrix4x4.createTranslation({25, 16, 0}))
+    rays.place(ref world)
+    world.setTransform(first, Matrix4x4.createIdentity())
+    rays.place(ref world)
+    requireSamePlacements(rays, fresh, ref world)
+    Swag.require(rays.probePlacementHash() != movedHash)
+
+    world.setTransform(far, farTransform)
+    world.setTransform(placements[0], Matrix4x4.createTranslation({2, 0, 0}))
+    requireSamePlacements(rays, fresh, ref world)
+    Swag.require(rays.probePlacementHash() == originalHash)
 
     world.setTransform(first, Matrix4x4.createScale({0, 1, 1}))
     requireSamePlacements(rays, fresh, ref world)

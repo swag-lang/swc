@@ -197,6 +197,7 @@ internal impl MeshTransfer
     mtd write(geometry: GeometryView, room: u64, spent: *u64, transferred: *u64) fail
     {
         let device  = unwrap .device
+        let vulkan  = catch cast(maybe *VulkanDevice, device) orelse null
         let streams = geometry.streams()
         let targets = [.buffers.vertices, .buffers.extras, .buffers.indices]
         var base    = 0_u64
@@ -205,13 +206,20 @@ internal impl MeshTransfer
         {
             if .progress < base + stream.count and left
             {
-                let first = .progress - base
-                let size  = Math.min(left, stream.count - first)
+                let first   = .progress - base
+                let pending = stream.count - first
+                // A tiny write can still use a suballocation when there is no new commitment room.
+                let staging = vulkan ? Math.max(vulkan.bufferUploadRoom() & ~3_u64, 4) : Swag.U64.Max
+                let size    = Math.min(Math.min(left, pending), staging)
                 try device.writeBuffer(targets[index], first, stream[first until first + size])
                 .progress         += size
                 deref spent       += size
                 deref transferred += size
                 left              -= size
+                if size != pending
+                {
+                    break
+                }
             }
 
             base += stream.count
@@ -260,6 +268,7 @@ internal struct StreamedMeshLevel
     request:    Streaming.Request     // Its load, while it is requested and not resident.
     priority:   f32      // Priority its load was last given.
     ready:      bool     // Whether its load delivered it and it waits for a frame.
+    cutTicket:  u64      // Identifies asynchronous construction of this cut request.
 }
 
 // The texels the casters of a primitive needed over the recent plans, which a retained shadow
@@ -299,6 +308,15 @@ internal impl CasterDemand
     }
 }
 
+// A load released to free CPU staging while its destination cannot be allocated.
+internal struct MeshUploadRetry
+{
+    mesh:       u32
+    level:      u32
+    meshRoom:   u64
+    deviceRoom: u64
+}
+
 // One primitive of the scene the renderer streams.
 internal struct StreamedMesh
 {
@@ -330,6 +348,7 @@ internal struct StreamedMesh
     uploadBuffers:    GeometryBuffers
     uploadSequence:   u64
     uploadLevel:      u32
+    uploadRetry:      u32                              // One-based position in MeshStreaming.retryUploads.
     cookedDelivery:   Streaming.Request                // Cooked delivery whose levels already have a GPU range.
     publication:      Cook.Publication                 // Local cache write for that delivery.
     pack:             maybe *Streaming.Pack.Source     // The pack its levels are read from.
@@ -401,6 +420,8 @@ internal struct MeshStreaming
     active:          StreamingIndices
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
     ready:           Array!{MeshDelivery}     // Deliveries not yet written.
+    retryUploads:    Array!{MeshUploadRetry}
+    nextUploadRetry: u64
     transferDevice:  maybe IDevice
     transfer:        MeshTransfer     // A large delivery reserves its buffers across frames.
     baseTransfer:    MeshTransfer     // A visible base can continue while another delivery holds the first slot.
@@ -429,7 +450,6 @@ internal struct MeshStreaming
     clusterFeedbackPending: bool                  // Readback consumed by service and not yet captured in a residency plan.
     clusterDemand:   Array!{MeshClusterLoad}       // Clusters the views of the last batch need.
     shadowClusters:  Array!{MeshClusterDemand}     // Clusters the shadow views of the last frame need, for the next plan.
-    cutClusters:     Array!{MeshClusterDemand}     // Clusters the cuts of the GPU read back since the last plan need ([[GpuClusterCut]]).
     previousDemand:  Array!{MeshClusterLoad}       // Clusters planned for the previous batch.
     clusterBudget:   u64                           // Bytes the classic level plan leaves for clusters.
     plans:           u32                           // Plans of cluster demand since the upload.
@@ -571,6 +591,7 @@ internal impl MeshStreaming
             planner.clusters.work.wait()
             planner.retireWork.wait()
             planner.headers.clear()
+            planner.cuts.clear(ref .loader)
             planner.clusters.running = false
             planner.clearPlan()
             planner.cameraDemand.clear()
@@ -618,11 +639,12 @@ internal impl MeshStreaming
         .active.clear()
         .owners.clear()
         .ready.clear()
+        .retryUploads.clear()
+        .nextUploadRetry = 0
         .byPrimitive.clear()
         .clusterDemand.clear()
         .previousDemand.clear()
         .shadowClusters.clear()
-        .cutClusters.clear()
         .bytes           = 0
         .wholeBytes      = 0
         .reservedBytes   = 0
@@ -1082,6 +1104,25 @@ internal impl MeshStreaming
         }
     }
 
+    mtd clearUploadRetry(index: u32)
+    {
+        let streamed = ref .meshes[index]
+        let position = streamed.uploadRetry
+        if not position
+        {
+            return
+        }
+
+        let last = .retryUploads.popBack()
+        if position <= .retryUploads.count
+        {
+            .retryUploads[position - 1] = last
+            .meshes[last.mesh].uploadRetry = position
+        }
+
+        streamed.uploadRetry = 0
+    }
+
     // Releases every load of a primitive that is not resident. A queued delivery keeps its old
     // request handle and is skipped when the frame sees that the primitive no longer holds it.
     //
@@ -1108,6 +1149,7 @@ internal impl MeshStreaming
         where ends .loader
     {
         let streamed = ref .meshes[index]
+        .clearUploadRetry(index)
         .waitForCook(streamed, false)
         .forget(streamed.head)
         .forget(streamed.request)
@@ -1117,8 +1159,9 @@ internal impl MeshStreaming
         for ref level in streamed.levels
         {
             .forget(level.request)
-            level.request = {}
-            level.ready   = false
+            level.request   = {}
+            level.ready     = false
+            level.cutTicket = 0
         }
 
         for ref cluster in streamed.clusters.clusters where cluster.request.isValid()
@@ -1537,7 +1580,7 @@ internal impl MeshStreaming
             return
         }
 
-        for ref level, number in streamed.levels where level.request == request
+        for ref level, number in streamed.levels where level.request == request and not level.ready
         {
             if not ready
             {
@@ -1687,12 +1730,9 @@ internal impl MeshStreaming
         .plans += 1
         .retryClusters()
 
-        // The clusters the shadow views of the last frame and the GPU's cuts needed stream beside
-        // those the camera measures.
+        // Shadow views stream beside the clusters the camera measures.
         .addClusterDemand(.shadowClusters.toSlice())
-        .addClusterDemand(.cutClusters.toSlice())
         .shadowClusters.clear()
-        .cutClusters.clear()
     }
 
     // Adds `demands` to the clusters the plan to come needs.
@@ -1825,17 +1865,29 @@ internal impl MeshStreaming
         // The trace proxy may demand the original surface. Its finer cuts
         // belong to the demand pass, never to the header publication.
         let first = baseOnly and resident ? resident - 1 : Math.min(streamed.target, resident)
+        let retryLevel = streamed.uploadRetry ? .retryUploads[streamed.uploadRetry - 1].level : NoLevel
+        if streamed.uploadRetry and (retryLevel < first or retryLevel >= resident)
+        {
+            .clearUploadRetry(index)
+        }
+
         for level in first
         {
             let slot = ref streamed.levels[level]
             .forget(slot.request)
-            slot.request = {}
-            slot.ready   = false
+            slot.request   = {}
+            slot.ready     = false
+            slot.cutTicket = 0
         }
 
         for offset in reversed(resident - first)
         {
             let level = first + cast(u32, offset)
+            if streamed.uploadRetry and level == retryLevel
+            {
+                break
+            }
+
             let slot  = ref streamed.levels[level]
             if slot.ready
             {
@@ -1845,6 +1897,23 @@ internal impl MeshStreaming
             let priority = .levelPriority(streamed, level)
             if not slot.request.isValid()
             {
+                if let planner = .planner where streamed.cuts and not baseOnly and
+                                                level + 1 < streamed.levels.count and
+                                                streamed.clusters.clusters.count > MeshCutRequests.InlinePages
+                {
+                    if not slot.cutTicket
+                    {
+                        slot.cutTicket = planner.cuts.enqueue(index, level)
+                        if not slot.cutTicket
+                        {
+                            planner.requestsToVisit = .active.items.count
+                        }
+                    }
+
+                    // Build coarser cuts first while leaving the other meshes their turn.
+                    break
+                }
+
                 slot.priority = priority
                 if streamed.cuts
                 {
@@ -1870,43 +1939,13 @@ internal impl MeshStreaming
         }
     }
 
-    // Requests the level of a primitive that is the cut at `threshold` of its hierarchy: the
-    // clusters the cut draws, which the views' own cuts read and share, then their merge.
+    // Requests a cut inline on synchronous devices and for small cuts.
     mtd requestCut(streamed: *const StreamedMesh, threshold, priority: f32)->Streaming.Request
         where ends .loader
     {
-        let dag  = ref streamed.clusters
-        let pack = unwrap streamed.pack
-        var drawn: Array!{u32}
-        ClusterLevel.clustersOf(dag.groups.toSlice(), dag.clusters.toSlice(), threshold, ref drawn)
-        var reads: Array!{Streaming.Request}
-        reads.reserve(drawn.count)
-        for cluster in drawn
-        {
-            reads.add(requestMeshCluster(ref .loader, pack, ref dag.clusters[cluster], priority, streamed.profileName))
-        }
-
-        let merge = func(context: *Streaming.DecodeContext) fail
-        {
-            var parts: Array!{[..] const u8}
-            parts.reserve(context.dependencyCount())
-            for part in context.dependencyCount()
-            {
-                parts.add(context.dependency(part))
-            }
-
-            try ClusterLevel.merge(ref context.output, parts.toSlice())
-        }
-
-        let result = .loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: streamed.profileName, profileType: .Mesh})
-
-        // The merge holds the clusters until it has read them.
-        for request in reads
-        {
-            .loader.release(request)
-        }
-
-        return result
+        let dag = ref streamed.clusters
+        return requestMeshCut(ref .loader, unwrap streamed.pack, dag.groups.toSlice(), dag.clusters.toSlice(),
+                              threshold, priority, streamed.profileName)
     }
 
     // Follows the demand the last frame measured: requests the levels each primitive needs, and
@@ -2042,6 +2081,44 @@ internal impl MeshStreaming
         result.loader          = .loader.stats()
         return result
     }
+}
+
+// Requests the selected groups' pages, then the decode that joins those pages into a classic level.
+internal func requestMeshCut(loader: *Streaming.Loader, pack: *Streaming.Pack.Source,
+                             groups: [..] const MeshClusterGroup, clusters: [..] const MeshCluster,
+                             threshold, priority: f32, asset: string)->Streaming.Request
+    where ends loader
+{
+    var drawn: Array!{u32}
+    ClusterLevel.clustersOf(groups, clusters, threshold, ref drawn)
+    var reads: Array!{Streaming.Request}
+    reads.reserve(drawn.count)
+    for cluster in drawn
+    {
+        reads.add(requestMeshCluster(loader, pack, ref clusters[cluster], priority, asset))
+    }
+
+    let merge = func(context: *Streaming.DecodeContext) fail
+    {
+        var parts: Array!{[..] const u8}
+        parts.reserve(context.dependencyCount())
+        for part in context.dependencyCount()
+        {
+            parts.add(context.dependency(part))
+        }
+
+        try ClusterLevel.merge(ref context.output, parts.toSlice())
+    }
+
+    let result = loader.request({priority: priority, after: reads.toSlice(), decode: merge, profileAsset: asset, profileType: .Mesh})
+
+    // The merge holds the clusters until it has read them.
+    for request in reads
+    {
+        loader.release(request)
+    }
+
+    return result
 }
 
 // Returns the level of `levels`, finest first, that the traced scene takes for a primitive whose
@@ -3154,7 +3231,15 @@ internal impl Renderer
                 transfer.sequence = vulkan.transferSequence()
             }
 
-            try transfer.write(view, room, spent, ref streaming.bytes)
+            catch transfer.write(view, room, spent, ref streaming.bytes) as error
+            {
+                if not transfer.progress and error is GpuMemoryBudgetError
+                {
+                    transfer.release()
+                }
+
+                fail error
+            }
             if transfer.progress != transfer.buffers.bytes
             {
                 return {}
@@ -3361,10 +3446,97 @@ internal impl Renderer
         }
     }
 
+    mtd const meshUploadHeadroom()->u64
+    {
+        return .meshMemoryBudget - Math.min(.meshAdmissionBytes(), .meshMemoryBudget)
+    }
+
+    mtd const meshDeviceHeadroom()->u64
+    {
+        if .device is VulkanDevice as device
+        {
+            return device.availableMemory()
+        }
+
+        let budget = .deviceMemory.localBudget()
+        return budget - Math.min(.deviceMemory.localUsage(), budget)
+    }
+
+    // Let queued reads use the staging of a refused destination. The source or pack can replay
+    // this load when device or mesh headroom grows. Eager cook input cannot be reopened here.
+    mtd releaseBlockedMeshDelivery(streaming: *MeshStreaming, delivery: MeshDelivery)
+    {
+        let mesh = ref streaming.meshes[delivery.mesh]
+        if mesh.uploadRetry or
+           (delivery.level == MeshStreaming.Whole and (not mesh.file or mesh.eagerIndices)) or
+           not streaming.loader.holdsStalledReadStaging(delivery.request)
+        {
+            return
+        }
+
+        streaming.retryUploads.add({delivery.mesh, delivery.level, .meshUploadHeadroom(), .meshDeviceHeadroom()})
+        mesh.uploadRetry = cast(u32, streaming.retryUploads.count)
+        streaming.forget(delivery.request)
+        if delivery.level == MeshStreaming.Whole
+        {
+            mesh.request = {}
+        }
+        else
+        {
+            let slot = ref mesh.levels[delivery.level]
+            slot.request = {}
+            slot.ready   = false
+        }
+    }
+
+    mtd retryBlockedMeshUploads(streaming: *MeshStreaming)
+    {
+        if streaming.retryUploads.isEmpty()
+        {
+            return
+        }
+
+        // A release can make a read eligible during the previous batch. Let that read take
+        // its place before a larger retry can consume the staging budget again.
+        let loads = streaming.loader.stats()
+        if loads.queued and not loads.reading and not loads.decoding
+        {
+            return
+        }
+
+        let meshRoom   = .meshUploadHeadroom()
+        let deviceRoom = .meshDeviceHeadroom()
+        for _ in Math.min(streaming.retryUploads.count, 16)
+        {
+            streaming.nextUploadRetry %= streaming.retryUploads.count
+            let retry = streaming.retryUploads[streaming.nextUploadRetry]
+            if meshRoom <= retry.meshRoom and deviceRoom <= retry.deviceRoom
+            {
+                streaming.nextUploadRetry += 1
+                continue
+            }
+
+            streaming.clearUploadRetry(retry.mesh)
+            let mesh = ref streaming.meshes[retry.mesh]
+            if retry.level == MeshStreaming.Whole and mesh.stage == .Whole and not mesh.request.isValid()
+            {
+                streaming.loadWhole(retry.mesh, mesh.wholeCooking, retry: mesh.retriedRead)
+            }
+            else
+            {
+                streaming.updateLevels(retry.mesh)
+            }
+
+            // One return to the loader leaves headroom for independent work and gives it a new sample.
+            return
+        }
+    }
+
     // Collects ready mesh deliveries and drops levels outside the current plan.
     #[Swag.Discardable]
     mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)->bool
     {
+        .retryBlockedMeshUploads(streaming)
         let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
         if let planner = streaming.planner
         {

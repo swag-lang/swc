@@ -2020,8 +2020,13 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   instance records are unchanged. Probe views share the result, and a geometry publish,
   placement rebuild, material edit, texture replacement or scene reload invalidates it.
   In a Release microbenchmark of four views over 1,000,000 instances and 31,250 materials,
-  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs. A change still
-  computes the same full hash once.
+  the unchanged hash work fell from 44.8 ms median and 47.4 ms p95 to below 1 µs.
+- Progress: Indexed blocks of 128 instance records let a sparse placement edit update only the
+  affected parts of the probe hash. Geometry and material changes still update the signature, and
+  a full placement build refreshes the instance blocks. In three paired Release runs with one
+  moving instance out of 1,000,000, placement preparation and the hash fell from 10.2 ms median
+  and 12.1 ms p95 to 2.2 µs and 2.5 µs. The first hash took 10.5 ms, up from 10.0 ms, and the block
+  hashes use about 61 KiB of CPU memory.
 - Next: remove deforming instances and texture indices from the hash, except the base color and
   opacity maps of masked and blended materials: these decide which triangles the fixed rays hit.
 - Next: keep one stamp for geometry uploads and pass moved instances as a few boxes, old and new
@@ -3617,11 +3622,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 ### std.prism.gi.173 — Fit the reflection miss list into the device storage range
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Inject a 128 MiB descriptor range and sweep full-rate 3840 × 2160 through 4096 × 2160.
-  Compare paging, compact directions and deterministic regeneration from the original sample seed.
-  Exercise all-miss frames, resize and allocation failure.
-- Evidence: TracedReflections reserves 16 bytes per ray cell plus a 16-byte header regardless of
-  actual misses. UHD needs about 126.56 MiB and 4096 × 2160 needs 135 MiB plus the header.
+- Next: Measure live allocations during resizes and the extra image traffic during all-miss frames
+  at full rate. Repeat the storage-range checks across Vulkan adapters.
+- Evidence: The original miss list reserved 16 bytes per ray cell plus a 16-byte header regardless
+  of actual misses. UHD needed about 126.56 MiB and 4096 × 2160 needed 135 MiB plus the header.
+- Progress: The screen pass stores the exact direction in the existing RGBA32F ray image. The
+  compact list holds only the 4-byte cell index. A full-rate 4096 × 2160 fixture now uses
+  33.75 MiB plus the header, and the renderer checks the storage range before recording the passes.
+  Stage tests check that each listed cell has a normalized ray direction. A Vulkan frame at
+  512 × 256 completes with an injected 1 MiB storage range.
 - Done when: Validate the range before binding. Preserve every eligible ray and its screen-tested
   direction or report a bounded fallback before recording. Measure peak live graph bytes, retired
   allocations, traffic and reconstruction time separately.

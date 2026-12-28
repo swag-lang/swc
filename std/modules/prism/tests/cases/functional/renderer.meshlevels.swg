@@ -903,11 +903,12 @@ func checkCookedLevels(subdivisions: u32)
     Swag.require(large.byteCount() >= MeshStreaming.MinUploadBytes and vertexBytes + small.byteCount() <= large.byteCount())
     Swag.require(small.streams()[0].count < Math.min(vertexBytes, indexBytes) and small.streams()[2].count < indexBytes)
 
-    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes]
+    for deniedSize, attempt in [vertexBytes, indexBytes, vertexBytes, MeshStreaming.MinUploadBytes]
     {
         var device: RecordingDevice
         var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
-        renderer.setMeshUploadBudget(large.byteCount())
+        let partial = attempt == 3
+        renderer.setMeshUploadBudget(partial ? deniedSize : large.byteCount())
         expect renderer.upload(ref scene)
         let streaming = unwrap renderer.meshStreaming
         let payloads  = [largeBytes.toSlice(), smallBytes.toSlice(), smallBytes.toSlice()]
@@ -927,7 +928,14 @@ func checkCookedLevels(subdivisions: u32)
             streaming.loader.waitFor(load)
         }
 
-        device.refusedBufferSize = deniedSize
+        if partial
+        {
+            device.refusedWriteSize = Math.min(deniedSize, vertexBytes)
+        }
+        else
+        {
+            device.refusedBufferSize = deniedSize
+        }
         device.bufferBudgetDenial = true
         let budget = StreamingFrameBudget.start(expired, 33)
         if expired
@@ -947,9 +955,10 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(renderer.primitives[0].indexCount == 0 and not streaming.meshes[0].whole)
         Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count and streaming.meshes[1].whole,
                      "the refused base left no upload room for the smaller base")
-        let abandoned = deniedSize == indexBytes ? vertexBytes : 0_u64
+        let abandoned = not partial and deniedSize == indexBytes ? vertexBytes : 0_u64
         Swag.require(streaming.bytes == abandoned + small.byteCount(), "the pass must count the copies it recorded")
         Swag.require(renderer.meshResidentBytes() == small.byteCount())
+        Swag.require(renderer.meshAdmissionBytes() == small.byteCount(), "a refused first copy retained its destination")
 
         if expired
         {
@@ -961,4 +970,79 @@ func checkCookedLevels(subdivisions: u32)
             Swag.require(renderer.primitives[2].indexCount == smallPrimitive.indices.count)
         }
     }
+}
+
+// Allocation pressure on a large completed decode must not stop smaller mesh reads.
+#test
+{
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 4)
+    let asset = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let largePrimitive = ref asset.meshes[0].primitives[0]
+    let largeStreams   = GeometryStreams.build(largePrimitive)
+    let large          = largeStreams.view(largePrimitive.indices.toSlice())
+
+    let smallPrimitive = spherePrimitive(0)
+    let smallStreams   = GeometryStreams.build(ref smallPrimitive)
+    let small          = smallStreams.view(smallPrimitive.indices.toSlice())
+    var encoded: Array!{u8}
+    encodeGeometry(ref encoded, geometryHead(ref smallPrimitive, smallStreams), small)
+    var source: Streaming.MemorySource
+    source.add("small", encoded.toSlice())
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.setMeshUploadBudget(large.byteCount())
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    Swag.require(streaming.loader.isIdle())
+    streaming.loader.stop()
+    let stagingBudget = encoded.count * 2
+    streaming.loader = Streaming.Loader.create({stagingBudget: stagingBudget})
+    streaming.active.add(0)
+    let blocked = ref streaming.meshes[0]
+    blocked.seen     = true
+    blocked.coverage = 1
+    streaming.loadWhole(0, false)
+    let first = blocked.request
+    streaming.loader.waitFor(first)
+    Swag.require(streaming.loader.state(first) == .Ready and streaming.loader.stats().stagingBytes > stagingBudget)
+
+    device.refusedBufferSize  = large.streams()[0].count
+    device.bufferBudgetDenial = true
+    let fitting = ref streaming.meshes[1]
+    let second  = streaming.loader.request({source: ref source, resource: "small", size: encoded.count})
+    streaming.active.add(1)
+    streaming.owners.add(second.id(), 1)
+    fitting.request  = second
+    fitting.stage    = .Whole
+    fitting.seen     = true
+    fitting.coverage = 0.1
+    Swag.require(streaming.loader.state(second) == .Queued)
+
+    expect renderer.pumpStreaming(null, streaming, capped: true)
+    let staged = streaming.loader.stats()
+    Console.printf("mesh staging: % of % bytes held after the refusal, % reads queued, % in flight\n",
+                   staged.stagingBytes, stagingBudget, staged.queued, staged.reading)
+    Swag.require(staged.stagingBytes <= stagingBudget, "the refused base left the staging budget occupied")
+    Threading.waitUntil("the smaller mesh streams behind the refused base", func|renderer = ref renderer, fitting|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return fitting.whole
+    })
+
+    Swag.require(not blocked.whole and streaming.loader.stats().stagingBytes == 0)
+
+    device.refusedBufferSize = 0
+    renderer.setMeshMemoryBudget(renderer.meshMemoryBudget + large.byteCount())
+    Threading.waitUntil("the formerly refused base recovers", func|renderer = ref renderer, blocked|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return blocked.whole
+    })
+
+    Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
+    Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
+    Swag.require(streaming.loader.stats().stagingBytes == 0)
 }

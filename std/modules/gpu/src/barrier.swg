@@ -34,6 +34,7 @@ enum ResourceState
     AccelerationWrite     // An acceleration structure written by a build or an update.
     AccelerationRead      // An acceleration structure traced by ray queries of the stages of the barrier, or read by the build of a top level.
     Present               // An acquired window image ready for its presentation engine.
+    HostRead              // A readback buffer made available to the CPU.
 }
 
 impl ResourceState

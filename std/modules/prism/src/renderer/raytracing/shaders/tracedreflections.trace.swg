@@ -35,16 +35,15 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
         return {}
     }
 
-    let miss       = (bufferAt!{ReflectionMiss}(push.misses) + 1)[index]
-    let direction  = cast(F32x3, miss.direction)
+    let pixel      = (bufferAt!{u32}(push.misses) + ReflectionMissOffset)[index]
     let parameters = reflectionParameters(push.parameters)
-    let cell       = cast(S32x2, cast(U32x2, [miss.cell % parameters.raySize.x, miss.cell / parameters.raySize.x]))
+    let cell       = cast(S32x2, cast(U32x2, [pixel % parameters.raySize.x, pixel / parameters.raySize.x]))
+    let rays       = push.rays.image()
     let view       = screenView(push.view)
     let p          = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
     let d          = push.depth.fetch(p).x
     let surface    = readGBuffer(push.normals, p)
     let position   = view.worldPosition(texelCenter(p, view.viewport.xy), d)
-    let rays       = push.rays.image()
     let radiance   = push.radiance.image()
 
     // The shading replaces the traced light of a broad lobe with that of the probes where they cover the surface. Trace no ray
@@ -64,6 +63,7 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
         }
     }
 
+    let direction = Swag.Shader.load(rays, cell).xyz
     let alpha  = Swag.max(surface.roughness * surface.roughness, TracedMinAlpha)
     let depth  = view.linearDepth(d)
     let origin = traceOffset(view.rayStart(texelCenter(p, view.viewport.xy), d), surface.normal, direction)
@@ -76,7 +76,6 @@ private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)
     if not hit.isFound()
     {
         let sky = Swag.min(push.scene.surroundings(direction) * pane, ReflectionHalfMax)
-        Swag.Shader.store(rays, cell, [direction.x, direction.y, direction.z, 0])
         Swag.Shader.store(radiance, cell, [sky.x, sky.y, sky.z, 1])
         return {}
     }

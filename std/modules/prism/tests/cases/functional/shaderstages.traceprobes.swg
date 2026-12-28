@@ -192,3 +192,98 @@ private func requireSheets(trial: *StageTrial)
         }
     }
 }
+
+// The software trace without maps must keep the same light and ray distances through factor-only coverage.
+#test
+{
+    let device = TracedTrial.open(false)
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16})
+    renderer.settings = cpuRenderSettings()
+    renderer.settings.globalIllumination.enabled = true
+    renderer.settings.environmentIntensity       = 0
+
+    var scene = screenCube()
+    scene.materials.add({baseColor: {0.5, 0.6, 0.9, 0.65}, metallic: 0, alphaMode: .Blend, doubleSided: true})
+    scene.meshes[0].primitives[0].material = 0
+    scene.nodes[0].scale = {2, 0.25, 2}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({0, 0, 0}, {-0.6, -1, -0.4}, {0, 1, 0}).inverted()
+    discard world.addLight(Light{kind: .Directional, intensity: 3}, sun)
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    expect renderer.prepareTracedFrame(ref world, {}, {0, 1, 0})
+    let rays = ref renderer.rayScene
+    let tables = rays.tables()
+    Swag.require(rays.instances.count == 1 and GlobalIllumination.factorTrace(rays))
+
+    const Tex = cast(u32, TextureSlot.BaseColor)
+    let material = rays.primitives[rays.instances[0].primitive].material
+    rays.retexture(material, Tex, 13)
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.retexture(material, Tex, 0)
+    Swag.require(GlobalIllumination.factorTrace(rays))
+    rays.frame.environment.x = 13
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.environment.x = 0
+    rays.frame.counts.x = 1
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.counts.x = 0
+    rays.frame.irradiance.w = 1
+    Swag.require(not GlobalIllumination.factorTrace(rays))
+    rays.frame.irradiance.w = 0
+    Swag.require(GlobalIllumination.factorTrace(rays))
+
+    var reference: Array!{u8}
+    for factors in [false, true]
+    {
+        var random: Random.Generator
+        random.seedU32(31337)
+        let probes = ProbeScene.create(false, isCentered: true, seed: 8)
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
+        var trial = StageTrial{device: device}
+        trial.add(constants)
+        trial.add(probes.rays.toSlice())
+        trial.add(probes.data.toSlice())
+        trial.add(probes.schedule.toSlice())
+        trial.addEmpty(16)
+        trial.addEmpty(16)
+        probes.addAtlases(ref trial, ref random)
+        for table, i in [6_u32, 7, 8, 2]
+        {
+            trial.links.add({0, cast(u32, ProbeScene.Atlases + i), table})
+        }
+
+        trial.links.add({0, cast(u32, ProbeScene.Schedule), 3})
+        let shaders = GlobalIllumination.traceShaders(false, false, factors: factors)
+        let groups  = [ProbeScene.Rays / 32, ProbeScene.Listed, 1_u32]
+        traceProbes(ref trial, shaders, {scene: tables}, groups)
+        let result = trial.results[1].toSlice()
+        if factors
+        {
+            Swag.require(Slice.equals(reference.toSlice(), result))
+        }
+        else
+        {
+            reference.add(result)
+            let texels = cast([*] const Shading.F32x4, result.buffer)
+            var found, missed, lit: u32
+            for i in ProbeScene.Rays * ProbeScene.Listed
+            {
+                let ray = texels[i * 2]
+                found  += ray.w > 0 and ray.w < 1e20 ? 1 : 0
+                missed += ray.w > 1e20 ? 1 : 0
+                lit    += ray.x > 0.01 ? 1 : 0
+            }
+
+            Swag.require(found > 40 and missed > 200 and lit > 20,
+                         Format.toString("% hits, % misses, % with light", found, missed, lit))
+        }
+    }
+}

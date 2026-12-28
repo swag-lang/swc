@@ -144,6 +144,8 @@ func traceScreenReflections(push: ReflectionScreenPush)
     Swag.Shader.workgroupBarrier()
     if isMiss
     {
-        reflectionMisses(push.misses)[MissBase + slot] = {[direction.x, direction.y, direction.z], at.y * parameters.raySize.x + at.x}
+        let cells = writableAt!{u32}(push.misses) + ReflectionMissOffset
+        cells[MissBase + slot] = at.y * parameters.raySize.x + at.x
+        Swag.Shader.store(push.rays.image(), cell, [direction.x, direction.y, direction.z, 0])
     }
 }

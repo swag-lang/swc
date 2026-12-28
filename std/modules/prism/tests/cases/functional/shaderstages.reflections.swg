@@ -72,7 +72,8 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
         }
 
         list.add(header)
-        list.resize(4 * (1 + cast(u64, SceneWidth) * SceneHeight))
+        let cells = cast(u64, SceneWidth / scale) * (SceneHeight / scale)
+        list.resize(Shading.ReflectionMissOffset + cells)
         var trial: StageTrial
         trial.add(views)
         trial.add(parameters)
@@ -102,10 +103,25 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
             push.radiance      = tables[11]
         }, [12 / scale, 8 / scale, 1])
 
-        // Some rays hit in the screen, and some go to the scene.
-        let count = cast([*] const u32, trial.results[2].toSlice().buffer)[3]
+        // Some rays hit in the screen, and some go to the scene. The compact list
+        // selects each scene ray once, with its unit direction stored at the same cell.
+        let words = cast([*] const u32, trial.results[2].toSlice().buffer)
+        let count = words[3]
+        let rays  = Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[3].toSlice().buffer), cells)
+        var seen: Array!{bool}
+        seen.resize(cells)
+        Swag.require(count <= cells)
+        for i in count
+        {
+            let cell = words[Shading.ReflectionMissOffset + i]
+            Swag.require(cell < cells and not seen[cell])
+            seen[cell] = true
+            let ray = rays[cell]
+            Swag.require(ray.w == 0 and Math.abs(Swag.vecDot(ray.xyz, ray.xyz) - 1) < 1e-3)
+        }
+
         var hits: u32
-        for ray in Swag.makeSlice(cast([*] const Shading.F32x4, trial.results[3].toSlice().buffer), SceneWidth / scale * (SceneHeight / scale))
+        for ray in rays
         {
             hits += ray.w == 1 ? 1 : 0
         }

@@ -17,9 +17,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Evidence: a display-referred SDR `.cube` look blends with the tone-mapped scene before grain
   and display dithering. A 3D texture supplies one trilinear sample at texel-centered coordinates
   in the existing output pass. A cube test covers edge colors, channel order and blend strength.
-- Next: compare local strengths on the noon and afternoon Sponza views with exposure compensation
-  fixed; tune the bilateral radius and luminance range to preserve highlight and shadow detail
-  without halos, then measure the pass on GPU.
+- Evidence: With local strength 0.25, the Gaussian range weights and fallback to the global meter
+  reduce the peak fringe on a matched two-stop edge from 1.74 to 0.23 display levels. The Vulkan
+  painted-edge test bounds the fringe on both sides while preserving the local exposure controls.
+  At 1080p on lavapipe, the local map median is 0.65 ms before and 0.63 ms after. The local map and
+  output pass together have pooled medians of 31.1 and 27.0 ms across 44 frames per version, with
+  variation between runs greater than the difference between medians.
+- Next: Compare local strengths on the noon and afternoon Sponza views with exposure compensation
+  fixed. Measure residual halos, contrast and GPU timing on a hardware device.
 - Next: Save linear scene color, exposed HDR and display output on an interior-to-court walk.
   Sweep local strength 0, 0.125 and 0.25 with bloom off and on. Compare PBR Neutral, ACES and
   AgX at fixed input before enabling metering. Record clipped fraction, chroma shift, halo
@@ -83,6 +88,13 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   distances per frame to stay above the terrain. The trail count falls from 3,032
   to zero and the error eight frames after stopping from 7.72 to 2.67 levels.
   Fine texture still loses contrast during a fast turn at half resolution.
+- Evidence: Reprojecting thin detail during a camera turn now fades recently missed locks and
+  keeps more contrast in the cubic history sample where the lock is valid. In a matched fence
+  pan, mean error against a 3x supersampled reference drops from 8.68 to 7.04 display levels at
+  half scale, and from 7.21 to 6.65 at 67 percent scale. The pan regression in upscaling.swg
+  compares five matching frames against the supersampled render.
+  At 1080p and 67 percent scale under lavapipe, the temporal pass during the pan changes from
+  132.9 to 134.1 ms median and from 164.0 to 168.1 ms at p95 across 36 samples per build.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
@@ -457,15 +469,16 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.031 — Reduce exposure jumps at histogram bin boundaries
 
 - Tags: #investigate #test #gpu #image #rendering #3d
-- Next: Render uniform linear gray 1.190 and 1.195 and a slow sweep across the boundary in
-  exposure.histogram.swg. Set manual scale 1, compensation zero, neutral grade, PBR Neutral, instant
-  adaptation, no local correction, grain or bloom. Read bins, EV and output before dither.
-- Evidence: The 63 positive bins cover 32 stops. A scalar model using bin centers predicts EV 3.000
-  and 3.508 and continuous sRGB codes 81.8 and 61.6. This is a synthetic case to verify on GPU.
-- Done when: Reproduce or explain the predicted inversion. Compare fractional bin weights,
-  within-bin log sums and 128/256 bins on flat fields, a wall covering 90 percent of the frame and
-  Sponza. Bound worst EV step and output inversion relative to a continuous log reference. Check
-  atomic contention and black-frame handling.
+- Progress: Preserve the weighted mean log luminance inside each of the 64 bins.
+  Each workgroup packs the count and offset into one shared atomic per texel and reduces
+  them separately into eight global stripes totaling 4 KiB. Percentiles and adaptation keep their existing controls.
+- Evidence: The Vulkan flat-field regression crosses the boundary between luminances 1.190 and
+  1.195. The old output jumps by over one display code. The revised meter tracks the continuous
+  exposure within 0.006 EV and adjacent output samples stay within one display code.
+- Cost: On lavapipe at 1080p, the exposure pass goes from 3.94 to 4.32 ms median and
+  11.30 to 12.53 ms at p95 across 80 timed frames per version on the test scene.
+- Next: Measure the remaining percentile error in high-contrast architecture and compare
+  the histogram cost on integrated and discrete GPUs.
 - Related: std.prism.postprocess.001, std.prism.postprocess.021
 
 ### std.prism.postprocess.032 — Keep adaptation predictable across cuts, views and manual exposure

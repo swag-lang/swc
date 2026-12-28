@@ -4,6 +4,7 @@ using Core, Vulkan
 
 // Size of the host-visible chunks that stage uploads and readbacks.
 const VulkanChunkSize = 4_u64 * 1024 * 1024
+const BufferUploadAlignment = 16_u64
 
 // A piece of host-visible memory handed out for one submission.
 struct VulkanStaging
@@ -1192,7 +1193,7 @@ impl VulkanDevice
     // Copies `data` into `buffer` at `offset` through staging memory, in the upload commands.
     mtd stageBuffer(buffer: VkBuffer, offset: u64, data: [..] const u8) fail
     {
-        let staging = try .transient(data.count, 16)
+        let staging = try .transient(data.count, BufferUploadAlignment)
         Memory.copy(staging.mapped, data.buffer, data.count)
         let commands = try .uploadCommands()
         var region   = VkBufferCopy{srcOffset: staging.offset, dstOffset: offset, size: data.count}

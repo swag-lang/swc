@@ -88,3 +88,40 @@ using Core, Core.Math
     Swag.require(not proof.covers(OccludedDrawBounds.of({{0, 0, 1}, {0.5, 0.5, 0.5}}, origin, project), padding))
     Swag.require(not proof.covers(OccludedDrawBounds.of({{2.6, 0, 0}, {0.5, 0.5, 0.5}}, origin, project), padding))
 }
+
+
+// Delayed demand is compared with the producing pose even after several small turns.
+// A return to the same pose cannot revive a submission from before a discontinuity.
+#test
+{
+    var culling: GpuCulling
+    var frame = CameraFrame{outputWidth: 64, outputHeight: 64}
+    var camera = OrbitCamera{distance: 4, sceneRadius: 20}
+    culling.updateDemandView(ref frame, camera)
+    let before = culling.demandView
+    culling.sampledDemandView = before
+    culling.measured = true
+
+    camera.yaw = Angle.fromDegrees(8)
+    culling.updateDemandView(ref frame, camera)
+    let halfway = culling.demandView
+    Swag.require(culling.measured)
+
+    camera.yaw = Angle.fromDegrees(16)
+    culling.updateDemandView(ref frame, camera)
+    Swag.require(not culling.measured)
+    Swag.require(culling.demandView.matches(ref halfway) and not culling.demandView.matches(ref before))
+
+    frame.outputWidth = 256
+    culling.updateDemandView(ref frame, camera)
+    Swag.require(not culling.demandView.matches(ref halfway))
+
+    frame.outputWidth = 64
+    camera.yaw = Angle.fromDegrees(0)
+    culling.updateDemandView(ref frame, camera)
+    Swag.require(not culling.demandView.matches(ref before))
+
+    let returned = culling.demandView
+    culling.resetDemandView()
+    Swag.require(not culling.demandView.matches(ref returned))
+}

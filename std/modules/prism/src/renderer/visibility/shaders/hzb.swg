@@ -54,8 +54,8 @@ private func pixelDepths(push: *const HzbPush, texel: S32x2)->F32x2
     return result
 }
 
-// Builds up to four levels of the hierarchical depth: the nearest and farthest stored depth of the two by two texels of the
-// level below.
+// Builds up to four levels of the hierarchical depth: the nearest and farthest stored depth of the texels of the level
+// below. A compact culling mip includes any leftover edge texels in its last texel.
 //
 // The first level reduces the depth of the G-buffer and also stores the linear view depth of every texel, which the temporal
 // passes of the next frame compare with to find what the camera has just uncovered.
@@ -109,6 +109,32 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
             {
                 let below = Swag.Shader.load(push.source.image(), Swag.min(cell * 2 + cornerOf(i), last)).xy
                 reduced = covering(reduced, below)
+            }
+
+            if IsCulling
+            {
+                // Vulkan mips halve toward zero. At an odd edge the last output cell
+                // also covers the source row or column beyond its two usual texels.
+                let first = cell * 2
+                let extraX = id.x + 1 == push.size.x and first.x + 2 == last.x
+                let extraY = id.y + 1 == push.size.y and first.y + 2 == last.y
+                if extraX
+                {
+                    for y in 2_s32
+                    {
+                        let corner: S32x2 = [last.x, Swag.min(first.y + y, last.y)]
+                        reduced = covering(reduced, Swag.Shader.load(push.source.image(), corner).xy)
+                    }
+                }
+
+                if extraY
+                {
+                    for x in extraX ? 3_s32 : 2_s32
+                    {
+                        let corner: S32x2 = [Swag.min(first.x + x, last.x), last.y]
+                        reduced = covering(reduced, Swag.Shader.load(push.source.image(), corner).xy)
+                    }
+                }
             }
         }
     }

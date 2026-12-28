@@ -6,7 +6,7 @@ resources
   display target 64x64 Rgba8 s1, imported
   exposure buffer 16 bytes Storage | CopySource, imported
   post source texture 32x32 Rgba16Float renderable, transient
-  exposure histogram buffer 256 bytes Storage | CopySource, imported
+  exposure histogram buffer 4096 bytes Storage | CopySource, imported
   local exposure buffer 256 bytes Storage, transient
 passes
   pass 0 "depth prepass" Graphics, queue Graphics, split 10

@@ -88,6 +88,7 @@ impl RenderViewState
         .shadows.resetCascadeEye()
         .occlusion.reset()
         .gpuCulling.history = false
+        .gpuCulling.resetDemandView()
     }
 
     mtd resetScene(device: IDevice)

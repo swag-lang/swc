@@ -645,10 +645,17 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
   with two initializations. The isolated dispatch completed in 10 seconds with the Mesa cache
   disabled and took 1 ms on the next frame with caching. The metallic and emissive variants keep
   the respective reflected-ray paths and are covered by the stage tests.
-- Next: With the Mesa cache disabled, the same fixture now reaches `probe trace`
-  (`probetrace.comp`), which still times out and takes the test process above 5 GiB RSS. Isolate that
-  shader, then compare current Mesa and a physical Vulkan adapter and measure cold compilation
-  time and peak memory independently from frame execution.
+- Progress: With the Mesa cache disabled the next stall was `probe trace` (`probetrace.comp`).
+  Its general software variant still waited after 145 seconds and took the test process above
+  5 GiB RSS. The renderer now selects `probetrace.factors.comp` for eligible software traces
+  with no material maps, transmission, baked light, environment or mesh emitters. It keeps
+  factor and vertex coverage for masked and blended surfaces. The stage test compares the
+  ray distances and light against the general variant byte for byte. The full two-render
+  `foggySky` fixture passed in 69 seconds with the Mesa cache disabled on the same Lavapipe,
+  with a sampled peak resident set of 1.03 GiB for the test process. The repeat with a populated
+  Mesa cache passed in 4.2 seconds.
+- Next: Compare current Mesa and a physical Vulkan adapter for the mapped, lit and transmitting
+  variants. Measure cold compilation time and peak memory independently from frame execution.
 - Done when: The fixture reaches readback with bounded compiler memory, and any shader change
   preserves the pixels and its cold and warm cost on the supported adapters.
 - Related: std.prism.shaders.103, std.prism.postprocess.018

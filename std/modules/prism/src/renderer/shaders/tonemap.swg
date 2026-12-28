@@ -118,7 +118,7 @@ private func localCell(push: *const TonemapPush, at: S32x2)->F32x4
 }
 
 // Reconstructs local adaptation at this pixel without blending across a strong luminance edge.
-private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x2, pixelLog: f32)->f32
+private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x2, pixelLog, globalLog: f32)->f32
 {
     // A partial last cell samples the last texel instead of its nominal center.
     let metered = push.post.yz
@@ -134,12 +134,14 @@ private func localLuminance(push: *const TonemapPush, fragment, outputSize: F32x
         let corner: S32x2 = [i & 1, i >> 1]
         let cell          = localCell(push, base + corner)
         let spatial       = (corner.x != 0 ? f.x : 1 - f.x) * (corner.y != 0 ? f.y : 1 - f.y)
-        let weight        = spatial * Swag.exp2(-Swag.abs(cell.x - pixelLog) * 2)
+        let difference    = cell.x - pixelLog
+        let weight        = spatial * Swag.exp2(-2 * difference * difference)
         sum   += cell.y * weight
         total += weight
     }
 
-    return total > 1e-30 ? sum / total : bufferAt!{F32x4}(push.exposure)[0].z
+    // The local correction fades to the global meter when the grid has little support for this luminance.
+    return globalLog + (sum - globalLog * total) / Swag.max(total, 0.0625)
 }
 
 // Joins two tangent curves in log exposure space at a linear segment. Anchors the toe at 18 percent gray and reserves 4 percent white
@@ -272,10 +274,11 @@ func presentScene(given: TonemapPush)->F32x4
     var localScale = 1.0_f32
     if push.local != 0
     {
-        let pixelLog = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6))
-        let localLog = localLuminance(push, place, outputSize, pixelLog)
-        let amounts  = Swag.Shader.unpackHalf2x16(push.contrast)
-        let detail   = Swag.Shader.unpackHalf2x16(push.grade[7]).y
+        let pixelLog  = Swag.log2(Swag.max(Swag.vecDot(color, Luminance), 1e-6))
+        let globalLog = bufferAt!{F32x4}(push.exposure)[0].z
+        let localLog  = localLuminance(push, place, outputSize, pixelLog, globalLog)
+        let amounts   = Swag.Shader.unpackHalf2x16(push.contrast)
+        let detail    = Swag.Shader.unpackHalf2x16(push.grade[7]).y
         if detail > 0
         {
             // The camera may have reached its EV limit. Center the local correction on exposed middle gray even when the histogram
@@ -286,7 +289,6 @@ func presentScene(given: TonemapPush)->F32x4
         }
         else
         {
-            let globalLog = bufferAt!{F32x4}(push.exposure)[0].z
             localScale = Swag.exp2(clamp(globalLog - localLog, -2.0_f32, 2.0_f32) * amounts.x)
         }
     }

@@ -36,7 +36,7 @@ func tracedPasses(renderer: *const Renderer, name: string)->u32
 
 // Uploads a scene of one unit cube to `renderer` and renders `frames` frames of it on the
 // recording device at a 4:3 aspect ratio.
-func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24, checkFrameUpload = false)
+func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32, mirrorLast: bool = false, height: u32 = 24, checkFrameUpload = false, width = 0_u32)
 {
     let gpu:       IDevice = device
     var scene:     Scene
@@ -61,7 +61,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    let target = expect gpu.createTarget({width: height * 4 / 3, height: height})
+    let target = expect gpu.createTarget({width: width ? width : height * 4 / 3, height: height})
     defer gpu.destroyTarget(target)
     for frame in frames
     {
@@ -392,6 +392,41 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
             Swag.require(trace < guide and guide < resolve)
         }
     }
+}
+
+// A full DCI 4K frame fits its miss list in a 128 MiB storage range. A tighter
+// limit is checked before reflection passes declare an oversized resource.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 128 * 1024 * 1024
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.resolution.maxPixels  = 0
+    renderer.settings.screenSpace.enabled = true
+    renderer.settings.tracedReflections   = {enabled: true, resolution: .Full}
+    const Width  = 4096_u32
+    const Height = 2160_u32
+    const Bytes  = 16 + cast(u64, Width) * Height * 4
+    renderTracedCube(ref device, ref renderer, 1, height: Height, width: Width)
+    Swag.require(tracedPasses(ref renderer, "traced reflection trace") == 1)
+
+    var checked = false
+    for resource in renderer.graph.resources where resource.name == "reflection screen misses"
+    {
+        Swag.require(resource.bufferDesc.size == Bytes, Format.toString("miss buffer has % bytes, expected %", resource.bufferDesc.size, Bytes))
+        checked = true
+    }
+
+    Swag.require(checked)
+    device.featureSet.maxStorageBufferBytes = Bytes - 1
+    var refused = false
+    catch renderer.tracedReflections.prepare(gpu, renderer.settings.tracedReflections, renderer.settings.screenSpace, Width, Height, false, false)
+    {
+        refused = true
+    }
+
+    Swag.require(refused)
 }
 
 // Without hardware ray queries the compute BVH traces from the first frame.

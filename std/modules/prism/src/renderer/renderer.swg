@@ -171,6 +171,7 @@ struct Renderer
     instanceCullReady:                   Swag.AtomicFlag
     clusterCutReady:                     Swag.AtomicFlag
     instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.swg`: reset and culling, created by the first frame that culls on the GPU.
+    compactInstanceDemandPipeline:       PipelineHandle
     occlusionPyramidPipeline:            PipelineHandle              // `renderer/visibility/shaders/hzb.swg` for the occlusion culling of instances, and of the clusters of the mesh stages, created by the first frame that occludes.
     visibilityInGBuffer:                 bool                        // Capture draw and triangle IDs with the opaque surface.
     visibilityFrame:                     bool                        // Whether the frame draws its opaque surfaces into the visibility buffer.
@@ -531,6 +532,8 @@ impl Renderer
         .device.destroyDescriptor(.defaultEntry)
         .device.destroySampler(.defaultSampler)
         .device.destroyPipeline(.streamDepth)
+        .device.destroyPipeline(.compactInstanceDemandPipeline)
+
         for pipeline in .instanceCullPipelines where pipeline.isValid()
         {
             .device.destroyPipeline(pipeline)

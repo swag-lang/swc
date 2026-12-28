@@ -9,6 +9,7 @@ enum SurfaceParts: u32
     Transmission   = 0x01     // The light that goes through them.
     SharedEmission = 0x02     // Without the emission that only an image can see, for a light that several frames keep.
     FrontOnly      = 0x04     // Nothing but the place, for the back of a surface with one side. See [[TraceSurface.isRejected]].
+    MaterialFactors = 0x08    // The scene has only unmapped, nontransmitting surfaces and no baked irradiance.
 }
 
 // A point of a surface, with its material.
@@ -200,7 +201,8 @@ impl TraceScene
         let emission = material.emission
         let flags    = cast #bit (u32, emission.w)
         let values   = material.surface
-        let textures = material.textures
+        const HasMaps = (Parts & .MaterialFactors) == .None
+        let textures = HasMaps ? material.textures : cast(U32x4, [0, 0, 0, 0])
         let samplers = material.samplers
         let paint    = .vertexColor(triangle.xyz, primitive.w, w)
         var base     = material.base * ((flags & MaterialIgnoresVertexRgb) == 0 ? withAlpha(paint.xyz, 1) : splat4(1))
@@ -209,7 +211,7 @@ impl TraceScene
             base *= .sampleHitMap(textures.x, samplers.x, ref at, primitive.z, flags, MapBaseColor)
         }
 
-        if (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
+        if HasMaps and (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
         {
             result.transmission = .diffuseTransmission(primitive.z, flags, ref at)
         }
@@ -222,7 +224,7 @@ impl TraceScene
         result.roughness    = values.y
         result.specular     = values.w
         result.isUnlit      = (flags & MaterialUnlit) != 0
-        if (flags & MaterialSpecular) != 0
+        if HasMaps and (flags & MaterialSpecular) != 0
         {
             .readSpecular(primitive.z, ref at, ref result)
         }
@@ -236,7 +238,7 @@ impl TraceScene
 
         // The material of a terrain has no map of its own. One place turns the normal, since a second copy would grow every traced
         // shader.
-        let isTerrain     = material.terrainLayers.x != 0
+        let isTerrain     = HasMaps and material.terrainLayers.x != 0
         let isProjected   = isTerrain and material.terrainParameters.y > 0
         var mapped: F32x3 = [0, 0, 1]
         var slopeVariance = 0.0_f32
@@ -268,7 +270,7 @@ impl TraceScene
 
         result.normal    = result.isFront ? normal : -normal
         result.geometric = result.isFront ? geometric : -geometric
-        if not result.isUnlit
+        if HasMaps and not result.isUnlit
         {
             let baked = .frame().irradiance
             if baked.x != 0 and baked.y != 0

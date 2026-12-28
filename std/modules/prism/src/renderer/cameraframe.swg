@@ -41,6 +41,11 @@ struct CameraFrame
     projection:        Matrix4x4
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
+    eye, forward, right: Vector3
+    nearPlane:         f32
+    farPlane:          f32         // Far clip distance, or the finite effects distance of an infinite projection.
+    lodPixels:         f32         // Output pixels per scene unit at depth one.
+    explicitCamera:    bool        // Whether the projection came directly from the host.
     lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.
     planes:            CullPlanes
     resolution:        DynamicResolution     // The render scale, from the frames before, then the frame's own.
@@ -86,28 +91,49 @@ impl CameraFrame
 
     // Prepares the projections and the culling planes of the frame, which [[CameraFrame.follow]]
     // or [[CameraFrame.followFrame]] started.
-    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool)
+    mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool,
+                explicitCamera: maybe *const RenderCamera = null) fail
     {
+        .explicitCamera = explicitCamera != null
+        if explicitCamera
+        {
+            try explicitCamera.configure(me)
+        }
+        else
+        {
+            let range = camera.depthRange()
+            .eye        = camera.position()
+            .forward    = (camera.target - .eye).normalized()
+            .right      = .forward.cross({0, 1, 0}).normalized()
+            .view       = camera.viewMatrix()
+            .projection = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
+            .nearPlane  = range.nearPlane
+            .farPlane   = range.farPlane
+            .lens       = camera.isOrthographic() ? {range.nearPlane, range.farPlane - range.nearPlane} : {}
+            .lodPixels  = Renderer.viewPixels(camera, .outputHeight)
+        }
+
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
         if resolution.dynamic and resolution.targetMs > 0
         {
-            .resolution.observeCamera(camera)
+            if explicitCamera
+            {
+                let distance = Math.max(.nearPlane, 1)
+                let height = 2 / .projection.m[1, 1]
+                let fov = .lens.y != 0 ? height / distance : 2 * Math.atan(height * 0.5)
+                .resolution.observePose(.eye, -.forward, .right, distance, fov)
+            }
+            else
+            {
+                .resolution.observeCamera(camera)
+            }
         }
 
         .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
         .width            = size.width
         .height           = size.height
-        .view             = camera.viewMatrix()
-        .projection       = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
         .outputProjection = .view.multiplied(.projection)
-        .lens             = {}
-        if camera.isOrthographic()
-        {
-            let range = camera.depthRange()
-            .lens = {range.nearPlane, range.farPlane - range.nearPlane}
-        }
-
         .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves
@@ -147,6 +173,17 @@ impl CameraFrame
         }
 
         .planes = CullPlanes.from(.viewProjection)
+    }
+
+    mtd const isOrthographic()->bool => .lens.y != 0
+
+    // Bounds the near-plane corners by the sum of their maximum offsets along each axis.
+    mtd const nearSectionExtent()->f32
+    {
+        let shift = projectionShift(.projection)
+        let across = (1 + Math.abs(shift.x)) / .projection.m[0, 0]
+        let up     = (1 + Math.abs(shift.y)) / .projection.m[1, 1]
+        return .nearPlane + (.isOrthographic() ? 1 : .nearPlane) * (across + up)
     }
 
     // Both the screen lighting and shutter blur use the opaque depth and motion of the view.

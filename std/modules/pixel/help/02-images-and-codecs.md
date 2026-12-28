@@ -159,7 +159,7 @@ these buffers and the lookup table. The returned host image is published after a
 Auto with a profile includes each tile submission in its estimate and can restart from the source
 on CPU after a GPU failure. The trace reports tile count and peak requested tile buffer bytes.
 
-The headless `pixel-compute.swgs` example runs this sequence with an explicit placement
+The headless `pixel-compute-batch.swgs` example runs this sequence with an explicit placement
 policy and checks it against native processing. Run it in Auto or require compatible hardware.
 
 ```text

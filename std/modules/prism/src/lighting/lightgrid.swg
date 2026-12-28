@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // The camera a [[Prism.LightGrid]] is built for.
 //
-// The grid divides the view frustum of a perspective `projection` into clusters: tiles of the
+// The grid divides the view frustum of `projection` into clusters: tiles of the
 // `width` by `height` pixel viewport, by slices of view depth spaced logarithmically from
 // `nearPlane` to `farPlane`.
 struct LightView
@@ -12,7 +12,7 @@ struct LightView
     public
     {
         view:       Matrix4x4     // World to camera space, for row vectors; the camera looks along -Z.
-        projection: Matrix4x4     // Perspective projection of the camera.
+        projection: Matrix4x4     // Perspective or orthographic projection, including any lens shift.
         nearPlane:  f32 = 0.1     // Distance of the near clip plane, positive.
         farPlane:   f32 = 100     // Distance of the far clip plane, beyond `nearPlane`.
         width:      u32 = 1       // Viewport width in pixels.
@@ -55,6 +55,7 @@ internal struct LightViewport
     tanX:         f32      // Half width at depth one, at every depth for orthographic views.
     tanY:         f32      // Half height at depth one, at every depth for orthographic views.
     orthographic: bool
+    shift:        Vector2  // Offset added to clip XY before projecting the tile bounds back into the view.
     cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
 }
 
@@ -75,12 +76,22 @@ internal impl LightViewport
                 tanX: 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6),
                 tanY: 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6),
                 orthographic: view.projection.m[2, 3] == 0,
+                shift: projectionShift(view.projection),
                 cutoff: cutoff}
     }
 
     // Returns how many times wider the view is at `depth` than at depth one.
     #[Swag.Inline]
     mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
+
+    // Returns the two enclosing axis intervals of a slice, in the space of the view.
+    mtd const slabAxes(near, far: f32)->struct {x, y: Vector2}
+    {
+        let first = .spread(near)
+        let last  = .spread(far)
+        return {axisBounds(-1, 1, .tanX, .shift.x, first, last),
+                axisBounds(-1, 1, .tanY, .shift.y, first, last)}
+    }
 
     // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
     // one-sided light, and whether it can reach the viewport.
@@ -129,19 +140,42 @@ internal impl LightViewport
         let nearest  = result.center.z - result.radius
         let farthest = result.center.z + result.radius
         result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
-        if result.visible
+        if not result.visible
         {
-            let spread = .spread(Math.min(farthest, .view.farPlane))
-            // Bound all the overlapping slices by the widest screen rectangle. Leave a small
-            // margin for the rounding of slice depths and for the per-slice perspective divide.
+            return result
+        }
+
+        let end = Math.min(farthest, .view.farPlane)
+        if .shift.x == 0 and .shift.y == 0
+        {
+            let spread = .spread(end)
             let xLimit = .tanX * spread * (1 + 1e-6)
             let yLimit = .tanY * spread * (1 + 1e-6)
             result.onScreen = Math.abs(result.center.x) - result.radius <= xLimit and
                               Math.abs(result.center.y) - result.radius <= yLimit
+            return result
         }
 
+        // The shifted slab can lie entirely to one side of the optical axis. Keep a margin
+        // for the rounding of slice depths and of the per-slice divide.
+        let slab    = .slabAxes(Math.max(nearest, .view.nearPlane), end)
+        let padding = .spread(end) * 1e-6
+        let xReach  = result.radius + .tanX * padding * (1 + Math.abs(.shift.x))
+        let yReach  = result.radius + .tanY * padding * (1 + Math.abs(.shift.y))
+        result.onScreen = result.center.x + xReach >= slab.x.x and
+                          result.center.x - xReach <= slab.x.y and
+                          result.center.y + yReach >= slab.y.x and
+                          result.center.y - yReach <= slab.y.y
         return result
     }
+}
+
+// The extreme view coordinates occur on either depth face of the slab.
+private func axisBounds(low, high, tangent, shift, near, far: f32)->Vector2
+{
+    let first = (low + shift) * tangent
+    let last  = (high + shift) * tangent
+    return {Math.min(first * near, first * far), Math.max(last * near, last * far)}
 }
 
 // What one slice job produces: the lights of each of its clusters, cluster after cluster.
@@ -803,13 +837,11 @@ internal impl LightGrid
     // The widened bounds of unbounded lights can cover the entire view. Share that exact list.
     mtd shareFullView()->bool
     {
-        let span   = .spread(.view.farPlane)
-        let width  = .tanX * span
-        let height = .tanY * span
+        let slab = .slabAxes(.view.nearPlane, .view.farPlane)
         var count = 0_u32
         for bound in .bounds where bound.onScreen
         {
-            if not coversTiles(bound, width, height, .view.nearPlane, .view.farPlane)
+            if not coversTiles(bound, slab.x, slab.y, .view.nearPlane, .view.farPlane)
             {
                 return false
             }
@@ -839,7 +871,7 @@ internal impl LightGrid
 
     // A view slab encloses every tile box at those depths. Test its farthest corner from
     // the center to prove full coverage without visiting individual tiles.
-    func coversTiles(bound: *const LightBound, width, height, near, far: f32)->bool
+    func coversTiles(bound: *const LightBound, x, y: Vector2, near, far: f32)->bool
     {
         if bound.rangeBound or not bound.plane.isZero()
         {
@@ -847,7 +879,8 @@ internal impl LightGrid
         }
 
         let center = bound.center
-        let corner = Vector3{Math.abs(center.x) + width, Math.abs(center.y) + height,
+        let corner = Vector3{Math.max(Math.abs(center.x - x.x), Math.abs(center.x - x.y)),
+                             Math.max(Math.abs(center.y - y.x), Math.abs(center.y - y.y)),
                              Math.max(Math.abs(center.z - near), Math.abs(center.z - far))}
         return corner.lengthSquared() < bound.radius * bound.radius
     }
@@ -879,11 +912,11 @@ internal impl LightGrid
     #[Swag.Inline]
     func tile(ndc: f32, count: u32)->u32 => cast(u32, Math.clamp(Math.floor((ndc + 1) * 0.5 * count), 0, cast(f32, count - 1)))
 
-    func tileBounds(tile, count: u32, tangent, near, far: f32)->Vector2
+    func tileBounds(tile, count: u32, tangent, shift, near, far: f32)->Vector2
     {
-        let low  = (cast(f32, tile) / count * 2 - 1) * tangent
-        let high = (cast(f32, tile + 1) / count * 2 - 1) * tangent
-        return {Math.min(low * near, low * far), Math.max(high * near, high * far)}
+        let low  = cast(f32, tile) / count * 2 - 1
+        let high = cast(f32, tile + 1) / count * 2 - 1
+        return axisBounds(low, high, tangent, shift, near, far)
     }
 
     // Finds the view-space bounds of the tiles of slice `sliceIndex`, and the rectangle of tiles
@@ -900,21 +933,19 @@ internal impl LightGrid
         slice.edges.resize(.tilesX + .tilesY)
         for x in .tilesX
         {
-            slice.edges[x] = tileBounds(x, .tilesX, .tanX, .spread(near), .spread(far))
+            slice.edges[x] = tileBounds(x, .tilesX, .tanX, .shift.x, .spread(near), .spread(far))
         }
 
         for y in .tilesY
         {
-            slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, .spread(near), .spread(far))
+            slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, .shift.y, .spread(near), .spread(far))
         }
 
-        let span   = .spread(far)
-        let width  = .tanX * span
-        let height = .tanY * span
+        let slab = .slabAxes(near, far)
         slice.shared = not slice.lights.isEmpty()
         for index in slice.lights
         {
-            if not coversTiles(ref .bounds[index], width, height, near, far)
+            if not coversTiles(ref .bounds[index], slab.x, slab.y, near, far)
             {
                 slice.shared = false
                 break
@@ -946,10 +977,10 @@ internal impl LightGrid
             {
                 a = .spread(a)
                 b = .spread(b)
-                let minX = Math.min((c.x - r) / (a * .tanX), (c.x - r) / (b * .tanX))
-                let maxX = Math.max((c.x + r) / (a * .tanX), (c.x + r) / (b * .tanX))
-                let minY = Math.min((c.y - r) / (a * .tanY), (c.y - r) / (b * .tanY))
-                let maxY = Math.max((c.y + r) / (a * .tanY), (c.y + r) / (b * .tanY))
+                let minX = Math.min((c.x - r) / (a * .tanX), (c.x - r) / (b * .tanX)) - .shift.x
+                let maxX = Math.max((c.x + r) / (a * .tanX), (c.x + r) / (b * .tanX)) - .shift.x
+                let minY = Math.min((c.y - r) / (a * .tanY), (c.y - r) / (b * .tanY)) - .shift.y
+                let maxY = Math.max((c.y + r) / (a * .tanY), (c.y + r) / (b * .tanY)) - .shift.y
                 if maxX < -1 or minX > 1 or maxY < -1 or minY > 1
                 {
                     slice.rects[index] = NoTiles

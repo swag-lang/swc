@@ -204,12 +204,11 @@ internal impl Renderer
                 }
             }
 
-            let camera  = request.camera
-            let eye     = camera.position()
-            let forward = (camera.target - eye).normalized()
+            let eye     = frame.eye
+            let forward = frame.forward
             renderer.lodEye    = eye
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
-            renderer.lodPixels = viewPixels(camera, frame.outputHeight)
+            renderer.lodPixels = frame.lodPixels
             renderer.applyWorldMaterials(world)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
@@ -475,8 +474,8 @@ private impl Renderer
                 items = .streamVisible.toSlice()
             }
 
-            let eye   = request.camera.position()
-            let scale = viewPixels(request.camera, frame.outputHeight)
+            let eye   = frame.eye
+            let scale = frame.lodPixels
             .viewSlots.clear()
             .viewSlots.reserve(request.textures.count)
             for binding in request.textures

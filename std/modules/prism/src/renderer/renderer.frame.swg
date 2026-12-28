@@ -32,6 +32,10 @@ impl Renderer
     mtd renderPicking(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
         => try .renderPickingPrepared(world, null, {camera: camera, target: target, settings: .settings, background: background, overlays: overlays})
 
+    // Uses an explicit host camera for the render and for the picking snapshot.
+    mtd renderPicking(world: *const RenderWorld, camera: RenderCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = [])->PickingBuffer fail
+        => try .renderPickingPrepared(world, null, {explicitCamera: ref camera, target: target, settings: .settings, background: background, overlays: overlays})
+
     // Renders `request` as [[Prism.Renderer.render]] does, after `prepareWorld` brought `world` up
     // to date as the first job of the frame's graph. The frame takes the settings of `request`.
     //
@@ -66,15 +70,14 @@ impl Renderer
     // [[Prism.Renderer.renderPrepared]] runs them.
     internal mtd renderPickingPrepared(world: *const RenderWorld, prepareWorld: maybe func||(Threading.TaskJob) fail, request: RenderView, prepareScene: maybe func||(Threading.TaskJob) fail = null, viewDemandOnly = false)->PickingBuffer fail
     {
-        let camera = request.camera
-        let desc   = try .device.targetDesc(request.target)
+        let desc = try .device.targetDesc(request.target)
         try .renderFrame(world, request, desc, true, prepareWorld, prepareScene: prepareScene, viewDemandOnly: viewDemandOnly)
         let reading = .frameProfiler.beginWait("picking readback")
         defer .frameProfiler.endJob(reading)
-        let projection = camera.viewMatrix().multiplied(camera.projectionMatrix(cast(f32, desc.width) / desc.height))
+        let projection = .frameSlots[.frameSlot].camera.outputProjection
         var readback   = try .device.readTargetTexels(.pickingTarget)
         return PickingBuffer{width: desc.width, height: desc.height, texels: #move readback.bytes,
-                             generations: world.generations, inverseViewProjection: projection.inverted()}
+                             generations: world.generations, lifetime: world.lifetime, inverseViewProjection: projection.inverted()}
     }
 
     // Renders just the tile containing an in-bounds output pixel. The tile origin is aligned to
@@ -98,7 +101,7 @@ impl Renderer
 
         let index = ((row - bottom) * TileSize + x - left) * 4
         let pixel = cast([*] const f32, texels.storage()) + index
-        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), projection.inverted())
+        return decodePickingHit(pixel, x, y, width, height, world.generations.toSlice(), world.lifetime, projection.inverted())
     }
 
     // Reads depth, shading normal and albedo without applying the view's lighting or tone mapping.
@@ -214,23 +217,27 @@ impl Renderer
 
 internal impl Renderer
 {
-    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter)->Threading.TaskNode
+    func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter, cameraPrepared = false)->Threading.TaskNode
         where result from graph
         where frame.clusterSeeds keeps filter
         where ends graph
     {
         let body = func|request, frame, features, lighting|(_: Threading.TaskJob) fail
         {
-            frame.prepare(request.camera, ref request.settings, deref features, lighting)
+            try frame.prepare(request.camera, ref request.settings, deref features, lighting, request.explicitCamera)
         }
 
-        let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
-        let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
         frame.gpuCulling   = filter.active
         frame.gpuClusters  = filter.clusters
         frame.clusterSeeds = filter.seeds
         let cull = state.culling.schedule(graph, world, ref frame.planes, items, ref state.frameProfiler, viewCount, filter)
-        graph.precede(prepare, cull)
+        if not cameraPrepared
+        {
+            let useWorkers = viewCount > 1 or world.slotCount() >= RenderWorld.CullBatch * 2
+            let prepare    = useWorkers ? graph.add(body) : graph.addCaller(body)
+            graph.precede(prepare, cull)
+        }
+
         return cull
     }
 
@@ -301,18 +308,17 @@ internal impl Renderer
     // camera of its light grid and the retention of its shadow views, leaving in `viewPreparation`
     // what the jobs of the preparation read. It reads the settings, and writes nothing the passes
     // of the frame before read.
-    mtd beginPreparation(request: *const RenderView, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
+    mtd beginPreparation(world: *const RenderWorld, cameraFrame: *const CameraFrame, bounds: maybe *const Bounds)
     {
         let preparing = .frameProfiler.beginJob("Prepare camera and lighting")
         defer .frameProfiler.endJob(preparing)
 
         let neutral = .settings.neutralLighting
-        let camera  = request.camera
-        let eye     = camera.position()
+        let eye     = cameraFrame.eye
 
         // The headlight comes from above and to the left of the viewer, wherever it stands.
-        let forward = (camera.target - eye).normalized()
-        let right   = forward.cross({0, 1, 0}).normalized()
+        let forward = cameraFrame.forward
+        let right   = cameraFrame.right
         let up      = right.cross(forward)
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
 
@@ -329,9 +335,8 @@ internal impl Renderer
         frame.exposure = [exposure, neutral ? 1_f32 : 0_f32, exposure > 0 ? 1 / exposure : 0, 0]
 
         prepared.lightingBounds = bounds ? deref bounds : Bounds{}
-        let range = camera.depthRange()
-        prepared.lightView = {view: cameraFrame.view, projection: cameraFrame.projection, nearPlane: range.nearPlane,
-                              farPlane: range.farPlane, width: cameraFrame.width, height: cameraFrame.height,
+        prepared.lightView = {view: cameraFrame.view, projection: cameraFrame.projection, nearPlane: cameraFrame.nearPlane,
+                              farPlane: cameraFrame.farPlane, width: cameraFrame.width, height: cameraFrame.height,
                               exposure: .settings.exposure.scale}
 
         prepared.fogShadows = cameraFrame.screenSpace and
@@ -343,11 +348,14 @@ internal impl Renderer
         // casters the streaming changed are drawn again ([[retainSettledShadows]]).
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
-        prepared.retainShadows   = .activeView.isValid() ? .shadows.retainsStaticWorld : .retainShadowAtlas
-        if not prepared.retainShadows
+        if not .activeView.isValid()
         {
-            .shadows.retainedViews = 0
+            // The frame now holds its final world. Compare it to the atlas before choosing this
+            // frame's shadow draws, including when a hand-off switched the world being drawn.
+            .shadows.retainStaticWorld(world, .retainShadowAtlas)
         }
+
+        prepared.retainShadows = .shadows.retainsStaticWorld
     }
 
     // Prepares the environment, the probe volume and the screen-space view of a view whose
@@ -367,6 +375,13 @@ internal impl Renderer
             {
                 .adoptOcclusionPyramid(device)
             }
+        }
+
+        if .viewState.worldLifetime != world.lifetime
+        {
+            .viewState.restart()
+            .graph.resetHistories()
+            .viewState.worldLifetime = world.lifetime
         }
 
         scope
@@ -409,7 +424,8 @@ internal impl Renderer
                                      .settings.exposure.scale,
                                      cameraFrame.jitter,
                                      cameraFrame.jitterPhases,
-                                     cameraFrame.lens)
+                                     cameraFrame.lens,
+                                     projectionShift(cameraFrame.projection))
             prepared.frame.lens.z = .temporal.previousLens.x
             prepared.frame.lens.w = .temporal.previousLens.y
             try .screenSpace.prepare(.device)
@@ -519,7 +535,7 @@ internal impl Renderer
 
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
     // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
-    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
+    mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot, submission: maybe *ViewSubmission = null) fail
         where ends .graph
     {
         var published = false
@@ -530,6 +546,11 @@ internal impl Renderer
             for ticket in .graph.submissions()
             {
                 .frames.track(ticket)
+                if submission
+                {
+                    submission.tickets[cast(u32, ticket.queue)] = ticket
+                }
+
                 if ticket.queue == .Graphics
                 {
                     graphics = ticket
@@ -548,6 +569,10 @@ internal impl Renderer
         defer #fail .graph.release(.device)
         try .graph.endExecution(.device, recorders)
         published = true
+        if submission
+        {
+            submission.status = .Submitted
+        }
     }
 }
 
@@ -668,7 +693,7 @@ private impl Renderer
 
         // The preparation of the frame's draws begins once the frame before has declared its
         // passes: on the calling thread, which waits for that, when it may run beside them.
-        let beginPreparation = func|renderer, previous, slot, input, frame|(_: Threading.TaskJob) fail
+        let beginPreparation = func|renderer, world, previous, slot, frame|(_: Threading.TaskJob) fail
         {
             if slot.early
             {
@@ -683,7 +708,7 @@ private impl Renderer
                 renderer.shadows.retainedViews = 0
             }
 
-            renderer.beginPreparation(input, frame, ref slot.bounds)
+            renderer.beginPreparation(world, frame, ref slot.bounds)
         }
 
         let begin = slot.early ? graph.addCaller(beginPreparation) : jobs.device(beginPreparation)

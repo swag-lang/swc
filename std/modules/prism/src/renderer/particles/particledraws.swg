@@ -82,7 +82,7 @@ impl Renderer
             return {}
         }
 
-        let forward = (d.camera.target - d.eye).normalized()
+        let forward = d.cameraFrame.forward
         var bounds: Bounds
         for ref sprite, index in sprites where sprite.color.w > 0
         {
@@ -181,7 +181,7 @@ private func ribbonSide(direction, toward, fallback: Vector3)->Vector3
 
 private func ribbonOffset(point: *const ParticleTrailPoint, incoming, outgoing: Vector3, d: *const ViewDraw, forward, right: Vector3)->Vector3
 {
-    let toward = d.camera.isOrthographic() ? -forward : (d.eye - point.position).normalizedOrZero()
+    let toward = d.cameraFrame.isOrthographic() ? -forward : (d.eye - point.position).normalizedOrZero()
     let before = ribbonSide(incoming, toward, right)
     let after  = ribbonSide(outgoing, toward, before)
     let join   = before + after

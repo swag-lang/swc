@@ -535,7 +535,9 @@ internal impl ShadowMaps
             let cascades   = Math.min(settings.cascadeCount, 4)
             let near       = grid.view.nearPlane
             let far        = settings.cascadeDistance > near ? Math.min(settings.cascadeDistance, grid.view.farPlane) : grid.view.farPlane
-            let slope      = grid.tanX * grid.tanX + grid.tanY * grid.tanY
+            let wide       = grid.tanX * (1 + Math.abs(grid.shift.x))
+            let high       = grid.tanY * (1 + Math.abs(grid.shift.y))
+            let slope      = wide * wide + high * high
             let eye        = grid.view.view.inverted().transformPoint({})
             let firstSplit = cascadeSplit(near, far, 1.0 / cascades, settings.cascadeSplit)
             .followCascadeEye(eye, sliceReach(near, firstSplit, slope))
@@ -892,8 +894,10 @@ private impl ShadowMaps
         let toWorld = grid.view.view.inverted()
 
         // An orthographic view shows the same width at every depth: its levels surround its middle.
-        let middle = grid.orthographic ? (grid.view.nearPlane + grid.view.farPlane) * -0.5 : 0_f32
-        let camera = VirtualCamera{eye: toWorld.transformPoint({0, 0, middle}),
+        let middle = grid.orthographic ?
+            Vector3{grid.shift.x * grid.tanX, grid.shift.y * grid.tanY, (grid.view.nearPlane + grid.view.farPlane) * -0.5} :
+            Vector3.Zero
+        let camera = VirtualCamera{eye: toWorld.transformPoint(middle),
                                    forward: toWorld.transformDirection({0, 0, -1}).normalized(),
                                    pixelScale: 2 * grid.tanY / Math.max(cast(f32, grid.view.height), 1),
                                    nearPlane: grid.view.nearPlane,
@@ -901,6 +905,7 @@ private impl ShadowMaps
                                    toWorld: toWorld,
                                    tanX: grid.tanX,
                                    tanY: grid.tanY,
+                                   shift: grid.shift,
                                    gridScale: virtual.outputHeight ? 2 * grid.tanY / cast(f32, virtual.outputHeight) : 0,
                                    orthographic: grid.orthographic}
         .virtual.lateReach = virtual.lateReach
@@ -1089,16 +1094,19 @@ private impl ShadowMaps
         .requests.reserve(grid.bounds.count)
         let width  = cast(f32, grid.view.width)
         let height = cast(f32, grid.view.height)
-        for bound, index in grid.bounds where bound.visible
+        let centered = grid.shift.isZero()
+        for bound, index in grid.bounds where bound.visible and (centered or bound.onScreen)
         {
-            // Outside the view, the light shows nothing its shadows could change.
-            let c     = bound.center
-            let wideX = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanX * grid.tanX)
-            let wideY = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanY * grid.tanY)
-            let depth = grid.spread(c.z)
-            if Math.abs(c.x) > depth * grid.tanX + wideX or Math.abs(c.y) > depth * grid.tanY + wideY
+            let c = bound.center
+            if centered
             {
-                continue
+                let wideX = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanX * grid.tanX)
+                let wideY = grid.orthographic ? bound.radius : bound.radius * Math.sqrt(1 + grid.tanY * grid.tanY)
+                let depth = grid.spread(c.z)
+                if Math.abs(c.x) > depth * grid.tanX + wideX or Math.abs(c.y) > depth * grid.tanY + wideY
+                {
+                    continue
+                }
             }
 
             // The pixels its sphere spans, the whole screen once the camera is inside it.

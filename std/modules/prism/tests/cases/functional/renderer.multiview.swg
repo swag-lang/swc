@@ -133,6 +133,17 @@ using Core, Core.Math
     Swag.require(Math.abs(b.temporal.previousViewProjection.m[0, 0] - sideProjection.m[0, 0]) < 1e-5)
     Swag.require(renderer.settings.samples == 4)
 
+    // A changed render world may contain identical slot generations and render sizes.
+    var other: RenderWorld
+    other.extract(ref scene)
+    let instance = world.instanceOf(0)
+    Swag.require(instance.slot == other.instanceOf(0).slot and instance.generation == other.instanceOf(0).generation)
+    other.setTransform(other.instanceOf(0), Matrix4x4.createTranslation({0.1, 0, 0}))
+    expect renderer.renderViews(ref other, views)
+    Swag.require(not a.temporal.valid and not a.temporal.outputValid and not b.temporal.valid)
+    expect renderer.renderViews(ref other, views)
+    Swag.require(a.temporal.valid and b.temporal.valid)
+
     expect renderer.resetView(views[1].view)
     Swag.require(a.temporal.valid and not b.temporal.valid)
     let stale = views[0].view
@@ -401,6 +412,143 @@ impl IRenderOverlay for SlotOverlay
     left.failDraw = false
     expect renderer.renderViews(ref world, views)
     Swag.require(right.threadId == callerId)
+}
+
+// Only the successful prefix is usable when the next view fails during recording.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let scene           = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var settings: RenderSettings
+    settings.samples = 1
+    settings.screenSpace.enabled = true
+    settings.screenSpace.antiAliasing.enabled = true
+
+    let first = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    defer gpu.destroyTarget(first)
+    let second = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    defer gpu.destroyTarget(second)
+    let third = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(third)
+    let deadSource = expect gpu.createTarget({width: 16, height: 16, sampled: true})
+    gpu.destroyTarget(deadSource)
+    let inputsA:         [1] ViewTexture    = [{material: 0, target: first}]
+    let inputsB:         [1] ViewTexture    = [{material: 0, target: second}]
+    let stale:           [1] ViewTexture    = [{material: 0, target: deadSource}]
+    var failing = SlotOverlay{failDraw: true}
+    var skipped:         SlotOverlay
+    let failingOverlays: [1] IRenderOverlay = [ref failing]
+    let skippedOverlays: [1] IRenderOverlay = [ref skipped]
+    var views:           [3] RenderView     = [
+        {view: renderer.createView(), camera: camera, target: first, settings: settings},
+        {view: renderer.createView(), camera: camera, target: second, settings: settings, textures: inputsA, overlays: failingOverlays},
+        {view: renderer.createView(), camera: camera, target: third, settings: settings, textures: inputsB, overlays: skippedOverlays}]
+    var reports: [3] ViewSubmission
+    expect renderer.renderViews(ref world, views[until 1])
+    let before = device.batches.count
+
+    requireError(try renderer.renderViews(ref world, views, reports[until 1]), Errors.BadParameterError)
+    views[1].textures = inputsB
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError)
+    views[1].textures = stale
+    requireError(try renderer.renderViews(ref world, views, reports))
+    Swag.require(device.batches.count == before and reports[0].status == .Skipped)
+
+    views[1].textures = inputsA
+    requireError(try renderer.renderViews(ref world, views, reports), Errors.BadParameterError)
+    Swag.require(reports[0].status == .Submitted and
+                 reports[1].status == .Failed and
+                 reports[2].status == .Skipped)
+    let graphics = reports[0].tickets[cast(u32, QueueKind.Graphics)]
+    var draw: SubmitTicket
+    for ref batch in device.batches.toSlice()[before until]
+    {
+        for ref list in device.submissions.toSlice()[batch.first until batch.first + batch.count]
+        {
+            for command in list.commands where command.kind == .BeginPass
+            {
+                Swag.require(command.target.id != second.id and command.target.id != third.id)
+                if command.target.id == first.id
+                {
+                    draw = batch.ticket
+                }
+            }
+        }
+    }
+
+    Swag.require(draw.isValid() and graphics.queue == draw.queue and graphics.value >= draw.value)
+    Swag.require(skipped.threadId == 0)
+    for ticket in reports[1].tickets
+    {
+        Swag.require(not ticket.isValid(), "the overlay failed before the graph submitted")
+    }
+
+    let state = unwrap renderer.stateOf(views[0].view)
+    Swag.require(state.temporal.valid)
+    let snapshot = state.temporal.frameIndex
+    failing.failDraw = false
+    expect renderer.renderViews(ref world, views[1 until], reports[1 until])
+    Swag.require(reports[1].status == .Submitted and reports[2].status == .Submitted and skipped.threadId != 0)
+    Swag.require(state.temporal.valid and state.temporal.frameIndex == snapshot)
+
+    // Reusing the output storage after a preflight error clears old tickets and results.
+    views[1].textures = stale
+    requireError(try renderer.renderViews(ref world, views, reports))
+    for report in reports
+    {
+        Swag.require(report.status == .Skipped)
+        for ticket in report.tickets
+        {
+            Swag.require(not ticket.isValid())
+        }
+    }
+}
+
+struct SubmissionPass {}
+
+impl IRenderPass for SubmissionPass
+{
+    mtd impl record(_: *const RenderGraph, _: *CommandList, _: GraphItems) {}
+}
+
+// A device can accept compute work before rejecting the graphics batch of the same view.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    let desc = BufferDesc{size: 256, usage: .Storage}
+    let buffer = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(buffer)
+    let graph = ref renderer.graph
+    graph.begin()
+    let intermediate = graph.createBuffer("intermediate", desc)
+    let output = graph.importBuffer("output", buffer)
+    let produce = graph.addPass("prepare", .Compute, .Compute)
+    graph.write(produce, intermediate)
+    let consume = graph.addPass("consume", .Compute)
+    graph.read(consume, intermediate)
+    graph.write(consume, output)
+
+    var pass: SubmissionPass
+    let recorders: [2] IRenderPass = [ref pass, ref pass]
+    let pieces = expect renderer.beginViewExecution(recorders, null)
+    graph.recordPieces(pieces, recorders)
+    let before = device.batches.count
+    device.submissionQuota = before + 1
+    var report = ViewSubmission{status: .Failed}
+    requireError(try renderer.endViewExecution(recorders, submission: ref report), Swag.SystemError)
+    Swag.require(device.batches.count == before + 1 and report.status == .Failed)
+    let partial = report.tickets[cast(u32, QueueKind.Compute)]
+    Swag.require(partial.isValid() and partial.queue == .Compute and partial.value == device.batches[before].ticket.value)
+    Swag.require(not report.tickets[cast(u32, QueueKind.Graphics)].isValid())
 }
 
 // Views drawn in turn prepare, record and submit as jobs of the batch's graph, as the frames of a

@@ -1,54 +1,26 @@
-/*
-Runs a headless Pixel image chain. Use the cpu or gpu script argument to force placement.
-Auto works without a Vulkan installation. A forced GPU run borrows one device for every stage.
-The GPU keeps intermediate pixels on the device until the batch returns.
-*/
-
 #import("pixel", location: "swag@std")
 
-using Core, Pixel, Swag
+using Pixel
 
 #main
 {
-    let placement: ComputePlacement = Env.hasArgument("gpu") ? .Gpu : Env.hasArgument("cpu") ? .Cpu : .Auto
-    let device = placement == .Gpu ? try Gpu.VulkanDevice.open({requireHardwareCompute: true, validation: Env.variable("SWAG_GPU_VALIDATION") == "1"}) : null
-    defer
+    // Image storage starts with the bottom row. Crop takes top-left coordinates.
+    let samples: [8] u8 = [1, 2, 3, 4, 0, 10, 100, 255]
+    var image = Image.create(4, 2, .Gray8, samples)
+    image.crop(1, 0, 2, 1)
+    image.resize(4, 3)
+    image.invert()
+
+    Swag.require(image.width == 4 and image.height == 3)
+    for row in 3
     {
-        if let opened = device
-        {
-            Gpu.VulkanDevice.close(opened)
-        }
+        let offset = 4 * row
+        Swag.require(image.pixels[offset] == 245 and image.pixels[offset + 1] == 245)
+        Swag.require(image.pixels[offset + 2] == 155 and image.pixels[offset + 3] == 155)
     }
 
-    var source = Image.create(17, 9, .RGBA8)
-    for i in source.pixels.count
-    {
-        source.pixels[i] = cast #wrap(u8, 151 * i + 37)
-    }
-
-    var batch: ImageBatch
-    batch.crop(2, 1, 12, 7)
-    batch.resize(19, 11)
-    batch.gamma(2.2)
-    let reference = try batch.runWithHistogram(ref source, placement: .Cpu)
-    let actual    = try batch.runWithHistogram(ref source, placement: placement, device: device)
-    Swag.require(actual.image.width == 19 and actual.image.height == 11)
-    Swag.require(Slice.equals(actual.image.pixels.toSlice(), reference.image.pixels.toSlice()))
-    Swag.require(actual.histogram.pixelCount == reference.histogram.pixelCount)
-    for channel, index in actual.histogram.channels
-    {
-        Swag.require(Slice.equals(channel.bins.toSlice(), reference.histogram.channels[index].bins.toSlice()))
-    }
-    if placement != .Auto
-    {
-        Swag.require(actual.placement == placement)
-    }
-
-    if let opened = device
-    {
-        let gpu: Gpu.IDevice = opened
-        Console.printf("device=%\n", gpu.features().name)
-        Swag.require(opened.stats().validationMessages == 0)
-    }
-    Console.printf("placement=% pixels=%\n", actual.placement, actual.histogram.pixelCount)
+    let histogram = image.histogram()
+    let gray      = histogram.channel(.Luminance)
+    Swag.require(histogram.pixelCount == 12 and gray.count == 12)
+    Swag.require(gray.bins[155] == 6 and gray.bins[245] == 6)
 }

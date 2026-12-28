@@ -363,7 +363,7 @@ func drawEmissive!{Mode: TraceMode}(push: EmissivePush)
     let size      = cast(F32x2, push.params.xy)
     let center    = cast(F32x2, pixel) + 0.5
     let origin    = frame.unproject(center, size, -1)
-    let direction = normalize(frame.unproject(center, size, 1) - origin)
+    let direction = frame.rayDirection(center, size, origin)
     var random    = TraceRandom.of(pixel, push.params.z, 0)
     var tracer    = Tracer!{Mode}{scene: scene}
     var s: TraceSurface

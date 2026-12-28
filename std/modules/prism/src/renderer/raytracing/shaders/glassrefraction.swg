@@ -35,7 +35,7 @@ private func traceExit!{Mode: TraceMode}(push: *const GlassRefractionPush, pixel
     let size      = cast(F32x2, push.size)
     let at        = cast(F32x2, pixel) + 0.5
     var origin    = frame.unproject(at, size, -1)
-    let direction = normalize(frame.unproject(at, size, 1) - origin)
+    let direction = frame.rayDirection(at, size, origin)
     var reach     = Far
     if paneDepth < 1
     {

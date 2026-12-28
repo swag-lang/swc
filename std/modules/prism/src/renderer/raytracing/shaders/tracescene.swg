@@ -102,6 +102,14 @@ impl TraceFrame
         let point = transform(.inverseViewProjection, [ndc.x, ndc.y, depth, 1])
         return point.xyz / point.w
     }
+
+    // Returns the direction from the near-plane origin, including projections whose far boundary is at infinity.
+    mtd const rayDirection(pixel, size: F32x2, origin: F32x3)->F32x3
+    {
+        let ndc = pixel / size * 2 - 1
+        let far = transform(.inverseViewProjection, [ndc.x, ndc.y, 1, 1])
+        return normalize(far.xyz - origin * far.w)
+    }
 }
 
 impl TraceScene

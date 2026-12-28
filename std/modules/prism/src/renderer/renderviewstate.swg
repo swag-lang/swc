@@ -43,6 +43,7 @@ struct RenderViewState
     post:                       PostProcess                // Bloom and metered exposure, created by the first frame that asks for them.
     emissiveLighting:           EmissiveLighting           // Light of the emissive triangles in the raster frame, created by its first frame.
     frameProfiler:              FrameProfiler              // Measures the jobs and passes of each frame.
+    worldLifetime:              u64                        // World that supplied the view's histories.
     temporal:                   TemporalState              // The previous frame, for the screen-space passes.
     previousTransforms:         PreviousTransformTable     // Transform of each instance slot in that frame, on the GPU, for the G-buffer pass.
     transparentVisibilityFrame: u64                        // Last temporal frame that wrote transparent visibility.

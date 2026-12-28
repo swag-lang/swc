@@ -129,6 +129,47 @@ using Core, Core.Math
     }
 }
 
+// Lights at the shifted edge must reach the same cluster as the points they illuminate.
+#test
+{
+    const Depth = 10_f32
+    let light = Light{kind: .Point, intensity: 1, range: 0.1}
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        for shift in [Vector2{0.65, -0.5}, {-1.35, 1.2}]
+        {
+            let camera = Camera{kind: kind, verticalFov: Angle.fromDegrees(90), aspect: 1,
+                                xMagnify: Depth, yMagnify: Depth, nearPlane: 0.1, farPlane: 100,
+                                xShift: shift.x, yShift: shift.y}
+            let projection = camera.projectionMatrix(1)
+            let view = LightView{view: Matrix4x4.createIdentity(), projection: projection,
+                                 nearPlane: camera.nearPlane, farPlane: camera.farPlane, width: 720, height: 720}
+            let span = kind == .Orthographic ? 1_f32 : Depth
+            let x = span / projection.m[0, 0]
+            let y = span / projection.m[1, 1]
+            let edgeX = shift.x > 0 ? 0.8_f32 : -0.8_f32
+            let edgeY = shift.y > 0 ? 0.65_f32 : -0.65_f32
+            let point = Vector3{(shift.x + edgeX) * x, (shift.y + edgeY) * y, -Depth}
+            let outside = Vector3{(shift.x - 1.6 * (edgeX > 0 ? 1 : -1)) * x, shift.y * y, -Depth}
+            var world: RenderWorld
+            let visible = world.addLight(light, Matrix4x4.createTranslation(point))
+            let hidden  = world.addLight(light, Matrix4x4.createTranslation(outside))
+            var grid: LightGrid
+            grid.build(ref world, view)
+
+            let clip   = projection.transformPoint(point)
+            let column = cast(u32, (1 + clip.x) * 0.5 * grid.tilesX)
+            let row    = cast(u32, (1 + clip.y) * 0.5 * grid.tilesY)
+            let listed = grid.clusterLights(column, row, grid.sliceOf(Depth))
+            Swag.require(listed.count == 1 and listed[0] == grid.lightIndex(visible.slot))
+            for index in grid.indices
+            {
+                Swag.require(index != grid.lightIndex(hidden.slot))
+            }
+        }
+    }
+}
+
 // Changing the last local light to a directional light clears the previous cluster lists.
 #test
 {

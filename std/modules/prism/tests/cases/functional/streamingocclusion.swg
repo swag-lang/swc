@@ -15,7 +15,7 @@ using Core, Core.Math
     let box    = WorldBox{{}, {0.1, 0.1, 0.1}}
     var occlusion: StreamingOcclusion
     occlusion.snapshot = {layout, camera, view, view.multiplied(lens),
-                          {lens.m[0, 0], lens.m[1, 1]}, world.changeOrigin, world.depthRevision, 0, 1}
+                          {lens.m[0, 0], lens.m[1, 1]}, world.changeOrigin, world.depthRevision, 0, 1, false, {}}
     occlusion.depths.resize(layout.columns * layout.rows)
     for ref depth in occlusion.depths
     {
@@ -37,6 +37,32 @@ using Core, Core.Math
     guard.farthest = 0.98
     guard.nearest  = 0.8
     Swag.require(not occlusion.occludes(box))
+}
+
+// An unchanged host projection can reuse depth feedback across jitter, but not a lens shift.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let world: RenderWorld
+    let camera = OrbitCamera{distance: 4, sceneRadius: 20}
+    let project = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    let layout = StreamingDepthLayout.of(64, 64)
+    var frame = CameraFrame{width: 64, height: 64, explicitCamera: true, outputProjection: project, viewProjection: project}
+    var occlusion: StreamingOcclusion
+    occlusion.snapshot = {layout: layout, worldLog: world.changeOrigin, worldRevision: world.depthRevision,
+                          serial: 1, explicitCamera: true, outputProjection: project}
+    occlusion.depths.resize(layout.columns * layout.rows)
+    occlusion.poll(gpu, ref world, ref frame, camera)
+    Swag.require(occlusion.usable)
+
+    frame.viewProjection = TemporalState.jittered(project, {0.01, -0.02})
+    occlusion.poll(gpu, ref world, ref frame, camera)
+    Swag.require(occlusion.usable)
+
+    frame.outputProjection = TemporalState.jittered(project, {0.5, 0})
+    occlusion.poll(gpu, ref world, ref frame, camera)
+    Swag.require(not occlusion.usable)
 }
 
 // Joining the actual triangles covers their diagonal. An opaque draw cannot prove occlusion

@@ -13,7 +13,6 @@ internal struct ViewDraw
     job:         Threading.TaskJob      // The running job of the frame graph, or an invalid one when the passes record at once.
 
     neutral:                bool                               // Whether the frame draws without lighting.
-    camera:                 OrbitCamera                        // The camera of the view.
     target:                 TargetHandle                       // The display the view draws to.
     background:             Vector4                            // The color behind the scene.
     overlays:               [..] const IRenderOverlay = []     // The overlays the view adds to the frame.
@@ -100,12 +99,11 @@ internal impl Renderer
 
         d.neutral = .settings.neutralLighting
 
-        d.camera     = d.request.camera
         d.target     = d.request.target
         d.background = d.request.background
         d.overlays   = d.request.overlays
-        d.eye        = d.camera.position()
-        let forward = (d.camera.target - d.eye).normalized()
+        d.eye        = d.cameraFrame.eye
+        let forward = d.cameraFrame.forward
 
         d.outputWidth  = d.cameraFrame.outputWidth
         d.outputHeight = d.cameraFrame.outputHeight
@@ -175,7 +173,11 @@ internal impl Renderer
         }
 
         .viewState.gpuParticleStatsAvailable = false
-        d.gpuParticleRegion = gpuParticleRegion(d)
+        if let system = d.request.gpuParticles
+        {
+            d.gpuParticleRegion = gpuParticleRegion(system, d.cameraFrame)
+        }
+
         let particleGeometry = d.request.particles.count != 0 or d.request.particleTrails.count != 0 or
                                not d.gpuParticleRegion.isEmpty()
         if not d.neutral
@@ -201,7 +203,7 @@ internal impl Renderer
         }
 
         if .settings.depthOfField.enabled and not d.neutral and
-           not d.camera.isOrthographic() and d.probeDebug == .None
+           not d.cameraFrame.isOrthographic() and d.probeDebug == .None
         {
             let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
             if DepthOfField.supports(.device.features(), samples)
@@ -318,15 +320,14 @@ internal impl Renderer
         outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {
-            let range = d.camera.depthRange()
             with overlayContext
             {
                 .viewProjection        = matrixOf(d.frame.viewProjection)
                 .inverseViewProjection = matrixOf(d.frame.inverseViewProjection)
                 .outputViewProjection  = d.outputViewProjection
                 .eye                   = d.eye
-                .nearPlane             = range.nearPlane
-                .farPlane              = range.farPlane
+                .nearPlane             = d.cameraFrame.nearPlane
+                .farPlane              = d.cameraFrame.farPlane
                 .exposure              = d.exposure
                 .width                 = d.width
                 .height                = d.height
@@ -338,7 +339,7 @@ internal impl Renderer
             }
         }
 
-        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.camera)
+        d.depthSlot = try .prepareStreamingDepth(d.world, d.cameraFrame, d.request.camera)
 
         // Every reader of the scene color reads its samples resolved with tone-mapped weights,
         // so bright edges ramp as they do once tone mapped (shaders/sceneresolve.swg).
@@ -1755,10 +1756,7 @@ internal impl Renderer
             behindGlass.filteredGlass = {}
             transparentPass.keys      = transparent[d.transmission.backgroundDraws until transparent.count]
 
-            let orderedAlpha = not me.settings.neutralLighting and
-                               me.settings.samples == 1 and
-                               me.alphaClearPipeline.isValid() and
-                               AlphaResources.supports(me.device.features(), d.width, d.height)
+            let orderedAlpha = me.supportsOrderedAlpha(ref me.settings, me.device.features(), d.width, d.height)
 
             if hasGpuParticles and not orderedAlpha
             {
@@ -2310,7 +2308,8 @@ internal impl Renderer
     // Given the running job of the frame's graph, the parts of the passes record as jobs of that
     // graph and a device job submits them, so the device thread does not wait for them. Without
     // one, the passes record and submit before the call returns.
-    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle) fail
+    mtd drawView(job: Threading.TaskJob, world: *const RenderWorld, request: *const RenderView, cameraFrame: *const CameraFrame, picking: TargetHandle,
+                 submission: maybe *ViewSubmission = null) fail
     {
         defer #fail .shadows.retainedViews = 0
 
@@ -2398,9 +2397,9 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal, submission|(_) fail
         {
-            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
+            try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks, submission)
             renderer.finishView(world, tracing, keepsTemporal)
         })
         let renderGraph = ref .graph

@@ -58,7 +58,7 @@ impl FogRay
     // Returns the ray through `uv`, of the camera without its jitter.
     func through(view: *const ScreenView, uv: F32x2)->FogRay
     {
-        let at     = (uv * 2 - 1) / view.projection.xy
+        let at     = view.opticalClip(uv) / view.projection.xy
         let turned = view.inverseView[0].xyz * at.x + view.inverseView[1].xyz * at.y
         let eye    = view.inverseView[3].xyz
         let back   = view.inverseView[2].xyz

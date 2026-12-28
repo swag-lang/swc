@@ -68,6 +68,12 @@ impl Camera
     }
 }
 
+// The offset added to clip XY before unprojecting a camera ray or position.
+internal func projectionShift(projection: Matrix4x4)->Vector2
+{
+    return projection.m[2, 3] == 0 ? {-projection.m[3, 0], -projection.m[3, 1]} : {projection.m[2, 0], projection.m[2, 1]}
+}
+
 // Exposure adjustments carried by an authored camera into a metered view.
 struct CameraMetering
 {

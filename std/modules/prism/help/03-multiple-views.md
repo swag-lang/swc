@@ -69,6 +69,52 @@ Submit producers before views that sample them. For a feed that shows its own mo
 two targets so the producer can sample the previous frame. A sampled output is also available
 to custom passes through a texture table entry, [[Prism.IDevice.createTargetDescriptor]].
 
+## Keep the projection of a host camera
+
+Set `explicitCamera` to a [[Prism.RenderCamera]] when the host owns the pose or projection.
+For example, pair the scene camera's projection with the inverse of its node's rigid pose.
+The target sets the raster size. Its dimensions do not change the supplied projection.
+Give Prism the unjittered projection so its own temporal effects can manage their jitter and
+previous matrices. Keep the same view handle across frames and reset it after a camera cut.
+
+```swag
+let camera = Prism.RenderCamera{view: cameraToWorld.inverted(),
+    projection: authoredCamera.projectionMatrix(viewportAspect)}
+let views: [1] Prism.RenderView = [{view: hostView, explicitCamera: ref camera,
+                                  target: target, settings: settings}]
+try renderer.renderViews(ref world, views)
+```
+
+An infinite perspective keeps its open far boundary for geometry culling and picking.
+Set [[Prism.RenderCamera.effectsDistance]] to bound the work of light clusters, shadow
+cascades and ocean geometry. The distance defaults to 1000 scene units and must be larger
+than the near distance. An authored [[Prism.Camera]] with no far distance produces an
+infinite perspective matrix.
+
+Use the same explicit camera with [[Prism.Renderer.renderPicking]] to reconstruct picked
+surfaces from the unjittered projection.
+
+Use the hit's [[Prism.PickingHit.reference]] for a selection that can outlive the frame.
+Resolve it with [[Prism.RenderWorld.resolveInstance]] before changing the instance.
+A hand-off mirror keeps the source world's lifetime, so a pick can refer back to the
+simulation world. An independently extracted world or a replacement of the same scene
+rejects references from the previous world.
+
+## Recover a partially submitted batch
+
+Pass a writable slice of [[Prism.ViewSubmission]] entries to [[Prism.Renderer.renderViews]]
+when the host needs to recover from backend or recording errors. Allocate one entry per request.
+The renderer clears the entries before validation and fills them in view order.
+
+A submitted entry describes a complete output. Its tickets tell the host when the device has
+finished with it. A failed view can still have outstanding tickets. Wait for them before reusing
+its target. A skipped view issued no draw. Later views are skipped after the first failed draw,
+so a consumer in the batch never samples an incomplete producer.
+
+On retry, keep the same view handles and submit the unfinished suffix. Completed producers can
+serve as external inputs to that suffix. Advance simulation on the host's tick, outside rendering
+and any retries of the same tick.
+
 ## Streaming across cameras
 
 A batch advances the shared streaming budgets once. Each camera contributes what its frustum

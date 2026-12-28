@@ -111,6 +111,69 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(not a.shadows.views[0].retained and b.shadows.views[0].retained)
 }
 
+// Runs the single-view frame graph with its normal hand-off and alternating mirrors.
+func drawRelayedShadows(renderer: *Renderer, worlds: *ViewWorlds, view: *View, request: RenderView)->Pixel.Image
+{
+    let slot = worlds.nextSlot()
+    let prepare = func|worlds, view, renderer, slot|(_: Threading.TaskJob) fail
+    {
+        worlds.prepare(view, renderer, true, slot)
+    }
+    expect renderer.renderPrepared(ref worlds.slots[slot].world, prepare, request)
+    return expect Prism.readTarget(renderer.device, request.target)
+}
+
+// Fog and light color changes retain identical shadow depths. A moved caster redraws in
+// the same frame that receives the new placement, including when a different mirror is used.
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    let scene = screenCube()
+    expect rig.renderer.upload(ref scene)
+    var source: RenderWorld
+    source.extract(ref scene)
+    var spot = Light{kind: .Spot, intensity: 10, range: 6, outerConeAngle: Angle.fromDegrees(25)}
+    let place = Matrix4x4.createLookAt({0, 3, 0}, {}, {0, 0, 1}).inverted()
+    let light = source.addLight(spot, place)
+    var handoff: WorldHandoff
+    var view: View
+    var worlds: ViewWorlds
+    view.attachWorld(ref handoff)
+    let target = expect rig.gpu.createTarget({width: 64, height: 64})
+    defer rig.gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    var settings = rig.renderer.settings
+    settings.shadows = {enabled: true, atlasSize: 128, localMinSize: 64, localMaxSize: 64}
+    let request = RenderView{camera: camera, target: target, settings: settings}
+    rig.renderer.retainShadowAtlas = true
+    Swag.require(handoff.publish(ref source))
+    for _ in 3
+    {
+        discard drawRelayedShadows(rig.renderer, ref worlds, ref view, request)
+    }
+    Swag.require(rig.renderer.shadows.viewCount == 1 and drawnShadowViews(rig.renderer) == 0)
+
+    discard source.addFogVolume({density: 0.1}, Matrix4x4.createIdentity())
+    spot.color = {1, 0.6, 0.3}
+    source.setLight(light, spot)
+    Swag.require(handoff.publish(ref source))
+    for _ in 2
+    {
+        discard drawRelayedShadows(rig.renderer, ref worlds, ref view, request)
+        Swag.require(drawnShadowViews(rig.renderer) == 0, "a fog or light color update redrew an unchanged shadow view")
+    }
+
+    source.setTransform(source.instanceOf(0), Matrix4x4.createTranslation({0.2, 0, 0}))
+    Swag.require(handoff.publish(ref source))
+    let moved = drawRelayedShadows(rig.renderer, ref worlds, ref view, request)
+    Swag.require(drawnShadowViews(rig.renderer) == 1, "the caster moved but the frame reused its previous depth")
+    rig.renderer.dropRetainedShadows = true
+    let fresh = drawRelayedShadows(rig.renderer, ref worlds, ref view, request)
+    Swag.require(moved.pixels.toSlice() == fresh.pixels.toSlice())
+}
+
 // A streamed scene at rest retains its shadow views although its streaming stays active. The
 // casters keep asking for their levels while no view draws them: none leaves over several times
 // the plans an unused level stays. A change of the geometry of one caster draws again only the

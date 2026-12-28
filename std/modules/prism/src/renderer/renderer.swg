@@ -191,7 +191,7 @@ struct Renderer
     overlayScreen:                       OverlayLatePasses           // Draws of the overlays into the display, after the output pass.
     lighting:                            bool                        // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:                           LightGrid                   // Lights of the current frame, by cluster.
-    retainShadowAtlas:                   bool                        // A View owns the world and invalidates the atlas whenever it poses it.
+    retainShadowAtlas:                   bool                        // Single-view rendering checks caster revisions before reusing atlas tiles.
     punctualOnly:                        bool                        // The frame has only punctual lights and a black environment.
     pointLightsOnly:                     bool                        // The frame has only punctual point lights and does not draw shadow maps.
     thinShadows:                         bool                        // The uploaded scene includes casters that filter direct light.

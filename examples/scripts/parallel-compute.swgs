@@ -1,15 +1,18 @@
+// The CPU reference for the 13-value fill in gpu-compute.swgs.
 #main
 {
-    var values: [13] u32
-    parallel for |ref values| index in values.count
+    const Count = 13
+    var values: [Count] u32
+
+    parallel for |ref values| index in Count
     {
         values[index] = 100 + 3 * cast(u32, index)
     }
 
+    const Expected: [Count] u32 = [100, 103, 106, 109, 112, 115, 118, 121, 124, 127, 130, 133, 136]
     for value, index in values
     {
-        Swag.require(value == 100 + 3 * cast(u32, index))
+        Swag.require(value == Expected[index])
     }
-
     Swag.print("Computed and verified 13 values.\n")
 }

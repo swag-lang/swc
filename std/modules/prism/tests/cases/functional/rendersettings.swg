@@ -264,9 +264,10 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+        var world: RenderWorld
         renderer.settings.setQuality(quality)
         renderer.settings.resolution.dynamic = false
-        renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
         let advanced = quality == .High or quality == .UltraHigh
         Swag.require(livePasses(ref renderer, "anti-aliasing") == (advanced ? 1 : 0))
         Swag.require(livePasses(ref renderer, "temporal upscale") == 0)
@@ -278,7 +279,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
 
         renderer.settings.resolution.maxScale = 0.5
-        renderScreenSpace(ref device, ref renderer, 2, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 2, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "anti-aliasing") == 0)
         Swag.require(livePasses(ref renderer, "temporal upscale") == 1)
         Swag.require(livePasses(ref renderer, "sharpen") == 1)
@@ -294,13 +295,14 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         var device: RecordingDevice
         let gpu:    IDevice = ref device
         var renderer        = expect Renderer.create(gpu, {quality: quality})
+        var world: RenderWorld
         Swag.require(renderer.settings.volumetricFog.enabled)
-        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 0, "no medium, no fog")
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 0)
 
         renderer.settings.volumetricFog.density = 0.02
-        renderScreenSpace(ref device, ref renderer, 1, 64, 48)
+        renderScreenSpace(ref device, ref renderer, 1, 64, 48, ref world)
         Swag.require(livePasses(ref renderer, "volumetric fog column depth") == 1, "a density is a medium")
         Swag.require(livePasses(ref renderer, "volumetric fog composite") == 1)
     }

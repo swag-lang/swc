@@ -85,6 +85,14 @@ impl IRenderPass for AlphaResolvePass
 
 impl Renderer
 {
+    mtd const supportsOrderedAlpha(settings: *const RenderSettings, features: DeviceFeatures, width, height: u32)->bool
+    {
+        return not settings.neutralLighting and
+               settings.samples == 1 and
+               .alphaClearPipeline.isValid() and
+               AlphaResources.supports(features, width, height)
+    }
+
     // Both draw groups write the same layers. Unknown bounds use the full view, and large
     // groups skip projection so clustering many draws does not add another full CPU walk.
     mtd const alphaCaptureRegion(stage: *const TransparentPass, frame: *const CameraFrame)->TransmissionRegion

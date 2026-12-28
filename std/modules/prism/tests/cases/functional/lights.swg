@@ -86,7 +86,7 @@ func litScene()->Scene
     Swag.require(Math.abs(spot.falloff(along(30)) - ramp * ramp) < 1e-4)
 }
 
-// A light reaches where its intensity falls below the cutoff, or its range when shorter; a
+// A light reaches its authored range or where its intensity falls below the cutoff; a
 // directional light reaches everywhere.
 #test
 {
@@ -270,5 +270,7 @@ func litScene()->Scene
     let sphere = RenderLight.from(Light{kind: .Point, radius: 0.5, intensity: 100})
     Swag.require(Math.abs(sphere.reach(1) - 10.5) < 1e-4 and sphere.shadowRadius() == 0.5)
     let tube = RenderLight.from(Light{kind: .Tube, radius: 0.5, length: 3, intensity: 100})
-    Swag.require(Math.abs(tube.reach(1) - 12) < 1e-4)
+    let halfLength = 1.5 + 0.125 * Math.ConstF32.Pi
+    let tubeReach = Math.sqrt(400 / Math.ConstF32.Pi) + Math.sqrt(halfLength * halfLength + 0.25)
+    Swag.require(Math.abs(tube.reach(1) - tubeReach) < 1e-4)
 }

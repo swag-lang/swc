@@ -278,6 +278,7 @@ impl VulkanDevice
                     fail Errors.BadParameterError{"an update names an acceleration structure that was not created with allowUpdate, or never built"}
                 }
 
+                try .ensureBuildScratch(structure)
                 .submissionState.markBuilt(ref structure.built)
 
             default:

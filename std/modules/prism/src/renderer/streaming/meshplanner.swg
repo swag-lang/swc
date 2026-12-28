@@ -670,14 +670,11 @@ impl Renderer
 
         planner.headers.dispatch(streaming, unwrap planner.scheduler)
 
-        if not planner.retireWork.isPending() and not planner.cuts.work.isPending() and
-           not streaming.retiredPacks.isEmpty() and
-           streaming.loader.isIdle()
+        if not planner.retireWork.isPending()
         {
-            let pack = streaming.retiredPacks[0]
-            if pack.isIdle()
+            let borrowed = planner.cuts.work.isPending() ? planner.cuts.input.pack : null
+            if let pack = streaming.takeIdleRetiredPack(borrowed)
             {
-                streaming.retiredPacks.removeAt(0)
                 planner.scheduler.submit(ref planner.retireWork, func|pack|() { Memory.delete(pack) })
             }
         }

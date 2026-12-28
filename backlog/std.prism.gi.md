@@ -3519,6 +3519,15 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: Compare thousands of small BLAS with spatial groups of matching opacity. Measure static
   compaction separately from scratch pooling. Recycle aligned regions only after GPU completion and
   keep simultaneous builds disjoint.
+- Progress: Vulkan allocates ordinary build scratch when it first records a build. A native
+  proxy batch packs aligned disjoint ranges into one temporary buffer and releases it after
+  its fence. Pending and published proxies retain their structure storage. A later direct
+  rebuild allocates its regular scratch at command preparation.
+- Validation: Twelve 8,192-triangle BLAS on Lavapipe retain 864 fewer bytes with the driver's
+  small native scratch requirement. With a diagnostic 2 MiB minimum scratch request per
+  BLAS, resident allocation falls from 38.09 to 14.09 MiB and the 24 MiB workspace lives only
+  during the batch. Native checks exercise rebuilding after retirement and publishing a batch
+  whose members include a replaced proxy.
 - Done when: Account for input, scratch, compacted and retired bytes through an eviction burst.
   In-flight TLAS references stay valid after relocation and cancellation. Report build and trace
   cost under a fixed host memory ceiling.

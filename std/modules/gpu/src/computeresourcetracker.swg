@@ -177,6 +177,20 @@ impl ComputeResourceTracker
         return restored
     }
 
+    // Takes a tracked buffer straight into its terminal copy. The caller restores it after the copy.
+    internal mtd transitionBufferToCopySource(commands: *CommandList, source: BufferHandle)
+        where ends commands.commands
+    {
+        var before = ResourceState.AnyRead
+        for change, index in .written where change.resource == .Buffer and change.buffer == source
+        {
+            before = change.before
+            .written.removeAt(index)
+            break
+        }
+        commands.barrier(Barrier.ofBuffer(source, before, .CopySource))
+    }
+
     // Restores written resources to their resting read states and forgets the recorded accesses.
     mtd restore(commands: *CommandList)
         where ends commands.commands

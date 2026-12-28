@@ -296,8 +296,7 @@ impl ResidentCompute
         let readback = try device.createBuffer({size: output.count, usage: .CopyDest, memory: .Readback}, [])
         defer device.destroyBuffer(readback)
         .beginRecordingTrace(device)
-        .tracker.transition(ref .commands, [ComputeAccess.read(source)])
-        .commands.barrier(Barrier.ofBuffer(source, .AnyRead, .CopySource))
+        .tracker.transitionBufferToCopySource(ref .commands, source)
         .commands.copyBuffer(source, offset, readback, 0, output.count)
         .commands.barrier(Barrier.ofBuffer(source, .CopySource, .AnyRead))
 

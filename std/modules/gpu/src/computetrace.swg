@@ -4,6 +4,7 @@ using Core
 
 private const ComputeKernelTraceLimit = 128_u64
 private const ComputeBarrierTraceLimit = 256_u64
+private const ComputeCopyTraceLimit = 128_u64
 
 // Compute capabilities of the adapter that recorded a trace.
 struct ComputeTraceCapabilities
@@ -52,11 +53,26 @@ struct ComputeBarrierTrace
     }
 }
 
+// One buffer copy actually present in a recorded command list.
+struct ComputeBufferCopyTrace
+{
+    public readonly
+    {
+        commandIndex:       u64
+        source:             BufferHandle
+        sourceOffset:       u64
+        destination:        BufferHandle
+        destinationOffset:  u64
+        bytes:              u64
+    }
+}
+
 // An owned snapshot of compute commands and their progress through submission and observation.
 //
-// Retains the first 128 kernels and first 256 resource barriers. Counts include the omitted
-// details. Command indices refer to the recorded list and may start above zero for a context
-// writing to a caller's list. Resource handles identify commands without retaining resources.
+// Retains the first 128 kernels, first 256 resource barriers and first 128 buffer copies.
+// Counts include omitted details and describe recorded commands, including rejected submissions.
+// Command indices refer to the recorded list and may start above zero for a context writing to
+// a caller's list. Resource handles identify commands without retaining resources.
 // Timestamp capabilities describe the device; capturing a trace adds no timestamp commands.
 struct ComputeCommandTrace
 {
@@ -68,11 +84,13 @@ struct ComputeCommandTrace
         stage:           ComputeDispatchStage
         kernels:         Array!{ComputeKernelTrace}
         transitions:     Array!{ComputeBarrierTrace}
+        bufferCopies:    Array!{ComputeBufferCopyTrace}
         dispatches:      u64
         barriers:        u64
         copies:          u64
         omittedKernels:  u64
         omittedBarriers: u64
+        omittedCopies:   u64
         submissions:     u64    // Successful submissions made by the owner of the list.
         waits:           u64    // Wait attempts made by the owner of the list.
     }
@@ -109,6 +127,7 @@ internal impl ComputeCommandTrace
     mtd capture(list: *const CommandList, first: u64 = 0)
     {
         .transitions.clear()
+        .bufferCopies.clear()
         .dispatches = 0
         .barriers   = 0
         .copies     = 0
@@ -118,7 +137,13 @@ internal impl ComputeCommandTrace
             switch command.kind
             {
             case .Dispatch:    .dispatches += 1
-            case .CopyBuffer:  .copies += 1
+            case .CopyBuffer:
+                .copies += 1
+                if .bufferCopies.count < ComputeCopyTraceLimit
+                {
+                    .bufferCopies.add({commandIndex: ordinal, source: command.buffer, sourceOffset: command.offset,
+                                       destination: command.destination, destinationOffset: command.dataOffset, bytes: command.size})
+                }
             case .Barrier:
                 .barriers += command.count
                 let count = Math.min(cast(u64, command.count), ComputeBarrierTraceLimit - .transitions.count)
@@ -135,6 +160,7 @@ internal impl ComputeCommandTrace
             }
         }
         .omittedBarriers = .barriers - .transitions.count
+        .omittedCopies   = .copies - .bufferCopies.count
     }
 
     mtd advance(stage: ComputeDispatchStage, submissions: u64 = 0, waits: u64 = 0)

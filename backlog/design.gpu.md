@@ -112,9 +112,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   expose their cost choice and typed fallback error through `Swag.traceParallelPlacement`. The image
   benchmark includes native Windows inversion and resident-chain measurements.
 - The shared `Gpu.ComputeCommandTrace` owns adapter identity and capabilities, recorded shader
-  source including the actual parameter variant, per-resource barriers and command counts. Details
-  are bounded with explicit omission counts. SoftGpu and Vulkan software checks distinguish
-  dependencies from unrelated reads and verify pipeline reuse preserves each dispatch's source.
+  source including the actual parameter variant, per-resource barriers, buffer copy byte ranges and
+  command counts. Details are bounded with explicit omission counts. SoftGpu and Vulkan software
+  checks distinguish dependencies from unrelated reads and verify that pipeline reuse preserves each
+  dispatch's source. A resident observation transitions directly from shader write to copy source,
+  reducing the tested three-kernel readback from seven to six barriers with one copy and wait.
 - Next: include execution timings when timestamps are supported and expose trace inspection through
   typed Core.Commands operations.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical

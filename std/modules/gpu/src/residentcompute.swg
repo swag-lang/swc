@@ -14,6 +14,37 @@ struct ResidentBuffer!{T}
     count:      u32
 }
 
+// Names one storage mip on an open [[Gpu.ResidentCompute]] recorder.
+// The recorder owns the descriptor. The caller keeps its texture alive through close.
+#[Swag.Opaque]
+struct ResidentMipBinding
+{
+    generation: u64
+    texture:    TextureHandle
+    level:      u32
+    descriptor: Descriptor
+}
+
+impl ResidentMipBinding
+{
+    // Descriptor-table index to pass to a storage image shader argument.
+    mtd const index()->u32 => .descriptor.index
+
+    // Declares a read of this mip, including every layer, face and depth slice.
+    mtd const read()->ComputeAccess => .access(.ShaderRead)
+
+    // Declares a write of this mip, including every layer, face and depth slice.
+    mtd const write()->ComputeAccess => .access(.ShaderWrite)
+
+    private mtd const access(state: ResourceState)->ComputeAccess
+    {
+        var change = Barrier.ofTexture(.texture, .ShaderRead, state)
+        change.level = .level
+        change.levelCount = 1
+        return {change, .descriptor, .generation}
+    }
+}
+
 // Arguments of a named [[Gpu.ResidentCompute.transform]] shader.
 struct ResidentTransform!{S, T}
 {
@@ -33,7 +64,8 @@ struct ResidentTransform!{S, T}
 // for supported aliases and states. Keep manually bound resources and descriptors valid and
 // their bindings unchanged until [[Gpu.ResidentCompute.wait]],
 // [[Gpu.ResidentCompute.observeBuffer]] or [[Gpu.ResidentCompute.close]] completes.
-// The recorder owns the typed buffers it allocates. Close the recorder before the device.
+// The recorder owns the typed buffers it allocates. [[Gpu.ResidentCompute.bindMip]] can bind
+// individual storage mips with checked access declarations. Close the recorder before the device.
 #[Swag.Opaque, Swag.NoCopy]
 struct ResidentCompute
 {
@@ -46,6 +78,7 @@ struct ResidentCompute
     maxPasses:          u32
     maxAccessesPerPass:  u32
     buffers:            Array!{CollectiveBuffer}
+    mipBindings:        Array!{Descriptor}
     generation:         u64
     maxBuffers:         u32
     trace:              maybe *ComputeCommandTrace
@@ -116,6 +149,23 @@ impl ResidentCompute
         return {.generation, slot, cast(u32, count)}
     }
 
+    // Binds one valid storage mip of a borrowed texture in its resting ShaderRead state.
+    //
+    // Each binding spans all layers, faces and depth slices. Up to 128 bindings can be held
+    // through close, which releases their descriptors and invalidates their tokens. Keep the
+    // texture alive until close. Use the existing whole-resource API for other views.
+    mtd bindMip(texture: TextureHandle, level: u32)->ResidentMipBinding fail
+    {
+        let device = try .recordingDevice()
+        if .mipBindings.count >= 128
+        {
+            fail Errors.BadParameterError{"The resident compute recorder exceeds its mip binding limit"}
+        }
+        let descriptor = try device.createStorageTextureDescriptor(texture, level)
+        .mipBindings.add(descriptor)
+        return {.generation, texture, level, descriptor}
+    }
+
     // Runs one invocation per output element, with automatically ordered input and output buffers.
     //
     // The named shader takes a [[Gpu.ResidentTransform]] of the buffers' element types. It must
@@ -144,6 +194,8 @@ impl ResidentCompute
     //
     // A zero dimension adds no pass. A recording limit error preserves recorded passes.
     // A failure preparing the shader discards the pending recording as one unit.
+    // With checked mip declarations, every shader image must use a declared storage mip with
+    // complete resource metadata and a matching access. A mismatch preserves recorded passes.
     #[Swag.Macro]
     mtd dispatch!{P}(entry: #code, push: P, accesses: [..] const ComputeAccess,
                      width: u32, height: u32 = 1, depth: u32 = 1) fail
@@ -166,9 +218,10 @@ impl ResidentCompute
             fail Errors.BadParameterError{"The resident compute recording exceeds its pass or dependency limit"}
         }
 
+        let preciseMips = try checkResidentMipAccesses(shader, ref push, accesses, .generation)
         .beginRecordingTrace(device)
         defer #fail .clear()
-        .tracker.transition(ref .commands, accesses)
+        .tracker.transitionScopes(ref .commands, accesses, preciseMips)
         try .context.dispatchCode(ref .commands, shader, push, width, height, depth)
         .passes += 1
         if let report = .trace
@@ -280,6 +333,10 @@ impl ResidentCompute
                 for storage in .buffers
                 {
                     storage.release(device)
+                }
+                for descriptor in .mipBindings
+                {
+                    device.destroyDescriptor(deref descriptor)
                 }
             }
             .context.close()
@@ -407,4 +464,64 @@ private func checkResidentEffects!{S, T}(shader: *const Swag.ShaderCode) fail
             fail Errors.BadParameterError{"A resident compute transform uses a resource outside its typed bindings"}
         }
     }
+}
+
+// Checks reflected descriptor indices against the recorder's validated storage mip bindings.
+private func checkResidentMipAccesses!{P}(shader: *const Swag.ShaderCode, push: *const P,
+                                          accesses: [..] const ComputeAccess, generation: u64)->bool fail
+{
+    var precise = false
+    for use in accesses where use.change.resource == .Texture and use.change.levelCount == 1
+    {
+        if use.mipGeneration != generation or not use.mipDescriptor.isValid() or use.mipDescriptor.kind != .StorageTexture
+        {
+            fail Errors.BadParameterError{"The storage mip does not belong to this resident compute recorder"}
+        }
+        precise = true
+    }
+    if not precise
+    {
+        return false
+    }
+    if not shader.hasResourceInfo
+    {
+        fail Errors.BadParameterError{"Resident compute storage mips require complete shader resource metadata"}
+    }
+
+    let bytes = Swag.makeSlice(cast([*] const u8, push), #sizeof(P))
+    for resource in shader.resources
+    {
+        if resource.kind == .Texture
+        {
+            fail Errors.BadParameterError{"Shader samples require whole-texture dependencies"}
+        }
+        if resource.kind != .Image
+        {
+            continue
+        }
+        let offset = cast(u64, resource.descriptorOffset)
+        if resource.set != 0 or resource.binding != cast(u32, DescriptorKind.StorageTexture) or resource.stride != 0 or
+           offset + #sizeof(u32) > shader.constantSize or offset + #sizeof(u32) > bytes.count
+        {
+            fail Errors.BadParameterError{"The shader storage image has no exact resident mip binding"}
+        }
+
+        let descriptor = Slice.loadAt!{u32}(bytes, offset)
+        let writes = (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
+        var declared = false
+        for use in accesses where use.mipDescriptor.index == descriptor and use.mipDescriptor.isValid()
+        {
+            if not writes or use.change.after.isWrite()
+            {
+                declared = true
+                break
+            }
+        }
+        if not declared
+        {
+            fail Errors.BadParameterError{"The shader uses a storage mip without a matching access declaration"}
+        }
+    }
+
+    return true
 }

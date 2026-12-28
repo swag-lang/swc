@@ -2,11 +2,13 @@
 
 using Core
 
-// Describes a compute pass's read or write of a whole buffer or texture.
+// Describes a compute pass's read or write of a buffer or texture.
 #[Swag.Opaque]
 struct ComputeAccess
 {
-    change: Barrier
+    change:        Barrier
+    mipDescriptor: Descriptor
+    mipGeneration: u64
 }
 
 impl ComputeAccess
@@ -61,6 +63,13 @@ impl ComputeResourceTracker
     mtd transition(commands: *CommandList, accesses: [..] const ComputeAccess)
         where ends commands.commands
     {
+        .transitionScopes(commands, accesses, false)
+    }
+
+    // Opt into mip scopes only after checking the actual shader bindings.
+    internal mtd transitionScopes(commands: *CommandList, accesses: [..] const ComputeAccess, preciseMips: bool)
+        where ends commands.commands
+    {
         for use, index in accesses
         {
             var change = use.change
@@ -69,8 +78,14 @@ impl ComputeResourceTracker
                 continue
             }
 
-            var seen   = false
-            for earlier in accesses[until index] where sameResource(change, earlier.change)
+            if isMip(change) and (not preciseMips or .includesWholeTexture(change, accesses))
+            {
+                change.level = 0
+                change.levelCount = 0
+            }
+
+            var seen = false
+            for earlier in accesses[until index] where containsScope(change, earlier.change)
             {
                 seen = true
                 break
@@ -81,14 +96,16 @@ impl ComputeResourceTracker
                 continue
             }
 
-            for later in accesses[index + 1 until accesses.count] where sameResource(change, later.change) and later.change.after.isWrite()
+            for later in accesses[index + 1 until accesses.count] where containsScope(change, later.change) and later.change.after.isWrite()
             {
                 change.after = later.change.after
                 break
             }
 
+            // A whole access first returns any written mips to the common resting state.
+            let restoredMip = change.resource == .Texture and not isMip(change) and .restoreMips(commands, change)
             var active = .written.count
-            for recorded, place in .written where sameResource(change, deref recorded)
+            for recorded, place in .written where containsScope(change, deref recorded)
             {
                 active = place
                 break
@@ -108,7 +125,14 @@ impl ComputeResourceTracker
                     .written.add(restore)
                 }
 
-                commands.barrier(change)
+                if restoredMip
+                {
+                    commands.separateBarrier(change)
+                }
+                else
+                {
+                    commands.barrier(change)
+                }
             }
             else if active < .written.count
             {
@@ -116,6 +140,41 @@ impl ComputeResourceTracker
                 .written.removeAt(active)
             }
         }
+    }
+
+    private mtd const includesWholeTexture(mip: Barrier, accesses: [..] const ComputeAccess)->bool
+    {
+        for use in accesses where not isMip(use.change) and sameResource(mip, use.change)
+        {
+            return true
+        }
+        for written in .written where not isMip(deref written) and sameResource(mip, deref written)
+        {
+            return true
+        }
+        return false
+    }
+
+    private mtd restoreMips(commands: *CommandList, texture: Barrier)->bool
+        where ends commands.commands
+    {
+        var restored = false
+        var index: u64
+        while index < .written.count
+        {
+            let change = .written[index]
+            if isMip(change) and sameResource(texture, change)
+            {
+                commands.barrier(change)
+                .written.removeAt(index)
+                restored = true
+            }
+            else
+            {
+                index += 1
+            }
+        }
+        return restored
     }
 
     // Restores written resources to their resting read states and forgets the recorded accesses.
@@ -137,4 +196,11 @@ impl ComputeResourceTracker
 private func sameResource(left, right: Barrier)->bool
 {
     return left.resource == right.resource and left.resourceId() == right.resourceId()
+}
+
+private func isMip(change: Barrier)->bool => change.resource == .Texture and change.levelCount == 1
+
+private func containsScope(primary, other: Barrier)->bool
+{
+    return sameResource(primary, other) and (not isMip(primary) or (isMip(other) and primary.level == other.level))
 }

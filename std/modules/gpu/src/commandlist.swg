@@ -416,6 +416,15 @@ impl CommandList
         .barrierData.add(barriers)
     }
 
+    // Starts a new batch for a transition that depends on one in the preceding batch.
+    internal mtd separateBarrier(barrier: Barrier)
+        where ends .barrierData
+        where ends .commands
+    {
+        .commands.add(Command{kind: .Barrier, first: cast(u32, .barrierData.count), count: 1})
+        .barrierData.add(barrier)
+    }
+
     private mtd extendBarrierBatch(count: u32)
     {
         if .commands.count and .commands.backPtr().kind == .Barrier

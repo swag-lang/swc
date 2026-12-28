@@ -74,6 +74,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
   The typed two-buffer form derives descriptors, the output extent and dependency barriers.
   Its example uses one upload, an intermediate and one host observation. The recorder owns the
   allocations and rejects foreign, stale or aliased bindings before recording.
+  `ResidentCompute.bindMip` supplies checked storage descriptors and access declarations for one
+  mip across all of its layers, faces and slices. The tracker verifies the shader bindings and
+  orders hazards at mip scope. Whole-resource declarations keep conservative behavior. SoftGpu
+  and Vulkan software show three mip transitions replacing four whole-texture transitions for
+  write mip0, read mip1, write mip0, with identical texels and one copy, submission and wait.
 - Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
   the crop/resize/filter chain in `examples/scripts/pixel-compute.swgs`. Track versions and host
   observation before extending the existing whole-resource graphics-queue contract to subresources

@@ -1300,15 +1300,46 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
 #test
 {
     var planner: ClusterPlanner
-    planner.entries.add({{}, 8, true})
-    planner.entries.add({{}, 8, false})
-    planner.entries.add({{}, 8, true})
+    planner.entries.add({bytes: 8, resident: true, needsDrop: true})
+    planner.entries.add({bytes: 8})
+    planner.entries.add({bytes: 8, resident: true, needsDrop: true})
     planner.order.add(2)
     planner.order.add(1)
     planner.order.add(0)
     planner.select(16)
     Swag.require(planner.kept == 1 and planner.order[0] == 1)
-    Swag.require(planner.drop == 2 and planner.order[planner.drop] == 2)
+    Swag.require(planner.drop == 1 and planner.order.toSlice() == [1, 2])
+}
+
+// A fitting root can start before thousands of rejected cold pages. Those pages hold no
+// reads, uploads or resident memory for the device thread to retire.
+#test
+{
+    const ColdPages = 32_000
+    var planner: ClusterPlanner
+    planner.entries.reserve(ColdPages + 1)
+    planner.order.reserve(ColdPages + 1)
+    for index in ColdPages + 1
+    {
+        planner.entries.add({load: {cluster: cast(u32, index)}, bytes: 8})
+        planner.order.add(index)
+    }
+
+    planner.select(8)
+    Swag.require(planner.kept == 1 and planner.order[0] == 0)
+    Swag.require(planner.drop == planner.order.count, "cold pages delayed the fitting root")
+
+    planner.order.clear()
+    for index in ColdPages + 1
+    {
+        planner.order.add(index)
+    }
+
+    // Rejected work with a live read or upload must still pass through device retirement.
+    planner.entries[1].needsDrop = true
+    planner.entries[ColdPages].needsDrop = true
+    planner.select(8)
+    Swag.require(planner.drop == 1 and planner.order.toSlice() == [0, 1, ColdPages])
 }
 
 // The cone of a cluster encloses the triangles its page decodes to: snapped to the grid, a thin triangle can face the other way.

@@ -7,6 +7,7 @@ public impl Image
     // Sets alpha using the requested placement and returns the processor that ran the operation.
     //
     // Gpu accepts straight RGBA8, BGRA8, RGBA16, GrayAlpha8, GrayAlpha16, RGBAF16 and RGBAF32.
+    // Premultiplied RGBA8, BGRA8 and GrayAlpha8 also use native color reassociation.
     // On failure the original pixels and metadata are preserved. A supplied hardware compute
     // device is borrowed.
     mtd setAlpha(value: u8, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
@@ -33,6 +34,7 @@ public impl Image
     // BGRA8, RGB16 and RGBA16, and alpha-only writes on straight GrayAlpha8 and GrayAlpha16.
     // It uses the format-specific CPU rounding for integer MeanRGB. Straight RGBF16, RGBAF16,
     // RGBF32 and RGBAF32 also support Color and Alpha, including native binary16 NaN rounding.
+    // Premultiplied RGBA8, BGRA8 and GrayAlpha8 support copying Color to Alpha alone.
     mtd setChannel(mode: ChannelMode, value: ChannelValueMode, color: u8, placement: Swag.ComputePlacement,
                    device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -192,6 +194,11 @@ impl Image
 
     private mtd const checkSetChannelsGpu(mode: ChannelMode, value: ChannelValueMode) fail
     {
+        if .alphaMode == .Premultiplied and mode == .Alpha and value == .Color
+        {
+            try .checkPackedAdjustmentGpu(true)
+            return
+        }
         if .hasFastByteAdjustment()
         {
             try .checkStraightColorCompute()
@@ -219,6 +226,15 @@ impl Image
         where waits
     {
         try .checkSetChannelsGpu(mode, value)
+        if .alphaMode == .Premultiplied
+        {
+            var ramp = associatedAdjustmentRamp(.pixelFormat)
+            ramp.setAlpha(color)
+            let table = associatedAdjustmentTable(ref ramp)
+            let adjusted = try .mappedPackedCurveGpu(table.toSlice(), device, byAlpha: true)
+            Slice.copy(.pixels.toSlice(), adjusted.pixels.toSlice())
+            return
+        }
         if not .hasFastByteAdjustment()
         {
             try .setPackedChannelsGpu(mode, value, color, device)

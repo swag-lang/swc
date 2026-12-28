@@ -29,12 +29,21 @@ internal func clipImageMix(dstWidth, dstHeight, srcWidth, srcHeight, x, y: s32)-
 }
 
 #[Swag.Inline]
-private func blendRgba8Channel!{Shift: u32}(source, behind, sourceWeight, behindWeight, alpha: u32)->u32
+private func blendRgba8Channel!{Shift: u32, Saturate: bool}(source, behind, sourceWeight, behindWeight, divisor: u32)->u32
 {
     let sourceByte = (source >> Shift) & 255
     let behindByte = (behind >> Shift) & 255
     let numerator  = sourceByte * sourceWeight + behindByte * behindWeight
-    return ((numerator + alpha / 2) / alpha) << Shift
+    let color = (numerator + divisor / 2) / divisor
+    return (Saturate ? Math.min(color, 255) : color) << Shift
+}
+
+#[Swag.Inline]
+private func blendRgba8Colors!{Saturate: bool}(source, behind, sourceWeight, behindWeight, divisor: u32)->u32
+{
+    return blendRgba8Channel!{0, Saturate}(source, behind, sourceWeight, behindWeight, divisor) |
+           blendRgba8Channel!{8, Saturate}(source, behind, sourceWeight, behindWeight, divisor) |
+           blendRgba8Channel!{16, Saturate}(source, behind, sourceWeight, behindWeight, divisor)
 }
 
 #[Swag.Inline]
@@ -57,10 +66,24 @@ internal func blendRgba8Pixel(source, behind: u32)->u32
     let sourceWeight = sourceAlpha * 255
     let behindWeight = behindAlpha * (255 - sourceAlpha)
     let alpha        = sourceWeight + behindWeight
-    return blendRgba8Channel!{0}(source, behind, sourceWeight, behindWeight, alpha) |
-           blendRgba8Channel!{8}(source, behind, sourceWeight, behindWeight, alpha) |
-           blendRgba8Channel!{16}(source, behind, sourceWeight, behindWeight, alpha) |
+    return blendRgba8Colors!{false}(source, behind, sourceWeight, behindWeight, alpha) |
            (((alpha + 127) / 255) << 24)
+}
+
+#[Swag.Inline]
+internal func blendPremultipliedRgba8Pixel(source, behind: u32)->u32
+{
+    let sourceAlpha = source >> 24
+    let behindAlpha = behind >> 24
+    let transmission = 255 - sourceAlpha
+    let alpha = (sourceAlpha * 255 + behindAlpha * transmission + 127) / 255
+
+    // Unassociation and the final reassociation cancel when the input has
+    // coverage. Zero-alpha inputs contribute zero even with hidden colors.
+    // Malformed colors keep their stored magnitude until the final saturation.
+    let sourceWeight = sourceAlpha ? 255_u32 : 0_u32
+    let behindWeight = behindAlpha ? transmission : 0_u32
+    return blendRgba8Colors!{true}(source, behind, sourceWeight, behindWeight, 255) | (alpha << 24)
 }
 
 impl Image
@@ -69,7 +92,7 @@ impl Image
     public enum MixMode
     {
         Copy           // Replace destination pixels with source pixels.
-        SourceOver     // Composite straight-alpha source pixels over the destination.
+        SourceOver     // Composite source pixels over the destination.
     }
 
     mtd const doMix(dstImage: *Image, srcImage: Image, x, y: s32, mode = MixMode.Copy)

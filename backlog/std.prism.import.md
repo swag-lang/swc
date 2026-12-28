@@ -25,16 +25,16 @@ mesh. Multi-subtool ZBrush documents require a separate format decision.
   Each retained scene has an actionable report identifying the source object or resource.
 - Related: app.scope.model.003, app.scope.model.017, std.prism.193, std.prism.194
 
-### std.prism.import.002 — Bound the combined workspace of streamed image decodes
+### std.prism.import.002 — Calibrate the workspace estimates for streamed image decode
 
-- Tags: #bug #streaming #memory #3d
-- Evidence: uncached whole-image and KTX2 level decodes share a worker pool. Per-image limits
-  constrain each result, while only texture cooks reserve a process-wide workspace charge.
-- Next: measure decoded buffers, transcode scratch, and temporary conversions across concurrent
-  uncached requests. Apply backpressure when the shared workspace is busy and retry admission
-  when reservations return.
-- Done when: overlapping uncached decodes stay within the shared workspace budget. Images that
-  fit progress after other requests retire, and cancellation or failure releases the reservation.
+- Tags: #performance #streaming #memory #3d
+- Evidence: uncached whole-image and KTX2 decodes reserve process-wide workspace before
+  allocating pixels. Their charge is based on input bytes and texel counts.
+- Next: Measure peak allocations for high-bit-depth, animated and BasisLZ inputs, separating
+  decoder tables, conversion scratch and delivered output. Compare the observed peak with
+  the reservation on each codec.
+- Done when: The reservation covers measured peaks and leaves enough room for other loads.
+  Use codec-specific estimates where measured costs fall outside the shared estimate.
 
 ### std.prism.import.003 — Bound the cost of importing dense scenes
 

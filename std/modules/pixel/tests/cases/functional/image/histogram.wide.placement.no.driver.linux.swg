@@ -31,6 +31,7 @@ const NoWideHistogramDriver = "--pixel-histogram-width-without-driver"
     }
 }
 
+#[Swag.TestTag("native.only")]
 #test
 {
     if Swag.jit()

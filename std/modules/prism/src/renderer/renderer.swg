@@ -201,7 +201,7 @@ struct Renderer
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
     cooking:                             CookChoices     // What is cooked into `cookCache`.
-    meshDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
+    assetDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
     interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
@@ -305,7 +305,7 @@ impl Renderer
                               lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
-                              meshDecodeBudget: options.cook.cookMemoryBudget,
+                              assetDecodeBudget: options.cook.cookMemoryBudget,
                               streamOnUpload: options.streamOnUpload,
                               fixedFrameSeconds: fixedFrameSecondsOf(options.pacing),
                               frames: FrameRing.create(2),

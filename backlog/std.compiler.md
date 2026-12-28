@@ -1053,15 +1053,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.133 — Compile an independent parallel loop to native code and SPIR-V
 
 - Tags: #feature #test #safety #concurrency #gpu #language #compiler
-- Evidence: generated one-dimensional transforms accept one or two contiguous u32 inputs, or one
-  strict f32 input, with a separate output and bounded scalar and local expressions. The runtime
+- Evidence: generated one-dimensional transforms accept one or two contiguous inputs of u32 or
+  strict f32, with a separate output and bounded scalar and local expressions. The runtime
   checks overlap with each read-only input. Tests compare emitted kernels with native bodies.
-  Four-lane unsigned SIMD copies and bitwise maps use the existing U32x4 alias and a 16-byte
-  storage stride. Both engines accept a borrowed const mask or an immutable by-value snapshot,
-  evaluated once in capture order. The snapshot lives through the synchronous join. Strict F32x4
-  maps accept copy, addition, subtraction and multiplication. Fixtures verify separate rounding,
-  signed zero, 16-byte layout
-  and all three required device controls.
+  Unsigned SIMD copies and bitwise maps use the existing U32x2, U32x3 and U32x4 aliases with
+  eight-, twelve- and sixteen-byte storage strides. Three-lane buffers use scalar storage with
+  four-byte alignment and limit the active range to `U32.Max / 3` elements. Both engines accept a
+  borrowed const mask or an immutable by-value snapshot, evaluated once in capture order and
+  retained through the synchronous join. Strict F32x2, F32x3 and F32x4 maps accept copy, addition,
+  subtraction and multiplication. Fixtures verify separate rounding, signed zero, adjacent
+  three-lane elements and all three required device controls.
 - Forced scalar `u32` and `f32` maps can call a direct same-file helper with one or two positional
   arguments and a result of that type. The compiler resolves the normal symbol before expansion,
   evaluates each argument once in order, and checks one return expression over parameters, literals

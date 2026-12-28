@@ -9,6 +9,7 @@ private struct ViewFrameRecord
     players:          Array!{AnimationPlayer}
     frame:            Pixel.Image
     picking:          PickingBuffer
+    mirrored:         bool
     failure:          String
     drawnMeshRegions: u32
     resolution:       ViewResolution
@@ -191,7 +192,8 @@ internal impl ViewPublisher
             }
 
             let rendered = ref .recent[.latest]
-            rendered.request = record.request
+            rendered.request  = record.request
+            rendered.mirrored = record.mirrored
             rendered.players.clear()
             rendered.players.add(record.players.toSlice())
         }
@@ -219,6 +221,7 @@ private struct ViewPendingFrame
     request:       FrameRequest
     players:       Array!{AnimationPlayer}
     picking:       PickingBuffer
+    mirrored:      bool
     worldHandoffs: u64
     target:        TargetHandle     // Target read back once complete.
     readback:      bool             // Whether the frame is read back from `target`.
@@ -248,7 +251,7 @@ internal struct ViewOutput
 internal impl ViewOutput
 {
     // Holds the next frame, which draws `request` posed by `players` into `target`.
-    mtd hold(request: FrameRequest, players: [..] const AnimationPlayer, target: TargetHandle)->*ViewPendingFrame
+    mtd hold(request: FrameRequest, players: [..] const AnimationPlayer, target: TargetHandle, mirrored: bool)->*ViewPendingFrame
     {
         Swag.assert(.held - .completed < cast(u64, .frames.count), "a view holds more frames than it can complete")
         let frame = ref .frames[.held % cast(u64, .frames.count)]
@@ -257,6 +260,7 @@ internal impl ViewOutput
         frame.players.clear()
         frame.players.add(players)
         frame.picking       = {}
+        frame.mirrored      = mirrored
         frame.worldHandoffs = 0
         frame.target        = target
         frame.readback      = false
@@ -289,6 +293,7 @@ internal impl ViewOutput
             .players.clear()
             .players.add(frame.players.toSlice())
             .picking          = #move frame.picking
+            .mirrored         = frame.mirrored
             .failure          = failure
             .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
             .resolution       = resolutionOf(renderer, .request.width, .request.height)
@@ -371,26 +376,33 @@ private func resolutionOf(renderer: *Renderer, width, height: u32)->ViewResoluti
 
 internal func pickRenderedFrame(renderer: *Renderer,
                                 worlds: *ViewWorlds,
-                                mirrored: bool,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
                                 pick: PickRequest)->ViewPick
     where ends worlds.pose.players
 {
     let request = ref rendered.request
-    var result  = ViewPick{
-        frameRequest: request.serial,
-        width: request.width,
-        height: request.height,
-        available: true,
-        inBounds: pick.x < request.width and pick.y < request.height}
+    var result  = ViewPick{frameRequest: request.serial, width: request.width, height: request.height}
+    var world: maybe *RenderWorld = ref worlds.extracted
+    if rendered.mirrored
+    {
+        world = null
+        for ref slot in worlds.slots where slot.serial == request.serial
+        {
+            world = ref slot.world
+            break
+        }
+    }
+
+    result.available = world != null
+    result.inBounds  = result.available and pick.x < request.width and pick.y < request.height
     if not result.inBounds
     {
         return result
     }
 
-    // The extracted world takes the pose of the picked frame again; a received one is not posed.
-    if animated and not mirrored
+    // The extracted world can replay the animation players of a retained frame.
+    if animated and not rendered.mirrored
     {
         worlds.pose.players.clear()
         worlds.pose.players.add(rendered.players.toSlice())
@@ -399,7 +411,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
     }
 
     renderer.settings = request.settings
-    result.surface    = catch renderer.pickPixel(worlds.world(mirrored),
+    result.surface    = catch renderer.pickPixel(unwrap world,
                                                  request.camera,
                                                  request.width,
                                                  request.height,
@@ -436,10 +448,11 @@ internal func renderViewRequest(renderer: *Renderer,
 {
     let slot    = worlds.nextSlot()
     let world   = ref worlds.slots[slot].world
-    let prepare = func|worlds, view, renderer, mirrored, slot, work|(_: Threading.TaskJob) fail
+    let prepare = func|worlds, view, renderer, mirrored, slot, work, serial = request.serial|(_: Threading.TaskJob) fail
     {
         work.extract(worlds, renderer.profiler())
         worlds.prepare(view, renderer, mirrored, slot)
+        worlds.slots[slot].serial = serial
     }
 
     var prepareScene: maybe func||(Threading.TaskJob) fail

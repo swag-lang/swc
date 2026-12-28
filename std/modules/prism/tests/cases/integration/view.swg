@@ -473,3 +473,86 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         Swag.require(Math.abs(rowDepth(view, camera)) < 0.002)
     }
 }
+
+// A deferred pick reads the placements of the requested frame until its world slot is reused.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    func display(view: *View, camera: OrbitCamera, borrowed: bool)->u64
+    {
+        let serial = view.request(camera, 48, 36, {0, 0, 0, 1})
+        Threading.waitUntil("the requested placement frame completes", func|view, serial, borrowed|()->bool
+        {
+            if borrowed
+            {
+                discard expect view.drawBorrowedRequest()
+            }
+
+            return view.status().completedFrame == serial
+        })
+
+        let failure = view.frameFailure()
+        Swag.require(failure.isEmpty(), failure)
+        return serial
+    }
+
+    func pick(view: *View, frame: u64, borrowed: bool)->ViewPick
+    {
+        let request = view.requestPick(24, 18, frame)
+        var result: ViewPick
+        Threading.waitUntil("the deferred pick completes", func|view, request, borrowed, ref result|()->bool
+        {
+            if borrowed
+            {
+                discard expect view.drawBorrowedRequest()
+            }
+
+            return view.takePick(request, ref result)
+        })
+
+        return result
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    for borrowed in [false, true]
+    {
+        var scene = triangleScene()
+        var camera: OrbitCamera
+        camera.fit(scene.bounds())
+        scene.nodes[0].translation.x = -10
+        scene.nodes.add(Node{mesh: 0, translation: {0, 0, -0.5}})
+        scene.roots.add(1)
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        let front = world.instanceOf(0)
+        let rear  = world.instanceOf(1)
+        var handoff: WorldHandoff
+        let view = borrowed ? expect View.openBorrowed(device) : expect View.open(shaderFallbacks: false)
+        defer View.close(view)
+        view.setRenderSettings(frameEqualitySettings())
+        view.setScene(#move scene)
+        world.setTransform(front, Matrix4x4.createIdentity())
+        Swag.require(handoff.publish(ref world))
+        view.attachWorld(ref handoff)
+
+        let first = display(view, camera, borrowed)
+        view.setPresentedFrame(first)
+        Swag.require(pick(view, first, borrowed).surface.instance == front)
+        world.setTransform(front, Matrix4x4.createTranslation({10, 0, 0}))
+        Swag.require(handoff.publish(ref world))
+        let second = display(view, camera, borrowed)
+        Swag.require(pick(view, second, borrowed).surface.instance == rear)
+
+        let retained = pick(view, first, borrowed)
+        Swag.require(retained.frameRequest == first and retained.hit and retained.surface.instance == front,
+                     "the retained pick used the moved placements")
+        view.detachWorld()
+        Swag.require(pick(view, first, borrowed).surface.instance == front, "detaching changed the presented placements")
+        let detached = display(view, camera, borrowed)
+        Swag.require(pick(view, detached, borrowed).surface.instance == rear)
+        let expired = pick(view, first, borrowed)
+        Swag.require(expired.frameRequest == first and not expired.available and not expired.hit)
+    }
+}

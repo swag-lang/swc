@@ -367,7 +367,7 @@ impl ImageBatch
         {
             if not gpuJoin
             {
-                fail ImageProcessingError{"GPU SourceOver in an image graph requires straight RGBA8 or BGRA8"}
+                fail ImageProcessingError{"GPU SourceOver in an image graph requires RGBA8 or BGRA8"}
             }
             let decision = Swag.chooseCompute(placement, {})
             return try .evaluatePairHardware(source, other, device, placement, decision, trace, join, shared)

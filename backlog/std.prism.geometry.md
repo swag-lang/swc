@@ -712,41 +712,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   motion. Include the frame that publishes a background rebuild in the large-world case.
 - Related: std.prism.geometry.007
 
-### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
+### std.prism.geometry.021 — Verify eviction of a seeded cluster root across overlapping frames
 
 - Tags: #bug #robustness #gpu #rendering #3d #streaming
-- Evidence: camera culling can reuse a previous `ClusterSeedSet`
-  after a streaming admission drops a root page. That seed set
-  excludes the instance from CPU draws. The later GPU cut omits
-  its no-longer-resident root and does not create its classic
-  fallback bucket, so a visible mesh can disappear for the
-  transition frame despite a drawable classic proxy. The camera
-  now restores the classic draw before building its lists. The
-  focused mesh-cut test evicts a root held by the previous seed
-  set and requires the CPU draw to return.
-- Next: verify continuous coverage in the full Vulkan frame and
-  apply the equivalent recovery to seeded shadow casters.
-  Delay replacement children independently of root retirement. Capture camera depth
-  and each cascade before, during and after eviction against a synchronous control.
-  Include an off-camera caster and a second view that retains the original seed.
-- Done when: coverage stays continuous through root eviction and
-  re-admission, including overlapped frames and shadow casters.
+- Evidence: a camera seed set can outlive a root page and exclude an instance from the CPU
+  lists. Camera draw preparation restores the classic draw, and the shadow plan checks
+  the current root before excluding CPU casters.
+- Progress: The Vulkan fixture retires a previously seeded grid while retaining its classic
+  geometry. The next frame reads the old seed. With replacement pages held, the camera image
+  and all four shadow cascades match the synchronous classic draws. The GPU resumes seeding
+  its casters after the pages return and again matches the CPU cut's cascade depths.
+- Next: Repeat with two overlapping frames and a second view holding the old seed. Capture
+  camera depth at the transition and delay the replacement children independently.
 - Related: std.prism.geometry.006, std.prism.streaming.014
-
-### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
-
-- Tags: #bug #ui #api #3d
-- Evidence: `View.requestPick` can name a retained presented
-  frame. `ViewPublisher` keeps its camera and animation players,
-  while `pickRenderedFrame` queries the current mirrored world.
-  A front instance that moved away after that frame can therefore
-  return the rear instance under the old frame's serial.
-- Next: retain or identify the placement snapshot used by the
-  selected frame. Test a moved instance and a handoff detach
-  between presentation and a deferred pick of the old serial.
-- Done when: picks use the selected frame's placements, or report
-  unavailable when that snapshot can no longer be replayed.
-- Related: std.prism.geometry.006
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
@@ -835,7 +813,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   actual IDs while changing the camera with both levels resident.
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
-- Related: std.prism.geometry.022
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
@@ -1233,7 +1210,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: Report bytes per live and allocated slot, peak copies, dirty upload bytes
   and GPU fetch time. Keep every binding in range and preserve picking IDs, previous
   transforms, normals under nonuniform scale and generation checks through slot reuse.
-- Related: std.prism.geometry.022, std.prism.geometry.078, std.prism.geometry.104
+- Related: std.prism.geometry.078, std.prism.geometry.104
 
 ### std.prism.geometry.106 — Reduce fragmentation of opaque instance batches
 

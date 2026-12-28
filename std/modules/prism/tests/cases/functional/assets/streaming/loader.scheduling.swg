@@ -86,3 +86,44 @@ using Core, Swag
     loader.release(following)
     Swag.require(loader.stats().decoding == 0 and loader.stats().stagingBytes == 0)
 }
+
+// A cook can release its charge before another decoder has finished parking. The retry
+// must wait for the previous worker to leave its slot, then resume outside a frame pump.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    const Budget = 4096_u64
+    var held = Cook.reserveProcessCookMemory(Budget, Budget)
+    Swag.require(held.hasValue())
+    var loader = Streaming.Loader.create({submitOnWorker: true}, "Decode memory handoff", decodeWorkers: 1)
+    var denied = Sync.Event.create()
+    var leave  = Sync.Event.create()
+    var attempts: u32
+    let request = loader.request({decode: func|ref denied, ref leave, ref attempts|(context: *Streaming.DecodeContext)
+    {
+        discard Swag.atomicAdd(ref attempts, 1)
+        let revision = Cook.processCookMemoryVersion()
+        let charge   = Cook.reserveProcessCookMemory(Budget, Budget)
+        if not charge.hasValue()
+        {
+            context.retryAfterCookMemory(revision)
+            denied.signal()
+            leave.wait()
+            return
+        }
+
+        context.output.add("ready")
+    }})
+    defer loader.release(request)
+    defer leave.signal()
+    Swag.require(expect denied.waitFor(30_s))
+    held = {}
+    leave.signal()
+    loader.waitFor(request)
+    Swag.require(loader.state(request) == .Ready and cast(string, loader.data(request)) == "ready")
+    Swag.require(Swag.atomicLoad(ref attempts) == 2)
+}

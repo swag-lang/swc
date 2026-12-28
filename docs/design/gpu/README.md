@@ -63,7 +63,8 @@ rounds the extent and derives the read/write dependencies.
 
 The [explicit GPU loop](../../../examples/scripts/parallel-compute-gpu.swgs) uses the fixed-array subset of `parallel for #gpu`. The compiler emits guarded SPIR-V for
 supported arithmetic and bitwise expressions of the absolute index. The example links Gpu
-to supply the optional hardware provider.
+to supply the optional hardware provider. If Vulkan cannot open a suitable adapter, the demo reports
+the startup reason and exits cleanly.
 The GPU also supports checked unsigned sum, minimum and maximum reductions over one contiguous input,
 bounded rectangular outputs for `Swag.grid2` and volumetric outputs for `Swag.grid3`.
 Rectangular kernels can read immediate neighbors with clamped, periodic, mirrored or constant

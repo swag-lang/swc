@@ -300,7 +300,7 @@ private impl DeclarationHead
             return .isWord(at + 1) ? .titled(at + 1, .text(at + 1, .tokens.count), .Space) : Declaration{body: .Space}
 
         case "impl":
-            let end = Math.min(.findWord(["where"], at), .tokens.count)
+            let end = Math.min(.findWord(["where", "when"], at), .tokens.count)
             return .isWord(at + 1) ? .titled(at + 1, .text(at, end), .Type) : Declaration{body: .Type}
         }
 
@@ -349,7 +349,7 @@ private impl DeclarationHead
             return .isWord(at + 1) ? .nameOf(at + 1) : Declaration{}
 
         case "impl":
-            let end = Math.min(.findWord(["where"], at), .tokens.count)
+            let end = Math.min(.findWord(["where", "when"], at), .tokens.count)
             return at + 1 < end ? .titled(at + 1, .text(at, end), .Type) : Declaration{}
 
         case "macro_rules":

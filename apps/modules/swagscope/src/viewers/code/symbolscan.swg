@@ -628,7 +628,7 @@ private impl SymbolScan
     // operator or the next one starts with a word that goes on.
     mtd const startsStatement(token: SymbolToken)->bool
     {
-        const Continuations = ["extends", "implements", "where", "and", "or", "orelse", "in", "is", "as",
+        const Continuations = ["extends", "implements", "where", "when", "and", "or", "orelse", "in", "is", "as",
                                "instanceof", "of", "satisfies", "to", "until", "else", "fail"]
         let current = .scopes.backPtr()
         let lines   = .family == .Swag or .family == .JavaScript or .family == .Go
@@ -816,6 +816,15 @@ private impl SymbolScan
         switch .family
         {
         case .Swag:
+            // `->struct {` writes the type a function returns: its braces are not the body.
+            if previous.isWord("struct") or previous.isWord("union")
+            {
+                for token in current.head where token.isPunctuation(ArrowOperator)
+                {
+                    return true
+                }
+            }
+
             return previous.isPunctuation('!') or
                    previous.isPunctuation(ArrowOperator) or
                    previous.isPunctuation(FatArrowOperator)

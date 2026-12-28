@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // Reads the environment as the forward passes do, one function in each column.
 private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfaceLight], """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func probeSky(push: EnvironmentConstants)->F32x4
     {
         let sky    = Sky{ref push}
@@ -14,7 +14,7 @@ private const ProbeFragment = #run stageOver("probeSky", [SwagSurface, SwagSurfa
         let fab    = sky.lobe(nv, 0.6)
         let light  = sky.mirrored(mirrorDirection(normal, view, 0.6, 0), 0.6)
         var value: F32x3
-        switch cast(u32, Swag.Gpu.fragmentPosition().x)
+        switch cast(u32, Swag.Shader.fragmentPosition().x)
         {
         case 0: value = sky.diffuse(normal)
         case 1: value = light
@@ -102,11 +102,11 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 // Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
 // view cosine and sheen roughness per column of a 4 by 1 texture.
 private const SheenFurnaceFragment = #run stageOver("probeSheen", [SwagSurface, SwagSurfaceLight], """
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func probeSheen(push: EnvironmentConstants)->F32x4
     {
         const Cases: [4] F32x2 = [[0.2, 0.3], [0.5, 0.8], [0.9, 0.5], [0.08, 1]]
-        let point  = Cases[cast(u32, Swag.Gpu.fragmentPosition().x)]
+        let point  = Cases[cast(u32, Swag.Shader.fragmentPosition().x)]
         let sky    = Sky{ref push}
         let normal = normalize([0.3, 0.8, -0.5])
         let side   = normalize(Swag.vecCross(normal, cast(F32x3, [0, 0, 1])))
@@ -692,11 +692,11 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     defer closeTestDevice(device)
     let gpu: IDevice = device
     let stage = #run stageOver("probeBrushed", [SwagSurface, SwagSurfaceLight], """
-        #[Swag.Shader(.Fragment)]
+        #[Swag.Shader.Fragment]
         func probeBrushed()->F32x4
         {
             const Alpha = 0.25_f32
-            let nv = 0.2 * Swag.Gpu.fragmentPosition().x
+            let nv = 0.2 * Swag.Shader.fragmentPosition().x
             let tv = Swag.sqrt(1 - nv * nv)
             return [distributionGgx(DirectAlpha, 1) * Pi * DirectAlpha * DirectAlpha, visibilitySmith(Alpha, nv, nv),
                     visibilityBrushed([tv, 0, nv], [-tv, 0, nv], nv, nv, Alpha, Alpha), distributionBrushed(splat3(0), Alpha, Alpha)]

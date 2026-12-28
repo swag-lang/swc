@@ -28,6 +28,29 @@ func factKey(source, place: u32)->u64 => (cast(u64, source) << 32) | place
 // Keeps the function that a call calls.
 func noteCall(body: *const Body, node: NodeId, function: SymbolId)
 {
+    // Device specialization must never substitute a user overload with the same spelling.
+    if body.gridWidth != NoValue and not body.gridVolume and function != 0 and body.program.quiet == 0
+    {
+        let program = body.program
+        let symbol  = ref program.symbols[function]
+        let name    = program.names.get(symbol.name)
+        if (name == "clampedIndex" or
+            name == "wrappedIndex" or
+            name == "mirroredIndex" or
+            name == "sampleOr") and
+           moduleOf(program, symbol.unit) == RuntimeModule and
+           symbol.kind == .Function and
+           program.function(symbol.index).isMethod and
+           program.symbols[symbol.parent].type == runtimeType(program, "GridIndex2")
+        {
+            let key = factKey(body.function, node)
+            if not program.gridReads.contains(key)
+            {
+                program.gridReads.add(key, symbol.name)
+            }
+        }
+    }
+
     let facts = body.program.facts
     if facts == null
     {

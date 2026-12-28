@@ -25,12 +25,39 @@ struct EarlyUse
     expansion: u32              // Macro that uses it
 }
 
+// Named reductions and symbolic operators share the same partition lifecycle.
+enum ReductionOp: u8 { Invalid, Add, BitAnd, BitOr, BitXor, Min, Max }
+
+func reductionSign(token: TokenKind)->ReductionOp
+{
+    switch token
+    {
+    case .SymPlus:       return .Add
+    case .SymAmpersand:  return .BitAnd
+    case .SymPipe:       return .BitOr
+    case .SymCircumflex: return .BitXor
+    default:             return .Invalid
+    }
+}
+
+func reductionOp(body: *Body, sign: TokenId)->ReductionOp
+{
+    let token = body.program.tokenKind(body.unit, sign)
+    if token != .Identifier
+    {
+        return reductionSign(token)
+    }
+
+    let text = body.program.tokenText(body.unit, sign)
+    return text == "min" ? .Min : text == "max" ? .Max : .Invalid
+}
+
 // Holds a part of a variable captured with `reduce`.
 struct Reduction
 {
-    operator: TokenKind     // It joins the part to the variable
-    address:  IrValue       // Address of the variable
-    part:     Operand       // The part of this partition
+    operator: ReductionOp     // It joins the part to the variable
+    address:  IrValue         // Address of the variable
+    part:     Operand         // The part of this partition
 }
 
 // Holds one name declared inside a function body.
@@ -45,7 +72,7 @@ struct Local
     isTaken:    bool                         // Such a parameter, which `#move` lets the function take
     isCapture:  bool                         // Captured by the closure
     isShared:   bool                         // A closure holds its address
-    reduction:  TokenKind                    // Captured with `reduce`: the operator that joins its parts, or `Invalid`
+    reduction:  ReductionOp                  // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool                         // Read somewhere
     isConstant: bool                         // Made of the elements of a constant, for a slice declared by `let`
@@ -166,6 +193,11 @@ struct Body
     isConstant:     bool                         // Only compile-time values are accepted
     isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
     isJoining:      bool                         // The left side of an assignment that joins a value to a reduction
+    gridPoint:      IrValue        = NoValue     // Storage of the immutable grid index
+    gridCounter:    IrValue        = NoValue     // Underlying flat counter read by gridPoint.index
+    gridWidth:      IrValue        = NoValue     // Width of the enclosing parallel grid, or NoValue
+    gridHeight:     IrValue        = NoValue     // Height of the enclosing parallel grid, or NoValue
+    gridVolume:     bool                         // Coordinates include a third axis
     reductions:     Array!{Reduction}            // What the function joins at its end
     isLooking:      bool                         // The value of the expression is not needed, only its type
     namesGroup:     bool                         // A clause `ends` is read, which can name a group
@@ -633,6 +665,17 @@ impl Body
             return value.first
 
         case .Place:
+
+            // Preserve the compiler-generated counter as the index of the turn, including
+            // in the proof that different turns write disjoint elements of an array.
+            if value.first == .gridPoint and
+               .gridPoint != NoValue and
+               value.type == Native.U64 and
+               value.bits == (.gridVolume ? 16 : 8)
+            {
+                return .gridCounter
+            }
+
             let read = .builder.load(type, value.first, value.bits)
             return type == .I64 and isNumber(.program, value.type) ? .builder.markCount(read) : read
 

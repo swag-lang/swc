@@ -38,10 +38,10 @@ const RayMipSource = """
         params: U32x4
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(5)]
+    #[Swag.Shader.Compute(5)]
     func readRayMip(push: RayMipPush)
     {
-        let pixel = Swag.Gpu.globalInvocationId().x
+        let pixel = Swag.Shader.globalInvocationId().x
         var at = TraceCoordinates{uv: [0.5, 0.5], uvArea: 1.0 / 1024, uvCovariance: [1.0 / 1024, 1.0 / 1024, 0]}
         var color: F32x4
         if pixel < 3
@@ -61,7 +61,7 @@ const RayMipSource = """
             color = push.scene.diffuseTransmission(0, Flags, ref at)
         }
 
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.z), [cast(s32, pixel), 0], color)
+        Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.z), [cast(s32, pixel), 0], color)
     }
     """
 
@@ -128,13 +128,13 @@ const RayNormalSource = """
         params: U32x4
     }
 
-    #[Swag.Shader(.Compute), Swag.Workgroup(5)]
+    #[Swag.Shader.Compute(5)]
     func readRayRoughness(push: RayNormalPush)
     {
-        let pixel = Swag.Gpu.globalInvocationId().x
+        let pixel = Swag.Shader.globalInvocationId().x
         let instance = Swag.min(pixel, 3_u32)
         let surface = push.scene.surface!{.None}({1, instance, 0, [0.25, 0.25]}, [0, 0, -1], pixel == 4 ? 0.0_f32 : 1)
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, pixel), 0], withAlpha(surface.normal, surface.roughness))
+        Swag.Shader.store(imageAt!{.Rgba32F}(push.tables.x), [cast(s32, pixel), 0], withAlpha(surface.normal, surface.roughness))
     }
     """
 

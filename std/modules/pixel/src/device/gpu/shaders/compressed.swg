@@ -14,9 +14,9 @@ func swizzleBc4(value: F32x4, gray: bool)->F32x4
     return gray ? [value.r, value.r, value.r, value.a] : value
 }
 
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func unpackBlocksFragment(push: UnpackBlocksPush)->F32x4
 {
-    let at = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-    return swizzleBc4(Swag.Gpu.fetch(textureAt(push.source), at), push.gray != 0)
+    let at = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+    return swizzleBc4(Swag.Shader.fetch(textureAt(push.source), at), push.gray != 0)
 }

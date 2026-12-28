@@ -86,14 +86,14 @@ impl ShadowMap
     // Returns the depths of the four texels from `first` on.
     //
     // The coordinates name the corner that they share, so that the rounding of the sampler cannot choose other ones than their weights.
-    mtd const gather(first: F32x2)->F32x4 => Swag.Gpu.gather(textureAt(.depths), samplerAt(.sampler), (first + 1) / .limits.y)
+    mtd const gather(first: F32x2)->F32x4 => Swag.Shader.gather(textureAt(.depths), samplerAt(.sampler), (first + 1) / .limits.y)
 
     // Returns the share of the light that passes at `uv`, where each of the four texels around has the depth of the plane of the receiver.
     mtd const compare(uv: F32x2, receiver: F32x3, slope: F32x2)->f32
     {
         if Swag.vecAll(slope == 0)
         {
-            return Swag.Gpu.sampleCompare(textureAt(.depths), samplerAt(.comparer), uv, receiver.z)
+            return Swag.Shader.sampleCompare(textureAt(.depths), samplerAt(.comparer), uv, receiver.z)
         }
 
         let position = uv * .limits.y - 0.5
@@ -149,8 +149,8 @@ impl ShadowMap
         let high     = (center + 1 + f / far) * .limits.x
         let atlas    = textureAt(.depths)
         let comparer = samplerAt(.comparer)
-        let lower    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, low, receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, [high.x, low.y], receiver.z)
-        let upper    = near.x * Swag.Gpu.sampleCompare(atlas, comparer, [low.x, high.y], receiver.z) + far.x * Swag.Gpu.sampleCompare(atlas, comparer, high, receiver.z)
+        let lower    = near.x * Swag.Shader.sampleCompare(atlas, comparer, low, receiver.z) + far.x * Swag.Shader.sampleCompare(atlas, comparer, [high.x, low.y], receiver.z)
+        let upper    = near.x * Swag.Shader.sampleCompare(atlas, comparer, [low.x, high.y], receiver.z) + far.x * Swag.Shader.sampleCompare(atlas, comparer, high, receiver.z)
         return (lower * near.y + upper * far.y) / 9
     }
 }
@@ -507,7 +507,7 @@ impl SceneLights
             }
 
             let uv = clamp(at.xy, view.rect.xy + 0.5 * texel, view.rect.zw - 0.5 * texel)
-            return Swag.Gpu.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
+            return Swag.Shader.sampleCompare(textureAt(header.textures.x), samplerAt(header.textures.z), uv, at.z)
         }
 
         return 1

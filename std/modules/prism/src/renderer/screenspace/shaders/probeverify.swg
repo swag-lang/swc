@@ -127,11 +127,11 @@ impl Tracer
 // The first view has the confidence, the relative weight and the visibility that the distances give. The second one compares that
 // visibility with rays for each corner before the mean, so that opposite errors cannot cancel: the error in red, the estimate in green
 // and the result of the rays in blue.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func verifyProbes!{Mode: TraceMode}(push: GatherPush)
 {
     const CheckedView = 3_u32
-    let pixel = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let pixel = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view  = screenView({push.pass.x})
     if Swag.vecAny(pixel >= cast(S32x2, view.viewport.xy))
     {
@@ -156,5 +156,5 @@ func verifyProbes!{Mode: TraceMode}(push: GatherPush)
         }
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.params.y), pixel, [color.x, color.y, color.z, 1])
+    Swag.Shader.store(imageAt!{.Rgba16F}(push.params.y), pixel, [color.x, color.y, color.z, 1])
 }

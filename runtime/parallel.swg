@@ -1,5 +1,160 @@
 #global namespace Swag
 
+// Selects where a portable computation may run.
+public enum ComputePlacement
+{
+    Auto    // Selects an available implementation. CPU execution needs no device.
+    Cpu     // Runs natively without probing for a GPU.
+    Gpu     // Requires a compatible hardware GPU.
+}
+
+// A rectangular domain whose cells are ordered by column within each row.
+public struct Grid2
+{
+    public readonly
+    {
+        width:  u32
+        height: u32
+    }
+}
+
+// Builds a two-dimensional domain for `parallel for`. A zero extent contains no cells.
+public func grid2(width, height: u32)->Grid2 => {width, height}
+
+// The logical coordinates of an iteration of a two-dimensional `parallel for`.
+public struct GridIndex2
+{
+    public readonly
+    {
+        x:      u32     // Zero-based column.
+        y:      u32     // Zero-based row.
+        index:  u64     // Row-major index, which is y times the width plus x.
+        width:  u32     // Number of columns in this domain.
+        height: u32     // Number of rows in this domain.
+    }
+}
+
+impl GridIndex2
+{
+    // Returns a neighbor's row-major index, repeating the closest edge outside the grid.
+    public mtd const clampedIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = Swag.min(Swag.max(cast(s64, .x) + dx, 0_s64), cast(s64, .width) - 1)
+        let row    = Swag.min(Swag.max(cast(s64, .y) + dy, 0_s64), cast(s64, .height) - 1)
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+
+    // Returns a neighbor's row-major index, continuing at the opposite edge.
+    public mtd const wrappedIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = wrapGridCoordinate(cast(s64, .x) + dx, .width)
+        let row    = wrapGridCoordinate(cast(s64, .y) + dy, .height)
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+
+    // Returns a neighbor's row-major index, reflecting within the edges without repeating them.
+    public mtd const mirroredIndex(dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        let column = mirrorGridCoordinate(cast(s64, .x) + dx, .width)
+        let row    = mirrorGridCoordinate(cast(s64, .y) + dy, .height)
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+
+    // Reads a shifted cell or returns a constant when either coordinate crosses an edge.
+    public mtd const sampleOr(source: [..] const u32, dx, dy: s32, outside: u32)->u32
+    {
+        let offset = .sampleOffset(source.count, dx, dy)
+        return offset == source.count ? outside : source[offset]
+    }
+
+    // Preserves the selected f32 value, including the sign of zero.
+    public mtd const sampleOr(source: [..] const f32, dx, dy: s32, outside: f32)->f32
+    {
+        let offset = .sampleOffset(source.count, dx, dy)
+        return offset == source.count ? outside : source[offset]
+    }
+
+    // An offset equal to count denotes the border and must never be read.
+    private mtd const sampleOffset(count: u64, dx, dy: s32)->u64
+    {
+        Swag.require(.width != 0 and .height != 0, "a neighbor requires a nonempty grid")
+        Swag.require(count >= cast(u64, .width) * .height, "the input must cover the grid")
+        let column = cast(s64, .x) + dx
+        let row    = cast(s64, .y) + dy
+        if column < 0 or column >= .width or row < 0 or row >= .height
+        {
+            return count
+        }
+
+        return cast(u64, row) * .width + cast(u64, column)
+    }
+}
+
+private func wrapGridCoordinate(coordinate, period: s64)->s64
+{
+    let remainder = coordinate % period
+    return remainder < 0 ? remainder + period : remainder
+}
+
+private func mirrorGridCoordinate(coordinate, extent: s64)->s64
+{
+    if extent == 1
+    {
+        return 0
+    }
+
+    let period = 2 * (extent - 1)
+    let phase  = wrapGridCoordinate(coordinate, period)
+    return phase < extent ? phase : period - phase
+}
+
+// A volume whose columns vary fastest, followed by rows, then layers.
+public struct Grid3
+{
+    public readonly
+    {
+        width:  u32
+        height: u32
+        depth:  u32
+    }
+}
+
+// Builds a three-dimensional domain for `parallel for`. A zero extent contains no cells.
+public func grid3(width, height, depth: u32)->Grid3 => {width, height, depth}
+
+// The logical coordinates of an iteration of a three-dimensional `parallel for`.
+public struct GridIndex3
+{
+    public readonly
+    {
+        x:     u32     // Zero-based column.
+        y:     u32     // Zero-based row within the layer.
+        z:     u32     // Zero-based layer.
+        index: u64     // Row-major index, (z * height + y) * width + x.
+    }
+}
+
+// The area of a layer fits in u64, but its product with the depth may not.
+#[Swag.NoDoc]
+internal func __parallelVolumeCountFallible(area: u64, depth: u32)->u64 fail
+{
+    if depth != 0 and area > U64.Max / depth
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds the 64-bit index width"}
+    }
+
+    return area * depth
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeCount(area: u64, depth: u32)->u64
+{
+    return expect __parallelVolumeCountFallible(area, depth)
+}
+
 private struct ParallelProfile
 {
     entry:        AtomicValue!{u64}
@@ -1366,4 +1521,1080 @@ private func releaseIndices(allocator: IAllocator, items: [*] u64, count: u64)
     request.address = items
     request.size    = count * #sizeof(u64)
     allocator.free(ref request)
+}
+
+// A forced parallel compute operation needs a hardware provider that the program did not link.
+public struct ParallelComputeUnavailable
+{
+    public using base: BaseError
+}
+
+// The portable fill cannot address the requested range or represent its arithmetic on the device.
+public struct ParallelComputeRangeError
+{
+    public using base: BaseError
+}
+
+private alias ParallelFillProvider = func([..] u32, u32, u32, u32) fail
+private var g_ParallelFillProvider: maybe ParallelFillProvider
+private var g_ParallelComputeLock:     Mutex
+
+// Registers the optional synchronous provider. The named function stays valid until process exit.
+#[Swag.NoDoc]
+public func registerParallelFillProvider(provider: ParallelFillProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFillProvider = provider
+}
+
+#[Swag.NoDoc]
+public enum ParallelAutoFillState
+{
+    Cold
+    DeviceReady
+    PipelineReady
+    Unavailable
+}
+
+private alias ParallelAutoFillStatus = func()->ParallelAutoFillState
+private var g_ParallelAutoFillProvider: maybe ParallelFillProvider
+private var g_ParallelAutoFillStatus:   maybe ParallelAutoFillStatus
+
+// Supplies an Auto-only fill service and its scheduling state. Reading state must not open a device.
+#[Swag.NoDoc]
+public func registerParallelAutoFillProvider(provider: ParallelFillProvider, status: ParallelAutoFillStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoFillProvider = provider
+    g_ParallelAutoFillStatus = status
+}
+
+private enum ParallelProfileMode: u32
+{
+    Disabled
+    Fill
+    Generated
+}
+
+private var g_ParallelProfile: ComputeProfile
+private var g_ParallelProfileMode: AtomicValue!{u32}
+
+// Installs a measured profile for automatic placement of independent affine u32 fills.
+// This affects eligible unqualified parallel loops. Pass null to restore the CPU default.
+public func setParallelFillProfile(profile: maybe *const ComputeProfile)
+{
+    configureParallelProfile(profile, .Fill)
+}
+
+// Installs a measured profile for automatic placement of proven independent parallel loops.
+// The profile covers affine fills and eligible generated maps. Pass null to restore the CPU default.
+public func setParallelComputeProfile(profile: maybe *const ComputeProfile)
+{
+    configureParallelProfile(profile, .Generated)
+}
+
+private func configureParallelProfile(profile: maybe *const ComputeProfile, mode: ParallelProfileMode)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    if let settings = profile
+    {
+        g_ParallelProfile = deref settings
+        g_ParallelProfileMode.store(cast(u32, mode))
+    }
+    else
+    {
+        g_ParallelProfileMode.store(cast(u32, ParallelProfileMode.Disabled))
+    }
+}
+
+// Records the last compiler-proven loop evaluated for automatic placement on this thread.
+public struct ParallelPlacementTrace
+{
+    public readonly
+    {
+        decided:    bool              // A recognized loop reported a placement.
+        decision:   ComputeDecision
+        attempted:  bool              // The provider was called for this loop.
+        gpuFailure: Error             // The provider's typed error when this loop fell back.
+        sourceFile: string = ""       // From the generated shader, if available.
+        sourceLine: u32
+        sourceColumn: u32
+    }
+}
+
+private tls var g_ParallelPlacementTrace: maybe *ParallelPlacementTrace
+
+// Reports the final eligible loop in the synchronous body. A nested trace restores its parent
+// on return. Unrecognized or explicitly placed loops do not write an Auto decision.
+public func traceParallelPlacement(trace: *ParallelPlacementTrace, body: func||() fail) fail
+{
+    deref trace = {}
+    let previous = g_ParallelPlacementTrace
+    g_ParallelPlacementTrace = trace
+    defer g_ParallelPlacementTrace = previous
+    try body()
+}
+
+private func beginParallelPlacementTrace(shader: maybe *const ShaderCode = null)->maybe *ParallelPlacementTrace
+{
+    let trace = g_ParallelPlacementTrace
+    if trace
+    {
+        deref trace = {decided: true, decision: {.Cpu, .NoProfile}}
+        if shader
+        {
+            trace.sourceFile = shader.sourceFile
+            trace.sourceLine = shader.sourceLine
+            trace.sourceColumn = shader.sourceColumn
+        }
+    }
+
+    return trace
+}
+
+private func parallelHardwareDecision(profile: *const ComputeProfile, state: ParallelAutoFillState,
+                                      count, inputBytes: u64)->ComputeDecision
+{
+    if state == .Unavailable
+    {
+        return {.Cpu, .GpuFailed}
+    }
+
+    let outputBytes = count * #sizeof(u32)
+    let work = ComputeWork{nativeUnits: count, gpuUnits: count, uploadBytes: inputBytes, downloadBytes: outputBytes,
+                           deviceBytes: inputBytes + outputBytes * 2, pipelineMisses: state == .PipelineReady ? 0 : 1,
+                           deviceOpen: state != .Cold, gpuLegal: true}
+    return chooseCompute(.Auto, work, profile)
+}
+
+private func recordAutoDecision(trace: maybe *ParallelPlacementTrace, decision: ComputeDecision)->bool
+{
+    let usesGpu = decision.placement == .Gpu
+    if trace
+    {
+        trace.decision = decision
+        trace.attempted = usesGpu
+    }
+    return usesGpu
+}
+
+private func recordParallelFailure(trace: maybe *ParallelPlacementTrace, error: any)
+{
+    if trace
+    {
+        trace.decision.placement = .Cpu
+        trace.decision.reason = .GpuFailed
+        trace.gpuFailure.capture(error)
+    }
+}
+
+private func parallelComputeEnd(count, begin, end: u64, inclusive: bool)->u64 fail
+{
+    if begin > end or (begin == end and not inclusive)
+    {
+        return begin
+    }
+
+    if inclusive and end == U64.Max
+    {
+        fail ParallelComputeRangeError{"The last index of the parallel compute range exceeds the device index width"}
+    }
+
+    let past = end + (inclusive ? 1_u64 : 0_u64)
+    if past > count or past - 1 > U32.Max or past - begin > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel compute range exceeds the destination or the device index width"}
+    }
+
+    return past
+}
+
+// Runs the compiler-recognized affine fill with the absolute index of each element.
+#[Swag.NoDoc]
+internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive = false) fail
+{
+    let past = try parallelComputeEnd(values.count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    if cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel fill result exceeds u32"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFillProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(values[begin until past], cast(u32, begin), base, factor)
+}
+
+
+// Tries the same synthetic shader as the forced fill without changing native error semantics.
+// A provider publishes its output only after success, so the caller may run the native closure
+// if opening the device, allocating resources, submitting or reading back fails.
+#[Swag.NoDoc]
+internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive: bool)->bool
+{
+    let trace = beginParallelPlacementTrace()
+    if g_ParallelProfileMode.load() == 0
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    var boundError: Error
+    let past = catch parallelComputeEnd(values.count, begin, end, inclusive) into boundError orelse begin
+    if not boundError.isEmpty() or (past != begin and cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max)
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if past == begin
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoFillProvider orelse g_ParallelFillProvider
+    let status = g_ParallelAutoFillStatus
+    let enabled = g_ParallelProfileMode.load() != 0
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let state: ParallelAutoFillState = status ? status() : .Cold
+    let decision = parallelHardwareDecision(ref profile, state, past - begin, 0)
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(values[begin until past], cast(u32, begin), base, factor) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
+// Optional entry for compiler-generated kernels. The first three push words are the storage
+// descriptor, logical element count, and first absolute index of the range.
+private alias ParallelKernelProvider = func(*const ShaderCode, [..] u32, u32) fail
+private var g_ParallelKernelProvider: maybe ParallelKernelProvider
+
+// Registers the optional synchronous provider for generated parallel kernels.
+#[Swag.NoDoc]
+public func registerParallelKernelProvider(provider: ParallelKernelProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelKernelProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelKernel(kernel: *const ShaderCode, values: [..] u32, begin, end: u64, inclusive: bool) fail
+{
+    let past = try parallelComputeEnd(values.count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelKernelProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[begin until past], cast(u32, begin))
+}
+
+// Both views cover the same number of elements, checked to fit the device index.
+private func checkParallelTransform!{T}(read: [..] const T, write: [..] T) fail
+{
+    let readAddress  = cast(u64, read.buffer)
+    let writeAddress = cast(u64, write.buffer)
+    let distance = readAddress <= writeAddress ? writeAddress - readAddress : readAddress - writeAddress
+    if distance < read.count * #sizeof(T)
+    {
+        fail ParallelComputeRangeError{"The parallel compute input and output ranges overlap"}
+    }
+}
+
+private alias ParallelTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32) fail
+private var g_ParallelTransformProvider: maybe ParallelTransformProvider
+
+// Registers the optional synchronous provider for a kernel with separate input and output arrays.
+#[Swag.NoDoc]
+public func registerParallelTransformProvider(provider: ParallelTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, begin, end: u64, inclusive: bool, scalar: u32) fail
+{
+    let count = values.count < source.count ? values.count : source.count
+    let past = try parallelComputeEnd(count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read  = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelAutoTransformStatus = func(*const ShaderCode)->ParallelAutoFillState
+private var g_ParallelAutoTransformProvider: maybe ParallelTransformProvider
+private var g_ParallelAutoTransformStatus: maybe ParallelAutoTransformStatus
+
+// Registers a distinct Auto entry so eligible maps can share a lazily opened device.
+#[Swag.NoDoc]
+public func registerParallelAutoTransformProvider(provider: ParallelTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoTransformProvider = provider
+    g_ParallelAutoTransformStatus = status
+}
+
+// The compiler only sends total pointwise maps. Failures leave the destination untouched,
+// so the native closure still observes the original inputs and lifetime.
+#[Swag.NoDoc]
+internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
+                                        begin, end: u64, inclusive: bool, scalar: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    var boundError: Error
+    let past = catch parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive) into boundError orelse begin
+    if not boundError.isEmpty()
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if past == begin
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    catch checkParallelTransform(read, write) as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoTransformProvider
+    let status = g_ParallelAutoTransformStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = past - begin
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, read, cast(u32, begin), scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
+private alias ParallelBinaryTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32) fail
+private var g_ParallelBinaryTransformProvider: maybe ParallelBinaryTransformProvider
+
+// Registers the optional synchronous provider for a kernel with two read-only inputs.
+#[Swag.NoDoc]
+public func registerParallelBinaryTransformProvider(provider: ParallelBinaryTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelBinaryTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelBinaryTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
+                                        begin, end: u64, inclusive: bool) fail
+{
+    let count = Swag.min(values.count, Swag.min(left.count, right.count))
+    let past = try parallelComputeEnd(count, begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let first = left[begin until past]
+    let second = right[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(first, write)
+    try checkParallelTransform(second, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelBinaryTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, first, second, cast(u32, begin))
+}
+
+private alias ParallelFloatTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, f32) fail
+private var g_ParallelFloatTransformProvider: maybe ParallelFloatTransformProvider
+
+// Registers the optional synchronous provider for a strict f32 kernel with separate arrays.
+#[Swag.NoDoc]
+public func registerParallelFloatTransformProvider(provider: ParallelFloatTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32,
+                                       begin, end: u64, inclusive: bool, scalar: f32) fail
+{
+    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelU32x4 = #simd [4] u32
+private alias ParallelU32x4TransformProvider = func(*const ShaderCode, [..] ParallelU32x4, [..] const ParallelU32x4, u32, ParallelU32x4) fail
+private var g_ParallelU32x4TransformProvider: maybe ParallelU32x4TransformProvider
+
+// Supplies the optional hardware provider for exact four-lane unsigned transforms.
+#[Swag.NoDoc]
+public func registerParallelU32x4TransformProvider(provider: ParallelU32x4TransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelU32x4TransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelU32x4Transform(kernel: *const ShaderCode, values: [..] ParallelU32x4, source: [..] const ParallelU32x4,
+                                       begin, end: u64, inclusive: bool, scalar: ParallelU32x4) fail
+{
+    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelU32x4TransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelF32x4 = #simd [4] f32
+private alias ParallelF32x4TransformProvider = func(*const ShaderCode, [..] ParallelF32x4, [..] const ParallelF32x4, u32, ParallelF32x4) fail
+private var g_ParallelF32x4TransformProvider: maybe ParallelF32x4TransformProvider
+
+// Supplies the optional hardware provider for strict four-lane floating-point transforms.
+#[Swag.NoDoc]
+public func registerParallelF32x4TransformProvider(provider: ParallelF32x4TransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelF32x4TransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelF32x4Transform(kernel: *const ShaderCode, values: [..] ParallelF32x4, source: [..] const ParallelF32x4,
+                                       begin, end: u64, inclusive: bool, scalar: ParallelF32x4) fail
+{
+    let past = try parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive)
+    if past == begin
+    {
+        return
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    try checkParallelTransform(read, write)
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelF32x4TransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelGridProvider = func(*const ShaderCode, [..] u32, u32, u32) fail
+private var g_ParallelGridProvider: maybe ParallelGridProvider
+
+// Registers the optional synchronous provider for generated rectangular kernels.
+#[Swag.NoDoc]
+public func registerParallelGridProvider(provider: ParallelGridProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelGridProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelGridKernel(kernel: *const ShaderCode, values: [..] u32, width, height: u32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds the destination or the device index width"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelGridProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], width, height)
+}
+
+private alias ParallelGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32, u32) fail
+private var g_ParallelGridTransformProvider: maybe ParallelGridTransformProvider
+private var g_ParallelAutoGridProvider: maybe ParallelGridTransformProvider
+private var g_ParallelAutoGridStatus: maybe ParallelAutoTransformStatus
+
+// Registers an Auto-only rectangular map provider and its non-opening pipeline status.
+#[Swag.NoDoc]
+public func registerParallelAutoGridProvider(provider: ParallelGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoGridProvider = provider
+    g_ParallelAutoGridStatus = status
+}
+
+// Runs a proven total rectangular map on hardware when the cost model selects it.
+// Only a successful provider call publishes a new destination.
+#[Swag.NoDoc]
+internal func __parallelTryAutoGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
+                                            width, height, scalar: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+    if count > U32.Max or count > source.count or count > values.count
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let read = source[until count]
+    let write = values[until count]
+    catch checkParallelTransform(read, write) as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoGridProvider
+    let status = g_ParallelAutoGridStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, read, width, height, scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
+// Registers the optional synchronous provider for a grid with separate input and output.
+#[Swag.NoDoc]
+public func registerParallelGridTransformProvider(provider: ParallelGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelGridTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32, width, height, scalar: u32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > source.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
+    }
+
+    let read  = source[until count]
+    let write = values[until count]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, width, height, scalar)
+}
+
+private alias ParallelBinaryGridTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32, u32) fail
+private var g_ParallelBinaryGridTransformProvider: maybe ParallelBinaryGridTransformProvider
+
+private var g_ParallelAutoBinaryGridProvider: maybe ParallelBinaryGridTransformProvider
+private var g_ParallelAutoBinaryGridStatus: maybe ParallelAutoTransformStatus
+
+// Registers an Auto-only binary grid provider and its non-opening pipeline status.
+#[Swag.NoDoc]
+public func registerParallelAutoBinaryGridProvider(provider: ParallelBinaryGridTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoBinaryGridProvider = provider
+    g_ParallelAutoBinaryGridStatus = status
+}
+
+// Runs a proven total rectangular map on hardware when the cost model selects it.
+// Only a successful provider call publishes a new destination.
+#[Swag.NoDoc]
+internal func __parallelTryAutoBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32,
+                                                  width, height: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+    if count > U32.Max or count > left.count or count > right.count or count > values.count
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let readLeft  = left[until count]
+    let readRight = right[until count]
+    let write     = values[until count]
+    catch
+    {
+        try checkParallelTransform(readLeft, write)
+        try checkParallelTransform(readRight, write)
+    }
+    as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoBinaryGridProvider
+    let status = g_ParallelAutoBinaryGridStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * 2 * #sizeof(u32))
+    if not recordAutoDecision(trace, decision)
+    {
+        return false
+    }
+
+    catch provider(kernel, write, readLeft, readRight, width, height) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
+}
+
+// Supplies the optional hardware provider for rectangular maps with two immutable inputs.
+#[Swag.NoDoc]
+public func registerParallelBinaryGridTransformProvider(provider: ParallelBinaryGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelBinaryGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelBinaryGridTransform(kernel: *const ShaderCode, values: [..] u32, left, right: [..] const u32, width, height: u32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > left.count or count > right.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
+    }
+
+    let readLeft  = left[until count]
+    let readRight = right[until count]
+    let write = values[until count]
+    try checkParallelTransform(readLeft, write)
+    try checkParallelTransform(readRight, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelBinaryGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, readLeft, readRight, width, height)
+}
+
+private alias ParallelFloatGridTransformProvider = func(*const ShaderCode, [..] f32, [..] const f32, u32, u32, f32) fail
+private var g_ParallelFloatGridTransformProvider: maybe ParallelFloatGridTransformProvider
+
+// Supplies the optional hardware provider for strict floating-point rectangular maps.
+#[Swag.NoDoc]
+public func registerParallelFloatGridTransformProvider(provider: ParallelFloatGridTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelFloatGridTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelFloatGridTransform(kernel: *const ShaderCode, values: [..] f32, source: [..] const f32, width, height: u32, scalar: f32) fail
+{
+    let count = cast(u64, width) * height
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > source.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel grid exceeds an array or the device index width"}
+    }
+
+    let read  = source[until count]
+    let write = values[until count]
+    try checkParallelTransform(read, write)
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelFloatGridTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, width, height, scalar)
+}
+
+private alias ParallelVolumeProvider = func(*const ShaderCode, [..] u32, u32, u32, u32) fail
+private var g_ParallelVolumeProvider: maybe ParallelVolumeProvider
+
+// Registers the optional synchronous provider for generated three-dimensional kernels.
+#[Swag.NoDoc]
+public func registerParallelVolumeProvider(provider: ParallelVolumeProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelVolumeProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeKernel(kernel: *const ShaderCode, values: [..] u32, width, height, depth: u32) fail
+{
+    let count = try __parallelVolumeCountFallible(cast(u64, width) * height, depth)
+    if count == 0
+    {
+        return
+    }
+
+    if count > values.count or count > U32.Max
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds the destination or the device index width"}
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelVolumeProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, values[until count], width, height, depth)
+}
+
+private alias ParallelVolumeTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, u32, u32, u32, u32) fail
+private var g_ParallelVolumeTransformProvider: maybe ParallelVolumeTransformProvider
+
+// Registers the optional synchronous provider for a volume with a read-only input.
+#[Swag.NoDoc]
+public func registerParallelVolumeTransformProvider(provider: ParallelVolumeTransformProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelVolumeTransformProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelVolumeTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
+                                       width, height, depth, scalar: u32) fail
+{
+    let count = try __parallelVolumeCountFallible(cast(u64, width) * height, depth)
+    if count == 0
+    {
+        return
+    }
+
+    if count > U32.Max or count > source.count or count > values.count
+    {
+        fail ParallelComputeRangeError{"The parallel volume exceeds its input, destination or device index width"}
+    }
+    let read = source[until count]
+    let write = values[until count]
+    try checkParallelTransform(read, write)
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelVolumeTransformProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    try provider(kernel, write, read, width, height, depth, scalar)
+}
+
+private alias ParallelSumProvider = func([..] const u32)->u64 fail
+private var g_ParallelSumProvider: maybe ParallelSumProvider
+
+// Registers the optional synchronous provider for a checked unsigned sum.
+#[Swag.NoDoc]
+public func registerParallelSumProvider(provider: ParallelSumProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelSumProvider = provider
+}
+
+private func parallelReductionSource(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool)->[..] const u32 fail
+{
+    let past = try parallelComputeEnd(source.count, begin, end, inclusive)
+    if past == begin
+    {
+        return []
+    }
+
+    let read = source[begin until past]
+    let start = cast(u64, read.buffer)
+    let destination = cast(u64, total)
+    if destination >= start and destination - start < read.count * #sizeof(u32)
+    {
+        fail ParallelComputeRangeError{"The parallel reduction input overlaps the result"}
+    }
+    return read
+}
+
+#[Swag.NoDoc]
+internal func __parallelSum(total: *u32, source: [..] const u32, begin, end: u64, inclusive: bool) fail
+{
+    let read = try parallelReductionSource(total, source, begin, end, inclusive)
+    if read.count == 0
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelSumProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    let initial = deref total
+    let sum = try provider(read)
+    if sum > cast(u64, U32.Max - initial)
+    {
+        fail ParallelComputeRangeError{"The parallel sum exceeds u32"}
+    }
+
+    deref total = initial + cast(u32, sum)
+}
+
+private alias ParallelExtremeProvider = func([..] const u32, bool)->u32 fail
+private var g_ParallelExtremeProvider: maybe ParallelExtremeProvider
+
+// Registers the optional synchronous provider for unsigned min/max reductions.
+#[Swag.NoDoc]
+public func registerParallelExtremeProvider(provider: ParallelExtremeProvider)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelExtremeProvider = provider
+}
+
+#[Swag.NoDoc]
+internal func __parallelExtreme(total: *u32, source: [..] const u32, begin, end: u64, inclusive, isMax: bool) fail
+{
+    let read = try parallelReductionSource(total, source, begin, end, inclusive)
+    if read.count == 0
+    {
+        return
+    }
+
+    g_ParallelComputeLock.lock()
+    let provider = g_ParallelExtremeProvider
+    g_ParallelComputeLock.unlock()
+    if not provider
+    {
+        fail ParallelComputeUnavailable{"The program has no hardware compute provider"}
+    }
+
+    let initial = deref total
+    let value = try provider(read, isMax)
+    deref total = isMax ? Swag.max(initial, value) : Swag.min(initial, value)
 }

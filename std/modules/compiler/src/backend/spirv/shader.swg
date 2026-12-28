@@ -11,6 +11,38 @@ struct SpirvStatistics
     public exitFlags:    u32     // Variables that tell where an exit through several loops goes
 }
 
+// Access flags of a descriptor, with the values of Swag.Shader.Access.
+#[Swag.EnumFlags]
+enum SpirvAccess: u8
+{
+    Read   = 1
+    Write  = 2
+    Atomic = 4
+}
+
+// Mirrors Swag.Shader.Resource in a program compiled with this compiler.
+struct SpirvResource
+{
+    public set:              u32
+    public binding:          u32
+    public descriptorOffset: u32                // Byte offset in the push constants, or NoValue for indirect indexing
+    public stride:           u32                // Size of a buffer element
+    public format:           u32                // IrImageFormat for a storage image
+    public kind:             IrResourceKind
+    public access:           SpirvAccess
+}
+
+// Mirrors Swag.Shader.Varying in a program compiled with this compiler.
+struct SpirvVarying
+{
+    public location:    u32
+    public arrayLength: u32
+    public width:       u8
+    public lanes:       u8
+    public kind:        u8
+    public role:        IrFieldRole
+}
+
 // Holds one compiled entry point.
 struct SpirvShader
 {
@@ -21,8 +53,18 @@ struct SpirvShader
     public constantSize:       u32                 // Size of its push constants, in bytes
     public specializationSize: u32                 // Size of its specialization, in bytes
     public structures:         Array!{u64}         // Structures that the program fills, as `Swag.ShaderCode` has them
-    public statistics:         SpirvStatistics     // What it costs
+    public constantLayout:     u64                 // Fingerprint of the push constant layout, or zero
+    public specializationLayout: u64               // Fingerprint of the specialization layout, or zero
+    public resources:          Array!{SpirvResource}    // Descriptors reached by the emitted code
+    public hasResourceInfo:    bool                     // False when some accesses cannot be identified through the push constants
+    public inputs:             Array!{SpirvVarying}     // Located inputs of the entry point
+    public outputs:            Array!{SpirvVarying}     // Located outputs of the entry point
+    public hasVaryingInfo:     bool                     // True for stages described by those lists
+    public statistics:        SpirvStatistics         // What it costs
 }
+
+// Every Vulkan device supports at least this many push bytes.
+internal const PortablePushBytes = 128_u32
 
 // Compiles entry point `index` of [[Compiler.IrDevice.shaders]] to a module of SPIR-V 1.6 for Vulkan 1.3.
 //
@@ -34,8 +76,81 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
     var result = writer.run(module, index)
     result.constantSize       = sizeOfMemory(module, index, .Constants)
     result.specializationSize = sizeOfMemory(module, index, .Specialization)
+    let shader = ref module.device.shaders[index]
+    result.constantLayout       = fingerprint(module, shader.layoutOf(.Constants))
+    result.specializationLayout = fingerprint(module, shader.layoutOf(.Specialization))
     addStructures(ref result, module, index)
+    if shader.stage == .Vertex or shader.stage == .Fragment
+    {
+        for parameter in shader.parameters
+        {
+            switch parameter.memory
+            {
+            case .Inputs:  addVaryings(ref result.inputs, module, deref parameter)
+            case .Outputs: addVaryings(ref result.outputs, module, deref parameter)
+            default:       break
+            }
+        }
+
+        result.hasVaryingInfo = true
+    }
+
     return result
+}
+
+// Builds a second compute entry with just the descriptor of its arguments in push
+// memory. Explicit bindings can reserve this slot for another kind of resource.
+internal func compileParameterShader(module: *IrModule, index: u32, logical: *const SpirvShader)->SpirvShader
+{
+    for resource in logical.resources where resource.set == 0 and resource.binding == 2
+    {
+        if resource.kind != .ReadBuffer and resource.kind != .Buffer and resource.kind != .CoherentBuffer
+        {
+            return {}
+        }
+    }
+
+    var writer: SpirvWriter
+    var physical = writer.run(module, index, parameterBuffer: true)
+    if physical.failure.count != 0
+    {
+        return physical
+    }
+
+    physical.constantSize = 4
+    physical.specializationSize = logical.specializationSize
+    physical.specializationLayout = logical.specializationLayout
+
+    // The logical resources are now indirect. Only the buffer holding the
+    // arguments has a descriptor offset in the physical push block.
+    physical.hasResourceInfo = false
+    physical.resources.clear()
+    physical.resources.add({set: 0, binding: 2, descriptorOffset: 0, stride: 4, kind: .ReadBuffer, access: .Read})
+    return physical
+}
+
+// Records the interface locations from the same layout the writer uses for the stage variables.
+private func addVaryings(result: *Array!{SpirvVarying}, module: *const IrModule, parameter: IrShaderParameter)
+{
+    let layout = module.device.layouts[parameter.layout]
+    let fields = layout.kind == .Structure ? layout.count : 1
+    for i in fields
+    {
+        let field = module.device.fields[parameter.first + i]
+        if not hasLocation(field.role)
+        {
+            continue
+        }
+
+        let part   = layout.kind == .Structure ? module.device.layouts[module.device.members[layout.first + i].layout] : layout
+        let scalar = part.kind == .Array ? module.device.layouts[part.element] : part
+        result.add({location: field.location,
+                    arrayLength: part.kind == .Array ? part.count : 0,
+                    width: cast(u8, sizeOf(scalar.type) * 8),
+                    lanes: scalar.kind == .Vector ? cast(u8, scalar.count) : 1,
+                    kind: scalar.type == .F32 ? 0_u8 : 1_u8,
+                    role: field.role})
+    }
 }
 
 // Describes the structures that the program fills for an entry point: its constants, its specialization, and the elements
@@ -73,7 +188,19 @@ private func addStructure(result: *SpirvShader, module: *const IrModule, layout:
     }
 }
 
-// Returns a hash of the places, the types and the names in a layout, which does not depend on the rest of the module.
+// A root block is identified by its role. Changing a structure name does not change how it is packed.
+private func fingerprint(module: *const IrModule, layout: u32)->u64
+{
+    if layout == NoValue
+    {
+        return 0
+    }
+
+    let hash = hashOfLayout(module, layout)
+    return hash != 0 ? hash : 1
+}
+
+// Hashes the shapes and member names of a layout independently of its type and layout identifiers.
 private func hashOfLayout(module: *const IrModule, layout: u32)->u64
 {
     let shape  = ref module.device.layouts[layout]
@@ -82,7 +209,6 @@ private func hashOfLayout(module: *const IrModule, layout: u32)->u64
     result = mixHash(result, shape.count)
     if shape.kind == .Structure
     {
-        result = mixHash(result, Hash.xxHash64(cast([..] const u8, shape.name.toString())))
         for i in shape.count
         {
             let member = ref module.device.members[shape.first + i]

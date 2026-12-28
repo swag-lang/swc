@@ -147,7 +147,7 @@ impl RichEditLexerSwag
             "#static"])
 
         .addWords(.Compiler, [
-            "#cfg", "#command", "#os", "#arch", "#cpu", "#module", "#file", "#line", "#scopename",
+            "#cfg", "#command", "#os", "#arch", "#cpu", "#gpu", "#module", "#file", "#line", "#scopename",
             "#curlocation", "#callerlocation", "#swcversion", "#swcrevision", "#swcbuildnum", "#swagos"])
 
         .addWords(.Intrinsic, [

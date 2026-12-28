@@ -38,10 +38,10 @@ impl VirtualMarkPush
     }
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func markVisiblePages(push: VirtualMarkPush)
 {
-    let pixel = Swag.Gpu.globalInvocationId().xy
+    let pixel = Swag.Shader.globalInvocationId().xy
     if Swag.vecAny(pixel >= push.size)
     {
         return
@@ -60,11 +60,11 @@ func markVisiblePages(push: VirtualMarkPush)
     }
 
     // The samples of a surface often share a depth, which counts once.
-    let texture = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.depth)
+    let texture = Swag.Shader.texture2DMultisampled(TableSet, TextureTable, push.depth)
     var marked  = 1.0_f32
     for i in cast(s32, push.samples)
     {
-        let depth = Swag.Gpu.fetch(texture, at, i).x
+        let depth = Swag.Shader.fetch(texture, at, i).x
         if depth < 1 and depth != marked
         {
             marked = depth

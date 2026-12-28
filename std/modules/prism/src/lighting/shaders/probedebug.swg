@@ -29,11 +29,11 @@ impl ProbeDebugPush
 
 struct ProbeDebugVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: F32x4
     normal:   F32x3     // Or the place on a face or on the view, in X and Y.
 
-    #[Swag.ShaderField(.Flat)]
+    #[Swag.Shader.Flat]
     probe: u32     // Of the box of a node, zero for an internal node, else the instances of the leaf.
 }
 
@@ -68,11 +68,11 @@ private func boundsVertex(push: *const ProbeDebugPush, vertex: u32)->ProbeDebugV
 // Places the vertices of the debug views of the probe volume: in the probe views, the sphere of each probe the volume reads, vertex
 // after vertex, a sphere per `Vertices`; in the atlas views, one triangle that covers the viewport at the near plane, in front of the
 // scene.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func placeProbeDebug(given: ProbeDebugPush)->ProbeDebugVertex
 {
     let push   = ref given
-    let vertex = Swag.Gpu.vertexIndex()
+    let vertex = Swag.Shader.vertexIndex()
     if push.view == ProbeDebugPush.InstanceBvh
     {
         return boundsVertex(push, vertex)
@@ -118,17 +118,17 @@ func placeProbeDebug(given: ProbeDebugPush)->ProbeDebugVertex
 // Colors the debug views of the probe volume, in linear radiance times the exposure: the sphere of a probe reflects, as a white
 // Lambertian surface, the irradiance that the probe stores toward its normal, or is a plain red when the probe is inactive; the
 // irradiance atlas shows its texels; the visibility atlas shows the mean distance of each texel over four spacings of its cascade.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func paintProbeDebug(vertex: ProbeDebugVertex, given: ProbeDebugPush)->F32x4
 {
     let push = ref given
     let uv   = vertex.normal.xy
     if push.view == ProbeDebugPush.InstanceBvh
     {
-        let edge = Swag.Gpu.fwidth(uv) * 1.25
+        let edge = Swag.Shader.fwidth(uv) * 1.25
         if Swag.vecAll(Swag.min(uv, 1 - uv) > edge)
         {
-            Swag.Gpu.discardFragment()
+            Swag.Shader.discardFragment()
         }
 
         return vertex.probe == 0 ? cast(F32x4, [0.03, 0.28, 0.8, 1]) : cast(F32x4, [0.02, 0.65, 0.3, 1])

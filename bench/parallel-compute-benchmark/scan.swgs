@@ -1,0 +1,214 @@
+#import("gpu", location: "swag@std")
+
+using Core
+
+enum Operation
+{
+    Inclusive
+    Exclusive
+    Compact
+    Sort
+    Histogram
+    Gather
+    Scatter
+}
+
+func parsePlacement(text: string)->Swag.ComputePlacement fail
+{
+    switch text
+    {
+    case "cpu":  return .Cpu
+    case "gpu":  return .Gpu
+    case "auto": return .Auto
+    default:    fail Errors.BadParameterError{"Use cpu, gpu or auto for placement"}
+    }
+}
+
+func parseOperation(text: string)->Operation fail
+{
+    switch text
+    {
+    case "inclusive": return .Inclusive
+    case "exclusive": return .Exclusive
+    case "compact":   return .Compact
+    case "sort":      return .Sort
+    case "histogram": return .Histogram
+    case "gather":    return .Gather
+    case "scatter":   return .Scatter
+    default:          fail Errors.BadParameterError{"Use inclusive, exclusive, compact, sort, histogram, gather or scatter"}
+    }
+}
+
+func sortKey(index: u32)->u32
+{
+    return (index % 4096) * #wrap 0x9E37_79B9_u32
+}
+
+#main
+{
+    let placement = try parsePlacement(Env.argument(1) orelse "cpu")
+    let operation = try parseOperation(Env.argument(2) orelse "inclusive")
+    let count     = try StrConv.toU32(Env.argument(3) orelse "1048576")
+    if count == 0 or count > 1048576 or Env.arguments().count > 4
+    {
+        fail Errors.BadParameterError{"Use 1 to 1048576 elements for this benchmark"}
+    }
+
+    const HistogramBins = 257_u32
+    let histogram = operation == .Histogram
+    let gather = operation == .Gather
+    let scatter = operation == .Scatter
+    var expectedBins: [HistogramBins] u32
+    var source, output: Array!{u32}
+    source.resize(scatter ? (count + 1) / 2 : count)
+    output.resize(histogram ? HistogramBins : count)
+    var expectedTotal: u32
+    for ref value, index in source
+    {
+        if histogram
+        {
+            let bin = index % 8 <= 5 ? 2_u32 : 1 + cast(u32, index % (HistogramBins - 1))
+            deref value = bin
+            expectedBins[bin] += 1
+        }
+        else if gather or scatter
+        {
+            deref value = cast(u32, index)
+        }
+        else
+        {
+            deref value = 1 + cast(u32, index % 7)
+            expectedTotal += deref value
+        }
+    }
+
+    var mask: Array!{u32}
+    let compact = operation == .Compact
+    let sortPairs = operation == .Sort
+    let selected = (count + 1) / 3
+    if compact
+    {
+        mask.resize(count)
+        for ref value, index in mask
+        {
+            deref value = index % 3 == 1 ? 1 : 0
+        }
+    }
+
+    var indices: Array!{u32}
+    if gather or scatter
+    {
+        indices.resize(source.count)
+        let step = scatter ? 2_u32 : 1_u32
+        for ref index, position in indices
+        {
+            deref index = count - 1 - step * cast(u32, position)
+        }
+    }
+
+    let mode = operation == .Exclusive ? Slice.PrefixSumMode.Exclusive : .Inclusive
+    const Samples = 20_u32
+    var samples: [Samples] u64
+    var first: u64
+    var report: Slice.CollectiveTrace
+    for sample in Samples + 1
+    {
+        if sortPairs
+        {
+            for index in count
+            {
+                source[index] = sortKey(index)
+                output[index] = index
+            }
+        }
+        else
+        {
+            Slice.fill(output.toSlice(), Swag.U32.Max)
+        }
+
+        var total: u64
+        let started = Time.monotonicTicks()
+        switch operation
+        {
+        case .Sort:      try Slice.stableSortByKey(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Histogram: try Slice.histogram(source.toSlice(), output.toSlice(), placement, ref report)
+        case .Gather:    try Slice.gather(source.toSlice(), indices.toSlice(), output.toSlice(), placement, ref report)
+        case .Scatter:   try Slice.scatter(source.toSlice(), indices.toSlice(), output.toSlice(), placement, ref report)
+        case .Compact:   total = try Slice.compact(source.toSlice(), mask.toSlice(), output.toSlice(), placement, ref report)
+        default:         total = try Slice.prefixSum(source.toSlice(), output.toSlice(), mode, placement, ref report)
+        }
+        let elapsed = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
+        if sample == 0
+        {
+            first = elapsed
+        }
+        else
+        {
+            samples[sample - 1] = elapsed
+        }
+
+        if sortPairs
+        {
+            for index in count
+            {
+                let key = source[index]
+                let original = output[index]
+                Swag.require(original < count and key == sortKey(original))
+                if index != 0
+                {
+                    let previous = source[index - 1]
+                    Swag.require(previous < key or (previous == key and output[index - 1] < original))
+                }
+            }
+        }
+        else if histogram
+        {
+            Swag.require(Slice.equals(output.toSlice(), expectedBins))
+        }
+        else if gather
+        {
+            for value, index in output
+            {
+                Swag.require(value == count - 1 - index)
+            }
+        }
+        else if scatter
+        {
+            for value, index in output
+            {
+                let distance = count - 1 - index
+                Swag.require(value == (distance % 2 == 0 ? distance / 2 : Swag.U32.Max))
+            }
+        }
+        else if compact
+        {
+            Swag.require(total == selected)
+            let result = output.toSlice()
+            for value, index in result[until selected]
+            {
+                Swag.require(value == source[index * 3 + 1])
+            }
+            for value in result[selected to]
+            {
+                Swag.require(value == Swag.U32.Max)
+            }
+        }
+        else
+        {
+            Swag.require(total == expectedTotal)
+            var prefix: u32
+            for value, index in source
+            {
+                let next = prefix + value
+                Swag.require(output[index] == (mode == .Inclusive ? next : prefix))
+                prefix = next
+            }
+        }
+    }
+
+    Slice.sort(samples)
+    Console.printf("elements=% mode=% requested=% actual=% first_ns=% warm_p50_ns=% warm_p95_ns=% warm_samples=% upload_bytes=% readback_bytes=% dispatches=% barriers=% copies=% submissions=% waits=% device=\"%\"\n",
+                   count, operation, placement, report.placement, first, samples[Samples / 2 - 1], samples[95 * Samples / 100 - 1], Samples,
+                   report.uploadBytes, report.readbackBytes, report.dispatches, report.barriers, report.copies, report.submissions, report.waits,
+                   report.deviceName)
+}

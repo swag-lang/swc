@@ -2,6 +2,36 @@
 
 using Core
 
+internal struct ColorizePalette
+{
+    colors: [256, 3] u8
+}
+
+internal func makeColorizePalette(hue, saturation: f32, blueFirst: bool)->ColorizePalette
+{
+    var result: #returntype
+    for lightness in 256
+    {
+        let color = Color.fromHsl(hue, saturation, lightness / 255.0)
+        result.colors[lightness, 0] = blueFirst ? color.b : color.r
+        result.colors[lightness, 1] = color.g
+        result.colors[lightness, 2] = blueFirst ? color.r : color.b
+    }
+    return result
+}
+
+#[Swag.Inline]
+internal func colorizeByteLightness(first, green, third: u32)->u32
+{
+    return (Math.min(first, green, third) + Math.max(first, green, third)) / 2
+}
+
+#[Swag.Inline]
+internal func colorizeBlendByte(sample, target: u8, strength: f32)->u8
+{
+    return cast(u8, Math.lerp(cast(f32, sample), cast(f32, target), strength))
+}
+
 public impl Image
 {
     // Tints the image with a hue and saturation while keeping each pixel's lightness.
@@ -35,24 +65,14 @@ public impl Image
             return
         }
 
+        let blueFirst = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
+        var palette = makeColorizePalette(clampedHue, clampedSaturation, blueFirst)
         if clampedStrength == 1
         {
-            var table: struct { colors: [256, 3] u8 }
-            let blueFirst = .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
-            for i in 256
+            .transformPixels(ref palette)
             {
-                let color = Color.fromHsl(clampedHue, clampedSaturation, i / 255.0)
-                table.colors[i, 0] = blueFirst ? color.b : color.r
-                table.colors[i, 1] = color.g
-                table.colors[i, 2] = blueFirst ? color.r : color.b
-            }
-
-            .transformPixels(ref table)
-            {
-                let table     = cast(*const #decltype(table), unwrap userData)
-                let lowest    = Math.min(pix[0], pix[1], pix[2])
-                let highest   = Math.max(pix[0], pix[1], pix[2])
-                let lightness = cast(u8, ((cast(s32, highest) + cast(s32, lowest)) / 2))
+                let table = cast(*const ColorizePalette, unwrap userData)
+                let lightness = colorizeByteLightness(cast(u32, pix[0]), cast(u32, pix[1]), cast(u32, pix[2]))
                 pix[0] = table.colors[lightness, 0]
                 pix[1] = table.colors[lightness, 1]
                 pix[2] = table.colors[lightness, 2]
@@ -61,41 +81,14 @@ public impl Image
             return
         }
 
-        // Precompute each lightness in the image's stored channel order.
-        var colorByLightness: [256, 3] f32
-
-        if .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
-        {
-            for i in 256
-            {
-                let color = Color.fromHsl(clampedHue, clampedSaturation, i / 255.0)
-                colorByLightness[i, 0] = cast(f32, color.b)
-                colorByLightness[i, 1] = cast(f32, color.g)
-                colorByLightness[i, 2] = cast(f32, color.r)
-            }
-        }
-        else if .pixelFormat == .RGB8 or .pixelFormat == .RGBA8
-        {
-            for i in 256
-            {
-                let color = Color.fromHsl(clampedHue, clampedSaturation, i / 255.0)
-                colorByLightness[i, 0] = cast(f32, color.r)
-                colorByLightness[i, 1] = cast(f32, color.g)
-                colorByLightness[i, 2] = cast(f32, color.b)
-            }
-        }
-
-        var context = {colors: colorByLightness, strength: clampedStrength}
+        var context = {palette: palette, strength: clampedStrength}
         .transformPixels(ref context)
         {
-            let params    = cast(*#decltype(context), unwrap userData)
-            let lowest    = Math.min(pix[0], pix[1], pix[2])
-            let highest   = Math.max(pix[0], pix[1], pix[2])
-            let lightness = cast(u8, ((cast(s32, highest) + cast(s32, lowest)) / 2))
-
-            pix[0] = cast(u8, Math.lerp(cast(f32, pix[0]), params.colors[lightness, 0], params.strength))
-            pix[1] = cast(u8, Math.lerp(cast(f32, pix[1]), params.colors[lightness, 1], params.strength))
-            pix[2] = cast(u8, Math.lerp(cast(f32, pix[2]), params.colors[lightness, 2], params.strength))
+            let params = cast(*const #decltype(context), unwrap userData)
+            let lightness = colorizeByteLightness(cast(u32, pix[0]), cast(u32, pix[1]), cast(u32, pix[2]))
+            pix[0] = colorizeBlendByte(pix[0], params.palette.colors[lightness, 0], params.strength)
+            pix[1] = colorizeBlendByte(pix[1], params.palette.colors[lightness, 1], params.strength)
+            pix[2] = colorizeBlendByte(pix[2], params.palette.colors[lightness, 2], params.strength)
         }
     }
 }

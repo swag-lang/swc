@@ -87,10 +87,10 @@ private func isGap(depth: Sampled, p, last, axis: S32x2)->bool
 // masks differ. A still pane over a still scene keeps its history, so that what shows through it converges. The G-buffer pass
 // also marks the surfaces whose look changes without motion, as a material that shows a view, in the motion's fourth channel,
 // which raises it the same way.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func antiAlias(push: AntiAliasingPush)
 {
-    let p      = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    let p      = cast(S32x2, Swag.Shader.globalInvocationId().xy)
     let view   = screenView(push.view)
     let size   = view.viewport.xy
     let texels = cast(S32x2, size)
@@ -114,8 +114,8 @@ func antiAlias(push: AntiAliasingPush)
         current = push.color.sample(view.linear(), uv + view.jitter.xy * 0.5)
         if not isMasked
         {
-            Swag.Gpu.store(output, p, current)
-            Swag.Gpu.store(counts, p, [1, 0, 0, 0])
+            Swag.Shader.store(output, p, current)
+            Swag.Shader.store(counts, p, [1, 0, 0, 0])
             return
         }
     }
@@ -228,7 +228,7 @@ func antiAlias(push: AntiAliasingPush)
         }
 
         reactive = clamp(transparencyChange(colorSum / 9, opaqueSum / 9) * push.response, 0.0_f32, 1.0_f32)
-        Swag.Gpu.store(push.reactiveOut.image(), p, splat4(reactive))
+        Swag.Shader.store(push.reactiveOut.image(), p, splat4(reactive))
     }
 
     // The resolved color history stays on the unjittered grid. Depth, written by the G-buffer, still lives on the previous
@@ -376,6 +376,6 @@ func antiAlias(push: AntiAliasingPush)
         result = mix(current, history, historyWeight / (currentWeight + historyWeight))
     }
 
-    Swag.Gpu.store(output, p, result)
-    Swag.Gpu.store(counts, p, [samples, lifetime, lockedAt, isStillGap and lifetime > 0 ? 1.0_f32 : 0.0_f32])
+    Swag.Shader.store(output, p, result)
+    Swag.Shader.store(counts, p, [samples, lifetime, lockedAt, isStillGap and lifetime > 0 ? 1.0_f32 : 0.0_f32])
 }

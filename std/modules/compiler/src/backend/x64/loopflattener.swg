@@ -11,6 +11,7 @@ private struct FlatValue
     left:      u32      // Those that were not copied yet
     uses:      u32      // Number of operands of the loop that read it
     home:      u32      // Block of the loop that writes it
+    lastWrite: u32      // Position of the last instruction that writes it in the loop
     isEscaped: bool     // Something reads it where its block may not have run
 }
 
@@ -310,6 +311,7 @@ private impl LoopFlattener
                     info.defs += 1
                     info.left += 1
                     info.home = k
+                    info.lastWrite = i
                 }
             }
         }
@@ -336,7 +338,9 @@ private impl LoopFlattener
                 {
                     let info = .touch(uses.items[u])
                     info.uses += 1
-                    if info.defs and not (.before[k] & (1_u32 << info.home))
+                    // A read before the write, including the read of x in x += 1, can
+                    // see an earlier iteration even in the block that writes x.
+                    if info.defs and (i <= info.lastWrite or not (.before[k] & (1_u32 << info.home)))
                     {
                         info.isEscaped = true
                     }

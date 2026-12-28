@@ -14,10 +14,10 @@ struct PlacesPush
 }
 
 // Writes `first` plus its place in each number of a grid that the workgroups pass.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 4)]
+#[Swag.Shader.Compute(8, 4)]
 func fillPlaces(push: PlacesPush)
 {
-    let at = Swag.Gpu.globalInvocationId()
+    let at = Swag.Shader.globalInvocationId()
     if at.x < push.width and at.y < push.height
     {
         let place = at.y * push.width + at.x
@@ -26,10 +26,10 @@ func fillPlaces(push: PlacesPush)
 }
 
 // Does the same with a place multiplied by `Scale`, or counted from the end.
-#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+#[Swag.Shader.Compute(4)]
 func fillScaled!{Scale: u32, IsReversed: bool = false}(push: PlacesPush)
 {
-    let place = Swag.Gpu.globalInvocationId().x
+    let place = Swag.Shader.globalInvocationId().x
     if place < push.width
     {
         let slot = IsReversed ? push.width - 1 - place : place
@@ -44,38 +44,38 @@ struct TintPush
 
 struct TintVertex
 {
-    #[Swag.ShaderField(.Position)]
+    #[Swag.Shader.Position]
     position: Shading.F32x4
     color:    Shading.F32x4
 }
 
 // Covers the view with a triangle in the pushed color.
-#[Swag.Shader(.Vertex)]
+#[Swag.Shader.Vertex]
 func coverTinted(push: TintPush)->TintVertex
 {
-    let index = Swag.Gpu.vertexIndex()
+    let index = Swag.Shader.vertexIndex()
     return {position: [index == 1 ? 3.0_f32 : -1, index == 2 ? 3.0_f32 : -1, 0, 1], color: push.color}
 }
 
-#[Swag.Shader(.Fragment)]
-func paintTinted(#[Swag.StageInput] input: TintVertex)->Shading.F32x4 => input.color
+#[Swag.Shader.Fragment]
+func paintTinted(#[Swag.Shader.StageInput] input: TintVertex)->Shading.F32x4 => input.color
 
 struct TintPayload
 {
     color: Shading.F32x4
 }
 
-#[Swag.Shader(.Task), Swag.Workgroup(1)]
+#[Swag.Shader.Task(1)]
 func launchTinted(push: TintPush, payload: *TintPayload)
 {
     payload.color = push.color
-    Swag.Gpu.emitMeshTasks([1, 1, 1])
+    Swag.Shader.emitMeshTasks([1, 1, 1])
 }
 
-#[Swag.Shader(.Mesh), Swag.Workgroup(1)]
+#[Swag.Shader.Mesh(1)]
 func meshTinted(payload: *const TintPayload, vertices: *[3] TintVertex, triangles: *[1] Shading.U32x3)
 {
-    Swag.Gpu.setMeshOutputs(3, 1)
+    Swag.Shader.setMeshOutputs(3, 1)
     for index in 3_u32
     {
         (deref vertices)[index] = {position: [index == 1 ? 3.0_f32 : -1, index == 2 ? 3.0_f32 : -1, 0, 1], color: payload.color}

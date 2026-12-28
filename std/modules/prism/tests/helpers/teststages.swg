@@ -41,8 +41,8 @@ const PlaceSwag = #run testStage("placeCorner", """
         position: F32x2
     }
 
-    #[Swag.Shader(.Vertex)]
-    func placeCorner(#[Swag.StageInput] corner: FlatCorner)->ScreenVertex => {[corner.position.x, corner.position.y, 0, 1]}
+    #[Swag.Shader.Vertex]
+    func placeCorner(#[Swag.Shader.StageInput] corner: FlatCorner)->ScreenVertex => {[corner.position.x, corner.position.y, 0, 1]}
     """)
 const PaintSwag = #run testStage("paintColor", """
     struct PaintPush
@@ -50,7 +50,7 @@ const PaintSwag = #run testStage("paintColor", """
         color: F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintColor(push: PaintPush)->F32x4 => push.color
     """)
 
@@ -68,11 +68,11 @@ const ShowSwag = #run testStage("showImage", """
         isInteger: u32
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func showImage(push: ShowPush)->F32x4
     {
-        let at = cast(S32x2, Swag.Gpu.fragmentPosition().xy)
-        return push.isInteger != 0 ? cast(F32x4, Swag.Gpu.fetch(Swag.Gpu.texture2DInteger(TableSet, TextureTable, push.image), at, 0)) : fetchTexel(push.image, at)
+        let at = cast(S32x2, Swag.Shader.fragmentPosition().xy)
+        return push.isInteger != 0 ? cast(F32x4, Swag.Shader.fetch(Swag.Shader.texture2DInteger(TableSet, TextureTable, push.image), at, 0)) : fetchTexel(push.image, at)
     }
     """)
 

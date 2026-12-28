@@ -254,7 +254,13 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
     {
         // Its value depends on how the runtime shares the range.
         let sign = local.reduction
-        return body.reject(.SemaErrReductionRead, node, {"sym", body.program.names.get(local.name)}, {"tok", sign.spelling()})
+        if sign == .Min or sign == .Max
+        {
+            return body.reject(.SemaErrReductionRead, node, {"sym", body.program.names.get(local.name)}, {"operation", sign == .Min ? "min" : "max"})
+        }
+
+        let text = sign == .Add ? "+" : sign == .BitAnd ? "&" : sign == .BitOr ? "|" : "^"
+        return body.reject(.SemaErrReductionRead, node, {"sym", body.program.names.get(local.name)}, {"tok", text})
     }
 
     var result = local.value

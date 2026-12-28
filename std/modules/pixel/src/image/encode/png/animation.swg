@@ -87,6 +87,11 @@ public impl AnimationWriter
             fail UnsupportedFormatError{"PNG animation output requires RGBA8 or RGBA16"}
         }
 
+        if options.png.filterPlacement == .Gpu
+        {
+            fail UnsupportedFormatError{"PNG animation output uses native scanline filters"}
+        }
+
         let pixelBytes = options.pixelFormat.bitsPerPixel() / 8
         if cast(u64, width) * cast(u64, height) > 0x7FFF_FFFF_u64 / pixelBytes
         {

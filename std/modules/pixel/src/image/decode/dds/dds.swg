@@ -39,6 +39,19 @@ private enum RowLayout: u8
     Uyvy        // Two pixels sharing one chroma pair, in the order U Y0 V Y1.
 }
 
+private struct ChromaSurface
+{
+    layout: RowLayout
+    offset, pitch: u64
+}
+
+private struct BlockSurface
+{
+    format: TextureBlocks.Format
+    offset, length: u64
+    alphaToRed: bool
+}
+
 internal struct Decoder
 {
     bytes:  maybe [..] const u8
@@ -498,7 +511,7 @@ private func decodePaletteRows(image: *Image, palette, source: [..] const u8, pi
 }
 
 // Separates the packed samples into planes, which the shared 4:2:2 conversion reads.
-private func decodePackedChroma(image: *Image, source: [..] const u8, pitch: u64, lumaFirst: bool)
+private func decodePackedChroma(image: *Image, source: [..] const u8, pitch: u64, lumaFirst: bool, placement: Swag.ComputePlacement) fail
 {
     let width      = cast(u64, image.width)
     let height     = cast(u64, image.height)
@@ -535,7 +548,7 @@ private func decodePackedChroma(image: *Image, source: [..] const u8, pitch: u64
         width: image.width,
         height: image.height,
         fullHeightChroma: true}
-    view.convertToRgb(image)
+    discard try view.convertToRgb(image, placement)
 }
 
 // RXGB normal maps store red in the alpha block, which is the most precise one.
@@ -587,7 +600,7 @@ func copyRows(image: *Image, buffer: [..] const u8, offset, pitch: u64, forceOpa
 
 impl Decoder
 {
-    mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null)->Image fail
+    private mtd readSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0, collect = false, compressedTarget: maybe *CompressedTextureSource = null, compressedReady: maybe *bool = null, chroma: maybe *ChromaSurface = null, blockSurface: maybe *BlockSurface = null)->Image fail
         where ends .frames
         where ends compressedTarget.blocks
     {
@@ -965,7 +978,8 @@ impl Decoder
                                                 hasAlpha,
                                                 alphaMode,
                                                 true,
-                                                buffer[offset until offset + selectedLength])
+                                                buffer[offset until offset + selectedLength],
+                                                colorEncoding: result.colorEncoding)
                 deref compressedReady = true
             }
 
@@ -977,17 +991,21 @@ impl Decoder
             return result
         }
 
-        result.allocPixels()
+        if rows == .Yuy2 or rows == .Uyvy
+        {
+            deref unwrap chroma = {rows, offset, selectedPitch}
+            return result
+        }
 
         if blocks != .None
         {
-            try TextureBlocks.decode(ref result, buffer[offset until offset + selectedLength], blocks)
-            if fourCc == RxgbCode
-            {
-                moveAlphaToRed(ref result)
-            }
+            deref unwrap blockSurface = {blocks, offset, selectedLength, fourCc == RxgbCode}
+            return result
         }
-        else if packed != .None
+
+        result.allocPixels()
+
+        if packed != .None
         {
             if selectedPitch * height > buffer.count - offset
             {
@@ -1002,11 +1020,9 @@ impl Decoder
             let source = buffer[offset to]
             switch #complete rows
             {
-            case .None:    unreachable
+            case .None, .Yuy2, .Uyvy: unreachable
             case .Bilevel: decodeBilevelRows(ref result, source, selectedPitch)
             case .Palette: decodePaletteRows(ref result, buffer[paletteOffset until paletteOffset + 1024], source, selectedPitch)
-            case .Yuy2:    decodePackedChroma(ref result, source, selectedPitch, true)
-            case .Uyvy:    decodePackedChroma(ref result, source, selectedPitch, false)
             }
         }
         else if directCopy
@@ -1016,6 +1032,36 @@ impl Decoder
         else
         {
             try decodeMasked(ref result, buffer, offset, selectedPitch, bits, redMask, greenMask, blueMask, alphaMask, (pfFlags & LumaFlag) != 0)
+        }
+
+        return result
+    }
+    private mtd decodeSurface(buffer: [..] const u8, options: DecodeOptions, selected: u32 = 0)->Image fail
+        where ends .frames
+        where waits
+    {
+        var chroma: ChromaSurface
+        var blocks: BlockSurface
+        var result = try .readSurface(buffer, options, selected, chroma: ref chroma, blockSurface: ref blocks)
+        if chroma.layout != .None
+        {
+            result.allocPixels()
+            try decodePackedChroma(ref result, buffer[chroma.offset to], chroma.pitch, chroma.layout == .Yuy2, options.yuvPlacement)
+        }
+        else if blocks.format != .None
+        {
+            if options.blockPlacement == .Gpu
+            {
+                discard try TextureBlocks.checkBlockDecodeGpu(ref result, blocks.length, blocks.format)
+            }
+
+            result.allocPixels()
+            let source = buffer[blocks.offset until blocks.offset + blocks.length]
+            discard try TextureBlocks.decode(ref result, source, blocks.format, options.blockPlacement)
+            if blocks.alphaToRed
+            {
+                moveAlphaToRed(ref result)
+            }
         }
 
         return result
@@ -1042,7 +1088,7 @@ impl IImageSetDecoder for Decoder
         .bytes = buffer
         var probeOptions = options
         probeOptions.decodePixels = false
-        discard try .decodeSurface(buffer, probeOptions, collect: true)
+        discard try .readSurface(buffer, probeOptions, collect: true)
         var result: #returntype
         result.frames = .frames
         return result
@@ -1064,7 +1110,7 @@ impl IImageCompressedTextureDecoder for Decoder
         var probeOptions = options
         probeOptions.decodePixels = false
         var available: bool
-        discard try .decodeSurface(buffer, probeOptions, index, compressedTarget: target, compressedReady: ref available)
+        discard try .readSurface(buffer, probeOptions, index, compressedTarget: target, compressedReady: ref available)
         return available
     }
 }

@@ -46,19 +46,14 @@ private impl Decoder
             fail UnsupportedFormatError{"three-dimensional ASTC blocks are not supported"}
         }
 
-        var known = false
-        for footprint in Ktx2.AstcFootprints
-        {
-            known = known or (footprint.width == blockWidth and footprint.height == blockHeight)
-        }
-
-        if not known
+        let footprint = TextureBlocks.Footprint{blockWidth, blockHeight}
+        if not TextureBlocks.isKnownAstcFootprint(footprint)
         {
             fail InvalidFormatError{"ASTC block footprint is invalid"}
         }
 
         .layout.blocks    = blockWidth == 4 and blockHeight == 4 ? .ASTC4x4 : .ASTC
-        .layout.footprint = {blockWidth, blockHeight}
+        .layout.footprint = footprint
         .layout.hasAlpha  = true
         .surfaces.clear()
         try options.checkImage(cast(s32, width), cast(s32, height), .layout.pixelFormat())

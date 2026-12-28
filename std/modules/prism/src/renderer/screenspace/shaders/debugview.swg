@@ -14,10 +14,10 @@ struct DebugViewPush
 
 // Shows one input or result of the screen-space lighting in place of the frame, as display values written without tone mapping or
 // encoding, so that a readback measures them directly.
-#[Swag.Shader(.Fragment)]
+#[Swag.Shader.Fragment]
 func showScreenSignal(push: DebugViewPush)->F32x4
 {
-    let texel = push.source.sample(push.nearest, Swag.Gpu.fragmentPosition().xy / push.size)
+    let texel = push.source.sample(push.nearest, Swag.Shader.fragmentPosition().xy / push.size)
     var shown: F32x3
     switch push.mode
     {

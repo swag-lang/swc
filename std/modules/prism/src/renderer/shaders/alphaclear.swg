@@ -9,10 +9,10 @@ struct AlphaClearPush
 }
 
 // Empties the alpha layers of a rectangle.
-#[Swag.Shader(.Compute), Swag.Workgroup(32, 2)]
+#[Swag.Shader.Compute(32, 2)]
 func clearAlphaLayers(push: AlphaClearPush)
 {
-    let at = Swag.Gpu.globalInvocationId()
+    let at = Swag.Shader.globalInvocationId()
     let x  = at.x + push.left
     let y  = at.y + push.top
     if x < push.right and y < push.bottom

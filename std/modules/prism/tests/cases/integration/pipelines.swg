@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // A triangle that covers the viewport at the near plane, whatever the depth image holds.
 const CoverVertex = #run testStage("coverNear", """
-    #[Swag.Shader(.Vertex)]
+    #[Swag.Shader.Vertex]
     func coverNear()->ScreenVertex
     {
         let position = coverScreen().position

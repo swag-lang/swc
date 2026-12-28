@@ -3,6 +3,32 @@
 
 using Core, Core.Math
 
+#[Swag.Inline]
+internal func haarPair(first, second: f32, detail: bool)->f32
+{
+    return (detail ? first - second : first + second) * 0.70710678118
+}
+
+#[Swag.Inline]
+internal func haarSampleAxis(at, extent: s32, scale: f32)->struct { first, second: s32, fraction: f32 }
+{
+    let sample = Math.clamp((cast(f32, at) + 0.5) * scale - 0.5, 0, cast(f32, extent - 1))
+    let first = cast(s32, sample)
+    return {first, Math.min(first + 1, extent - 1), sample - cast(f32, first)}
+}
+
+#[Swag.Inline]
+internal func haarBilinear(gray00, gray10, gray01, gray11, fx, fy: f32)->f32
+{
+    return gray00 * (1.0 - fx) * (1.0 - fy) + gray10 * fx * (1.0 - fy) +
+           gray01 * (1.0 - fx) * fy + gray11 * fx * fy
+}
+
+internal func haarThumbnailSize(width, height: s32, windowSize: u32)->u32
+{
+    return Math.min(Math.roundUpToPowerOf2(cast(u32, Math.min(width, height))), windowSize)
+}
+
 func haarTransform2D(data: [..] const f32, size: u32, output: [..] f32)
 {
     Slice.copy(output, data)
@@ -40,11 +66,11 @@ func haarTransform1D(data: [..] f32, offset: s32, length: s32, temp: [..] f32)
 
     for i in half
     {
-        temp[i] = (data[offset + i * 2] + data[offset + i * 2 + 1]) * 0.70710678118
-    }     // sqrt(2)/2 normalization
+        temp[i] = haarPair(data[offset + i * 2], data[offset + i * 2 + 1], false)
+    }
     for i in half
     {
-        temp[half + i] = (data[offset + i * 2] - data[offset + i * 2 + 1]) * 0.70710678118
+        temp[half + i] = haarPair(data[offset + i * 2], data[offset + i * 2 + 1], true)
     }
 
     for i in length
@@ -65,12 +91,12 @@ func haarTransform1DVertical(data: [..] f32, col: s32, length: s32, stride: s32,
 
     for i in half
     {
-        temp[i] = (data[col + i * 2 * stride] + data[col + (i * 2 + 1) * stride]) * 0.70710678118
+        temp[i] = haarPair(data[col + i * 2 * stride], data[col + (i * 2 + 1) * stride], false)
     }
 
     for i in half
     {
-        temp[half + i] = (data[col + i * 2 * stride] - data[col + (i * 2 + 1) * stride]) * 0.70710678118
+        temp[half + i] = haarPair(data[col + i * 2 * stride], data[col + (i * 2 + 1) * stride], true)
     }
 
     for i in length
@@ -87,37 +113,15 @@ func resampleToGrayscale(image: Image, targetWidth, targetHeight: s32, output: [
 
     for y in targetHeight
     {
+        let row = haarSampleAxis(y, image.height, scaleY)
         for x in targetWidth
         {
-            // Sample pixel centers and clamp the edge coordinates before finding neighbors.
-            let srcX = Math.clamp((cast(f32, x) + 0.5) * scaleX - 0.5, 0, cast(f32, (image.width - 1)))
-            let srcY = Math.clamp((cast(f32, y) + 0.5) * scaleY - 0.5, 0, cast(f32, (image.height - 1)))
-
-            let x0 = cast(s32, srcX)
-            let y0 = cast(s32, srcY)
-            let x1 = Math.min(x0 + 1, image.width - 1)
-            let y1 = Math.min(y0 + 1, image.height - 1)
-
-            let fx = srcX - cast(f32, x0)
-            let fy = srcY - cast(f32, y0)
-
-            // Bilinear interpolation
-            let c00 = image.pixelColor(x0, y0)
-            let c10 = image.pixelColor(x1, y0)
-            let c01 = image.pixelColor(x0, y1)
-            let c11 = image.pixelColor(x1, y1)
-
-            let gray00 = c00.grayscaleValue()
-            let gray10 = c10.grayscaleValue()
-            let gray01 = c01.grayscaleValue()
-            let gray11 = c11.grayscaleValue()
-
-            let interpolated = gray00 * (1.0 - fx) * (1.0 - fy) +
-                               gray10 * fx * (1.0 - fy) +
-                               gray01 * (1.0 - fx) * fy +
-                               gray11 * fx * fy
-
-            output[y * targetWidth + x] = interpolated
+            let column = haarSampleAxis(x, image.width, scaleX)
+            let gray00 = image.pixelColor(column.first, row.first).grayscaleValue()
+            let gray10 = image.pixelColor(column.second, row.first).grayscaleValue()
+            let gray01 = image.pixelColor(column.first, row.second).grayscaleValue()
+            let gray11 = image.pixelColor(column.second, row.second).grayscaleValue()
+            output[y * targetWidth + x] = haarBilinear(gray00, gray10, gray01, gray11, column.fraction, row.fraction)
         }
     }
 }
@@ -145,7 +149,7 @@ public func extractHaarFeatures(image: Image, windowSize: u32 = 128)->HaarFeatur
     var features: #returntype
 
     // Determine optimal size
-    let targetSize = Math.min(Math.roundUpToPowerOf2(cast(u32, Math.min(image.width, image.height))), windowSize)
+    let targetSize = haarThumbnailSize(image.width, image.height, windowSize)
     features.size   = cast(s32, targetSize)
     features.levels = cast(s32, Math.log2(cast(f32, targetSize)))     // Number of decomposition levels
 

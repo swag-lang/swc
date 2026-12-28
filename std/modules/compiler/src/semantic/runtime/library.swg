@@ -218,7 +218,7 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
         return loadBuild(program)
     }
 
-    if name == "Gpu"
+    if name == "Shader"
     {
         return loadDevice(program)
     }

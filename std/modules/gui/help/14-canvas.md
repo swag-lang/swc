@@ -8,8 +8,8 @@ enough, with no renderer, scene or pipeline to describe:
 #import("gpu", location: "swag@std")
 using Core.Math, Core.Math.Simd, Gpu.Canvas
 
-#[Swag.Shader(.Fragment)]
-func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
+#[Swag.Shader.Fragment]
+func rings(frame: Frame, #[Swag.Shader.StageInput] at: Canvas.Point)->F32x4
 {
     let p     = frame.place(at.uv)
     let light = sin(p.length() * 40 - frame.time * 4) * 0.5 + 0.5
@@ -45,9 +45,10 @@ Give [[Gui.Canvas.run]] a function to compute before drawing. It receives a [[Gp
 steps in their order; each step sees what the previous ones wrote.
 
 - [[Gpu.Canvas.Context.fitImage]] and [[Gpu.Canvas.Context.fitBuffer]] make what the shaders keep between images.
-- [[Gpu.Canvas.Context.dispatch]] runs a compute shader on a grid.
-- [[Gpu.Canvas.Context.draw]] draws triangles in the window or in an image. Without a vertex shader, one triangle
-  covers it all.
+- [[Gpu.Canvas.Context.dispatch]] runs a named compute shader on a grid and checks its push constant
+  type. [[Gpu.Canvas.Context.dispatchCode]] accepts code selected during execution.
+- [[Gpu.Canvas.Context.draw]] covers the window or an image with one triangle and binds the named
+  fragment shader. Use [[Gpu.Canvas.Context.drawCode]] for dynamic or custom vertex stages.
 - [[Gpu.Canvas.Context.frame]] holds the size, the time, the pointer and the samplers. Put it in the push constants of
   each shader.
 
@@ -69,10 +70,10 @@ struct FadePush
     target: Texels!{.Rgba16F}
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func fade(push: FadePush)
 {
-    let cell = Swag.Gpu.globalInvocationId()
+    let cell = Swag.Shader.globalInvocationId()
     let uv   = vec2((cast(f32, cell.x) + 0.5) / push.frame.width, (cast(f32, cell.y) + 0.5) / push.frame.height)
     push.target.store([cast(s32, cell.x), cast(s32, cell.y)], push.source.sample(push.frame.smooth, uv) * 0.98)
 }

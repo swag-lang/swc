@@ -93,6 +93,11 @@ internal func expandRgb32Alpha(source: [..] const u8, target: [..] u8, count: u6
 
 impl Image
 {
+    internal mtd const convertedAlphaAssociation(format: PixelFormat)->AlphaMode
+    {
+        return format.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
+    }
+
     // Without `keepSamples`, integer samples made from linear light are encoded as sRGB.
     mtd const doChangePf(dstImage: *Image, keepSamples = false)
         where lends dstImage
@@ -263,7 +268,7 @@ impl Image
             return
         }
 
-        let targetAlphaMode = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
+        let targetAlphaMode = .convertedAlphaAssociation(newPf)
         var result = .takeWorkingImage(.width, .height, newPf, targetAlphaMode)
         .doChangePf(ref result)
         .applyWorkingImage(ref result)
@@ -281,7 +286,7 @@ impl Image
             return me
         }
 
-        let targetAlphaMode     = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
+        let targetAlphaMode     = .convertedAlphaAssociation(newPf)
         var result: #returntype = create(.width, .height, newPf, alphaMode: targetAlphaMode)
         .doChangePf(ref result)
         result.metadata = .metadata
@@ -300,7 +305,7 @@ impl Image
             return me
         }
 
-        let targetAlphaMode     = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
+        let targetAlphaMode     = .convertedAlphaAssociation(newPf)
         var result: #returntype = create(.width, .height, newPf, alphaMode: targetAlphaMode)
         .doChangePf(ref result, keepSamples: true)
         result.metadata = .metadata

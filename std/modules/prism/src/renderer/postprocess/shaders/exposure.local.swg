@@ -72,15 +72,15 @@ private func filterExposure!{Tiled: bool}(push: *const LocalExposurePush, center
 //
 // The bilateral range term prevents bright and dark regions from averaging across their boundary; the output shader uses
 // the stored center luminance again when it upsamples the map.
-#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+#[Swag.Shader.Compute(8, 8)]
 func mapLocalExposure(push: LocalExposurePush)
 {
     const Zero: S32x2 = [0, 0]
-    let cell        = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-    let local       = cast(S32x2, Swag.Gpu.localInvocationId().xy)
+    let cell        = cast(S32x2, Swag.Shader.globalInvocationId().xy)
+    let local       = cast(S32x2, Swag.Shader.localInvocationId().xy)
     let stepSize    = cast(s32, push.parameters.x)
     let last        = push.sizes.xy - 1
-    let groupOrigin = cast(S32x2, Swag.Gpu.workgroupId().xy) * GroupSize
+    let groupOrigin = cast(S32x2, Swag.Shader.workgroupId().xy) * GroupSize
     let cells       = Swag.min(push.sizes.zw - groupOrigin, GroupSize)
 
     // Adjacent cells share their bilateral samples. Small partial groups use direct sampling to avoid loading a halo and
@@ -104,7 +104,7 @@ func mapLocalExposure(push: LocalExposurePush)
             y += GroupSize
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
     }
 
     if Swag.vecAny(cell >= push.sizes.zw)

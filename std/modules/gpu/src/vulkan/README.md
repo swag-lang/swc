@@ -49,7 +49,7 @@ The portable contract is described in `../../help/01-device-contract.md`.
   implementation of `IStageCompiler` that compiles those texts with `swc`. Canvas supplies
   precompiled stages directly. [The design](../../../../../../docs/design/shaders/README.md)
   describes the shader functions of the language.
-- The tables are reached with the functions of `Swag.Gpu`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
+- The tables are reached with the functions of `Swag.Shader`, through `textureAt`, `samplerAt`, `bufferAt!{T}`,
   `writableAt!{T}` and `imageAt!{format}` of `device/shaders/common.swg`. A ray query takes the address of
   its top level. A stage that declares a resource other than the tables fails pipeline creation: shaders
   read push constants and the tables only.

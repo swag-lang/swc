@@ -340,7 +340,7 @@ private impl View
         }
         else if let fragment = .fragment
         {
-            try .context.drawing.draw({fragment: fragment}, .context.drawing.frame)
+            try .context.drawing.drawCode({fragment: fragment}, .context.drawing.frame)
         }
 
         painter.drawTexture(rect, try .context.present())

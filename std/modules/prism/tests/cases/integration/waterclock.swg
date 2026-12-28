@@ -16,7 +16,7 @@ struct SpectrumClockProbe
     frequency, wholeTime, fractionalTime: f32
 }
 
-#[Swag.Shader(.Compute), Swag.Workgroup(1)]
+#[Swag.Shader.Compute(1)]
 func sampleSpectrumClock(push: SpectrumClockProbe)
 {
     Shading.writableAt!{Shading.F32x2}(push.target)[0] = Shading.waterSpectrumRotation(push.frequency, push.wholeTime, push.fractionalTime)

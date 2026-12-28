@@ -137,7 +137,7 @@ impl SpirvStage
             return words.compute(.Load, type, [deref input])
         }
 
-        types.refuse("a function of 'Swag.Gpu' that it does not know")
+        types.refuse("a function of 'Swag.Shader' that it does not know")
         return words.uint(0)
     }
 
@@ -168,6 +168,16 @@ impl SpirvStage
         let words  = unwrap .words
         let shader = unwrap .shader
         words.declareEntry(function, "main", modelOf(shader.stage))
+        if shader.strictFloat32
+        {
+            words.use(.DenormPreserve)
+            words.use(.SignedZeroInfNanPreserve)
+            words.use(.RoundingModeRTE)
+            words.execute(function, .DenormPreserve, [32])
+            words.execute(function, .SignedZeroInfNanPreserve, [32])
+            words.execute(function, .RoundingModeRTE, [32])
+        }
+
         if hasWorkgroups(shader.stage)
         {
             words.execute(function, .LocalSize, shader.workgroup)

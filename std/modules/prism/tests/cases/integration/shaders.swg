@@ -10,7 +10,7 @@ const RedFragment = #run testStage("paintRed", """
         color: F32x4
     }
 
-    #[Swag.Shader(.Fragment)]
+    #[Swag.Shader.Fragment]
     func paintRed(push: RedPush)->F32x4 => [push.color.y, 0, 0, 1]
     """)
 
@@ -259,7 +259,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     let cover = expect createCover(gpu, PaintSwag)
     defer gpu.destroyPipeline(cover)
-    let desc = ComputePipelineDesc{shaders: {compute: #run testStage("doNothing", "#[Swag.Shader(.Compute), Swag.Workgroup(1)] func doNothing() {}\n"), name: "test.DeferredCompute"}}
+    let desc = ComputePipelineDesc{shaders: {compute: #run testStage("doNothing", "#[Swag.Shader.Compute(1)] func doNothing() {}\n"), name: "test.DeferredCompute"}}
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()

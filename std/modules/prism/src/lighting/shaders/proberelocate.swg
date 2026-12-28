@@ -131,14 +131,14 @@ func placeProbe(seen: *const ProbeSurroundings, spacing: f32, placed: ProbePlace
 // them. A probe that moved, or woke up from its fixed rays, is pending until a complete ray set at its origin. A probe that
 // stays active is blended this frame: it counts the update, and keeps the frames since its previous blend, by which the blends
 // scale the hysteresis.
-#[Swag.Shader(.Compute), Swag.Workgroup(32)]
+#[Swag.Shader.Compute(32)]
 func relocateProbes(push: ProbePush)
 {
     let passes = probePasses(ref push, isWritten: true)
     let field  = passes.field
     let volume = field.constants()
     let listed = passes.listed()
-    let slot   = Swag.Gpu.globalInvocationId().x
+    let slot   = Swag.Shader.globalInvocationId().x
     if slot >= listed.x + listed.y
     {
         return

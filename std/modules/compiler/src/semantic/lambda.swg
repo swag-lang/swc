@@ -26,8 +26,9 @@ struct ClosureCapture
     isAddress: bool             // Captured with `ref` or `const`
     isLent:    bool             // Captured with `const`: the closure only reads it
     isOwned:   bool             // Captured with `#move`: the closure releases it
-    reduction: TokenKind        // Captured with `reduce`: the operator that joins its parts, or `Invalid`
+    reduction: ReductionOp      // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
+    isVolume:  bool             // The captured height belongs to a volume
     isFixed:   bool             // The name itself cannot be written, although its fields can
     uses:      u32              // Attributes of the captured variable, in a strict source
 }
@@ -47,7 +48,8 @@ func resultNodeOf(program: *const Program, info: FunctionInfo)->NodeId
 }
 
 // Evaluates `func(x) => x + 1`, whose parameters and result can come from the expected type.
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
+func evaluateLambda(body: *Body, node: NodeId, expected: TypeId, captured: maybe *Array!{Operand} = null, gridWidth = NoValue, gridHeight = NoValue, isVolume = false,
+                    partition: maybe *u32 = null)->Operand
 {
     let program   = body.program
     let tree      = body.tree()
@@ -62,7 +64,8 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0,
+                                        ref captures, ref values, gridWidth, gridHeight, isVolume)
     {
         return Operand.error()
     }
@@ -109,7 +112,12 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     let isFallible = flags & NodeFlag.FuncFallible != 0
     let known      = typeOfParams(program, params.toSlice(), Native.Invalid, isFallible, body)
     let index      = lambdaFor(body, node, params.toSlice(), isInferred ? Native.Invalid : result, isInferred, isFallible, known, captures.toSlice(), isClosure or wanted.kind == .Closure)
-    let returned   = returnTypeOf(body, index, node)
+    if partition != null
+    {
+        deref partition = index
+    }
+
+    let returned = returnTypeOf(body, index, node)
     if returned == Native.Invalid
     {
         return Operand.error()
@@ -156,11 +164,18 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
     }
 
+    // Give device lowering the original places, never a second evaluation of a capture.
+    if captured != null
+    {
+        deref captured = #move values
+    }
+
     return place
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand})->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture},
+                            values: *Array!{Operand}, gridWidth, gridHeight: IrValue, isVolume: bool)->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -193,7 +208,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
         }
 
         writeContract(body, node, 0)
-        let value = readCapture(body, node, renamed == NoToken, ref item)
+        var value = readCapture(body, node, renamed == NoToken, ref item)
         if value.isError()
         {
             isRight = false
@@ -209,7 +224,24 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
                 continue
             }
 
-            item.reduction = program.tokenKind(body.unit, sign)
+            item.reduction = reductionOp(body, sign)
+        }
+
+        // Only a parallel partition is guaranteed to finish before its caller
+        // continues. Its closure can borrow a 16-byte-aligned snapshot, which
+        // cannot fit the ordinary capture alignment. Copy now, before another
+        // initializer can change the original. Never lend to an escaping closure.
+        if isPartition and
+           flags == 0 and
+           isVector(program, value.type) and
+           (body.typeOf(value.type).element == Native.U32 or body.typeOf(value.type).element == Native.F32) and
+           body.typeOf(value.type).count == 4
+        {
+            let copy = body.addStorage(value.type)
+            body.store(copy, value)
+            value          = copy
+            item.isAddress = true
+            item.isLent    = true
         }
 
         item.type    = value.type
@@ -243,6 +275,21 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
         item.uses = body.builder.isStrict and tree.kindOf(node) == .Identifier ? usesOf(body, program.nameOf(body.unit, tree.node(last).token)) : 0
         captures.add(item)
         values.add(value)
+    }
+
+    if gridWidth != NoValue
+    {
+        // Append anonymous extents, keeping every user capture at its ordinary offset.
+        let offset = (end + 3) & ~3_u64
+        if offset + 8 > ClosureCaptureSize
+        {
+            return not body.rejectToken(.SemaErrClosureCaptureTooLarge, children[children.count - 1], {"type", "u32"}, {"value", Format.toString("%", ClosureCaptureSize)}).isError()
+        }
+
+        captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset, isFixed: true})
+        values.add(Operand.value(Native.U32, gridWidth))
+        captures.add(ClosureCapture{token: NoToken, type: Native.U32, offset: offset + 4, isFixed: true, isVolume: isVolume})
+        values.add(Operand.value(Native.U32, gridHeight))
     }
 
     return isRight
@@ -282,11 +329,19 @@ private func checkReduction(body: *Body, type: TypeId, isPartition: bool, first,
         return false
     }
 
-    let operator = program.tokenKind(body.unit, sign)
-    if operator != .SymPlus and
-       operator != .SymAmpersand and
-       operator != .SymPipe and
-       operator != .SymCircumflex
+    let operator = reductionOp(body, sign)
+    if operator == .Min or operator == .Max
+    {
+        if type != Native.U32
+        {
+            program.reportToken(body.unit, .SemaErrReductionInvalid, first, {"operation", program.tokenText(body.unit, sign)})
+            return false
+        }
+
+        return true
+    }
+
+    if operator == .Invalid
     {
         program.reportToken(body.unit, .SemaErrReductionInvalid, sign, {"tok", program.tokenText(body.unit, sign)})
         return false
@@ -704,7 +759,7 @@ private func lambdaFor(body: *Body, node: NodeId, params: [..] const Parameter, 
         firstParam: cast(u32, program.params.count),
         paramCount: cast(u32, params.count),
         returnType: result,
-        attributes: {checks: body.checks, warnings: body.warnings}})
+        attributes: {flags: body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero, checks: body.checks, warnings: body.warnings}})
     program.params.add(params)
     program.closureCaptures.add(captures)
     program.symbols.add(Symbol{

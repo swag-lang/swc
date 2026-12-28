@@ -202,6 +202,7 @@ enum TokenKind: u8
     CompilerOs                 // `#os`
     CompilerArch               // `#arch`
     CompilerCpu                // `#cpu`
+    CompilerGpu                // `#gpu`
     CompilerModule             // `#module`
     CompilerFile               // `#file`
     CompilerLine               // `#line`
@@ -451,6 +452,7 @@ private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKin
     table.set(.CompilerOs, "#os")
     table.set(.CompilerArch, "#arch")
     table.set(.CompilerCpu, "#cpu")
+    table.set(.CompilerGpu, "#gpu")
     table.set(.CompilerModule, "#module")
     table.set(.CompilerFile, "#file")
     table.set(.CompilerLine, "#line")

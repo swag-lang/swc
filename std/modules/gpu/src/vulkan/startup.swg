@@ -11,6 +11,8 @@ enum VulkanStartupFailure
     OldLoader           // The loader is below the Vulkan 1.3 requirement.
     OldDevice           // All detected devices are below the Vulkan 1.3 requirement.
     RequiredFeature     // A required Vulkan or presentation capability is absent.
+    NoHardwareDevice    // Detected adapters do not include an integrated or discrete GPU.
+    NoNamedAdapter      // No detected adapter matches the requested adapter name.
 }
 
 // Reports a Vulkan startup prerequisite that the system does not meet.

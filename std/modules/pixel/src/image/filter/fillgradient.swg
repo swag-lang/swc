@@ -2,6 +2,12 @@
 
 using Core
 
+#[Swag.Inline]
+internal func imageGradientFactor(at, extent: s32)->f32
+{
+    return extent > 1 ? cast(f32, at) / cast(f32, extent - 1) : 0
+}
+
 struct FillGradient4Context
 {
     topLeft, topRight, bottomLeft, bottomRight: Color
@@ -24,7 +30,7 @@ public impl Image
             .transformLogicalPixels(ref context)
             {
                 let params = deref cast(*const #decltype(context), unwrap userData)
-                let factor = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
+                let factor = imageGradientFactor(x, image.width)
                 let first  = image.sampleValue(params.color0)
                 let second = image.sampleValue(params.color1)
                 deref value = PixelValue{
@@ -44,7 +50,7 @@ public impl Image
             for x in .width
             {
                 let pix     = bytes[cast(u64, x) * .bytesPerPixel to][until .bytesPerPixel]
-                let factor0 = .width > 1 ? x / cast(f32, (.width - 1)) : 0
+                let factor0 = imageGradientFactor(x, .width)
                 let b       = cast(u8, Math.lerp(cast(f32, color0.b), cast(f32, color1.b), factor0))
                 let g       = cast(u8, Math.lerp(cast(f32, color0.g), cast(f32, color1.g), factor0))
                 let r       = cast(u8, Math.lerp(cast(f32, color0.r), cast(f32, color1.r), factor0))
@@ -85,8 +91,8 @@ public impl Image
             .transformLogicalPixels(ref ctx)
             {
                 let colors      = deref cast(*const FillGradient4Context, unwrap userData)
-                let factor0     = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
-                let factor1     = image.height > 1 ? y / cast(f32, (image.height - 1)) : 0
+                let factor0     = imageGradientFactor(x, image.width)
+                let factor1     = imageGradientFactor(y, image.height)
                 let topLeft     = image.sampleValue(colors.topLeft)
                 let topRight    = image.sampleValue(colors.topRight)
                 let bottomLeft  = image.sampleValue(colors.bottomLeft)
@@ -112,8 +118,8 @@ public impl Image
             .transformPixels(ref ctx)
             {
                 let colors  = cast(*FillGradient4Context, unwrap userData)
-                let factor0 = layout.width > 1 ? x / cast(f32, (layout.width - 1)) : 0
-                let factor1 = layout.height > 1 ? y / cast(f32, (layout.height - 1)) : 0
+                let factor0 = imageGradientFactor(x, layout.width)
+                let factor1 = imageGradientFactor(y, layout.height)
                 let colH1   = Color.lerp(colors.topLeft, colors.topRight, factor0)
                 let colH0   = Color.lerp(colors.bottomLeft, colors.bottomRight, factor0)
                 let col     = Color.lerp(colH0, colH1, factor1)

@@ -68,7 +68,7 @@ private func placeGatherPoints(push: *const GatherPush, view: *const ScreenView,
         GatherCandidates[lane] = point
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var priority = 1.0_f32
     for i in 4_u32
     {
@@ -91,11 +91,11 @@ private func placeGatherPoints(push: *const GatherPush, view: *const ScreenView,
 
             if priority > 0.25
             {
-                discard Swag.Gpu.atomicMax(ref GatherSelections[i], (cast(u32, priority * 65535) << 4) | lane)
+                discard Swag.Shader.atomicMax(ref GatherSelections[i], (cast(u32, priority * 65535) << 4) | lane)
             }
         }
 
-        Swag.Gpu.workgroupBarrier()
+        Swag.Shader.workgroupBarrier()
         if i < 3 and GatherSelections[i] == 0
         {
             isValid = false
@@ -383,33 +383,33 @@ private func guideProbabilities(push: *const GatherPush, view: *const ScreenView
 private func storeProposal(push: *const GatherPush, view: *const ScreenView, point: *const GatherPoint, slot: u32)
 {
     let destination = imageAt!{.Rgba32F}(push.params.x)
-    let cell        = proposalCell(cast(S32x2, Swag.Gpu.workgroupId().xy), slot)
+    let cell        = proposalCell(cast(S32x2, Swag.Shader.workgroupId().xy), slot)
     let position    = point.position
     let normal      = point.normal
     let pixel       = cast(F32x2, point.pixel)
-    Swag.Gpu.store(destination, cell, [position.x, position.y, position.z, 1])
-    Swag.Gpu.store(destination, atlasRow(cell, ProposalSurface), [normal.x, normal.y, normal.z, point.light])
-    Swag.Gpu.store(destination, atlasRow(cell, ProposalPixel), [pixel.x, pixel.y, point.footprint, point.error])
+    Swag.Shader.store(destination, cell, [position.x, position.y, position.z, 1])
+    Swag.Shader.store(destination, atlasRow(cell, ProposalSurface), [normal.x, normal.y, normal.z, point.light])
+    Swag.Shader.store(destination, atlasRow(cell, ProposalPixel), [pixel.x, pixel.y, point.footprint, point.error])
 
     let guided = guideProbabilities(push, view, point, slot)
     let prior  = cast(F32x2, PriorCells[slot])
-    Swag.Gpu.store(destination, atlasRow(cell, ProposalHistory), [prior.x, prior.y, PriorCounts[slot], guided.support])
+    Swag.Shader.store(destination, atlasRow(cell, ProposalHistory), [prior.x, prior.y, PriorCounts[slot], guided.support])
     if guided.support > 0
     {
-        Swag.Gpu.store(destination, atlasRow(cell, ProposalProbabilities), guided.lower)
-        Swag.Gpu.store(destination, atlasRow(cell, ProposalProbabilities + 1), guided.upper)
+        Swag.Shader.store(destination, atlasRow(cell, ProposalProbabilities), guided.lower)
+        Swag.Shader.store(destination, atlasRow(cell, ProposalProbabilities + 1), guided.upper)
     }
 
-    Swag.Gpu.store(destination, atlasRow(cell, ProposalDensity), quadrantDensity(slot, normal))
+    Swag.Shader.store(destination, atlasRow(cell, ProposalDensity), quadrantDensity(slot, normal))
     for i in 3_u32
     {
         let moment = PlaceGuides[slot].moments[i]
-        Swag.Gpu.store(destination, atlasRow(cell, ProposalMoments + cast(s32, i)), [moment.x, moment.y, moment.z, 0])
+        Swag.Shader.store(destination, atlasRow(cell, ProposalMoments + cast(s32, i)), [moment.x, moment.y, moment.z, 0])
     }
 }
 
 // Selects receivers and builds a sampling distribution before tracing.
-#[Swag.Shader(.Compute), Swag.Workgroup(PlaceLanes)]
+#[Swag.Shader.Compute(PlaceLanes)]
 func placeGather(push: GatherPush)
 {
     let view   = screenView({push.pass.x})
@@ -417,15 +417,15 @@ func placeGather(push: GatherPush)
     let scale  = cast(s32, push.params.y)
     let size   = (cast(S32x2, view.viewport.xy) + scale - 1) / scale
     let span   = 16 / scale
-    let tile   = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let tile   = cast(S32x2, Swag.Shader.workgroupId().xy)
     let origin = tile * span - cast(S32x2, sampleNoise([0, 0], frame, 0) * cast(f32, span))
-    let lane   = Swag.Gpu.localInvocationId().x
+    let lane   = Swag.Shader.localInvocationId().x
     if Swag.vecAny(origin >= size)
     {
         // Clear the validity of slots outside this frame's jittered grid.
         if lane < 4
         {
-            Swag.Gpu.store(imageAt!{.Rgba32F}(push.params.x), proposalCell(tile, lane), splat4(0))
+            Swag.Shader.store(imageAt!{.Rgba32F}(push.params.x), proposalCell(tile, lane), splat4(0))
         }
 
         return
@@ -439,7 +439,7 @@ func placeGather(push: GatherPush)
         reuseFirstReceiver()
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     let selection = GatherSelections[slot]
     let isPlaced  = selection != 0
     if sector == 0 and isPlaced
@@ -450,7 +450,7 @@ func placeGather(push: GatherPush)
 
     if sector == 0 and not isPlaced
     {
-        Swag.Gpu.store(imageAt!{.Rgba32F}(push.params.x), proposalCell(tile, slot), splat4(0))
+        Swag.Shader.store(imageAt!{.Rgba32F}(push.params.x), proposalCell(tile, slot), splat4(0))
     }
 
     var point: GatherPoint
@@ -460,14 +460,14 @@ func placeGather(push: GatherPush)
         matchProbes(ref push, ref view, ref point, frame, span, lane)
     }
 
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if sector == 0 and isPlaced
     {
         selectReceiver(ref push, slot)
     }
 
     // Read the eight sectors of the receiver here to guide the next packet of rays.
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     var history: F32x4
     if isPlaced and PriorCounts[slot] > 0
     {
@@ -475,7 +475,7 @@ func placeGather(push: GatherPush)
     }
 
     PlaceHistory[lane] = history
-    Swag.Gpu.workgroupBarrier()
+    Swag.Shader.workgroupBarrier()
     if sector == 0 and isPlaced
     {
         storeProposal(ref push, ref view, ref point, slot)

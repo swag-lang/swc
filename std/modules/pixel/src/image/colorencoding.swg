@@ -111,6 +111,31 @@ internal func encodeLight(value: PixelValue, format: PixelFormat)->PixelValue
     return {encode(value.r, wide), encode(value.g, wide), encode(value.b, wide), value.a}
 }
 
+// Build one entry for every binary16 pattern on the CPU. Reuse the native
+// grayscale store (including its luminance weights) and the alpha round trip,
+// which keeps signed zero and canonicalizes NaNs without losing their sign.
+internal func halfEncodingCurve(encoding: ColorEncoding, gray: bool)->Array!{u32}
+{
+    var table: #returntype
+    table.resize(65536)
+    for ref pair, code in table
+    {
+        let value  = halfToFloat(cast(u16, code))
+        let color  = encoding == .Linear ? Color.srgbToLinear(value) : linearToSrgb(clipLight(value))
+        var result = floatToHalfBits(color)
+        if gray
+        {
+            var bytes: [2] u8
+            writePixelValue(bytes, .GrayF16, {color, color, color, 1})
+            result = Slice.loadAt!{u16}(bytes, 0)
+        }
+
+        deref pair = result | (floatToHalfBits(value) << 16)
+    }
+
+    return table
+}
+
 internal impl Image
 {
     // Returns the samples that hold `color` in the encoding of this image.

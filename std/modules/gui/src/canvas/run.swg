@@ -25,8 +25,8 @@ struct WindowOptions
 // #import("gpu", location: "swag@std")
 // using Core.Math.Simd, Gpu.Canvas
 //
-// #[Swag.Shader(.Fragment)]
-// func rings(frame: Frame, #[Swag.StageInput] at: Canvas.Point)->F32x4
+// #[Swag.Shader.Fragment]
+// func rings(frame: Frame, #[Swag.Shader.StageInput] at: Canvas.Point)->F32x4
 // {
 //     let p     = frame.place(at.uv)
 //     let light = Swag.sin(Swag.vecLength(p) * 40 - frame.time * 4) * 0.5 + 0.5

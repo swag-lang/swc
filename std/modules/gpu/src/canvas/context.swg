@@ -20,7 +20,7 @@ struct PlainImage
 }
 
 // An image that the shaders of a canvas read and write, made by [[Gpu.Canvas.Context.createImage]].
-struct Image!{Format: Swag.Gpu.ImageFormat}
+struct Image!{Format: Swag.Shader.ImageFormat}
 {
     public
     {
@@ -48,7 +48,7 @@ struct Buffer!{T}
     entry: Descriptor
 }
 
-// What [[Gpu.Canvas.Context.draw]] draws.
+// What [[Gpu.Canvas.Context.drawCode]] draws.
 struct Draw
 {
     public
@@ -62,8 +62,18 @@ struct Draw
     }
 }
 
+impl Draw
+{
+    // Draws three vertices with the linked stages and the default blend.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(pair: *const Swag.Shader.LinkedStages)
+    {
+        deref me = {vertex: pair.vertex, fragment: pair.fragment}
+    }
+}
+
 // Returns the format of the device for the texels that a shader names.
-private func textureFormatOf(format: Swag.Gpu.ImageFormat)->TextureFormat
+private func textureFormatOf(format: Swag.Shader.ImageFormat)->TextureFormat
 {
     switch format
     {
@@ -118,6 +128,8 @@ struct Context
 
     device:             maybe IDevice
     commands:           CommandList
+    computeResources:   ComputeResourceTracker
+    computeAccesses:    Array!{ComputeAccess}
     images:             Array!{PlainImage}
     buffers:            Array!{BufferStorage}
     samplers:           [3] SamplerHandle
@@ -194,7 +206,7 @@ impl Context
     mtd gpu()->IDevice => unwrap .device
 
     // Creates an image of zeros that shaders read and write, and that a draw can fill.
-    mtd createImage!{Format: Swag.Gpu.ImageFormat}(width, height: u32)->Image!{Format} fail
+    mtd createImage!{Format: Swag.Shader.ImageFormat}(width, height: u32)->Image!{Format} fail
     {
         let device = unwrap .device
         let format = textureFormatOf(Format)
@@ -221,7 +233,7 @@ impl Context
     // Releases an image and clears `image`. Does nothing when it was not created.
     //
     // Call it before the first step of an image that used it, such as right after [[Gpu.Canvas.Context.begin]].
-    mtd destroyImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format})
+    mtd destroyImage!{Format: Swag.Shader.ImageFormat}(image: *Image!{Format})
     {
         for owned, index in .images where owned.texture == image.texture
         {
@@ -237,7 +249,7 @@ impl Context
     //
     // An image of this size stays as it is. This is how an image follows the window: call it for each image
     // of the canvas, before its first step.
-    mtd fitImage!{Format: Swag.Gpu.ImageFormat}(image: *Image!{Format}, width, height: u32)->bool fail
+    mtd fitImage!{Format: Swag.Shader.ImageFormat}(image: *Image!{Format}, width, height: u32)->bool fail
     {
         if image.width == width and image.height == height
         {
@@ -253,9 +265,15 @@ impl Context
     mtd createBuffer!{T}(count: u64, data: [..] const T = [])->Buffer!{T} fail
     {
         let device = unwrap .device
-        let bytes  = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
+        let size   = try computeStorageSize(device.features(), count, #sizeof(T))
+        if data.count > count
+        {
+            fail Errors.BadParameterError{"The initial data exceeds the compute buffer size"}
+        }
+
+        let bytes = Swag.makeSlice(cast(*const u8, data.buffer), data.count * #sizeof(T))
         var result: Buffer!{T}
-        result.buffer = try device.createBuffer({size: count * #sizeof(T), usage: .Storage | .CopyDest | .CopySource}, bytes)
+        result.buffer = try device.createBuffer({size: size, usage: .Storage | .CopyDest | .CopySource}, bytes)
         defer #fail device.destroyBuffer(result.buffer)
         result.entry         = try device.createBufferDescriptor(result.buffer, 0, 0)
         result.count         = count
@@ -324,32 +342,69 @@ impl Context
         .isOpen             = false
         .targetToShaderRead = toShaderRead
         .commands.clear()
+        .computeResources.clear()
         if fromShaderRead
         {
             .commands.barrier(Barrier.ofTarget(target, .Color, .ShaderRead, .ColorTarget))
         }
     }
 
+    // Runs a named compute shader with its declared push constant type.
+    //
+    // The compiler checks the binding in the caller's scope. Use [[Gpu.Canvas.Context.dispatchCode]]
+    // when the application selects the shader code at run time.
+    #[Swag.Macro]
+    mtd dispatch!{T}(shader: #code, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    {
+        try .dispatchCode(Swag.Shader.of!{T, .Compute}(shader), push, width, height, depth)
+    }
+
     // Runs a compute shader once for each cell of a grid of `width` by `height` by `depth`.
     //
     // `push` holds its push constants. Work groups pass the edges of a grid that they do not divide, so the shader
     // skips the cells outside.
-    mtd dispatch!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
+    mtd dispatchCode!{T}(shader: *const Swag.ShaderCode, push: T, width: u32, height: u32 = 1, depth: u32 = 1) fail
     {
+        if width == 0 or height == 0 or depth == 0
+        {
+            return
+        }
+
+        let code   = .codeOf(shader)
+        let groups = try checkComputeDispatch(.device!.features(), code, #sizeof(T), [width, height, depth])
         let pipeline = try .pipelineOf({compute: shader})
         .endWindow()
-        .order(.ShaderRead, .AnyRead, .ShaderWrite)
-        .commands.setPipeline(pipeline)
-        .commands.setPushConstants(push)
-        .commands.dispatchInvocations(.codeOf(shader), width, height, depth)
-        .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
+        if .resolveComputeAccesses(code, ref push)
+        {
+            .computeResources.transition(ref .commands, .computeAccesses.toSlice())
+            recordComputeDispatch(ref .commands, pipeline, push, groups)
+        }
+        else
+        {
+            .computeResources.restore(ref .commands)
+            .order(.ShaderRead, .AnyRead, .ShaderWrite)
+            recordComputeDispatch(ref .commands, pipeline, push, groups)
+            .order(.ShaderWrite, .ShaderWrite, .ShaderRead)
+        }
+    }
+
+    // Draws a named fragment shader over the current target with its declared push constant type.
+    //
+    // The full-screen vertex stage supplies [[Gpu.Canvas.Point]]. Use [[Gpu.Canvas.Context.drawCode]]
+    // when the application selects stages at run time or supplies another vertex shader.
+    #[Swag.Macro]
+    mtd draw!{T}(fragment: #code, push: T, blend = BlendMode.Opaque, into: maybe *const PlainImage = null,
+                 clear: Vector4 = {0, 0, 0, 1}) fail
+    {
+        let pair = Swag.Shader.link!{T}(cover, fragment)
+        try .drawCode({vertex: pair.vertex, fragment: pair.fragment, blend: blend, into: into, clear: clear}, push)
     }
 
     // Draws triangles in the target or in an image, with `push` as the push constants of both stages.
     //
     // The first draw in the target clears it, and the next ones add to it. A shader does not read the image it draws.
     // Colors of the target are the ones shown, already encoded in sRGB.
-    mtd draw!{T}(draw: Draw, push: T) fail
+    mtd drawCode!{T}(draw: Draw, push: T) fail
     {
         let into     = draw.into
         let pipeline = try .pipelineOf({vertex: draw.vertex orelse Swag.shaderOf(cover),
@@ -358,6 +413,7 @@ impl Context
                                         format: into ? into.format : .targetFormat,
                                         texture: into != null,
                                         samples: into ? 1 : .targetSamples})
+        .computeResources.restore(ref .commands)
         if into
         {
             .endWindow()
@@ -384,6 +440,7 @@ impl Context
     // The list remains valid until `begin` or `close`.
     mtd finish()->*const CommandList
     {
+        .computeResources.restore(ref .commands)
         if not .isDrawn
         {
             .beginWindow({0, 0, 0, 1})
@@ -485,6 +542,78 @@ private impl Context
             .commands.endPass()
             .isOpen = false
         }
+    }
+
+    // Resolves descriptor indices in the current argument block to whole canvas resources.
+    mtd resolveComputeAccesses!{T}(code: *const Swag.Shader.Code, push: *const T)->bool
+    {
+        .computeAccesses.clear()
+        if not code.hasResourceInfo
+        {
+            return false
+        }
+
+        let bytes = Swag.makeSlice(cast([*] const u8, push), #sizeof(T))
+        for resource in code.resources
+        {
+            let offset = cast(u64, resource.descriptorOffset)
+            if resource.set != 0 or offset + 4 > code.constantSize or offset + 4 > bytes.count
+            {
+                return false
+            }
+
+            let descriptor = Slice.loadAt!{u32}(bytes, offset)
+            let writes = (resource.access & (Swag.Shader.Access.Write | .Atomic)) != 0
+            switch resource.kind
+            {
+            case .Sampler:
+                if resource.binding != 1
+                {
+                    return false
+                }
+
+            case .Buffer, .ReadBuffer, .CoherentBuffer:
+                if resource.binding != 2 or not .useComputeBuffer(descriptor, writes)
+                {
+                    return false
+                }
+
+            case .Texture, .Image:
+                let storage = resource.kind == .Image
+                if resource.binding != (storage ? 3 : 0) or not .useComputeImage(descriptor, storage, writes)
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    mtd useComputeBuffer(descriptor: u32, writes: bool)->bool
+    {
+        for buffer in .buffers where buffer.entry.index == descriptor
+        {
+            .computeAccesses.add(writes ? ComputeAccess.write(buffer.buffer) : ComputeAccess.read(buffer.buffer))
+            return true
+        }
+
+        return false
+    }
+
+    mtd useComputeImage(descriptor: u32, storage, writes: bool)->bool
+    {
+        for image in .images
+        {
+            let entry = storage ? image.storedEntry : image.sampledEntry
+            if entry.index == descriptor
+            {
+                .computeAccesses.add(writes ? ComputeAccess.write(image.texture) : ComputeAccess.read(image.texture))
+                return true
+            }
+        }
+
+        return false
     }
 
     // Moves every image and buffer of the canvas between two steps, so that no shader says what it uses.

@@ -144,11 +144,51 @@ private const Bc6hModes: [14] Bc6hMode = [
     {218, 9,  12, [8, 8, 8],    true},
     {227, 9,  16, [4, 4, 4],    true}]
 
-private const Bc6hModeIndex: [32] u8 = [
+private const Bc6hModeIndex: [32] u32 = [
     0, 1, 2, 10, 0, 1, 3, 11,
     0, 1, 4, 12, 0, 1, 5, 13,
     0, 1, 6, 255, 0, 1, 7, 255,
     0, 1, 8, 255, 0, 1, 9, 255]
+
+#[Swag.ConstExpr]
+private func packBc6hFields()->[236, 3] s32
+{
+    var packed: #returntype
+    for field, index in Bc6hFields
+    {
+        packed[index, 0] = cast(s32, field.channel)
+        packed[index, 1] = field.bits
+        packed[index, 2] = field.shift
+    }
+
+    return packed
+}
+
+#[Swag.ConstExpr]
+private func packBc6hModes()->[14, 7] u32
+{
+    var packed: #returntype
+    for mode, index in Bc6hModes
+    {
+        packed[index, 0] = mode.firstField
+        packed[index, 1] = mode.fieldCount
+        packed[index, 2] = mode.baseBits
+        packed[index, 3] = mode.channelBits[0]
+        packed[index, 4] = mode.channelBits[1]
+        packed[index, 5] = mode.channelBits[2]
+        packed[index, 6] = cast(u32, mode.transformed)
+    }
+
+    return packed
+}
+
+private const Bc6hFieldWords = packBc6hFields()
+private const Bc6hModeWords = packBc6hModes()
+
+#[Swag.Inline]
+private func bc6hMode(index: u32)->Bc6hMode =>
+    {Bc6hModeWords[index, 0], Bc6hModeWords[index, 1], Bc6hModeWords[index, 2],
+     [Bc6hModeWords[index, 3], Bc6hModeWords[index, 4], Bc6hModeWords[index, 5]], Bc6hModeWords[index, 6] != 0}
 
 #[Swag.Inline]
 private func extendBc6hSign(value: s32, width: u32)->s32
@@ -183,22 +223,22 @@ private func expandBc6hEndpoint!{Signed: bool}(value: s32, width: u32)->s32
 }
 
 #[Swag.Inline]
-private func encodeBc6hHalf!{Signed: bool}(value: s32)->u16
+private func encodeBc6hHalf!{Signed: bool}(value: s32)->u32
 {
     #static if Signed
     {
         let magnitude = (Math.abs(value) * 31) >> 5
         let sign      = value < 0 and magnitude != 0 ? 0x8000 : 0
-        return cast(u16, sign | magnitude)
+        return cast(u32, sign | magnitude)
     }
     else
     {
-        return cast(u16, (value * 31) >> 6)
+        return cast(u32, (value * 31) >> 6)
     }
 }
 
 #[Swag.Inline]
-private func readBc6hField(bits: *BlockBits, width: s8)->s32
+private func readBc6hField!{Reader}(bits: *Reader, width: s32)->s32
 {
     if width >= 0
     {
@@ -212,27 +252,39 @@ private func readBc6hField(bits: *BlockBits, width: s8)->s32
 #[Swag.NoInline]
 internal func decodeBc6hBlock!{Signed: bool}(source: [..] const u8, output: *[16, 3] u16)
 {
-    let prefix = source[0] & 31
-    let index  = Bc6hModeIndex[prefix]
+    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source[8 to])}
+    decodeBc6hColors!{Signed, BlockBits, u16}(ref bits, cast(u32, source[0] & 31), output)
+}
+
+func decodeBc6hColors!{Signed: bool, Reader, Word}(bits: *Reader, prefix: u32, output: *[16, 3] Word)
+{
+    let index = Bc6hModeIndex[prefix]
     if index == 255
     {
         // Reserved modes decode to black.
-        Slice.clear(Slice.asMutableBytes(deref output))
+        for pixel in 16_u32
+        {
+            for channel in 3_u32
+            {
+                (deref output)[pixel, channel] = 0
+            }
+        }
+
         return
     }
 
-    var bits = BlockBits{loadAlphaBits(source), loadAlphaBits(source[8 to])}
     discard bits.read((prefix & 3) <= 1 ? 2 : 5)
-    let mode = ref Bc6hModes[index]
+    let mode = bc6hMode(index)
     var components: [12] s32
     for at in mode.firstField until mode.firstField + mode.fieldCount
     {
-        let field = ref Bc6hFields[at]
-        components[cast(u32, field.channel)] |= readBc6hField(ref bits, field.bits) << field.shift
+        let channel = cast(u32, Bc6hFieldWords[at, 0])
+        let field = readBc6hField!{Reader}(bits, Bc6hFieldWords[at, 1])
+        components[channel] |= field << cast(u32, Bc6hFieldWords[at, 2])
     }
 
     let separated = index < 10
-    let shape     = separated ? BlockPartitions[0, bits.read(5)] : 1_u64 << 32
+    let shape     = separated ? blockPartition(0, bits.read(5)) : BlockPartition{0, 1}
     let limit     = (1_s32 << mode.baseBits) - 1
     let endpoints = separated ? 4 : 2
     for channel in 3
@@ -261,21 +313,21 @@ internal func decodeBc6hBlock!{Signed: bool}(source: [..] const u8, output: *[16
         }
     }
 
-    let weights: [..] const u8 = separated ? BlockWeights3[to] : BlockWeights4[to]
     let width   = separated ? 3_u32 : 4_u32
-    var anchors = shape >> 32
-    var subsets = cast #wrap(u32, shape)
+    var indices = bits.indexStream()
+    var anchors = shape.anchors
+    var subsets = shape.subsets
     for pixel in 16
     {
-        let indexWidth = width - cast(u32, anchors & 1)
-        let weight     = cast(s32, weights[bits.read(indexWidth)])
+        let indexWidth = width - (anchors & 1)
+        let weight     = cast(s32, blockInterpolationWeight(width, indices.read(indexWidth)))
         let first      = (subsets & 1) * 6
         for channel in 3
         {
             let left  = components[first + channel]
             let right = components[first + 3 + channel]
             let value = (left * (64 - weight) + right * weight + 32) >> 6
-            (deref output)[pixel, channel] = encodeBc6hHalf!{Signed}(value)
+            (deref output)[pixel, channel] = cast(Word, encodeBc6hHalf!{Signed}(value))
         }
 
         anchors >>= 1

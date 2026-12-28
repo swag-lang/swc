@@ -41,10 +41,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 
 ### design.gpu.013 — Give each Fluid output cell a single writer and measure the baseline
 
-- Tags: #bug #test #concurrency #gpu #rendering
-- Next: In examples/scripts/shaders.swgs, guard turning, whirl, gain, press and settle with the same
-  isOutside check as carry before any access. Keep cellOf clamping for neighbor reads. Handle a zero
-  logical extent before allocating or dispatching.
+- Tags: #test #validate #concurrency #gpu #rendering
+- Next: Add a regression fixture for turning, whirl, gain, press and settle in Fluid from
+  `examples/scripts/shaders.swgs`. Count writes after the logical domain guard. Include a zero-sized
+  frame and a positive aspect ratio that would truncate the simulation width to zero.
 - At 480 by 270 with groups of 8 by 8, dispatchInvocations covers 272 rows. Clamping destinations makes
   rows 269 through 271 write row 269. Instrument a test variant with atomic visits per destination. Test
   1 by 1, 7 by 9, 8 by 8, 479 and 480 by 270. Equal output colors alone can hide duplicate writers.

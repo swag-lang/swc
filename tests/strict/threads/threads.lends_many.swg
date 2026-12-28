@@ -41,8 +41,8 @@ func byTasks(work: func||(u32)) fail
 {
     var group: Swag.TaskGroup
     let shown = ref work
-    group.spawn(func|shown|() { (deref shown)(1); })
-    group.spawn(func|shown|() { (deref shown)(2); })
+    group.spawn(func|shown|() { (deref shown)(1) })
+    group.spawn(func|shown|() { (deref shown)(2) })
     (deref shown)(3)
     try group.join()
 }
@@ -69,14 +69,14 @@ func saysNothing(work: func||(u32))
 func saysOneTask(group: *Swag.TaskGroup, work: func||(u32))
     where lends work to group
 {
-    group.spawn(func||() { Swag.assert(true); })
+    group.spawn(func||() { Swag.assert(true) })
     byLoop(4, work)     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func sharesOneTask(group: *Swag.TaskGroup, count: u32, work: func||())
     where lends work to group
 {
-    group.spawn(func||() { Swag.assert(true); })
+    group.spawn(func||() { Swag.assert(true) })
     parallel for |ref work| index in count
     {
         Swag.assert(index < 100)
@@ -89,7 +89,7 @@ func showsTheClosure(group: *Swag.TaskGroup, work: func||())
     where lends work to group
 {
     let shown = ref work
-    group.spawn(func|shown|() { (deref shown)(); })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|shown|() { (deref shown)() })     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 func outlivesTheCall(group: *Swag.TaskGroup, work: func||())
@@ -101,33 +101,33 @@ func outlivesTheCall(group: *Swag.TaskGroup, work: func||())
 func addsInALocal()->u32
 {
     var sum = 0_u32
-    byLoop(4, func|ref sum|(_) { sum += #wrap 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|ref sum|(_) { sum += #wrap 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
     return sum
 }
 
 func addsByAnother()->u32
 {
     var sum = 0_u32
-    passesOn(func|ref sum|(_) { sum += #wrap 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    passesOn(func|ref sum|(_) { sum += #wrap 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
     return sum
 }
 
 func writesItsOwnCopy()
 {
     var sum = 0_u32
-    byLoop(4, func|var sum|(_) { sum += #wrap 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|var sum|(_) { sum += #wrap 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesByNumber(values: [..] u32)
 {
-    byLoop(4, func|values|(index) { values[index] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|values|(index) { values[index] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 // The second call of a function is judged as the first one.
 func writesInTheSecond(values: [..] u32)
 {
-    byLoop(4, func|values|(index) { Swag.assert(values[index] != 1); })
-    byLoop(4, func|values|(index) { values[index] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|values|(index) { Swag.assert(values[index] != 1) })
+    byLoop(4, func|values|(index) { values[index] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesOverARange(values: [..] u32)
@@ -144,18 +144,18 @@ func writesOverARange(values: [..] u32)
 func writesPartsByNumber(values: [..] u32)
 {
     let parts = Swag.partsOf(values, 1)
-    byLoop(4, func|const parts|(index) { parts[index][0] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|const parts|(index) { parts[index][0] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesBehindAView(values: [..] u32)
 {
     let shown = Shown{values}
-    byLoop(4, func|const shown|(index) { shown.values[index] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|const shown|(index) { shown.values[index] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesAField(row: *Row)
 {
-    byLoop(4, func|row|(index) { row.values[index & 3] = 1; })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|row|(index) { row.values[index & 3] = 1 })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func fillsAll(values: [..] u32)
@@ -168,13 +168,13 @@ func fillsAll(values: [..] u32)
 
 func writesInACall(values: [..] u32)
 {
-    byLoop(4, func|values|(_) { fillsAll(values); })     // swc-expected-error {{strict_err_untrusted_operation}}
+    byLoop(4, func|values|(_) { fillsAll(values) })     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
 func writesInOneOfTwo(values: [..] u32, isFirst: bool)
 {
-    let reads  = func|values|(index: u32) { Swag.assert(values[index] != 1); }
-    let writes = func|values|(index: u32) { values[index] = 1; }
+    let reads  = func|values|(index: u32) { Swag.assert(values[index] != 1) }
+    let writes = func|values|(index: u32) { values[index] = 1 }
     byLoop(4, isFirst ? reads : writes)     // swc-expected-error {{strict_err_untrusted_operation}}
 }
 
@@ -203,8 +203,8 @@ func readsWhileATaskWrites(values: [..] u32) fail
     where lends values
 {
     var group: Swag.TaskGroup
-    group.spawn(func|values|() { values[0] = 1; })
-    byLoop(4, func|values|(index) { Swag.assert(values[index] != 1); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|values|() { values[0] = 1 })
+    byLoop(4, func|values|(index) { Swag.assert(values[index] != 1) })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -212,7 +212,7 @@ func writesBeforeTheJoin()->u32 fail
 {
     var sum = 0_u32
     var group: Swag.TaskGroup
-    oneTask(ref group, func|ref sum|() { sum += #wrap 1; })
+    oneTask(ref group, func|ref sum|() { sum += #wrap 1 })
     sum += #wrap 1     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
     return sum
@@ -222,7 +222,7 @@ func givesTwice()->u32 fail
 {
     var sum  = 0_u32
     var group: Swag.TaskGroup
-    let adds = func|ref sum|() { sum += #wrap 1; }
+    let adds = func|ref sum|() { sum += #wrap 1 }
     oneTask(ref group, adds)
     oneTask(ref group, adds)     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
@@ -263,9 +263,9 @@ func addsInOneTask()->u32 fail
 {
     var sum = 0_u32
     var group: Swag.TaskGroup
-    oneTask(ref group, func|ref sum|() { sum += #wrap 1; })
+    oneTask(ref group, func|ref sum|() { sum += #wrap 1 })
     try group.join()
-    oneTask(ref group, func|ref sum|() { sum += #wrap 1; })
+    oneTask(ref group, func|ref sum|() { sum += #wrap 1 })
     try group.join()
     return sum
 }
@@ -276,6 +276,6 @@ func saysWhy(values: [..] u32)
     #[Swag.Trusted("Each task writes the element of its own number.")]
     scope
     {
-        byLoop(4, func|values|(index) { values[index] = 1; })
+        byLoop(4, func|values|(index) { values[index] = 1 })
     }
 }

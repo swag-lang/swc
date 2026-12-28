@@ -199,8 +199,8 @@ impl HlodCook
             var charge: Shared!{Cook.MemoryCharge}
             if charges
             {
-                let index = catch parseCookedIndex(found.path, cache) { continue; }
-                catch checkIndex(ref index, output.key) { continue; }
+                let index = catch parseCookedIndex(found.path, cache) { continue }
+                catch checkIndex(ref index, output.key) { continue }
                 let resource = index.find(Resource)
                 let bytes = Cook.addWorkingBytes(Cook.addWorkingBytes(16 * 1024, index.fileSize(), 2),
                                                  index.resourceSize(resource), 4)

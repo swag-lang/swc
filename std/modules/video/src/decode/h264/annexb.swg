@@ -641,5 +641,5 @@ impl ISubtitleDecoder for AnnexBReader
 
 impl IPictureOnlyDecoder for AnnexBReader
 {
-    mtd impl skipOtherTracks() { .skipsText = true; }
+    mtd impl skipOtherTracks() { .skipsText = true }
 }

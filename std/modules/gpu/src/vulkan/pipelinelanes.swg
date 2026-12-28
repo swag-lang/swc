@@ -175,7 +175,7 @@ impl VulkanDevice
         }
 
         .pipelineBuildNs = 0
-        .pipelineSave.submit(func|device = me|() { device.saveIdlePipelineCache(); }, .Background)
+        .pipelineSave.submit(func|device = me|() { device.saveIdlePipelineCache() }, .Background)
     }
 
     // Saves the pipeline cache, or leaves it to the end of the driver compilations under way.

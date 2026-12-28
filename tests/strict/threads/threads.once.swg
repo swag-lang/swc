@@ -61,14 +61,14 @@ func numbers(value: u32)->Table
     return result
 }
 
-func use(values: *const Table) { discard values.values[0]; }
+func use(values: *const Table) { discard values.values[0] }
 
 func lendsWhatIsBehindTheValue()
 {
     let node = g_Node.get(func()->Node => {null})
     parallel for |node| index in 16_u32
     {
-        if let next = node.next { next.value = cast(u32, index); }     // swc-expected-error {{strict_err_shared_write}}
+        if let next = node.next { next.value = cast(u32, index) }     // swc-expected-error {{strict_err_shared_write}}
     }
 }
 
@@ -76,7 +76,7 @@ func passesWhatIsBehindTheValue(group: *Swag.TaskGroup)
 {
     let node = g_Node.get(func()->Node => {null})
     let next = unwrap node.next
-    group.spawn(func|next|() { next.value = 1; })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|next|() { next.value = 1 })     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 func takesALockBelow()
@@ -114,7 +114,7 @@ func outlivesIt(group: *Swag.TaskGroup)
 {
     var once: Swag.Once!{Table}
     let values = once.get(func()->Table => numbers(1))
-    group.spawn(func|values|() { use(values); })     // swc-expected-error {{strict_err_escaping_view}}
+    group.spawn(func|values|() { use(values) })     // swc-expected-error {{strict_err_escaping_view}}
 }
 
 // Right.

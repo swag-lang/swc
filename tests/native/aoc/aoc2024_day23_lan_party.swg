@@ -143,9 +143,11 @@ func parseGraph(text: string)->Graph
             break
         }
 
-        let a0 = bytes[pos]; let a1 = bytes[pos + 1]
+        let a0 = bytes[pos]
+        let a1 = bytes[pos + 1]
         // skip '-'
-        let b0 = bytes[pos + 3]; let b1 = bytes[pos + 4]
+        let b0 = bytes[pos + 3]
+        let b1 = bytes[pos + 4]
         pos += 5
 
         let ai = nameToIdx(a0, a1)
@@ -465,7 +467,8 @@ func solve(text: string)->SolveResult
     var nn:    u32
     for i in MaxNodes
     {
-        if g.nodeUsed[i] { nodes[nn] = i; nn += 1 }
+        if g.nodeUsed[i] { nodes[nn] = i
+            nn += 1 }
     }
 
     var total: u64
@@ -565,7 +568,8 @@ impl NameBuf
 #test
 {
     var nb: NameBuf
-    nb.data[0] = 'a'; nb.data[1] = 'b'
+    nb.data[0] = 'a'
+    nb.data[1] = 'b'
     nb.len     = 2
     let sl = nb.asSlice()
     Swag.require(sl.count == 2)

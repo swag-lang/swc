@@ -689,7 +689,10 @@ impl PlusImage
         options.maxInputBytes   = ObjectByteLimit
         options.maxPixels       = 16 * 1024 * 1024
         options.maxDecodedBytes = 64 * 1024 * 1024
-        var image = catch Image.decode(bytes, options) { return; }
+        var image = catch Image.decode(bytes, options)
+        {
+            return
+        }
         image.convertTo(.RGBA8)
         .width  = image.width
         .height = image.height

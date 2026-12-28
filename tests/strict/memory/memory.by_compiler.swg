@@ -24,15 +24,21 @@ func multipliesHalf(r: *[8] u64, f: *const ([4] u64)) { Swag.vecCarrylessMul2Xor
 func multipliesFour(r: *[8] u64, f: *const ([8] u64)) { Swag.vecCarrylessMul2XorQuad(r, f, f, 0, 0) }
 func addsProducts(r: *[4] u64, p: *const ([256] u8), f: *const ([32] u64), s: Bytes16) { Swag.vecCarrylessProductSum16(r, p, f, s) }
 func addsProductsShort(r: *[4] u64, p: *const ([255] u8), f: *const ([32] u64), s: Bytes16) { Swag.vecCarrylessProductSum16(r, p, f, s) }     // swc-expected-error {{strict_err_untrusted_operation}}
-func multipliesOwn()->u64 { var r, f: [4] u64; Swag.vecCarrylessMul2XorPair(ref r, ref f, ref f, 0, 0); return r[0] }
+func multipliesOwn()->u64 { var r, f: [4] u64
+    Swag.vecCarrylessMul2XorPair(ref r, ref f, ref f, 0, 0)
+    return r[0] }
 func multipliesView(r: [*] u64, f: *const ([4] u64)) { Swag.vecCarrylessMul2XorPair(r, f, f, 0, 0) }     // swc-expected-error {{strict_err_untrusted_operation}}
 
 func copies(d: [*] u8, s: [*] const u8) { Swag.memcpy(d, s, 100) }     // swc-expected-error {{strict_err_untrusted_operation}}
 func moves(d: [*] u8, s: [*] const u8) { Swag.memmove(d, s, 100) }     // swc-expected-error {{strict_err_untrusted_operation}}
 func fills(d: [*] u8) { Swag.memset(d, 0, 100) }                       // swc-expected-error {{strict_err_untrusted_operation}}
 func compares(d: [*] u8)->s32 => Swag.memcmp(d, d, 100)                // swc-expected-error {{strict_err_untrusted_operation}}
-func fillsOwn()->u8 { var d: [4] u8; Swag.memset(ref d, 0, 4); return d[0] }
-func fillsPast()->u8 { var d: [4] u8; Swag.memset(ref d[1], 0, 4); return d[0] }     // swc-expected-error {{strict_err_untrusted_operation}}
+func fillsOwn()->u8 { var d: [4] u8
+    Swag.memset(ref d, 0, 4)
+    return d[0] }
+func fillsPast()->u8 { var d: [4] u8
+    Swag.memset(ref d[1], 0, 4)     // swc-expected-error {{strict_err_untrusted_operation}}
+    return d[0] }
 
 // Reads nothing: the processor drops an address that it cannot follow.
 func prepares(d: [*] u8) { Swag.prefetch(d) }
@@ -58,14 +64,20 @@ func setsContext(c: *Swag.Context) { Swag.setContext(c) }     // swc-expected-er
 
 // The compiler ends each object, and copies or moves it: only trusted code does it out of this order.
 func drops(d: *Holder) where ends d { Swag.drop(d) }     // swc-expected-error {{strict_err_untrusted_operation}}
-func dropsOwn() { var d: Holder; d.list.add(1); Swag.drop(ref d) }     // swc-expected-error {{strict_err_untrusted_operation}}
+func dropsOwn() { var d: Holder
+    d.list.add(1)
+    Swag.drop(ref d) }     // swc-expected-error {{strict_err_untrusted_operation}}
 func startsCopy(d: *Counted) { Swag.postCopy(d) }        // swc-expected-error {{strict_err_untrusted_operation}}
 func startsMoved(d: *Counted) { Swag.postMove(d) }       // swc-expected-error {{strict_err_untrusted_operation}}
 func dropsNumbers(d: *Plain) { Swag.drop(d) }
 func startsMany(d: *Plain) { Swag.init(d, 100) }     // swc-expected-error {{strict_err_untrusted_operation}}
 func startsBlock(d: [*] Plain) { Swag.init(d) }      // swc-expected-error {{strict_err_untrusted_operation}}
-func startsPast()->s32 { var d: [4] Plain; Swag.init(ref d, 5); return d[0].x }     // swc-expected-error {{strict_err_untrusted_operation}}
-func startsAll()->s32 { var d: [4] Plain; Swag.init(ref d, 4); return d[0].x }
+func startsPast()->s32 { var d: [4] Plain
+    Swag.init(ref d, 5)     // swc-expected-error {{strict_err_untrusted_operation}}
+    return d[0].x }
+func startsAll()->s32 { var d: [4] Plain
+    Swag.init(ref d, 4)
+    return d[0].x }
 func starts(d: *Plain) { Swag.init(d) }
 
 func inTrusted(d: [*] u32)->u32

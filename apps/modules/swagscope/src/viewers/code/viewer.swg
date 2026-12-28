@@ -136,7 +136,10 @@ private func writeLanguageOverride(fileName: string, language: SourceLanguage, s
         return
     }
 
-    catch Directory.create(languageOverrideDirectory(), recurse: true) { return; }
+    catch Directory.create(languageOverrideDirectory(), recurse: true)
+    {
+        return
+    }
     // The choice is a convenience: a failure to keep it is not reported.
     catch File.writeAllTextAtomic(path.toString(),
                                   Format.toString("%\n%\n%\n", LanguageOverrideHeader, identity, languageOverrideName(language, swag)))

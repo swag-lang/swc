@@ -170,7 +170,7 @@ impl DrawTransform
 func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
 {
     var frame: OutlinePen
-    let placed = catch DrawTransform.read(transform) { return false; }
+    let placed = catch DrawTransform.read(transform) { return false }
     var turned = deref shape
     if not placed.place(ref turned, ref frame) or frame.skewed
     {

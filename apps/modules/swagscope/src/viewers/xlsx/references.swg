@@ -86,7 +86,8 @@ func worksheetRangeList(source: string)->Array!{MergedCells}
         {
             if first < last
             {
-                let range = catch conditionalRange(source[first until last]) { first = last + 1; continue; }
+                let range = catch conditionalRange(source[first until last]) { first = last + 1
+                    continue }
                 result.add(range)
             }
 

@@ -62,7 +62,7 @@ func byAClosure()
 func byAFunction()
 {
     var window = Window{}
-    let change = func(a, b: *Window) { twoParameters(a, b); }
+    let change = func(a, b: *Window) { twoParameters(a, b) }
     change(ref window, ref window)     // swc-expected-error {{strict_err_shared_argument}}
 }
 
@@ -107,7 +107,7 @@ func apartByEachWay(shown: IChange)
 {
     var one, two = Window{}
     var count    = 0_u32
-    let first    = func(a, b: *Window) { twoParameters(a, b); }
+    let first    = func(a, b: *Window) { twoParameters(a, b) }
     let second   = func|ref count|(a, b: *Window)
     {
         twoParameters(a, b)

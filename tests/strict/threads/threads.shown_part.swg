@@ -19,7 +19,7 @@ func writesTheStorage(pixels: [..] u32)
     let rows = Swag.partsOf(pixels, 4)
     let row  = rows[0]
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
+    group.spawn(func|row|() { row[0] = 1 })
     pixels[0] = 2     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -30,7 +30,7 @@ func writesTheVariable()
     let rows = Swag.partsOf(values, 4)
     let row  = rows[0]
     var group:  Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
+    group.spawn(func|row|() { row[0] = 1 })
     values[0] = 2     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -42,8 +42,8 @@ func splitsItTwice(pixels: [..] u32)
     let row    = rows[0]
     let other  = others[0]
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
-    group.spawn(func|other|() { other[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|row|() { row[0] = 1 })
+    group.spawn(func|other|() { other[0] = 1 })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 
@@ -52,7 +52,7 @@ func throughAnotherType(pixels: [..] u32)
     let holder = Holder{pixels}
     let row    = holder.from(0)
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
+    group.spawn(func|row|() { row[0] = 1 })
     pixels[0] = 2     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }
@@ -74,7 +74,7 @@ func ofTwoStorages()
     let rows = Swag.partsOf(values, 4)
     let row  = rows[0]
     var group: Swag.TaskGroup
-    group.spawn(func|row|() { row[0] = 1; })
+    group.spawn(func|row|() { row[0] = 1 })
     others[0] = 2
     catch group.join()
     values[0] = 3

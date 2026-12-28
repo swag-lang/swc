@@ -374,7 +374,10 @@ impl Capture
         .mediaMissing = true
 
         let path = .mediaFile()
-        let info = catch File.info(path) { return; }
+        let info = catch File.info(path)
+        {
+            return
+        }
         if info.size != .timeline.mediaSize
         {
             return
@@ -391,7 +394,10 @@ impl Capture
             return try TimedReader.open(path, media)
         }
 
-        var frames = catch openSource(path, .media, .isPrivate()) { return; }
+        var frames = catch openSource(path, .media, .isPrivate())
+        {
+            return
+        }
         if frames.frameCount() != .timeline.frameCount or frames.frameCount() == 0
         {
             return

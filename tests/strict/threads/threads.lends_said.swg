@@ -8,7 +8,7 @@ using Core
 func alone(group: *Swag.TaskGroup, total: *u32)
     where lends total
 {
-    group.spawn(func|total|() { deref total += #wrap 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|total|() { deref total += #wrap 1 })     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func callsAlone() fail
@@ -24,7 +24,8 @@ func callsAlone() fail
 func partly(group: *Swag.TaskGroup, total, other: *u32)
     where lends other to group
 {
-    group.spawn(func|total, other|() { deref total += #wrap 1; deref other += #wrap 1; })
+    group.spawn(func|total, other|() { deref total += #wrap 1
+        deref other += #wrap 1 })
 }
 
 func callsPartly() fail
@@ -39,7 +40,7 @@ func callsPartly() fail
 // A circle without a clause.
 func ping(group: *Swag.TaskGroup, total: *u32, n: u32)
 {
-    group.spawn(func|total|() { deref total += #wrap 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|total|() { deref total += #wrap 1 })     // swc-expected-error {{strict_err_missing_clause}}
     if n != 0
     {
         pong(group, total, n - 1)
@@ -76,7 +77,7 @@ func callsPong() fail
 public func shown(group: *Swag.TaskGroup, total: *u32)
     where lends total
 {
-    group.spawn(func|total|() { deref total += #wrap 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|total|() { deref total += #wrap 1 })     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func callsShown() fail
@@ -93,7 +94,7 @@ public func otherGroup(first, second: *Swag.TaskGroup, total: *u32)
     where lends total to first
 {
     first.spawn(func||() {})
-    second.spawn(func|total|() { deref total += #wrap 1; })     // swc-expected-error {{strict_err_missing_clause}}
+    second.spawn(func|total|() { deref total += #wrap 1 })     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 // Right: the task ends before the call returns.
@@ -101,7 +102,7 @@ public func joins(total: *u32) fail
     where lends total
 {
     var group: Swag.TaskGroup
-    group.spawn(func|total|() { deref total += #wrap 1; })
+    group.spawn(func|total|() { deref total += #wrap 1 })
     try group.join()
 }
 
@@ -117,7 +118,7 @@ func callsJoins()->u32 fail
 public func names(group: *Swag.TaskGroup, total: *u32)
     where lends total to group
 {
-    group.spawn(func|total|() { deref total += #wrap 1; })
+    group.spawn(func|total|() { deref total += #wrap 1 })
 }
 
 func callsNames()->u32 fail

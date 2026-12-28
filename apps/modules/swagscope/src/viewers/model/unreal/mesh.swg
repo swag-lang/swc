@@ -683,7 +683,7 @@ private func readRawMesh(bytes: [..] const u8)->MeshDescription fail
 
     let colors = try rawMeshArrayCount(ref reader, corners)
     let samples = try reader.read(cast(u64, colors) * 4)
-    if colors and not Slice.allOf(samples, func(sample) { return sample == 255; })
+    if colors and not Slice.allOf(samples, func(sample) { return sample == 255 })
     {
         result.colors.reserve(colors)
         for i in colors

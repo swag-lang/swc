@@ -302,7 +302,10 @@ public func registerApplication(appName, appFriendly: string)
         return
     }
 
-    var native = catch DesktopRegistration.load() { return; }
+    var native = catch DesktopRegistration.load()
+    {
+        return
+    }
     discard catch native.saveDesktop(appName, appFriendly, executablePath())
 }
 

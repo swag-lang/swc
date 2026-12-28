@@ -57,7 +57,7 @@ func lentUnderTheLock(cache: *Cache) fail
     var group: Swag.TaskGroup
     Swag.scopedLock(ref cache.lock)
     let items = ref cache.items
-    group.spawn(func|items|() { items.clear(); })     // swc-expected-error {{strict_err_not_sendable}}
+    group.spawn(func|items|() { items.clear() })     // swc-expected-error {{strict_err_not_sendable}}
 }
 
 func viewAcrossTheWait(queue: *Queue)

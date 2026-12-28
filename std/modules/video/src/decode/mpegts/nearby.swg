@@ -57,7 +57,7 @@ struct NearbyIndex
 
 impl NearbyIndex
 {
-    mtd opDrop() { .releasePart(); }
+    mtd opDrop() { .releasePart() }
 
     private mtd releasePart()
     {

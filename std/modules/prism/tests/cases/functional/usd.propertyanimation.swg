@@ -990,7 +990,10 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
     {
         var importer: Usd.Importer
         let loader:   ISceneImporter = ref importer
-        let scene = catch loader.load(text, null, {}) { return; }
+        let scene = catch loader.load(text, null, {})
+        {
+            return
+        }
         for ref clip in scene.animations
         {
             for channel in clip.channels

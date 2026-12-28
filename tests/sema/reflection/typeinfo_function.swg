@@ -1,6 +1,7 @@
 #global private
 
-func add(x: s32, y: bool)->f32 { discard x, y; return 1.0 }
+func add(x: s32, y: bool)->f32 { discard x, y
+    return 1.0 }
 func consume(value: string) { discard value }
 
 #assert(assume cast(*const Swag.TypeInfoFunc, #typeof(add)).name == "func(x: s32, y: bool)->f32")

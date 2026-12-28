@@ -217,7 +217,10 @@ func testPrepareRecentLibrary(main: *MainWnd)
 // what it holds draws the same picture whatever ran before.
 func testEmptyTrash()
 {
-    let files = catch Library.enumerateTrash() { return; }
+    let files = catch Library.enumerateTrash()
+    {
+        return
+    }
     for file in files
     {
         discard catch File.delete(file.fullName)

@@ -87,7 +87,8 @@ impl Grid
     #[Swag.Inline]
     mtd distAt(r: u32, c: u32)->u32 { return me.dist![me.idx(r, c)] }
 
-    mtd setDist(r: u32, c: u32, d: u32) { let dist = unwrap me.dist; dist[me.idx(r, c)] = d }
+    mtd setDist(r: u32, c: u32, d: u32) { let dist = unwrap me.dist
+        dist[me.idx(r, c)] = d }
 
     #[Swag.Inline]
     mtd inBounds(r: s32, c: s32)->bool
@@ -160,8 +161,10 @@ func parseGrid(text: string)->Grid
         }
 
         cells[row * MaxDim + col] = ch
-        if ch == 'S' { g.sr = row; g.sc = col }
-        if ch == 'E' { g.er = row; g.ec = col }
+        if ch == 'S' { g.sr = row
+            g.sc = col }
+        if ch == 'E' { g.er = row
+            g.ec = col }
         col += 1
     }
 
@@ -394,15 +397,25 @@ func solve(text: string, minSaving: u32)->SolveResult
 {
     var g = gridInit()
     defer gridFree(ref g)
-    g.w = 3; g.h = 3
+    g.w = 3
+    g.h = 3
     // ###
     // #S#   (S is also E)
     // ###
     let cells = unwrap g.cells
-    cells[0 * MaxDim + 0] = '#'; cells[0 * MaxDim + 1] = '#'; cells[0 * MaxDim + 2] = '#'
-    cells[1 * MaxDim + 0] = '#'; cells[1 * MaxDim + 1] = 'S'; cells[1 * MaxDim + 2] = '#'
-    cells[2 * MaxDim + 0] = '#'; cells[2 * MaxDim + 1] = '#'; cells[2 * MaxDim + 2] = '#'
-    g.sr = 1; g.sc = 1; g.er = 1; g.ec = 1
+    cells[0 * MaxDim + 0] = '#'
+    cells[0 * MaxDim + 1] = '#'
+    cells[0 * MaxDim + 2] = '#'
+    cells[1 * MaxDim + 0] = '#'
+    cells[1 * MaxDim + 1] = 'S'
+    cells[1 * MaxDim + 2] = '#'
+    cells[2 * MaxDim + 0] = '#'
+    cells[2 * MaxDim + 1] = '#'
+    cells[2 * MaxDim + 2] = '#'
+    g.sr = 1
+    g.sc = 1
+    g.er = 1
+    g.ec = 1
     tracePath(ref g)
     Swag.require(g.pathLen == 0_u32)
 }

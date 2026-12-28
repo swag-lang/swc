@@ -569,7 +569,10 @@ private impl IWnd for EmbeddedViewer
 
         let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
         var options: EmbeddedViewerOptions
-        discard catch Commands.parse(ref options, arguments.toSlice()) { return; }
+        discard catch Commands.parse(ref options, arguments.toSlice())
+        {
+            return
+        }
         for ref choice, index in .choices where choice.key == options.viewer
         {
             discard .activate(cast(u32, index))

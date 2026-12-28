@@ -290,7 +290,9 @@ func parseGates(c: *Circuit, text: string)
         {
             break
         }
-        let a0 = bytes[pos]; let a1 = bytes[pos + 1]; let a2 = bytes[pos + 2]
+        let a0 = bytes[pos]
+        let a1 = bytes[pos + 1]
+        let a2 = bytes[pos + 2]
         pos += 4     // skip name + space
 
         // Read operator
@@ -327,7 +329,9 @@ func parseGates(c: *Circuit, text: string)
         {
             break
         }
-        let b0 = bytes[pos]; let b1 = bytes[pos + 1]; let b2 = bytes[pos + 2]
+        let b0 = bytes[pos]
+        let b1 = bytes[pos + 1]
+        let b2 = bytes[pos + 2]
         pos += 4     // skip name + space
 
         // Skip "->"
@@ -345,7 +349,9 @@ func parseGates(c: *Circuit, text: string)
         {
             break
         }
-        let o0 = bytes[pos]; let o1 = bytes[pos + 1]; let o2 = bytes[pos + 2]
+        let o0 = bytes[pos]
+        let o1 = bytes[pos + 1]
+        let o2 = bytes[pos + 2]
         pos += 3
 
         let gi = c.gateCount
@@ -998,18 +1004,31 @@ func makeWireInfo(c0: u8, c1: u8, c2: u8)->WireInfo
     ops[2] = GateOp.OpXor
 
     var inputs: [4] [2] u8
-    inputs[0][0] = 0; inputs[0][1] = 0
-    inputs[1][0] = 0; inputs[1][1] = 1
-    inputs[2][0] = 1; inputs[2][1] = 0
-    inputs[3][0] = 1; inputs[3][1] = 1
+    inputs[0][0] = 0
+    inputs[0][1] = 0
+    inputs[1][0] = 0
+    inputs[1][1] = 1
+    inputs[2][0] = 1
+    inputs[2][1] = 0
+    inputs[3][0] = 1
+    inputs[3][1] = 1
 
     var expected: [3] [4] u8
     // AND: 0,0,0,1
-    expected[0][0] = 0; expected[0][1] = 0; expected[0][2] = 0; expected[0][3] = 1
+    expected[0][0] = 0
+    expected[0][1] = 0
+    expected[0][2] = 0
+    expected[0][3] = 1
     // OR: 0,1,1,1
-    expected[1][0] = 0; expected[1][1] = 1; expected[1][2] = 1; expected[1][3] = 1
+    expected[1][0] = 0
+    expected[1][1] = 1
+    expected[1][2] = 1
+    expected[1][3] = 1
     // XOR: 0,1,1,0
-    expected[2][0] = 0; expected[2][1] = 1; expected[2][2] = 1; expected[2][3] = 0
+    expected[2][0] = 0
+    expected[2][1] = 1
+    expected[2][2] = 1
+    expected[2][3] = 0
 
     for oi in 3_u32
     {

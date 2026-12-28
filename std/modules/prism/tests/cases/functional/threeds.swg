@@ -504,7 +504,7 @@ func valueAt(scene: *const Scene, path: AnimationPath, time: f32)->Array!{f32}
         {
             var damaged = good
             damaged[index] = value
-            let scene = catch load(damaged) { continue; }
+            let scene = catch load(damaged) { continue }
             for ref shown in scene.meshes
             {
                 for ref part in shown.primitives

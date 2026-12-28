@@ -1420,14 +1420,12 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.026 — Check terrain relief after late height-map arrivals
 
 - Tags: #test #investigate #gpu #rendering #3d #streaming
-- Next: delay the metallic-roughness map carrying height while the colour map is ready.
-  Keep a visible patch stationary through fallback, coarse mip and fine mip arrival.
-  Compare its height cache and shadow depth with a preloaded run at the same final mip.
-- Evidence: terrainReady accepts secondary texture fallbacks. TerrainPatch.record builds
-  the height cache before the patch becomes visible. Verify the invalidation path.
-- Done when: cold and warm runs converge without camera motion or patch eviction. If
-  stale, refresh on the relevant binding or mip revision, blend the new heights and
-  verify no repeated dispatch at stable residency. Cover cancellation and reload.
+- Next: fail a secondary metallic-roughness map and reload it without moving the camera.
+  Repeat with a cancelled read. Compare shadow depth with a preloaded run at the same mip
+  under Vulkan validation.
+- Done when: fallback, coarse and fine versions converge to the preloaded surface and
+  shadow depth, including cancellation and reload. The patch stops submitting detail
+  work once its inputs settle.
 - Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021
 
 ### std.prism.materials.030 — Reduce numerical damping of shallow waves

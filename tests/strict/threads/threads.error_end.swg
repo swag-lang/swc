@@ -142,7 +142,7 @@ func givesItLater() fail
 func drops()
 {
     Swag.scopedLock(ref g_Lock)
-    catch { try givesAMessage(); }
+    catch { try givesAMessage() }
     g_Count += 1
 }
 

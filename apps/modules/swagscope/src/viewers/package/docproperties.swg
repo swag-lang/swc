@@ -27,7 +27,7 @@ impl DocumentProperties
     // its fields empty rather than failing.
     func read(fileName: string)->DocumentProperties
     {
-        let archive = catch Archive.Zip.load(fileName) { return {}; }
+        let archive = catch Archive.Zip.load(fileName) { return {} }
         return read(fileName, ref archive)
     }
 
@@ -145,7 +145,7 @@ private func readPart(fileName: string, entry: *const Archive.ZipEntry)->String
         return result
     }
 
-    let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return result; }
+    let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return result }
     result = String.from(cast(string, bytes.toSlice()))
     return result
 }

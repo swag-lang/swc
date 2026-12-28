@@ -55,20 +55,20 @@ public
 func inAGroup() fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func() { counts(); })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func() { counts() })     // swc-expected-error {{strict_err_missing_clause}}
     try group.join()
 }
 
 func inALoop()
     where on g_Ui
 {
-    parallel for 4 { g_Count = 1; }     // swc-expected-error {{strict_err_unguarded_storage}}
+    parallel for 4 { g_Count = 1 }     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func waitsInATask() fail
 {
     var group: Swag.TaskGroup
-    group.spawn(func() { waitsForTheUi(); })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func() { waitsForTheUi() })     // swc-expected-error {{strict_err_missing_clause}}
     try group.join()
 }
 
@@ -76,20 +76,20 @@ func toAnotherExecutor()
     where waits Disk
 {
     var task: Swag.Task
-    task.submit(func() { counts(); }, executor: ref g_Disk)     // swc-expected-error {{strict_err_missing_clause}}
+    task.submit(func() { counts() }, executor: ref g_Disk)     // swc-expected-error {{strict_err_missing_clause}}
     task.wait()
 }
 
 func toAnyExecutor(executor: *Swag.Executor, task: *Swag.Task)
 {
-    task.submit(func() { counts(); }, executor: executor)     // swc-expected-error {{strict_err_missing_clause}}
+    task.submit(func() { counts() }, executor: executor)     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 func calledHereToo()
     where waits Ui
 {
     // It is then a function of the interface too, that waits for itself.
-    let work = func() { counts(); }
+    let work = func() { counts() }
     var task: Swag.Task
     task.submit(work, executor: ref g_Ui)
     work()
@@ -117,7 +117,7 @@ func waitsForALowerOne()
     where on g_Disk
 {
     var task: Swag.Task
-    task.submit(func() { counts(); }, executor: ref g_Ui)
+    task.submit(func() { counts() }, executor: ref g_Ui)
     task.wait()     // swc-expected-error {{strict_err_lock_order}}
 }
 
@@ -125,7 +125,7 @@ func waitsForTheUi()
     where waits g_Ui
 {
     var task: Swag.Task
-    task.submit(func() { counts(); }, executor: ref g_Ui)
+    task.submit(func() { counts() }, executor: ref g_Ui)
     task.wait()
 }
 
@@ -152,7 +152,7 @@ func waitsForAHigherOne()
     where on g_Ui
 {
     var task: Swag.Task
-    task.submit(func() { discard "a".count; }, executor: ref g_Disk)
+    task.submit(func() { discard "a".count }, executor: ref g_Disk)
     task.wait()
 }
 
@@ -160,7 +160,7 @@ func waitsForAHigherOne()
 func submitsToItself(task: *Swag.Task)
     where on g_Ui
 {
-    task.submit(func() { counts(); }, executor: ref g_Ui)
+    task.submit(func() { counts() }, executor: ref g_Ui)
 }
 
 // Right: a window that nobody else has.
@@ -184,7 +184,7 @@ func joinsOnTheUi()->u32 fail
 {
     var total: Swag.AtomicValue!{u32}
     var group: Swag.TaskGroup
-    for 4 { group.spawn(func|ref total|() { total.add(1); }); }
+    for 4 { group.spawn(func|ref total|() { total.add(1) }) }
     try group.join()
     return total.load() + #wrap g_Count
 }

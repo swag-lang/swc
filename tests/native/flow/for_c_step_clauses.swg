@@ -28,7 +28,8 @@
 {
     var acc: s32 = 0
     for var i = 0; i < 10; {
-        i += 1; if i == 4
+        i += 1
+        if i == 4
         {
             break
         }

@@ -96,14 +96,14 @@ func writtenInTurns(node: *const Node)
 func writtenInTwoTasks(node: *const Node, group: *Swag.TaskGroup)
     where lends node to group
 {
-    group.spawn(func|node|() { setNext(node); })
-    group.spawn(func|node|() { setNext(node); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|node|() { setNext(node) })
+    group.spawn(func|node|() { setNext(node) })     // swc-expected-error {{strict_err_shared_write}}
 }
 
 func writtenBesideATask(node: *const Node, group: *Swag.TaskGroup)
     where lends node to group
 {
-    group.spawn(func|node|() { discard readNext(node); })
+    group.spawn(func|node|() { discard readNext(node) })
     setNext(node)     // swc-expected-error {{strict_err_lent_storage}}
 }
 
@@ -122,6 +122,6 @@ func readInTurns(node: *const Node, owner: *const Owner)
 func readInTwoTasks(node: *const Node, group: *Swag.TaskGroup)
     where lends node to group
 {
-    group.spawn(func|node|() { discard readNext(node); })
-    group.spawn(func|node|() { discard readNext(node); })
+    group.spawn(func|node|() { discard readNext(node) })
+    group.spawn(func|node|() { discard readNext(node) })
 }

@@ -74,7 +74,7 @@ func checkChunks(encoded: [..] const u8)->u32
     }
 
     let path = makeTempImagePath(".png")
-    defer { discard catch File.delete(path); }
+    defer { discard catch File.delete(path) }
     let frames = [largeImage(.RGBA8, 3), largeImage(.RGBA8, 11)]
     scope
     {

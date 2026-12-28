@@ -412,7 +412,7 @@ func createInspectorPage(parent: *Wnd)
         .addItem("List")
         .addItem("Panel")
         .setSelectedIndex(displayModeIndex(g_DisplayMode))
-        .sigChanged += func(_, idx) { setDisplayMode(displayModeFromIndex(idx)); }
+        .sigChanged += func(_, idx) { setDisplayMode(displayModeFromIndex(idx)) }
     }
 
     discard createText(controls, "Edit:", {252, 0, 40, 44})
@@ -422,7 +422,7 @@ func createInspectorPage(parent: *Wnd)
         .addItem("2 cards")
         .addItem("3 cards")
         .setSelectedIndex(cast(u32, (g_CardCount - 1)))
-        .sigChanged += func(_, idx) { setCardCount(cast(s32, idx) + 1); }
+        .sigChanged += func(_, idx) { setCardCount(cast(s32, idx) + 1) }
     }
 
     rebuildInspector()

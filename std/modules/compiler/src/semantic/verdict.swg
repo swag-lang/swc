@@ -26,8 +26,8 @@ private const VerdictText = """
     g_TestFailed = true
     }
 
-    func __beginTest() { g_TestFailed = false; }
-    func __endTest(host: u64) { __EndChecks(host, g_TestFailed ? 1 : 0); }
+    func __beginTest() { g_TestFailed = false }
+    func __endTest(host: u64) { __EndChecks(host, g_TestFailed ? 1 : 0) }
     }
 
     """

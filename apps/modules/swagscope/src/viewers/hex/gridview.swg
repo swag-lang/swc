@@ -1198,7 +1198,10 @@ impl GridView
         }
 
         var options: OffsetCommandOptions
-        let parsed = catch Commands.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments)
+        {
+            return
+        }
         if parsed.isSet(ref options.position) and
            not parsed.isSet(ref options.offset) and
            not parsed.isSet(ref options.length) and

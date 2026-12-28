@@ -188,7 +188,10 @@ internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current:
                                func|view, apply|(arguments)
                                {
                                    var options: ZoomOptions
-                                   discard catch Commands.parse(ref options, arguments) { return; }
+                                   discard catch Commands.parse(ref options, arguments)
+                                   {
+                                       return
+                                   }
                                    if options.percent >= MinZoom and options.percent <= MaxZoom
                                    {
                                        apply(view, options.percent)

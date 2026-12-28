@@ -19,7 +19,7 @@ func submitsOne()
     where waits g_Work
 {
     var task: Swag.Task
-    task.submit(func() { countOnce(); }, executor: ref g_Work)
+    task.submit(func() { countOnce() }, executor: ref g_Work)
     task.wait()
 }
 
@@ -27,14 +27,14 @@ func readCount()->u32
     where waits g_Work
 {
     var task: Swag.Task!{u32}
-    task.submit(func()->u32 { return g_Count; }, executor: ref g_Work)
+    task.submit(func()->u32 { return g_Count }, executor: ref g_Work)
     return catch task.take() orelse 0
 }
 
 #test
 {
     // It has not started.
-    let early = Swag.catchPanic(func() { submitsOne(); })
+    let early = Swag.catchPanic(func() { submitsOne() })
     Swag.require(early.raised)
     Swag.require(early.message() == "executor 'g_Work' is not started")
 
@@ -44,6 +44,6 @@ func readCount()->u32
     Swag.require(readCount() == 2)
     g_Work.close()
 
-    let closed = Swag.catchPanic(func() { submitsOne(); })
+    let closed = Swag.catchPanic(func() { submitsOne() })
     Swag.require(closed.raised)
 }

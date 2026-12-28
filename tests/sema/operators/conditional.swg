@@ -21,8 +21,10 @@ func semaTest001()
     #assert(#typeof(d) == s32)
 }
 
-func semaTest002() { var a = 0 ? 1 : 2; discard a }
-func semaTest005() { var a = 0.0_f32 ? 1 : 2; discard a }
+func semaTest002() { var a = 0 ? 1 : 2
+    discard a }
+func semaTest005() { var a = 0.0_f32 ? 1 : 2
+    discard a }
 
 namespace NC{}
 

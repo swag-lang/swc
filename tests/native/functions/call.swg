@@ -632,7 +632,7 @@ namespace compiler219
 {
     //
     #[ConstExpr]
-    func main()->s32 { return 555; }
+    func main()->s32 { return 555 }
 
     const v = main()
 
@@ -650,7 +650,8 @@ namespace compiler221
 
     #test
     {
-        v = 6; v = (5 * 3) + 11;
+        v = 6
+        v = (5 * 3) + 11
         Swag.require(v == 26)
     }
 }
@@ -664,7 +665,8 @@ namespace compiler223
     func main()
     {
         Swag.assert(v == 50)
-        v = 666; Swag.assert(v == 666)
+        v = 666
+        Swag.assert(v == 666)
     }
 
     #test
@@ -712,13 +714,16 @@ namespace compiler225
     func main()
     {
         Swag.assert(b0 == true)
-        b0 = false; Swag.assert(b0 == false)
+        b0 = false
+        Swag.assert(b0 == false)
 
         Swag.assert(b1 == 666)
-        b1 = 50; Swag.assert(b1 == 50)
+        b1 = 50
+        Swag.assert(b1 == 50)
 
         Swag.assert(b2 == 1.5)
-        b2 = 1 + 3; Swag.assert(b2 == 4.0)
+        b2 = 1 + 3
+        Swag.assert(b2 == 4.0)
     }
 
     #test
@@ -738,9 +743,12 @@ namespace compiler227
     {
         var a: s32
         var b: s32
-        a = 666; b = 100; Swag.assert(a == 666)
+        a = 666
+        b = 100
+        Swag.assert(a == 666)
         Swag.assert(b == 100)
-        a = 500; Swag.assert(a == 500)
+        a = 500
+        Swag.assert(a == 500)
         Swag.assert(b == 100)
         return a + b
     }
@@ -766,7 +774,8 @@ namespace compiler228
         scope
         {
             var b: s32
-            a = 666; b = 100;
+            a = 666
+            b = 100
         }
         Swag.assert(a == 666)
         return a
@@ -804,10 +813,12 @@ namespace compiler231
     func main()->f64
     {
         var a = 10
-        a += 1; Swag.assert(a == 11)
+        a += 1
+        Swag.assert(a == 11)
 
         var b = 1.0_f64
-        b += 1.5_f64; Swag.assert(b == 2.5)
+        b += 1.5_f64
+        Swag.assert(b == 2.5)
         return cast(f64, a) + b
     }
 
@@ -824,11 +835,14 @@ namespace compiler234
     #test
     {
         var a = 1
-        a *= 2; Swag.require(a == 2)
-        a *= 2; Swag.require(a == 4)
+        a *= 2
+        Swag.require(a == 2)
+        a *= 2
+        Swag.require(a == 4)
 
         var b = 1.0_f32
-        b /= 2; Swag.require(b == 0.5)
+        b /= 2
+        Swag.require(b == 0.5)
     }
 }
 
@@ -839,11 +853,14 @@ namespace compiler235
     func main()->s32
     {
         var a = 0xFFFFFF45_u32
-        a &= 0xFF; Swag.assert(a == 0x45)
-        a |= 0x100; Swag.assert(a == 0x145)
+        a &= 0xFF
+        Swag.assert(a == 0x45)
+        a |= 0x100
+        Swag.assert(a == 0x145)
 
         var b = 0b1001_u32
-        b ^= 0b1111; Swag.assert(b == 0b0110)
+        b ^= 0b1111
+        Swag.assert(b == 0b0110)
         return cast(s32, a + b)
     }
 
@@ -860,8 +877,10 @@ namespace compiler236
     func main()->s32
     {
         var a = 0b10101010
-        a >>= 1; Swag.assert(a == 0b1010101)
-        a <<= 2; Swag.assert(a == 0b101010100)
+        a >>= 1
+        Swag.assert(a == 0b1010101)
+        a <<= 2
+        Swag.assert(a == 0b101010100)
         return a
     }
 
@@ -879,8 +898,11 @@ namespace compiler238
     {
         var a = 1
         var b = 666
-        a = b; Swag.assert(a == 666)
-        b = 10; a += b; Swag.assert(a == 676)
+        a = b
+        Swag.assert(a == 666)
+        b = 10
+        a += b
+        Swag.assert(a == 676)
         return a
     }
 
@@ -916,7 +938,7 @@ namespace compiler249
 {
     //
     #[ConstExpr]
-    func value()->s32 { return 55; }
+    func value()->s32 { return 55 }
 
     func main(a: s32 = value())->s32
     {
@@ -964,8 +986,10 @@ namespace compiler310
 
     #test
     {
-        g = false; Swag.require(g == false)
-        g = true; Swag.require(g == true)
+        g = false
+        Swag.require(g == false)
+        g = true
+        Swag.require(g == true)
         // Swag.print(g);
     }
 }
@@ -979,7 +1003,8 @@ namespace compiler322
         var a: s32  = 666
         let b       = ref a
         var c: *s32 = b
-        c = b; Swag.require(deref b == 666)
+        c = b
+        Swag.require(deref b == 666)
         Swag.require(deref c == 666)
         /*Swag.assert(a == 1);
     	b[0] = 666;
@@ -995,7 +1020,8 @@ namespace compiler323
     {
         var a: s32 = 1
         var b      = ref a
-        deref b = 666; Swag.require(a == 666)
+        deref b = 666
+        Swag.require(a == 666)
         Swag.require(deref b == a)
     }
 }
@@ -1008,7 +1034,11 @@ namespace compiler324
     #test
     {
         var a: [4] s32
-        a[0] = 1; a[1] = 2; a[2] = 20; a[3] = 30; Swag.require(a[0] == 1)
+        a[0] = 1
+        a[1] = 2
+        a[2] = 20
+        a[3] = 30
+        Swag.require(a[0] == 1)
         Swag.require(a[1] == 2)
         Swag.require(a[2] == 20)
         Swag.require(a[3] == 30)
@@ -1079,7 +1109,7 @@ namespace compiler340
         Swag.require(a[0, 1] == 2)
         Swag.require(a[1, 0] == 3)
         Swag.require(a[1, 1] == 4)
-        Swag.require(a[0, 0] + a[0, 1] + a[1, 0] + a[1, 1] == 10);
+        Swag.require(a[0, 0] + a[0, 1] + a[1, 0] + a[1, 1] == 10)
     }
 }
 

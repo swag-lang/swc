@@ -25,16 +25,16 @@ namespace Simd
         func load(source: [*] const f64)->F64x2 => cast([*] const F64x2, source)[0]
 
         // Writes one vector to memory; the pointer needs no particular alignment.
-        func store(destination: [*] u8, value: U8x16) { cast([*] U8x16, destination)[0] = value; }
-        func store(destination: [*] s8, value: S8x16) { cast([*] S8x16, destination)[0] = value; }
-        func store(destination: [*] u16, value: U16x8) { cast([*] U16x8, destination)[0] = value; }
-        func store(destination: [*] s16, value: S16x8) { cast([*] S16x8, destination)[0] = value; }
-        func store(destination: [*] u32, value: U32x4) { cast([*] U32x4, destination)[0] = value; }
-        func store(destination: [*] s32, value: S32x4) { cast([*] S32x4, destination)[0] = value; }
-        func store(destination: [*] u64, value: U64x2) { cast([*] U64x2, destination)[0] = value; }
-        func store(destination: [*] s64, value: S64x2) { cast([*] S64x2, destination)[0] = value; }
-        func store(destination: [*] f32, value: F32x4) { cast([*] F32x4, destination)[0] = value; }
-        func store(destination: [*] f64, value: F64x2) { cast([*] F64x2, destination)[0] = value; }
+        func store(destination: [*] u8, value: U8x16) { cast([*] U8x16, destination)[0] = value }
+        func store(destination: [*] s8, value: S8x16) { cast([*] S8x16, destination)[0] = value }
+        func store(destination: [*] u16, value: U16x8) { cast([*] U16x8, destination)[0] = value }
+        func store(destination: [*] s16, value: S16x8) { cast([*] S16x8, destination)[0] = value }
+        func store(destination: [*] u32, value: U32x4) { cast([*] U32x4, destination)[0] = value }
+        func store(destination: [*] s32, value: S32x4) { cast([*] S32x4, destination)[0] = value }
+        func store(destination: [*] u64, value: U64x2) { cast([*] U64x2, destination)[0] = value }
+        func store(destination: [*] s64, value: S64x2) { cast([*] S64x2, destination)[0] = value }
+        func store(destination: [*] f32, value: F32x4) { cast([*] F32x4, destination)[0] = value }
+        func store(destination: [*] f64, value: F64x2) { cast([*] F64x2, destination)[0] = value }
 
         // Writes the low eight bytes of a byte vector to memory, as one 64-bit move.
         func storeLow8(destination: [*] u8, value: U8x16)
@@ -63,16 +63,16 @@ namespace Simd
         func loadWide(source: [*] const f64)->F64x4  => cast([*] const F64x4, source)[0]
 
         // Writes one 32-byte vector to memory; the pointer needs no particular alignment.
-        func store(destination: [*] u8, value: U8x32) { cast([*] U8x32, destination)[0] = value; }
-        func store(destination: [*] s8, value: S8x32) { cast([*] S8x32, destination)[0] = value; }
-        func store(destination: [*] u16, value: U16x16) { cast([*] U16x16, destination)[0] = value; }
-        func store(destination: [*] s16, value: S16x16) { cast([*] S16x16, destination)[0] = value; }
-        func store(destination: [*] u32, value: U32x8) { cast([*] U32x8, destination)[0] = value; }
-        func store(destination: [*] s32, value: S32x8) { cast([*] S32x8, destination)[0] = value; }
-        func store(destination: [*] u64, value: U64x4) { cast([*] U64x4, destination)[0] = value; }
-        func store(destination: [*] s64, value: S64x4) { cast([*] S64x4, destination)[0] = value; }
-        func store(destination: [*] f32, value: F32x8) { cast([*] F32x8, destination)[0] = value; }
-        func store(destination: [*] f64, value: F64x4) { cast([*] F64x4, destination)[0] = value; }
+        func store(destination: [*] u8, value: U8x32) { cast([*] U8x32, destination)[0] = value }
+        func store(destination: [*] s8, value: S8x32) { cast([*] S8x32, destination)[0] = value }
+        func store(destination: [*] u16, value: U16x16) { cast([*] U16x16, destination)[0] = value }
+        func store(destination: [*] s16, value: S16x16) { cast([*] S16x16, destination)[0] = value }
+        func store(destination: [*] u32, value: U32x8) { cast([*] U32x8, destination)[0] = value }
+        func store(destination: [*] s32, value: S32x8) { cast([*] S32x8, destination)[0] = value }
+        func store(destination: [*] u64, value: U64x4) { cast([*] U64x4, destination)[0] = value }
+        func store(destination: [*] s64, value: S64x4) { cast([*] S64x4, destination)[0] = value }
+        func store(destination: [*] f32, value: F32x8) { cast([*] F32x8, destination)[0] = value }
+        func store(destination: [*] f64, value: F64x4) { cast([*] F64x4, destination)[0] = value }
 
         // Reads four signed 32-bit values through four unsigned indices.
         //

@@ -18,7 +18,7 @@ struct Loud
 
 impl Loud
 {
-    mtd opDrop() { .limits.count = 0; }
+    mtd opDrop() { .limits.count = 0 }
 }
 
 struct Thing

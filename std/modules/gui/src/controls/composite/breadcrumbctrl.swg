@@ -384,7 +384,10 @@ private impl BreadcrumbCtrl
         // The menu already dispatches the host's commands. Only ancestor items navigate a level.
         if Utf8.startsWith(selected, AncestorCommandPrefix)
         {
-            let index = catch StrConv.toU64(selected.toString()[AncestorCommandPrefix.count to]) { return; }
+            let index = catch StrConv.toU64(selected.toString()[AncestorCommandPrefix.count to])
+            {
+                return
+            }
             if index < .items.count
             {
                 .sigItemPressed.call(me, index)

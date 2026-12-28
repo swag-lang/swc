@@ -21,7 +21,7 @@ func check(value: u8) fail
     }
 }
 
-func run(callback: func||()) { callback(); }
+func run(callback: func||()) { callback() }
 
 impl Cursor
 {

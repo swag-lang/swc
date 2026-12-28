@@ -191,7 +191,10 @@ impl FontFace
             case "normal": break
             case "bold":   weight = 700
 
-            default: let number = catch StrConv.toF64(part) { return; }
+            default: let number = catch StrConv.toF64(part)
+            {
+                return
+            }
                 weight = cast(u32, Math.clamp(number, 1.0, 1000.0))
             }
 

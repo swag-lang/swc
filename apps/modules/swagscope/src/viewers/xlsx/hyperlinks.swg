@@ -40,7 +40,7 @@ impl Sheet
                 continue
             }
 
-            let range    = catch hyperlinkRange(Latin1.trim(token.attribute("ref") orelse "")) { continue; }
+            let range    = catch hyperlinkRange(Latin1.trim(token.attribute("ref") orelse "")) { continue }
             var item     = WorksheetHyperlink{range: range}
             let location = Latin1.trim(token.attribute("location") orelse "")
             if let id = token.attribute("id")

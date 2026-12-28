@@ -76,6 +76,59 @@ using Core
     Swag.require(streaming.loader.stats().stagingBytes == 0)
 }
 
+// The header worker prepares the immutable bounds before the renderer adopts the topology.
+#test
+{
+    var inputs = documentFiles()
+    let path = writeWavesDocument(ref inputs, 48, 0.1)
+    let scene = expect Scene.load(path.toString())
+    let primitive = ref scene.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(primitive)
+    let geometry = streams.view(primitive.indices.toSlice())
+    let cooked = MeshPageCook.build(primitive, geometryHead(primitive, streams), geometry)
+    let cook = MeshCook{paged: true}
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), cook.key.value64())
+    MeshPageCook.writeDag(ref writer, cooked)
+    let bytes = writer.finish()
+    var files: Streaming.MemorySource
+    files.add("clusters", bytes.toSlice())
+
+    var scheduler: StreamingScheduler
+    let streaming = MeshStreaming.create(null, false, ref scheduler)
+    defer MeshStreaming.close(streaming)
+    streaming.prepareCutBounds = true
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.cook = cook
+    mesh.eagerIndices = cast(u32, primitive.indices.count)
+    mesh.head = streaming.loader.request({source: ref files, resource: "clusters", size: bytes.count})
+    streaming.loader.waitFor(mesh.head)
+
+    streaming.readHeader(0)
+    let queue = ref streaming.planner!.headers
+    queue.dispatch(streaming, ref scheduler)
+    queue.work.wait()
+    Swag.require(queue.batch.count == 1 and queue.batch[0].pack != null)
+    let prepared = ref queue.batch[0].clusters
+    let expected = ClusterCutTables.indexBounds(prepared)
+    Swag.require(prepared.cutIndexBoundsReady and not expected.isEmpty())
+    Swag.require(Slice.equals(prepared.cutIndexBounds.toSlice(), expected.toSlice()))
+
+    let uncached = readMeshClusters(queue.batch[0].pack!.packIndex(), mesh.eagerIndices)
+    let cachedDags: [1] *const MeshClusterDag = [prepared]
+    let uncachedDags: [1] *const MeshClusterDag = [ref uncached]
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var cachedTables, uncachedTables: ClusterCutTables
+    defer cachedTables.release(gpu)
+    defer uncachedTables.release(gpu)
+    expect cachedTables.build(gpu, cachedDags)
+    expect uncachedTables.build(gpu, uncachedDags)
+    let cachedWords = device.contents[cachedTables.tables.buffer.id - 1].toSlice()
+    let uncachedWords = device.contents[uncachedTables.tables.buffer.id - 1].toSlice()
+    Swag.require(Slice.equals(cachedWords, uncachedWords))
+}
+
 // The last header can be outside the next 64 entries visited for demand.
 #test
 {

@@ -11,6 +11,7 @@ struct MeshPackHeader
     localCook:  bool
     cook:       MeshCook
     indexCount: u32
+    prepareCutBounds: bool
     prefixSize: u64
     pack:       maybe *Streaming.Pack.Source
     clusters:   MeshClusterDag
@@ -45,6 +46,11 @@ impl MeshPackHeader
             if .clusters.isEmpty()
             {
                 return
+            }
+
+            if .prepareCutBounds
+            {
+                .clusters.prepareCutIndexBounds()
             }
 
             for level in ClusterLevel.levelsOf(.clusters.groups.toSlice(), .clusters.clusters.toSlice())

@@ -22,21 +22,21 @@ func packToneAndGrain(mapper: ToneMapper, strength: f32 = 0, frame: u64 = 0)->u3
     return Math.make32(cast(u16, frame & 0xFFFF), Math.make16(amount, curve))
 }
 
-// Packs the vignette coefficient, the corner displacement and the display dither mode in one word.
+// Packs the vignette coefficient, the corner displacement and the format of the display in one word.
 func displayEffects(format: TextureFormat, vignetteStops: f32, chromaticAberration: f32 = 0)->u32
 {
-    var dither: u16
+    var optics: u16
     switch format
     {
-    case .Rgba8, .Rgba8Srgb: dither = 1
-    case .Rgb10A2: dither = 2
-    default:       dither = 0
+    case .Rgba8:     optics = 1
+    case .Rgb10A2:   optics = 2
+    case .Rgba8Srgb: optics = 3
+    default:       optics = 0
     }
 
-    var optics = dither
     if Math.isFinite(chromaticAberration) and chromaticAberration > 0
     {
-        // The low two bits select dither. The rest of the low half holds displacement in 1/256 pixel steps.
+        // The low two bits select the format. The rest of the low half holds displacement in 1/256 pixel steps.
         let pixels = Math.min(chromaticAberration, MaxChromaticAberration)
         optics |= cast(u16, Math.round(pixels * 256)) << 2
     }

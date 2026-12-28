@@ -161,6 +161,12 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Tags: #feature #conformance #gpu #rendering #image #3d
 - Evidence: frames are tone mapped to standard dynamic range sRGB; HDR displays and wide gamuts
   receive the same image.
+- Evidence: the output pass supplies linear light when the SDR attachment is sRGB, so the
+  attachment performs the transfer. Without the correction the neon fixture's clear color
+  (4, 7, 11) was stored as (34, 46, 59). At 1280 x 720 the corrected sRGB capture differs
+  from the RGBA8 control by at most one code per channel, with mean error 0.00033 codes.
+  Over four alternating lavapipe runs of 28 timed frames at 1280 x 720, the sRGB output
+  median went from 6.32 to 5.91 ms with bloom off and from 11.49 to 15.54 ms with bloom.
 - Next: present through an HDR10 (PQ, Rec. 2020) or scRGB swapchain where the display reports
   HDR, with a tone mapper that targets the display's peak luminance and an SDR path that stays as
   today; keep the working color space explicit (linear Rec. 709 today, Rec. 2020 as an option)
@@ -721,11 +727,19 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.043 — Control quantization noise and grain on display gradients
 
 - Tags: #test #validate #gpu #image #rendering #3d
-- Next: Capture static and animated ramps through RGBA8, sRGB, RGB10A2 and float targets with dither
-  and grain isolated. Include uncovered background, near-black gradients, repeated frame phases and
-  intermediate alpha. Compare fixed triangular noise with blue-noise alternatives.
-- Evidence: The output shader uses fixed dither and a separate animated grain phase. Its
-  zero-coverage return skips both.
+- Next: Capture static and animated ramps with grain isolated. Include near-black gradients,
+  repeated frame phases and intermediate alpha. Compare fixed triangular noise with blue-noise
+  alternatives and inspect the signal after video encoding.
+- Evidence: The output uses fixed dither and a separate animated grain phase. Bloom on the
+  visible clear color uses fixed stochastic rounding to its two neighboring display codes.
+  At 1280 x 720 the dark orange halo crop's RMS error against the floating render falls from
+  0.156 to 0.072 RGB codes after averaging 5 x 5 blocks. The RGBA8 frame with bloom off,
+  RGBA8 transparent-clear frame and floating capture match their baseline bytes.
+  The Vulkan test verifies the mean of a fractional display code in RGBA8, RGB10A2 and RGBA32F.
+  In four alternating runs of 28 timed frames at 1280 x 720 on lavapipe, the RGBA8 output
+  median went from 11.25 to 14.55 ms with bloom and from 5.82 to 5.09 ms at zero bloom.
+  Whole-frame medians with bloom were 139.39 and 151.86 ms. The two baseline output runs
+  with bloom had medians of 10.87 and 14.66 ms.
 - Done when: Report mean bias, code histogram, spectral peaks, banding and frame differences before
   and after video encoding. Verify reproducibility with a fixed phase, correct quantization step per
   target and no unintended double transfer.

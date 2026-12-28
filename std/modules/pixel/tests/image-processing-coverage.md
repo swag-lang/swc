@@ -1,0 +1,46 @@
+# Pixel image processing coverage
+
+This inventory tracks native and physical GPU coverage by operation family. The reference is
+the documented API generated from Pixel. The existing native implementation is the oracle.
+A row remains open until its supported modes, formats, encodings, alpha associations, regions
+and destination forms have parity fixtures and a recorded physical GPU run. A mode which
+intentionally runs on the host is labeled host. SoftGpu validates SPIR-V behavior and does
+not supply physical GPU evidence.
+
+## Image methods
+
+| Public methods | Coverage dimensions and CPU oracle | GPU status and evidence |
+| --- | --- | --- |
+| `invert` | `src/image/filter/invert.swg` and the eager inversion test. Every packed format, straight and premultiplied alpha, full image, in place. Compare channel bytes and alpha exactly for RGBA8 and BGRA8. | Straight RGBA8 and BGRA8 use a guarded 2D compute pass, with verified SoftGpu parity. The hardware test checks placement, bytes, encoding, metadata and Vulkan validation. Physical run and remaining formats are open. |
+| `clear`, `colorize`, `contrast`, `fade`, `fill`, `fillGradient`, `fillHsl`, `fillNoise`, `gamma`, `grayscale`, `keyOutGround`, `lightness`, `setAlpha`, `setChannel`, `setTransparentColor` | `src/image/filter` and `cases/functional/image/filter`. Include packed and logical pixel paths, transparent alpha, palette and gradient endpoints, noise seeds, full and clipped extents where accepted. Preserve per-operation rounding and unmodified channels. | Open. |
+| `convertAlphaTo`, `convertColorEncoding`, `convertedAlphaTo`, `convertedSamplesTo`, `convertedTo`, `convertIccToSrgb`, `convertTo`, `convertToDisplayColors` | `src/image/transform/setalphamode.swg`, `setpixelformat.swg`, `src/image/colorencoding.swg`, `iccconvert.swg`, and `displaycolors.swg`. Cross packed representations and alpha modes. Include ICC input, linear floats and encoded sRGB, clipping, zero alpha and metadata rules. Cover both copied and in-place results. | Open. |
+| `crop`, `cropped`, `expand`, `expanded`, `flip`, `flipped`, `mirror`, `mirrored`, `orient`, `oriented`, `rotate`, `rotated` | `src/image/transform` and `cases/functional/image/transform`. Verify raw pixel permutations, bottom-up rows, exact regions and metadata for all coordinate modes. Use documented interpolation tolerance when an operation samples neighbors. | Open. |
+| `cover`, `covered`, `fitInside`, `fittedInside`, `halve`, `halved`, `resize`, `resized`, `resizedInto` | `src/image/transform/resize.swg`, `halfsize.swg`, `fittorect.swg`. Every resize mode, identity, odd and thin extents, clipping and fill, premultiplied alpha, reused destination. Resize tolerance at most one integer unit or 1e-6 for RGBAF32, with exact alpha where the CPU contract requires it. | Open. |
+| `applyKernel`, `withKernelApplied`, `mix`, `mixed` | `src/image/filter/applykernel.swg`, `src/image/transform/mix.swg`. All predefined convolution kernels, boundary pixels, composition order, alpha and region overlap. Preserve each rounded result within its stated tolerance. | Open. |
+| `evaluateCropScore`, `histogram`, `inspected`, `sampleRange`, `smartCrop`, `smartCropRect` | `src/image/stats`, `src/image/transform/smartcrop*.swg`. Empty and clipped regions, float and integer samples, histogram masks and repeated accumulations, flat or tied maps, exact bin counts and selected coordinates. | Open. |
+| `pixelColor`, `transformPixels`, `visitPixels` | `src/image/image.swg`. Raw and logical samples, storage layout, indexed writes, visitor ordering, side effects and captures. Arbitrary host callbacks remain host. Prove device compatibility before placing any portable callback. | Portable callbacks and batched access open. Single scalar observations use host visibility. |
+| `decode`, `encode`, `encodeToBytes`, `fromDataUri`, `load`, `save` | `src/image/decode`, `src/image/encode`, `cases/functional/image`. Separate pixel stages from container parsing, metadata and I/O. Use exact decoded samples for lossless modes and existing fixture tolerances for lossy output. | Pixel stages open by codec and variant. Parsing, stream and file operations are host. |
+| `fromTexelReadback` | `src/image/rendertarget.swg` and `cases/functional/image/texelreadback.swg`. Cover image channel encoding, texture formats, row order and pixel conversion. | Open for device conversion and conversion chains. Creation of host storage is host. |
+| `aspectRatio`, `canLoad`, `canSave`, `create`, `decodableFormats`, `describe`, `encodableFormats`, `hasDisplayColors`, `isSquare`, `isValid`, `layout`, `opDrop`, `opPostCopy`, `opVisit`, `registerDecoder`, `registerEncoder`, `release`, `setColorEncoding`, `tryDetectFormat` | Geometry, encoding declarations, host allocation and lifetime, codec registry and format detection. Treat pixel copies performed by creation or ownership moves according to the host visibility contract. | Host. |
+
+## Other image entry points
+
+| Public surface | Coverage dimensions and CPU oracle | GPU status and evidence |
+| --- | --- | --- |
+| `ImageCanvas` and painter effects over an image | `src/image/canvas.swg`, `src/painter`, renderer and parity fixtures. Cover clear, canvas copies, region clipping, target sampling and changes to alpha by effect composition. | Windowless Pixel compute coverage open. Existing GPU rendering parity is separate. |
+| `ImageHistogram` and `ImageStatistics` | `src/image/stats/histogram.swg` and `haar.swg`. Cover additive histograms, level ranges, full and quick variants, odd sizes, repeatability and ties. Preserve exact integer counts. | Open. |
+| `HdrColor`, `HdrPlanarView`, and `YuvPlanarView` | `src/image/hdrcolor.swg`, `hdrplanar.swg`, `yuvplanar.swg`. Cover chroma layouts, range and transfer selections, odd widths, strides and row subsets. Compare against CPU rounding and gamut bounds. | Windowless processing parity open. Existing painter YUV and HDR shaders are a reference for reusable work. |
+| `CompressedTextureSource` and block codecs | `src/image/compressedtexture.swg`, `src/image/encode/textureblocks.*.swg`, `cases/functional/image/blocks`. Cover block shape, format, subresource orientation, dimensions crossing block edges, and exact or lossy fixture limits. | Compute API coverage open. Existing `RenderGpu` block unpacking is a candidate for reuse. |
+| `ImageReader`, `ImageFileDecoder`, `ImageFileEncoder`, `IImageDecoder`, `IImageEncoder`, `IImageSetDecoder`, `ImageCodecs` | `src/image/imagereader.swg`, `filecodecs.swg`, codec fixtures. Compare whole image, preview, region, animated disposal, planar output and compression stages. Bounds and preflight apply to malformed data before GPU work. | Open by pixel stage. Format selection, stream mapping, parsing, metadata and lifecycle are host. |
+
+## Check for newly exposed Image methods
+
+Generate the Pixel API into a scratch directory and run the inventory check against that page.
+
+```text
+python tools/tool.py docs --workspace std --workspace-module pixel --doc-output-dir /tmp/pixel-api
+python std/modules/pixel/tests/check-image-processing-coverage.py /tmp/pixel-api/std.pixel.html
+```
+
+Record new overloads, modes and formats in the relevant row when changing an existing method.
+This check verifies documented method names. Parity and placement tests verify execution.

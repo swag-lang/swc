@@ -3,6 +3,25 @@
 [[Pixel.Image]] is the center of the CPU image API. It owns its storage and carries
 the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 
+## Invert pixels on CPU or GPU
+
+An image can use a compute device independently of the renderer and window system.
+The eager `image.invert()` runs on the CPU. The fallible overload of [[Pixel.Image.invert]]
+takes a [[Swag.ComputePlacement]] and returns the placement used. Auto currently uses the
+same CPU implementation. A forced GPU call supports straight RGBA8 and BGRA8 images.
+
+```swag
+using Pixel
+
+var image = Image.create(320, 180, .RGBA8)
+image.fill(Color.fromRgb(24, 32, 48))
+let placement = try image.invert(.Auto)
+```
+
+With `.Gpu`, the operation can borrow an open [[Gpu.VulkanDevice]] or open one for the call.
+It requires a hardware compute device. If the device is unavailable or the operation fails,
+the image keeps its input pixels.
+
 ## Load, transform, save
 
 The filename extension selects the decoder or encoder. Built-in decoding covers BMP,

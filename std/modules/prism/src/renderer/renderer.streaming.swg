@@ -83,6 +83,7 @@ impl Renderer
                meshes.pendingPacks or
                meshes.pendingCooks or
                not meshes.ready.isEmpty() or
+               not meshes.retiredUploads.isEmpty() or
                .levelFades.fading
             {
                 return false
@@ -597,7 +598,8 @@ internal impl Renderer
             if meshes.loader.needsService() or
                meshes.pendingPacks or
                meshes.pendingCooks or
-               not meshes.ready.isEmpty()
+               not meshes.ready.isEmpty() or
+               not meshes.retiredUploads.isEmpty()
             {
                 return true
             }
@@ -764,7 +766,12 @@ internal impl Renderer
             {
                 defer profiler.endJob(reclaim)
                 try device.beginStreamingUploads()
+                if let meshes = .meshStreaming
+                {
+                    .collectRetiredMeshUploads(meshes, device)
+                }
             }
+
             device.setTransferCapture(.streamScheduler != null)
             defer
             {

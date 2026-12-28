@@ -199,12 +199,26 @@ public func exchangeCommandPoolEntry(device: *VulkanDevice, entry: Vulkan.PFN_vk
     return device.vkd.exchangeCommandPoolEntry(entry)
 }
 
+// Substitutes the queue submission entry point while reproducing a transfer submission error.
+#[Swag.NoDoc]
+public func exchangeQueueSubmitEntry(device: *VulkanDevice, entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+{
+    return device.vkd.exchangeQueueSubmitEntry(entry)
+}
+
 private impl Vulkan.DeviceTable
 {
     mtd exchangeCommandPoolEntry(entry: Vulkan.PFN_vkCreateCommandPool)->Vulkan.PFN_vkCreateCommandPool
     {
         let previous = .vkCreateCommandPool
         .vkCreateCommandPool = entry
+        return previous
+    }
+
+    mtd exchangeQueueSubmitEntry(entry: Vulkan.PFN_vkQueueSubmit2)->Vulkan.PFN_vkQueueSubmit2
+    {
+        let previous = .vkQueueSubmit2
+        .vkQueueSubmit2 = entry
         return previous
     }
 }

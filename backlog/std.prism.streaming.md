@@ -1495,26 +1495,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pending drop, and both the logical and GPU budgets hold.
 - Related: std.prism.streaming.066
 
-### std.prism.streaming.074 — Reserve geometry residency while uploads are in flight
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: the admission check counts published geometry bytes.
-  Cluster uploads hold space in the page pool before their fence
-  completes. Classic LOD uploads can use the same reported
-  headroom while those pages are pending and then publish along
-  with them, exceeding a fixed mesh residency budget.
-- Next: hold page transfers behind a fence, then deliver a
-  classic upgrade that only fits before their reservations are
-  counted. Include the reverse ordering and a cancelled transfer.
-  Allow 64 MiB free, queue 48 MiB of pages and request 32 MiB of decoded classic
-  geometry. Track reserved, published and retiring ranges per transfer sequence.
-  Reduce the budget before completion, then test a failed submission and slot reuse.
-  Existing readers must keep valid ranges until their own completion.
-- Done when: both upload paths reserve from the same headroom,
-  publication moves the reservation into resident bytes once
-  and cancellation releases it when the storage is safe to reuse.
-- Related: std.prism.streaming.010, std.prism.streaming.045
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Tags: #optim #3d #streaming
@@ -1583,7 +1563,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replacement is ready to publish.
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
-- Related: std.prism.streaming.074
 
 ### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
 
@@ -1615,7 +1594,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: disjoint copies use fewer barriers and the
   overlapping and prefix-copy controls still publish identical
   geometry with synchronization validation enabled.
-- Related: std.prism.streaming.074, std.prism.streaming.079
+- Related: std.prism.streaming.079
 
 ### std.prism.streaming.084 — Move cook source metadata reads off cell activation
 
@@ -1778,7 +1757,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a fitting mesh advances across the boundary,
   other visible base meshes still get a turn and the hard
   cap remains enforced.
-- Related: std.prism.streaming.052, std.prism.streaming.059, std.prism.streaming.074
+- Related: std.prism.streaming.052, std.prism.streaming.059
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
@@ -2183,7 +2162,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Report GPU decompression time and interference with concurrent rendering.
   Verify unsupported codecs, unavailable interop and device pressure select a working
   fallback. Keep identical camera and shadow coverage through a mid-stream switch.
-- Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153
+- Related: std.assets.013, std.prism.streaming.153
 
 ### std.prism.streaming.157 — Bound the cost of making a dense cell visible
 
@@ -2328,7 +2307,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pending and retiring ranges, padding and free space. Count shared and aliased ranges once.
   Attribute the difference from driver telemetry and show peak contributors at the same
   timestamp. Verify tracing overhead and a return to the expected idle owners after teardown.
-- Related: std.prism.streaming.010, std.prism.streaming.074, std.prism.streaming.090
+- Related: std.prism.streaming.010, std.prism.streaming.090
 
 ### std.prism.streaming.167 — Resolve conflicting manual and automatic residency targets
 
@@ -2523,5 +2502,5 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawable representation during replacement. On integrated and discrete GPUs compare
   telemetry enabled and fallback modes. Separate cold runs from A/B/B/A runs with 120
   warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
-- Related: std.prism.streaming.030, std.prism.streaming.074, std.prism.streaming.166,
+- Related: std.prism.streaming.030, std.prism.streaming.166,
   std.prism.streaming.173

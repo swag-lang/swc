@@ -67,6 +67,33 @@ struct VulkanBuffer
     state:      ResourceState
     live:       bool
     lastStream: u64
+    streamFirst: u64
+    streamEnd:   u64
+}
+
+impl VulkanBuffer
+{
+    // Covers accesses since this buffer's most recent barrier in the batch. Adjacent
+    // page writes extend the span without a barrier. Gaps within it stay conservative.
+    mtd streamAccess(sequence, offset, size: u64)->bool
+    {
+        let sameBatch = .lastStream == sequence
+        let end = offset + size
+        let overlaps = sameBatch and offset < .streamEnd and .streamFirst < end
+        if not sameBatch or overlaps
+        {
+            .streamFirst = offset
+            .streamEnd   = end
+        }
+        else
+        {
+            .streamFirst = Math.min(.streamFirst, offset)
+            .streamEnd   = Math.max(.streamEnd, end)
+        }
+
+        .lastStream = sequence
+        return overlaps
+    }
 }
 
 // An image, its memory, the view over every subresource, and the state of each subresource.

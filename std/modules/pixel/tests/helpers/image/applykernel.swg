@@ -17,10 +17,15 @@ func byteKernelTestImage(format: PixelFormat, width, height: s32)->Image
     image.metadata.add({tag: "kernel", signature: 7})
     var seed = 0x7A21D93B_u32
     let bytes = image.pixels.toSlice()
+    let hasAlpha = format.hasAlpha()
     for i in image.byteCount / 4
     {
         let word = nextRandom(ref seed)
         Slice.storeAt(bytes, i * 4, word)
+        if not hasAlpha
+        {
+            continue
+        }
         if i % 7 == 0
         {
             bytes[i * 4 + 3] = 0
@@ -35,6 +40,10 @@ func byteKernelTestImage(format: PixelFormat, width, height: s32)->Image
         }
     }
 
+    for at in (image.byteCount & ~3_u64) until image.byteCount
+    {
+        bytes[at] = cast #wrap(u8, nextRandom(ref seed))
+    }
     return image
 }
 
@@ -43,6 +52,12 @@ func assertByteKernelParity(actual, reference, source: *const Image, kernel: Ima
     Swag.require(actual.width == source.width and actual.height == source.height)
     Swag.require(actual.pixelFormat == source.pixelFormat and actual.alphaMode == source.alphaMode)
     Swag.require(actual.colorEncoding == source.colorEncoding)
+    if not source.pixelFormat.hasAlpha()
+    {
+        Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
+        return
+    }
+
     let tolerance = kernelFiltersAlpha(cast([..] const s32, kernel)) ? 1_s32 : 0_s32
     for value, at in actual.pixels.toSlice()
     {

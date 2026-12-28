@@ -8,7 +8,7 @@ func verifyVulkanConvolution(hardware: bool) fail
     let device = try Gpu.VulkanDevice.open({requireHardwareCompute: hardware, validation: not #hastag("Pixel.DisableVulkanValidation")})
     defer Gpu.VulkanDevice.close(device)
 
-    for format in [PixelFormat.RGBA8, .BGRA8]
+    for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8]
     {
         let input = byteKernelTestImage(format, 17, 9)
         var source = input

@@ -14,21 +14,30 @@ private struct ByteKernelPush
 
 #assert(#sizeof(ByteKernelPush) == 128)
 
-#[Swag.Shader.Compute(8, 8)]
-private func convolveByteImage(push: ByteKernelPush)
+private func readByteKernelPixel!{Rgb: bool}(source: Gpu.Canvas.ConstElements!{u32}, pixel: u32)->u32
 {
-    let cell = Swag.Shader.globalInvocationId()
-    if cell.x >= cast(u32, push.width) or cell.y >= cast(u32, push.height)
+    #static if Rgb
     {
-        return
+        let address = pixel * 3
+        let word = address / 4
+        let shift = (address % 4) * 8
+        var color = source[word] >> shift
+        if shift > 8
+        {
+            color |= source[word + 1] << (32 - shift)
+        }
+        return color & 0x00FF_FFFF_u32
     }
+    else
+    {
+        return source[pixel]
+    }
+}
 
-    let x           = cast(s32, cell.x)
-    let y           = cast(s32, cell.y)
+private func convolvedBytePixel!{Rgb: bool}(push: ByteKernelPush, x, y: s32)->u32
+{
     let radius      = push.size / 2
-    let filterAlpha = push.filterAlpha != 0
-    let source      = push.source.items()
-    let target      = push.target.items()
+    let filterAlpha = not Rgb and push.filterAlpha != 0
     var colors: S32x3
     var coverage: s32
 
@@ -46,7 +55,7 @@ private func convolveByteImage(push: ByteKernelPush)
             }
 
             let sourceX = Math.clamp(x - radius + column, 0, push.width - 1)
-            let sample  = source[cast(u32, sourceRow + sourceX)]
+            let sample  = readByteKernelPixel!{Rgb}(push.source, cast(u32, sourceRow + sourceX))
             let channels: S32x3 = [cast(s32, sample & 255), cast(s32, (sample >> 8) & 255), cast(s32, (sample >> 16) & 255)]
             if filterAlpha
             {
@@ -62,13 +71,12 @@ private func convolveByteImage(push: ByteKernelPush)
     }
 
     let index  = cast(u32, y * push.width + x)
-    let center = source[index]
+    let center = readByteKernelPixel!{Rgb}(push.source, index)
     if filterAlpha
     {
         if coverage == 0
         {
-            target[index] = center
-            return
+            return center
         }
 
         // All terms are nonnegative. Round the associated weighted mean to the nearest byte.
@@ -82,7 +90,58 @@ private func convolveByteImage(push: ByteKernelPush)
     let low   = cast(u32, Math.clamp(colors.x, 0, 255))
     let green = cast(u32, Math.clamp(colors.y, 0, 255))
     let high  = cast(u32, Math.clamp(colors.z, 0, 255))
-    target[index] = (center & 0xFF000000_u32) | low | (green << 8) | (high << 16)
+    return (center & 0xFF000000_u32) | low | (green << 8) | (high << 16)
+}
+
+#[Swag.Shader.Compute(8, 8)]
+private func convolveByteImage(push: ByteKernelPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    if cell.x < cast(u32, push.width) and cell.y < cast(u32, push.height)
+    {
+        push.target[cell.y * cast(u32, push.width) + cell.x] = convolvedBytePixel!{false}(push, cast(s32, cell.x), cast(s32, cell.y))
+    }
+}
+
+private func rgbKernelGroups(pixels: u32)->u32 => Math.min((pixels + 3) / 4, 4096_u32)
+
+#[Swag.Shader.Compute(8, 8)]
+private func convolvePackedRgb(push: ByteKernelPush)
+{
+    let cell = Swag.Shader.globalInvocationId()
+    let width = cast(u32, push.width)
+    let pixels = width * cast(u32, push.height)
+    let groups = rgbKernelGroups(pixels)
+    if cell.x >= groups
+    {
+        return
+    }
+
+    let group = cell.y * groups + cell.x
+    let first = group * 4
+    if first >= pixels
+    {
+        return
+    }
+
+    // Four RGB pixels occupy three words. Every output word has one writer, even
+    // across a row boundary or at the unaligned end of the image.
+    var colors: [4] u32
+    for lane in 4_u32 where first + lane < pixels
+    {
+        let index = first + lane
+        colors[lane] = convolvedBytePixel!{true}(push, cast(s32, index % width), cast(s32, index / width))
+    }
+    let word = group * 3
+    push.target[word] = colors[0] | (colors[1] << 24)
+    if first + 1 < pixels
+    {
+        push.target[word + 1] = (colors[1] >> 8) | (colors[2] << 16)
+    }
+    if first + 2 < pixels
+    {
+        push.target[word + 2] = (colors[2] >> 16) | (colors[3] << 8)
+    }
 }
 
 private func byteKernelArgs(kernel: Image.Kernel, width, height: s32)->ByteKernelPush fail
@@ -141,11 +200,10 @@ public impl Image
     // Convolves the image and returns the compute placement used.
     //
     // Cpu and Auto use the eager implementation. Gpu accepts the predefined kernels on
-    // straight RGBA8 and BGRA8 and needs a hardware compute device. If supplied, the device
-    // is borrowed for this call.
-    // The GPU repeats the nearest border sample and preserves center alpha exactly.
-    // Signed or unnormalized kernels match the CPU exactly. Nonnegative normalized kernels'
-    // color channels are within one byte of the CPU. Failure leaves the input intact.
+    // straight RGB8, BGR8, RGBA8 and BGRA8. A supplied hardware compute device is borrowed.
+    // The GPU repeats the nearest border sample and preserves center alpha exactly. RGB8,
+    // BGR8 and signed or unnormalized kernels match the CPU exactly. Nonnegative normalized
+    // kernels with alpha stay within one color byte of the CPU. Failure leaves the input intact.
     mtd applyKernel(kernel: Kernel, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
         where ends .pixels
@@ -186,8 +244,7 @@ impl Image
     private mtd const kernelAppliedOnHardware(kernel: Kernel, device: maybe *Gpu.VulkanDevice)->Image fail
         where waits
     {
-        try .checkStraightColorCompute()
-        let push = try byteKernelArgs(kernel, .width, .height)
+        let push = try .packedByteKernelArgs(kernel)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -205,14 +262,28 @@ impl Image
     internal mtd const withByteKernelAppliedGpu(kernel: Kernel, device: Gpu.IDevice)->Image fail
         where waits
     {
-        try .checkStraightColorCompute()
-        let push = try byteKernelArgs(kernel, .width, .height)
+        let push = try .packedByteKernelArgs(kernel)
         return try .convolveBytesGpu(push, device)
+    }
+
+    private mtd const packedByteKernelArgs(kernel: Kernel)->ByteKernelPush fail
+    {
+        try .checkPixelMapCompute()
+        if not .hasStraightByteColors() or .width > 8 * 65535 or .height > 8 * 65535
+        {
+            fail ImageProcessingError{"GPU convolution requires straight packed byte colors within the compute extent"}
+        }
+        return try byteKernelArgs(kernel, .width, .height)
     }
 
     private mtd const convolveBytesGpu(push: ByteKernelPush, device: Gpu.IDevice)->Image fail
         where waits
     {
+        if not .pixelFormat.hasAlpha()
+        {
+            return try .convolvePackedRgbGpu(push, device)
+        }
+
         var result = .createSimilar(.width, .height)
         var compute: Gpu.ComputeContext
         try compute.open(device)
@@ -227,6 +298,28 @@ impl Image
 
         try compute.dispatchTransformBytes(Swag.Shader.of!{ByteKernelPush}(convolveByteImage), .pixels.toSlice(),
                                            result.pixels.toSlice(), bind, cast(u32, push.width), cast(u32, push.height))
+        return #move result
+    }
+
+    private mtd const convolvePackedRgbGpu(push: ByteKernelPush, device: Gpu.IDevice)->Image fail
+        where waits
+    {
+        let input = try uploadPackedComputeSource(device, .pixels.toSlice())
+        defer releaseImageComputeBuffer(device, input)
+        var args = push
+        args.source = try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(input.descriptor)
+        let bind = func|ref args|(target: Gpu.Canvas.Elements!{u32})->ByteKernelPush
+        {
+            var parameters = args
+            parameters.target = target
+            return parameters
+        }
+
+        let pixels = cast(u32, .width) * cast(u32, .height)
+        let width = rgbKernelGroups(pixels)
+        let height = ((pixels + 3) / 4 + width - 1) / width
+        var result = .createSimilar(.width, .height)
+        try result.writePackedCompute(Swag.Shader.of!{ByteKernelPush, .Compute}(convolvePackedRgb), bind, width, height, device)
         return #move result
     }
 }

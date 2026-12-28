@@ -270,19 +270,6 @@ impl Image
             parameters.target = target
             return parameters
         }
-        var compute: Gpu.ComputeContext
-        try compute.open(device)
-        defer compute.close()
-        let shader = Swag.Shader.of!{SetPackedChannelsPush, .Compute}(setPackedChannelsShader)
-        if source.count % 4 == 0
-        {
-            try compute.dispatchWriteBytes(shader, source, bind, width, height)
-            return
-        }
-
-        var padded: Array!{u8}
-        padded.resize(cast(u64, words) * 4)
-        try compute.dispatchWriteBytes(shader, padded.toSlice(), bind, width, height)
-        Slice.copy(source, padded.toSlice()[until source.count])
+        try .writePackedCompute(Swag.Shader.of!{SetPackedChannelsPush, .Compute}(setPackedChannelsShader), bind, width, height, device)
     }
 }

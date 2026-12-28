@@ -5,7 +5,7 @@ using Core
     let device = expect Gpu.CpuDevice.open({checkShaders: true})
     defer Gpu.CpuDevice.close(device)
 
-    for format in [PixelFormat.RGBA8, .BGRA8]
+    for format in [PixelFormat.RGBA8, .BGRA8, .RGB8, .BGR8]
     {
         for size in [[1, 1], [1, 9], [9, 1], [2, 3], [7, 9], [19, 17]]
         {

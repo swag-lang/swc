@@ -110,12 +110,12 @@ using Core, Core.Math, Core.Errors
     let frame      = CameraFrame{view: view, viewProjection: projection, planes: CullPlanes.from(projection)}
     let grid       = FogVolumeGrid{32, 32, 24, 1, 16}
     var words: [48] u32
-    grid.mark(words, ref frame, {0, 0, 0, 0.1}, 1 | FogVolumeGrid.History)
-    grid.mark(words, ref frame, {-0.9, 0, 0, 0.1}, FogVolumeGrid.History)
+    grid.mark(words, ref frame, {0, 0, 0, 0.1}, 1 | Shading.FogParticleHistory)
+    grid.mark(words, ref frame, {-0.9, 0, 0, 0.1}, Shading.FogParticleHistory)
     Swag.require(words[0] == 0)
-    Swag.require((words[26] & 1) != 0 and (words[26] & FogVolumeGrid.History) != 0)
+    Swag.require((words[26] & 1) != 0 and (words[26] & Shading.FogParticleHistory) != 0)
     var historic = false
-    for value in words where value == FogVolumeGrid.History
+    for value in words where value == Shading.FogParticleHistory
     {
         historic = true
     }

@@ -206,6 +206,7 @@ struct ScreenSpaceLighting
     fogVolumeEntry:         Descriptor          // Its descriptor in the buffer table.
     fogVolumeCapacity:      u64                 // Bytes of the buffer.
     fogVolumeTexels:        Array!{Vector4}     // The fog volumes as uploaded.
+    previousFogVolumes:     Array!{FogVolumeSnapshot} // Authored shapes whose old cells can still hold history.
     previousParticleFog:    Array!{Vector4}     // Selected particle spheres whose old cells can still hold history.
     nearestSampler:         SamplerHandle
     linearSampler:          SamplerHandle
@@ -814,6 +815,7 @@ impl ScreenSpaceLighting
         .fogVolumeBuffer   = {}
         .fogVolumeCapacity = 0
         .previousParticleFog.clear()
+        .previousFogVolumes.clear()
         device.destroySampler(.nearestSampler)
         device.destroySampler(.linearSampler)
         device.destroyDescriptor(.surfaceEntry)

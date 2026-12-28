@@ -154,7 +154,7 @@ func fogFrame(gpu: IDevice, scene: *const Scene, localLights: u32)->Pixel.Image 
             expect renderer.renderViews(ref world, requests)
             let state = unwrap renderer.stateOf(handle)
             let flags = state.screenSpace.fogFrame.inject.flags
-            Swag.require(((flags & Shading.FogParticleBins) != 0) == withParticles)
+            Swag.require(((flags & Shading.FogMediumBins) != 0) == withParticles)
             Swag.require((flags & Shading.FogAuthoredInscattering) != 0)
             Swag.require(((state.screenSpace.fogFrame.inject.slices >> 16) & 255) == copies)
             Swag.require(((flags & Shading.FogSceneBins) != 0) == (copies == 8), "only the eight-volume view should use scene bins")

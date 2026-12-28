@@ -208,20 +208,6 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Related: std.prism.postprocess.002, std.prism.082, std.prism.postprocess.021,
   std.prism.postprocess.030
 
-### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
-
-- Tags: #bug #gpu #rendering #3d
-- Next: Move, resize and remove an absorbing volume with a fixed camera and persistent weak
-  atmosphere. Compare both footprints to a fresh render. Invalidate changed cells in
-  foglight.swg independently of the light history and keep the particle rejection mask.
-- Evidence: With fully accepted history the old share decays as (1 − blend)^n. High at 0.08
-  takes 36 frames to fall below 5%, UltraHigh at 0.04 takes 74. These bounds describe the filter
-  with unit history weight.
-- Done when: At 30, 60 and 120 Hz the edited region reaches the fresh transmission within 0.01
-  in two frames. Check unchanged-region variance against a stationary control with a proposed 5%
-  allowance. Repeat with overlapping volumes.
-- Related: std.prism.postprocess.014, std.prism.validation.027
-
 ### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
 
 - Tags: #feature #gpu #rendering #3d
@@ -233,7 +219,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
   and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
   lighting-only change preserves stable extinction.
-- Related: std.prism.postprocess.007, std.prism.validation.027
+- Related: std.prism.validation.027
 
 ### std.prism.postprocess.015 — Bound per-view fog memory before allocating the grid
 
@@ -263,7 +249,7 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
   before and after a move and removal, including world-slot ties.
 - Next: Measure CPU p95 for sparse and overlapping fog, then compare boundary hysteresis and
   transmission against an all-shapes control.
-- Related: std.prism.postprocess.007, std.prism.postprocess.017, std.prism.validation.025
+- Related: std.prism.postprocess.017, std.prism.validation.025
 
 ### std.prism.postprocess.017 — Restrict local density evaluations to intersecting froxel blocks
 

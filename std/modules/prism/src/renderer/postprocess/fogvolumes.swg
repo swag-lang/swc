@@ -17,6 +17,7 @@ enum FogVolumeShape
 // it fades to zero over `edge` of the way from the center to the surface. The fog's own settings
 // decide whether it shows: a volume adds nothing while the fog is off. [[Prism.RenderWorld.clear]]
 // and [[Prism.RenderWorld.extract]] forget the volumes of a world, as they forget its lights.
+// Edits refresh the extinction history around the old and new positions in each view.
 struct FogVolume
 {
     public

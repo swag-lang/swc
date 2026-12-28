@@ -420,7 +420,7 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
 - Done when: Measure injection time, mask memory, temporal variance and stale radiance against fresh
   frames at 30/60/120 Hz. Keep untouched fog stable and remove the final puff without a ghost or
   full-grid reset.
-- Related: std.prism.particles.029, std.prism.particles.030, std.prism.postprocess.007
+- Related: std.prism.particles.029, std.prism.particles.030
 
 ### std.prism.particles.032 — Choose smoke representations by projected error and cost
 

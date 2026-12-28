@@ -130,6 +130,28 @@ struct FogVolumeCandidate
     slot:     u32
 }
 
+// The selected optical data from one frame of a view.
+struct FogVolumeSnapshot
+{
+    slot:    u32
+    toLocal: Matrix4x4
+    optics:  Vector4
+}
+
+private impl FogVolumeSnapshot
+{
+    mtd const appearsIn(snapshots: [..] const FogVolumeSnapshot)->bool
+    {
+        for ref snapshot in snapshots where snapshot.slot == .slot
+        {
+            return Memory.compare(ref .toLocal, ref snapshot.toLocal, #sizeof(Matrix4x4)) == 0 and
+                   Memory.compare(ref .optics, ref snapshot.optics, #sizeof(Vector4)) == 0
+        }
+
+        return false
+    }
+}
+
 // Higher priority means farther away, then a later world slot.
 private func farthestFogFirst(a, b: *const FogVolumeCandidate)->s32
 {
@@ -282,7 +304,7 @@ impl ScreenSpaceLighting
         }
 
         let injecting = graph.addPass("volumetric fog", .Compute)
-        if fog.marked and (inject.flags & Shading.FogParticleBins) == 0
+        if fog.marked and (inject.flags & Shading.FogMediumBins) == 0
         {
             .fogDispatches[2].bind(#offsetof(Shading.FogLightPush.volumes), fog.density, .Texture)
             graph.read(injecting, fog.density)
@@ -394,10 +416,10 @@ impl ScreenSpaceLighting
         .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.reach), fog.reach, .Texture)
 
         let marking = graph.addPass("volumetric fog page marks", .Compute)
-        if (constants.flags & Shading.FogParticleBins) == 0
+        if (constants.flags & Shading.FogMediumBins) == 0
         {
-            // Static extinction can be reused by lighting. A particle view needs both
-            // extinction and emission, so its lighting reads the binned records directly.
+            // Reuse static extinction when the lighting pass does not need the
+            // particles or the edit masks in the volume buffer.
             fog.density = graph.createTexture("fog extinction", {width: fog.columns, height: fog.rows, depth: fog.slices,
                                                                  dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
             .fogDispatches[4].bind(#offsetof(Shading.FogLightPush.history), fog.density, .Storage)
@@ -431,6 +453,7 @@ impl ScreenSpaceLighting
         {
             .fogClock.reset()
             .previousParticleFog.clear()
+            .previousFogVolumes.clear()
             return false
         }
 
@@ -454,6 +477,7 @@ impl ScreenSpaceLighting
         {
             .fogClock.reset()
             .previousParticleFog.clear()
+            .previousFogVolumes.clear()
             return false
         }
 
@@ -558,7 +582,7 @@ impl ScreenSpaceLighting
                                           atlas: lighting.atlasEntry,
                                           flags: flags |
                                           (valid ? Shading.FogHistory : 0) |
-                                          (volumes.bins ? Shading.FogParticleBins : 0) |
+                                          (volumes.bins ? Shading.FogMediumBins : 0) |
                                           (volumes.sceneBins ? Shading.FogSceneBins : 0) |
                                           (volumes.particles and settings.particleSelfShadows ? Shading.FogParticleShadows : 0) |
                                           (volumes.particles and settings.particleDepthSamples > 1 ? Shading.FogParticleTwoSamples : 0) |
@@ -635,6 +659,8 @@ impl ScreenSpaceLighting
         }
 
         .fogVolumeTexels.clear()
+        var snapshots: Array!{FogVolumeSnapshot}
+        snapshots.reserve(count)
         for i in count
         {
             let record = ref world.fogVolumes.records[slots[i]]
@@ -644,10 +670,28 @@ impl ScreenSpaceLighting
                 .fogVolumeTexels.add(Vector4{m[0, column], m[1, column], m[2, column], m[3, column]})
             }
 
-            .fogVolumeTexels.add(Vector4{record.volume.density, Math.clamp(record.volume.edge, 0, 1), cast(f32, record.volume.shape), 0})
+            let optics = Vector4{record.volume.density, Math.clamp(record.volume.edge, 0, 1), cast(f32, record.volume.shape), 0}
+            .fogVolumeTexels.add(optics)
+            snapshots.add({slots[i], record.toLocal, optics})
         }
 
-        let dynamic   = .appendParticleFog(camera, grid, particles, limit)
+        // A shape can leave the grid or be displaced from the selected set without being
+        // edited. Include that old footprint as well as added and moved shapes.
+        var edits: Array!{Matrix4x4}
+        if .fogClock.isRunning()
+        {
+            for ref snapshot in .previousFogVolumes where not snapshot.appearsIn(snapshots.toSlice())
+            {
+                edits.add(snapshot.toLocal)
+            }
+
+            for ref snapshot in snapshots where not snapshot.appearsIn(.previousFogVolumes.toSlice())
+            {
+                edits.add(snapshot.toLocal)
+            }
+        }
+
+        let dynamic   = .appendFogMedia(camera, grid, particles, limit, edits.toSlice())
         let sceneBins = count >= FogBinMinVolumes and .appendFogVolumeMasks(world, camera, grid, slots[until count])
         let bytes     = .fogVolumeTexels.count * #sizeof(Vector4)
         if not bytes
@@ -670,6 +714,7 @@ impl ScreenSpaceLighting
         }
 
         try device.writeBuffer(.fogVolumeBuffer, 0, Swag.makeSlice(cast([*] const u8, .fogVolumeTexels.buffer), bytes))
+        .previousFogVolumes = #move snapshots
         return {count, dynamic.count, dynamic.bins, sceneBins}
     }
 
@@ -683,41 +728,11 @@ impl ScreenSpaceLighting
         let masks = Swag.makeSlice(cast([*] u32, ref .fogVolumeTexels[first]), blocks)
         for slot, index in slots
         {
-            // The shader uses the affine part of toLocal for both shapes. A transformed unit
-            // box encloses a sphere as well, including under nonuniform scales and shears.
-            var local = world.fogVolumes.records[slot].toLocal
-            local.m[0, 3] = 0
-            local.m[1, 3] = 0
-            local.m[2, 3] = 0
-            local.m[3, 3] = 1
-            let determinant = local.determinant()
-            if determinant == 0 or not Math.isFinite(determinant)
+            if not grid.markShape(masks, camera, world.fogVolumes.records[slot].toLocal, 1_u32 << index)
             {
                 .fogVolumeTexels.resize(first)
                 return false
             }
-
-            var box = WorldBox{{}, {1, 1, 1}}.transformed(local.inverted())
-            if not box.center.isFinite() or not box.extent.isFinite()
-            {
-                .fogVolumeTexels.resize(first)
-                return false
-            }
-
-            // Cover the rounding between the CPU bounds and the shader's reconstructed positions.
-            let scale = Math.max(Math.abs(box.center.x) + box.extent.x,
-                                 Math.max(Math.abs(box.center.y) + box.extent.y, Math.abs(box.center.z) + box.extent.z))
-            let padding = 1e-5 * Math.max(scale, 1)
-            box.extent += {padding, padding, padding}
-            let view = box.transformed(camera.view)
-            if not view.center.isFinite() or not view.extent.isFinite()
-            {
-                .fogVolumeTexels.resize(first)
-                return false
-            }
-
-            // FogRay reconstructs world positions from the unjittered projection.
-            grid.markBounds(masks, camera.outputProjection, box, -view.center.z - view.extent.z, -view.center.z + view.extent.z, 1_u32 << index)
         }
 
         var covered: u64

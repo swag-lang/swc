@@ -423,14 +423,15 @@ impl Renderer
         let buffer = ref culling.buffers[slot]
         try .device.flushBuffer(buffer.input, 0, inputs * #sizeof(u32))
         try .prepareInstanceCullPipelines(false)
+        let hierarchy = .gpuCulling.treeCulling and table.hasHierarchy()
         with ref culling.pass
         {
             .pipelines = me.instanceCullPipelines
             .buffer    = buffer.output
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
-            .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
-            .leaves    = table.tree.leaves
+            .levels    = hierarchy ? table.tree.levels : 0
+            .leaves    = hierarchy ? table.tree.leaves : 0
             .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
                                                   cullTable: table.cullBuffer.descriptor.index,
                                                   boxes: table.primitiveBoxes.descriptor.index,
@@ -442,7 +443,7 @@ impl Renderer
                                                   frustum: cast(u32, frustum),
                                                   phase: .ShadowViews,
                                                   viewCount: viewCount,
-                                                  tree: me.gpuCulling.treeCulling ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
+                                                  tree: hierarchy ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
                                                   scratch: cast(u32, scratch)}
             if seeding
             {

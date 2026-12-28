@@ -2269,8 +2269,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: a follow-up software Vulkan replay reduced median hierarchy ordering and rebuild
   time from 51.04 ms to 30.93 ms by ordering disjoint subtrees in parallel. The reference leaf
   memberships still agree and the rebuild itself remains over budget.
-- Next: bring the final publication tail within the frame budget. Evaluate deferring dense
-  hierarchy rebuilds during bursts and measure GPU handoff and residency on a camera teleport.
+- Evidence: deferring dense hierarchy builds reduced the software Vulkan median arrival
+  upload from 52.90 ms to 13.74 ms and its p95 from 149.36 ms to 103.20 ms. The GPU scans
+  the current slots while the hierarchy rebuilds, then uses the new tree 2–4 frames after
+  retirement. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with 193 MiB reserved.
+- Next: bring the final publication tail within 18 ms. Measure culling during the fallback,
+  GPU handoff and residency on a camera teleport on a physical GPU.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
@@ -2289,7 +2293,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
   CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
   mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
-  Replacing inactive regions reuses two catalogue ranges across two laps of the same
+  A sealed catalogue reuses two inactive slot ranges across two laps of the same
   route. It retains 682 primitive and stream rows while the active cut draws one root.
   [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.

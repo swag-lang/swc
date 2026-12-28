@@ -783,19 +783,30 @@ func settlePages(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, c
     var onGpu = shadowClusterRenderer(gpu, ref waves.scene, directory.toString(), true, virtual: true)
     onGpu.viewState.gpuCulling.startCasters = 0
 
-    // The first frame read back where seeded casters found no room for their clusters: the cook
-    // runs beside the frames, and under load the casters can take many frames to be seeded.
-    var short, classic = 0_u32
-    for _ in 1024
+    // The pages can already hold classic depths when the cluster root becomes resident.
+    // Ask those pages to draw once with the seeded casters and the constrained room.
+    var refreshed = false
+    let draw = func|ref onGpu, ref waves, gpu, target, ref refreshed|()->bool
     {
         expect onGpu.render(ref waves.world, waves.camera, target, {0, 0, 0, 1})
+        discard expect Prism.readTarget(gpu, target)
         if onGpu.viewState.gpuCulling.overflowCasters
         {
-            short   = onGpu.viewState.gpuCulling.overflowCasters
-            classic = onGpu.viewState.gpuCulling.classicCasters
-            break
+            return true
         }
+
+        if not refreshed and onGpu.seedsClusterCut(0) and onGpu.virtualShadowStats().primed
+        {
+            onGpu.shadows.virtual.invalidateDrawn()
+            refreshed = true
+        }
+
+        return false
     }
+
+    Threading.waitUntil("seeded virtual casters reach their bounded room", draw)
+    let short   = onGpu.viewState.gpuCulling.overflowCasters
+    let classic = onGpu.viewState.gpuCulling.classicCasters
 
     // A caster whose clusters cost more than its classic level draws that level without lacking room,
     // and how many do depends on what the streaming made resident by the frame read back: the

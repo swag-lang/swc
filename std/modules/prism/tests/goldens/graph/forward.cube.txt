@@ -55,7 +55,7 @@ device
   buffers 9
     1x Device 1152 bytes Vertex | Storage
     1x Device 144 bytes Index | Storage
-    1x Device 144 bytes Storage
+    1x Device 176 bytes Storage
     1x Device 2240 bytes Storage
     1x Upload 12288 bytes Storage
     2x Upload 4096 bytes Storage

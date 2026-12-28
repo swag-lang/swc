@@ -1007,6 +1007,9 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Next: exercise overlapping projections with different materials and angle fades. Use the
   existing renderer to validate new imported scenes and record any authored blend modes that
   need additional material inputs.
+  Compare glTF, direct Scene construction and cooked round trips for local X depth and Z/Y
+  UV orientation. Align diagnostics for non-affine, non-finite, singular and ill-conditioned
+  boxes and out-of-range facing. Preserve paint order across material remapping.
 - Done when: a projected marking on a wall or floor has the authored size and orientation,
   preserves the expected surface response, and costs per pixel only where it lies.
 - Related: app.scope.model.028, std.prism.shadows.001.
@@ -1616,3 +1619,108 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   path-traced views at fixed exposure. Separate approximation error from history leakage
   by resetting history and moving only the blocker, then only the camera.
 - Related: std.prism.materials.012, std.prism.materials.013, std.prism.gi.107
+
+### std.prism.materials.049 — Reject receivers outside the decal domain before walking border lists
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Add a conservative world bounds test in projectDecals after computing gradients. Compare a
+  full receiver outside the domain with points on both faces, at corners and just inside after
+  shear, tiny scales and origin changes.
+- Evidence: Clamping coordinates before lookup sends exterior pixels into edge lists. With 10,000
+  coincident unit boxes every cell holds all 10,000 indices even for an exterior point.
+- Done when: Count zero list iterations outside the conservative bounds. Match interior paint and
+  face inclusivity against exhaustive projection. Preserve subsequent wetness shading. Report GPU
+  time at 0%, 1% and full coverage.
+- Related: std.prism.materials.005, std.prism.materials.050
+
+### std.prism.materials.050 — Bound decal grid storage and dense candidate lists
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Compare packed u32 references, local grids and screen tiles with separate oversized
+  projectors. Sweep 100 to 100,000 boxes along a street, on a facade and at one point. Inject a
+  small descriptor limit and test both sides.
+- Evidence: uploadDecals uses 16 bytes per reference. For N coincident unit boxes, a 4 cubed grid
+  uses 16 times (67 + 68N) bytes. Its entry cap bounds storage growth but leaves candidate counts
+  unbounded as N grows.
+- Done when: Stay within host and descriptor limits before allocation or return an early
+  diagnostic. Verify exact paint order across pages. Report build time, bytes, candidate
+  p50/p95/max, accepted fraction and GPU time at equal coverage.
+- Related: std.prism.materials.049, std.prism.materials.052
+
+### std.prism.materials.051 — Cull projected texture demand before per-view material requests
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Cache projector bounds and query visible cells before measuring image demand. Compare the
+  exhaustive scan at one and four cameras, including a minimap, sparse streets, fast turns and a
+  moving projector.
+- Evidence: measureImageDemand transforms and tests every stored projection per participating
+  view. A white base-color placeholder suppresses the mark until image data arrives.
+- Done when: Match visible material demand and mip selection against the exhaustive reference.
+  Record CPU p95, requested bytes, missing-mask frames and time to stable normals after eviction
+  and reload.
+- Related: std.prism.materials.050, std.prism.frame.040
+
+### std.prism.materials.052 — Publish sparse impact edits with stable paint order
+
+- Tags: #feature #gpu #rendering #api #3d
+- Next: Accept batched create, move and expire commands with generation, receiver, tick and paint
+  sequence. Update only affected cell lists. Replay 0, 100 and 1,000 edits per second while
+  cancelling uploads and reusing slots.
+- Evidence: Scene upload builds one decalGrid and writes its full Vector4 array. Streaming keeps a
+  separate projection list.
+- Done when: A single local edit avoids a full grid upload. Four views see one consistent revision
+  per tick. Failed publication preserves previous lists and texture requests. Reject stale
+  generations and match a full rebuild after retry.
+- Related: std.prism.materials.050, std.prism.materials.051
+
+### std.prism.materials.053 — Restrict impacts to intended receivers and follow moving surfaces
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Test a thin wall, adjacent wall, foliage and a crossing character under both facing modes.
+  Compare category masks, local rigid anchors, triangle attachments and UV paint on skinning,
+  morphs and LOD changes.
+- Evidence: Decal stores a world transform, material and facing. A box alone cannot distinguish
+  adjacent eligible receivers.
+- Done when: No unrelated receiver is painted. Quantify drift and seam error against animated
+  landmarks. Specify fallback on missing triangles and detach safely after receiver destruction or
+  generation reuse.
+- Related: std.prism.materials.005, std.prism.materials.052
+
+### std.prism.materials.054 — Keep projected material channels consistent across render paths
+
+- Tags: #test #validate #gpu #rendering #image #3d
+- Next: Render independently transformed color, roughness-only and normal-only layers with
+  mirrored axes, strong slopes and staggered mip arrival. Compare forward, recorded normals,
+  visibility resolve and offscreen reflected and probe hits.
+- Evidence: sampleDecal receives local UVs and gradients. Ordinary material reads apply per-map
+  transforms. RecordedNormal reuses prior normal and roughness values.
+- Done when: Verify channel isolation and exactly one application in raster shading. Measure
+  angular normal error, linear color and temporal shimmer against supersampling. Document and test
+  traced coverage and fallback per effect.
+- Related: std.prism.materials.005, std.prism.gi.037
+
+### std.prism.materials.055 — Persist ground marks across terrain page eviction
+
+- Tags: #feature #memory #gpu #rendering #3d
+- Next: Compare bounded recent projectors with dirty terrain pages for footprints, tire segments
+  and scorch marks. Key events by world cell and simulation tick. Replay a high-speed crossing
+  through LOD changes, origin shifts, eviction and save/load.
+- Evidence: Projected boxes use world space. Persistent ground marks need a lifetime independent
+  of both a renderer upload and the current camera.
+- Done when: Match continuous painting after replay with no gaps, duplicates or border seams.
+  Report dirty bytes, compaction cost, recovery latency and peak resident pages under a fixed
+  budget. Define host ownership of persistence and collision changes.
+- Related: std.prism.materials.052, std.prism.frame.037
+
+### std.prism.materials.056 — Limit local interaction fields by receiver and elevation
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Compare a spatial query against wetnessAt scanning 1, 16 and 256 XZ fields. Place a bridge
+  above a wet road. Exercise water recession and drying, then test a local field for grass
+  recovery under repeated footsteps.
+- Evidence: prepareViewWetness gathers valid sources per view. wetnessAt tests every supplied
+  domain and combines coverage and immersion using height.
+- Done when: Match the full scan on single-level terrain, isolate stacked receivers and verify
+  decay under pause and variable frame rate. Four views advance no field twice. Measure sampled
+  fields per pixel and frame cost.
+- Related: std.prism.materials.055, std.prism.frame.040

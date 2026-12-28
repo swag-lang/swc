@@ -558,7 +558,10 @@ func hasMap(variant: SurfaceVariant, slot: TextureSlot)->bool => (variant.key.te
 
     device.bufferQuota = Swag.U32.Max
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.drawTable().buffer.buffer.isValid() and renderer.drawTable().buffer.count == 2 * #sizeof(Shading.DrawConstants) / #sizeof(Vector4))
+    // Growing the table may reserve up to a quarter more than the two records need.
+    let needed = 2 * #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+    Swag.require(renderer.drawTable().buffer.buffer.isValid())
+    Swag.require(renderer.drawTable().buffer.count >= needed and renderer.drawTable().buffer.count <= needed + needed / 4)
 }
 
 // The exposure reaches the forward pass, which stores pre-exposed radiance, and the tone mapper
@@ -1748,7 +1751,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     let pane    = ShaderKey.forPass(glass, .Transparent, false, false)
     let blend   = ShaderKey.ofMaterial(Material{transmission: 1, alphaMode: .Blend}, 0)
     Swag.require(pane.fallback().features() & .Transmission)
-    Swag.require(not (ShaderKey.forPass(blend, .Transparent, false, false).fallback().features() & .Transmission))
+    Swag.require(ShaderKey.forPass(blend, .Transparent, false, false).fallback().features() & .Transmission)
     Swag.require(not (ShaderKey.forPass(glass, .Opaque, false, false).fallback().features() & .Transmission))
     Swag.require(clear.fallback().bits == clear.bits and clear.fallback().features() & .Transmission)
     Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)

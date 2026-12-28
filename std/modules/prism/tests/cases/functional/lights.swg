@@ -176,6 +176,47 @@ func litScene()->Scene
     Swag.require(empty.intensity == 0 and RenderLight.from(Light{kind: .Rect, width: 0}).radiance.isZero())
 }
 
+// Measure illuminance from the shader records, including the spot's smooth cone edge.
+#test
+{
+    var world: RenderWorld
+    let place = Matrix4x4.createIdentity()
+    let point = world.addLight({kind: .Point, intensity: 10}, place)
+    let spot = Light{kind: .Spot, intensity: 10,
+                     innerConeAngle: Angle.fromDegrees(15), outerConeAngle: Angle.fromDegrees(30)}
+    let beam = world.addLight(spot, place)
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    let pointRecord = grid.gpuLights[grid.lightIndex(point.slot)]
+    let beamRecord  = grid.gpuLights[grid.lightIndex(beam.slot)]
+    for distance in [1.0_f32, 2, 4]
+    {
+        let toward: Shading.F32x3 = [0, 0, distance]
+        let lux = 10 / (distance * distance)
+        Swag.require(Math.abs(pointRecord.localIlluminance(toward).x - lux) < 1e-5)
+        Swag.require(Math.abs(beamRecord.localIlluminance(toward).x - lux) < 1e-5)
+    }
+
+    Swag.require(beamRecord.localIlluminance([0, 0, -1]).x == 0)
+    let outer = spot.outerConeAngle.cos()
+    let inner = spot.innerConeAngle.cos()
+    const Samples = 4096
+    var mean: f64
+    for i in Samples
+    {
+        let cosine = outer + (1 - outer) * (cast(f32, i) + 0.5) / Samples
+        let sine   = Math.sqrt(1 - cosine * cosine)
+        mean += beamRecord.localIlluminance([sine, 0, cosine]).x / Samples
+    }
+
+    let flux = mean * (2 * Math.ConstF64.Pi * (1 - outer))
+    // The full-intensity inner region is followed by a squared ramp in the cosine.
+    let reference = 2 * Math.ConstF64.Pi * spot.intensity * (1 - inner + (inner - outer) / 3)
+    Swag.require(Math.abs(flux - reference) < 1e-5)
+    Console.printf("15/30 degree spot: integrated % lumens, uniform-cone power % lumens\n", flux, spot.power())
+}
+
 // A node orients the shape of an area light: its X axis carries the width or the tube, its Y axis
 // the height, and the light faces its -Z axis; the light data carries the axes, the extents and
 // the two-sided flag.

@@ -480,14 +480,15 @@ struct ClusterCutBucket
 // resident view asks for clusters, the count of draws of each bucket, the arguments of the mesh
 // task draw of each bucket (a task workgroup per 32 draws), the value of each group for
 // each view then whether its resident cut refines it, the drawn list, a pair (view, cluster) per
-// cluster a view without `Draw` draws, with occlusion the list the second phase tests, a pair
-// (view, cluster) per cluster in view of a view that draws, then the indexed indirect arguments
-// and the instance slots of each bucket. The header, the wanted indices and the demand are copied to a readback buffer of
+// cluster a view without `Draw` draws, then the indexed indirect arguments and instance slots
+// of each bucket. With occlusion, a bounded list of (view, cluster) pairs for the second
+// phase follows the buckets. The header, the wanted indices and the demand are copied to a readback buffer of
 // the slot, which the CPU reads once the slot's work completes ([[GpuClusterCut.feedback]]).
 //
 // With occlusion ([[ClusterOcclusion]]), the cut of a view that draws keeps for the first phase
-// the clusters in view that were visible in the frame before, and lists every cluster in view,
-// after the drawn list, for the second phase ([[ClusterOcclusionPass]]), which tests them against
+// the clusters in view that were visible in the frame before, and lists clusters for the
+// second phase ([[ClusterOcclusionPass]]) as room allows. A cluster with no room draws in the
+// first phase. The second phase tests the listed clusters against
 // the depth pyramid of the first and appends those it finds visible that the first phase did not
 // draw to their bucket and to its second list, the buckets after the first ones. The visibility
 // of each view lies in a buffer that persists across frames: the instance slot and mesh of the
@@ -808,6 +809,17 @@ impl GpuClusterCut
     // Words of the visibility of a view before its bits: instance slot, mesh and stamp.
     const VisibilityHeader = 3_u64
 
+    // A late test holds a view and a cluster. Keep this optional list within 32 MiB
+    // and leave space for the parts of the cut that have to fit in the same binding.
+    const LateTestWords = 2_u64
+    const LateTestBudgetWords = 32_u64 * 1024 * 1024 / #sizeof(u32)
+
+    private func fittingLateTests(requested, base, limitWords: u64)->u64
+    {
+        let room = limitWords - Math.min(base, limitWords)
+        return Math.min(requested, Math.min(room, LateTestBudgetWords) / LateTestWords)
+    }
+
     const GroupSize = 64_u32
 
     // Both dimensions fit the Vulkan minimum. The shader checks the tail.
@@ -1027,7 +1039,6 @@ impl GpuClusterCut
         // The clusters in view of the views that draw, listed for the second phase, and the
         // visibility of each such view, then that of the seeded views, the same words for each
         // instance slot.
-        let testBase   = words
         var tests      = 0_u64
         var visibility = 0_u64
         var seedBits   = 0_u64
@@ -1050,7 +1061,6 @@ impl GpuClusterCut
             seedBits   = visibility
             visibility += seeding.slots * seeding.slotWords
             tests      += seeding.tests
-            words      += tests * 2
             try .reserveVisibility(device, visibility)
             .stamp += occlusion.history ? 1 : 2
         }
@@ -1065,6 +1075,13 @@ impl GpuClusterCut
             words             += cast(u64, bucket.capacity) * (ArgumentWords + 2)
             table[index]      = bucket.draws
         }
+
+        // Put the optional list last so its size can leave room for camera
+        // instance culling when that later adds its words to this buffer.
+        let testBase = words
+        let limit    = device.features().maxStorageBufferBytes / #sizeof(u32)
+        tests         = fittingLateTests(tests, testBase, limit)
+        words        += tests * LateTestWords
 
         // The camera, then the seeding of each primitive with the demand of its mesh.
         deref cast(*Shading.CutFrame, frame.viewData.buffer + frameWords) = {
@@ -1213,7 +1230,16 @@ impl GpuClusterCut
     mtd reserveTail(device: IDevice, words: u64)->u64 fail
     {
         let frame = ref .frames[.current]
-        let base  = frame.used
+        if .constants.testCapacity
+        {
+            let testBase = cast(u64, .constants.testBase)
+            let limit    = device.features().maxStorageBufferBytes / #sizeof(u32)
+            let tests    = fittingLateTests(.constants.testCapacity, testBase + words, limit)
+            .constants.testCapacity = cast(u32, tests)
+            frame.used = testBase + tests * LateTestWords
+        }
+
+        let base = frame.used
         if frame.outputCapacity < base + words
         {
             frame.releaseOutput(device)

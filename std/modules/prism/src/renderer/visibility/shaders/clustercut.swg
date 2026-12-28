@@ -1652,14 +1652,14 @@ private impl ClusterCutPush
                 continue
             }
 
-            // The first phase draws what was visible in the frame before, and the second one tests every cluster in view.
+            // Keep the first-phase draw when a cluster cannot be tested later.
             var isEarly = true
-            if occludes
+            if occludes and .testCapacity != 0
             {
-                isEarly = not isKnown or visibility[word] & bit != 0
                 let test = Swag.Shader.atomicAdd(ref .header().tested, 1)
                 if test < .testCapacity
                 {
+                    isEarly = not isKnown or visibility[word] & bit != 0
                     outputs[.testBase + test * 2]     = view.index | (isEarly ? IsDrawn : 0)
                     outputs[.testBase + test * 2 + 1] = child
                 }

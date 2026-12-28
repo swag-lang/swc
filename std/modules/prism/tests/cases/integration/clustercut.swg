@@ -199,3 +199,122 @@ func clusterChains(branches, depth: u32)->MeshClusterDag
 
     Console.printf("cluster chains: % groups, % cuts needed the per-view convergence step\n", dag.groups.count, converged)
 }
+
+// A small or exhausted late list keeps the uncovered clusters in the first
+// phase. An exact-fit list keeps them all for the second phase.
+#[Swag.TestTag("integration.renderer.vulkan.clusterbudget")]
+#test
+{
+    const Branches = 4_u32
+    const TailWords = 64_u64
+    const Instance = 7_u32
+    var dag = clusterChains(Branches, 1)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+    var placements: Array!{ClusterPlacement}
+    for _, index in dag.clusters
+    {
+        placements.add({corner: cast(u32, index + 1) * 3, chunk: 0})
+    }
+
+    discard tables.setResidency(0, ref dag, placements.toSlice())
+    expect tables.upload(gpu)
+
+    let eye = Vector3{0, 0, 2}
+    let projection = Matrix4x4.createPerspective(1.2, 1, 0.01, 20)
+    let viewProjection = Matrix4x4.createLookAt(eye, {}, {0, 1, 0}).multiplied(projection)
+    let view = MeshClusterView{frustum: Frustum3.fromMatrix(viewProjection), transform: Matrix4x4.createIdentity(),
+                               eye: eye, pixels: 120, scale: 1, resident: true}
+    var record = Shading.CutView.of(view, 0)
+    record.flags |= Shading.CutView.Draw
+    record.slot = Instance
+    let records = [record]
+
+    // A far depth at every sample lets every cluster in the late list pass its test.
+    let depth: [2] f32 = [1, 1]
+    let far = expect gpu.createTexture({width: 1, height: 1, format: .Rg32Float, mipmaps: false},
+                                       Swag.makeSlice(cast([*] const u8, ref depth), #sizeof(depth)))
+    defer gpu.destroyTexture(far)
+    let pyramid = expect gpu.createTextureDescriptor(far)
+    defer gpu.destroyDescriptor(pyramid)
+    let sampler = expect gpu.createSampler({magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
+    defer gpu.destroySampler(sampler)
+    let sampled = expect gpu.createSamplerDescriptor(sampler)
+    defer gpu.destroyDescriptor(sampled)
+    let occlusion = ClusterOcclusion{occludes: true, history: true, viewProjection: viewProjection,
+                                     width: 16, height: 16, sampler: sampled.index, buckets: 1}
+    let camera = ClusterCutCamera{eye: eye, viewProjection: viewProjection}
+
+    for room in [Branches, Branches - 1, 0_u32]
+    {
+        var cut: GpuClusterCut
+        defer cut.release(gpu)
+        var buckets: [2] ClusterCutBucket = [{draws: {capacity: Branches}}, {draws: {capacity: Branches}}]
+        expect cut.prepare(gpu, ref tables, 0, records, buckets, occlusion, camera: camera)
+        let testBase = cast(u64, cut.constants.testBase)
+        var tail: u64
+        scope
+        {
+            let previousLimit = gpu.features().maxStorageBufferBytes
+            Gpu.Diagnostics.setStorageBufferLimit(device, (testBase + TailWords + room * 2) * #sizeof(u32))
+            defer Gpu.Diagnostics.setStorageBufferLimit(device, previousLimit)
+            tail = expect cut.reserveTail(gpu, TailWords)
+        }
+
+        Swag.require(cut.constants.testCapacity == room and tail == testBase + room * 2)
+
+        // The previous view saw none of the clusters. Without a late test, a
+        // cluster must draw early to remain visible in this frame.
+        let visibility: [4] u32 = [Instance, 0, cut.stamp - 1, 0]
+        expect gpu.writeBuffer(cut.visibility, 0, Swag.makeSlice(cast([*] const u8, ref visibility), #sizeof(visibility)))
+        cut.constants.levels = 1
+        cut.constants.pyramidSize = [1, 1]
+        let bytes = cut.frames[0].used * #sizeof(u32)
+        let output = cut.output()
+        let readback = expect gpu.createBuffer({size: bytes + 4, usage: .CopyDest, memory: .Readback}, [])
+        defer gpu.destroyBuffer(readback)
+
+        var commands: CommandList
+        commands.barriers([Barrier.ofBuffer(output, .AnyRead, .ShaderWrite), Barrier.ofBuffer(cut.visibility, .AnyRead, .ShaderWrite)])
+        cut.record(ref commands)
+        commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(output, buckets[0].count * 4, readback, 0, 4)
+        commands.barrier(Barrier.ofBuffer(output, .CopySource, .ShaderWrite))
+        cut.recordOcclusion(ref commands, pyramid.index)
+        commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
+        commands.copyBuffer(output, 0, readback, 4, bytes)
+        let ticket = expect submitList(gpu, ref commands)
+        expect gpu.wait(ticket)
+        expect gpu.invalidateBuffer(readback, 0, bytes + 4)
+        let mapped = expect gpu.mapBuffer(readback)
+        let counts = cast([*] const u32, mapped.buffer)
+        let drawn = counts + 1
+        Swag.require(counts[0] == Branches - room, "a cluster without late storage was not drawn early")
+        Swag.require(drawn[buckets[0].count] == Branches and drawn[buckets[1].count] == room)
+        var seen = 0_u32
+        for index in Branches
+        {
+            let corner = drawn[buckets[0].commands + index * 5 + 3]
+            let bit = 1_u32 << (corner / 3)
+            Swag.require((seen & bit) == 0, "the cut emitted a duplicate cluster")
+            seen |= bit
+        }
+
+        Swag.require(seen == ((1_u32 << Branches) - 1) << (Branches + 1), "the cut selected other clusters")
+    }
+
+    // Large candidate counts still reserve only the late-test byte budget.
+    var bounded: GpuClusterCut
+    defer bounded.release(gpu)
+    var buckets: [2] ClusterCutBucket = [{draws: {capacity: Branches}}, {draws: {capacity: Branches}}]
+    let seeding = ClusterSeeding{tests: 65_536_u64 * 512}
+    expect bounded.prepare(gpu, ref tables, 0, records, buckets, occlusion, seeding, camera)
+    Swag.require(bounded.constants.testCapacity * 8 == 32_u32 * 1024 * 1024)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

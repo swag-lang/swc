@@ -245,7 +245,8 @@ struct Renderer
     meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Geometry budget for streaming decisions, set or derived from `deviceMemory`.
     meshBudgetSet:                       bool                         // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose `meshMemoryBudget`.
     deviceMemory:                        DeviceMemory                 // The memory of the device when the last frame began.
-    deviceStreamingShare:                u64                          // GPU bytes available to streaming at the last memory sample.
+    deviceStreamingShare:                u64                          // GPU bytes available to streaming detail at the last memory sample.
+    deviceBudgetBase:                    StreamingBudgets             // Whole assets charged within the budgets at that sample.
     fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.
     casterOffsets:                       bool = true                  // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:                              Vector3                      // Eye of the current frame, for the screen measures of its draws.

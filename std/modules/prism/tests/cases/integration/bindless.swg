@@ -120,6 +120,11 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     gpu.destroyDescriptor(redEntry)
     let reused = expect gpu.createTextureDescriptor(green)
     Swag.require(reused.index == redEntry.index)
+    gpu.destroyDescriptor(redEntry)
+    let independent = expect gpu.createTextureDescriptor(red)
+    defer gpu.destroyDescriptor(independent)
+    Swag.require(independent.index != reused.index)
+    Swag.require(drawWith(gpu, pipeline, target, {independent.index, 0}, {}) == Pixel.Argb.Red)
     Swag.require(drawWith(gpu, pipeline, target, {reused.index, samplerEntry.index}, {}) == Pixel.Argb.Lime)
 
     if gpu.features().indirect

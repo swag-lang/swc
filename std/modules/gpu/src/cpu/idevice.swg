@@ -317,7 +317,7 @@ impl IDevice for CpuDevice
     mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
     {
         discard try .texture(texture)
-        return {.Texture, try .takeIndex(.Texture, {source: .Texture, id: texture.id})}
+        return try .takeDescriptor(.Texture, {source: .Texture, id: texture.id})
     }
 
     mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
@@ -333,7 +333,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a descriptor names a color image of a target that was not created sampled, or that it does not have"}
         }
 
-        return {.Texture, try .takeIndex(.Texture, {source: .TargetColor, id: target.id, index: color})}
+        return try .takeDescriptor(.Texture, {source: .TargetColor, id: target.id, index: color})
     }
 
     mtd impl createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
@@ -344,7 +344,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a descriptor names the depth image of a target that was not created with sampledDepth"}
         }
 
-        return {.Texture, try .takeIndex(.Texture, {source: .TargetDepth, id: target.id})}
+        return try .takeDescriptor(.Texture, {source: .TargetDepth, id: target.id})
     }
 
     mtd impl createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
@@ -355,7 +355,7 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"a storage descriptor names a texture not created with storage, or a level it does not have"}
         }
 
-        return {.StorageTexture, try .takeIndex(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level})}
+        return try .takeDescriptor(.StorageTexture, {source: .StorageTexture, id: texture.id, index: level})
     }
 
     mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
@@ -366,14 +366,14 @@ impl IDevice for CpuDevice
         }
 
         discard try .sampler(sampler)
-        return {.Sampler, try .takeIndex(.Sampler, {source: .Sampler, id: sampler.id})}
+        return try .takeDescriptor(.Sampler, {source: .Sampler, id: sampler.id})
     }
 
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
         let range = try storageDescriptorRange(owned.desc.size, offset, size, .caps.maxStorageBufferBytes)
-        return {.Buffer, try .takeIndex(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: range})}
+        return try .takeDescriptor(.Buffer, {source: .Buffer, id: buffer.id, offset: offset, size: range})
     }
 
     mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
@@ -384,15 +384,15 @@ impl IDevice for CpuDevice
             fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
         }
 
-        return {.AccelerationStructure, try .takeIndex(.AccelerationStructure, {source: .AccelerationStructure, id: structure.id})}
+        return try .takeDescriptor(.AccelerationStructure, {source: .AccelerationStructure, id: structure.id})
     }
 
     mtd impl destroyDescriptor(descriptor: Descriptor)
     {
         let table = cast(u32, descriptor.kind)
-        if not descriptor.index or
+        if not descriptor.identity or table >= DescriptorTableCount or
            descriptor.index >= .tables[table].count or
-           .tables[table][descriptor.index].source == .Free
+           .tables[table][descriptor.index].identity != descriptor.identity
         {
             return
         }

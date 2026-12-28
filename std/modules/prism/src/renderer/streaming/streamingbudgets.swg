@@ -143,8 +143,11 @@ struct RendererMemory
         imageMissing:   u32              // Of those, images with no drawable level.
         imageCoarse:    u32              // Of those, drawable images needing finer detail for filtering before the memory budget is applied.
         imageSettled:   u32              // Of those, images settled under the current budget, including failures.
-        streamingShare: u64              // Bytes available to mesh and image streaming at the last device memory sample.
-        manualOvercommit: u64            // Bytes by which manually set budgets exceed that share, or zero when no device memory is known.
+        streamingShare: u64              // Bytes available to streaming detail after fixed storage and the reserve, at the last device memory sample.
+        manualOvercommit: u64            // Bytes by which manual detail allowances exceed that share, or zero when device memory is unknown.
+        meshFixed:      u64              // Bytes of resident geometry held whole.
+        imageFixed:     u64              // Bytes of uploaded textures and whole streamed image chains.
+        budgetBase:     StreamingBudgets // Bytes of whole assets counted within each budget at the last sample, including geometry uploads reserved then.
     }
 }
 
@@ -166,13 +169,15 @@ impl Renderer
     // Returns the most recent device memory sample and the storage of scene geometry and textures.
     mtd memoryReport()->RendererMemory
     {
+        let whole = .wholeBudgetStorage()
         var result = RendererMemory{device: .deviceMemory, meshBudget: .meshMemoryBudget, meshResident: .meshResidentBytes(),
                                     meshBudgetSet: .meshBudgetSet, imageBudget: .imageMemoryBudget, imageBudgetSet: .imageBudgetSet,
-                                    streamingShare: .deviceStreamingShare}
+                                    streamingShare: .deviceStreamingShare, meshFixed: whole.mesh, imageFixed: .uploadedTextureBytes + whole.image,
+                                    budgetBase: .deviceBudgetBase}
         if .deviceMemory.heapCount
         {
-            let mesh        = .meshBudgetSet ? .meshMemoryBudget : 0
-            let image       = .imageBudgetSet ? .imageMemoryBudget : 0
+            let mesh        = .meshBudgetSet ? detailAllowance(.meshMemoryBudget, result.budgetBase.mesh) : 0
+            let image       = .imageBudgetSet ? detailAllowance(.imageMemoryBudget, result.budgetBase.image) : 0
             let coveredMesh = Math.min(mesh, result.streamingShare)
             let excessMesh  = mesh - coveredMesh
             let excessImage = image - Math.min(image, result.streamingShare - coveredMesh)
@@ -203,6 +208,9 @@ impl Renderer
     }
 }
 
+// Declarations of a budget cover their whole streamed assets first.
+private func detailAllowance(budget, whole: u64)->u64 => budget - Math.min(budget, whole)
+
 internal impl Renderer
 {
     // Reads the memory of the device and moves the budgets that no setter chose toward what it
@@ -213,30 +221,52 @@ internal impl Renderer
         .applyDeviceMemory(.device.memoryStatus(), settle)
     }
 
+    // Whole geometry and whole streamed images count in their own budgets.
+    // Eager textures already come out of the device usage outside those budgets.
+    private mtd const wholeBudgetStorage()->StreamingBudgets
+    {
+        let meshes = .meshStreaming ? .meshStreaming.wholeBytes : 0
+        let images = .imageStreaming ? .imageStreaming.wholeResidentBytes : 0
+        return {.eagerMeshBytes + meshes, images}
+    }
+
     mtd applyDeviceMemory(memory: DeviceMemory, settle: bool)
     {
-        let known    = memory.heapCount != 0
-        let streamed = .meshAdmissionBytes() + (.imageStreaming ? .imageStreaming.residentBytes : 0)
+        let previous = .deviceBudgetBase
+        var base     = .wholeBudgetStorage()
+        if let meshes = .meshStreaming
+        {
+            let transferring = meshes.transfer.level == MeshStreaming.Whole ? meshes.transfer.buffers.bytes : 0
+            base.mesh += meshes.reservedWholeBytes + transferring
+        }
+
+        let known  = memory.heapCount != 0
+        let images = .imageStreaming ? .imageStreaming.residentBytes : 0
+        let detail = .meshAdmissionBytes() - base.mesh + (images - base.image)
         .deviceMemory         = memory
-        .deviceStreamingShare = known ? StreamingBudgets.streamingShare(memory, streamed) : 0
+        .deviceStreamingShare = known ? StreamingBudgets.streamingShare(memory, detail) : 0
+        .deviceBudgetBase     = base
         if .meshBudgetSet and .imageBudgetSet
         {
             return
         }
 
+        let mesh  = detailAllowance(.meshMemoryBudget, base.mesh)
+        let image = detailAllowance(.imageMemoryBudget, base.image)
         let derived = StreamingBudgets.besideShare(.deviceStreamingShare, known,
-                                                   .meshBudgetSet ? ref .meshMemoryBudget : null,
-                                                   .imageBudgetSet ? ref .imageMemoryBudget : null)
-        let current  = StreamingBudgets{.meshMemoryBudget, .imageMemoryBudget}
+                                                   .meshBudgetSet ? ref mesh : null,
+                                                   .imageBudgetSet ? ref image : null)
+        let current  = StreamingBudgets{detailAllowance(.meshMemoryBudget, previous.mesh),
+                                        detailAllowance(.imageMemoryBudget, previous.image)}
         let followed = settle ? current.follow(derived) : derived
         if not .meshBudgetSet
         {
-            .meshMemoryBudget = Math.min(followed.mesh, derived.mesh)
+            .meshMemoryBudget = base.mesh + Math.min(followed.mesh, derived.mesh)
         }
 
         if not .imageBudgetSet
         {
-            .imageMemoryBudget = Math.min(followed.image, derived.image)
+            .imageMemoryBudget = base.image + Math.min(followed.image, derived.image)
         }
     }
 }

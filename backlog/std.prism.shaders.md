@@ -280,6 +280,12 @@ Shader performance and fidelity, Swag compilation, stage packs, native pipelines
 - Evidence: on 2026-12-26 the shaders that trace the scene lost the code that looked for the range of a vertex buffer at
   each read, which only a device with short descriptors needs. For the driver of a `navi31`, `traceProbes`, `traceGather`
   and `traceGlassReflections` went from 35,774, 36,022 and 44,963 instructions to 23,871, 25,073 and 28,230.
+- Evidence: on Lavapipe 25.0.7, the High quality pipeline preparation test in
+  `tests/cases/integration/shaders.swg` reached the 1,200-second native test
+  limit. The test starts with fresh Prism shader and pipeline caches. The Mesa
+  disk cache was shared with earlier tests. Nineteen earlier selected cases
+  passed. The busy worker was in LLVM's `LiveVariables::analyze` under
+  `MCJIT::finalizeObject`, building native shader code in the driver.
 - Next: Repeat the three scenes in isolation with both caches cold, only SPIR-V warm, only the
   driver warm and both warm. Separate the saved Vulkan cache from driver internals. Mark unknown
   cache state explicitly. Run at least five independent launches per case.

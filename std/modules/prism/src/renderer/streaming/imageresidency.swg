@@ -268,8 +268,12 @@ internal impl ImageStreaming
             bytes = .wholeBytes(image, image.wholeWidth, image.wholeHeight, image.format, image.normalZ.texture.isValid())
         }
 
+        let wasWhole = image.residentWhole ? image.residentBytes : 0
+        let isWhole  = bytes != 0 and not image.levels.levelCount
+        .wholeResidentBytes = .wholeResidentBytes - wasWhole + (isWhole ? bytes : 0)
         .residentBytes      = .residentBytes - image.residentBytes + bytes
         image.residentBytes = bytes
+        image.residentWhole = isWhole
     }
 
     // A whole image holds the full mip chain the device builds.

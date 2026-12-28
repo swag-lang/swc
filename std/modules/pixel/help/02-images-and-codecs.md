@@ -30,7 +30,9 @@ the image keeps its input pixels.
 accept GPU placement in every straight packed integer layout. The table maps preserve the
 native rounding and alpha. Fade can use a separate curve for each color channel.
 
-[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
+[[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement. Straight RGBF16,
+RGBAF16, RGBF32 and RGBAF32 support Color and Alpha channel sources on GPU. Binary16 NaNs
+follow the native rounding, and binary32 writes preserve stored sample bits.
 GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
 RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
 unselected samples and use the native rounding for channel means.

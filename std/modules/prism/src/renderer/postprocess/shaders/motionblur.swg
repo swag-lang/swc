@@ -6,6 +6,8 @@ struct MotionBlurPush
     size:          S32x4     // Output and render sizes.
     mapping:       F32x4     // Reciprocal output size and the offset onto the jittered G-buffer.
     halfShutter:   f32
+    maxRadius:     f32
+    tileRings:     s32
     view:          ConstElements!{ScreenView}
     color:         Sampled
     depth:         Sampled
@@ -16,7 +18,6 @@ struct MotionBlurPush
     cut:           Sampled
 }
 
-private const MaxMotionRadius = 20.0_f32
 private const MinMotionRadius = 0.5_f32
 private const MotionTileSize  = 16_s32
 
@@ -54,9 +55,9 @@ private func shutterTravel(push: *const MotionBlurPush, view: *const ScreenView,
 
     var travel        = velocity * cast(F32x2, push.size.xy) * push.halfShutter
     let radiusSquared = Swag.vecDot(travel, travel)
-    if radiusSquared > MaxMotionRadius * MaxMotionRadius
+    if radiusSquared > push.maxRadius * push.maxRadius
     {
-        travel *= MaxMotionRadius / Swag.sqrt(radiusSquared)
+        travel *= push.maxRadius / Swag.sqrt(radiusSquared)
     }
 
     return travel
@@ -127,7 +128,7 @@ func boundMotion(push: MotionBlurPush)
 }
 
 private groupshared var NeighborhoodMotionWinner: u32
-private groupshared var NeighborhoodMotion:       [25] F32x3
+private groupshared var NeighborhoodMotion:       [49] F32x3
 
 // Coverage of the receiving pixel by the moving donor's swept line segment.
 private func shutterCoverage(offset, travel: F32x2)->f32
@@ -160,15 +161,19 @@ func resolveMotion(push: MotionBlurPush)
     Swag.Shader.workgroupBarrier()
 
     // Share a directional bound. Tiles whose motion cannot reach this group need no samples.
-    if lane < 25
+    let wide = push.tileRings == 3
+    if lane < (wide ? 49_u32 : 25_u32)
     {
-        let tile = first / MotionTileSize + cast(S32x2, [cast(s32, lane % 5), cast(s32, lane / 5)]) - 2
-        if Swag.vecAll(tile >= 0) and Swag.vecAll(tile < (push.size.xy + 15) / MotionTileSize)
+        let tileX = wide ? lane % 7 : lane % 5
+        let tileY = wide ? lane / 7 : lane / 5
+        let tile  = first / MotionTileSize + cast(S32x2, [tileX, tileY]) - push.tileRings
+        if Swag.vecAll(tile >= 0) and Swag.vecAll(tile < (push.size.xy + MotionTileSize - 1) / MotionTileSize)
         {
             let candidate  = fetchTexel(push.tiles, tile).xyz
             let tileFirst  = tile * MotionTileSize
-            let separation = Swag.max(Swag.max(tileFirst - first - 7, first - tileFirst - 15), 0)
-            if candidate.z + 1 >= Swag.vecLength(cast(F32x2, separation))
+            let separation = cast(F32x2, Swag.max(Swag.max(tileFirst - first - 7, first - tileFirst - (MotionTileSize - 1)), 0))
+            let reach      = candidate.z + 1
+            if reach * reach >= Swag.vecDot(separation, separation)
             {
                 let rank = rankedMotion(candidate.z, lane)
                 if rank != 0

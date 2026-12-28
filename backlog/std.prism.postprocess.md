@@ -557,11 +557,17 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 
 - Tags: #feature #validate #gpu #image #rendering #3d
 - Next: Render two opposing bars, a wheel, particles and a transparent pane with independent
-  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare the
-  16-pixel tile winner and 3–24 samples with multiple directions and adaptive support.
-- Evidence: At 180 degrees and horizontal travel of five percent of frame width, ideal half-spans
-  are 24, 48 and 96 pixels. motionblur.swg clamps to 20. Translucent pixels share the velocity
-  behind them.
+  background motion. Integrate reference subframes at 0, 90, 180 and 360 degrees. Compare multiple
+  guide directions and denser sampling on long paths. Measure the 8K case on hardware.
+- Evidence: The shutter radius budget grows with the long edge from 20 to 48 pixels through 4K.
+  At 4K, a 180-degree shutter during a lateral camera move of five percent of the frame width
+  measures a 48.4-pixel half-span against 48.0 pixels from 48 integrated Prism subframes. The
+  wider search reaches stationary receivers three tiles away. The 3–24 taps per pixel leave
+  visible steps on long paths, and the half-span is capped at 48 pixels beyond 4K. Translucent
+  pixels share the velocity behind them.
+- Evidence: On lavapipe, the combined bounds and reconstruction median changes by +6.4% at 4K
+  and −7.6% at 1080p for the 180-degree shutter. At 4K with a 45-degree shutter, it changes
+  by −2.7%. Each median uses ten timed frames per version over two interleaved runs.
 - Done when: Measure path length, double edges, depth leakage and p95 at 1080p, 4K and 8K. State a
   quality budget for clipping travel. Check no-history, cut, sky rotation and invalid projection
   fallbacks.

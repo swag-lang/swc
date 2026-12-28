@@ -1170,6 +1170,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   On the same 40-frame SoftGpu descent, a 2 px threshold lowered peak patch bytes
   from 13.40 to 6.78 MiB and peak patch triangles from 198,144 to 99,840.
   [Flight comparison](../bench/render-benchmark/terrain/README.md#measure-streaming-in-flight)
+  On a four-region test cut, the adaptive schedule draws 1,408 triangles versus
+  2,176 for the fixed cut. The matched camera and shadow projections preserve
+  interior coverage outside a two-pixel boundary band. Interior shadow depths
+  agree within 35 cm of light-space distance.
 - Done when: reduce peak patch bytes or GPU p95 against fixed factor four at matched
   silhouette and shadow tolerances. Include retiring allocations, repeated threshold
   crossings and budget exhaustion. No missing coverage or oscillation at a stationary eye.
@@ -1202,7 +1206,10 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   With 1 m source spacing, the material relief starts at 25 cm and reaches full
   weight at 1 m. The compute regression matches heights at common factor-two and
   factor-four sample locations for procedural relief and a constant material height.
-  Check for a visible grid with nonuniform material heights and grazing shadows.
+  [The four-region regression](../std/modules/prism/tests/cases/functional/terrain.seam.swg)
+  checks camera coverage and the depth atlas at grazing incidence with a constant
+  height map. Check for a visible grid with nonuniform material heights and through
+  the transition.
 - Done when: no uncovered pixels or persistent edge bands exceed measured interior variation.
   If bands reproduce, share border samples between compatible neighbours and retain a safe
   blend to coarser or unavailable neighbours. Repeat with the camera below a ridge.

@@ -30,6 +30,8 @@ using Core
     requireKinds(".5", [.SymDot, .NumberInteger])
     requireKinds("-1", [.SymMinus, .NumberInteger])
     requireKinds("1.5.x", [.NumberFloat, .SymDot, .Identifier])
+    requireKinds("1..2", [.NumberInteger, .SymDotDot, .NumberInteger])
+    requireKinds("1..", [.NumberInteger, .SymDotDot])
 }
 
 // A suffix is a `_` marker followed by a name.

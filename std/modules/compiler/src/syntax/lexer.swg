@@ -951,7 +951,7 @@ private impl Lexer
             .report(.LexErrTrailingNumSep, at - 1, 1)
         }
 
-        if at[0] == '.'
+        if at[0] == '.' and at[1] != '.'
         {
             deref kind = .NumberFloat
             at         = .skipDecimals(at + 1, ref count)

@@ -576,9 +576,8 @@ propose language declarations where they can express facts that the compiler can
 ### language.design.077 — Give the dot of a number and the dot of a member distinct readings
 
 - Tags: #design #language #compiler
-- Evidence: the lexer takes a `.` after digits as the start of a fraction, whatever follows. `1.max(2)`
-  reports that `max` is attached to a number, while `5.0.max` parses as a member access. A tool
-  that receives incomplete text, such as `1..`, also loses the first dot to the number.
+- Evidence: a single `.` after digits can start a fraction without any following digit. `1.max(2)`
+  reports that `max` is attached to a number, while `5.0.max` parses as a member access.
 - Proposed contract: a `.` belongs to a number only when a digit follows it, so `1.` and `2.e3` are
   written `1.0` and `2.0e3`.
 - Impact: no `.swg` or `.swgs` source writes a float that ends with its dot, apart from the test of

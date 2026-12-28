@@ -57,6 +57,9 @@ enum DiagnosticId: u16
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
+    ParserErrRangeSpelling
+    ParserErrReturnTypeNeedsArrow
+    ParserErrSpacedPostfix
     ParserErrDuplicatedModifier
     ParserErrExpectedControlBlock
     ParserErrForeignFunctionKeyword
@@ -691,6 +694,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
     {.ParserErrForRangeMissingLowerBound,          "parser_err_for_range_missing_lower_bound",          .Error,   "range in 'for' is missing its lower bound; [help] write '0 to ...' or '0 until ...'"},
+    {.ParserErrRangeSpelling,                      "parser_err_range_spelling",                          .Error,   "a range needs 'to' or 'until' between its bounds; [help] write 'to' to include the last value, or 'until' to exclude it"},
+    {.ParserErrReturnTypeNeedsArrow,                "parser_err_return_type_needs_arrow",                .Error,   "a return type needs '->' after the parameter list; [help] write '->' before the return type"},
+    {.ParserErrSpacedPostfix,                       "parser_err_spaced_postfix",                         .Error,   "postfix '{tok}' needs to touch its target; [help] attach '{tok}' to the preceding expression"},
     {.ParserErrDuplicatedModifier,                 "parser_err_duplicated_modifier",                    .Error,   "modifier '{tok}' is already specified; [help] remove the repeated modifier"},
     {.ParserErrExpectedControlBlock,               "parser_err_expected_control_block",                 .Error,   "controlled statement needs a '{ ... }' block; [help] enclose the controlled statement in braces"},
     {.ParserErrForeignFunctionKeyword,             "parser_err_foreign_function_keyword",               .Error,   "'{tok}' does not declare a function in Swag; [help] write 'func name(parameters)->ReturnType' for a function declaration"},

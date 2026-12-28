@@ -59,12 +59,120 @@ private func matchRangeCaptures(body: *Body, lambda: NodeId, captured: [..] cons
     return target.name != 0 and (scalar.name == 0 or source.name != 0)
 }
 
-// Probe exactly the affine form shared with #gpu. An unsupported body or an older
-// runtime keeps the ordinary range without a device diagnostic or any extra reads.
-func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)->IrValue
+// Probe the typed native closure first. Only total, independent u32 maps may
+// generate a second implementation. A failed match emits no shader or diagnostic.
+private enum AutoOperand: u8
+{
+    Invalid
+    Literal
+    Scalar
+    Element
+}
+
+private struct AutoMap
+{
+    index, source, scalar: NameId
+    locals: HashTable!{NameId, bool}
+}
+
+private func autoOperand(body: *Body, node: NodeId, map: *AutoMap, depth = 0_u32)->AutoOperand
+{
+    if depth >= 64
+    {
+        return .Invalid
+    }
+
+    let tree = body.tree()
+    var literal: Operand
+    if coefficient(body, node, ref literal)
+    {
+        return .Literal
+    }
+
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        return autoOperand(body, tree.child(node, Slot.ParenExpr.Value), map, depth + 1)
+
+    case .Identifier:
+        if map.locals.contains(body.nameOf(node))
+        {
+            return .Element
+        }
+
+        return map.scalar != 0 and named(body, node, map.scalar) ? AutoOperand.Scalar : AutoOperand.Invalid
+
+    case .IndexExpr:
+        if named(body, tree.child(node, Slot.IndexExpr.Value), map.source) and
+           named(body, tree.child(node, Slot.IndexExpr.Index), map.index)
+        {
+            return .Element
+        }
+
+    case .BinaryExpr:
+        let op = body.operatorOf(node)
+        if tree.node(node).modifiers != 0 or (op != .SymAmpersand and op != .SymPipe and op != .SymCircumflex)
+        {
+            return .Invalid
+        }
+
+        let a = autoOperand(body, tree.child(node, Slot.BinaryExpr.Left), map, depth + 1)
+        let b = autoOperand(body, tree.child(node, Slot.BinaryExpr.Right), map, depth + 1)
+        if a == .Invalid or b == .Invalid or (a == .Literal and b == .Literal)
+        {
+            return .Invalid
+        }
+
+        return a == .Element or b == .Element ? AutoOperand.Element : AutoOperand.Scalar
+
+    default:
+        return .Invalid
+    }
+
+    return .Invalid
+}
+
+private func matchesAutoMap(body: *Body, bindings: [..] const NodeId, expression: NodeId, target, index, source, scalar: NameId)->bool
+{
+    let tree = body.tree()
+    var map  = AutoMap{index, source, scalar}
+    for node in bindings
+    {
+        if tree.kindOf(node) != .SingleVarDecl or
+           tree.node(node).flags != NodeFlag.VarLet or
+           tree.node(node).modifiers != 0
+        {
+            return false
+        }
+
+        // Every inferred local must depend on an input element, so it remains
+        // u32 even when combined with an unsuffixed integer literal.
+        let name = body.program.nameOf(body.unit, tree.child(node, Slot.SingleVarDecl.Name))
+        let type = tree.child(node, Slot.SingleVarDecl.Type)
+        let init = tree.child(node, Slot.SingleVarDecl.Init)
+        if name == 0 or
+           name == target or
+           name == index or
+           name == scalar or
+           name == source or
+           map.locals.contains(name) or
+           (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32)) or
+           init == 0 or
+           autoOperand(body, init, ref map) != .Element
+        {
+            return false
+        }
+
+        map.locals.add(name, true)
+    }
+
+    return autoOperand(body, expression, ref map) == .Element
+}
+
+func tryAutoRange(body: *Body, node, lambda: NodeId, low, high: Operand, captured: [..] const Operand)->IrValue
 {
     var target, source, second, scalar: RangeCapture
-    if captured.count != 1 or not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar)
+    if not matchRangeCaptures(body, lambda, captured, ref target, ref source, ref second, ref scalar) or second.name != 0
     {
         return NoValue
     }
@@ -76,21 +184,39 @@ func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured
     let names      = tree.childList(loop, Slot.ForStmt.Names)
     let inner      = tree.child(loop, Slot.ForStmt.Body)
     let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)
-    if names.count != 1 or statements.count != 1
+    if names.count != 1 or statements.count == 0
     {
         return NoValue
     }
 
     let iteration = program.nameOf(body.unit, names[0])
+    let store     = statements[statements.count - 1]
+    if not writesElement(body, store, target.name, iteration, false)
+    {
+        return NoValue
+    }
+
+    let transform  = source.name != 0
+    let bindings   = statements[until statements.count - 1]
+    let expression = tree.child(store, Slot.AssignStmt.Right)
     var base, factor: Operand
-    if not writesElement(body, statements[0], target.name, iteration, false) or
-       not matchFill(body, statements[0], iteration, ref base, ref factor)
+    if transform
+    {
+        if program.quiet != 0 or
+           program.machine.isDevice or
+           not matchesAutoMap(body, bindings, expression, target.name, iteration, source.name, scalar.name)
+        {
+            return NoValue
+        }
+    }
+    else if bindings.count != 0 or not matchFill(body, store, iteration, ref base, ref factor)
     {
         return NoValue
     }
 
     discard loadContext(program)
-    let symbol = program.find(runtimeScope(program), program.names.intern("__parallelTryAutoFill"))
+    let service = transform ? "__parallelTryAutoTransform" : "__parallelTryAutoFill"
+    let symbol  = program.find(runtimeScope(program), program.names.intern(service))
     if symbol == 0 or program.symbols[symbol].kind != .Function
     {
         return NoValue
@@ -105,7 +231,27 @@ func tryAutoFill(body: *Body, node, lambda: NodeId, low, high: Operand, captured
     }
 
     let inclusive = Operand.constant(Native.Bool, tree.node(node).flags & NodeFlag.ParallelInclusive != 0 ? 1 : 0)
-    let placed    = emitCall(body, .Call, targetOf(program, index), [values, low, high, base, factor, inclusive], Native.Bool, {}, node)
+    if transform
+    {
+        let input = convert(body, source.value, program.types.sliceOf(Native.U32, .Const), source.node)
+        if input.isError()
+        {
+            return NoValue
+        }
+
+        var inputs = KernelInputs{index: iteration, source: source.name, scalar: scalar.name}
+        let shader = rangeKernel(body, node, expression, bindings, target.name, ref inputs, false, false)
+        if shader.isError()
+        {
+            return NoValue
+        }
+
+        let argument = scalar.name == 0 ? Operand.constant(Native.U32, 0) : scalar.value
+        let result   = emitCall(body, .Call, targetOf(program, index), [shader, values, input, low, high, inclusive, argument], Native.Bool, {}, node)
+        return body.scalar(result)
+    }
+
+    let placed = emitCall(body, .Call, targetOf(program, index), [values, low, high, base, factor, inclusive], Native.Bool, {}, node)
     return body.scalar(placed)
 }
 

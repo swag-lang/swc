@@ -415,8 +415,11 @@ of simplicity when every useful helper needs an unchecked contract.
 - Tags: #optim #validate #robustness #concurrency #gpu
 - Evidence: `Swag.chooseCompute` accepts measured rates and explicit transfer and residency costs.
   Pixel ImageBatch exposes it through an opt-in profile and trace. A separate opt-in profile enables
-  unqualified proven affine fills, with `#cpu` bypassing selection. A bounded scope reuses a GPU device
-  and caches deterministic startup failures. The loop default without a profile remains CPU.
+  unqualified proven affine fills. `Swag.setParallelComputeProfile` also covers exact pointwise
+  unsigned maps that copy or combine one disjoint input and an optional scalar with bitwise operations.
+  `#cpu` bypasses selection. A bounded scope reuses the device and exact cached pipelines and remembers
+  deterministic startup failures. A placement trace reports the reason, an attempted provider and any
+  fallback error. The loop default without a profile remains CPU.
 - Next: combine measured chain and affine workloads with runtime CPU profiling. Learn rates from
   completed work and extend the no-probe and fallback checks to other provable kernel shapes.
 - Estimate setup, pipeline misses, transfer bytes and bandwidth, submission, work and final wait. Account

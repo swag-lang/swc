@@ -97,10 +97,17 @@ private func parallelTransformTyped!{T}(device: IDevice, kernel: *const Swag.Sha
                                        source: [..] const T, first: u32, scalar: T) fail
     where waits
 {
-    let count = cast(u32, values.count)
     var compute: ComputeContext
     try compute.open(device)
     defer compute.close()
+    try parallelTransformWithContext(ref compute, kernel, values, source, first, scalar)
+}
+
+func parallelTransformWithContext!{T}(compute: *ComputeContext, kernel: *const Swag.Shader.Code, values: [..] T,
+                                     source: [..] const T, first: u32, scalar: T) fail
+    where waits
+{
+    let count = cast(u32, values.count)
     if kernel.constantSize == #sizeof(ParallelTransformPush!{T})
     {
         let bind = func|count, first|(source: Canvas.ConstElements!{T}, target: Canvas.Elements!{T})->ParallelTransformPush!{T}
@@ -383,6 +390,7 @@ func parallelSumHardware(source: [..] const u32)->u64 fail
     Swag.registerParallelAutoFillProvider(ref parallelAutoFill, ref parallelAutoFillState)
     Swag.registerParallelKernelProvider(ref parallelKernelHardware)
     Swag.registerParallelTransformProvider(ref parallelTransformHardware)
+    Swag.registerParallelAutoTransformProvider(ref parallelAutoTransform, ref parallelAutoTransformState)
     Swag.registerParallelBinaryTransformProvider(ref parallelBinaryTransformHardware)
     Swag.registerParallelFloatTransformProvider(ref parallelFloatTransformHardware)
     Swag.registerParallelGridProvider(ref parallelGridHardware)

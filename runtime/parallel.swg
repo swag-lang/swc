@@ -1506,20 +1506,113 @@ public func registerParallelAutoFillProvider(provider: ParallelFillProvider, sta
     g_ParallelAutoFillStatus = status
 }
 
-private var g_ParallelFillProfile: ComputeProfile
-private var g_ParallelFillProfileEnabled: AtomicValue!{u32}
+private enum ParallelProfileMode: u32
+{
+    Disabled
+    Fill
+    Generated
+}
+
+private var g_ParallelProfile: ComputeProfile
+private var g_ParallelProfileMode: AtomicValue!{u32}
 
 // Installs a measured profile for automatic placement of independent affine u32 fills.
 // This affects eligible unqualified parallel loops. Pass null to restore the CPU default.
 public func setParallelFillProfile(profile: maybe *const ComputeProfile)
 {
+    configureParallelProfile(profile, .Fill)
+}
+
+// Installs a measured profile for automatic placement of proven independent parallel loops.
+// The profile covers affine fills and eligible generated maps. Pass null to restore the CPU default.
+public func setParallelComputeProfile(profile: maybe *const ComputeProfile)
+{
+    configureParallelProfile(profile, .Generated)
+}
+
+private func configureParallelProfile(profile: maybe *const ComputeProfile, mode: ParallelProfileMode)
+{
     g_ParallelComputeLock.lock()
     defer g_ParallelComputeLock.unlock()
     if let settings = profile
     {
-        g_ParallelFillProfile = deref settings
+        g_ParallelProfile = deref settings
+        g_ParallelProfileMode.store(cast(u32, mode))
     }
-    g_ParallelFillProfileEnabled.store(profile != null ? 1 : 0)
+    else
+    {
+        g_ParallelProfileMode.store(cast(u32, ParallelProfileMode.Disabled))
+    }
+}
+
+// Records the last compiler-proven loop evaluated for automatic placement on this thread.
+public struct ParallelPlacementTrace
+{
+    public readonly
+    {
+        decided:    bool              // A recognized loop reported a placement.
+        decision:   ComputeDecision
+        attempted:  bool              // The provider was called for this loop.
+        gpuFailure: Error             // The provider's typed error when this loop fell back.
+        sourceFile: string = ""       // From the generated shader, if available.
+        sourceLine: u32
+        sourceColumn: u32
+    }
+}
+
+tls private var g_ParallelPlacementTrace: maybe *ParallelPlacementTrace
+
+// Reports the final eligible loop in the synchronous body. A nested trace restores its parent
+// on return. Unrecognized or explicitly placed loops do not write an Auto decision.
+public func traceParallelPlacement(trace: *ParallelPlacementTrace, body: func||() fail) fail
+{
+    deref trace = {}
+    let previous = g_ParallelPlacementTrace
+    g_ParallelPlacementTrace = trace
+    defer g_ParallelPlacementTrace = previous
+    try body()
+}
+
+private func beginParallelPlacementTrace(shader: maybe *const ShaderCode = null)->maybe *ParallelPlacementTrace
+{
+    let trace = g_ParallelPlacementTrace
+    if trace
+    {
+        deref trace = {decided: true, decision: {.Cpu, .NoProfile}}
+        if shader
+        {
+            trace.sourceFile = shader.sourceFile
+            trace.sourceLine = shader.sourceLine
+            trace.sourceColumn = shader.sourceColumn
+        }
+    }
+
+    return trace
+}
+
+private func parallelHardwareDecision(profile: *const ComputeProfile, state: ParallelAutoFillState,
+                                      count, inputBytes: u64)->ComputeDecision
+{
+    if state == .Unavailable
+    {
+        return {.Cpu, .GpuFailed}
+    }
+
+    let outputBytes = count * #sizeof(u32)
+    let work = ComputeWork{nativeUnits: count, gpuUnits: count, uploadBytes: inputBytes, downloadBytes: outputBytes,
+                           deviceBytes: inputBytes + outputBytes * 2, pipelineMisses: state == .PipelineReady ? 0 : 1,
+                           deviceOpen: state != .Cold, gpuLegal: true}
+    return chooseCompute(.Auto, work, profile)
+}
+
+private func recordParallelFailure(trace: maybe *ParallelPlacementTrace, error: any)
+{
+    if trace
+    {
+        trace.decision.placement = .Cpu
+        trace.decision.reason = .GpuFailed
+        trace.gpuFailure.capture(error)
+    }
 }
 
 private func parallelComputeEnd(count, begin, end: u64, inclusive: bool)->u64 fail
@@ -1576,54 +1669,57 @@ internal func __parallelFill(values: [..] u32, begin, end: u64, base, factor: u3
 #[Swag.NoDoc]
 internal func __parallelTryAutoFill(values: [..] u32, begin, end: u64, base, factor: u32, inclusive: bool)->bool
 {
-    if g_ParallelFillProfileEnabled.load() == 0 or __isInterpreted != 0
+    let trace = beginParallelPlacementTrace()
+    if g_ParallelProfileMode.load() == 0
     {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
         return false
     }
 
     var boundError: Error
     let past = catch parallelComputeEnd(values.count, begin, end, inclusive) into boundError orelse begin
-    if not boundError.isEmpty()
+    if not boundError.isEmpty() or (past != begin and cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max)
     {
+        if trace { trace.decision.reason = .Unsupported }
         return false
     }
     if past == begin
     {
+        if trace { trace.decision.reason = .SmallHostWork }
         return true
-    }
-    if cast(u64, factor) * (past - 1) + cast(u64, base) > U32.Max
-    {
-        return false
     }
 
     g_ParallelComputeLock.lock()
-    let profile = g_ParallelFillProfile
+    let profile = g_ParallelProfile
     let provider = g_ParallelAutoFillProvider orelse g_ParallelFillProvider
     let status = g_ParallelAutoFillStatus
-    let enabled = g_ParallelFillProfileEnabled.load() != 0
+    let enabled = g_ParallelProfileMode.load() != 0
     g_ParallelComputeLock.unlock()
     if not enabled or not provider
     {
+        if trace and enabled { trace.decision.reason = .Unsupported }
         return false
     }
 
     let state: ParallelAutoFillState = status ? status() : .Cold
-    if state == .Unavailable
+    let decision = parallelHardwareDecision(ref profile, state, past - begin, 0)
+    if trace
+    {
+        trace.decision = decision
+        trace.attempted = decision.placement == .Gpu
+    }
+    if decision.placement != .Gpu
     {
         return false
     }
 
-    let count = past - begin
-    let bytes = count * #sizeof(u32)
-    let work = ComputeWork{nativeUnits: count, gpuUnits: count, downloadBytes: bytes,
-                           deviceBytes: bytes * 2, pipelineMisses: state == .PipelineReady ? 0 : 1,
-                           deviceOpen: state != .Cold, gpuLegal: true}
-    if chooseCompute(.Auto, work, ref profile).placement != .Gpu
-    {
-        return false
-    }
     catch provider(values[begin until past], cast(u32, begin), base, factor) as error
     {
+        recordParallelFailure(trace, error)
         return false
     }
     return true
@@ -1710,6 +1806,91 @@ internal func __parallelTransform(kernel: *const ShaderCode, values: [..] u32, s
     }
 
     try provider(kernel, write, read, cast(u32, begin), scalar)
+}
+
+private alias ParallelAutoTransformStatus = func(*const ShaderCode)->ParallelAutoFillState
+private var g_ParallelAutoTransformProvider: maybe ParallelTransformProvider
+private var g_ParallelAutoTransformStatus: maybe ParallelAutoTransformStatus
+
+// Registers a distinct Auto entry so eligible maps can share a lazily opened device.
+#[Swag.NoDoc]
+public func registerParallelAutoTransformProvider(provider: ParallelTransformProvider, status: ParallelAutoTransformStatus)
+{
+    g_ParallelComputeLock.lock()
+    defer g_ParallelComputeLock.unlock()
+    g_ParallelAutoTransformProvider = provider
+    g_ParallelAutoTransformStatus = status
+}
+
+// The compiler only sends total pointwise maps. Failures leave the destination untouched,
+// so the native closure still observes the original inputs and lifetime.
+#[Swag.NoDoc]
+internal func __parallelTryAutoTransform(kernel: *const ShaderCode, values: [..] u32, source: [..] const u32,
+                                        begin, end: u64, inclusive: bool, scalar: u32)->bool
+{
+    let trace = beginParallelPlacementTrace(kernel)
+    const Enabled = cast(u32, ParallelProfileMode.Generated)
+    if g_ParallelProfileMode.load() != Enabled
+    {
+        return false
+    }
+    if __isInterpreted != 0
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    var boundError: Error
+    let past = catch parallelComputeEnd(Swag.min(values.count, source.count), begin, end, inclusive) into boundError orelse begin
+    if not boundError.isEmpty()
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+    if past == begin
+    {
+        if trace { trace.decision.reason = .SmallHostWork }
+        return true
+    }
+
+    let read = source[begin until past]
+    let write = values[begin until past]
+    catch checkParallelTransform(read, write) as error
+    {
+        if trace { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    g_ParallelComputeLock.lock()
+    let profile = g_ParallelProfile
+    let provider = g_ParallelAutoTransformProvider
+    let status = g_ParallelAutoTransformStatus
+    let enabled = g_ParallelProfileMode.load() == Enabled
+    g_ParallelComputeLock.unlock()
+    if not enabled or not provider or not status
+    {
+        if trace and enabled { trace.decision.reason = .Unsupported }
+        return false
+    }
+
+    let count = past - begin
+    let decision = parallelHardwareDecision(ref profile, status(kernel), count, count * #sizeof(u32))
+    if trace
+    {
+        trace.decision = decision
+        trace.attempted = decision.placement == .Gpu
+    }
+    if decision.placement != .Gpu
+    {
+        return false
+    }
+
+    catch provider(kernel, write, read, cast(u32, begin), scalar) as error
+    {
+        recordParallelFailure(trace, error)
+        return false
+    }
+    return true
 }
 
 private alias ParallelBinaryTransformProvider = func(*const ShaderCode, [..] u32, [..] const u32, [..] const u32, u32) fail

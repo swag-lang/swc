@@ -579,19 +579,33 @@ private impl ComputeContext
         where .pipelines keeps shader
     {
         let device = try .openedDevice()
-        for entry in .pipelines where entry.shader.constantSize == shader.constantSize and entry.shader.name == shader.name
+        let cached = .cachedPipeline(shader)
+        if cached.isValid()
         {
-            if Slice.equals(entry.shader.words, shader.words)
-            {
-                .counters.pipelineReuses += 1
-                return entry.pipeline
-            }
+            .counters.pipelineReuses += 1
+            return cached
         }
 
         let pipeline = try device.createComputePipeline({shaders: {compute: shader}})
         .pipelines.add({shader, pipeline})
         .counters.pipelinesCreated += 1
         return pipeline
+    }
+}
+
+internal impl ComputeContext
+{
+    // Tests whether the exact shader already has a pipeline without creating a device or command.
+    mtd const cachedPipeline(shader: *const Swag.ShaderCode)->PipelineHandle
+    {
+        for entry in .pipelines where entry.shader.constantSize == shader.constantSize and entry.shader.name == shader.name
+        {
+            if Slice.equals(entry.shader.words, shader.words)
+            {
+                return entry.pipeline
+            }
+        }
+        return {}
     }
 }
 

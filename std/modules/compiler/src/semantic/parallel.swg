@@ -112,11 +112,13 @@ func lowerParallelFor(body: *Body, node: NodeId)
         return
     }
 
-    // Only the unqualified one-dimensional form may opt in to an automatic fill.
+    // Only the unqualified one-dimensional form may opt in to an automatic fill or map.
     // Keep the native closure and its original captured place for either outcome.
-    let candidate = dimensions == 0 and
-                    flags & NodeFlag.ParallelCpu == 0 and
-                    tree.childList(lambda, Slot.ClosureExpr.Captures).count == 1
+    let captureCount = tree.childList(lambda, Slot.ClosureExpr.Captures).count
+    let candidate    = dimensions == 0 and
+                       flags & NodeFlag.ParallelCpu == 0 and
+                       captureCount >= 1 and
+                       captureCount <= 3
     var captured: Array!{Operand}
     let closure = candidate ? evaluateLambda(body, lambda, Native.Invalid, ref captured)
                   : width == NoValue ? evaluateValue(body, lambda)
@@ -129,7 +131,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
     var done = NoValue
     if candidate
     {
-        let placed = tryAutoFill(body, node, lambda, low, high, captured.toSlice())
+        let placed = tryAutoRange(body, node, lambda, low, high, captured.toSlice())
         if placed != NoValue
         {
             let native = body.builder.addBlock()

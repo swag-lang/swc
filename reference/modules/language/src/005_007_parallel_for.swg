@@ -67,19 +67,26 @@ The placement spelling also works with the fallible forms.
 }
 
 /**
-# Automatic Placement of an Affine Fill
+# Automatic Placement of an Independent Map
 
-Without a profile, an unqualified loop runs on the CPU. To let the runtime
-consider a GPU for a numeric range, install measured rates with
-'Swag.setParallelFillProfile(ref profile)'. This copies a 'Swag.ComputeProfile'
-for the whole process. Pass 'null' to return to the default.
+Without a profile, an unqualified loop runs on the CPU. Install measured rates
+with 'Swag.setParallelComputeProfile(ref profile)' to consider a GPU. This
+copies a 'Swag.ComputeProfile' for the whole process. Pass 'null' to restore the
+CPU default. 'Swag.setParallelFillProfile' enables the same policy for affine
+fills alone.
 
-The eligible loop captures one fixed array of 'u32' by reference. Its only
-statement assigns 'base + factor * cast(u32, i)' to 'values[i]', with both
-coefficients written as literals. Other bodies continue to run on the CPU.
-The runtime compares the estimated costs, including setup and readback.
+An eligible affine fill assigns 'base + factor * cast(u32, i)' to the
+reference-captured 'values[i]' of a fixed 'u32' array, using two literal
+coefficients. A pointwise map can read 'source[i]' from one disjoint
+'const' array and assign to 'values[i]'. Its expression may copy the value
+or use the bitwise operators '&', '^' and '|', optionally with literals or a
+value capture of type 'u32'. These operations have a result for every input.
+
+The runtime compares costs including setup, input upload and readback.
 A missing provider or a failed device attempt runs the original CPU loop.
-The range bounds and captures are evaluated only once.
+The range bounds and captures are evaluated once. Wrap calls in
+'Swag.traceParallelPlacement' to inspect the last eligible loop's decision,
+source when present, and any typed error that caused a retry on CPU.
 */
 #test
 {

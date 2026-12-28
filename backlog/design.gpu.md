@@ -89,8 +89,10 @@ The shared GPU architecture and its validation are documented in the [GPU design
 
 - Tags: #feature #test #validate #robustness #gpu #tooling
 - Evidence: Pixel batches report requested and actual target, reason, device, transfer bytes, dispatches,
-  barriers, submissions, waits and pipeline activity. The image benchmark contains commands and the
-  first native Windows inversion measurements.
+  barriers, submissions, waits and pipeline activity. Named synchronous dispatch identifies the
+  shader's source, adapter, stage and per-call transfer and command counts. Eligible portable loops
+  expose their cost choice and typed fallback error through `Swag.traceParallelPlacement`. The image
+  benchmark includes native Windows inversion and resident-chain measurements.
 - Next: include kernel source, device capabilities, per-resource barriers and the stage timing in a
   trace shared by the synchronous and resident paths. Expose runtime inspection through typed
   Core.Commands operations.

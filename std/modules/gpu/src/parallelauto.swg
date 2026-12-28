@@ -51,9 +51,10 @@ public func parallelAutoComputeStats()->ParallelAutoComputeStats
 }
 
 
-// Shares a lazily opened device and its cached affine-fill pipeline over one synchronous scope.
+// Shares a lazily opened device and its cached pipelines over one synchronous scope.
 //
-// Auto fills use this scope when [[Swag.setParallelFillProfile]] selects hardware. A scope belongs
+// Portable loops use this scope when [[Swag.setParallelComputeProfile]] or
+// [[Swag.setParallelFillProfile]] selects hardware. A scope belongs
 // to the calling thread. An owned scope keeps its first chosen adapter or its startup error.
 // Start a new scope to probe again. A supplied hardware device is borrowed until the body returns;
 // keep it open and use it only from this thread while the scope is active.
@@ -96,7 +97,7 @@ func withParallelAutoScope(acquire: func||()->ParallelAutoLease fail, body: func
 
 private impl ParallelAutoScope
 {
-    mtd const state()->Swag.ParallelAutoFillState
+    mtd const state(shader: maybe *const Swag.Shader.Code = null)->Swag.ParallelAutoFillState
     {
         if not .startupError.isEmpty()
         {
@@ -104,7 +105,8 @@ private impl ParallelAutoScope
         }
         if .device
         {
-            return .compute.stats().pipelinesCreated != 0 ? .PipelineReady : .DeviceReady
+            let ready = shader ? .compute.cachedPipeline(shader).isValid() : .compute.stats().pipelinesCreated != 0
+            return ready ? .PipelineReady : .DeviceReady
         }
         return .Cold
     }
@@ -162,6 +164,28 @@ func parallelAutoFillState()->Swag.ParallelAutoFillState
     if let session = ActiveParallelAutoScope
     {
         return session.state()
+    }
+    return .Cold
+}
+
+func parallelAutoTransform(shader: *const Swag.Shader.Code, values: [..] u32, source: [..] const u32,
+                           first: u32, scalar: u32) fail
+{
+    if let session = ActiveParallelAutoScope
+    {
+        try session.prepare()
+        try parallelTransformWithContext(ref session.compute, shader, values, source, first, scalar)
+        return
+    }
+
+    try parallelTransformHardware(shader, values, source, first, scalar)
+}
+
+func parallelAutoTransformState(shader: *const Swag.Shader.Code)->Swag.ParallelAutoFillState
+{
+    if let session = ActiveParallelAutoScope
+    {
+        return session.state(shader)
     }
     return .Cold
 }

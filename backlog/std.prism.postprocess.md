@@ -506,9 +506,17 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 ### std.prism.postprocess.033 — Avoid excess source filtering on odd-sized windows
 
 - Tags: #optim #validate #gpu #rendering #3d
-- Next: Time postsource.swg at 3840×2160, 3841×2160, 3840×2161 and 3841×2161. Compare the two
-  odd-size kernels with a shared-footprint reduction. Include tiny axes, clipped workgroups and live
-  resizing.
+- Next: Measure the fixed-tap shader on hardware and check texture activity during live resizes.
+  Compare shared-footprint reduction again if it can save GPU time across several odd parities.
+- Progress: An odd source uses a fragment variant with fixed loop bounds for its parity. The
+  general filter remains active on even extents, one-pixel axes and while the odd pipeline cooks.
+- Validation: In 33 alternating warmed Lavapipe pairs at 3840×2160, 3841×2160, 3840×2161 and
+  3841×2161, isolated source medians in milliseconds were 51.51 → 48.05, 82.01 → 67.76,
+  85.17 → 69.33 and 105.18 → 84.86. For the last size, p95 fell from 133.56 to 99.16 ms.
+  Output texels were bit-identical at all four sizes and four smaller extents using dark fields,
+  repeated highlights and HDR corner impulses. A gated cook also preserved the exact filter
+  output through both odd axes and one-pixel inputs, without a blocking pipeline compile.
+  A tiled compute prototype improved only the both-odd case in the same software driver.
 - Evidence: The current full-size cases use 13, 18, 18 and 25 bilinear samples per reduced texel
   respectively. Logical samples rise from 26.96 to 51.84 million across these sizes.
 - Done when: Publish GPU time, instructions and texture activity for all four parities. Match border

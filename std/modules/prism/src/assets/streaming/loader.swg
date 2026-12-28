@@ -341,6 +341,13 @@ enum RequestState
     Failed       // It could not be read or decoded; [[Prism.Streaming.Loader.error]] says why.
 }
 
+internal enum MeshBoundsInput
+{
+    None
+    Geometry
+    Cooked
+}
+
 // Describes a request given to [[Prism.Streaming.Loader.request]].
 struct RequestDesc
 {
@@ -364,6 +371,7 @@ struct RequestDesc
     profileType:  ProfileAssetType = .Unspecified
     cookMemory:   Shared!{Cook.MemoryCharge}
     decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
+    meshBounds:   MeshBoundsInput
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -469,6 +477,8 @@ struct LoadEntry
     work:               Work
     source:             maybe ISource
     decode:             maybe func||(*DecodeContext) fail
+    meshBounds:         MeshBoundsInput
+    drawBounds:         Array!{WorldBox}
     key:                u64
     content:            Hash.Md5.Digest
     keyedByContent:     bool
@@ -903,6 +913,20 @@ impl Loader
         return resultOf(entry)
     }
 
+    // Returns the bounds prepared for one part of a ready mesh delivery, valid until the request is released.
+    internal mtd meshDrawBounds(request: Request, part = 0_u64)->maybe *const WorldBox
+    {
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        if entry and .stateFor(entry, request) == .Ready and part < entry.drawBounds.count
+        {
+            return ref entry.drawBounds[part]
+        }
+
+        return null
+    }
+
     // Copies the receipt from a ready decode independently of its payload and ticket.
     internal mtd publication(request: Request)->Cook.Publication
     {
@@ -1240,6 +1264,7 @@ private impl Loader
         let entry = .newEntry()
         entry.source                   = desc.source
         entry.decode                   = desc.decode
+        entry.meshBounds               = desc.meshBounds
         entry.cookMemory               = desc.cookMemory
         entry.decodeFile               = desc.decodeFile
         entry.read.profileAsset        = desc.profileAsset
@@ -1540,6 +1565,7 @@ private impl Loader
         .chargeStaging(entry, 0, reserved: true)
         .releaseStaged(entry)
         entry.output.free()
+        entry.drawBounds.free()
         entry.publication = {}
         entry.cookMemory  = {}
         entry.decodeFile  = {}
@@ -2178,7 +2204,7 @@ private impl Loader
                 }
 
                 // Bytes with nothing to check, decode or inflate are the data as they land: no task runs.
-                if not entry.decode and
+                if not entry.decode and entry.meshBounds == .None and
                    not entry.read.chunks.count and
                    (entry.read.codec == .None or entry.read.decompressed)
                 {
@@ -2379,6 +2405,7 @@ private impl Loader
                                                             entry.read.chunks.count != 0}
         var inflated: StagingBlock
         var context:  DecodeContext
+        var drawBounds: Array!{WorldBox}
         context.entry           = entry
         context.loader          = me
         context.cookMemory      = entry.cookMemory
@@ -2437,6 +2464,12 @@ private impl Loader
                 {
                     entry.skipped = null
                     try decode(ref context)
+                }
+
+                if entry.meshBounds != .None and not entry.cancelled.isRaised() and not context.retryMemory
+                {
+                    let geometry = entry.decode ? context.output.toSlice() : input
+                    drawBounds = catch deliveryDrawBounds(geometry, entry.meshBounds) orelse Array!{WorldBox}{}
                 }
             } into error
             if not error.isEmpty()
@@ -2508,6 +2541,7 @@ private impl Loader
                     .chargeStaging(entry, entry.read.outputSize)
                 }
 
+                entry.drawBounds = #move drawBounds
                 .finishReady(entry)
             }
 

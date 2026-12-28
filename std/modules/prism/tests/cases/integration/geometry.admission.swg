@@ -40,6 +40,8 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     var bytes: Array!{u8}
     encodeGeometry(ref bytes, head, geometry)
     let level = bytes.toSlice()
+    var oldPack: Streaming.MemorySource
+    oldPack.add("classic.level", level)
 
     for pageFirst in [true, false]
     {
@@ -59,10 +61,8 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         let base = expect renderer.createGeometry(geometry)
         renderer.publishMeshLevel(mesh, 1, geometry, head, base)
 
-        let classicRequest = streaming.loader.request({decode: func|level|(context: *Streaming.DecodeContext)
-        {
-            context.output.add(level)
-        }})
+        let classicRequest = streaming.loader.request({source: ref oldPack, resource: "classic.level", size: level.count,
+                                                       meshBounds: .Geometry})
         mesh.levels[0].request = classicRequest
         streaming.owners.add(classicRequest.id(), 0)
         cluster.request = streaming.loader.request({decode: func|page|(context: *Streaming.DecodeContext)
@@ -70,6 +70,10 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
             context.output.add(page)
         }})
         streaming.loader.waitFor(classicRequest)
+        let loadedBounds = deref (unwrap streaming.loader.meshDrawBounds(classicRequest))
+        let expected = geometry.drawBounds()
+        Swag.require(loadedBounds.center == expected.center and loadedBounds.extent == expected.extent)
+        Swag.require(streaming.loader.data(classicRequest) == level)
         streaming.loader.waitFor(cluster.request)
         let classicBytes = geometry.byteCount()
         let room = pageFirst ? classicBytes + cluster.poolBytes() : Math.max(classicBytes, cluster.poolBytes())
@@ -164,6 +168,8 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         {
             expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
             Swag.require(mesh.resident == 0 and mesh.uploadSequence == 0)
+            let uploaded = renderer.meshLevels[renderer.primitives[mesh.primitive].levelFirst].drawBounds
+            Swag.require(uploaded.center == loadedBounds.center and uploaded.extent == loadedBounds.extent)
         }
         else
         {
@@ -1057,7 +1063,7 @@ func checkLateVisibleBase(preparedBatches: u32)
     let denials = device.stats().budgetDenials
 
     let background = ref streaming.meshes[0]
-    let first = streaming.loader.request({source: ref source, resource: "large", size: largeBytes.count, priority: 1})
+    let first = streaming.loader.request({source: ref source, resource: "large", size: largeBytes.count, priority: 1, meshBounds: .Geometry})
     streaming.active.add(0)
     streaming.owners.add(first.id(), 0)
     background.request  = first
@@ -1078,7 +1084,7 @@ func checkLateVisibleBase(preparedBatches: u32)
                  "the first staging slice must fit beside the destination")
 
     let foreground = ref streaming.meshes[1]
-    let second = streaming.loader.request({source: ref source, resource: "small", size: smallBytes.count, priority: 2})
+    let second = streaming.loader.request({source: ref source, resource: "small", size: smallBytes.count, priority: 2, meshBounds: .Geometry})
     streaming.active.add(1)
     streaming.owners.add(second.id(), 1)
     foreground.request  = second
@@ -1098,6 +1104,9 @@ func checkLateVisibleBase(preparedBatches: u32)
         discard expect renderer.serviceStreaming()
         return background.whole
     })
+    let bounds = renderer.primitives[0].drawBounds
+    let expected = large.drawBounds()
+    Swag.require(bounds.center == expected.center and bounds.extent == expected.extent)
     Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
     Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
     gpu.destroyBuffer(filler)

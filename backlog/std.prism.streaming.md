@@ -1208,24 +1208,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.streaming.097
 
 
-### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
-
-- Tags: #optim #gpu #3d #streaming
-- Evidence: when a mesh delivery becomes drawable, Vulkan
-  publication scans every vertex to compute draw bounds on
-  the device thread. This also happens after an asynchronous
-  upload. The service clock is checked between deliveries,
-  so one large mesh can exceed that window on its own.
-- Next: time the bounds scan separately from allocations and
-  traced proxy staging on a cold large mesh. Carry the bounds
-  of the delivered vertex stream from the loader or cooker,
-  including when loading a pack written by an older version.
-- Done when: Vulkan publication avoids the full vertex scan
-  and draw occlusion still uses bounds covering the actual
-  delivered geometry.
-- Related: std.prism.streaming.003
-
-
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
 - Tags: #optim #concurrency #gpu #image #3d #streaming

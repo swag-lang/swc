@@ -449,3 +449,61 @@ using Core.Math, Core
     Swag.require(adapted.screenSpace.fogDrift.x == 0 and frozen.screenSpace.fogDrift.x == 0)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }
+
+
+// Clears one bank of a view-sized history so it participates in real GPU use and retirement.
+struct HistoryResizePass { image: GraphResource }
+
+impl IRenderPass for HistoryResizePass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginTexturePass({graph.texture(.image)}, {0.25, 0.125, 0.0625, 1})
+        commands.endPass()
+    }
+}
+
+func drawResizeHistory(gpu: IDevice, graph: *RenderGraph, width, height: u32)
+{
+    graph.begin()
+    let history = graph.createHistory("view history", {width, height, format: .Rgba16Float, mipmaps: false, renderable: true})
+    graph.write(graph.addPass("history"), history.current)
+    var clear = HistoryResizePass{history.current}
+    let recorders: [1] IRenderPass = [ref clear]
+    expect graph.execute(gpu, recorders)
+    for ticket in graph.submissions()
+    {
+        expect gpu.wait(ticket)
+    }
+}
+
+// Resizing one view while another keeps its 4K history releases the previous banks as soon
+// as their work completes. Measure the live Vulkan allocation rather than graph estimates.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if device.maxTextureDimension() < 3840
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var first, second: RenderGraph
+    defer first.release(gpu)
+    defer second.release(gpu)
+    drawResizeHistory(gpu, ref first, 3840, 2160)
+    drawResizeHistory(gpu, ref second, 3840, 2160)
+    let before = device.stats().usedBytes
+    drawResizeHistory(gpu, ref first, 2049, 1153)
+    let after = device.stats().usedBytes
+    const Saved = (3840_u64 * 2160 - 2049_u64 * 1153) * 2 * #sizeof(u64)
+    const Alignment = 2 * 1024 * 1024
+    Swag.require(after + Saved <= before + Alignment,
+                 Format.toString("resizing a completed history used % bytes, from % before resize", after, before))
+    drawResizeHistory(gpu, ref second, 3840, 2160)
+    Swag.require(device.stats().usedBytes <= after + Alignment)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}

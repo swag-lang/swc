@@ -55,7 +55,11 @@ func refuseFirstRecording(device: VkDevice, info: maybe *const VkCommandPoolCrea
         }
     }
 
+    // Hold the reusable slot until collection so the next batch has to create a pool.
     device.setTransferCapture(true)
+    expect gpu.writeBuffer(initial, 0, data)
+    device.sealStreamBatch()
+    let reused = device.latestTransferSequence()
     for ref upload in uploads
     {
         deref upload = expect gpu.createBuffer({size: data.count, usage: .Storage}, data)
@@ -86,7 +90,7 @@ func refuseFirstRecording(device: VkDevice, info: maybe *const VkCommandPoolCrea
         discard catch renderer.serviceStreaming()
         return Swag.atomicLoad(ref released) == 2 and not device.hasTransferWork()
     })
-    Swag.require(not device.hasTransferWork())
+    Swag.require(not device.hasTransferWork() and device.streamDone(reused))
     Swag.require(not device.streamDone(failed) and not device.streamDone(skipped))
     requireError(try renderer.serviceStreaming(), ResultError)
 

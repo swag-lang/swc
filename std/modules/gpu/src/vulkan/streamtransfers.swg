@@ -2,7 +2,7 @@
 
 using Core, Vulkan
 
-// Asset transfers use the graphics queue's ordering with their own recording pool and timeline.
+// Asset transfers use the graphics queue's ordering with their own recording pools and timeline.
 enum VulkanStreamCopyKind
 {
     Buffer
@@ -48,18 +48,24 @@ struct VulkanStreamChunk
     sequence: u64
 }
 
+struct VulkanStreamRecording
+{
+    pool:     VkCommandPool
+    commands: VkCommandBuffer
+}
+
 #[Swag.NoCopy]
 public struct VulkanStreamBatch
 {
-    device:   maybe *VulkanDevice
-    work:     Swag.Work
-    sequence: u64
+    device:    maybe *VulkanDevice
+    work:      Swag.Work
+    sequence:  u64
     submitted: bool     // Read by the owner after the recording work returns.
-    pool:     VkCommandPool
-    commands: VkCommandBuffer
-    copies:   Array!{VulkanStreamCopy}
-    releases: Array!{func||()}
-    payloads: Array!{Array!{u8}}
+    recording: u32
+    commands:  VkCommandBuffer
+    copies:    Array!{VulkanStreamCopy}
+    releases:  Array!{func||()}
+    payloads:  Array!{Array!{u8}}
 }
 
 impl VulkanStreamBatch
@@ -91,11 +97,8 @@ impl VulkanStreamBatch
 
     mtd record() fail
     {
-        let vk       = unwrap .device
-        let poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, queueFamilyIndex: vk.queues[0].family}
-        try check(vk.vkd.vkCreateCommandPool(vk.device, ref poolInfo, null, ref .pool), "vkCreateCommandPool")
-        let allocation = VkCommandBufferAllocateInfo{commandPool: .pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
-        try check(vk.vkd.vkAllocateCommandBuffers(vk.device, ref allocation, ref .commands), "vkAllocateCommandBuffers")
+        let vk    = unwrap .device
+        .commands = try vk.prepareStreamRecording(.recording)
         let begin = VkCommandBufferBeginInfo{flags: .VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT}
         try check(vk.vkd.vkBeginCommandBuffer(.commands, ref begin), "vkBeginCommandBuffer")
         .barrier()
@@ -204,11 +207,6 @@ impl VulkanStreamBatch
         {
             release()
         }
-
-        if .pool != cast(VkCommandPool, 0)
-        {
-            .device!.vkd.vkDestroyCommandPool(.device.device, .pool, null)
-        }
     }
 }
 
@@ -279,6 +277,10 @@ impl VulkanDevice
                 return
             }
 
+            let slot = Swag.trailingZeros(~.streamRecordingsBusy)
+            Swag.assert(slot < StreamBatchesInFlight)
+            .streamRecordingsBusy |= 1_u32 << slot
+            batch.recording = slot
             .streamBatches.add(batch)
             if not .streamExecutor.isStarted()
             {
@@ -301,6 +303,26 @@ impl VulkanDevice
             },
                               executor: ref .streamExecutor)
         }
+    }
+
+    // The recording worker prepares the slot reserved by the owner after its previous use retired.
+    private mtd prepareStreamRecording(slot: u32)->VkCommandBuffer fail
+    {
+        let recording = ref .streamRecordings[slot]
+        if recording.pool != cast(VkCommandPool, 0)
+        {
+            try check(.vkd.vkResetCommandPool(.device, recording.pool, cast(VkCommandPoolResetFlags, 0)), "vkResetCommandPool")
+            return recording.commands
+        }
+
+        var created: VulkanStreamRecording
+        let poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, queueFamilyIndex: .queues[0].family}
+        try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref created.pool), "vkCreateCommandPool")
+        defer #fail .vkd.vkDestroyCommandPool(.device, created.pool, null)
+        let allocation = VkCommandBufferAllocateInfo{commandPool: created.pool, level: .VK_COMMAND_BUFFER_LEVEL_PRIMARY, commandBufferCount: 1}
+        try check(.vkd.vkAllocateCommandBuffers(.device, ref allocation, ref created.commands), "vkAllocateCommandBuffers")
+        deref recording = created
+        return created.commands
     }
 
     // Submits the recorded batch as soon as the worker finishes it.
@@ -574,7 +596,7 @@ impl VulkanDevice
     // Returns the last transfer ticket recorded by this device.
     public mtd const latestTransferSequence()->u64 => .streamSequence
 
-    // Returns the recordings available for reuse after retirement.
+    // Returns the retired batches awaiting release of their CPU payloads.
     public mtd const completedTransferRecordings()->u64 => .streamReleased.count
 
     // Reports a successfully completed transfer in the current scene's transfer sequence.
@@ -603,7 +625,7 @@ impl VulkanDevice
     }
 
     // Retires asset batches independently of the graphics frame timeline.
-    // Release CPU leases and command pools on the worker.
+    // Recycles recording slots after the fence and releases CPU leases on a worker.
     public mtd collectStreamTransfers()
     {
         var complete: u64
@@ -654,6 +676,7 @@ impl VulkanDevice
             }
 
             .streamRetired = batch.sequence
+            .streamRecordingsBusy &= ~(1_u32 << batch.recording)
             .streamBatches.removeAtOrdered(0)
 
             if draining
@@ -714,7 +737,14 @@ impl VulkanDevice
         {
             let wait = VkSemaphoreWaitInfo{semaphoreCount: 1, pSemaphores: ref .streamTimeline,
                                            pValues: ref .streamSubmitted}
-            let status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
+            var status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
+            while status != .VK_SUCCESS and status != .VK_ERROR_DEVICE_LOST
+            {
+                // A failed wait does not release the command pools or the leases the GPU still uses.
+                Threading.Thread.sleep(1_ms)
+                status = .vkd.vkWaitSemaphores(.device, ref wait, Swag.U64.Max)
+            }
+
             .observeStatus(status, "vkWaitSemaphores (stream)", 0, .streamSubmitted)
             if status == .VK_SUCCESS
             {
@@ -743,5 +773,14 @@ impl VulkanDevice
 
         .streamBatches.clear()
         .streamReleased.clear()
+        .streamRecordingsBusy = 0
+    }
+
+    mtd destroyStreamRecordings()
+    {
+        for recording in .streamRecordings where recording.pool != cast(VkCommandPool, 0)
+        {
+            .vkd.vkDestroyCommandPool(.device, recording.pool, null)
+        }
     }
 }

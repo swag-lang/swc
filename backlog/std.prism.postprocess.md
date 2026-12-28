@@ -365,6 +365,14 @@ Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, rend
 - Next: Trace graph resource lifetimes, aliasing, allocation peaks and retained history banks. Open
   two 4K views, hide one, resize repeatedly through odd sizes and 8K, then release both. Run with
   bloom, shutter and defocus separately and together under a constrained heap.
+- Progress: A resized view retains replaced history images through the latest accepted work on
+  each queue. The graph polls those tickets before allocating replacements and after submission.
+  It can release a completed size on the resize frame and keeps images across arbitrarily long
+  in-flight gaps without waiting for later frames.
+- Validation: With two 4K RGBA16F history pairs on Lavapipe, resizing one to 2049×1153 drops
+  live allocation from 257.19 to 166.89 MiB after the resize completes. The previous behavior
+  used 293.45 MiB at that point, retaining both replaced 4K images. Recording tests hold two
+  queues across four further frames and release only after both old tickets complete.
 - Evidence: At 3840×2160 one RGBA16F surface is 63.28 MiB. Logical DoF resources total 159.44 MiB
   and shutter resources 63.53 MiB before lifetime reuse. These sizes do not establish peak
   residency.

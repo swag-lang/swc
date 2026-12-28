@@ -360,7 +360,7 @@ struct RetiredTexture
 {
     texture:     TextureHandle
     descriptors: GraphDescriptors
-    frame:       u64
+    uses:        [3] SubmitTicket
 }
 
 // The textures whose contents follow one view, including retired sizes still in flight.
@@ -370,6 +370,7 @@ internal struct RenderGraphHistories
     histories: Array!{GraphHistory}
     retired:   Array!{RetiredTexture}
     frame:     u64
+    uses:      [3] SubmitTicket     // Last work accepted on each queue for this view.
 }
 
 internal impl RenderGraphHistories
@@ -379,6 +380,32 @@ internal impl RenderGraphHistories
         for ref history in .histories
         {
             history.valid = false
+        }
+    }
+
+    // A replacement may need memory before the next submission. Poll without waiting.
+    mtd collectResized(device: IDevice)
+    {
+        var index = 0_u64
+        while index < .retired.count
+        {
+            let retired = ref .retired[index]
+            var ready = true
+            for ticket in retired.uses where ticket.isValid() and not device.isComplete(ticket)
+            {
+                ready = false
+                break
+            }
+
+            if not ready
+            {
+                index += 1
+                continue
+            }
+
+            retired.descriptors.release(device)
+            device.destroyTexture(retired.texture)
+            .retired.removeAt(index)
         }
     }
 
@@ -401,6 +428,7 @@ internal impl RenderGraphHistories
 
         .histories.clear()
         .retired.clear()
+        .uses = [SubmitTicket{}, SubmitTicket{}, SubmitTicket{}]
     }
 }
 
@@ -777,7 +805,7 @@ impl RenderGraph
         {
             if history.textures[i].isValid()
             {
-                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], frame: .history.frame})
+                .retired.add(RetiredTexture{texture: history.textures[i], descriptors: #move history.descriptors[i], uses: .history.uses})
                 history.textures[i]    = {}
                 history.descriptors[i] = {}
             }
@@ -1052,6 +1080,7 @@ impl RenderGraph
         try .planHostReturns()
         .selectQueues(device.features())
         try .cullPasses()
+        .history.collectResized(device)
         try .compile(device)
         .startTicks = Time.monotonicTicks()
         let listCount = .layoutLists()
@@ -2007,6 +2036,8 @@ private impl RenderGraph
             let timings   = .listTimings.toSlice()[firstList until firstList + .submitted.count]
             let ticket    = try device.submit(SubmitDesc{queue: queue, lists: .submitted.toSlice(), waits: .waitTickets.toSlice(), timings: timings})
             .tickets.add(ticket)
+            // Keep the accepted work even if a later submission fails.
+            .history.uses[cast(u32, ticket.queue)] = ticket
             for pass in index until last + 1
             {
                 .passTickets[pass] = ticket
@@ -2531,8 +2562,7 @@ private impl RenderGraph
         device.destroyBuffer(pooled.buffer)
     }
 
-    // Destroys the pooled resources and histories that no recent frame used, such as those of a
-    // previous size, and the textures of resized histories once no frame in flight reads them.
+    // Destroys pooled resources and history banks that recent frames did not use.
     mtd trimPool(device: IDevice)
     {
         var index = 0_u64
@@ -2611,19 +2641,6 @@ private impl RenderGraph
             }
         }
 
-        index = 0
-        while index < .retired.count
-        {
-            if .history.frame - .retired[index].frame >= RetainFrames
-            {
-                .retired[index].descriptors.release(device)
-                device.destroyTexture(.retired[index].texture)
-                .retired.removeAt(index)
-            }
-            else
-            {
-                index += 1
-            }
-        }
+        .history.collectResized(device)
     }
 }

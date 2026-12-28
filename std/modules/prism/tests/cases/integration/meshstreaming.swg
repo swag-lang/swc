@@ -585,3 +585,49 @@ func darkerPixels(image, reference: Pixel.Image, size: u32, step: u8)->u32
     Swag.require(stats.drawnTriangles > 0 and stats.drawnTriangles < plain.meshes[0].primitives[0].indices.count / 12)
     requireSameFrame(drawFrames(gpu, ref renderer, ref deferred, camera, target, 1), expected)
 }
+
+// A settled mesh replans its classic levels for a new cap without drawing another frame.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var files = documentFiles()
+    let path = writeSpheresDocument(ref files, 1, 3)
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let scene = expect Prism.Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    var renderer = streamingRenderer(gpu, ref scene, directory.toString())
+    renderer.setMeshLevelFade(0)
+    renderer.setMeshLevelError(0)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool
+    {
+        let stats = renderer.meshStreamingStats()
+        return stats.levels > 1 and stats.residentLevels == stats.levels
+    })
+
+    renderer.finishFrames()
+    let quiet = func|renderer = ref renderer|()->bool => not (expect renderer.serviceStreaming())
+    Threading.waitUntil("all geometry levels settle", quiet)
+    let fine = renderer.meshStreamingStats()
+    renderer.setMeshMemoryBudget(1)
+    Swag.require(expect renderer.serviceStreaming(), "the new mesh budget was ignored while idle")
+    Threading.waitUntil("optional classic levels retire without another draw", quiet)
+    let reduced = renderer.meshStreamingStats()
+    Swag.require(reduced.resident == 1 and reduced.residentLevels < fine.residentLevels)
+    Swag.require(reduced.evicted > fine.evicted)
+
+    renderer.setMeshMemoryBudget(fine.memoryBudget)
+    Swag.require(expect renderer.serviceStreaming())
+    Threading.waitUntil("the full geometry returns without another draw", quiet)
+    Swag.require(renderer.meshStreamingStats().residentLevels == fine.residentLevels,
+                 "a reopened mesh pack must replan detail without another draw")
+    Swag.require(renderer.isStreamingSettled())
+}

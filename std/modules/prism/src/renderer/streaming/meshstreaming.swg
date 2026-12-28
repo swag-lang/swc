@@ -570,10 +570,12 @@ internal impl MeshStreaming
             planner.headers.clear()
             planner.clusters.running = false
             planner.clearPlan()
-            planner.nextRequest  = 0
-            planner.nextDelivery = 0
-            planner.nextUpload   = 0
-            planner.nextCleanup  = 0
+            planner.appliedLayout    = planner.layoutRevision
+            planner.requestsToVisit = 0
+            planner.nextRequest     = 0
+            planner.nextDelivery    = 0
+            planner.nextUpload      = 0
+            planner.nextCleanup     = 0
         }
 
         .transfer.release()
@@ -1371,6 +1373,10 @@ internal impl MeshStreaming
 
         mesh.awaitingClusters = false
         mesh.stage = .Levels
+        if let planner = .planner
+        {
+            planner.layoutRevision += 1
+        }
 
         // The rotating demand slice may skip this mesh on the last service
         // step. Issue its first drawable level while the header is live.
@@ -2354,8 +2360,9 @@ impl Renderer
     // [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it follows the memory of the device.
     mtd setMeshMemoryBudget(bytes: u64)
     {
-        .meshMemoryBudget = bytes
-        .meshBudgetSet    = true
+        .meshBudgetPending = .meshBudgetPending or bytes != .meshMemoryBudget
+        .meshMemoryBudget  = bytes
+        .meshBudgetSet     = true
     }
 }
 
@@ -3261,7 +3268,7 @@ internal impl Renderer
         let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
         if let planner = streaming.planner
         {
-            return .prepareMeshPlan(streaming, planner, memoryBudget)
+            return .prepareMeshPlan(streaming, planner, memoryBudget, .meshBudgetPending and not trim)
         }
 
         streaming.loader.batch(func|streaming, memoryBudget|()

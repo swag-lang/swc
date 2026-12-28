@@ -161,9 +161,13 @@ impl Renderer
     // reported budget moves: see [[Prism.StreamingBudgets.fromDevice]].
     mtd useDeviceMemoryBudgets()
     {
+        let images = .imageMemoryBudget
+        let meshes = .meshMemoryBudget
         .meshBudgetSet  = false
         .imageBudgetSet = false
         .followDeviceMemory(settle: false)
+        .imageBudgetPending = .imageBudgetPending or images != .imageMemoryBudget
+        .meshBudgetPending  = .meshBudgetPending or meshes != .meshMemoryBudget
     }
 
     // Returns the most recent device memory sample and the storage of scene geometry and textures.

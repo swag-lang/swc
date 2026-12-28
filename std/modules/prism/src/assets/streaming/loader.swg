@@ -215,6 +215,7 @@ struct RequestDesc
     profileStage: string = "Decode streamed asset"
     profileType:  ProfileAssetType = .Unspecified
     cookMemory:   Shared!{Cook.MemoryCharge}
+    decodeFile:   Shared!{PrimitiveFile}   // Keeps a replaceable terrain file alive for its decode.
 
     // Called once per load under the loader lock, even when several tickets share it.
     queued:  maybe func||()
@@ -331,6 +332,7 @@ struct LoadEntry
     output:             Array!{u8}     // Data delivered by a decode.
     publication:        Cook.Publication
     cookMemory:         Shared!{Cook.MemoryCharge}
+    decodeFile:         Shared!{PrimitiveFile}
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
     error:              String
@@ -1001,6 +1003,7 @@ private impl Loader
         entry.source                   = desc.source
         entry.decode                   = desc.decode
         entry.cookMemory               = desc.cookMemory
+        entry.decodeFile               = desc.decodeFile
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
@@ -1291,6 +1294,7 @@ private impl Loader
         entry.output.free()
         entry.publication = {}
         entry.cookMemory  = {}
+        entry.decodeFile  = {}
         entry.parameters.free()
         entry.read.resource.clear()
         entry.read.profileAsset.clear()

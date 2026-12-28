@@ -676,7 +676,9 @@ ships; history lives in Git, not here.
   including odd rows, color encoding and alpha. Gamma, Contrast and Lightness also map
   premultiplied RGBA8, BGRA8 and GrayAlpha8 through an exact color-by-alpha table. Strict FP32
   grayscale blends on premultiplied RGBA8 and BGRA8 share native luminance and quantization and
-  preserve stored alpha. Premultiplied GrayAlpha16 and RGBA16 support exact replacement alpha
+  preserve stored alpha. Straight RGBF32 and RGBAF32 grayscale use strict FP32 and match the
+  native blend for finite colors in [-1, 1], including opposite signs and subnormals.
+  Premultiplied GrayAlpha16 and RGBA16 support exact replacement alpha
   with native saturation and luminance rounding. Nonzero replacement uploads a single 256 KiB
   normalization table and uses strict FP32 arithmetic. The same shader converts between both
   alpha associations on these formats with exact stored alpha and native color samples. Wider

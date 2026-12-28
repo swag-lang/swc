@@ -145,7 +145,22 @@ internal func logicalGrayscaleLuminance(red, green, blue: f32)->f32
     => red * 0.2126 + green * 0.7152 + blue * 0.0722
 
 #[Swag.Inline]
-internal func blendLogicalGrayscale(value: PixelValue, amount: f32)->PixelValue
+private func grayscaleLerp!{Signed: bool}(sample, gray, amount: f32)->f32
+{
+    #static if Signed and #arch == Swag.TargetArch.SpirV
+    {
+        // For finite inputs of opposite sign the native lerp uses two weighted products.
+        if (sample < 0 and gray > 0) or (sample > 0 and gray < 0)
+        {
+            return (1.0_f32 - amount) * sample + amount * gray
+        }
+    }
+
+    return Math.lerp(sample, gray, amount)
+}
+
+#[Swag.Inline]
+internal func blendLogicalGrayscale!{Signed: bool = false}(value: PixelValue, amount: f32)->PixelValue
 {
     let gray = logicalGrayscaleLuminance(value.r, value.g, value.b)
     // The full blend keeps the endpoint exact even when shader lerp lowers
@@ -155,8 +170,8 @@ internal func blendLogicalGrayscale(value: PixelValue, amount: f32)->PixelValue
         return {gray, gray, gray, value.a}
     }
 
-    return {Math.lerp(value.r, gray, amount), Math.lerp(value.g, gray, amount),
-            Math.lerp(value.b, gray, amount), value.a}
+    return {grayscaleLerp!{Signed}(value.r, gray, amount), grayscaleLerp!{Signed}(value.g, gray, amount),
+            grayscaleLerp!{Signed}(value.b, gray, amount), value.a}
 }
 
 internal func blendPackedGray(sample, gray: u8, amount: f32)->u8

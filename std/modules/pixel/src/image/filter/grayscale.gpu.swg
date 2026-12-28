@@ -9,8 +9,10 @@ public impl Image
     // Cpu and Auto use the eager operation. Gpu supports straight RGB8, BGR8, RGBA8 and BGRA8
     // with the native byte weights and rounding. Nonzero blends on premultiplied RGBA8 and BGRA8
     // and straight RGB16 and RGBA16 match the native sample codes and require strict float32
-    // controls. Straight Gray and GrayAlpha at 8 or 16 bits keep their samples without a dispatch.
-    // Alpha and metadata are preserved.
+    // controls. Straight RGBF32 and RGBAF32 also match the native values. A nonzero floating-point
+    // blend requires strict float32 controls and color samples in [-1, 1].
+    // Straight Gray and GrayAlpha at 8 or 16 bits keep their samples without a dispatch.
+    // Alpha samples and metadata are preserved. A zero blend leaves the original samples intact.
     // Gpu requires a hardware compute device. Failure leaves the image unchanged.
     mtd grayscale(factor: f32, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->Swag.ComputePlacement fail
         where lends me
@@ -22,7 +24,7 @@ public impl Image
             return .Cpu
         }
 
-        try .checkGrayscaleCompute(factor)
+        let amount = try .checkedGrayscaleAmount(factor)
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
@@ -30,13 +32,13 @@ public impl Image
                 fail ImageProcessingError{"Grayscale conversion needs a hardware compute device"}
             }
 
-            try .grayscaleGpu(borrowed, factor)
+            try .grayscaleOnDevice(borrowed, amount)
             return .Gpu
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        try .grayscaleGpu(owned, factor)
+        try .grayscaleOnDevice(owned, amount)
         return .Gpu
     }
 }
@@ -116,16 +118,18 @@ private func grayscaleRgbShader(push: GrayscaleRgbPush)
 
 internal impl Image
 {
-    private mtd const checkGrayscaleCompute(factor: f32) fail
+    private mtd const checkedGrayscaleAmount(factor: f32)->f32 fail
     {
         let format = .pixelFormat
+        let floating = format == .RGBF32 or format == .RGBAF32
         let premultiplied = .alphaMode == .Premultiplied and .hasFastByteAdjustment()
-        if not format.isNormalizedInteger() or (.alphaMode != .Straight and not premultiplied)
+        if not (format.isNormalizedInteger() or floating) or (.alphaMode != .Straight and not premultiplied)
         {
-            fail ImageProcessingError{"GPU grayscale requires straight packed integer pixels or premultiplied RGBA8 or BGRA8"}
+            fail ImageProcessingError{"GPU grayscale requires straight packed integers, RGBF32 or RGBAF32, or premultiplied RGBA8 or BGRA8"}
         }
 
-        if (premultiplied or format.isGrayscale() or format.bitDepth() == 16) and not Math.isFinite(Math.saturate(factor))
+        let amount = Math.saturate(factor)
+        if (premultiplied or floating or format.isGrayscale() or format.bitDepth() == 16) and not Math.isFinite(amount)
         {
             fail ImageProcessingError{"GPU grayscale requires a finite clamped blend factor"}
         }
@@ -136,7 +140,7 @@ internal impl Image
             {
                 fail ImageProcessingError{"GPU grayscale requires valid packed pixels"}
             }
-            return
+            return amount
         }
 
         try .checkPixelMapCompute()
@@ -144,16 +148,47 @@ internal impl Image
         {
             fail ImageProcessingError{"GPU grayscale exceeds the byte compute extent"}
         }
+
+        if floating and amount != 0
+        {
+            let bytes = .pixels.toSlice()
+            let size  = cast(u64, .bytesPerPixel)
+            for pixel in .byteCount / size
+            {
+                for channel in 3_u64
+                {
+                    let bits = Slice.loadAt!{u32}(bytes, pixel * size + 4 * channel)
+                    if (bits & 0x7FFF_FFFF_u32) > 0x3F80_0000_u32
+                    {
+                        fail ImageProcessingError{"GPU floating-point grayscale needs finite RGB samples in [-1, 1]"}
+                    }
+                }
+            }
+        }
+
+        return amount
     }
 
     mtd grayscaleGpu(device: Gpu.IDevice, factor: f32 = 1) fail
         where lends me
         where waits
     {
-        try .checkGrayscaleCompute(factor)
-        let amount = Math.saturate(factor)
+        let amount = try .checkedGrayscaleAmount(factor)
+        try .grayscaleOnDevice(device, amount)
+    }
+
+    private mtd grayscaleOnDevice(device: Gpu.IDevice, amount: f32) fail
+        where lends me
+        where waits
+    {
         if amount == 0 or .pixelFormat.isGrayscale()
         {
+            return
+        }
+
+        if .pixelFormat.isFloat()
+        {
+            try .grayscaleFloatGpu(device, amount)
             return
         }
 

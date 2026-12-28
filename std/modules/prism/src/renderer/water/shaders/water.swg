@@ -65,11 +65,7 @@ private const UnresolvedPath = 80_f32     // Approximate sky or uncaptured depth
 
 private impl WaterConstants
 {
-    mtd const shallowWeight(uv: F32x2)->f32
-    {
-        let distance = Swag.min(uv, 1 - uv) / .shallowDomain.zw
-        return smoothstep(0.0, 2.2, Swag.min(distance.x, distance.y))
-    }
+    mtd const shallowWeight(uv: F32x2)->f32 => shallowWaterBlend(uv, .shallowDomain.zw).x
 
     // Remap the continuous surface around the moving hydraulic front.
     mtd const foldBreaker(world: F32x2)->F32x4
@@ -211,9 +207,10 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
     }
 
     let simulationUV        = (p + body.origin.xz - body.shallowDomain.xy) * body.shallowDomain.zw
-    let simulated           = push.simulation.exists() ? body.shallowWeight(simulationUV) : 0.0_f32
+    let blend               = push.simulation.exists() ? shallowWaterBlend(simulationUV, body.shallowDomain.zw) : splat3(0)
+    let simulated           = blend.x
     let analyticWeight      = 1 - simulated
-    var displaced: F32x3    = [p.x, 0, p.y]
+    var analyticDisplacement: F32x3
     var dx:        F32x3    = [1, 0, 0]
     var dz:        F32x3    = [0, 0, 1]
     let spectral            = push.displacement[0] != 0
@@ -225,7 +222,7 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         {
             let patch   = band == 0 ? body.cascadeLengths.x : (band == 1 ? body.cascadeLengths.y : body.cascadeLengths.z)
             let spacing = patch / 64
-            let weight  = analyticWeight * (1 - shoreWeight) * (1 - smoothstep(0.055, 0.13, pixel / patch))
+            let weight  = (1 - shoreWeight) * (1 - smoothstep(0.055, 0.13, pixel / patch))
             if weight <= 0
             {
                 continue
@@ -236,15 +233,16 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
             let value  = Sampled{image}.sample(push.repeatSampler, uv)
             let alongX = Sampled{image}.sample(push.repeatSampler, uv + cast(F32x2, [1.0 / 64, 0])).xyz
             let alongZ = Sampled{image}.sample(push.repeatSampler, uv + cast(F32x2, [0, 1.0 / 64])).xyz
-            displaced += value.xyz * weight
-            dx        += (alongX - value.xyz) * (weight / spacing)
-            dz        += (alongZ - value.xyz) * (weight / spacing)
-            spectralCompression += value.w * weight
+            analyticDisplacement += value.xyz * weight
+            let slopeWeight = weight * analyticWeight / spacing
+            dx += (alongX - value.xyz) * slopeWeight
+            dz += (alongZ - value.xyz) * slopeWeight
+            spectralCompression += value.w * (weight * analyticWeight)
         }
     }
 
-    let analytic = (spectral ? shoreWeight : 1.0_f32) * analyticWeight
-    for i in 6 where analytic > 0
+    let analytic = spectral ? shoreWeight : 1.0_f32
+    for i in 6 where analytic > 0 and analyticWeight > 0
     {
         let wave = body.waves[i]
         let k    = Swag.vecLength(wave.xy)
@@ -259,10 +257,12 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         let cosine    = Swag.cos(angle)
         let direction = wave.xy / Swag.max(k, 1e-5)
         const Chop = 0.72_f32
-        displaced -= cast(F32x3, [direction.x * Chop * sine, -cosine, direction.y * Chop * sine]) * amplitude
+        let excursion: F32x3 = [-direction.x * Chop * sine, cosine, -direction.y * Chop * sine]
+        analyticDisplacement += excursion * amplitude
         let derivative: F32x3 = [direction.x * Chop * cosine, sine, direction.y * Chop * cosine]
-        dx -= derivative * (amplitude * wave.x)
-        dz -= derivative * (amplitude * wave.y)
+        let slopeAmplitude   = amplitude * analyticWeight
+        dx -= derivative * (slopeAmplitude * wave.x)
+        dz -= derivative * (slopeAmplitude * wave.y)
     }
 
     var surf = 0.0_f32
@@ -276,18 +276,19 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         let resolved    = 1 - smoothstep(1.0, 2.9, pixel * phaseSlope)
         let potential   = body.flow.w * (0.74 + 0.26 * shoreWeight)
         let surge       = Swag.min(potential, 0.14 + Swag.max(depth, 0.0) * 0.39) * shoreWeight *
-                          smoothstep(-0.15, 0.12, depth) * resolved * analyticWeight
+                          smoothstep(-0.15, 0.12, depth) * resolved
         let packet = surfWavelet(along, phase)
-        displaced.y += surge * packet.x
-        let slope = surge * packet.y * (phaseSlope * body.shore.xy + 0.10 * lateralAxis)
+        analyticDisplacement.y += surge * packet.x
+        let slope = (surge * analyticWeight) * packet.y * (phaseSlope * body.shore.xy + 0.10 * lateralAxis)
         dx.y += slope.x
         dz.y += slope.y
 
         let breaking = smoothstep(0.14, 0.49, potential / Swag.max(depth, 0.12))
-        let wet      = smoothstep(-0.10, 0.13, depth + surge * packet.x)
+        let wet      = smoothstep(-0.10, 0.13, depth + (surge * analyticWeight) * packet.x)
         surf = packet.z * breaking * wet * resolved * (1 - smoothstep(0.45, 2.9, depth))
     }
 
+    var displaced = cast(F32x3, [p.x, 0, p.y]) + analyticDisplacement * analyticWeight
     if simulated > 0
     {
         let field = push.simulation.sample(push.sampler, simulationUV)
@@ -295,22 +296,28 @@ private func waterVertexAt(body: *const WaterConstants, push: WaterPush, p: F32x
         let east  = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [texel.x, 0])).x
         let north = push.simulation.sample(push.sampler, simulationUV + cast(F32x2, [0, texel.y])).x
         let slope = clamp((cast(F32x2, [east, north]) - field.x) * body.shallowDomain.zw / texel, splat2(-2), splat2(2))
-        displaced.y += ((body.shallowTexel.z - body.origin.y) + field.x) * simulated
-        dx.y        += slope.x * simulated
-        dz.y        += slope.y * simulated
+        var shallowDisplacement: F32x3 = [0, (body.shallowTexel.z - body.origin.y) + field.x, 0]
+        dx.y += slope.x * simulated
+        dz.y += slope.y * simulated
         if body.breaker.w > 0
         {
-            let foldWeight = simulated * (1 - smoothstep(0.43, 0.84, pixel / Swag.max(0.94, 3.05 * body.breaker.w)))
+            let foldWeight = 1 - smoothstep(0.43, 0.84, pixel / Swag.max(0.94, 3.05 * body.breaker.w))
             let worldXZ    = p + body.origin.xz
             let folded     = body.foldBreaker(worldXZ)
             let stepSize   = 0.27 * texel / body.shallowDomain.zw
             let alongX     = body.foldBreaker(worldXZ + cast(F32x2, [stepSize.x, 0.0])).xyz
             let alongZ     = body.foldBreaker(worldXZ + cast(F32x2, [0.0, stepSize.y])).xyz
-            displaced += folded.xyz * foldWeight
-            dx        += (alongX - folded.xyz) * (foldWeight / stepSize.x)
-            dz        += (alongZ - folded.xyz) * (foldWeight / stepSize.y)
-            surf      += folded.w * foldWeight
+            shallowDisplacement += folded.xyz * foldWeight
+            let slopeWeight = foldWeight * simulated
+            dx   += (alongX - folded.xyz) * (slopeWeight / stepSize.x)
+            dz   += (alongZ - folded.xyz) * (slopeWeight / stepSize.y)
+            surf += folded.w * slopeWeight
         }
+
+        displaced += shallowDisplacement * simulated
+        let tangents = shallowWaterTangents(dx, dz, shallowDisplacement - analyticDisplacement, blend.yz)
+        dx = tangents.x
+        dz = tangents.z
     }
 
     let world = displaced + body.origin.xyz

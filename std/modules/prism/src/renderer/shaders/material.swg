@@ -840,8 +840,7 @@ impl MaterialReader
             return 0
         }
 
-        let result = .material.dielectric.w
-        return .key.hasMap(.Transmission) ? result * .read(.Transmission).x : result
+        return .material.dielectric.w * .read(.Transmission).x
     }
 
     // Returns the share of the light that spreads through a surface to its other side.

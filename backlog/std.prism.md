@@ -7,6 +7,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 
 | Backlog | Work |
 | --- | --- |
+| [Animation and crowds](std.prism.animation.md) | Clip playback, bulk movement, locomotion, CPU and GPU poses, skinning and morph targets. |
 | [Sky, atmosphere and clouds](std.prism.atmosphere.md) | Solar lighting, atmospheric scattering, aerial perspective and weather. |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
@@ -411,96 +412,21 @@ window samples the scene texture directly. Headless callers can request CPU read
 ### std.prism.025 — Animate skins, morph targets and nodes
 
 - Tags: #feature #optim #gpu #rendering #3d
-- Evidence: the importer reads animations (LINEAR, STEP and CUBICSPLINE samplers on
-  translation, rotation, scale and morph weights), skins, morph targets (position, normal and
-  tangent deltas with default weights) and joint influences into `Scene.animations`,
-  `Scene.skins`, `Primitive.targets` and `Primitive.influences`. `src/animation/` evaluates them:
-  an `AnimationRig` is built once per scene, an `AnimationInstance` poses one copy of it from
-  `AnimationPlayer`s (time, speed, loop, pause, weighted blending over the rest pose) and writes
-  node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
-  runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
-  lives in one array of the render world, one range per instance (three columns per joint, then
-  the weights), uploaded once per frame. An animated instance writes joint poses (joint to node
-  space, `RenderWorld.setJointPoses`); the renderer's palette pass (`shaders/jointpalette.comp`),
-  a compute pass declared before any draw, multiplies each by its inverse bind matrix in place,
-  one workgroup per instance, and a device without compute completes them on the CPU with the
-  same arithmetic (`jointMatrixColumns`). On lavapipe the pass matches that reference within
-  the rounding of its four-term sums (largest difference 9.5e-7 on three foxes). The forward pass
-  selects a `Deformed` pipeline variant whose vertex shader (`forward.deformed.vert`) skins with
-  every influence set (the first four joints as a vertex attribute, `JOINTS_1` to `JOINTS_3`
-  from a storage array of the primitive; `skin-eight-influences.gltf` covers it) and adds morph
-  deltas. The arrays are storage buffers of the buffer table behind `ElementArray`, indexed
-  through the `Deform` block. Bounds are
-  conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
-  morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
-  scene without players draws as the importer saw it. A node placed several times
-  (`EXT_mesh_gpu_instancing`) deforms every placement with the pose of the node, each in its own
-  range, in the render world and in an `AnimationInstance`. `Prism.View.setAnimation` poses the scene of
-  a view, and Swag Scope plays it (app.scope.model.007). Fixtures `animated-morph-cube.glb`,
-  `interpolation-test.glb`, `rigged-figure.glb` and `fox.glb` cover import, interpolation against
-  hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
-  and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
-  RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
-  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
-  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
-- Evidence: on Intel Arc, packing 1,000 Fox palettes in one storage buffer cut the upload from
-  16,384,000 to 1,152,000 bytes per frame and its median from 0.98–0.99 to 0.066–0.069 ms. The
-  median frame period at 1280x720 fell from 5.64–5.74 to 4.57–4.64 ms.
-  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#packed-joint-palettes-and-morph-weights)
-- Evidence: the joint palette compute pass, measured on the `stress` test (Release, four shared
-  cores, load average 11 to 14) in three alternating runs before and after: 7.57, 5.28 and
-  6.05 ms per frame in jobs (9.11, 7.14, 9.02 on one thread) against 5.71, 6.90 and 6.38 (7.53,
-  8.92, 9.14): the inverse bind product it moves off the CPU, 24 000 matrix products a frame,
-  is below the noise there. One instrumented single-thread run split 9.2 ms into sampling 3.0,
-  blending and the node hierarchy 3.1, placing items 0.2, and joint poses with culling boxes
-  2.8. Sampling stays on the CPU: the boxes culling reads and the items the nodes place need the
-  posed hierarchy on the CPU in the same frame, so sampling on the GPU would add a readback, or
-  GPU culling of deformed instances, to save at most a third of the work.
-- Evidence: opaque depth, shading and shadow passes can batch deformed instances of one
-  primitive. At 1,000 Fox on Arc, the repeat's median CPU submission fell from 0.37–0.40 to
-  0.13–0.14 ms and the median frame period from 5.18–5.30 to 4.69–4.75 ms.
-  [Scale report](../bench/render-benchmark/reports/intel-arc-scale.md#instanced-skinned-and-morphed-draws)
-- Evidence: benchmark of 2026-12-11 (std.prism.validation.001), each scene posed with the clips the Sample
-  Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
-  (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
-  0.0090, AnimatedMorphCube 0.0104. RiggedFigure 0.0237, BrainStem 0.0188 and CesiumMan 0.0188 differ by
-  a defect of the reference, not of Prism: the Sample Viewer turns skinned normals by the mesh
-  node's world transform a second time (std.prism.validation.001).
-- Evidence: a posed node moves everything it places through one path. The render world names
-  what a node places with an internal `NodeItem` (kind, slot, generation: a mesh instance or a
-  light today) and moves it with `RenderWorld.placeItem`, the only switch on the kind;
-  extraction and refresh move existing instances and lights through it too. The rig lists its
-  items (each mesh placement with its `EXT_mesh_gpu_instancing` offset, then the light of every
-  shown node, hidden subtrees excluded as extraction does), an `AnimationInstance` holds one
-  `NodeItem` per rig item (`bind` takes the extracted ones, `attach` adds its own instances and
-  lights), and `write` places every item, then deforms the skinned and morphed instances. It
-  allocates nothing per frame, and the `Animator` batches still write disjoint slots. Tests:
-  the functional `animation.swg` firefly scene (a light under a node a clip translates and turns,
-  checked at 0, 1 and 2 s in position and direction, bound and attached, through an `Animator`);
-  the Vulkan `integration/lights.swg` case where the lit spot on the ground follows the posed
-  light from frame to frame (it fails before the change). DiffuseTransmissionPlant with
-  `-animation FirstFrame` went from FLIP 0.0139, covered 0.162, PSNR 34.1 dB to 0.0069, 0.078,
-  40.5 dB: the fireflies light the leaf as the reference does. The other animation and lighting
-  scenes and DamagedHelmet kept their image scores exactly.
-- Evidence: clips also animate node visibility and the properties of materials, lights and cameras
-  (`AnimationPath`, `KHR_animation_pointer`). Materials are shared by the copies of a scene in one
-  world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
-  four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
-  material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
-- Evidence: a view follows an animated camera without the render world holding it: the pose gives its
-  node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
-  (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
 - Lead: the shift of a lens (`Camera.xShift` and `yShift`, from the film offset of FBX and the aperture
   offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
   It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
   the shadow cascades, which all assume one on the axis.
 - Next: give Prism reflection probes placed by nodes as a new `NodeItem` kind. Allow an importer
   to supply a probe's authored capture and its influence volume (std.prism.gi.007).
-- Next: measure the Animator on an idle machine and against the frame budget, then
-  cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
-  products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
-- Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
-  skinned characters animate within frame budget.
+- Next: use the [animation backlog](std.prism.animation.md) to establish equal-work CPU
+  timings and whole-clip references first. Check skipped views, moving occluders and traced
+  deformation before selecting faster paths. Compare bulk movement and pose reuse before
+  introducing approximate crowd representations.
+- Done when: all eight animation scenes match the glTF Sample Viewer within recorded sequence
+  tolerances and 1,000 skinned characters meet a declared frame budget on named hardware.
+  Publish the rig, view and pass configuration, CPU and GPU costs and frame p95.
+- Related: std.prism.animation.001, std.prism.animation.002, std.prism.animation.003,
+  std.prism.geometry.033, std.prism.streaming.105, std.prism.gi.028, std.prism.import.005
 
 ### std.prism.026 — Report the cost of every pass and job
 

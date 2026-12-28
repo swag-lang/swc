@@ -32,6 +32,7 @@ struct VulkanDeviceOptions
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
         compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled; off, only the tiers answer.
+        rayQueries:      bool   = true     // Whether to enable acceleration structures and ray queries where the device has them; off, the device opens faster.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -85,10 +86,12 @@ struct VulkanDeviceStats
 #static if #os == Swag.TargetOs.Windows
 {
     alias VulkanWindowComposition = CompositionStorageDevice
+    internal alias VulkanCompositionOpening = WindowsCompositionOpening
 }
 else
 {
     struct VulkanWindowComposition {}
+    internal struct VulkanCompositionOpening {}
 }
 
 // Reports a Vulkan allocation that would exceed [[Gpu.VulkanDeviceOptions.memoryBudget]].
@@ -104,8 +107,8 @@ struct GpuMemoryBudgetError
 // without one. The device has no thread affinity, but it is used from one thread at a time.
 //
 // Where the device has them, it also enables storage images of the extended formats
-// (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Gpu.IDevice.features]]
-// reports what it found. Shaders arrive in Swag ([[Gpu.ShaderSources]]). Their
+// (`storageTextures`), and acceleration structures with ray queries (`rayQuery`) unless the options
+// turn them off; [[Gpu.IDevice.features]] reports what it found. Shaders arrive in Swag ([[Gpu.ShaderSources]]). Their
 // SPIR-V is a cooked asset ([[Gpu.ShaderCache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
 // it. A pipeline whose shaders no tier holds and that
@@ -367,6 +370,16 @@ impl VulkanDevice
                 })
             }
 
+            // The driver creates its D3D11 device beside the Vulkan one, on the same adapter.
+            var composition: VulkanCompositionOpening
+            #static if #os == Swag.TargetOs.Windows
+            {
+                if presentation
+                {
+                    composition.start(result.compositionLuid())
+                }
+            }
+
             try result.createDevice(presentation)
             endStage("Create graphics device and queues")
             result.pipelineLaneLimit = VulkanPipelineLane.defaultCount()
@@ -380,6 +393,14 @@ impl VulkanDevice
 
             try result.createPipelineCache(pipelineData.bytes.toSlice())
             endStage("Create Vulkan pipeline cache")
+            #static if #os == Swag.TargetOs.Windows
+            {
+                if presentation
+                {
+                    try result.openWindowsComposition(#move try composition.finish())
+                    endStage("Open Windows composition")
+                }
+            }
         }
 
         try result.createTables()
@@ -855,7 +876,8 @@ internal impl VulkanDevice
 
         // The structures of an extension join the chain only when the device has the extension.
         let extensions    = try .deviceExtensions(.physical)
-        let rayExtensions = hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
+        let rayExtensions = .options.rayQueries and
+                            hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
                             hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
         let meshExtension = hasExtension(extensions, VK_EXT_MESH_SHADER_EXTENSION_NAME)

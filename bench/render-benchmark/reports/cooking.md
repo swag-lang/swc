@@ -84,6 +84,22 @@ seeds, including pairs belonging to different cells.
 | 93 | Off | 447,247 | 425,984 | 0 | 21,263 |
 | 93 | On | 447,247 | 418,175 | 22,342 | 6,730 |
 
+## Publishing streamed cell visibility
+
+Short Linux Release runs repeatedly showed and hid a prefetched cell containing one shared
+mesh. The program ran on a CPU device. Each result is the median of 27 timed visibility
+changes after warmup, with the two versions interleaved.
+
+| Placements | Add per instance revision | Add per cell revision | Remove per instance revision | Remove per cell revision |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 115 µs | 100 µs | 15 µs | 12 µs |
+| 10,000 | 1,794 µs | 1,176 µs | 154 µs | 123 µs |
+| 100,000 | 17,910 µs | 17,879 µs | 2,434 µs | 2,150 µs |
+
+The cell publishes one placement revision and trims free tail slots once per hide. Every slot
+still has its normal change record. A single cell at 100,000 placements exceeds the 16.67 ms
+frame budget during insertion, so this batch path leaves per-frame preparation budgeting open.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1133,3 +1149,40 @@ The complete packs matched byte for byte in all four comparisons. For the 4,096 
 the shared SHA-256 was `b377161598a2328b10e2051fe9be9c6f0d90805ec59b419f52561bd14430c8da`.
 The native terrain tests also checked shared normals at signed region coordinates, paint, spacing-
 dependent displacement, skirt coverage and geometric error.
+
+## Mounted terrain catalogues
+
+The native Release [catalogue stress case](../../../std/modules/prism/tests/cases/stress/terrain.catalogue.swg)
+mounts 32 contiguous 512 m regions at one-metre sampling, moving a one-root window down the
+route and back to the first region. It uses the recording device and the default material.
+
+| Mounted regions | GPU primitive records on the CPU | Stream descriptors | Error table bytes | Catalogue bytes counted |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 341 | 341 | 4,092 | 339,636 |
+| 8 | 2,728 | 2,728 | 32,736 | 2,717,088 |
+| 16 | 5,456 | 5,456 | 65,472 | 5,434,176 |
+| 32 | 10,912 | 10,912 | 130,944 | 10,868,352 |
+
+The catalogue column counts occupied primitive, descriptor and error records as a lower bound.
+The 32 mounts took 16.8 ms in one run after opening their indexes. The first root drew again
+on revisit. Resident geometry peaked at 105,792 bytes and fell to zero on `clear`. All 32
+catalogues stayed mounted until renderer teardown.
+
+## Paint at forced terrain levels
+
+The native Release cook used a flat height field and a two-layer paint weight
+`max(1 - abs(x - peak), 0)`. The two stripe peaks were at 16 and 17 m in X. Integrating the
+interpolated vertex weight on X in [0, 32] yielded the following widths in metres.
+
+| Grid spacing | Peak at 16 m | Peak at 17 m |
+| --- | ---: | ---: |
+| 1 m | 1 | 1 |
+| 2 m | 2 | 0 |
+| 4 m | 4 | 0 |
+| 8 m | 8 | 0 |
+
+All cooked elevation errors were zero. On the [alpine flight packs](../terrain/README.md#continuous-flight-with-layered-terrain),
+the dominant paint layer changed at 606 of 4,096 positions, or 14.79%, between 1 m and 8 m
+uniform cuts. The positions came from Python `Random(91)`, drawing integer X in [0, 1024)
+then Z in [0, 2048). The probe decoded the tile for each point and interpolated paint on
+its cooked triangle diagonal before shading.

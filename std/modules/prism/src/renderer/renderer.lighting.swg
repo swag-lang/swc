@@ -445,12 +445,11 @@ internal impl Renderer
     // that last used it, with the pipelines of the GPU cluster build when it lists the clusters.
     mtd writeLightData(slot: u32) fail
     {
+        try .lightGrid.upload(.device, slot, .frames.frameCount())
         if .lightGrid.clustersOnGpu
         {
             try .lightGrid.prepareClusters(.device)
         }
-
-        try .lightGrid.upload(.device, slot, .frames.frameCount())
     }
 
     // Allocates the probe volume of the frame when the settings ask for it, or releases

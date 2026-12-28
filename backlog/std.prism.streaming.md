@@ -814,8 +814,8 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
 - Next: First verify whole-mip demand and filtering against std.prism.streaming.006,
-  std.prism.streaming.018, std.prism.streaming.019, std.prism.streaming.049 and
-  std.prism.streaming.051. Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
+  std.prism.streaming.018, std.prism.streaming.019 and std.prism.streaming.051.
+  Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
   demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
   std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
@@ -1346,25 +1346,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: reloading reads the replacement and the source index
   cannot record one file's content under another file's stamp.
 - Related: std.prism.streaming.001, std.assets.001
-
-### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
-
-- Tags: #bug #memory #rendering #image #3d #streaming
-- Evidence: the Vulkan and CPU samplers with mipmapping disabled
-  sample the first mip of the bound texture. Image streaming ranks
-  finer levels by screen footprint without the sampler mode.
-  A minified draw can settle with a tail as its first mip even
-  when enough residency budget exists for the authored base mip.
-- Next: include base-level-only use when deriving demand. Draw a
-  texture with distinct authored mips under a non-mipmapped sampler
-  and a trilinear control, using view-only demand and spare budget.
-- Next: Bind one image to base-only and trilinear samplers together, then remove the base-only
-  user. Record effective base, sampled mip and fallback reason before and after restoring
-  budget. Ensure obsolete high-resolution demand is released.
-- Done when: the base-level-only binding can reach the same
-  sampled level as the resident image while normal mipmapped
-  bindings retain their footprint-based residency policy.
-- Related: std.prism.streaming.006
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
@@ -1906,7 +1887,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   translation track and use a direct placement edit as a control.
 - Done when: the uncovered object's detail can be requested
   immediately and a stationary panel still suppresses demand.
-- Related: std.prism.streaming.087
+- Next: compare requested page IDs with occlusion disabled for the uncovered object.
+  Repeat with a paused neighbor and a recycled slot to catch stale depth after reuse.
+- Related: std.prism.streaming.087, std.prism.animation.005, std.prism.animation.021
 
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
@@ -2283,6 +2266,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Activation calls `world.add` for every placement after prefetch. Compare one large cell
   with many small cells of equal total count, then queue preparation by instance and time
   budgets. Keep the previous representation visible until the incoming set can draw.
+- Evidence: a 100,000-placement single-mesh cell still takes about 18 ms to activate on the
+  Linux CPU replay after publishing one placement revision per cell. Budget the insertion work
+  itself as well as the publication.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
@@ -2291,13 +2277,13 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
 
 - Tags: #optim #memory #3d #streaming
-- Next: mount successive 1 m regions along a one-way route, then revisit the start.
-  Keep the active window fixed. Measure CPU catalogue, error tables and mount time
-  separately from live, reserved and retiring geometry, images and traced proxies.
-  Compare contiguous and interleaved mounts. Track clear and full teardown separately.
-- Evidence: TerrainStreaming.clear keeps mounted indexes. At 32 m cells a single
-  32,768 m region needs 1,398,101 nodes and 138.67 MiB under checkHlodIndex, exceeding
-  the default 64 MiB limit. Use aligned smaller regions for the traversal.
+- Next: compare interleaved mounts with the contiguous route. Prototype retiring distant
+  catalogue ranges while preserving mesh handles and waiting for their last readers.
+  Measure reserved and retiring geometry, images and traced proxies independently.
+- Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
+  CPU catalogue records after `clear`. One root stayed drawable at 105,792 geometry bytes
+  during the route and the start could be revisited.
+  [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.
   If growth exceeds it, retire distant catalogues after the last reader and remount on
   demand. Verify shared material lifetime, cancellation, old handles and repeat visits

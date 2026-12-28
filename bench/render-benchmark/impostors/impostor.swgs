@@ -167,6 +167,208 @@ func overlap(a, b: *const Pixel.Image)->f32
     return total ? cast(f32, common) / cast(f32, total) : 0
 }
 
+// Compares changes in the two silhouettes at the same camera poses. A moving source edge
+// contributes no error when the impostor follows it in the same direction.
+func silhouetteStep(source, previousSource, image, previousImage: *const Pixel.Image)->f32
+{
+    var error, covered: u32
+    for pixel in Side * Side
+    {
+        let alpha = pixel * 4 + 3
+        let a = cast(s32, source.pixels[alpha] >= 128)
+        let b = cast(s32, previousSource.pixels[alpha] >= 128)
+        let c = cast(s32, image.pixels[alpha] >= 128)
+        let d = cast(s32, previousImage.pixels[alpha] >= 128)
+        error   += cast(u32, Math.abs((a - b) - (c - d)))
+        covered += cast(u32, (a | b | c | d) != 0)
+    }
+
+    return covered ? cast(f32, error) / cast(f32, covered) : 0
+}
+
+enum AngularPolicy
+{
+    Nearest
+    TimedFade
+    AngleFade
+}
+
+func runSweep(device: IDevice, source, pack: string, mesh: u32) fail
+{
+    const Frames = 61_u32
+    const AngleStep = 45.0_f32 / (Frames - 1)
+    var scene = try Scene.load(source)
+    if mesh >= scene.meshes.count
+    {
+        fail Errors.BadParameterError{"fixture mesh index is out of range"}
+    }
+
+    let impostor = try Impostor.open(pack)
+    let bounds   = scene.meshes[mesh].bounds()
+    let radius   = bounds.radius()
+    let target   = try device.createTarget({width: Side, height: Side})
+    defer device.destroyTarget(target)
+    scene.roots.clear()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let sun = Matrix4x4.createLookAt({-0.38, 0.21, -0.92}, Vector3.Zero, {0, 1, 0}).inverted()
+    discard world.addLight({kind: .Directional, intensity: 3}, sun)
+
+    var renderer = try Renderer.create(device, {quality: .Reference, streamOnUpload: false, pacing: .Fixed})
+    renderer.settings.samples              = 1
+    renderer.settings.headlight            = 0
+    renderer.settings.toneMapper           = .Clamp
+    renderer.settings.environmentIntensity = 0.65
+    renderer.settings.shadows.enabled      = true
+    renderer.settings.shadows.atlasSize    = 1024
+    renderer.settings.shadows.cascadeSize  = 512
+    renderer.settings.shadows.cascadeCount = 1
+    try renderer.upload(ref scene)
+    var stream = try WorldStreaming.create(ref renderer, ref world)
+    let mount  = try impostor.mount(ref stream)
+
+    var cameras: [Frames] OrbitCamera
+    for ref camera, index in cameras
+    {
+        deref camera = {target: bounds.center(), distance: radius * 3, sceneRadius: radius,
+                        halfHeight: radius * 1.08, yaw: Angle.fromDegrees(cast(f32, index) * AngleStep)}
+    }
+
+    let first = impostor.select(cameras[0].axes().back)
+    let last  = impostor.select(cameras[Frames - 1].axes().back)
+    Swag.require(first != last, "the sweep needs two distinct captures on the horizon")
+    for ref camera in cameras
+    {
+        let view = impostor.select(camera.axes().back)
+        Swag.require(view == first or view == last, "the sweep needs adjacent captures at yaw 0 and 45 degrees")
+    }
+
+    let pose = Matrix4x4.createIdentity()
+    var reference: [Frames] Pixel.Image
+    let instance = world.add(mesh, pose)
+    for ref camera, index in cameras
+    {
+        try renderer.render(ref world, deref camera, target, Vector4.Zero)
+        reference[index] = try Prism.readTarget(device, target)
+    }
+
+    world.remove(instance)
+    let timings = Memory.new!{Array!{f64}}()
+    defer Memory.delete(timings)
+    renderer.profiler().setEnabled(true)
+    renderer.profiler().setFrameObserver(func|timings|(stats: *const FrameStats)
+    {
+        if stats.frameIndex >= timings.count
+        {
+            timings.resize(stats.frameIndex + 1)
+        }
+
+        timings[stats.frameIndex] = stats.gpuTimed ? stats.gpuMs : 0
+    })
+    defer renderer.profiler().setFrameObserver(null)
+
+    var rendered = cast(u64, Frames)
+    let replacement: [1] u64 = [1]
+    let placements: [2] StreamCellPlacement = [{mount.firstMesh + first, pose}, {mount.firstMesh + last, pose}]
+    for policy in [AngularPolicy.Nearest, .TimedFade, .AngleFade]
+    {
+        for id in placements.count
+        {
+            try stream.prefetch(id, Swag.makeSlice(ref placements[id], 1))
+        }
+
+        for 120
+        {
+            if stream.isReady(0) and stream.isReady(1)
+            {
+                break
+            }
+
+            try renderer.render(ref world, cameras[0], target, Vector4.Zero)
+            rendered += 1
+            Threading.Thread.sleep(1_ms)
+        }
+
+        Swag.require(stream.isReady(0) and stream.isReady(1), "the two depth views did not become ready")
+        // Warm both views' pipelines and the dithered variant before collecting timings.
+        discard stream.setVisible(0, true)
+        discard stream.advanceDetail(0, replacement, true, 0.08, 0.16, .Strict)
+        try renderer.render(ref world, cameras[0], target, Vector4.Zero)
+        discard stream.trySetDetail(0, replacement, false, .Strict)
+        try renderer.render(ref world, cameras[0], target, Vector4.Zero)
+        rendered += 2
+        let firstSample = rendered
+        var previous: Pixel.Image
+        var lowestOverlap = 1.0_f32
+        var highestStep, sumOverlap, sumStep: f32
+        var peakBytes, overlapFrames: u64
+        for ref camera, frame in cameras
+        {
+            let useLast = impostor.select(camera.axes().back) == last
+            switch policy
+            {
+            case .Nearest:
+                discard stream.trySetDetail(0, replacement, useLast, .Strict)
+            case .TimedFade:
+                discard stream.advanceDetail(0, replacement, useLast, FramePacing.FrameSeconds, 0.16, .Strict)
+            case .AngleFade:
+                if frame == Frames - 1
+                {
+                    discard stream.trySetDetail(0, replacement, true, .Strict)
+                }
+                else if frame
+                {
+                    discard stream.advanceDetail(0, replacement, true, 1, cast(f32, Frames - 1), .Strict)
+                }
+            }
+
+            let visible = world.instanceCount()
+            Swag.require(visible == 1 or visible == 2, "the angular sweep lost coverage")
+            overlapFrames += cast(u64, visible == 2)
+            try renderer.render(ref world, deref camera, target, Vector4.Zero)
+            rendered += 1
+            let image = try Prism.readTarget(device, target)
+            let score = overlap(ref reference[frame], ref image)
+            Swag.require(score > 0, "the impostor has no overlap with the source silhouette")
+            lowestOverlap = Math.min(lowestOverlap, score)
+            sumOverlap   += score
+            peakBytes     = Math.max(peakBytes, renderer.imageStreamingStats().resident)
+            if frame
+            {
+                let step = silhouetteStep(ref reference[frame], ref reference[frame - 1], ref image, ref previous)
+                highestStep = Math.max(highestStep, step)
+                sumStep    += step
+            }
+
+            previous = #move image
+        }
+
+        let expectedOverlap = policy == .Nearest ? 0 : policy == .TimedFade ? 9 : Frames - 2
+        Swag.require(overlapFrames == expectedOverlap, "the angular sweep did not follow its selected policy")
+
+        // Complete the query slots that reported after the frame was submitted.
+        for 3
+        {
+            try renderer.render(ref world, cameras[Frames - 1], target, Vector4.Zero)
+            discard try Prism.readTarget(device, target)
+            rendered += 1
+        }
+
+        var gpu: Array!{f64}
+        for sample in firstSample until Math.min(firstSample + Frames, timings.count) where timings[sample] > 0
+        {
+            gpu.add(timings[sample])
+        }
+
+        gpu.sort()
+        let p50 = gpu.count ? gpu[gpu.count / 2] : 0
+        let p95 = gpu.count ? gpu[(gpu.count * 95 + 99) / 100 - 1] : 0
+        Console.printf("sweep policy=% frames=% overlap_frames=% mask_iou_mean=% mask_iou_min=% silhouette_step_mean=% silhouette_step_max=% peak_image_bytes=% gpu_samples=% gpu_p50_ms=% gpu_p95_ms=%\n",
+                       policy, Frames, overlapFrames, sumOverlap / Frames, lowestOverlap, sumStep / (Frames - 1), highestStep, peakBytes, gpu.count, p50, p95)
+        Swag.require(stream.remove(0) and stream.remove(1))
+    }
+}
+
 func runGrid(device: IDevice, first, second, output: string, side: u32) fail
 {
     if side < 32 or side > 512 or side & (side - 1) != 0
@@ -264,9 +466,10 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
 {
     let args = Env.arguments()
     let grid = (args.count == 5 or args.count == 6) and args[1] == "grid"
-    if not grid and args.count != 4
+    let sweep = args.count == 5 and args[1] == "sweep"
+    if not grid and not sweep and args.count != 4
     {
-        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX [SIDE]")
+        Console.println("usage impostor SOURCE MESH OUTPUT_PREFIX or impostor grid FIRST_PACK SECOND_PACK OUTPUT_PREFIX [SIDE] or impostor sweep SOURCE MESH RELIT_PACK")
         Env.exit(2)
     }
 
@@ -278,6 +481,10 @@ func runGrid(device: IDevice, first, second, output: string, side: u32) fail
     {
         let side = args.count == 6 ? (expect StrConv.toU32(args[5])) : 128_u32
         expect runGrid(device, args[2], args[3], args[4], side)
+    }
+    else if sweep
+    {
+        expect runSweep(device, args[2], args[4], expect StrConv.toU32(args[3]))
     }
     else
     {

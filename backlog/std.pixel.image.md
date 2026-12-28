@@ -443,9 +443,12 @@ ships; history lives in Git, not here.
   failures for unsupported compressed formats, and Auto and forced GPU without a driver. The shared
   KTX/PVR surface decoder also uses this placement for unsigned BC1–BC5. Both KTX header byte
   orders and PVR v2 and v3 keep native metadata, orientation and owned-block behavior.
-- Next: extend the decoder to other block formats, beginning with signed BC4 and BC5. Inventory
-  predictors, planar reconstruction, subsampling, transfer, color conversion and compositing.
-  Record physical-device evidence for each implemented stage.
+  Signed BC4 and BC5 in DDS, KTX and KTX2 now expand to native-exact GrayF16/RGBF16 using
+  integer interpolation and word packing. Tests cover every normalization ratio, both selector
+  modes and row directions, clipped blocks and odd half-float tails under SoftGpu and Vulkan software.
+- Next: extend the shared 16-bit decoder to signed and unsigned EAC R11/RG11. Inventory the
+  remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
+  conversion and compositing. Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

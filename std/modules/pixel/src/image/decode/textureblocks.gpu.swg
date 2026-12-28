@@ -40,7 +40,7 @@ private func bcColors(pair: u32, forceFourColors: bool)->U32x4
 }
 
 // Three-bit alpha selectors can straddle the two packed words.
-private func bcBlockBits(words: U32x2, start, mask: u32)->u32
+func bcBlockBits(words: U32x2, start, mask: u32)->u32
 {
     if start >= 32
     {
@@ -139,13 +139,14 @@ private func decodeBcBlocks(push: BcDecodePush)
 internal func checkBcGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
 {
     if footprint.width != 4 or footprint.height != 4 or
-       (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5)
+       (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
+        format != .BC4Signed and format != .BC5Signed)
     {
-        fail ImageProcessingError{"GPU block decoding supports unsigned BC1 through BC5"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5"}
     }
-    if image.pixelFormat != .RGBA8 or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
+    if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
-        fail ImageProcessingError{"GPU block decoding needs RGBA8 output within the compute storage limit"}
+        fail ImageProcessingError{"GPU block decoding needs matching output within the compute storage limit"}
     }
 
     let size = encodedBytes(format, cast(u32, image.width), cast(u32, image.height))
@@ -165,7 +166,7 @@ internal func decodeBcGpu(image: *Image, source: [..] const u8, format: Format, 
     let size = try checkBcGpu(image, source.count, format, footprint)
     if not image.isValid()
     {
-        fail ImageProcessingError{"GPU block decoding needs allocated RGBA8 output"}
+        fail ImageProcessingError{"GPU block decoding needs allocated pixel storage"}
     }
 
     let width   = cast(u32, image.width)
@@ -177,6 +178,12 @@ internal func decodeBcGpu(image: *Image, source: [..] const u8, format: Format, 
     var compute: Gpu.ComputeContext
     try compute.open(device)
     defer compute.close()
+    if format == .BC4Signed or format == .BC5Signed
+    {
+        try decodeSignedBcGpu(ref compute, source[until size], image.pixels.toSlice(), width, height, words, topDown)
+        return
+    }
+
     try compute.dispatchTransformBytes(Swag.Shader.of!{BcDecodePush}(decodeBcBlocks),
                                        source[until size], image.pixels.toSlice(),
                                        func |format, width, height, columns, rows, words, topDown|

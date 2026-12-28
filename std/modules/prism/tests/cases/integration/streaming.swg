@@ -1284,3 +1284,70 @@ func checkMappedAdmission(device: *VulkanDevice, largeCount, passes: u32)
     checkMappedAdmission(device, 48, 1)
     checkMappedAdmission(device, 132, 2)
 }
+
+// A whole image cannot monopolize the per-frame upload allowance while the
+// Vulkan heap has room for only the other image's authored tail.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB = 1024 * 1024_u64
+    const Budget = 64 * MiB
+    const TailUpload = 87_380_u64
+    var files = documentFiles()
+    var pixel = Pixel.Image.create(1024, 1024, .RGBA8)
+    pixel.fill(Pixel.Color.fromRgb(255, 0, 0))
+    var encoded = expect pixel.encode("whole.png")
+    encoded.makeLinear()
+    let whole = files.write("whole.png", unwrap encoded.toSlice())
+    let tail = writeLevelsFile()
+    defer catch File.delete(tail.toString())
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, whole)
+    addImageFile(ref scene, tail)
+
+    let device = openTestDevice({validation: true, shaderFallbacks: false, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.setImageUploadBudget(TailUpload)
+    expect renderer.upload(ref scene)
+    let images  = unwrap renderer.imageStreaming
+    let planner = unwrap images.planner
+    waitForStreamLoader(ref images.loader)
+    images.prepareReads(Swag.U64.Max)
+    waitForStreamLoader(ref images.loader)
+    let large = ref images.images[0]
+    let small = ref images.images[1]
+    Swag.require(images.loader.state(large.whole) == .Ready and images.loader.state(small.requests[small.tailFirst]) == .Ready)
+    planner.demandFrame = 1
+    planner.demand[0] = {1, 8, 1}
+    planner.demand[1] = {1, 8, 0.25}
+    planner.demanded.add(0)
+    planner.demanded.add(1)
+
+    const Room = 3 * MiB
+    let initial = device.stats()
+    var filler = expect gpu.createBuffer({size: Budget - initial.allocatedBytes - Room, usage: .Storage}, [])
+    defer gpu.destroyBuffer(filler)
+
+    Threading.waitUntil("the tail publishes while Vulkan denies the whole texture", func|renderer = ref renderer, small, device, denied = initial.budgetDenials|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return small.resident == small.tailFirst and device.stats().budgetDenials > denied
+    })
+
+    Swag.require(large.stage == .Whole)
+    Console.printf("refused Vulkan whole image: % tail bytes resident under a % byte cap\n", TailUpload, Budget)
+    Swag.require(renderer.imageStreamingStats().resident == TailUpload)
+    requireLevels(gpu, ref renderer, 1, 1, 0)
+
+    gpu.destroyBuffer(filler)
+    filler = {}
+    Threading.waitUntil("the whole texture publishes when Vulkan has room", func|renderer = ref renderer, large|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return large.stage == .Complete
+    })
+
+    Swag.require(renderer.imageStreamingStats().drawable == 2 and device.stats().peakAllocatedBytes <= Budget)
+}

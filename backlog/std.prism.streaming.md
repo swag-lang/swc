@@ -1179,22 +1179,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.061
 
-### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
-
-- Tags: #bug #optim #image #3d #streaming
-- Evidence: the image residency planner spends the frame's upload
-  allowance on its first ready whole image even if the transfer
-  exceeds the allowance. If its allocation is refused or its
-  preparation or fence is still pending, lower-ranked deliveries
-  were already left out of the plan. The same decoded image can
-  take the first slot again on the next update.
-- Next: hold an oversized whole image at the head of the queue
-  with a per-image allocation refusal or a delayed fence. Let an
-  independent small texture tail fit and check its publication.
-- Done when: ready transfers can use the allowance left by a
-  blocked delivery, and the first actual transfer can still
-  exceed the allowance to make progress.
-
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
 - Tags: #bug #memory #concurrency #3d #streaming

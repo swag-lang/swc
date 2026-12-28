@@ -1014,7 +1014,8 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     streaming.active.add(1)
 
     discard streaming.planRaises(4, 8)
-    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 1)
+    Swag.require(streaming.raises.count == 2 and streaming.raises[0].image == 1 and
+                 streaming.raises[1].image == 0 and streaming.raises[1].fallback)
 
     // After a turn, a broad visible tail beats a tiny, highly magnified whole image.
     streaming.images[0].demand   = MaxDemand
@@ -1026,7 +1027,8 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     // Reconsider deferred uploads with the next frame's coverage and caller weights.
     streaming.images[0].priority = 100
     discard streaming.planRaises(4, 8)
-    Swag.require(streaming.raises.count == 1 and streaming.raises[0].image == 0)
+    Swag.require(streaming.raises.count == 2 and streaming.raises[0].image == 0 and
+                 streaming.raises[1].image == 1 and streaming.raises[1].fallback)
     streaming.images[0].priority = 1
     streaming.images[0].demand   = UnseenDemand
     streaming.images[0].coverage = 0
@@ -1500,4 +1502,46 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(combined == 0 and streaming.raises.count == 2, "the second image's fine mip fits after the swap")
     discard streaming.planRaises(FullBytes + DetailBytes - 1, FullBytes * 2)
     Swag.require(streaming.raises.count == 1, "the replacement must still upload every byte of its new chain")
+}
+
+// A refused whole image must leave the upload allowance available to a ready tail.
+#test
+{
+    var files = documentFiles()
+    var pixel = Pixel.Image.create(512, 512, .RGBA8)
+    pixel.fill(Pixel.Color.fromRgb(255, 0, 0))
+    var encoded = expect pixel.encode("whole.png")
+    encoded.makeLinear()
+    let whole = files.write("whole.png", unwrap encoded.toSlice())
+    let tail = writeLevelsFile()
+    defer catch File.delete(tail.toString())
+    var scene = texturedSquares(2, {})
+    addImageFile(ref scene, whole)
+    addImageFile(ref scene, tail)
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    renderer.setImageUploadBudget(TailBytes)
+    expect renderer.upload(ref scene)
+    let images = unwrap renderer.imageStreaming
+    waitForStreamLoader(ref images.loader)
+    images.prepareReads(Swag.U64.Max)
+    waitForStreamLoader(ref images.loader)
+    let large = ref images.images[0]
+    let small = ref images.images[1]
+    Swag.require(images.loader.state(large.whole) == .Ready and images.loader.state(small.requests[small.tailFirst]) == .Ready)
+    large.demand = 8
+    large.coverage = 1
+    small.demand = 8
+    small.coverage = 0.25
+    device.textureDenials = 1
+    expect renderer.pumpImages()
+    Console.printf("refused whole: % remaining refusals, % small mip, % changed images\n",
+                   device.textureDenials, small.resident, images.changes)
+    Swag.require(device.textureDenials == 0 and large.stage == .Whole)
+    Swag.require(small.resident == small.tailFirst and images.changes == 1)
+
+    expect renderer.pumpImages()
+    Swag.require(large.stage == .Complete and images.changes == 2,
+                 "the first successful upload may still exceed its allowance")
 }

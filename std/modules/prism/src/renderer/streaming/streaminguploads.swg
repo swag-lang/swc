@@ -29,6 +29,7 @@ struct StreamingUpload
     index:    u32
     image:    bool
     urgent:   bool     // Visible base data can reclaim optional detail when it cannot fit.
+    fallback: bool     // An alternative to the preferred image deliveries.
 }
 
 impl StreamingUpload
@@ -46,6 +47,11 @@ impl StreamingUpload
 
     func compare(left, right: StreamingUpload)->s32
     {
+        if left.fallback != right.fallback
+        {
+            return left.fallback ? 1 : -1
+        }
+
         if left.priority != right.priority
         {
             return right.priority <=> left.priority
@@ -224,6 +230,7 @@ internal impl Renderer
         // allocations. It can compete at its own priority on the following frame.
         let baseOnly     = capped and imageBaseReady and meshBaseReady
         var meshUploaded = 0_u64
+        var imageUploaded = 0_u64
         var blockedBase  = false
 
         // An expired window still gets one visible base attempt. If the previous
@@ -255,6 +262,11 @@ internal impl Renderer
                 }
 
                 var raise = textures.raises[upload.index]
+                if raise.fallback and raise.uploadBytes > .imageUploadBudget - Math.min(imageUploaded, .imageUploadBudget)
+                {
+                    continue
+                }
+
                 let image = ref textures.images[raise.image]
                 let changes = textures.changes
                 let preparation = image.preparation
@@ -270,6 +282,7 @@ internal impl Renderer
                     raise.first     = textures.images[raise.image].tailFirst
                     raise.partFirst += raise.partCount - 1
                     raise.partCount = 1
+                    raise.uploadBytes = raise.baseUploadBytes
                 }
 
                 catch .raiseLevels(textures, raise, writing) as error
@@ -284,7 +297,14 @@ internal impl Renderer
                     continue
                 }
 
-                if expired and (textures.changes != changes or image.preparation != preparation or image.transfer.sequence != sequence)
+                let published = textures.changes != changes
+                let transferChanged = image.transfer.sequence != sequence
+                if (transferChanged and image.transfer.sequence != 0) or (published and sequence == 0)
+                {
+                    imageUploaded += raise.uploadBytes
+                }
+
+                if expired and (published or transferChanged or image.preparation != preparation)
                 {
                     .streamReserveNext = 0
                 }

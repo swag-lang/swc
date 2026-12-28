@@ -65,6 +65,9 @@ internal struct PlannedRaise
     first:     u32     // Its first resident level after the raise.
     partFirst: u32     // First of its parts in `ImageStreaming.parts`, largest level first.
     partCount: u32
+    uploadBytes: u64
+    baseUploadBytes: u64
+    fallback: bool     // Used only if the preferred uploads left enough allowance.
 }
 
 // One ready delivery eligible for the upload budget.
@@ -531,8 +534,20 @@ internal impl ImageStreaming
         var resident = .residentBytes
         var upload   = 0_u64
         var gpu      = 0_u64
+        var fallback: PlannedRaise
+        var fallbackVisits = 0_u32
         while not .ready.isEmpty()
         {
+            if upload >= uploadBudget and not .raises.isEmpty()
+            {
+                if fallback.fallback or fallbackVisits >= 64
+                {
+                    break
+                }
+
+                fallbackVisits += 1
+            }
+
             let delivery = .ready.pop()
             let image    = ref .images[delivery.image]
             let whole    = image.stage == .Whole
@@ -543,12 +558,20 @@ internal impl ImageStreaming
             let bytes = whole ? .wholeBytes(image, head.width, head.height, head.format, head.normalZ) : .rangeBytes(image, head.format, delivery.first, delivery.end)
             let payload = mapped ? data.count : data.count - Math.min(data.count, #sizeof(StreamedLevels))
             let incoming = head.colorFirst != Swag.U32.Max ? bytes : payload * copiesOf(image)
-            if upload and upload + incoming > uploadBudget
+            let tail = delivery.end == image.levels.levelCount
+            if upload and incoming > uploadBudget - Math.min(upload, uploadBudget)
             {
+                // A failed allocation or a pending transfer can leave all of this allowance
+                // unused. Keep one independent base ready to use it, without planning drops
+                // for both alternatives.
+                if not fallback.fallback and (whole or tail) and incoming <= uploadBudget
+                {
+                    fallback = {image: delivery.image, first: delivery.first, uploadBytes: incoming, fallback: true}
+                }
+
                 continue
             }
 
-            let tail = delivery.end == image.levels.levelCount
             let kept = resident - .evictable
             if not whole and not tail and kept + gpu + bytes > memoryBudget
             {
@@ -567,24 +590,23 @@ internal impl ImageStreaming
             if raise == Swag.U32.Max
             {
                 raise = cast(u32, .raises.count)
-                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first})
+                .raises.add(PlannedRaise{image: delivery.image, first: delivery.first, baseUploadBytes: incoming})
             }
             else
             {
                 .raises[raise].first = delivery.first
             }
 
-            // The first transfer may exceed the cap. Rebuild the remaining priorities
-            // from the next camera sample instead of draining the heap this frame.
-            if upload >= uploadBudget
-            {
-                break
-            }
-
-            if not whole
+            .raises[raise].uploadBytes += incoming
+            if not whole and upload < uploadBudget
             {
                 .queueLevel(delivery.image, delivery.first, raise)
             }
+        }
+
+        if fallback.fallback
+        {
+            .raises.add(fallback)
         }
 
         // Assemble each replacement, largest level first, after the budget has been shared.

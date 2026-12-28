@@ -52,7 +52,9 @@ func windBend(wind: WindSample, response: F32x4, model: Columns4x4, position: F3
     let slope       = height > 0 and height < 1 ? response.y : 0
     let canopy      = height * height
     let wave: F32x3 = [8.4, 5.1, 7.3]
-    let phase       = Swag.vecDot(position, wave) - wind.direction.w
+    let root        = model[3]
+    let rootPhase   = root.x * LeafWindSpatialX + root.z * LeafWindSpatialZ - wind.direction.w
+    let phase       = Swag.vecDot(position, wave) + rootPhase
     let flutter     = Swag.sin(phase)
     let leaves      = canopy * height * response.w
     result.branchAxis  = flow

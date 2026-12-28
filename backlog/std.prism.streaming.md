@@ -2247,18 +2247,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.
 - Related: std.prism.streaming.084, std.prism.geometry.084, std.prism.validation.019
 
-### std.prism.streaming.158 — Compact cell-local scatter transforms in world packs
-
-- Tags: #optim #memory #3d #streaming
-- Next: prototype a versioned 16–24 byte record for uniform-scale scatter with a local
-  prototype index, quantized position, rotation and scale. Compare with the 68-byte
-  `StreamCellPlacement` layout. Keep the full affine path for unsupported transforms.
-- Done when: legacy packs still load, malformed ranges fail cleanly and eligible records
-  fit the target. For a 24 m cell check each decoded position component within 0.5 mm,
-  bound crown-tip displacement at maximum scale, and verify tilted normals, pivots, cell
-  seams and rebasing. Report disk, decoded and resident bytes plus decode time at 1 M and 10 M.
-- Related: std.prism.validation.018
-
 ### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
 
 - Tags: #optim #memory #3d #streaming

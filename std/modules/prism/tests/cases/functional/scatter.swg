@@ -206,6 +206,8 @@ func gridReceivers(side: u32, flipDiagonal: bool)->Array!{Scatter.Triangle}
     var profile: Scatter.Profile
     Swag.require(expect Scatter.place(ref scene, Receivers, Prototypes, options, gpu, ref profile) == count)
     Swag.require(profile.dispatches > 1 and profile.dispatches == device.stats().dispatches)
+    Swag.require(profile.requested == count and profile.emitted == count)
+    Swag.require(profile.uploadedBytes == 2 * #sizeof(Shading.ScatterSpan) and profile.readbackBytes == count * #sizeof(Shading.U32x4))
     Swag.require(scene.nodes.count == native.nodes.count)
     for node, index in scene.nodes
     {

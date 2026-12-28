@@ -1119,12 +1119,13 @@ impl Cache
         where ends loader
             => .requestLookup(loader, source, recipe, priority, "", .Unspecified, coalesceTouch: false)
 
-    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStamps = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
+    internal mtd requestLookup(loader: *Streaming.Loader, source: Streaming.ISource, recipe: Recipe, priority: f32, asset: string, assetType: ProfileAssetType, coalesceTouch = true, includeDigests = false, stamps: maybe *SourceStampRequests = null, packedResource: string = "", fileRanges = false, allowEncodedShared = false)->Streaming.Request
         where ends loader
     {
         Swag.assert(recipe.dependencies.isEmpty(), "a recipe with dependencies is keyed by a graph")
         let cache  = me
-        var own: SourceStamps
+        var direct: SourceStamps
+        var own: SourceStampRequests
         let shared = stamps orelse ref own
 
         // The parameters of the lookup: the cooker, the parameters, then each input's digest or
@@ -1138,13 +1139,22 @@ impl Cache
         appendValue(ref parameters, cast(u32, recipe.inputs.count))
 
         var hashes: Array!{Streaming.Request}
-        let hashedAt  = cast(u64, Time.Timestamp.utcNow().ticks)
+        let hashedAt  = fileRanges ? 0 : cast(u64, Time.Timestamp.utcNow().ticks)
         let packed    = packedResource.count != 0
         let stampFile = not fileRanges and source is Streaming.FileSource
         for input in recipe.inputs
         {
+            if fileRanges
+            {
+                let observed = shared.requestOf(loader, input.path, priority, asset, assetType)
+                appendValue(ref parameters, cast(u8, 0))
+                appendValue(ref parameters, cast(u32, hashes.count))
+                hashes.add(.requestFileDigest(loader, input, observed, priority, asset, assetType))
+                continue
+            }
+
             // A pack range addresses decoded resource bytes, so it has no ordinary file stamp.
-            let stamp = packed ? SourceStamp{} : shared.stampOf(input.path)
+            let stamp = packed ? SourceStamp{} : direct.stampOf(input.path)
             if not packed and not .options.verifySources
             {
                 let known = .sources.find(deref input, stamp)
@@ -1214,7 +1224,7 @@ impl Cache
             appendValue(ref job, input.offset)
             appendValue(ref job, input.size)
             job.add(input.path.toSlice())
-            let hash = func|cache, fileRanges, stampFile|(context: *Streaming.DecodeContext) fail
+            let hash = func|cache, stampFile|(context: *Streaming.DecodeContext) fail
             {
                 var reader = ByteReader{bytes: context.parameters}
                 let stamp  = try reader.value!{SourceStamp}()
@@ -1230,21 +1240,11 @@ impl Cache
                     fail Errors.InvalidFormatError{"the source size changed before its range was read"}
                 }
 
-                let digest = fileRanges ? try cache.sources.digestFile(input, when) :
-                                           cache.sources.digestRead(input, observed, context.input, when)
-                context.output.add(digest)
+                context.output.add(cache.sources.digestRead(input, observed, context.input, when))
             }
 
             appendValue(ref parameters, cast(u8, 0))
             appendValue(ref parameters, cast(u32, hashes.count))
-            if fileRanges
-            {
-                hashes.add(loader.request({priority: priority, key: Hash.xxHash64(identity.toSlice()),
-                                           decode: hash, parameters: job.toSlice(), profileAsset: asset,
-                                           profileStage: "Hash asset source", profileType: assetType}))
-                continue
-            }
-
             hashes.add(loader.request({source: source,
                                        resource: input.path.toString(),
                                        offset: input.offset,
@@ -1272,6 +1272,40 @@ impl Cache
         }
 
         return result
+    }
+
+    // Ranges share work only within the observed generation. A fresh activation has a
+    // new observation ticket even if a lookup for this path is already in flight.
+    private mtd requestFileDigest(loader: *Streaming.Loader, range: *const Input, observed: Streaming.Request, priority: f32, asset: string, assetType: ProfileAssetType)->Streaming.Request
+    {
+        let identity: [3] u64 = [observed.id(), range.offset, range.size]
+        let bytes = Swag.makeSlice(cast([*] const u8, identity.buffer), #sizeof(identity))
+        let key   = Hash.xxHash64(bytes)
+        let cache = me
+        let hash = func|cache|(context: *Streaming.DecodeContext) fail
+        {
+            var reader = ByteReader{bytes: context.parameters}
+            var input: Input
+            input.offset = try reader.value!{u64}()
+            input.size   = try reader.value!{u64}()
+            var metadata = ByteReader{bytes: context.dependency(0)}
+            let captured = try metadata.value!{SourceObservation}()
+            input.path   = String.from(cast(string, metadata.bytes[metadata.offset to]))
+            if not cache.options.verifySources
+            {
+                let known = cache.sources.find(input, captured.stamp)
+                if known.found
+                {
+                    context.output.add(known.digest)
+                    return
+                }
+            }
+
+            context.output.add(try cache.sources.digestFile(input, captured.at, captured.stamp))
+        }
+
+        return loader.request({priority: priority, key: key, after: [observed], decode: hash, parameters: bytes[#sizeof(u64) to],
+                               profileAsset: asset, profileStage: "Hash asset source", profileType: assetType})
     }
 }
 

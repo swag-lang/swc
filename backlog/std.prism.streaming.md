@@ -1084,23 +1084,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
 
-### std.prism.streaming.084 — Move cook source metadata reads off cell activation
-
-- Tags: #optim #concurrency #3d #streaming
-- Evidence: activating a deferred asset can start a cache lookup
-  that obtains a file stamp for each recipe range on the caller's
-  thread. One burst of lookups reads a path once, but each cell
-  reads it again. A slow file server can stall cell activation
-  before the lookup enters the queue with its timeout.
-- Next: hold the metadata read of a multi-range mesh source,
-  activate the cell and measure activation latency and per-path
-  stat calls. Move source generation capture into queued work
-  and share it across compatible inputs.
-- Done when: independent cell changes progress while metadata is
-  pending, and stale source generations cannot produce cache hits
-  for different input bytes.
-- Related: std.prism.streaming.064
-
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
 - Tags: #bug #concurrency #gpu #rendering #3d #streaming

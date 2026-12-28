@@ -53,6 +53,84 @@ func lookupOf(loader: *Streaming.Loader, files: *Streaming.FileSource, cache: *C
     loader.release(failed)
 }
 
+// Ordinary streamed files are observed when the loader runs. A burst shares its observation
+// and the digest requests for equal ranges. A later burst sees replacement bytes, even while
+// the earlier result still has a holder.
+#test
+{
+    let directory = CookDirectory.create("cookstreamedstamps")
+    let source    = directory.file("source.txt")
+    let cachePath = directory.file("cache")
+    let tiers: [1] Cook.Tier = [{path: cachePath}]
+    writeCookText(source, "first contents")
+    var cache: Cook.Cache
+    cache.open({tiers: tiers, racyWindow: 0})
+    var files  = Streaming.FileSource.create()
+    var loader = Streaming.Loader.create({manual: true})
+    var recipe = Cook.Recipe.create(Upper)
+    recipe.addInput(source, 0, 5)
+    recipe.addInput(source, 6, 8)
+    let oldKey = expect cache.keyOf(recipe)
+    cache.publish(Upper, oldKey, cookPack(Upper, oldKey, "FIRST CONTENTS").toSlice())
+    let warm = cache.stats().sources
+    var first, similar: Streaming.Request
+    scope
+    {
+        var stamps: Cook.SourceStampRequests
+        first   = cache.requestLookup(ref loader, ref files, recipe, 1, "first", .Mesh, stamps: ref stamps, fileRanges: true)
+        similar = cache.requestLookup(ref loader, ref files, recipe, 2, "similar", .Mesh, stamps: ref stamps, fileRanges: true)
+        Swag.require(stamps.requests.count == 1 and loader.stats().coalesced == 2)
+        Swag.require(cache.stats().sources.lookups == warm.lookups)
+    }
+
+    loader.waitFor(first)
+    loader.waitFor(similar)
+    Swag.require(loader.state(first) == .Ready and loader.state(similar) == .Ready)
+    let hit = expect Cook.Lookup.decode(loader.data(similar))
+    Swag.require(hit.isHit() and hit.key == oldKey)
+    let reused = cache.stats().sources
+    Swag.require(reused.hits == warm.hits + 2 and reused.hashed == warm.hashed)
+    loader.release(similar)
+
+    let later = cache.requestLookup(ref loader, ref files, recipe, 1, "later", .Mesh, fileRanges: true)
+    waitForFileClock()
+    writeCookText(source, "other material")
+    loader.waitFor(later)
+    Swag.require(loader.state(later) == .Ready)
+    let miss = expect Cook.Lookup.decode(loader.data(later))
+    Swag.require(not miss.isHit() and miss.key != oldKey and miss.key == expect cache.keyOf(recipe))
+    Swag.require(cache.stats().sources.hashed == warm.hashed + 2)
+    loader.release(first)
+    loader.release(later)
+}
+
+// A lookup with an uncached range must not combine bytes from two observations of the file.
+#test
+{
+    let directory = CookDirectory.create("cookchangedstamps")
+    let source = directory.file("source.txt")
+    writeCookText(source, "first contents")
+    var cache: Cook.Cache
+    cache.open({racyWindow: 0})
+    var loader = Streaming.Loader.create({manual: true})
+    var files  = Streaming.FileSource.create()
+    var recipe = Cook.Recipe.create(Upper)
+    recipe.addInput(source, 0, 5)
+    discard expect cache.keyOf(recipe)
+    recipe.addInput(source, 6, 8)
+
+    var stamps: Cook.SourceStampRequests
+    let observed = stamps.requestOf(ref loader, source, 1, "changing", .Mesh)
+    loader.waitFor(observed)
+    Swag.require(loader.state(observed) == .Ready)
+    waitForFileClock()
+    writeCookText(source, "other material")
+    let request = cache.requestLookup(ref loader, ref files, recipe, 1, "changing", .Mesh, stamps: ref stamps, fileRanges: true)
+    loader.waitFor(request)
+    Swag.require(loader.state(request) == .Failed)
+    loader.release(request)
+}
+
 // Identical lookups in flight hash their input once; cooks keyed by their result run once, by
 // priority, and a cook released before it runs is not run nor published.
 #test

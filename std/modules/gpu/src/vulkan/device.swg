@@ -53,14 +53,14 @@ struct VulkanDeviceStats
     {
         validationMessages: u32     // Warnings and errors the validation layer reported.
         variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
-        stateMismatches:    u32     // Barriers whose `before` state differs from the device's record.
+        stateMismatches:    u32     // Barriers in accepted lists whose `before` state differs from the device's record.
         allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
         usedBytes:          u64     // Bytes of that memory given to resources.
         retiringBytes:      u64     // Of `usedBytes`, bytes awaiting queued GPU work before reclamation.
         peakAllocatedBytes: u64     // Highest `allocatedBytes` since opening the device.
         budgetDenials:      u64     // Allocation attempts refused by the device memory budget.
 
-        // What the translation of command lists recorded, since the device opened.
+        // What the translation of accepted command lists recorded.
         draws:              u64     // Draw commands.
         drawnInstances:     u64     // Instances of the direct draws: one per draw, the count of an instanced one.
         pipelineBinds:      u64     // `vkCmdBindPipeline` calls.
@@ -141,6 +141,7 @@ struct VulkanDevice
     device:                     VkDevice
     vkd:                        DeviceTable
     fragmentInt64Atomics:       bool
+    multiDrawIndirect:          bool     // Several draw records in one indirect command.
     indirectCount:              bool     // Indirect draws with a count, of several records, from any first instance.
     primitiveIds:               bool     // The geometry shader feature, which lets fragment shaders read `gl_PrimitiveID`.
     limits:                     VkPhysicalDeviceLimits
@@ -177,10 +178,20 @@ struct VulkanDevice
     textures:   Array!{VulkanTexture}
     targets:    Array!{VulkanTarget}
     pipelines:  Array!{VulkanPipeline}
-    samplers:   Array!{VkSampler}
+    samplers:   Array!{VulkanSampler}
     queryPools: Array!{VulkanQueryPool}
     structures: Array!{VulkanStructure}
     heaps:      Array!{VulkanHeap}
+
+    // Released slots by kind. The garbage queue retains the native objects independently.
+    freeBuffers:    Array!{u32}
+    freeTextures:   Array!{u32}
+    freeTargets:    Array!{u32}
+    freePipelines:  Array!{u32}
+    freeSamplers:   Array!{u32}
+    freeQueryPools: Array!{u32}
+    freeStructures: Array!{u32}
+    freeHeaps:      Array!{u32}
 
     shaderCache:       maybe IShaderStore
     pipelineCache:     VkPipelineCache
@@ -220,6 +231,8 @@ struct VulkanDevice
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:                VkCommandBuffer
+    uploadsClosed:          bool       // A close was attempted; retry only the queue submission.
+    uploadsCloseResult:     VkResult
     uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
     captureTransfers:       bool
     streamSequence:         u64
@@ -243,6 +256,8 @@ struct VulkanDevice
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
+
+    submissionState: VulkanSubmissionState     // Tentative resource states until the native queue accepts the lists.
 
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
@@ -904,8 +919,9 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .windowPresentFences = presentFeatures.swapchainMaintenance1 != 0
         .deviceAddress       = probe12.bufferDeviceAddress != 0
+        .multiDrawIndirect   = supported.multiDrawIndirect != 0
         .indirectCount       = probe12.drawIndirectCount != 0 and
-                               supported.multiDrawIndirect != 0 and
+                               .multiDrawIndirect and
                                supported.drawIndirectFirstInstance != 0
         .fragmentInt64Atomics = probe.features.shaderInt64 != 0 and
                                 probe.features.fragmentStoresAndAtomics != 0 and
@@ -1298,44 +1314,44 @@ internal impl VulkanDevice
     mtd destroyEverything()
     {
         let device: IDevice = me
-        for index in .buffers.count
+        for ref record in .buffers where record.handleId
         {
-            device.destroyBuffer({cast(u32, index + 1)})
+            device.destroyBuffer({record.handleId})
         }
 
-        for index in .textures.count
+        for ref record in .textures where record.handleId
         {
-            device.destroyTexture({cast(u32, index + 1)})
+            device.destroyTexture({record.handleId})
         }
 
-        for index in .targets.count
+        for ref record in .targets where record.handleId
         {
-            device.destroyTarget({cast(u32, index + 1)})
+            device.destroyTarget({record.handleId})
         }
 
-        for index in .pipelines.count
+        for ref record in .pipelines where record.handleId
         {
-            device.destroyPipeline({cast(u32, index + 1)})
+            device.destroyPipeline({record.handleId})
         }
 
-        for index in .samplers.count
+        for ref record in .samplers where record.handleId
         {
-            device.destroySampler({cast(u32, index + 1)})
+            device.destroySampler({record.handleId})
         }
 
-        for index in .queryPools.count
+        for ref record in .queryPools where record.handleId
         {
-            device.destroyQueryPool({cast(u32, index + 1)})
+            device.destroyQueryPool({record.handleId})
         }
 
-        for index in .structures.count
+        for ref record in .structures where record.handleId
         {
-            device.destroyAccelerationStructure({cast(u32, index + 1)})
+            device.destroyAccelerationStructure({record.handleId})
         }
 
-        for index in .heaps.count
+        for ref record in .heaps where record.handleId
         {
-            device.destroyHeap({cast(u32, index + 1)})
+            device.destroyHeap({record.handleId})
         }
 
         .collect(true)

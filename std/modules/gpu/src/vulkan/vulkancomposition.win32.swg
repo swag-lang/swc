@@ -154,6 +154,7 @@ impl VulkanDevice
     // Registers the imported D3D11 image as a color-only window texture.
     mtd importWindowsCompositionTexture(handle: HANDLE, width, height: u32)->TextureHandle fail
         where ends .textures
+        where ends .freeTextures
     {
         var texture  = VulkanTexture{format: .Bgra8, dimension: .Texture2D, renderable: true, windowOwned: true, live: true}
         let external = VkExternalMemoryImageCreateInfo{handleTypes: CompositionMemoryType}
@@ -183,8 +184,10 @@ impl VulkanDevice
         texture.image.describe(create, .VK_IMAGE_ASPECT_COLOR_BIT)
         texture.image.presentExternal = true
         texture.passViews.add(try .createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, 0, 1, 0, 1))
-        let id = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
-        .textures[id - 1] = #move texture
+        defer #fail .vkd.vkDestroyImageView(.device, texture.passViews[0], null)
+        let id = try allocate(ref .textures, ref .freeTextures)
+        texture.handleId = id
+        .textures[resourceSlot(id) - 1] = #move texture
         return {id}
     }
 

@@ -886,7 +886,7 @@ func occlusionReach(device: *RecordingDevice, renderer: *Renderer, world: *const
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     for ref submission in device.submissions.toSlice()[start until device.submissions.count]
     {
-        var pipeline = 0_u32
+        var pipeline = 0_u64
         for command in submission.commands
         {
             if command.kind == .SetPipeline

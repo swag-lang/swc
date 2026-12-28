@@ -5,49 +5,49 @@ using Core
 // Names a GPU buffer created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct BufferHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampled GPU texture created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TextureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names an offscreen color and depth target created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct TargetHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pipeline state created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct PipelineHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a sampler state created by an [[Gpu.IDevice]]; the zero value names the texture's default sampling.
 struct SamplerHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a pool of GPU queries created by a device. The zero value names nothing.
 struct QueryPoolHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a ray tracing acceleration structure created by an [[Gpu.IDevice]]; the zero value names nothing.
 struct AccelerationStructureHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 // Names a heap of memory created by an [[Gpu.IDevice]], which placed resources share; the zero value names nothing.
 struct HeapHandle
 {
-    public id: u32
+    public id: u64     // Opaque identity of this allocation in the current process.
 }
 
 impl BufferHandle { mtd const isValid()->bool => .id != 0 }
@@ -58,6 +58,56 @@ impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 impl QueryPoolHandle { mtd const isValid()->bool => .id != 0 }
 impl AccelerationStructureHandle { mtd const isValid()->bool => .id != 0 }
 impl HeapHandle { mtd const isValid()->bool => .id != 0 }
+
+// Keep the record lookup constant-time without using a slot as the resource identity.
+// The current record must match the full id. One stamp sequence covers every resource kind
+// and device, including devices that were closed and reopened. Exhaustion fails without wrapping.
+private const ResourceSlotBits = 24
+private const ResourceSlotMask = (1_u64 << ResourceSlotBits) - 1
+private var lastResourceStamp: u64
+
+internal func resourceSlot(id: u64)->u32 => cast(u32, id & ResourceSlotMask)
+
+internal func issueResourceId(slot: u64)->u64 fail
+{
+    if slot > ResourceSlotMask
+    {
+        fail Errors.OverflowError{"the GPU resource table has no remaining slots"}
+    }
+
+    var previous = Swag.atomicLoad(ref lastResourceStamp)
+    while previous < (Swag.U64.Max >> ResourceSlotBits)
+    {
+        let next   = previous + 1
+        let actual = Swag.atomicCompareExchange(ref lastResourceStamp, previous, next)
+        if actual == previous
+        {
+            return (next << ResourceSlotBits) | slot
+        }
+
+        previous = actual
+    }
+
+    fail Errors.OverflowError{"the process has exhausted GPU resource identities"}
+}
+
+internal func storageBufferRange(buffer: BufferHandle, bytes, offset, size, limit: u64)->u64 fail
+{
+    if offset >= bytes or size > bytes - offset
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("a storage descriptor at byte % with size % needs a nonempty range in buffer % of % bytes",
+                                                                      offset, size, buffer.id, bytes))}
+    }
+
+    let range = size ? size : bytes - offset
+    if range > limit
+    {
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("the storage descriptor of buffer % at byte % spans % bytes, exceeding the device limit of % bytes",
+                                                                      buffer.id, offset, range, limit))}
+    }
+
+    return range
+}
 
 // Resources a heap holds.
 //
@@ -1104,7 +1154,9 @@ interface IDevice
 
     // Writes `size` bytes of a buffer from `offset` into the bindless buffer table.
     //
-    // A zero `size` reaches to the end of the buffer. Fails when the device has no storage buffers
+    // A zero `size` reaches to the end of the buffer. The range must be nonempty and fit within
+    // [[Gpu.DeviceFeatures.maxStorageBufferBytes]]. Fails when the offset is not aligned for the
+    // device, the range exceeds the buffer or the device has no storage buffers
     // ([[Gpu.DeviceFeatures.storageBuffers]]).
     mtd createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
 

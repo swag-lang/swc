@@ -82,12 +82,12 @@ impl ImageStreaming
 
             for index in 2 where job.hasTexture(index)
             {
-                (deref replacements)[index].texture = vk.takeStreamedTexture(job, cast(u32, index))
+                (deref replacements)[index].texture = try vk.takeStreamedTexture(job, cast(u32, index))
             }
 
             if job.hasTexture(2)
             {
-                (deref replacements)[1].normalZ.texture = vk.takeStreamedTexture(job, 2)
+                (deref replacements)[1].normalZ.texture = try vk.takeStreamedTexture(job, 2)
             }
 
             .cancelPreparation(image)

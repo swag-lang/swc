@@ -90,12 +90,12 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                  commands[0].target.id == prepass[0].target.id)
     Swag.require(commands[commands.count - 1].kind == .EndPass)
 
-    var pipeline:      u32
+    var pipeline:      u64
     var vertices:      bool
     var indices:       bool
     var frameRecord:   u32
     var constants:     bool
-    var drawPipelines: Array!{u32}
+    var drawPipelines: Array!{u64}
     for i in 1 until commands.count - 1
     {
         let command = commands[i]

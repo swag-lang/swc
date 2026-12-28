@@ -535,3 +535,49 @@ func lookupSphereCapture(push: CaptureLookupPush)
     let restored = expect rig.frame(ref world, Camera, Width, Height)
     Swag.require(restored.pixels.toSlice() == streamed.pixels.toSlice())
 }
+
+// The second strongest capture changes across zero. Both outer colors must remain continuous,
+// and a set of unit-channel cubes must keep its full combined reflection at the handoff.
+#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+func lookupCaptureHandoff(push: CaptureLookupPush)
+{
+    using Shading
+    let index = Swag.Gpu.globalInvocationId().x
+    let points: [4] f32 = [-0.002, 0, 0.002, -2]
+    let value = localReflection(push.table, [points[index], 0, 0], [0, 0, 1], 0.4)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.image), [cast(s32, index), 0], value)
+}
+
+#test
+{
+    var rig = expect GoldenRig.open(checked: true)
+    defer rig.close()
+    var scene = paintedPlacements()
+    scene.reflectionCubes.add(solidCapture(255, 0, 0))
+    scene.reflectionCubes.add(solidCapture(0, 255, 0))
+    scene.reflectionCubes.add(solidCapture(0, 0, 255))
+    scene.reflectionCaptures.add({cube: 0, fadeDistance: 1, influence: {min: {-3, -2, -2}, max: {3, 2, 2}}})
+    scene.reflectionCaptures.add({cube: 1, fadeDistance: 1, influence: {min: {-1, -2, -2}, max: {0.5, 2, 2}}})
+    scene.reflectionCaptures.add({cube: 2, fadeDistance: 1, influence: {min: {-0.5, -2, -2}, max: {1, 2, 2}}})
+    expect rig.renderer.upload(ref scene)
+
+    var trial: StageTrial
+    trial.device = rig.device
+    trial.addImage(4, 1, .Rgba16Float)
+    let table = rig.renderer.reflectionCaptureTable.buffer.descriptor.index
+    trial.run!{CaptureLookupPush}({compute: Swag.shaderOf(lookupCaptureHandoff)}, {table: table}, func(push: *CaptureLookupPush, tables: [..] const u32)
+    {
+        push.image = tables[0]
+    })
+
+    let colors = cast([*] const Vector4, trial.results[0].storage())
+    for i in 3
+    {
+        let color = colors[i]
+        Swag.require(color.x > 0.49 and color.y > 0.24 and color.z > 0.24, "a capture drops out during the handoff")
+        Swag.require(Math.abs(color.x + color.y + color.z - 1) < 0.002 and color.w == 1)
+    }
+
+    Swag.require(Math.abs(colors[0].y - colors[2].y) < 0.005 and Math.abs(colors[0].z - colors[2].z) < 0.005)
+    Swag.require(colors[3] == Vector4{1, 0, 0, 1})
+}

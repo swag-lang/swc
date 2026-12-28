@@ -26,7 +26,7 @@ impl StringRunes
     // Visits each decoded rune with its zero-based character index and UTF-8 byte offset.
     #[Macro, Swag.CalleeReturn]
     mtd const opVisit!{ptr: bool}(stmt: #code(value: rune, charIndex: u64, byteIndex: u64))
-        where not ptr
+        when not ptr
     {
         Utf8.visitRunes(.bytes, stmt)
     }
@@ -210,7 +210,7 @@ impl String
 
     // Adds `value` to, or subtracts it from, the byte at `index`, wrapping around.
     mtd opIndexAssign!{op: Swag.Operator}(index: u64, value: u8)
-        where op == .AddAssign or op == .SubAssign
+        when op == .AddAssign or op == .SubAssign
     {
         Debug.safetyBoundCheck(index < .length, "index out of range")
         let bytes = .toSlice()
@@ -230,7 +230,7 @@ impl String
 
     // Appends `value` with `+=`: a string, a rune or a byte, or a slice of them appended in order.
     mtd opAssign!{op: Swag.Operator}(value: [..] const string)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         // Each string can be a view of this one, whose storage ends when it grows: they are all read before.
@@ -244,7 +244,7 @@ impl String
     }
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const rune)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         for v in value
@@ -254,28 +254,28 @@ impl String
     }
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const u8)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(cast(string, value))
     }
 
     mtd opAssign!{op: Swag.Operator}(value: maybe string)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)
     }
 
     mtd opAssign!{op: Swag.Operator}(value: rune)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)
     }
 
     mtd opAssign!{op: Swag.Operator}(value: u8)
-        where op == .AddAssign
+        when op == .AddAssign
         where ends .buffer
     {
         .append(value)

@@ -607,14 +607,14 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 ### std.prism.shadows.015 — Keep compact lights finely clustered beside visible broad lights
 
 - Tags: #optim #gpu #rendering #3d
-- Evidence: LightGrid rejects lateral misses before choosing the tile size. One visible sphere
-  exceeding the coarse tile slope or ending at the brightness cutoff still keeps the view at
-  16 × 9 tiles even when the remaining lights are compact.
-- Next: At 1280 × 720 and vertical FOV 90°, move a range-8 point through the viewport over
-  10,000 range-1 points at depth 50. Compare separate broad lists and a choice based on the
-  distribution of list lengths.
-- Done when: Report p95 candidates, index bytes and frame time for mixed reaches, with matching
-  radiance and CPU/GPU light membership as a broad light crosses the view.
+- Evidence: LightGrid bounds the extra broad entries before choosing fine tiles. In the 720p
+  fixture, a range-8 point crossing 10,000 range-1 points at depth 50 keeps the receiver p95
+  at 35 candidates versus 160 on coarse tiles. Index bytes rise from 68,088 to 189,904 at the
+  center. The sampled incident light and the CPU and Vulkan fine lists agree.
+- Next: Compare separate broad lists and choices based on measured list lengths. Sweep broad
+  source count, cutoff-bound sources and receiver coverage on physical GPUs.
+- Done when: Report p95 candidates, index bytes and frame time for mixed reaches while
+  preserving incident light and CPU/GPU membership.
 - Related: std.prism.shadows.016, std.prism.validation.029
 
 ### std.prism.shadows.016 — Measure the crossover for splitting visible point and complex lights
@@ -631,17 +631,18 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   uploads. Compare low-exposure HDR and shadow coverage with the general loop.
 - Related: std.prism.shadows.015, std.prism.validation.029
 
-### std.prism.shadows.017 — Bound aggregate illumination lost to per-source cutoffs
+### std.prism.shadows.017 — Reduce the work of tightly bounded light cutoffs
 
 - Tags: #investigate #gpu #rendering #3d
-- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) measures
-  a 2.367 lux step for 10,000 coincident points and a 1.352 lux step for 10,000 points spread
-  across a 16 m square. The spread still loses 0.208 lux at exposure 1.04.
-- Next: Compare the clustered incident light with TraceScene lamp evaluation. Use the same
-  receiver and exposure steps to compare a conservative aggregate residual bound with sampling
-  the omitted sources.
-- Done when: Keep the exposure-compensated step and error within a regional budget while
-  preserving authored ranges. Report the extra candidate work and storage under both layouts.
+- Evidence: The [cutoff sweep](../bench/render-benchmark/README.md#punctual-light-cutoff) shows
+  that an equal share of the exposed error budget removes the 2.367 lux coincident step and
+  the 1.352 lux spread step for 10,000 unbounded lamps. It keeps all 10,000 in the receiving
+  cluster. Views covered by all of their visible unbounded lights share an exact list.
+- Next: Compare candidate work with a spatial residual bound and with sampling omitted sources,
+  against exhaustive traced illumination. Include mixed views where a shared list cannot serve
+  all receivers.
+- Done when: Reduce candidate work within the aggregate exposed budget, preserving authored
+  ranges. Report error, noise, storage and frame time on the two layouts and a moving mixed view.
 - Related: std.prism.shadows.015, std.prism.gi.157, std.prism.validation.029
 
 ### std.prism.shadows.018 — Reduce the cost of bounded lists for overlapping lights
@@ -709,7 +710,8 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   distance. Evaluate anisotropic LTC and prefiltered image emission on rectangular screens at
   fixed total flux.
 - Evidence: The raster tube uses a facing rectangle and the sphere a silhouette disk. Error near
-  contact cannot be inferred from nominal candela alone.
+  contact cannot be inferred from nominal candela alone. The rectangular form factor clips its contour at
+  the horizon and agrees with dense cosine integration across that boundary in the functional test.
 - Done when: Report integrated energy, peak location, penumbra width and p95 error by shape and
   roughness. Rotation follows the tangent and emitter axes. Uniform textures reproduce constant
   emitters and the far field preserves total power.

@@ -27,7 +27,7 @@ private groupshared var MissBase:  u32
 // Follows a ray in the depth hierarchy, and stores its light where the previous frame shows it.
 //
 // An occluded or invalid history sample leaves the ray for scene traversal.
-private func traceScreenReflection(push: *const ReflectionScreenPush, parameters: *const ReflectionParameters, view: *const ScreenView, cell: S32x2, position, normal, direction: F32x3, depth: f32)->bool
+private func traceScreenReflection(push: *const ReflectionScreenPush, parameters: *const ReflectionParameters, view: *const ScreenView, cell: S32x2, position, normal, direction: F32x3, depth, screenShare: f32)->bool
 {
     let reach  = view.reach(depth)
     let ray    = view.projectRay(position + normal * (0.002 * reach), direction, Swag.min(parameters.distance, parameters.screenDistance))
@@ -58,7 +58,7 @@ private func traceScreenReflection(push: *const ReflectionScreenPush, parameters
         return false
     }
 
-    let confidence = specularHistoryConfidence(view.towardCamera(point), direction, hit.roughness, hit.metallic) * borderFade(uv, 0.05)
+    let confidence = specularHistoryConfidence(view.towardCamera(point), direction, hit.roughness, hit.metallic) * reflectionHistoryCoverage(hit.position.xy, uv) * screenShare
     if sampleNoise(cell, cast(u32, view.camera.w), 8).x >= confidence
     {
         return false
@@ -96,7 +96,8 @@ func traceScreenReflections(push: ReflectionScreenPush)
         let d            = push.depth.fetch(p).x
         let surface      = readGBuffer(push.normals, p)
         let hasWorldRay  = surface.roughness <= parameters.maxRoughness
-        let hasScreenRay = push.lit.exists() and surface.roughness <= parameters.screenRoughness
+        let screenShare = parameters.screenShare(surface.roughness)
+        let hasScreenRay = push.lit.exists() and screenShare > 0
         var isAccepted   = false
         if d < 1 and (hasWorldRay or hasScreenRay)
         {
@@ -110,7 +111,7 @@ func traceScreenReflections(push: ReflectionScreenPush)
             {
                 if push.cut.fetch([0, 0]).x <= 0.5
                 {
-                    isAccepted = traceScreenReflection(ref push, ref parameters, ref view, cell, position, n, direction, view.linearDepth(d))
+                    isAccepted = traceScreenReflection(ref push, ref parameters, ref view, cell, position, n, direction, view.linearDepth(d), screenShare)
                 }
 
                 isMiss = hasWorldRay and not isAccepted

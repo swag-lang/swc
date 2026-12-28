@@ -37,7 +37,7 @@ struct Window
     {}
 
     func tests()     // swc-expected-error {{sema_err_group_shape}}
-        where #sizeof(Window) == 4
+        when #sizeof(Window) == 4
         where ends any Window
     {}
 }

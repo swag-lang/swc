@@ -6,7 +6,7 @@ interface IValue
 }
 
 func readValue!{T}(value: *T)->s32
-    where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
+    when T is IValue     // swc-expected-note {{the constraint 'when T is IValue' is declared here}}
 {
     let view: IValue = value
     return view.value()
@@ -35,7 +35,7 @@ impl IValue for Present
 }
 
 struct ValueHolder!{T}
-    where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
+    when T is IValue     // swc-expected-note {{the constraint 'when T is IValue' is declared here}}
 {
     value: T
 }
@@ -46,7 +46,7 @@ struct ValueHolder!{T}
 }
 
 func overloaded!{T}(value: *T)->s32
-    where T is IValue     // swc-expected-note {{the constraint 'where T is IValue' is declared here}}
+    when T is IValue     // swc-expected-note {{the constraint 'when T is IValue' is declared here}}
 {
     let view: IValue = value
     return view.value()
@@ -62,7 +62,7 @@ func overloaded(value: bool)->s32 { discard value
 }
 
 func rejectedCall!{T}(value: T)
-    where accepts(T)     // swc-expected-note {{the constraint 'where accepts(T)' is declared here}}
+    when accepts(T)     // swc-expected-note {{the constraint 'when accepts(T)' is declared here}}
 {}
 
 #[Swag.ConstExpr]
@@ -75,7 +75,7 @@ func accepts(type: typeinfo)->bool { discard type
 }
 
 func rejectedBlock!{T}(value: T)
-    where { return false }     // swc-expected-note {{the constraint 'where { return false }' is declared here}}
+    when { return false }     // swc-expected-note {{the constraint 'when { return false }' is declared here}}
 {}
 
 #test
@@ -85,7 +85,7 @@ func rejectedBlock!{T}(value: T)
 
 // swc-expected-note@+2 {{accepts(T))' is declared here}}
 func rejectedMultiline!{T}(value: T)
-    where (T is IValue and
+    when (T is IValue and
            accepts(T)) {}
 
 #test

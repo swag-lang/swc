@@ -12,7 +12,7 @@ func takesFrom(text: *String)->String
 }
 
 func needsText(text: *const String)
-    where text.length != 0
+    when text.length != 0
 {
     discard text
 }

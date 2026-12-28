@@ -118,8 +118,8 @@
             struct Cell!{T} { value: T }
             impl Reader for Cell { mtd impl read()->s32 => cast(s32, .value) + cast(s32, #sizeof(T)) }
             struct Closed { value: s32 }
-            impl Reader for Closed { mtd impl read()->s32 where false => .value }
-            func read!{T}(value: *T)->s32 where T is Reader { let reader: Reader = value
+            impl Reader for Closed { mtd impl read()->s32 when false => .value }
+            func read!{T}(value: *T)->s32 when T is Reader { let reader: Reader = value
              return reader.read() }
             func box!{T}(value: T)->s32 { var cell = Cell!{T}{value}
              return cell.Reader.read() }
@@ -262,8 +262,8 @@
                    "5:13 sema_err_definite_init_use: 'i' may be observed before it is definitely initialized; [help] assign it on every path before this use")
     expectMessages("interface I { mtd a()->s32 { return b() }\n mtd b()->s32 }\n#main { }",
                    "1:37 sema_err_unknown_symbol: unknown name 'b'")
-    expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 where false => .x }\n#main { var s: S\n let i: I = s\n discard i }",
-                   "5:13 sema_err_function_where_failed: cannot use function 'a' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint\n3:34 sema_note_generic_where_declared_here: the constraint 'where false' is declared here")
+    expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 when false => .x }\n#main { var s: S\n let i: I = s\n discard i }",
+                   "5:13 sema_err_function_where_failed: cannot use function 'a' because its 'when' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint\n3:34 sema_note_generic_where_declared_here: the constraint 'when false' is declared here")
 }
 
 // A cast to a type that the object does not have stops the program.

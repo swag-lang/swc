@@ -13,7 +13,7 @@ impl JitFieldVisits
 {
     #[Swag.Macro]
     func opVisit!{ptr: bool}(me, stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
 
         for idx in 3
@@ -67,7 +67,7 @@ impl JitReverseVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         for idx in 3
         {
@@ -109,7 +109,7 @@ impl JitHiddenAliasVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32, tens: s32, index: u64))
-        where not ptr
+        when not ptr
     {
         for idx in 3
         {
@@ -178,7 +178,7 @@ impl JitReturnVisits
 {
     #[Swag.Macro]
     mtd const opVisit!{ptr: bool}(stmt: #code(item: s32))
-        where not ptr
+        when not ptr
     {
         if not (.values).count
         {

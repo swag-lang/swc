@@ -13,7 +13,7 @@ impl Vector3
 {
     // Unary operators: +, -, ~
     func opUnary!{op: Swag.Operator}(const me)->Vector3!{T}
-        where op == .Pos or op == .Neg or op == .BitNot
+        when op == .Pos or op == .Neg or op == .BitNot
     {
         #static switch op
         {
@@ -31,7 +31,7 @@ impl Vector3
 
     // Binary operators: vector op vector
     func opBinary!{op: Swag.Operator}(const me, other: Vector3!{T})->Vector3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -53,7 +53,7 @@ impl Vector3
     // Binary operators: vector op scalar
     #[Swag.Commutative(.Add, .Mul)]
     func opBinary!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
-        where op == .Add or op == .Sub or op == .Mul or op == .Div
+        when op == .Add or op == .Sub or op == .Mul or op == .Div
     {
         #static switch op
         {
@@ -74,7 +74,7 @@ impl Vector3
 
     // Binary operators that need a distinct scalar op vector order
     func opBinaryRight!{op: Swag.Operator}(const me, scalar: T)->Vector3!{T}
-        where op == .Sub or op == .Div
+        when op == .Sub or op == .Div
     {
         #static switch op
         {

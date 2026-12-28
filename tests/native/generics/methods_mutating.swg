@@ -153,7 +153,7 @@ struct CopyGate!{T}
 impl CopyGate
 {
     mtd add(value: T)
-        where T == string
+        when T == string
     {
         .values[.count] = value
         .count += 1

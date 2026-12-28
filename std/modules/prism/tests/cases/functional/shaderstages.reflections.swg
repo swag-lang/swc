@@ -33,6 +33,26 @@ private func parametersOf(scale: u32)->Shading.ReflectionParameters
     Swag.require(after[0] == 0 and after[1] == 1 and after[2] == 1 and after[3] == 0)
 }
 
+// A pan can move a hit off the current screen before its history reaches an edge. Exchanging
+// the two rasters must preserve the transfer to scene lighting, including a stationary camera.
+#test
+{
+    let inside: Shading.F32x2 = [0.5, 0.5]
+    let edge: Shading.F32x2 = [0.025, 0.5]
+    let departing = Shading.reflectionHistoryCoverage(edge, inside)
+    Swag.require(departing > 0 and departing < 1)
+    Swag.require(departing == Shading.reflectionHistoryCoverage(inside, edge))
+    Swag.require(departing == Shading.reflectionHistoryCoverage(edge, edge))
+    Swag.require(Shading.reflectionHistoryCoverage([0, 0.5], inside) == 0)
+
+    var parameters = Shading.ReflectionParameters{maxRoughness: 1, screenRoughness: 0.4}
+    Swag.require(parameters.screenShare(0.25) == 1)
+    Swag.require(Swag.abs(parameters.screenShare(0.35) - 0.5) < 1e-5)
+    Swag.require(parameters.screenShare(0.4) == 0 and parameters.screenShare(0.55) == 0)
+    parameters.maxRoughness = 0.25
+    Swag.require(parameters.screenShare(0.39) == 1 and parameters.screenShare(0.41) == 0)
+}
+
 // Rays that the screen answers, and those that it leaves to the scene.
 #test
 {

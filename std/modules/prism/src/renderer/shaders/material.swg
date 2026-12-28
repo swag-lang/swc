@@ -4,45 +4,6 @@
 // What the forward passes read of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/material_info.glsl).
 const ReflectionMapIndex = 20_u32
 
-// The material of a draw: one record of the material table, which a draw names in its push constants, so another material binds nothing.
-struct MaterialConstants
-{
-    baseColor:           F32x4          // Linear color and opacity.
-    emissive:            F32x4          // Emitted radiance, then the maps that show a view, a bit each: they hold display-encoded colors.
-    surface:             F32x4          // Metallic, roughness, normal scale, occlusion strength.
-    dielectric:          F32x4          // Index of refraction, specular factor, alpha cutoff, transmission.
-    specularColor:       F32x4          // Dielectric specular color, parallax depth.
-    clearcoat:           F32x4          // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
-    sheen:               F32x4          // Color, roughness.
-    volume:              F32x4          // Thickness, attenuation distance (zero for none), dispersion, refraction plane flag.
-    attenuationColor:    F32x4          // Color of white light after the attenuation distance, then the table of the decals.
-    iridescence:         F32x4          // Factor, film index of refraction, thickness range in nanometers.
-    anisotropy:          F32x4          // Strength, cosine and sine of the rotation, then the angle of the cuticle of a fiber plus one, negated for an appearance color, or zero.
-    diffuseTransmission: F32x4          // Color, factor.
-    subsurfaceRadius:    F32x4          // World-space RGB lengths, then the share scattered.
-    subsurfaceColor:     F32x4          // Scattering albedo, then one when the material gives it.
-    mappings:            [42] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W and the texture of the cooked normal Z in the second one, zero for none.
-    maps:                [21] U32x2     // Texture and sampler of each map.
-    reflectionStrength:  f32            // Share of the reflected environment that comes from the material, negative for mirror-ball projection.
-    vertexColorChannels: u32            // RGB in bit zero, alpha in bit one.
-    terrainLayers:       U32x4          // Records of the layers of a terrain plus one. Zero ends them.
-    terrainParameters:   F32x2          // Terrain height blend and projection scale.
-    wetnessResponse:     f32            // How much the projected wetness changes the surface.
-    terrainMacro:        f32            // Large variation that hides the tiles of a terrain.
-    iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
-}
-
-// Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
-// that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019), with their kernel
-// variance and clamp.
-func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
-{
-    let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
-    let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
-    let alpha    = roughness * roughness
-    return Swag.sqrt(Swag.sqrt(clamp(alpha * alpha + kernel, 0.0_f32, 1.0_f32)))
-}
-
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
 // of the quad can show other triangles.
 struct SurfaceQuad
@@ -265,7 +226,7 @@ impl MaterialReader
         return result
     }
 
-    // Offsets the shared UV0 lookup by the first crossing of the height field in tangent space.
+    // Offsets the material lookups by the first crossing of the height field in tangent space.
     mtd applyParallax(normal: F32x3, tangent: F32x4, toCamera: F32x3)
     {
         let depth = .material.specularColor.w
@@ -285,18 +246,21 @@ impl MaterialReader
         let {dx, dy} = .isResolved() ? .steps(.MetallicRoughness) : {Swag.Shader.dFdx(uv), Swag.Shader.dFdy(uv)}
         let view     = normalize(toCamera)
         let z        = Swag.vecDot(view, shape.normal)
-        if z <= 0.08
+        let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
+        let grazing          = clamp((z - 0.08) / 0.14, 0.0_f32, 1.0_f32)
+        let travel           = direction * (depth * grazing / Swag.max(z, 0.22))
+        // The raster uses quad derivatives to move the other UVs. Read them before the view-angle exit.
+        let offsets          = .parallaxOffsets(travel)
+        if Swag.vecAll(travel == 0)
         {
             return
         }
 
-        let direction: F32x2 = [Swag.vecDot(view, shape.tangent), Swag.vecDot(view, shape.bitangent)]
-        let grazing          = clamp((z - 0.08) / 0.14, 0.0_f32, 1.0_f32)
-        let travel           = direction * (depth * grazing / Swag.max(z, 0.22))
         let mapping          = cast(u32, SurfaceMap.MetallicRoughness) * 2
-        let row0             = .material.mappings[mapping].xy
+        let row0             = .material.mappings[mapping]
         let row1             = .material.mappings[mapping + 1].xy
-        let delta:     F32x2 = [Swag.vecDot(row0, travel), Swag.vecDot(row1, travel)]
+        let heightOffset     = offsets[.coordinateSet(row0.w)]
+        let delta:     F32x2 = [Swag.vecDot(row0.xy, heightOffset), Swag.vecDot(row1, heightOffset)]
         let mipScale         = Swag.exp2(.bias)
         let texture          = textureAt(map.x)
         let sampler          = samplerAt(map.y)
@@ -308,6 +272,7 @@ impl MaterialReader
             return
         }
 
+        var crossing = 1.0_f32
         for layer in 1_u32 to count
         {
             let t      = cast(f32, layer) * step
@@ -316,14 +281,54 @@ impl MaterialReader
             if hit >= 0
             {
                 let fraction = clamp(hit / Swag.max(hit - previous, 1e-6), 0.0_f32, 1.0_f32)
-                .texCoords[0] -= travel * (t - step * fraction)
-                return
+                crossing = t - step * fraction
+                break
             }
 
             previous = hit
         }
 
-        .texCoords[0] -= travel
+        for set in .key.extraSets() + 1
+        {
+            .texCoords[set] -= offsets[set] * crossing
+        }
+    }
+
+    // Expresses the authored UV0 displacement in the other coordinate sets of the same triangle.
+    private mtd const parallaxOffsets(travel: F32x2)->[4] F32x2
+    {
+        var result: #returntype
+        result[0] = travel
+        let extra = cast(u32, .key.extraSets())
+        if extra == 0
+        {
+            return result
+        }
+
+        let {dx, dy}    = .coordinateSteps(0)
+        let determinant = dx.x * dy.y - dx.y * dy.x
+        let extent      = Swag.sqrt(Swag.vecDot(dx, dx) * Swag.vecDot(dy, dy))
+        if Swag.abs(determinant) <= Swag.max(extent * 1e-4, 1e-20)
+        {
+            return result
+        }
+
+        // Find a displacement in the pixel plane that gives `travel` in UV0, then apply its
+        // two components to each chart. A collapsed UV0 gives no displacement in other sets.
+        let x = (travel.x * dy.y - travel.y * dy.x) / determinant
+        let y = (travel.y * dx.x - travel.x * dx.y) / determinant
+        for set in 1_u32 to extra
+        {
+            let steps = .coordinateSteps(set)
+            result[set] = steps.dx * x + steps.dy * y
+        }
+
+        return result
+    }
+
+    private mtd const coordinateSet(encoded: f32)->u32
+    {
+        return .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, encoded), 0_s32, 3_s32)) : 0
     }
 
     // Reports whether the material has `map`, and gives its descriptors. The neutral variant finds it out as it runs.
@@ -338,7 +343,7 @@ impl MaterialReader
     {
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
-        let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+        let set   = .coordinateSet(row.w)
         let uv    = .texCoords[set]
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
         {
@@ -352,12 +357,23 @@ impl MaterialReader
     // Reports whether the fragment shades a pixel of the visibility buffer.
     private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
 
+    private mtd const coordinateSteps(set: u32)->{dx, dy: F32x2}
+    {
+        if .isResolved()
+        {
+            return {.quad.texDx[set], .quad.texDy[set]}
+        }
+
+        let uv = .texCoords[set]
+        return {Swag.Gpu.dFdx(uv), Swag.Gpu.dFdy(uv)}
+    }
+
     // Returns the derivatives of the coordinates where the resolve reads `map`.
     private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
     {
         let place = cast(u32, map) * 2
         let row   = .material.mappings[place]
-        let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+        let set   = .coordinateSet(row.w)
         let dx    = .quad.texDx[set]
         let dy    = .quad.texDy[set]
         if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
@@ -521,14 +537,10 @@ func surfaceFrame(normal: F32x3, tangent: F32x4, isFront: bool)->SurfaceFrame
 impl SurfaceFrame
 {
     // Returns the normal that a texel of a normal map tilts this frame to, and the variance of the slopes that it does not resolve.
-    //
-    // Filtering unit normals shortens their mean: its missing length measures the spread of the slopes (Toksvig). A margin for eight
-    // bits keeps the lobe of the author at every level of a constant tilted normal.
     mtd const tilted(texel: F32x3, scale: f32, slopeVariance: *f32)->F32x3
     {
-        let local  = texel * 2 - 1
-        let length = Swag.min(Swag.sqrt(Swag.vecDot(local, local)) + 0.0068, 1)
-        deref slopeVariance = scale * scale * (1 - length) / Swag.max(length, 1e-4)
+        let local = texel * 2 - 1
+        deref slopeVariance = normalSlopeVariance(local, scale)
         let turned = .tangent * (local.x * scale) + .bitangent * (local.y * scale) + .normal * local.z
         let square = Swag.vecDot(turned, turned)
         return square > 1e-12 ? turned * (1 / Swag.sqrt(square)) : .normal

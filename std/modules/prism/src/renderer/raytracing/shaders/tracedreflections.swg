@@ -28,6 +28,35 @@ struct ReflectionParameters
 
 func reflectionParameters(parameters: ConstElements!{ReflectionParameters})->ReflectionParameters => parameters[0]
 
+impl ReflectionParameters
+{
+    // At the hybrid cutoff, hand screen hits to the scene rays while both can still answer.
+    mtd const screenShare(roughness: f32)->f32
+    {
+        const HandoffWidth = 0.1_f32
+        if roughness > .screenRoughness
+        {
+            return 0
+        }
+
+        if .screenRoughness <= 0 or .maxRoughness < .screenRoughness
+        {
+            return 1
+        }
+
+        let start = Swag.max(.screenRoughness - HandoffWidth, 0)
+        return 1 - smoothstep(start, .screenRoughness, roughness)
+    }
+}
+
+// Either raster can lose the hit while the other still has a sample. Take their shared coverage
+// so a moving hit fades in the raster it leaves, with the same fade for a stationary hit.
+func reflectionHistoryCoverage(current, previous: F32x2)->f32
+{
+    const Margin = 0.05_f32
+    return Swag.min(borderFade(current, Margin), borderFade(previous, Margin))
+}
+
 // A ray that the scene has to be asked for.
 struct ReflectionMiss
 {

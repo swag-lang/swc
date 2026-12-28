@@ -926,7 +926,7 @@
     let source =
         """
             struct S { a: s32 }
-            impl S { mtd opAssign!{op: Swag.Operator}(v: func(s32)) where op == .AddAssign { .a += 1
+            impl S { mtd opAssign!{op: Swag.Operator}(v: func(s32)) when op == .AddAssign { .a += 1
                v(2) } }
             #main { var s: S
              s += func(b: bool) { discard b } }

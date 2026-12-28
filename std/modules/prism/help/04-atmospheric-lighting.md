@@ -82,8 +82,9 @@ Add a prefiltered [[Prism.ReflectionCube]] to [[Prism.Scene.reflectionCubes]] an
 from a [[Prism.ReflectionCapture]] in [[Prism.Scene.reflectionCaptures]]. Set its world-space
 box, or set a sphere with a positive radius and its own center. Both use a separate optical center
 and orientation. The renderer projects the reflection against the volume's boundary, reads a
-mip by surface roughness, and blends the two strongest captures near an overlap. Screen and
-scene reflections keep the coverage of their hits.
+mip by surface roughness, and blends overlapping captures by their distance from each boundary.
+The sky and probes fill any uncovered share. Screen and scene reflections keep the coverage of
+their hits.
 
 The cubemap data contains each mip's six faces in [[Gpu.TextureView]] order. The renderer
 uploads the cube once for all its captures, uses the baked roughness levels directly, and

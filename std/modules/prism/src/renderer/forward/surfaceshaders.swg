@@ -23,6 +23,7 @@ private func surfaceFiles()->string
     result += SwagBrdf
     result += SwagIbl
     result += SwagAuthoredLighting
+    result += SwagMaterialData
     result += SwagFrame
     result += swagFile("surface.swg", #include("../shaders/surface.swg"))
     result += swagFile("windvertex.swg", #include("../shaders/windvertex.swg"))

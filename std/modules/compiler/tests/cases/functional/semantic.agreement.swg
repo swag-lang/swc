@@ -2112,7 +2112,7 @@
     let source =
         """
             struct S { v: s32 }
-            impl S { mtd const opBinary!{op: Swag.Operator}(other: S)->S where op == .Add => {.v + other.v} }
+            impl S { mtd const opBinary!{op: Swag.Operator}(other: S)->S when op == .Add => {.v + other.v} }
             #main { let a = S{1}
              let b = S{2}
              let c = a - b }

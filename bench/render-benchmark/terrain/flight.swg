@@ -328,6 +328,7 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
 
                 if cell.pendingView != Swag.U32.Max and stream.isReady(nextProxyId, .SecondaryTextureFallbacks)
                 {
+                    try terrain.alignScatterCell(stream, nextProxyId)
                     stream.setVisible(nextProxyId, true)
                     stream.remove(proxyId)
                     proxyId = nextProxyId
@@ -335,6 +336,16 @@ private func updateFlightGroundCover(terrain: *const TerrainStreaming, stream: *
                     cell.proxyView   = cell.pendingView
                     cell.pendingView = Swag.U32.Max
                 }
+            }
+        }
+
+        try terrain.alignScatterCell(stream, id)
+        if hasImpostors
+        {
+            try terrain.alignScatterCell(stream, proxyId)
+            if cell.pendingView != Swag.U32.Max
+            {
+                try terrain.alignScatterCell(stream, nextProxyId)
             }
         }
 
@@ -504,7 +515,7 @@ func captureFlight(gpu: IDevice, output: string, width, frames: u32) fail
                                               {maxTiles: FlightTiles, refineDistance: 1.2, requestsPerFrame: 16, pixelError: 1.5,
                                                geomorphSeconds: geomorph ? 0.16 : 0,
                                                tessellation: {radius: 56, relief: 0.14, maxPatches: tessellate ? 6_u8 : 0_u8,
-                                                              materialHeight: materialHeight, reliefPixelThreshold: reliefPixelThreshold}})
+                                                              materialHeight: materialHeight, reliefPixelThreshold: reliefPixelThreshold, scatterAnchors: true}})
     let mounts: [2] WorldCell = [FlightOrigin, {FlightOrigin.x, FlightOrigin.z + (1_s32 << FlightRoot)}]
     var scatterCells: Array!{FlightScatterCell}
     for origin, i in mounts

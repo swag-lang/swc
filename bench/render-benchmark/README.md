@@ -445,7 +445,7 @@ The last argument gives the number of exposure samples from 1 to 1.04. Each CSV 
 the number of candidates in the receiver's cluster and the incident lux before exposure. The
 reference includes inverse-square falloff and the receiver's incidence cosine.
 
-On the Release Linux run with 41 samples, the largest step occurred between exposures 1.029
+With the old per-light cutoff, the largest step occurred between exposures 1.029
 and 1.030 for both layouts. The cluster box can admit a lamp before its computed reach covers
 the receiver's exact depth.
 
@@ -457,7 +457,14 @@ the receiver's exact depth.
 | 10,000 | 2.366864 | 1.351861 | 2.124122 | 2.331636 |
 
 With an authored range of 64 m, all counts yield zero incident light at the receiver throughout
-the sweep. The unbounded spread of 10,000 lamps still loses about 0.208 lux at exposure 1.04.
+the sweep. The old per-light threshold missed 0.208 lux at exposure 1.04 for the spread of
+10,000 lamps.
+
+Dividing the exposed cutoff among unbounded sources leaves the single-lamp result unchanged.
+For 100, 1,000 and 10,000 unbounded lamps, both layouts now match the exhaustive sum to all
+eight printed decimals at every exposure. This requires shading all the lamps in the receiver's
+cluster. The full view shares one list in these cases, so 10,000 lamps take 40,000 bytes for the
+indices across the view. The authored-range control still gives zero throughout.
 
 ## Camera
 

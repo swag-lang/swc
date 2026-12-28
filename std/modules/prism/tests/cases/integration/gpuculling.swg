@@ -254,6 +254,48 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
     compareCulling(device, true)
 }
 
+// A newly visible slot is drawn during the flat pass and after the rebuilt hierarchy is published.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var scene    = cullingScene()
+    var renderer = cullingRenderer(device, ref scene, false, true)
+    let target   = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let camera   = Prism.OrbitCamera{distance: 8, sceneRadius: 30}
+    let clear    = Vector4{0.02, 0.02, 0.03, 1}
+
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let offscreen = Matrix4x4.createTranslation({5000, 0, 0})
+    for Prism.DrawTable.BackgroundTreeSlots
+    {
+        discard world.add(0, offscreen)
+    }
+
+    expect renderer.render(ref world, camera, target, clear)
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy())
+    Swag.require(gpuCulled(device, ref renderer).isEmpty())
+
+    let arrival = world.add(0, Matrix4x4.createTranslation({0, 0, 0}))
+    let wanted  = Prism.DrawItem{instance: arrival.slot, primitive: 0}.id()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(not renderer.drawTable().hasHierarchy())
+    let flat = gpuCulled(device, ref renderer)
+    Swag.require(flat.count == 1 and flat[0] == wanted)
+
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.drawTable().hasHierarchy())
+    let hierarchical = gpuCulled(device, ref renderer)
+    Swag.require(hierarchical.count == 1 and hierarchical[0] == wanted)
+}
+
 // Returns the casters of each shadow view `renderer` drew in its last frame, one identifier per
 // instance and primitive ([[Prism.DrawItem.id]]), in increasing order: those it culled on the CPU
 // and, read back from its culled shadow buffer, those it culled on the GPU.
@@ -480,6 +522,13 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
     defer gpu.destroyTarget(target)
     let camera = Prism.OrbitCamera{distance: 8, pitch: Angle.fromDegrees(60), sceneRadius: 8}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.viewState.shadowCulling.pass.levels == 0)
+
+    // The first frame starts the tree build and scans the current slots. Check folding once
+    // the next frame publishes the tree.
+    (unwrap renderer.drawTable().treeBuild).work.wait()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.drawTable().hasHierarchy())
 
     let culling = ref renderer.viewState.shadowCulling
     Swag.require(renderer.shadows.viewCount == Views and culling.pass.constants.viewCount == Views)

@@ -15,8 +15,8 @@ func withGroupedFieldDefaults(value: struct { x, y: s32 = 0 }) {}
 func declarationWithoutBody()
 func declarationWithoutBody(value: s32)->s32 fail
 
-func toto!{T}(a: T) where T == s32 => 0
-func toto!{T = s32, N: s32 = 4}(a: T) where N > 0 => 0
+func toto!{T}(a: T) when T == s32 => 0
+func toto!{T = s32, N: s32 = 4}(a: T) when N > 0 => 0
 func toto!{T is Bound}(a: *T) => 0
 func const toto!{T}() => 0
 func impl toto!{T}() => 0

@@ -16,6 +16,8 @@ enum DiagnosticId: u16
     LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
+    LexErrLeadingZero
+    LexErrNumberMarkerCase
     LexErrTrailingNumSep
     LexErrMissingHexDigit
     LexErrMissingBinDigit
@@ -66,6 +68,8 @@ enum DiagnosticId: u16
     ParserErrCaseBrace
     ParserErrMemberSemicolon
     ParserErrStatementSemicolon
+    ParserErrConstraintIntroducer
+    ParserErrStorageBeforeAccess
     ParserErrMultipleInitializers
     ParserErrElifSpelling
     ParserErrConstParameter
@@ -659,10 +663,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the exponent digits; [help] place '_' only between digits"},
+    {.LexErrLeadingZero,                            "lex_err_leading_zero",                             .Error,   "decimal literal has redundant leading zeros; [help] remove the leading zeros"},
+    {.LexErrNumberMarkerCase,                      "lex_err_number_marker_case",                       .Error,   "numeric literal marker '{tok}' needs lowercase; [help] write '{value}'"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
     {.LexErrMissingHexDigit,                       "lex_err_missing_hex_digit",                         .Error,   "hexadecimal literal '0x' has no digits; [help] add at least one digit in 0-9, a-f, or A-F"},
     {.LexErrMissingBinDigit,                       "lex_err_missing_bin_digit",                         .Error,   "binary literal '0b' has no digits; [help] add at least one binary digit (0 or 1)"},
-    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' or 'E' followed by an optional sign and one or more digits, e.g. '1e10' or '2.5E-3'"},
+    {.LexErrMissingExponent,                       "lex_err_missing_exponent",                          .Error,   "exponent has no digits; [help] write the exponent as 'e' followed by an optional sign and one or more digits, as in '1e10' or '2.5e-3'"},
     {.LexErrInvalidBinDigit,                       "lex_err_invalid_bin_digit",                         .Error,   "digit '{tok}' does not belong in a binary literal; [help] use only '0' or '1'"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] use '{value}' instead"},
     {.LexErrInvalidEscape,                         "lex_err_invalid_escape",                            .Error,   "escape sequence '{tok}' is not recognized; [help] after a backslash, use one of: 0 a b f n r t v x u U or the literal characters backslash, single-quote, or double-quote"},
@@ -722,6 +728,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrOrElseReturn,                       "parser_err_orelse_return",                            .Error,   "'orelse' needs a fallback expression; [help] test the result in an 'if' statement to return early"},
     {.ParserErrMemberSemicolon,                   "parser_err_member_semicolon",                       .Error,   "declarations in this body need a comma or a line break; [help] replace ';' with ',' or put each declaration on its own line"},
     {.ParserErrStatementSemicolon,                "parser_err_statement_semicolon",                    .Error,   "';' can only be used in a C-style 'for' header; [help] move the next statement to a new line or remove the trailing ';'"},
+    {.ParserErrStorageBeforeAccess,              "parser_err_storage_before_access",                .Error,   "access modifier '{tok}' comes after a storage modifier; [help] put the access modifier first"},
+    {.ParserErrConstraintIntroducer,              "parser_err_constraint_introducer",                .Error,   "'where' introduces a signature clause; [help] write 'when' before a declaration constraint"},
     {.ParserErrCaseBrace,                          "parser_err_case_brace",                               .Error,   "a switch label needs ':' before its body; [help] write ': scope { ... }' to keep the block"},
     {.ParserErrMultipleInitializers,               "parser_err_multiple_initializers",                    .Error,   "a declaration with grouped names needs one initializer; [help] declare the variables separately, or write 'var (a, b) = (first, second)'"},
     {.ParserErrElifSpelling,                       "parser_err_elif_spelling",                            .Error,   "'elif' does not continue an 'if' statement; [help] write 'else if'"},
@@ -1142,9 +1150,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaWarnRedundantTry,                        "sema_warn_redundant_try",                           .Warning, "'try' is implied in '{sym}', which has 'Swag.Propagate'; [help] remove 'try'"},
     {.SemaWarnCompilerWarning,                     "sema_warn_compiler_warning",                        .Warning, "compile-time warning: {because}"},
     {.SemaNoteFlowStopsHere,                       "sema_note_flow_stops_here",                         .Note,    "the flow of the block stops here"},
-    {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
-    {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'where' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
-    {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'when' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
+    {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'when' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
+    {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
     {.SemaErrFunctionConditionUse,                 "sema_err_function_condition_use",                   .Error,   "function '{sym}' has a condition on its arguments, which {what} cannot check; [help] test the condition in the body in place of asking for it with 'where'"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
@@ -1164,9 +1172,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},
-    {.SemaErrGenericStructWhereFailed,             "sema_err_generic_struct_where_failed",              .Error,   "cannot instantiate generic struct '{sym}' because its 'where' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint"},
-    {.SemaErrGenericStructWhereNotBool,            "sema_err_generic_struct_where_not_bool",            .Error,   "'where' constraint for generic struct '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
-    {.SemaErrGenericStructWhereNotConst,           "sema_err_generic_struct_where_not_const",           .Error,   "generic struct '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrGenericStructWhereFailed,             "sema_err_generic_struct_where_failed",              .Error,   "cannot instantiate generic struct '{sym}' because its 'when' constraint evaluated to false; [help] choose generic arguments that satisfy the constraint"},
+    {.SemaErrGenericStructWhereNotBool,            "sema_err_generic_struct_where_not_bool",            .Error,   "'when' constraint for generic struct '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
+    {.SemaErrGenericStructWhereNotConst,           "sema_err_generic_struct_where_not_const",           .Error,   "generic struct '{sym}' has a 'when' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
     {.SemaErrGenericTypeDeductionConflict,         "sema_err_generic_type_deduction_conflict",          .Error,   "cannot deduce generic parameter '{value}': argument {index} has type '{requested-type}', but argument {prev-index} previously deduced '{type}'; [help] make the argument types agree, or specify '{value}' explicitly"},
     {.SemaErrGenericTypeDeductionConflict,         "sema_err_generic_type_deduction_conflict",          .Error,   "cannot deduce generic parameter '{value}': conflicting argument types '{type}' and '{requested-type}'"},
     {.SemaErrGenericValueDeductionConflict,        "sema_err_generic_value_deduction_conflict",         .Error,   "cannot deduce generic parameter '{value}': argument {index} implies value {right}, but argument {prev-index} previously deduced {left}; [help] make the argument values agree, or specify '{value}' explicitly"},

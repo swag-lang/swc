@@ -37,7 +37,7 @@ using Core, Core.Math
     }
 }
 
-func parallaxPlate(depth: f32)->Scene
+func parallaxPlate(depth: f32, rebaseUv: bool)->Scene
 {
     var scene = texturedSquares(1, {})
 
@@ -65,13 +65,28 @@ func parallaxPlate(depth: f32)->Scene
     scene.materials[0].metallic        = 0
     scene.materials[0].parallaxDepthUv = depth
     scene.materials[0].setTexture(.MetallicRoughness, {texture: 1})
-    scene.meshes[0].primitives[0].generateTangents()
+    let primitive = ref scene.meshes[0].primitives[0]
+    primitive.generateTangents()
+    if rebaseUv
+    {
+        primitive.texCoordSets.resize(3)
+        for uv in primitive.texCoordSets[0]
+        {
+            primitive.texCoordSets[1].add({2 * uv.x + 0.25, 0.5 * uv.y + 0.125})
+            primitive.texCoordSets[2].add({0.75 - 0.5 * uv.x, 2 * uv.y + 0.25})
+        }
+
+        // The inverse transformations give the same texture coordinates as UV0.
+        scene.materials[0].setTexture(.MetallicRoughness, {texture: 1, texCoord: 1, transform: {scale: {0.5, 2}, offset: {-0.125, -0.25}}})
+        scene.materials[0].setTexture(.BaseColor, {texture: 0, texCoord: 2, transform: {scale: {-2, 0.5}, offset: {1.5, -0.125}}})
+    }
+
     return scene
 }
 
-func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool)->Pixel.Image
+func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool, rebaseUv = false)->Pixel.Image
 {
-    var scene = parallaxPlate(depth)
+    var scene = parallaxPlate(depth, rebaseUv)
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {brdfTableSize: 16, brdfTableSamples: 16, quality: .Reference})
@@ -107,5 +122,21 @@ func renderParallax(gpu: IDevice, depth: f32, yaw: f32, visibility: bool)->Pixel
         let a = headOn.pixelColor(40, 32)
         let b = flatHeadOn.pixelColor(40, 32)
         Swag.require(Math.abs(cast(s32, a.r) - b.r) <= 6)
+    }
+}
+
+// Equivalent affine charts give the same relief when the height and color maps use different sets.
+#test
+{
+    const Depth = 0.12_f32
+    for visibility in [false, true]
+    {
+        let device = expect openCpuGoldenDevice()
+        defer closeCpuTestDevice(device)
+        let gpu: IDevice = device
+        let reference = renderParallax(gpu, Depth, 56, visibility)
+        let remapped = renderParallax(gpu, Depth, 56, visibility, rebaseUv: true)
+        let changed = countDifferent(reference, remapped, 4)
+        Swag.require(changed <= 8, Format.toString("% relief pixels differ with visibility %", changed, visibility))
     }
 }

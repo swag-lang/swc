@@ -75,7 +75,7 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
 
 #[ConstExpr, Inline, Safety(.Overflow, false)]
 internal func hashInteger32!{T}(value: T)->u32
-    where Reflection.isInteger(T)
+    when Reflection.isInteger(T)
 {
     #static if #sizeof(T) == 8
     {

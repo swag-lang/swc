@@ -197,10 +197,22 @@ impl ProbeTracer
         let scene    = .tracer.scene
         let position = request.position
         let isSky    = IsRich and request.wanted == LitSky
-        let sources  = isSky ? 1_u32 : SourceLights + scene.frame().counts.y
-        var result: ProbeBounce
-        for i in sources
+        var lamps: TraceLampCursor
+        if not isSky
         {
+            lamps = scene.lampsAt()
+        }
+
+        var result: ProbeBounce
+        var source = 0_u32
+        while not isSky or source == 0
+        {
+            let i = source
+            if source < SourceLights
+            {
+                source += 1
+            }
+
             var value: F32x3
             var origin     = position
             var direction  = request.ray
@@ -263,7 +275,13 @@ impl ProbeTracer
                 }
                 else
                 {
-                    let light = scene.lamp!{true}(i - SourceLights, position)
+                    let index = lamps.next(position)
+                    if index == TraceNone
+                    {
+                        break
+                    }
+
+                    let light = scene.lamp!{true}(index, position)
                     value     = light.radiance
                     direction = light.direction
                     origin    = traceOffset(position, request.geometric, direction)

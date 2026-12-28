@@ -140,6 +140,73 @@ same settled counts as the immediate path (320, 879, 2,831 and 318). No view end
 missing cell. One moving panorama frame was still awaiting a cell, and all streamed mesh and
 image allocations were released at teardown.
 
+#### Publishing the prepared slots
+
+Four paired runs compared sequential and parallel publication of the same prepared
+100,000-placement cell. Each process used three runtime workers with affinity to four logical
+CPUs. The two versions alternated order and each yielded 100 warm samples. The parallel copy
+uses short disjoint ranges and initializes the large new slot columns as it fills them.
+
+| Publication | Warm p50 | Warm p95 | Warm p99 | Cold range, four samples |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential | 5.13 ms | 9.92 ms | 39.08 ms | 12.36–30.12 ms |
+| Parallel | 3.68 ms | 8.22 ms | 38.99 ms | 10.17–13.49 ms |
+
+The paired runs measure only the final slot copy, including growth. The publication p99
+still exceeds 16.67 ms on this host. The stress case verifies the recorded slot order and
+handle generations across a mixture of holes and new slots.
+
+#### Uploading the tables after a burst of arrivals
+
+The [draw-table replay](../activation/worldtable.swgs) keeps 100,000 old placements while
+bringing in 100,000 replacements in ten updates. The camera and tiny target stay fixed and the
+cells are offscreen. Each arrival still populates the instance tables. The last update retires
+the old cells. The job time includes CPU mirror updates and device writes, and the Vulkan replay
+also records the culling hierarchy job and device memory counters.
+
+```sh
+"$compiler" build -f bench/render-benchmark/activation/worldtable.swgs -bc release \
+  --out-dir "$bench/activation"
+"$bench/activation/worldtable" cpu 10
+"$bench/activation/worldtable" vulkan 10 "$bench/activation-shaders"
+```
+
+Two paired native Release runs per device reversed the order. The draw table reserves up to
+4 MiB of extra capacity and the culling records up to 1 MiB, with up to 25% headroom per growth.
+If the device rejects that allocation for budget, it retries at the required size.
+
+| Device | Arrival job p50 before | Arrival job p50 with headroom | Post-change hierarchy p50 | Peak device bytes used before / after |
+| --- | ---: | ---: | ---: | ---: |
+| CPU | 20.11 ms | 3.98 ms | | |
+| Vulkan llvmpipe | 61.87 ms | 50.41 ms | 44.94 ms | 45.1 / 58.7 MiB |
+
+Vulkan's peak reserved memory was 193 MiB in both variants. The used-byte counter includes
+live and retiring allocations. The arrival CPU job had large outliers on the cloud host.
+The Vulkan hierarchy dominates the remaining time on this replay.
+
+A separate three-pair llvmpipe campaign compared serial and parallel hierarchy ordering after
+the capacity change. Splitting the top partitions on the caller and ordering disjoint
+subtrees in parallel preserved the leaf membership of the reference sort. The median arrival
+hierarchy job fell from 51.04 ms to 30.93 ms and the full draw-table job from 68.26 ms to
+44.86 ms. Their parallel p95 values were 95.64 ms and 205.48 ms. Peak reserved device memory
+was 193 MiB in both variants.
+
+A subsequent three-pair Release replay moved dense rebuilds to a background worker.
+Each table holds at most one snapshot of its culling records. The camera and shadow
+passes scan the current slots while the tree is stale. Small changes can refit the
+completed tree before publication, and a superseded snapshot is discarded.
+
+| Arrival CPU job (llvmpipe) | Synchronous p50 / p95 | Deferred p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 52.90 / 149.36 ms | 13.74 / 103.20 ms |
+| Hierarchy step in the upload | 32.37 / 52.53 ms | <0.01 / 4.27 ms |
+
+The rebuilt tree was published 2–4 frames after retirement. Its upload took
+0.12–0.48 ms. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with
+193 MiB reserved in both cases. The arrival p95 remains above the 18 ms budget.
+The replay measures CPU job times. A physical GPU replay is needed to measure the
+cost of scanning the slots during the handoff.
+
 ## Cumulative check, 15 December 2026
 
 The 320,000-triangle wave mesh took **444 ms for classic levels plus
@@ -1219,6 +1286,13 @@ bound includes the mesh mapping needed when the region's IDs are noncontiguous.
 
 Both routes drew the first root again on revisit. Clearing released all resident geometry
 and retained the catalogue. The noncontiguous mapping added one four-byte index per tile.
+
+The slot-reuse route mounts two regions, then opens and replaces the inactive slot while the other
+still supplies the current cut. Across two laps of 32 source files it retains 682 primitive and
+stream rows and two error tables. The combined lower bound is 684,728 bytes with a 105,792-byte
+peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
+request before reusing its range, and checks the source, elevation and shared material of each
+drawn root. The counts exclude files held by cancelled loader requests until retirement.
 
 ## Paint at forced terrain levels
 

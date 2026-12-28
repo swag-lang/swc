@@ -6,7 +6,7 @@ using Swag
 // Returns whether `flags` contains at least one bit of `value`.
 #[Inline]
 func has!{T}(flags, value: T)->bool
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     return flags & value != 0
 }
@@ -14,7 +14,7 @@ func has!{T}(flags, value: T)->bool
 // Returns whether `flags` equals `value` exactly.
 #[Inline]
 func equals!{T}(flags, value: T)->bool
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     return flags == value
 }
@@ -22,7 +22,7 @@ func equals!{T}(flags, value: T)->bool
 // Adds the bits of `value` to the flag set `flags`.
 #[Inline]
 func add!{T}(flags: *T, value: T)
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     deref flags |= value
 }
@@ -30,7 +30,7 @@ func add!{T}(flags: *T, value: T)
 // Removes the bits of `value` from the flag set `flags`.
 #[Inline]
 func remove!{T}(flags: *T, value: T)
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     deref flags &= ~value
 }
@@ -38,7 +38,7 @@ func remove!{T}(flags: *T, value: T)
 // Replaces the flag set `flags` with `value`.
 #[Inline]
 func set!{T}(flags: *T, value: T)
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     deref flags = value
 }
@@ -46,7 +46,7 @@ func set!{T}(flags: *T, value: T)
 // Toggles the bits of `value` in the flag set `flags`.
 #[Inline]
 func toggle!{T}(flags: *T, value: T)
-    where Reflection.isEnum(T)
+    when Reflection.isEnum(T)
 {
     deref flags ^= value
 }

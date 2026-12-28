@@ -73,7 +73,7 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         func movePool(goal, other: *Pool) where ends goal.bag where goal.bag.items apart from other { goal.node = other.node }
         func none(a: string)->string where result from nothing { discard a
             return "x" }
-        func give!{T}(value: *T) where #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
+        func give!{T}(value: *T) when #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
         func pure() where never panics where never touches disk {}
         #main { reset(ref Kept)
             movePool(ref Kept, ref Kept)

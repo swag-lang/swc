@@ -68,6 +68,89 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(Memory.compare(cast([*] const void, unwrap bytes.buffer), cast([*] const void, cast(*const void, table.cullRecords.storage())), count * #sizeof(CullRecord)) == 0)
 }
 
+// A dense table keeps its slot records current while the tree is unavailable. A completed
+// build catches up with a small movement, and a burst invalidates an older topology.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, cast(u32, DrawTable.BackgroundTreeSlots))
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    requireCullMirror(ref device, ref table, ref world)
+
+    (unwrap table.treeBuild).work.wait()
+    world.setTransform(grid[0], Matrix4x4.createTranslation({0, 0.125, 0}))
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and not table.treeBuild and table.tree.leafOf.count == world.slotCount())
+    let leaf = table.tree.leafOf[grid[0].slot]
+    let at = InstanceTree.HeaderElements + cast(u64, leaf) * 2
+    Swag.require(table.tree.elements[at].y + table.tree.elements[at + 1].y >= world.boxes[grid[0].slot].center.y)
+    let generation = table.tree.generation
+
+    let burst = cast(u32, DrawTable.DenseCullChanges)
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    table.treeBuild.work.wait()
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and not table.treeBuild and table.tree.generation == generation)
+    requireCullMirror(ref device, ref table, ref world)
+
+    expect table.upload(gpu, ref world, true)
+    Swag.require(not table.hasHierarchy() and table.treeBuild != null)
+    table.treeBuild.work.wait()
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.hasHierarchy() and table.tree.generation == generation + 1)
+    Swag.require(table.tree.leafOf.count == world.slotCount() and not table.treeBuild)
+    requireCullMirror(ref device, ref table, ref world)
+
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), burst)
+    expect table.upload(gpu, ref world, true)
+    expect table.upload(gpu, ref world, false)
+    Swag.require(not table.hasHierarchy() and not table.cullBuffer.buffer.isValid())
+}
+
+// Small arrivals inside the reserved capacity update both draw tables in place.
+// A later growth preserves modified old transforms and all the new culling records.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var table: DrawTable
+    defer table.release(gpu)
+    let scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    let grid = addGrid(ref world, 0, 0, 128)
+    expect table.upload(gpu, ref world, true)
+    let draw = table.buffer.buffer
+    let cull = table.cullBuffer.buffer
+    let initial = world.slotCount()
+    let moved = Matrix4x4.createTranslation({4, 7, 6})
+    world.setTransform(grid[0], moved)
+
+    discard addGrid(ref world, 0, cast(u32, initial), 20)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer == draw and table.cullBuffer.buffer == cull)
+    requireCullMirror(ref device, ref table, ref world)
+
+    discard addGrid(ref world, 0, cast(u32, world.slotCount()), 32)
+    expect table.upload(gpu, ref world, true)
+    Swag.require(table.buffer.buffer != draw and table.cullBuffer.buffer != cull)
+    requireCullMirror(ref device, ref table, ref world)
+    let records = device.contents[table.buffer.buffer.id - 1]
+    let at = cast(u64, grid[0].slot) * #sizeof(Shading.DrawConstants)
+    requireMatrix(matrixOf(table.records[grid[0].slot].model), moved, 0)
+    Swag.require(Memory.compare((unwrap records.buffer) + at, ref table.records[grid[0].slot], #sizeof(Shading.DrawConstants)) == 0)
+}
+
 // The opaque passes draw every instance of a primitive that the GPU culls with one indirect draw,
 // whatever the number of instances: the CPU records the same commands for 16 instances as for
 // 256, and the culling pass dispatches one invocation per slot.

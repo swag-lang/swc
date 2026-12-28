@@ -1290,7 +1290,7 @@ using Core
         """
             struct V { x: s32 }
             impl V {
-                mtd const opBinary!{op: Swag.Operator}(o: V)->V where op == .Add => {.x + o.x}
+                mtd const opBinary!{op: Swag.Operator}(o: V)->V when op == .Add => {.x + o.x}
             }
             #main {
                 let a = V{1}
@@ -1531,7 +1531,7 @@ using Core
         """
             struct V { x: s32 }
             impl V {
-                mtd const opBinary!{op: Swag.Operator}(k: s32)->V where op == .Shl or op == .Shr
+                mtd const opBinary!{op: Swag.Operator}(k: s32)->V when op == .Shl or op == .Shr
                 {
                     #static if op == .Shl {
                         return {.x << cast(u32, k)}
@@ -1801,9 +1801,9 @@ using Core
             struct S { n: s32 }
             impl S
             {
-                mtd opAssign!{op: Swag.Operator}(v: [..] const string) where op == .AddAssign { discard v
+                mtd opAssign!{op: Swag.Operator}(v: [..] const string) when op == .AddAssign { discard v
                     .n = 1 }
-                mtd opAssign!{op: Swag.Operator}(v: [..] const u8) where op == .AddAssign { discard v
+                mtd opAssign!{op: Swag.Operator}(v: [..] const u8) when op == .AddAssign { discard v
                     .n = 3 }
             }
             #main { var s: S

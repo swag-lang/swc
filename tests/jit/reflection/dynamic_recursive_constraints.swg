@@ -13,7 +13,7 @@ struct DynamicRecursiveCollection!{T}
 
 impl DynamicRecursiveCollection
 {
-    mtd compare(value: T)->s32 where dynamicCollectionComparable(T)
+    mtd compare(value: T)->s32 when dynamicCollectionComparable(T)
     {
         discard value
         return 0

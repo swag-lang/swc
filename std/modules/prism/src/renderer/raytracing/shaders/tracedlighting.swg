@@ -39,10 +39,16 @@ impl Tracer
     mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
     {
         var result: F32x3
-        let count = .scene.frame().counts.y
-        for i in count
+        var lamps = .scene.lampsAt()
+        while true
         {
-            result += .shadowedLight(surface, view, .scene.lamp!{false}(i, surface.position))
+            let index = lamps.next(surface.position)
+            if index == TraceNone
+            {
+                break
+            }
+
+            result += .shadowedLight(surface, view, .scene.lamp!{false}(index, surface.position))
         }
 
         return result
@@ -58,7 +64,7 @@ impl TraceScene
         let nv         = clamp(Swag.vecDot(surface.normal, view), 0.0_f32, 1.0_f32)
         let entries    = cast #bit (U32x2, .frame().environment.zw)
         let fab        = sampleTexture(entries.y, entries.x, [nv, surface.roughness]).xy
-        let dielectric = ggxReflectance(fab, splat3(surface.iorF0), surface.specular)
+        let dielectric = ggxReflectance(fab, surface.dielectricF0, surface.specular)
         let metal      = ggxReflectance(fab, surface.baseColor, 1)
         let albedo     = (1 - dielectric) * surface.baseColor * (1 - surface.metallic)
         let mirror     = reflect(-view, surface.normal)

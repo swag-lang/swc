@@ -18,12 +18,55 @@ and the whole frame. The wait includes a queue signal submitted after the render
 the warmed simulation without advancing it. `water-completed-ms` identifies GPU samples by their
 completed profiler frame index, which can lag the CPU frame number.
 
+`water-grid` records the solver dimensions and cell spacing. `water-upload-us` breaks down
+the texture update into interpolation, state packing and half conversion, curvature, wetness,
+and the host time spent inside device writes. The last column counts logical bytes handed to
+the device. The device-write column includes any synchronous wait inside the write call.
+The graphics queue wait is still reported with the whole frame.
+
+At 128 × 72 with 4× MSAA on lavapipe, the following median CPU durations in microseconds
+excluded the initial draw and the first update. Tern Inlet used `--physics-clock` and wetness.
+Alder Lake used immediate advance with wetness disabled. Each row samples seven frames.
+
+| Fixture | Grid | Interpolate | Pack state | Curvature | Wetness | Device writes | Bytes per update |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tern Inlet beach | 166 × 170 | 44 | 665 | 321 | 257 | 104 | 677,280 |
+| Alder Lake | 136 × 136 | 0 | 541 | 97 | 0 | 72 | 295,936 |
+
 Omit `--measure` to save the animated frames. Repeat a held ocean view with a shot from the static
 preview list, such as `ocean`, and give a positive timed-frame count with zero animation frames. The
 script saves one image before timing the held state. The repeated frames wait for the queue without
 copying the target. For a held breaker, pass a timed-frame count and an animation-frame count with
 `breaker --measure` using the argument order above. Add `--spray` to measure a supported breaker
 shot with its particles active.
+
+## Cadence comparison on a fixture
+
+Capture just the last frame of the Tern Inlet beach shot with `--snapshot`. Run this command
+again with another output directory and append `--run-arg=--physics-clock` for the interpolated
+solved surface. The command keeps forcing, camera and lighting fixed. The `water-snapshot` row
+reports solved time, displayed time and any time left in the physics queue.
+
+```sh
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/tern-inlet.gltf \
+  --run-arg /path/to/benchmark-output \
+  --run-arg beach --run-arg 960 --run-arg 0 --run-arg 25 --run-arg=--snapshot
+```
+
+`--physics-clock` runs whole CFL substeps with a bounded catch-up budget. The surface interpolates
+depth, discharge and transported foam between the last two solved states. Wet marks update on
+the physical clock. The interpolated texture needs 16 additional CPU bytes per cell while in use.
+Breaker shots also fit the crest, entrain foam and update spray once per completed substep with
+this option. The fitted crest and spray sprites use the surface's display fraction. Sprites born
+at the step end appear at that endpoint. Expiring sprites follow their fading path up to their
+lifetime. Wet marks keep the last physical sample, within 33.4 ms behind or one solver step
+(at most 22.3 ms) ahead of the displayed surface during cadence-independent stepping.
+
+To capture spray along with the surface, select `spray-detail` and add `--run-arg=--spray`.
+The `water-spray` row reports emitted, physically active and displayed droplet counts. At frame 39
+of Tern Inlet, the solver had emitted 595 drops and kept 24 active at its latest step. The surface's
+earlier display time showed 26.
 
 ## Shallow-water solver baseline
 
@@ -48,3 +91,38 @@ At 60 Hz, these four resolutions retained 30.73%, 56.92%, 77.47% and 88.07% of t
 after one period. At 32 cells, 24, 60 and 120 Hz retained 19.18%, 18.41% and 16.98% after three
 periods. The first zero-crossing error stayed below 0.62% of a period and relative volume drift
 below 0.0000005 at 32 cells across those three cadences.
+
+The adaptive clock, driven by 60 Hz frame arrivals, used 827, 827, 961 and 1,923 substeps at
+16, 32, 64 and 128 cells. At 32 cells it retained 58.00% after one period and 19.42% after three.
+The forced channel also gives identical depth, discharge, foam and wetness at common solver times
+under 24, 60 and 120 Hz arrivals and jitter including a 710 ms delay.
+
+## Limited shallow-wave reconstruction
+
+`--reconstruct-waves` selects a limited free-surface and discharge reconstruction with SSP-RK2
+for the flux update. The hydrostatic flux uses the original cell values near dry fronts, steep bed
+steps and open boundaries. A negative depth or nonfinite state in the trial update causes both
+directions to rerun from the original state with the first-order flux. The default simulation
+continues to use the first-order scheme. The reconstructed scheme needs one extra CPU grid of
+16 bytes per cell.
+
+The 60 Hz standing-wave test gave these median solver times across five native Release runs on
+the same Linux AMD EPYC 7763 host. Phase error is the absolute error of the first zero crossing,
+as a fraction of a wave period.
+
+| Flux update | Cells | Solver ms | Retained at one period | Retained at three periods | Phase error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First order | 32 | 4.85 | 56.92% | 18.41% | 0.1209% |
+| First order | 64 | 8.99 | 77.47% | 46.51% | 0.0213% |
+| Reconstructed | 32 | 8.52 | 93.47% | 81.51% | 0.0548% |
+| Reconstructed | 64 | 16.91 | 98.42% | 95.31% | 0.0144% |
+
+For a fixture comparison, replay the last frame of the Alder Lake shot after its prescribed
+disturbance, then use a second output directory and append `--run-arg=--reconstruct-waves`.
+
+```sh
+swc run -f bench/render-benchmark/water/water-preview.swgs -bc release \
+  --run-arg std/modules/prism/tests/fixtures/gltf/alder-lake.gltf \
+  --run-arg /path/to/benchmark-output \
+  --run-arg lake --run-arg 960 --run-arg 0 --run-arg 65 --run-arg=--snapshot --run-arg=--physics-clock
+```

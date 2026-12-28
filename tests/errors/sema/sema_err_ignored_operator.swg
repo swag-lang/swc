@@ -11,7 +11,7 @@ struct OperatorErrorText {}
 impl OperatorErrorText
 {
     mtd opAssign!{op: Swag.Operator}(value: string)
-        where op == .AddAssign
+        when op == .AddAssign
     {
         rejectedOperatorDependency()
     }

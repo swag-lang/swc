@@ -331,13 +331,49 @@ private func clippedFormFactor(f: F32x3)->f32
     return length > 0 ? capFormFactor(length, f.z / length) : 0
 }
 
-// Returns the integral of the vector form factor over the great arc between two unit directions, over 2 Pi.
-private func cosineEdge(a, b: F32x3)->F32x3
+// Returns the signed cosine integral along the great arc between two unit directions, before division by 2 Pi.
+private func cosineEdge(a, b: F32x3)->f32
 {
     let c     = Swag.vecCross(a, b)
     let sine  = Swag.sqrt(Swag.vecDot(c, c))
     let angle = Swag.atan2(sine, Swag.vecDot(a, b))
-    return sine > 1e-7 ? c * (angle / sine) : c
+    return sine > 1e-7 ? c.z * (angle / sine) : c.z
+}
+
+// Integrates a convex polygon that crosses the horizon by replacing its hidden chain with a horizon arc.
+private func clippedCosineQuad(q0, q1, q2, q3: F32x3)->f32
+{
+    var previous = q3
+    var entering, leaving: F32x3
+    var sum: f32
+    for corner in [q0, q1, q2, q3]
+    {
+        let wasVisible = previous.z > 0
+        let isVisible  = corner.z > 0
+        if wasVisible != isVisible
+        {
+            let at = mix(previous, corner, previous.z / (previous.z - corner.z))
+            let horizon = normalize(cast(F32x3, [at.x, at.y, 0]))
+            if wasVisible
+            {
+                sum += cosineEdge(previous, horizon)
+                leaving = horizon
+            }
+            else
+            {
+                sum += cosineEdge(horizon, corner)
+                entering = horizon
+            }
+        }
+        else if isVisible
+        {
+            sum += cosineEdge(previous, corner)
+        }
+
+        previous = corner
+    }
+
+    return sum + cosineEdge(leaving, entering)
 }
 
 impl CosineFrame
@@ -345,18 +381,23 @@ impl CosineFrame
     // Returns the form factor of a parallelogram around `center`, of half axes `a` and `b`, cut by the horizon.
     mtd const parallelogram(center, a, b: F32x3)->f32
     {
-        let p0  = center - a - b
-        let p1  = center + a - b
-        let p2  = center + a + b
-        let p3  = center - a + b
-        let q0  = normalize(.turned(p0))
-        let q1  = normalize(.turned(p1))
-        let q2  = normalize(.turned(p2))
-        let q3  = normalize(.turned(p3))
-        let sum = (cosineEdge(q0, q1) + cosineEdge(q1, q2) + cosineEdge(q2, q3) + cosineEdge(q3, q0)) / (2 * Pi)
+        let p0 = .turned(center - a - b)
+        let p1 = .turned(center + a - b)
+        let p2 = .turned(center + a + b)
+        let p3 = .turned(center - a + b)
+        if Swag.max(Swag.max(p0.z, p1.z), Swag.max(p2.z, p3.z)) <= 0
+        {
+            return 0
+        }
 
-        // Behind the winding of the parallelogram, the vector points toward it.
-        return clippedFormFactor(Swag.vecDot(Swag.vecCross(p1 - p0, p3 - p0), p0 + p2) < 0 ? -sum : sum)
+        let q0 = normalize(p0)
+        let q1 = normalize(p1)
+        let q2 = normalize(p2)
+        let q3 = normalize(p3)
+        let sum = Swag.min(Swag.min(p0.z, p1.z), Swag.min(p2.z, p3.z)) >= 0 ?
+                  cosineEdge(q0, q1) + cosineEdge(q1, q2) + cosineEdge(q2, q3) + cosineEdge(q3, q0) :
+                  clippedCosineQuad(q0, q1, q2, q3)
+        return Swag.abs(sum) / (2 * Pi)
     }
 
     // Returns the form factor of an ellipse around `center`, of conjugate half axes `a` and `b`, cut by the horizon.

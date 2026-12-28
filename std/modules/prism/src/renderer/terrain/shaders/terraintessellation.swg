@@ -21,7 +21,7 @@ private func terrainEdgeQuarters(x, z, dense, factor: u32)->u32
     return edge * 4 / factor
 }
 
-private func pebbleHeight(push: TerrainTessellationPush, x, z, dense: u32)->f32
+private func pebbleRelief(push: TerrainTessellationPush, x, z, dense: u32)->f32
 {
     // Keep an untouched band around the tile and its skirts. Adjacent tiles may
     // be at any stage of refinement and still share their original edge.
@@ -36,7 +36,7 @@ private func pebbleHeight(push: TerrainTessellationPush, x, z, dense: u32)->f32
     let v      = cast(f32, z % factor) / cast(f32, factor) - (0.32 + cast(f32, (bits >> 3) & 7) * 0.05)
     let radius = 0.24 + cast(f32, (bits >> 6) & 7) * 0.011
     let cap    = Swag.max(1 - (u * u + v * v) / (radius * radius), 0.0_f32)
-    return push.amount * cap * cap * (0.22 + 0.78 * cast(f32, (bits >> 9) & 255) / 255)
+    return cap * cap * (0.22 + 0.78 * cast(f32, (bits >> 9) & 255) / 255)
 }
 
 private func terrainHeightPlane(push: TerrainTessellationPush, layers: U32x4, paint: F32x4, strength: f32, point, dx, dy: F32x2)->f32
@@ -146,6 +146,12 @@ func bakeTerrainDetail(push: TerrainTessellationPush)
 
     let x = index % side
     let z = index / side
+    if push.materialTable == 0
+    {
+        writableAt!{f32}(push.heightCache)[index] = pebbleRelief(push, x, z, dense)
+        return
+    }
+
     let fade = terrainEdgeWeight(x, z, dense, push.factor)
     var height: f32
     if fade > 0
@@ -184,9 +190,9 @@ private func terrainGridVertex(push: TerrainTessellationPush, x, z, dense: u32)-
         }
         else
         {
-            height = pebbleHeight(push, x, z, dense)
-            dx = pebbleHeight(push, x + 1, z, dense) - pebbleHeight(push, x - 1, z, dense)
-            dz = pebbleHeight(push, x, z + 1, dense) - pebbleHeight(push, x, z - 1, dense)
+            height = pebbleRelief(push, x, z, dense) * push.amount
+            dx = (pebbleRelief(push, x + 1, z, dense) - pebbleRelief(push, x - 1, z, dense)) * push.amount
+            dz = (pebbleRelief(push, x, z + 1, dense) - pebbleRelief(push, x, z - 1, dense)) * push.amount
         }
 
         a.y += height

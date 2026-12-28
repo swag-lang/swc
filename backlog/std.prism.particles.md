@@ -434,9 +434,9 @@ Emitters, CPU and GPU simulation, sprite and ribbon rendering, coverage budgets,
   30/60/120 Hz presentation. Vary storage from empty to sufficient. Trace rate integral, remainder,
   written drops, pool admission, ballistic trajectories, water re-entry and foam events.
 - Evidence: The emitter caps the rate at 2,800 per second and can discard whole emissions above
-  available storage before the sprite pool sees them.
+  available storage before the sprite pool sees them. The [fixture replay](../bench/render-benchmark/water/README.md#cadence-comparison-on-a-fixture)
+  distinguishes emitted, physically active and displayed drops.
 - Done when: Reconcile every dropped or accepted request. Bound CPU/GPU trajectory differences and
   verify that deposition and child spray are not duplicated by catch-up steps or extra views. Report
   simulation and glass composition costs beside the water-only control.
-- Related: std.prism.particles.006, std.prism.particles.025, std.prism.materials.018,
-  std.prism.materials.031
+- Related: std.prism.particles.006, std.prism.particles.025, std.prism.materials.018

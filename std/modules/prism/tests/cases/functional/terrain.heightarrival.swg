@@ -111,6 +111,21 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
     return offset
 }
 
+func requireDecorationHeight(terrain: *const TerrainStreaming, scatter: *WorldStreaming, ids: [..] const u64, height: f32)
+{
+    let world = unwrap scatter.world
+    for id in ids
+    {
+        expect terrain.alignScatterCell(scatter, id)
+        if scatter.isVisible(id)
+        {
+            let entry = unwrap scatter.cells.tryFind(id)
+            let slot = entry.value.instances[0].slot
+            Swag.require(Math.abs(world.transforms[slot].m[3, 1] - height) < 1e-4)
+        }
+    }
+}
+
 // A tight scatter tolerance follows the published geometry through a reversed
 // retreat, an origin shift and the final handoff to the cooked receiver.
 #test
@@ -126,6 +141,15 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
     var layer = Material{metallic: 0}
     layer.setTexture(.MetallicRoughness, {texture: 0})
     scene.materials.add(layer)
+    for 2
+    {
+        var mesh: Mesh
+        var marker = Primitive{material: 1}
+        marker.positions.add([Vector3{-0.5, 0, 0}, {0, 1, 0}, {0.5, 0, 0}])
+        marker.indices.add([0_u32, 1, 2])
+        mesh.primitives.add(#move marker)
+        scene.meshes.add(#move mesh)
+    }
     expect scene.writeTerrain(path, cell, 0, func||(_, _) fail => TerrainSample{}, {cellSize: 4, quads: 4, material: 0})
     var region = expect TerrainRegion.open(path, 4)
     let receivers = expect region.scatterSurface(cell, 1)
@@ -140,7 +164,7 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, cell, 4, 0,
-                        {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.2, radius: 8, seconds: 0.1, maxPatches: 1, materialHeight: true}})
+                        {regionRadius: 0, maxTiles: 1, tessellation: {relief: 0.2, radius: 8, seconds: 0.1, maxPatches: 1, materialHeight: true, scatterAnchors: true}})
     expect terrain.mount(ref region)
     let target = expect gpu.createTarget({width: HeightViewSide, height: HeightViewSide})
     defer gpu.destroyTarget(target)
@@ -150,16 +174,40 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
     Swag.require(Math.abs(full - 0.2) < 1e-4)
 
     let instance = InstanceHandle{slot: 0, generation: world.generations[0]}
+    var scatter = expect WorldStreaming.create(ref renderer, ref world)
+    expect terrain.setScatterOrigin(ref scatter, 2)
+    let ids: [2] u64 = [11, 12]
+    let scatterCell = WorldCell{cell.x * 2, cell.z * 2 + 1}
+    let anchor = Matrix4x4.createScale({0.1, 0.1, 0.1}).multiplied(Matrix4x4.createTranslation({1.25, anchorHeight, 0}))
+    for id, index in ids
+    {
+        var placements: Array!{StreamCellPlacement}
+        placements.add({cast(u32, index), anchor})
+        expect scatter.prefetchCell(id, scatterCell, #move placements)
+        expect terrain.alignScatterCell(ref scatter, id)
+        discard scatter.setVisible(id, true)
+    }
+
+    requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + full)
     expect terrain.setGridOrigin({cell.x + 1, cell.z})
+    expect terrain.setScatterOrigin(ref scatter, 2)
     camera.target.x -= 4
     let rebased = sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
     Swag.require(Math.abs(rebased - full) < 1e-4 and world.contains(instance))
+    requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + rebased)
+    let detail = unwrap scatter.cells.tryFind(ids[0])
+    Swag.require(Math.abs(world.transforms[detail.value.instances[0].slot].m[3, 0] + 2.75) < 1e-4)
+    let children: [1] u64 = [ids[0]]
+    discard scatter.setVisible(ids[0], false)
+    discard scatter.advanceDetail(ids[1], children, true, 0.1)
+    Swag.require(scatter.isVisible(ids[0]) and scatter.isVisible(ids[1]))
 
     var far = camera
     far.distance = 20
     discard sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
     let falling = sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
     Swag.require(falling > 0.05 and falling < full)
+    requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + falling)
     for 5
     {
         discard sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
@@ -167,6 +215,7 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
 
     let restored = sampleTerrainAnchor(ref renderer, ref terrain, ref world, camera, cell, anchorHeight)
     Swag.require(Math.abs(restored - full) < 1e-4)
+    requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight + restored)
     for 6
     {
         discard sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
@@ -174,5 +223,6 @@ func sampleTerrainAnchor(renderer: *Renderer, terrain: *TerrainStreaming, world:
 
     let removed = sampleTerrainAnchor(ref renderer, ref terrain, ref world, far, cell, anchorHeight)
     Swag.require(Math.abs(removed) < 1e-4 and terrain.streamingStats().refinedBytes == 0)
-    Swag.require(world.instanceCount() == 1 and world.contains(instance))
+    requireDecorationHeight(ref terrain, ref scatter, ids, anchorHeight)
+    Swag.require(world.instanceCount() == 3 and world.contains(instance))
 }

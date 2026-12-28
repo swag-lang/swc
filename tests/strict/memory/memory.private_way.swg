@@ -154,7 +154,7 @@ impl HiddenList
     }
 
     mtd fillFirst()
-        where .items.count != 0
+        when .items.count != 0
     {
         .items[0].text.append("a")
     }
@@ -162,13 +162,13 @@ impl HiddenList
 
 // Right: nothing shows the texts.
 func fillsTheHidden(list: *HiddenList)
-    where list.items.count != 0
+    when list.items.count != 0
 {
     list.fillFirst()
 }
 
 func readsTheHidden(list: *HiddenList)->u64
-    where list.items.count != 0
+    when list.items.count != 0
 {
     let text = list.items[0].text.toString()
     fillsTheHidden(list)

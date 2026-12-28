@@ -30,6 +30,74 @@ const LampSpot        = 2_u32
 const LampKindBits   = 8_u32
 const LampKindMask   = (1_u32 << LampKindBits) - 1
 
+// A query yields the directional prefix, local lights without a bound and the leaves covering
+// the hit. Without a hierarchy the directional prefix spans the whole table.
+struct TraceLampCursor
+{
+    descriptor: u32
+    direct:     u32
+    directEnd:  u32
+    item:       u32
+    itemEnd:    u32
+    firstWord:  u32
+    node:       u32
+    nodes:      u32
+}
+
+impl TraceLampCursor
+{
+    mtd next(position: F32x3)->u32
+    {
+        if .direct < .directEnd
+        {
+            let index = .direct
+            .direct += 1
+            return index
+        }
+
+        while .item == .itemEnd
+        {
+            if .node >= .nodes
+            {
+                return TraceNone
+            }
+
+            let table = bufferAt!{F32x4}(.descriptor)
+            let lo    = table[1 + .node * 2]
+            let hi    = table[2 + .node * 2]
+            let first = cast #bit (u32, lo.w)
+            let count = cast #bit (u32, hi.w)
+            let inside = Swag.vecAll(position >= lo.xyz) and Swag.vecAll(position <= hi.xyz)
+            .node = count == 0 and not inside ? first : .node + 1
+            if count != 0 and inside
+            {
+                .item    = first
+                .itemEnd = first + count
+            }
+        }
+
+        let index = bufferAt!{u32}(.descriptor)[.firstWord + .item]
+        .item += 1
+        return index
+    }
+}
+
+impl TraceScene
+{
+    mtd const lampsAt()->TraceLampCursor
+    {
+        let frame = .frame()
+        let descriptor = frame.punctualBounds
+        if descriptor == 0
+        {
+            return {directEnd: frame.counts.y}
+        }
+
+        let header = bufferAt!{U32x4}(descriptor)[0]
+        return {descriptor: descriptor, directEnd: frame.counts.z, firstWord: header.x, itemEnd: header.y, nodes: header.z}
+    }
+}
+
 // What a light sends to a point.
 struct LightSample
 {
@@ -59,7 +127,7 @@ struct SurfaceLobes
 impl TraceSurface
 {
     // Returns the reflectance at normal incidence.
-    mtd const f0()->F32x3 => mix(splat3(.iorF0 * .specular), .baseColor, .metallic)
+    mtd const f0()->F32x3 => mix(.dielectricF0 * .specular, .baseColor, .metallic)
 
     mtd const lobes(view, light: F32x3)->SurfaceLobes
     {
@@ -74,9 +142,9 @@ impl TraceSurface
         let half       = normalize(view + light)
         let alpha      = traceAlpha(.roughness)
         let grazing    = grazingOf(Swag.vecDot(view, half))
-        let dielectric = .specular * mix(.iorF0, 1.0_f32, grazing)
+        let dielectric = .specular * mix(.dielectricF0, splat3(1), grazing)
         let metal      = mix(.baseColor, splat3(1), grazing)
-        let fresnel    = mix(splat3(dielectric), metal, .metallic)
+        let fresnel    = mix(dielectric, metal, .metallic)
         let height     = distributionGgx(alpha, Swag.max(Swag.vecDot(.normal, half), 0)) * visibilitySmith(alpha, nl, nv) * nl
         return {nl, .baseColor * ((1 - dielectric) * (1 - .metallic)), fresnel * height}
     }

@@ -157,6 +157,32 @@ impl EmissivePush
         return {cast #bit (F32x3, r.xyz), unpackDirection(r.w), r.w != NoSurface}
     }
 
+    // A neutral F0 fits in a positive half. Its sign bit marks a colored F0, whose square-root codes
+    // put more of the precision near the low reflectance of ordinary dielectrics.
+    func packedDielectric(value: F32x3)->u32
+    {
+        let reflectance = clamp(value, splat3(0), splat3(1))
+        if Swag.vecAll(reflectance == reflectance.x)
+        {
+            return Swag.Gpu.packHalf2x16([reflectance.x, 0])
+        }
+
+        let code = cast(U32x3, Swag.Gpu.roundEven(Swag.sqrt(reflectance) * 31))
+        return 0x8000 | code.x | (code.y << 5) | (code.z << 10)
+    }
+
+    func unpackedDielectric(word: u32)->F32x3
+    {
+        if (word & 0x8000) == 0
+        {
+            return splat3(Swag.Gpu.unpackHalf2x16(word).x)
+        }
+
+        let codes: U32x3 = [word & 31, (word >> 5) & 31, (word >> 10) & 31]
+        let root = cast(F32x3, codes) / 31
+        return root * root
+    }
+
     // Returns the rest of a surface, whose receiver is known.
     private mtd const surface(receiver: *const Receiver, index: u32)->TraceSurface
     {
@@ -172,7 +198,7 @@ impl EmissivePush
             baseColor: [red.x, red.y, blue.x],
             metallic: cast(f32, (r.w >> 12) & 1023) / 1023,
             roughness: cast(f32, r.w & 4095) / 4095,
-            iorF0: blue.y,
+            dielectricF0: unpackedDielectric(r.z >> 16),
             specular: cast(f32, r.w >> 22) / 1023}
     }
 
@@ -190,8 +216,9 @@ impl EmissivePush
         const Steps: F32x3 = [4095, 1023, 1023]
         let factors: F32x3 = [s.roughness, s.metallic, s.specular]
         let lobes = cast(U32x3, Swag.Shader.roundEven(clamp(factors, splat3(0), splat3(1)) * Steps))
+        let blue = Swag.Shader.packHalf2x16([s.baseColor.z, 0]) | (packedDielectric(s.dielectricF0) << 16)
         writableAt!{U32x4}(.materials)[index] = [packDirection(s.geometric), Swag.Shader.packHalf2x16(s.baseColor.xy),
-                                                 Swag.Shader.packHalf2x16([s.baseColor.z, s.iorF0]), lobes.x | (lobes.y << 12) | (lobes.z << 22)]
+                                                 blue, lobes.x | (lobes.y << 12) | (lobes.z << 22)]
     }
 
     // Returns where a point of the previous image is among its receivers, in pixels.
@@ -296,7 +323,7 @@ impl EmissivePush
         s.isFront   = true
         s.material  = TraceNone
         s.baseColor = reflectance.xyz / 0.96     // Its diffuse albedo, under the 4 % that a dielectric reflects.
-        s.iorF0     = 0.04
+        s.dielectricF0 = splat3(0.04)
         s.specular  = 1
         s.roughness = shape.z
         return true

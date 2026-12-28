@@ -83,7 +83,10 @@ impl Light
         }
     }
 
-    // Returns the luminous flux in lumens the light emits, from its intensity.
+    // Returns the light's nominal luminous flux in lumens, from its intensity.
+    //
+    // For spots the conversion assumes uniform intensity through the outer cone. The rendered
+    // cone tapers between the inner and outer angles, reducing the integrated flux.
     //
     // A point or tube light of `I` candela emits `4 pi I` lumens; a spot light, `2 pi (1 - cos
     // outer) I` lumens into its cone; a rect or disk light of `L` nits, `pi L A` lumens from each

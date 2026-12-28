@@ -12,7 +12,7 @@ struct BoolUnaryBox!{T}
 impl BoolUnaryBox
 {
     func opUnary!{op: Swag.Operator}(const me)->BoolUnaryBox!{T}
-        where op == .Not
+        when op == .Not
     {
         return {value: not me.value}
     }

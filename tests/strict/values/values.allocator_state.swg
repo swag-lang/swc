@@ -31,13 +31,13 @@ func looks(text: *const String)
 
 // A signature cannot ask for it.
 func fits(arena: *const Arena, size: u64)
-    where size <= arena.limit     // swc-expected-error {{strict_err_unproven_condition}}
+    when size <= arena.limit     // swc-expected-error {{strict_err_unproven_condition}}
 {
     discard arena, size
 }
 
 func fitsInside(holder: *const Holder)
-    where holder.arena.used < 10     // swc-expected-error {{strict_err_unproven_condition}}
+    when holder.arena.used < 10     // swc-expected-error {{strict_err_unproven_condition}}
 {
     discard holder
 }

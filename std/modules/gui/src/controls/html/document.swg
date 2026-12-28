@@ -193,7 +193,7 @@ impl HtmlChildren
 {
     #[Macro]
     func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
-        where not ptr
+        when not ptr
     {
         var node  = .first
         var visit = 0_u64

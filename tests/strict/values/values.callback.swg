@@ -72,7 +72,7 @@ private func setsHere(counter: *Counter, action: func||())
 }
 
 func getAt(values: [..] const u32, index: u64)->u32
-    where index < values.count
+    when index < values.count
     where never writes => values[index]
 
 // The closure can write what the caller had proven.

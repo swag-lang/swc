@@ -24,7 +24,7 @@ struct TraceSurface
     baseColor:    F32x3
     metallic:     f32
     roughness:    f32
-    iorF0:        f32       // Reflectance at normal incidence, before the specular factor.
+    dielectricF0: F32x3     // Tinted reflectance at normal incidence, before the specular factor.
     specular:     f32       // Specular factor.
     emission:     F32x3     // Radiance toward the ray, zero from the back of a surface with one side.
     transmission: F32x4     // Tint and factor of the diffuse transmission.
@@ -216,12 +216,17 @@ impl TraceScene
 
         let ior = material.coverage.w
         let f0  = (ior - 1) / (ior + 1)
-        result.iorF0     = f0 * f0
-        result.baseColor = base.xyz
-        result.metallic  = values.x
-        result.roughness = values.y
-        result.specular  = values.w
-        result.isUnlit   = (flags & MaterialUnlit) != 0
+        result.dielectricF0 = splat3(f0 * f0)
+        result.baseColor    = base.xyz
+        result.metallic     = values.x
+        result.roughness    = values.y
+        result.specular     = values.w
+        result.isUnlit      = (flags & MaterialUnlit) != 0
+        if (flags & MaterialSpecular) != 0
+        {
+            .readSpecular(primitive.z, ref at, ref result)
+        }
+
         if textures.y != 0
         {
             let map = .sampleHitMap(textures.y, samplers.y, ref at, primitive.z, flags, MapMetallicRoughness)
@@ -234,13 +239,16 @@ impl TraceScene
         let isTerrain     = material.terrainLayers.x != 0
         let isProjected   = isTerrain and material.terrainParameters.y > 0
         var mapped: F32x3 = [0, 0, 1]
+        var slopeVariance = 0.0_f32
         if isTerrain
         {
             mapped = .terrainHit(ref result, material, paint, ref at, normal, area)
         }
         else if textures.z != 0
         {
-            mapped = .hitNormalTexel(ref at, primitive.z, flags, textures.z, samplers.z, values.z)
+            let local = .hitNormalTexel(ref at, primitive.z, flags, textures.z, samplers.z)
+            slopeVariance = normalSlopeVariance(local, values.z)
+            mapped = [local.x * values.z, local.y * values.z, local.z]
         }
 
         if isProjected
@@ -249,7 +257,13 @@ impl TraceScene
         }
         else if isTerrain or textures.z != 0
         {
-            normal = .mapHitNormal(normal, rows, ref at, ref toWorld, isMirrored, mapped)
+            let tilted = .mapHitNormal(normal, rows, ref at, ref toWorld, isMirrored, mapped)
+            normal = tilted.normal
+            if tilted.isOriented and slopeVariance > 0
+            {
+                // The ray has no quad derivatives. Resolve the spread already present in the filtered normal map.
+                result.roughness = filteredRoughness(splat3(0), splat3(0), result.roughness, slopeVariance)
+            }
         }
 
         result.normal    = result.isFront ? normal : -normal
@@ -285,6 +299,34 @@ impl TraceScene
         }
 
         return result
+    }
+
+    private mtd const readSpecular(index: u32, at: *const TraceCoordinates, surface: *TraceSurface)
+    {
+        let table = .frame().materialTable
+        if table == 0
+        {
+            return
+        }
+
+        let record = ref bufferAt!{MaterialConstants}(table)[index]
+        var tint     = record.specularColor.xyz
+        let color    = cast(u32, SurfaceMap.SpecularColor)
+        let colorMap = record.maps[color]
+        if colorMap.x != 0
+        {
+            let place = .mappedPlace(at, record.mappings[color * 2], record.mappings[color * 2 + 1].xyz)
+            tint *= sampleHitPlace(colorMap.x, colorMap.y, place).xyz
+        }
+
+        surface.dielectricF0 = Swag.min(surface.dielectricF0 * tint, splat3(1))
+        let weight    = cast(u32, SurfaceMap.Specular)
+        let weightMap = record.maps[weight]
+        if weightMap.x != 0
+        {
+            let place = .mappedPlace(at, record.mappings[weight * 2], record.mappings[weight * 2 + 1].xyz)
+            surface.specular *= sampleHitPlace(weightMap.x, weightMap.y, place).w
+        }
     }
 
     // Resolves the same terrain palette at the ray's footprint on its proxy triangle.
@@ -371,13 +413,13 @@ impl TraceScene
     }
 
     // Returns the normal of a point for `mapped`, a normal in the tangent frame of its triangle.
-    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, mapped: F32x3)->F32x3
+    private mtd const mapHitNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, mapped: F32x3)->{normal: F32x3, isOriented: bool}
     {
         let w     = at.weights
         let local = .vertexRow(rows.x + 2) * w.x + .vertexRow(rows.y + 2) * w.y + .vertexRow(rows.z + 2) * w.z
         if Swag.vecDot(local.xyz, local.xyz) <= 0
         {
-            return normal
+            return {normal, false}
         }
 
         let along   = normalize(toWorld.direction(local.xyz))
@@ -388,10 +430,10 @@ impl TraceScene
         let bitangent = Swag.vecCross(normal, tangent) * side
         let tilted    = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z
         let square    = Swag.vecDot(tilted, tilted)
-        return square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal
+        return {square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal, true}
     }
 
-    private mtd const hitNormalTexel(at: *const TraceCoordinates, material, flags, texture, sampler: u32, scale: f32)->F32x3
+    private mtd const hitNormalTexel(at: *const TraceCoordinates, material, flags, texture, sampler: u32, scale = 1.0_f32)->F32x3
     {
         var mapped = .sampleHitMap(texture, sampler, at, material, flags, MapNormal).xyz * 2 - 1
 

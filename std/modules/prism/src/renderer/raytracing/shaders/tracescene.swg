@@ -26,6 +26,8 @@ struct TraceFrame
     jitterStep:             F32x2          // Change of the sub-pixel offset of the image since the previous frame, in pixels.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
     irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
+    materialTable:          u32            // Raster materials of this frame slot, with the same indices as the traced materials.
+    punctualBounds:         u32            // Spatial index of finite-range lights, zero for exhaustive lookup.
 }
 
 // Flags of `TraceFrame.counts`.
@@ -170,6 +172,7 @@ const MaterialShadowless           = 262144_u32
 const MaterialFrontShadow          = 524288_u32
 const MaterialIgnoresVertexRgb     = 1_u32 << 20
 const MaterialIgnoresVertexAlpha   = 1_u32 << 21
+const MaterialSpecular             = 1_u32 << 22
 const MaterialAlpha                = MaterialMasked | MaterialBlended
 
 // What a ray hits.
@@ -362,10 +365,13 @@ impl TraceScene
             return {at.uv, at.uvArea, at.uvCovariance}
         }
 
-        let record   = .material(material)
-        let u        = record.mappings[map * 2]
+        let record = .material(material)
+        return .mappedPlace(at, record.mappings[map * 2], record.mappings[map * 2 + 1].xyz)
+    }
+
+    mtd const mappedPlace(at: *const TraceCoordinates, u: F32x4, v: F32x3)->MapPlace
+    {
         let place    = .setPlace(at, cast(u32, u.w))
-        let v        = record.mappings[map * 2 + 1].xyz     // Once the coordinates are there, to hold fewer registers.
         let p: F32x3 = [place.uv.x, place.uv.y, 1]
         return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x),
                 transformFootprint(place.covariance, u.xy, v.xy)}
@@ -383,7 +389,11 @@ impl TraceScene
     // degenerate coordinates use mip zero, as do visibility tests through [[sampleMap]].
     mtd const sampleHitMap(texture, sampler: u32, at: *const TraceCoordinates, material, flags, map: u32)->F32x4
     {
-        let place = .mapPlace(at, material, flags, map)
+        return sampleHitPlace(texture, sampler, .mapPlace(at, material, flags, map))
+    }
+
+    func sampleHitPlace(texture, sampler: u32, place: MapPlace)->F32x4
+    {
         if place.area == 0
         {
             return sampleTexture(texture, sampler, place.uv)
@@ -393,7 +403,7 @@ impl TraceScene
         return sampleTexture(texture, sampler, place.uv, place.mip(size))
     }
 
-    // Returns the tint and the factor of the diffuse transmission of a material.
+    // Returns the tint and the factor of diffuse transmission over the hit's footprint.
     mtd const diffuseTransmission(material, flags: u32, at: *const TraceCoordinates)->F32x4
     {
         let record = .material(material)
@@ -401,12 +411,12 @@ impl TraceScene
         let maps   = record.transmissionMaps
         if maps.x != 0
         {
-            value.w *= .sampleMap(maps.x, maps.y, at, material, flags, MapTransmission).w
+            value.w *= .sampleHitMap(maps.x, maps.y, at, material, flags, MapTransmission).w
         }
 
         if maps.z != 0
         {
-            let tint = .sampleMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
+            let tint = .sampleHitMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
             value *= cast(F32x4, [tint.x, tint.y, tint.z, 1])
         }
 

@@ -283,7 +283,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     Swag.require(renderer.hasFrameInFlight())
 
     let options = terrain.options.tessellation
-    terrain.refinement.begin(ref terrain.cells, options.relief)
+    expect terrain.refinement.begin(ref terrain.cells, options.relief)
     Swag.require(renderer.hasFrameInFlight())
     terrain.refinement.wanted.add(request)
     expect terrain.refinement.update(ref terrain.cells, options, 0.025)
@@ -331,7 +331,7 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     let lists: [1] *const CommandList = [ref commands]
     var retired = TerrainRefinement{ticket: expect gpu.submit({lists: lists})}
     Swag.require(retired.ticket.isValid())
-    retired.begin(ref terrain.cells, 0.12)
+    expect retired.begin(ref terrain.cells, 0.12)
     Swag.require(not retired.ticket.isValid())
 
     expect terrain.mount(ref region)
@@ -408,6 +408,9 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     var scene: Scene
     var device: RecordingDevice
     let gpu: IDevice = ref device
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
     var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     renderer.settings = cpuRenderSettings()
     expect renderer.upload(ref scene)
@@ -463,12 +466,24 @@ func checkSettledTerrainKeepsFrame(renderer: *Renderer, terrain: *TerrainStreami
     let draw = expect gpu.submit({queue: .Compute, lists: lists})
     renderer.frames.track(draw)
     terrain.refinement.remove(ref terrain.cells, first.tile)
-    terrain.refinement.begin(ref terrain.cells, 0.12)
+    expect terrain.refinement.begin(ref terrain.cells, 0.12)
     Swag.require(renderer.meshResidentBytes() == baseBytes + 2 * BufferBytes + IndexBytes)
     Swag.require(renderer.primitives[second.primitive].indices == indices and not gpu.isComplete(draw))
 
+    renderer.deviceThread = ref executor
+    let finish = func||(failure: string) { Swag.require(failure == "") }
+    expect renderer.renderPrepared(ref world, func||(_: Threading.TaskJob) fail {},
+                                   {camera: camera, target: target, settings: renderer.settings}, finish)
+    terrain.refinement.wanted.add(first)
+    terrain.refinement.wanted.add(second)
+    expect terrain.refinement.update(ref terrain.cells, terrain.options.tessellation, 0.075)
+    Swag.require(renderer.hasFrameInFlight() and not terrain.refinement.ticket.isValid(),
+                 "requests blocked by a retiring patch must leave the CPU frame in flight")
+    renderer.finishFrames()
+    renderer.deviceThread = null
+
     expect gpu.wait(draw)
-    terrain.refinement.begin(ref terrain.cells, 0.12)
+    expect terrain.refinement.begin(ref terrain.cells, 0.12)
     Swag.require(renderer.meshResidentBytes() == baseBytes + BufferBytes + IndexBytes)
     Swag.require(renderer.primitives[second.primitive].indices == indices)
     terrain.clear()

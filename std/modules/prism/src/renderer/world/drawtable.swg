@@ -31,6 +31,9 @@ struct DrawTable
     cullRecords:    Array!{CullRecord}     // Staging of `cullBuffer`, as last uploaded.
     cullDirty:      DirtyRecords           // Records of `cullRecords` to write to `cullBuffer`.
     tree:           InstanceTree           // The hierarchy of boxes over the slots of `cullRecords`.
+    treeBuild:      maybe *InstanceTreeBuild
+    treeDeferred:   bool                   // GPU culling scans all slots while the hierarchy catches up.
+    cullRevision:   u64                    // Changes when the CPU culling records change.
     meshCounts:     Array!{u32}            // Live slots that place each mesh undeformed, at `mesh * 2`, plus one when mirrored.
     primitiveBoxes: ElementArray           // Local box of each primitive, center then half extents.
     meshPrimitives: ElementArray           // First primitive of each mesh, then the primitive count, as words.
@@ -44,19 +47,38 @@ private struct DrawTableRange
     first, end: u64
 }
 
+// Owns a frozen set of culling records and the CPU hierarchy until the renderer takes it.
+internal struct InstanceTreeBuild
+{
+    work:         Swag.Work
+    records:      Array!{CullRecord}
+    tree:         InstanceTree
+    cursor:       ChangeCursor
+    cullRevision: u64
+    abandoned:    bool
+}
+
 impl DrawTable
 {
+    const DrawHeadroom = 4 * 1024 * 1024_u64 / #sizeof(Vector4)
+    const CullHeadroom = 1024 * 1024_u64 / #sizeof(Vector4)
+    const DrawElements = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
+    const BackgroundTreeSlots = 32768_u64
+    const DenseCullChanges = 4096_u64
+    const TreeCatchUpSlots = 1024_u64
+
     // Writes the records of the instance slots whose transforms or deformation ranges changed.
     // The world's change log names those slots. Without a usable cursor, compare every slot.
     //
     // With `culling`, also writes what the instance culling pass reads. Without it, the table
     // releases that copy and writes it whole when a frame culls on the GPU again.
-    mtd upload(device: IDevice, world: *const RenderWorld, culling = false) fail
+    mtd upload(device: IDevice, world: *const RenderWorld, culling = false, profiler: maybe *FrameProfiler = null, parent: ProfileJob = {}) fail
     {
         let count    = world.slotCount()
         let revision = world.placementRevision
-        if not count or (revision and revision == .revision and culling == .cullCurrent)
+        if not count
         {
+            .abandonTreeBuild()
             return
         }
 
@@ -67,8 +89,24 @@ impl DrawTable
             .revision = 0
             .cursor   = {}
             .dirty.markAll()
+            .abandonTreeBuild()
         }
 
+        if revision and revision == .revision and culling == .cullCurrent
+        {
+            if culling and .treeDeferred
+            {
+                try .uploadHierarchy(device, world, profiler, parent, dense: false)
+            }
+            else
+            {
+                .abandonTreeBuild()
+            }
+
+            return
+        }
+
+        let previousCullCount = .cullRecords.count
         .changes.clear()
         if .records.count and world.changedSlots(.cursor, ref .changes)
         {
@@ -79,17 +117,21 @@ impl DrawTable
             .refreshAll(world)
         }
 
-        const PerRecord = #sizeof(Shading.DrawConstants) / #sizeof(Vector4)
-        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * PerRecord)
-        try .dirty.write(device, ref .buffer, records, PerRecord)
+        let records = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .records.storage())), count * DrawElements)
+        try .dirty.write(device, ref .buffer, records, DrawElements, DrawHeadroom)
 
         if culling
         {
             const PerCull = #sizeof(CullRecord) / #sizeof(Vector4)
-            .tree.update(.cullRecords.toSlice(), ref .cullDirty)
+            if not .cullDirty.isClean() or count != previousCullCount
+            {
+                .cullRevision += 1
+            }
+
+            let dense = .cullDirty.whole or .cullDirty.indices.count >= DenseCullChanges or previousCullCount >= count + DenseCullChanges
+            try .uploadHierarchy(device, world, profiler, parent, dense)
             let culls = Swag.makeSlice(cast([*] const Vector4, cast(*const void, .cullRecords.storage())), count * PerCull)
-            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull)
-            try .tree.write(device)
+            try .cullDirty.write(device, ref .cullBuffer, culls, PerCull, CullHeadroom)
             if .catalogStale
             {
                 try .writeCatalog(device, world)
@@ -109,6 +151,13 @@ impl DrawTable
     // Destroys the table on `device`; the next upload writes every record again.
     mtd release(device: IDevice)
     {
+        if let job = .treeBuild
+        {
+            job.work.wait()
+            Memory.delete(job)
+            .treeBuild = null
+        }
+
         .buffer.release(device)
         .releaseCulling(device)
         .records.clear()
@@ -122,6 +171,8 @@ impl DrawTable
     // Releases the GPU copy of what the instance culling pass reads, to be written whole again.
     private mtd releaseCulling(device: IDevice)
     {
+        .abandonTreeBuild()
+        .treeDeferred = false
         .cullBuffer.release(device)
         .tree.release(device)
         .primitiveBoxes.release(device)
@@ -131,12 +182,124 @@ impl DrawTable
         .cullCurrent  = false
     }
 
+    // Reports whether the published tree covers the culling records of the current frame.
+    mtd const hasHierarchy()->bool => not .treeDeferred and .tree.buffer.buffer.isValid()
+
+    private mtd abandonTreeBuild()
+    {
+        if let job = .treeBuild
+        {
+            job.abandoned = true
+            if job.work.isDone()
+            {
+                Memory.delete(job)
+                .treeBuild = null
+            }
+        }
+    }
+
+    private mtd uploadHierarchy(device: IDevice, world: *const RenderWorld, profiler: maybe *FrameProfiler, parent: ProfileJob, dense: bool) fail
+    {
+        let building = profiler?.beginJob("draw table hierarchy", parent) orelse ProfileJob{}
+        defer profiler?.endJob(building)
+        let records = .cullRecords.toSlice()
+        if records.count < BackgroundTreeSlots
+        {
+            .abandonTreeBuild()
+            if .treeDeferred
+            {
+                .tree.build(records)
+            }
+            else
+            {
+                .tree.update(records, ref .cullDirty)
+            }
+
+            .treeDeferred = false
+            try .tree.write(device)
+            return
+        }
+
+        if let job = .treeBuild where job.work.isDone()
+        {
+            .treeBuild = null
+            defer Memory.delete(job)
+            if not job.abandoned and .acceptTreeBuild(job, world, records)
+            {
+                let buffer = .tree.buffer
+                .tree = #move job.tree
+                .tree.buffer = buffer
+                .treeDeferred = false
+                let publishing = profiler?.beginJob("publish draw hierarchy", building) orelse ProfileJob{}
+                defer profiler?.endJob(publishing)
+                try .tree.write(device)
+                return
+            }
+        }
+
+        if not .treeDeferred and not dense and .tree.tryRefit(records, ref .cullDirty)
+        {
+            try .tree.write(device)
+            return
+        }
+
+        // Start a replacement on entry. If a burst overtakes it, wait for a quieter update
+        // before taking another snapshot. Flat culling uses the current records throughout.
+        if not .treeBuild and (not .treeDeferred or not dense)
+        {
+            let job = Memory.new!{InstanceTreeBuild}()
+            job.records.add(records)
+            job.cursor = world.changeCursor()
+            job.cullRevision = .cullRevision
+            job.tree.generation = .tree.generation
+            .treeBuild = job
+            job.work.submit(func|job|() { job.tree.build(job.records.toSlice(), parallelOrder: false) }, .Background)
+        }
+
+        .treeDeferred = true
+    }
+
+    // An unchanged result can be used as it is. Small movements can follow the existing
+    // refit path. A changed membership or an unavailable log needs a new build.
+    private mtd const acceptTreeBuild(job: *InstanceTreeBuild, world: *const RenderWorld, records: [..] const CullRecord)->bool
+    {
+        if job.cullRevision == .cullRevision
+        {
+            return true
+        }
+
+        let cursor = world.changeCursor()
+        if cursor.origin != job.cursor.origin or cursor.serial <= job.cursor.serial or cursor.serial - job.cursor.serial > TreeCatchUpSlots
+        {
+            return false
+        }
+
+        var changed: Array!{u32}
+        if not world.changedSlots(job.cursor, ref changed)
+        {
+            return false
+        }
+
+        var dirty: DirtyRecords
+        for slot in changed where slot < records.count
+        {
+            dirty.mark(slot)
+        }
+
+        return job.tree.tryRefit(records, ref dirty)
+    }
+
     // Updates the records of the slots in `changes`, and of the slots past the previous count.
     private mtd refreshChanged(world: *const RenderWorld)
     {
         let count    = world.slotCount()
         let uploaded = Math.min(.records.count, count)
         .records.resize(count)
+        if count * DrawElements > .buffer.count
+        {
+            .dirty.markAll()
+        }
+
         for slot in .changes where slot < uploaded
         {
             if .records[slot].refresh(world, slot, uploaded: true)
@@ -145,10 +308,27 @@ impl DrawTable
             }
         }
 
-        for slot in uploaded until count
+        const Block = 512_u64
+        if count - uploaded >= 32768
         {
-            discard .records[slot].refresh(world, slot, uploaded: false)
-            .dirty.mark(slot)
+            let draws = .records.toSlice()
+            parallel for |world, draws, uploaded, count| block in (count - uploaded + Block - 1) / Block
+            {
+                let first = uploaded + block * Block
+                discard refreshRange(world, draws, uploaded, first, Math.min(first + Block, count))
+            }
+        }
+        else
+        {
+            discard refreshRange(world, .records.toSlice(), uploaded, uploaded, count)
+        }
+
+        if not .dirty.whole
+        {
+            for slot in uploaded until count
+            {
+                .dirty.mark(slot)
+            }
         }
 
         // The slots dropped from the end of the world no longer count for their mesh.
@@ -166,8 +346,9 @@ impl DrawTable
 
         for slot in culled until count
         {
-            .cullRecords[slot] = {mesh: NoMesh}
-            .refreshCull(world, slot)
+            let record = CullRecord.of(world, slot)
+            .cullRecords[slot] = record
+            .countSlot(record, 1)
             .cullDirty.mark(slot)
         }
     }

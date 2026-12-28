@@ -40,7 +40,7 @@ func waitsForAnother(queue: *Queue)
 }
 
 func half(count: u32)->u32
-    where count != 0
+    when count != 0
 {
     return 100 / count
 }

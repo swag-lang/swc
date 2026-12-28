@@ -2222,12 +2222,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 - Tags: #investigate #gpu #rendering #image #3d
 - Next: Compare a grazing floor with a colored mip ramp in UV0 and UV2 across probe, gather,
-  glossy and mirror hits. Record the resident base, selected level and shader time. Compare sky
-  LOD by ray solid angle for 16 to 128 rays, with 64 and 1,024 texel cube faces.
+  glossy and mirror hits. Record the resident base, selected level and shader time. Compare
+  visibility-aware sky sampling on a rendered opening and record convergence and trace time.
 - Evidence: Traced surface maps carry the projected ray footprint through their UV chart and
-  affine mapping. The longest axis in resident texels selects the mip. Point and visibility
-  samples use the first resident mip. Baked irradiance and triplanar projections use area for
-  their mip estimates.
+  affine mapping, including the independent tint and factor of diffuse transmission. The longest
+  axis in resident texels selects the mip. Point and visibility samples use the first resident mip.
+  Baked irradiance and triplanar projections use area for their mip estimates. The
+  [sky footprint experiment](../bench/render-benchmark/reports/sky-footprint.md)
+  compares 16 to 128 rays on 64- and 1,024-texel faces. With 128 rays, an angular mip and
+  center-ray visibility retain 4.59% of the sun through a centered opening and leak 3.96% into
+  one that hides the sun. The traced path keeps its base sky lookup.
 - Done when: Against supersampled references, bound shimmer and mean radiance error for the
   floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
   detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
@@ -3332,19 +3336,21 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: Treatment Station uses its authored atlas regions and a directional fixture agrees
   in raster and traced views when its normal varies.
 
-### std.prism.gi.157 — Bound light candidates at secondary hits outside the camera
+### std.prism.gi.157 — Measure light traversal at secondary hits outside the camera
 
 - Tags: #optim #memory #gpu #rendering #3d
-- Next: Instrument received in probetrace.swg, gather misses and reflection hit shading
-  separately. Compare a world grid and a hierarchy of conservative local bounds. Keep
-  directional and unbounded sources available. Sweep cell size, 1 to 10,000 lamps and moving
-  edits. Include impacts behind the eye and across cell boundaries.
-- Evidence: RayScene uploads all active local lamps. The general probe loop over
-  frame().counts.y can visit 1,310,720,000 lamp records per bounce for 131,072 hits and 10,000
-  lamps. Reservoir sampling alone still scans its input.
-- Done when: At fixed local density, expanding the world keeps candidate visits near the local
-  count. Report update cost, memory, overflow handling, cache hits, visits and nonzero
-  contributions. Check exhaustive linear radiance before enabling stochastic selection.
+- Evidence: Probes, gather misses and reflection hits query a world-space hierarchy of finite
+  ranges. Directional and unbounded sources still visit the exhaustive list for those classes.
+  A Vulkan fixture with 10,002 sources visits at most 17 lamp records at its sampled hits, agrees
+  with exhaustive linear radiance, and uses 251,968 bytes for the index. The index is reused
+  across camera and radiance changes, so measure rebuilds on range and placement edits.
+- Next: Measure node and lamp visits, update cost, memory, cache hits and nonzero contributions
+  for probe, gather and reflection passes separately on physical GPUs. Compare a world grid and
+  wider local bounds under moving edits, varied density and different receiver distributions.
+  Measure where the exhaustive path is cheaper and where unbounded sources dominate.
+- Done when: At fixed local density, expanding the world keeps shading cost near the local
+  workload. Compare frame percentiles and overlap costs, retaining exhaustive linear radiance
+  in memory fallbacks and before any stochastic selection.
 - Related: std.prism.gi.041, std.prism.gi.027, std.prism.shadows.017, std.prism.validation.029
 
 ### std.prism.gi.158 — Keep diffuse occlusion from darkening a path twice
@@ -3361,15 +3367,16 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   given path. Check silhouettes and screen exits for both opaque and blended surfaces.
 - Related: std.prism.gi.018, std.prism.gi.135, std.prism.validation.030
 
-### std.prism.gi.159 — Preserve reflected energy through changes of reflection source
+### std.prism.gi.159 — Compare moving reflection handoffs with an exhaustive trace
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: Move a red emitter across the viewport on a roughness ramp from 0.25 to 0.55 across
-  overlapping captures. Record SSR, scene trace, placed cube and sky weights and radiance
-  separately. Repeat behind glass and across a second interface with a streamed proxy update.
-- Evidence: High and UltraHigh configure 3 half-resolution and 5 full-resolution samples with a
-  0.4 roughness threshold. The potential sample count differs by 6.67× at equal internal
-  resolution before pixel selection.
+- Next: Move a red emitter across a roughness ramp from 0.25 to 0.55 and through overlapping
+  captures. Record the screen, scene, placed cube and sky weights and radiance separately.
+  Repeat behind glass and across a second interface with a streamed proxy update.
+- Evidence: The hybrid path fades near both current and previous raster edges, and transfers
+  screen rays to the scene across the roughness cutoff when scene rays cover it. Three colored
+  captures keep continuous, normalized coverage where the second strongest identity changes.
+  The half and full-resolution presets still have different ray and spatial sample counts.
 - Done when: Check constant-radiance closure and edge continuity against a full trace. Report
   hits, rays per pixel, history rejection and recovery. No missing or doubled highlight at the
   screen boundary, capture handoff or roughness fade.

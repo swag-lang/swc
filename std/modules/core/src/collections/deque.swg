@@ -101,7 +101,7 @@ impl Deque
 
     // Assigns a copy of `value` to the element at logical `index` from the front.
     mtd opIndexSet(index: u64, value: T)
-        where Reflection.canCopy(T)
+        when Reflection.canCopy(T)
         where .frontItems.buffer keeps value
         where .backItems.buffer keeps value
         where drops T

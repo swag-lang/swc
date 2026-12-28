@@ -16,7 +16,7 @@ func isKnown(value: u64)->bool
     where never writes => value != 3
 
 func afterAWrite(value: u64)->u64
-    where counts(value) => value     // swc-expected-error {{strict_err_unproven_condition}}
+    when counts(value) => value     // swc-expected-error {{strict_err_unproven_condition}}
 
 func afterARead(value: u64)->u64
-    where isKnown(value) => value
+    when isKnown(value) => value

@@ -54,10 +54,9 @@ struct DecoderCard
 }
 
 var g_Window:      Env.Window
-var g_Renderer:    Pixel.RenderOgl
+var g_WindowRenderer: PixelExample.WindowRenderer
 late var g_Render: Pixel.IRenderer
 var g_Painter:     Pixel.Painter
-var g_RC:          Pixel.RenderContext
 var g_Keyboard:    Input.Keyboard
 
 late var g_TitleFont: *Pixel.Font
@@ -71,9 +70,9 @@ var g_Cards: [PageCount][CardsPerPage] DecoderCard
 func loadFonts() fail
 {
     let regular = try TypeFace.create("Inter Regular", #include("../../../../std/modules/gui/src/theme/inter-regular.ttf"))
-    g_TitleFont = g_Renderer.fonts.createFont(regular, 34)
-    g_LabelFont = g_Renderer.fonts.createFont(regular, 18)
-    g_HelpFont  = g_Renderer.fonts.createFont(regular, 14)
+    g_TitleFont = g_Render.fontCache().createFont(regular, 34)
+    g_LabelFont = g_Render.fontCache().createFont(regular, 18)
+    g_HelpFont  = g_Render.fontCache().createFont(regular, 14)
 }
 
 func normalizeSource(image: Image)->Image
@@ -304,14 +303,19 @@ func drawScene(painter: *Pixel.Painter)
 func sceneLayout()->SceneLayout
 {
     let scale = g_Painter.contentScale()
-    return computeSceneLayout(cast(s32, Math.round(g_RC.width / scale)),
-                              cast(s32, Math.round(g_RC.height / scale)))
+    return computeSceneLayout(cast(s32, Math.round(g_WindowRenderer.width / scale)),
+                              cast(s32, Math.round(g_WindowRenderer.height / scale)))
 }
 
-func display() fail
+func display()->bool fail
 {
+    if not (try g_WindowRenderer.begin())
+    {
+        return true
+    }
+
+    defer g_WindowRenderer.end()
     let layout = sceneLayout()
-    g_Render.begin(g_RC)
     g_Painter.begin()
     g_Painter.pushClippingSurfaceRect(layout.rect)
     g_Painter.pushTransform()
@@ -322,13 +326,13 @@ func display() fail
     g_Painter.popClippingRect()
     g_Painter.end()
     try g_Painter.render()
-    g_Render.end()
+    return try g_WindowRenderer.present()
 }
 
 func onResize(window: *Env.Window, width, height: s32)
 {
-    g_RC.width  = width
-    g_RC.height = height
+    g_WindowRenderer.width  = width
+    g_WindowRenderer.height = height
     g_Painter.setContentScale(window.dpiScale())
     g_NeedsPaint = true
 }
@@ -387,12 +391,10 @@ func updateShortcuts()
                                      flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = ref g_Renderer
+    try g_WindowRenderer.open(ref g_Window)
+    defer g_WindowRenderer.close()
+    g_Render  = g_WindowRenderer.renderer()
     g_Painter = Pixel.Painter.create(g_Render)
-    g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(ref g_RC)
-    g_Render.setCurrentContext(g_RC)
-    g_Render.init()
 
     Swag.startWorkers()
     try loadFonts()
@@ -415,11 +417,10 @@ func updateShortcuts()
         updateShortcuts()
         if g_NeedsPaint
         {
-            try display()
-            g_NeedsPaint = false
+            g_NeedsPaint = not (try display())
         }
 
-        if smoke and g_Page + 1 < PageCount
+        if smoke and not g_NeedsPaint and g_Page + 1 < PageCount
         {
             changePage(1)
         }

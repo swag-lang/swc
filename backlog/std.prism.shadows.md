@@ -589,3 +589,16 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   1347 by 699. Check the first differing pass before changing any filter.
 - Done when: repeated turns preserve the shadow across the edge without waiting
   for streaming or blurring the boundary.
+
+### std.prism.shadows.014 — Keep authored shadow choices on individual lights
+
+- Tags: #feature #api #gpu #rendering #3d #import
+- Evidence: Treatment Station light templates serialize `CastShadows` independently from
+  visibility. Prism exposes the global `ShadowSettings.enabled` switch, while a scene `Light`
+  carries no equivalent flag for an importer to preserve.
+- Next: propagate a per-light shadow setting through scene extraction, light-grid and shadow
+  view selection. Check classic maps, virtual maps and traced visibility, including light
+  scattering in fog. Keep an unshadowed light's direct contribution in every path.
+- Done when: two active lights in one scene retain their own shadow choices before and after
+  changing the renderer's shadow mode, and a light with shadows disabled submits no map work.
+- Related: std.prism.shadows.001, std.prism.032

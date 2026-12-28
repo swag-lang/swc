@@ -365,9 +365,9 @@ using Core, Core.Math
     defer closeCpuTestDevice(device)
     var texture = expect ShallowWaterTexture.create(device, ref simulation)
     const Center = (2 * Size + 2) * 4
-    let xx = SoftGpu.Image.halfToFloat(texture.texels[Center + 3])
-    let xz = SoftGpu.Image.halfToFloat(texture.flow[Center + 2])
-    let zz = SoftGpu.Image.halfToFloat(texture.flow[Center + 3])
+    let xx = Gpu.SoftGpu.Image.halfToFloat(texture.texels[Center + 3])
+    let xz = Gpu.SoftGpu.Image.halfToFloat(texture.flow[Center + 2])
+    let zz = Gpu.SoftGpu.Image.halfToFloat(texture.flow[Center + 3])
     Swag.require(Math.abs(xx + 0.40) < 0.001)
     Swag.require(Math.abs(xz + 0.12) < 0.001)
     Swag.require(Math.abs(zz + 0.80) < 0.001)

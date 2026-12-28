@@ -55,7 +55,18 @@ const OpenImageMessage = 1_u32
         }
     }
 
-    let mainWnd = try createCaptureWorkspace()
+    var opened: maybe *MainWnd
+    catch
+    {
+        opened = try createCaptureWorkspace()
+    }
+        as error
+    {
+        Gui.reportStartupError(ProductName, error, nativeDialog: Env.smokeFrames() == 0)
+        Env.exit(1)
+    }
+
+    let mainWnd = unwrap opened
     enableCaptureUpdates(mainWnd)
     Env.registerApplication(ApplicationId, ProductName)
     Env.associateFileExtension(".png", ApplicationId, Env.executablePath())

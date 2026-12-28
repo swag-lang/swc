@@ -5,6 +5,10 @@ Advance [[Prism.RenderView.waterTime]] in seconds as you submit frames. The view
 array for the call to [[Prism.Renderer.renderViews]]. Water uses world XZ for the surface and world
 Y for elevation, with one world unit per meter.
 
+A scene opened through [[Prism.View]] can store its authored bodies in
+[[Prism.Scene.waterSurfaces]]. Pass the water animation time to [[Prism.View.request]] to
+advance those surfaces. Requests that omit the time show the same phase.
+
 ```swag
 let bodies: [2] Prism.WaterSurface = [
     {geometry: .Ocean, wavelength: 9.5, waveHeight: 0.29,

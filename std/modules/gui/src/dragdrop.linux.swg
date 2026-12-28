@@ -762,7 +762,7 @@ impl Wnd
     {
         let surface = .surface
         if not surface or
-           not surface.app.renderer.needsNativeWindow() or
+           not surface.app.usesNativeWindows() or
            surface.windowId == 0 or
            allowed == .None or
            LinuxDrag.activeSource

@@ -10,7 +10,7 @@ private func determinant3x3(a, b, c, d, e, f, g, h, i: f32)->f32
 // Stores a 4 by 4 floating-point matrix in row-major order.
 //
 // `m[row, column]` addresses an element. Matrices transform row vectors, so
-// [[Core.Math.Matrix4x4.multiplied]] applies `A` first and then `B`. OpenGL reads this row-major
+// [[Core.Math.Matrix4x4.multiplied]] applies `A` first and then `B`. A column-vector shader reads this row-major
 // storage as column-major, which represents the equivalent transposed matrix under its
 // column-vector convention.
 struct Matrix4x4
@@ -40,7 +40,7 @@ impl Matrix4x4
         return result
     }
 
-    // Creates a right-handed perspective projection matrix with an OpenGL depth range of [-1, 1].
+    // Creates a right-handed perspective projection matrix with a clip-space depth range of [-1, 1].
     //
     // `verticalFov` is in radians; `aspect` and `nearPlane` must be positive and `farPlane` must exceed `nearPlane`.
     func createPerspective(verticalFov, aspect, nearPlane, farPlane: f32)->Matrix4x4
@@ -61,7 +61,7 @@ impl Matrix4x4
         return result
     }
 
-    // Creates a right-handed orthographic projection with an OpenGL depth range of [-1, 1].
+    // Creates a right-handed orthographic projection with a clip-space depth range of [-1, 1].
     //
     // Each opposing bound pair must differ.
     func createOrthographic(left, right, bottom, top, nearPlane, farPlane: f32)->Matrix4x4

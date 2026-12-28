@@ -22,18 +22,23 @@ private enum LightUnits
 
 struct LightSource
 {
-    component: Component
-    light:     Prism.Light
-    units:     LightUnits
+    component:       Component
+    light:           Prism.Light
+    units:           LightUnits
+    atmosphereSun:   bool
+    atmosphereIndex: u32
+    bakedGuid:       Guid128
 }
 
 struct LightingReader
 {
     templates:        HashTable!{String, LightSource}
-    skyIntensity:     f32 = -1
-    exposurePriority: f32 = -Swag.F32.Max
+    skyIntensity:     f32     = -1
+    exposurePriority: f32     = -Swag.F32.Max
     extendedExposure: bool
     sky:              SkyGradient
+    atmosphereSuns:   [2] u32 = [Prism.NoLight, Prism.NoLight]
+    bakedLights:      HashTable!{Guid128, u32}
 }
 
 func lightComponentKind(name: string)->LightComponentKind
@@ -57,7 +62,7 @@ impl LightingReader
         {
             let actor = package.exports[cast(u64, object.outer - 1)]
             let path  = package.importPath(actor.classIndex)
-            if Utf8.startsWith(path, "/Game/")
+            if isContentReference(path)
             {
                 let name = package.name(object.nameIndex)
                 let key  = Format.toString("%#%", path, name)
@@ -152,70 +157,107 @@ impl LightingReader
             }
         }
     }
-}
 
-func addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
-{
-    if not source.component.visible or (source.light.intensity <= 0 and source.units != .Luminance)
+    mtd addLight(scene: *Prism.Scene, component: u32, source: LightSource) fail
     {
-        return
-    }
-
-    var light = source.light
-    if light.kind != .Directional
-    {
-        switch source.units
+        if not source.component.visible or (source.light.intensity <= 0 and (source.units != .Luminance or source.light.kind == .Directional))
         {
-        case .Lumens:
-            light.setPower(light.intensity)
+            return
+        }
 
-        case .Luminance:
-            light.intensity = Math.exp2(light.intensity - 3)
-
-        case .Unitless, .Candelas:
-
-            // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
-            if source.units == .Unitless
+        var light = source.light
+        if light.kind != .Directional
+        {
+            switch source.units
             {
-                light.intensity /= 625
-            }
+            case .Lumens:
+                light.setPower(light.intensity)
 
-            if light.kind == .Rect
-            {
-                light.intensity /= light.area()
+            case .Luminance:
+                light.intensity = Math.exp2(light.intensity - 3)
+
+            case .Unitless, .Candelas:
+
+                // Unreal uses 625 unitless intensity units per candela for inverse-square lights.
+                if source.units == .Unitless
+                {
+                    light.intensity /= 625
+                }
+
+                if light.kind == .Rect
+                {
+                    light.intensity /= light.area()
+                }
             }
+        }
+
+        if not Math.isFinite(light.intensity)
+        {
+            fail InvalidFormatError{"Invalid Unreal light intensity."}
+        }
+
+        // Components face +X in Unreal. The child leaves their attachment axes unchanged.
+        let node = Prism.Node{name: light.name, light: cast(u32, scene.lights.count),
+                              rotation: Quaternion.fromAxisAngle({0, 1, 0}, -Math.ConstF32.Pi / 2)}
+        let index = cast(u32, scene.nodes.count)
+        scene.nodes[component].children.add(index)
+        scene.nodes.add(node)
+        scene.lights.add(#move light)
+        if source.bakedGuid != Guid128{}
+        {
+            // A duplicated GUID cannot safely identify one baked light.
+            .bakedLights[source.bakedGuid] = .bakedLights.contains(source.bakedGuid) ? Prism.NoLight : node.light
+        }
+
+        if source.light.kind == .Directional and
+           source.atmosphereSun and
+           source.atmosphereIndex < .atmosphereSuns.count and
+           .atmosphereSuns[source.atmosphereIndex] == Prism.NoLight
+        {
+            .atmosphereSuns[source.atmosphereIndex] = index
         }
     }
 
-    if not Math.isFinite(light.intensity)
+    mtd addDaylight(scene: *Prism.Scene) fail
     {
-        fail InvalidFormatError{"Invalid Unreal light intensity."}
-    }
-
-    // Components face +X in Unreal. The child leaves their attachment axes unchanged.
-    let node = Prism.Node{name: light.name, light: cast(u32, scene.lights.count),
-                          rotation: Quaternion.fromAxisAngle({0, 1, 0}, -Math.ConstF32.Pi / 2)}
-    scene.nodes[component].children.add(cast(u32, scene.nodes.count))
-    scene.nodes.add(node)
-    scene.lights.add(#move light)
-}
-
-func addDaylight(scene: *Prism.Scene, gradient: SkyGradient) fail
-{
-    for ref node, index in scene.nodes where node.light != Prism.NoLight and scene.lights[node.light].kind == .Directional
-    {
-        let transforms = scene.worldTransforms()
-        let toward     = transforms[index].transformDirection({0, 0, 1})
+        let toward = .daylightDirection(scene)
         if toward.y > 0
         {
             scene.environment = try Prism.Environment.daylightImage(toward)
-            if gradient.present
+            if .sky.present
             {
-                applySkyGradient(ref scene.environment, gradient)
+                applySkyGradient(ref scene.environment, .sky)
             }
-
-            return
         }
+    }
+
+    mtd const daylightDirection(scene: *const Prism.Scene)->Vector3
+    {
+        let transforms = scene.worldTransforms()
+        var authored   = false
+        for index in .atmosphereSuns where index != Prism.NoLight
+        {
+            authored = true
+            let toward = transforms[index].transformDirection({0, 0, 1})
+            if toward.y > 0
+            {
+                return toward
+            }
+        }
+
+        if not authored
+        {
+            for ref node, index in scene.nodes where node.light != Prism.NoLight and scene.lights[node.light].kind == .Directional
+            {
+                let toward = transforms[index].transformDirection({0, 0, 1})
+                if toward.y > 0
+                {
+                    return toward
+                }
+            }
+        }
+
+        return {}
     }
 }
 
@@ -287,18 +329,51 @@ private func readLightProperties(package: *const Package, object: ObjectExport, 
     {
         switch package.name(property.nameIndex)
         {
-        case "Intensity":                     result.light.intensity = Math.max(0, try lightFloat(property.data))
-        case "AttenuationRadius":             result.light.range = Math.max(0, try lightFloat(property.data)) * 0.01
-        case "SourceRadius":                  result.light.radius = Math.max(0, try lightFloat(property.data)) * 0.01
-        case "SourceWidth":                   result.light.width = Math.max(0.01, try lightFloat(property.data)) * 0.01
-        case "SourceHeight":                  result.light.height = Math.max(0.01, try lightFloat(property.data)) * 0.01
-        case "LightSourceAngle":              result.light.angularDiameter = Angle.fromDegrees(try lightFloat(property.data))
-        case "InnerConeAngle":                result.light.innerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
-        case "OuterConeAngle":                result.light.outerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
-        case "IndirectLightingIntensity":     result.light.indirectScale = Math.max(0, try lightFloat(property.data))
-        case "VolumetricScatteringIntensity": result.light.scatteringScale = Math.max(0, try lightFloat(property.data))
+        case "Intensity":
+            result.light.intensity = try lightFloat(property.data)
 
-        case "LightColor": var value = Archive{bytes: property.data}
+        case "LightGuid":
+            if property.data.count == 16
+            {
+                result.bakedGuid = Guid128.fromBytes(property.data)
+            }
+
+        case "bAtmosphereSunLight", "bUsedAsAtmosphereSunLight":
+            result.atmosphereSun = property.truth
+
+        case "AtmosphereSunLightIndex":
+            var value = Archive{bytes: property.data}
+            result.atmosphereIndex = try value.number!{u32}()
+
+        case "AttenuationRadius":
+            result.light.range = Math.max(0, try lightFloat(property.data)) * 0.01
+
+        case "SourceRadius":
+            result.light.radius = Math.max(0, try lightFloat(property.data)) * 0.01
+
+        case "SourceWidth":
+            result.light.width = Math.max(0.01, try lightFloat(property.data)) * 0.01
+
+        case "SourceHeight":
+            result.light.height = Math.max(0.01, try lightFloat(property.data)) * 0.01
+
+        case "LightSourceAngle":
+            result.light.angularDiameter = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "InnerConeAngle":
+            result.light.innerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "OuterConeAngle":
+            result.light.outerConeAngle = Angle.fromDegrees(try lightFloat(property.data))
+
+        case "IndirectLightingIntensity":
+            result.light.indirectScale = Math.max(0, try lightFloat(property.data))
+
+        case "VolumetricScatteringIntensity":
+            result.light.scatteringScale = Math.max(0, try lightFloat(property.data))
+
+        case "LightColor":
+            var value = Archive{bytes: property.data}
             let blue  = try value.number!{u8}()
             let green = try value.number!{u8}()
             let red   = try value.number!{u8}()
@@ -326,14 +401,22 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
     const ToNaturalPerMeter = 0.069314718_f32
     var fog = Prism.VolumetricFogSettings{density: 0.02 * ToNaturalPerMeter,
                                           heightFalloff: 0.2 * ToNaturalPerMeter, noiseStrength: 0}
+
+    // Editor packages omit properties equal to the engine defaults.
+    fog.inscattering = {enabled: true, color: {0.447, 0.638, 1}, directionalColor: {0.25, 0.25, 0.125},
+                        directionalExponent: 4, directionalStartDistance: 100}
     var visible  = true
     var property = Property{}
     while try package.readProperty(reader, ref property)
     {
         switch package.name(property.nameIndex)
         {
-        case "FogDensity":       fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
-        case "FogHeightFalloff": fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogDensity":                           fog.density = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogHeightFalloff":                     fog.heightFalloff = Math.max(0, try lightFloat(property.data)) * ToNaturalPerMeter
+        case "FogInscatteringColor":                 fog.inscattering.color = try fogColor(property.data)
+        case "DirectionalInscatteringColor":         fog.inscattering.directionalColor = try fogColor(property.data)
+        case "DirectionalInscatteringExponent":      fog.inscattering.directionalExponent = try lightFloat(property.data)
+        case "DirectionalInscatteringStartDistance": fog.inscattering.directionalStartDistance = Math.max(0, try lightFloat(property.data)) * 0.01
 
         case "RelativeLocation": var value = Archive{bytes: property.data}
             fog.baseHeight = (try readVector(ref value)).z * 0.01
@@ -349,6 +432,18 @@ private func readHeightFog(package: *const Package, reader: *Archive)->Prism.Vol
     }
 
     return fog
+}
+
+private func fogColor(bytes: [..] const u8)->Vector3 fail
+{
+    var value = Archive{bytes: bytes}
+    let color = Vector3{try value.float32(), try value.float32(), try value.float32()}
+    if not color.isFinite()
+    {
+        fail InvalidFormatError{"Non-finite Unreal fog color."}
+    }
+
+    return color
 }
 
 private func readExposureVolume(package: *const Package, reader: *Archive, extended: bool)->{meter: Prism.AutoExposure, priority: f32} fail

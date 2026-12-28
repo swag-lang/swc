@@ -48,16 +48,19 @@ impl Writer
         }
     }
 
-    func sculpt(lastVertex = 4_u32, cornerV = 0.875_f32, paintCount = 5_u32)->Writer
+    func sculpt(lastVertex = 4_u32, cornerV = 0.875_f32, paintCount = 5_u32, hasUvs = true)->Writer
     {
         var result: #returntype
         result.bytes.add(Signature)
         result.text(1, "GoZMesh_Sculpt\0\0")
 
         // Optional blocks can precede the face and vertex blocks.
-        result.chunk(25001, 2, 64)
-        result.floats([0.25, 0.125, 1, 0, 0.5, 0.5, 0, 1])
-        result.floats([0.75, cornerV, 0.5, 0.5, 0, 1, 0, 0])
+        if hasUvs
+        {
+            result.chunk(25001, 2, 64)
+            result.floats([0.25, 0.125, 1, 0, 0.5, 0.5, 0, 1])
+            result.floats([0.75, cornerV, 0.5, 0.5, 0, 1, 0, 0])
+        }
 
         result.chunk(35001, paintCount, 20)
         result.bytes.add([64_u8, 128, 255, 0])
@@ -84,9 +87,9 @@ impl Writer
         return result
     }
 
-    func mappedSculpt(diffuse, normal: string, displacement: string = "")->Writer
+    func mappedSculpt(diffuse, normal: string, displacement: string = "", hasUvs = true)->Writer
     {
-        var result = sculpt()
+        var result = sculpt(hasUvs: hasUvs)
         result.bytes.resize(result.bytes.count - ChunkHeaderBytes)
         if diffuse.count
         {
@@ -224,6 +227,7 @@ impl Writer
     let color  = scene.materials[0].texture(.BaseColor)
     let normal = scene.materials[0].texture(.Normal)
     Swag.require(color.isPresent() and normal.isPresent() and scene.images.count == 2)
+    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "GoZ sculpt mask")
     let mapped = ref scene.meshes[0].primitives[0]
     Swag.require(mapped.tangents.count == mapped.positions.count)
     Swag.require(scene.images[scene.imageOf(color)].pixelColor(1, 0) == Pixel.Color.fromArgb(255, 35, 175, 60))
@@ -232,12 +236,16 @@ impl Writer
     let bounded = expect Scene.load(path, ImportOptions{maxInputBytes: bytes.count + colorBytes.count})
     Swag.require(bounded.images.count == 1 and bounded.materials[0].texture(.BaseColor).isPresent())
     Swag.require(not bounded.materials[0].texture(.Normal).isPresent())
+    Swag.require(bounded.ignoredExtensions.count == 2 and
+                 bounded.ignoredExtensions[1] == "GoZ normal map 'C:\\GoZProjects\\Project\\normal.png' could not be loaded")
 
     for limits in [ImportOptions{maxImagePixels: 1}, ImportOptions{maxImageBytes: 4}]
     {
         let limited = expect Scene.load(path, limits)
         Swag.require(limited.images.count == 1 and limited.materials[0].texture(.Normal).isPresent())
         Swag.require(not limited.materials[0].texture(.BaseColor).isPresent())
+        Swag.require(limited.ignoredExtensions.count == 2 and
+                     limited.ignoredExtensions[1] == "GoZ diffuse map 'maps/paint.png' could not be loaded")
     }
 
     let deferred = expect Scene.load(path, ImportOptions{maxInputBytes: bytes.count, deferImageFiles: true})
@@ -246,6 +254,7 @@ impl Writer
                  deferred.images[1].byteCount == 0)
     Swag.require(deferred.imageFiles.count == 2)
     Swag.require(deferred.imageFiles[0].size == colorBytes.count and deferred.imageFiles[1].size == normalBytes.count)
+    Swag.require(deferred.ignoredExtensions.count == 1 and deferred.ignoredExtensions[0] == "GoZ sculpt mask")
 }
 
 // Scalar displacement gives UV relief with a tangent frame, even when the diffuse map is deferred.
@@ -277,6 +286,8 @@ impl Writer
     let bounded = expect Scene.load(path, ImportOptions{maxImageBytes: 2})
     Swag.require(not bounded.materials[0].texture(.MetallicRoughness).isPresent())
     Swag.require(bounded.materials[0].parallaxDepthUv == 0 and bounded.images.count == 1)
+    Swag.require(bounded.ignoredExtensions.count == 2 and
+                 bounded.ignoredExtensions[1] == "GoZ displacement map 'height.png' could not be converted to scalar relief")
 
     let vectors    = Pixel.Image.create(1, 1, .RGB8, [32_u8, 64, 128])
     let vectorPng  = expect vectors.encodeToBytes(".png")
@@ -284,10 +295,11 @@ impl Writer
     expect File.writeAllBytes(folder.file("vector.png"), vectorPng.toSlice())
     let skipped = expect Scene.decode(vectorFile.bytes.toSlice(), "relief.goz", folder.path)
     Swag.require(skipped.textures.isEmpty() and skipped.images.isEmpty())
-    Swag.require(skipped.ignoredExtensions.count == 2 and skipped.ignoredExtensions[1] == "GoZ displacement map")
+    Swag.require(skipped.ignoredExtensions.count == 2 and
+                 skipped.ignoredExtensions[1] == "GoZ displacement map 'vector.png' could not be converted to scalar relief")
 }
 
-// Missing optional maps and paths outside the model directory leave the sculpt usable.
+// Referenced sidecars outside the directory or missing leave the sculpt usable and name each slot.
 #test
 {
     let folder = CookDirectory.create("prism-goz-map-containment")
@@ -295,13 +307,42 @@ impl Writer
     let image = Pixel.Image.create(1, 1, .RGB8, [10_u8, 20, 30])
     let png   = expect image.encodeToBytes(".png")
     expect File.writeAllBytes(folder.file("outside.png"), png.toSlice())
-    let writer = Writer.mappedSculpt("../outside.png", "missing.png")
+    let writer = Writer.mappedSculpt("../outside.png", "missing.png", "missing-height.png")
     let path   = folder.file("models/sculpt.goz")
     expect File.writeAllBytes(path, writer.bytes.toSlice())
 
-    let scene = expect Scene.load(path)
-    Swag.require(scene.images.isEmpty() and scene.materials[0].textureMask() == 0)
-    Swag.require(scene.triangleCount() == 3 and scene.meshes[0].primitives[0].colors.count == 6)
+    for deferred in [false, true]
+    {
+        let scene = expect Scene.load(path, {deferImageFiles: deferred})
+        Swag.require(scene.images.isEmpty() and scene.materials[0].textureMask() == 0)
+        Swag.require(scene.triangleCount() == 3 and scene.meshes[0].primitives[0].colors.count == 6)
+        Swag.require(scene.ignoredExtensions.count == 4 and
+                     scene.ignoredExtensions[0] == "GoZ sculpt mask" and
+                     scene.ignoredExtensions[1] == "GoZ diffuse map '../outside.png' could not be loaded" and
+                     scene.ignoredExtensions[2] == "GoZ normal map 'missing.png' could not be loaded" and
+                     scene.ignoredExtensions[3] == "GoZ displacement map 'missing-height.png' could not be loaded")
+    }
+}
+
+#test
+{
+    let folder = CookDirectory.create("prism-goz-map-prerequisites")
+    expect File.writeAllBytes(folder.file("broken.png"), "not a PNG")
+
+    let writer = Writer.mappedSculpt("broken.png", "", "")
+    let bytes  = writer.bytes.toSlice()
+    let broken = expect Scene.decode(bytes, "sculpt.goz", folder.path)
+    Swag.require(broken.images.isEmpty() and broken.ignoredExtensions.count == 2 and
+                 broken.ignoredExtensions[1] == "GoZ diffuse map 'broken.png' could not be loaded")
+
+    let unlocated = expect Scene.decode(bytes, "sculpt.goz")
+    Swag.require(unlocated.images.isEmpty() and unlocated.ignoredExtensions.count == 2 and
+                 unlocated.ignoredExtensions[1] == "GoZ diffuse map 'broken.png' needs a model directory")
+
+    let unmapped = Writer.mappedSculpt("", "normal.png", hasUvs: false)
+    let scene    = expect Scene.decode(unmapped.bytes.toSlice(), "sculpt.goz", folder.path)
+    Swag.require(scene.images.isEmpty() and scene.triangleCount() == 3 and scene.ignoredExtensions.count == 2 and
+                 scene.ignoredExtensions[1] == "GoZ normal map 'normal.png' needs UV coordinates")
 }
 
 func requireInvalid(bytes: [..] const u8, location = #callerlocation)

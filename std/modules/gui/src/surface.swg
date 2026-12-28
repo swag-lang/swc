@@ -38,6 +38,7 @@ struct SurfaceState
 struct Surface
 {
     using native: NativeSurface     // Platform-specific window state.
+    vulkanOutput: Gpu.VulkanWindow
 
     public
     {
@@ -114,7 +115,6 @@ struct Surface
     paintVertices: u64
     paintBatches:  u64
 
-    directPresentation:  bool     // Native back buffer instead of per-pixel desktop transparency.
     presentationTarget:  Pixel.RenderTarget
     presentedFrame:      bool
     needsPresent:        bool     // The desktop lost the pixels of a frame that is still complete.
@@ -158,13 +158,8 @@ enum SurfaceFlags
     // around the content — drags the surface.
     Sheet
 
-    // Creates an opaque Windows surface that swaps its OpenGL back buffer directly. The desktop
-    // supplies the corners and shadow. Select it at creation for a standard window, without a
-    // floating sheet or tool window. Other platforms keep their usual presentation.
-    DirectPresentation
-
     // On Windows, shows and places the surface without taking the foreground.
-    NoActivate
+    NoActivate     = 0x1000
     StandardWindow = LargeCaption | MinimizeButton | MaximizeButton | CloseButton | Border | Resizable     // Standard resizable application window.
 }
 
@@ -413,11 +408,10 @@ impl Surface
 
     // Adds and removes runtime-changeable surface flags.
     //
-    // [[Gui.SurfaceFlags.ToolWindow]] and [[Gui.SurfaceFlags.DirectPresentation]] are fixed at
-    // creation.
+    // [[Gui.SurfaceFlags.ToolWindow]] is fixed at creation.
     mtd updateFlags(add: SurfaceFlags = .None, remove = SurfaceFlags.None)
     {
-        let fixed = SurfaceFlags.ToolWindow | .DirectPresentation
+        let fixed = SurfaceFlags.ToolWindow
         Swag.assert(not ((add | remove) & fixed), "native window flags are chosen at creation")
 
         let strip = .wnd.stripHeight()
@@ -470,14 +464,6 @@ impl Surface
     internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: maybe *Surface) fail
         where ends surface
     {
-        #static if #os == Swag.TargetOs.Windows
-        {
-            surface.directPresentation = flags.has(.DirectPresentation) and
-                                         not flags.has(.Sheet) and
-                                         not flags.has(.ToolWindow) and
-                                         surface.app.renderer is Pixel.RenderOgl
-        }
-
         with surface
         {
             .flags             = flags
@@ -503,14 +489,19 @@ impl Surface
         // window in physical pixels; everything after this point that touches the screen is
         // physical.
         let app = surface.app
-        if app.renderer.needsNativeWindow()
+        if app.usesNativeWindows()
         {
             try createNative(app, surface, x, y, outerW, outerH, flags)
         }
 
+        if app.vulkanRequested
+        {
+            try surface.openVulkanOutput()
+        }
+
         let physWidth  = cast(s32, Math.round(outerW * surface.dpiScale))
         let physHeight = cast(s32, Math.round(outerH * surface.dpiScale))
-        surface.rc      = try app.renderer.createContext(surface.nativeRenderHandle(), physWidth, physHeight, mainSurface ? ref mainSurface.rc : null)
+        surface.rc      = try app.renderer.createContext(physWidth, physHeight, mainSurface ? ref mainSurface.rc : null)
         surface.painter = Painter.create(app.renderer)
 
         surface.minSize = {128, 128}
@@ -522,9 +513,13 @@ impl Surface
 
     internal mtd destroyRendering()
     {
-        .releasePictures()
-        .app.renderer.deleteContext(ref .rc)
-        .giveBackContext()
+        .vulkanOutput.close()
+        if .app.renderer != null
+        {
+            .releasePictures()
+            .app.renderer.deleteContext(ref .rc)
+            .giveBackContext()
+        }
     }
 
     // Releases the pictures of a surface that nobody sees any more. Its windows can wait for their release much longer.
@@ -543,8 +538,7 @@ impl Surface
         }
     }
 
-    // Textures are created and released between frames, through whichever drawable is current:
-    // without one, OpenGL drops the request. Hand over to the surface that stays.
+    // Restore the main surface as the renderer's current drawable after working on another.
     private mtd giveBackContext()
     {
         let main = .app.mainSurface
@@ -603,22 +597,6 @@ impl Surface
     {
         .wnd.name.set(name)
         .applyNativeTitle()
-        .invalidate()
-    }
-
-    // Forgets what a reset of the graphics device took from this surface, and repaints it whole.
-    //
-    // Its render targets now read as invalid and the next paint creates them again; a pending
-    // presentation is dropped, because its pixels will never arrive.
-    internal mtd recoverLostRendering()
-    {
-        #static if #os == Swag.TargetOs.Windows
-        {
-            .composition.close(glAvailable: false)
-        }
-
-        .presentedFrame = false
-        .renderFailure.clear()
         .invalidate()
     }
 
@@ -769,11 +747,6 @@ impl Surface
     // deterministic root; native surfaces use the SurfaceWnd selected by paint().
     internal mtd paintWnd(root: *Wnd)
     {
-        if .app.renderingSuspended
-        {
-            return
-        }
-
         if .paintToRenderTarget(root)
         {
             .needsPresent = not .presentRenderTarget()
@@ -844,10 +817,6 @@ impl Surface
         if tracing
         {
             traceWatch.restart()
-
-            // The counters belong to the built-in OpenGL renderer. An application drawing through
-            // another one leaves them at zero, which is what it painted through this path.
-            .app.rendererOgl.resetScratchCounters()
         }
 
         var cxt = PaintContext{painter: ref .painter, renderer: .app.renderer}
@@ -928,7 +897,7 @@ impl Surface
             {
                 me.renderFailure = Errors.message(e)
                 .renderer.unbindRenderTarget()
-                me.finishFrameWithoutPresent()
+                me.app.renderer.end()
                 me.invalidate()
                 return false
             }
@@ -949,18 +918,6 @@ impl Surface
         return true
     }
 
-    private mtd finishFrameWithoutPresent()
-    {
-        if .app.renderer is Pixel.RenderOgl as ogl
-        {
-            ogl.finishFrameWithoutPresent()
-        }
-        else
-        {
-            .app.renderer.end()
-        }
-    }
-
     private mtd presentRenderTarget()->bool
     {
         var traceWatch: Time.Stopwatch
@@ -970,7 +927,7 @@ impl Surface
             traceWatch.restart()
         }
 
-        let native = .app.renderer.needsNativeWindow()
+        let native = .app.usesNativeWindows()
 
         // Offscreen consumers read the painted target directly.
         if native
@@ -982,7 +939,7 @@ impl Surface
             {
                 if not .tintRenderTargetForPresentation(dimmed, opacity)
                 {
-                    .finishFrameWithoutPresent()
+                    .app.renderer.end()
                     .invalidate()
                     return false
                 }
@@ -994,17 +951,19 @@ impl Surface
                 .colorDisabled = Argb.White
             }
 
-            if not (catch .presentNativeTarget(target) orelse false)
+            var presented = false
+            catch { presented = try .presentVulkanTarget(target) } as error
             {
-                if .renderFailure.isEmpty()
-                {
-                    .renderFailure = "OpenGL could not copy the window presentation target"
-                }
+                .renderFailure = Errors.message(error)
+            }
 
-                .finishFrameWithoutPresent()
-                .invalidate()
+            if not presented
+            {
+                .app.renderer.end()
                 return false
             }
+
+            .renderFailure.clear()
         }
 
         var presentUs = 0_u64
@@ -1023,7 +982,6 @@ impl Surface
         {
             let swapUs = traceWatch.elapsedMicroseconds() - presentUs
             .app.frameTrace.addSurface(.paintRecordUs, .paintTargetUs, presentUs, swapUs, .paintArea, .paintVertices, .paintBatches)
-            .app.frameTrace.addSavings(.app.rendererOgl.scratchClearedPixels, .app.rendererOgl.scratchFullPixels)
         }
 
         return true
@@ -1117,7 +1075,7 @@ impl Surface
     // sides; any other surface keeps [[Gui.ThemeMetrics.surfaceWnd_ShadowSize]].
     mtd const shadowMargin()->f32
     {
-        if .directPresentation or .flags.has(.NoShadow)
+        if .flags.has(.NoShadow)
         {
             return 0
         }
@@ -1133,7 +1091,7 @@ impl Surface
     // Returns the themed corner radius, or zero when rounding is disabled by the surface state.
     mtd const cornerRadius()->f32
     {
-        if .directPresentation or .isMaximized or .flags.has(.NoShadow)
+        if .isMaximized or .flags.has(.NoShadow)
         {
             return 0
         }

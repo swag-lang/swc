@@ -12,7 +12,7 @@ private func impostorPath(directory: string, mesh: u32)->String
 func cookHorizonImpostors(sourcePath, directory: string, options: *const Options) fail
 {
     let source = try Scene.load(sourcePath)
-    let vulkan = try VulkanDevice.open({shaderFallbacks: false,
+    let vulkan = try Prism.openVulkanDevice({shaderFallbacks: false,
                                         cacheDirectory: options.shaderCache.toString()})
     defer VulkanDevice.close(vulkan)
     let device: IDevice = vulkan
@@ -248,7 +248,7 @@ func showImpostorJunction(device: IDevice, renderer: *Renderer, world: *RenderWo
         Swag.require(complete, "the forest did not complete its impostor transition")
         Swag.require(world.instanceCount() == backdrop + (destination.tier == .Canopy ? 1 : positions.count))
         previousKey = key
-        let image = try device.readTarget(target)
+        let image = try Prism.readTarget(device, target)
         try image.save(Format.toString("%-impostor-junction-%.png", output, destination.name))
         let stats = renderer.meshStreamingStats()
         Console.printf("impostor_junction name=% distance_m=% placements=% pending_frames=% triangles=% shadow_triangles=% image_bytes=% peak_image_bytes=%\n",

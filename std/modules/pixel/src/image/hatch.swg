@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 // Selects the repeating monochrome pattern of a hatch brush, see [[Pixel.Brush.createHatch]].
 //
 // Patterns are defined on an 8×8 tile and alternate the brush foreground and
@@ -404,4 +405,59 @@ namespace Hatch
         0, 0, 1, 0, 0, 1, 0, 0,
         0, 1, 0, 0, 0, 0, 1, 0,
         1, 0, 0, 0, 0, 0, 0, 1]
+
+    func tile(style: HatchStyle)->[..] const u8
+    {
+        switch #complete style
+        {
+        case .Dot:                   return Dot
+        case .Horizontal:            return Horizontal
+        case .HorizontalLight:       return HorizontalLight
+        case .HorizontalNarrow:      return HorizontalNarrow
+        case .Vertical:              return Vertical
+        case .VerticalLight:         return VerticalLight
+        case .VerticalNarrow:        return VerticalNarrow
+        case .SolidDiamond:          return SolidDiamond
+        case .OutlinedDiamond:       return OutlinedDiamond
+        case .HorizontalDark:        return HorizontalDark
+        case .VerticalDark:          return VerticalDark
+        case .Grid:                  return Grid
+        case .GridLarge:             return GridLarge
+        case .GridDotted:            return GridDotted
+        case .Cross:                 return Cross
+        case .CrossLarge:            return CrossLarge
+        case .Percent5:              return Percent5
+        case .Percent10:             return Percent10
+        case .Percent20:             return Percent20
+        case .Percent25:             return Percent25
+        case .Percent30:             return Percent30
+        case .Percent40:             return Percent40
+        case .Percent50:             return Percent50
+        case .Percent60:             return Percent60
+        case .Percent70:             return Percent70
+        case .Percent75:             return Percent75
+        case .Percent80:             return Percent80
+        case .Percent90:             return Percent90
+        case .CheckBoard:            return CheckBoard
+        case .CheckBoardLarge:       return CheckBoardLarge
+        case .Weave:                 return Weave
+        case .DiagonalForward:       return DiagonalForward
+        case .DiagonalForwardLight:  return DiagonalForwardLight
+        case .DiagonalBackward:      return DiagonalBackward
+        case .DiagonalBackwardLight: return DiagonalBackwardLight
+        case .DiagonalCross:         return DiagonalCross
+        }
+    }
+
+    // Packs the 8×8 tile so it can travel with the paint constants.
+    func packedTile(style: HatchStyle)->[2] u32
+    {
+        var result: [2] u32
+        for covered, index in tile(style)
+        {
+            result[index / 32] |= cast(u32, covered) << cast(u32, index % 32)
+        }
+
+        return result
+    }
 }

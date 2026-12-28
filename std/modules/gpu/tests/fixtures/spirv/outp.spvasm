@@ -1,0 +1,74 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 40
+
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %11 %20 %27
+               OpExecutionMode %4 LocalSize 4 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %8 "i"
+               OpName %11 "gl_GlobalInvocationID"
+               OpName %18 "Out"
+               OpMemberName %18 0 "r"
+               OpName %20 "outb"
+               OpName %25 "In"
+               OpMemberName %25 0 "a"
+               OpName %27 "inb"
+               OpDecorate %11 BuiltIn GlobalInvocationId
+               OpDecorate %17 ArrayStride 4
+               OpDecorate %18 Block
+               OpMemberDecorate %18 0 Offset 0
+               OpDecorate %20 Binding 1
+               OpDecorate %20 DescriptorSet 0
+               OpDecorate %24 ArrayStride 4
+               OpDecorate %25 Block
+               OpMemberDecorate %25 0 NonWritable
+               OpMemberDecorate %25 0 Offset 0
+               OpDecorate %27 NonWritable
+               OpDecorate %27 Binding 0
+               OpDecorate %27 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypePointer Function %6
+          %9 = OpTypeVector %6 3
+         %10 = OpTypePointer Input %9
+         %11 = OpVariable %10 Input
+         %12 = OpConstant %6 0
+         %13 = OpTypePointer Input %6
+         %16 = OpTypeFloat 32
+         %17 = OpTypeRuntimeArray %16
+         %18 = OpTypeStruct %17
+         %19 = OpTypePointer StorageBuffer %18
+         %20 = OpVariable %19 StorageBuffer
+         %21 = OpTypeInt 32 1
+         %22 = OpConstant %21 0
+         %24 = OpTypeRuntimeArray %16
+         %25 = OpTypeStruct %24
+         %26 = OpTypePointer StorageBuffer %25
+         %27 = OpVariable %26 StorageBuffer
+         %29 = OpTypePointer StorageBuffer %16
+         %32 = OpConstant %16 2
+         %34 = OpConstant %16 1
+         %37 = OpConstant %6 4
+         %38 = OpConstant %6 1
+         %39 = OpConstantComposite %9 %37 %38 %38
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %8 = OpVariable %7 Function
+         %14 = OpAccessChain %13 %11 %12
+         %15 = OpLoad %6 %14
+               OpStore %8 %15
+         %23 = OpLoad %6 %8
+         %28 = OpLoad %6 %8
+         %30 = OpAccessChain %29 %27 %22 %28
+         %31 = OpLoad %16 %30
+         %33 = OpFMul %16 %31 %32
+         %35 = OpFAdd %16 %33 %34
+         %36 = OpAccessChain %29 %20 %22 %23
+               OpStore %36 %35
+               OpReturn
+               OpFunctionEnd

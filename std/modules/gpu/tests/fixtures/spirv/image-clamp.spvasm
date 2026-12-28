@@ -1,0 +1,100 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 70
+
+               OpCapability Shader
+               OpCapability ImageGatherExtended
+               OpCapability MinLod
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %13 %17 %21 %56
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpSourceExtension "GL_ARB_sparse_texture_clamp"
+               OpName %4 "main"
+               OpName %9 "clamped"
+               OpName %13 "image"
+               OpName %17 "uv"
+               OpName %19 "Push"
+               OpMemberName %19 0 "smallest"
+               OpName %21 ""
+               OpName %56 "gathered"
+               OpDecorate %9 Location 0
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %17 Location 0
+               OpDecorate %19 Block
+               OpMemberDecorate %19 0 Offset 0
+               OpDecorate %56 Location 1
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypeImage %6 2D 0 0 0 1 Unknown
+         %11 = OpTypeSampledImage %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %15 = OpTypeVector %6 2
+         %16 = OpTypePointer Input %15
+         %17 = OpVariable %16 Input
+         %19 = OpTypeStruct %6
+         %20 = OpTypePointer PushConstant %19
+         %21 = OpVariable %20 PushConstant
+         %22 = OpTypeInt 32 1
+         %23 = OpConstant %22 0
+         %24 = OpTypePointer PushConstant %6
+         %28 = OpTypeInt 32 0
+         %29 = OpConstant %28 0
+         %35 = OpConstant %6 1
+         %40 = OpConstant %6 0.25
+         %41 = OpConstant %6 0
+         %42 = OpConstantComposite %15 %40 %41
+         %43 = OpConstantComposite %15 %41 %41
+         %50 = OpConstantComposite %15 %35 %41
+         %56 = OpVariable %8 Output
+         %59 = OpTypeVector %22 2
+         %60 = OpConstant %28 4
+         %61 = OpTypeArray %59 %60
+         %62 = OpConstantComposite %59 %23 %23
+         %63 = OpConstant %22 1
+         %64 = OpConstantComposite %59 %63 %23
+         %65 = OpConstantComposite %59 %23 %63
+         %66 = OpConstant %22 -1
+         %67 = OpConstantComposite %59 %66 %66
+         %68 = OpConstantComposite %61 %62 %64 %65 %67
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %14 = OpLoad %11 %13
+         %18 = OpLoad %15 %17
+         %25 = OpAccessChain %24 %21 %23
+         %26 = OpLoad %6 %25
+         %27 = OpImageSampleImplicitLod %7 %14 %18 MinLod %26
+         %30 = OpCompositeExtract %6 %27 0
+         %31 = OpLoad %11 %13
+         %32 = OpLoad %15 %17
+         %33 = OpAccessChain %24 %21 %23
+         %34 = OpLoad %6 %33
+         %36 = OpImageSampleImplicitLod %7 %31 %32 Bias|MinLod %35 %34
+         %37 = OpCompositeExtract %6 %36 0
+         %38 = OpLoad %11 %13
+         %39 = OpLoad %15 %17
+         %44 = OpAccessChain %24 %21 %23
+         %45 = OpLoad %6 %44
+         %46 = OpImageSampleExplicitLod %7 %38 %39 Grad|MinLod %42 %43 %45
+         %47 = OpCompositeExtract %6 %46 0
+         %48 = OpLoad %11 %13
+         %49 = OpLoad %15 %17
+         %51 = OpAccessChain %24 %21 %23
+         %52 = OpLoad %6 %51
+         %53 = OpImageSampleExplicitLod %7 %48 %49 Grad|MinLod %50 %43 %52
+         %54 = OpCompositeExtract %6 %53 0
+         %55 = OpCompositeConstruct %7 %30 %37 %47 %54
+               OpStore %9 %55
+         %57 = OpLoad %11 %13
+         %58 = OpLoad %15 %17
+         %69 = OpImageGather %7 %57 %58 %23 ConstOffsets %68
+               OpStore %56 %69
+               OpReturn
+               OpFunctionEnd

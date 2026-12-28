@@ -36,7 +36,7 @@ struct ShaderKey
 impl ShaderKey
 {
     // Layout of the key, from the least significant bit.
-    const TextureMaskBits  = cast(u64, TextureSlotCount)
+    const TextureMaskBits  = cast(u64, TextureSlot.Reflection)     // The spherical reflection is read through its material descriptor.
     const FeatureShift     = TextureMaskBits     // Prism.MaterialFeatures, 12 bits.
     const FeatureBits      = 12_u64
     const AlphaShift       = FeatureShift + FeatureBits             // Prism.AlphaMode, 2 bits.

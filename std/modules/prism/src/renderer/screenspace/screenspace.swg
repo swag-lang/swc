@@ -451,7 +451,7 @@ impl ScreenSpaceLighting
 
         // The adaptive final gather of `High` and `UltraHigh`: its placement, filter and history. Its traces wait for the
         // materials of a scene ([[prepareGather]]).
-        if GlobalIllumination.supports(device.caps)
+        if GlobalIllumination.supports(device.features())
         {
             prepare(device, GatherPlaceShaders)
             prepare(device, GatherFilterShaders)
@@ -543,14 +543,14 @@ impl ScreenSpaceLighting
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        if not GlobalIllumination.supports(device.caps)
+        if not GlobalIllumination.supports(device.features())
         {
             return
         }
 
         for refresh in [true, false]
         {
-            let stage = gatherStage(refresh, device.caps.rayQuery, materials)
+            let stage = gatherStage(refresh, device.features().rayQuery, materials)
             device.prepareComputePipeline({shaders: stage.sources(), pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }

@@ -146,6 +146,9 @@ func keepLanes(body: *Body, type: TypeId, value: IrValue)->Operand
     return vectorAt(type, body.addressOf(result))
 }
 
+// Makes a vector whose lanes are all `lane`.
+func fillDeviceLanes(body: *Body, shape: VectorShape, lane: Operand)->Operand => keepLanes(body, shape.type, spreadValue(body, shape, lane))
+
 private func insertLane(body: *Body, type: IrType, vector: IrValue, lane: u32, value: IrValue)->IrValue
 {
     let result = body.builder.newValue(type)

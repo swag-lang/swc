@@ -4,12 +4,12 @@
 // The push constants of [[composeReflections]].
 struct ReflectionComposePush
 {
-    view:       u32     // Record of the view buffer.
-    depth:      u32     // Depth of the G-buffer.
-    normals:    u32     // Normals and roughness of the G-buffer.
-    parameters: u32     // Parameters of the traced reflections.
-    signal:     u32     // Denoised traced reflection light and confidence.
-    composed:   u32     // Image of the reflection input of the shading.
+    view:       ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:      Sampled     // Depth of the G-buffer.
+    normals:    Sampled     // Normals and roughness of the G-buffer.
+    parameters: ConstElements!{ReflectionParameters}     // Parameters of the traced reflections.
+    signal:     Sampled     // Denoised traced reflection light and confidence.
+    composed:   Texels!{.Rgba16F}     // Image of the reflection input of the shading.
 }
 
 // Returns the light of a broad lobe, pooled with the one of its neighbors.
@@ -31,7 +31,7 @@ private func broadReflection(push: *const ReflectionComposePush, view: *const Sc
         }
 
         let other = readGBuffer(push.normals, q)
-        let d     = fetchTexel(push.depth, q).x
+        let d     = push.depth.fetch(q).x
         if d >= 1 or other.roughness > cutoff
         {
             continue
@@ -40,7 +40,7 @@ private func broadReflection(push: *const ReflectionComposePush, view: *const Sc
         let agreement = smoothstep(0.94, 1, Swag.vecDot(surface.normal, other.normal)) *
                         (1 - smoothstep(0.02, 0.08, Swag.abs(view.linearDepth(d) - depth) / depth)) *
                         (1 - smoothstep(0.02, 0.08, Swag.abs(other.roughness - surface.roughness)))
-        sum += fetchTexel(push.signal, q) * agreement
+        sum += push.signal.fetch(q) * agreement
     }
 
     return sum.xyz * (center.w / sum.w)
@@ -60,9 +60,9 @@ func composeReflections(push: ReflectionComposePush)
 
     let surface    = readGBuffer(push.normals, p)
     let parameters = reflectionParameters(push.parameters)
-    let signal     = fetchTexel(push.signal, p)
+    let signal     = push.signal.fetch(p)
     let cutoff     = Swag.max(parameters.maxRoughness, parameters.screenRoughness)
-    let d          = fetchTexel(push.depth, p).x
+    let d          = push.depth.fetch(p).x
     var traced: F32x4
     if d < 1 and surface.roughness <= cutoff and signal.w > 0
     {
@@ -81,5 +81,5 @@ func composeReflections(push: ReflectionComposePush)
         }
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.composed), p, traced)
+    Swag.Gpu.store(push.composed.image(), p, traced)
 }

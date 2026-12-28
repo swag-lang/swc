@@ -64,7 +64,7 @@ impl AnimationBaker
         .clip.name = "Maya Timeline"
         for target, source in output where target != Missing
         {
-            let item = .nodes.tryFind(cast(u32, source))
+            let item = .nodes.tryFind(.document.sourceNode(cast(u32, source)))
             if not item
             {
                 continue
@@ -109,7 +109,7 @@ impl AnimationBaker
             }
 
             let node = document.findNode(connection.destination.node)
-            if node == Missing or output[node] == Missing
+            if node == Missing or (output[node] == Missing and not document.dag.aliases.contains(node))
             {
                 continue
             }

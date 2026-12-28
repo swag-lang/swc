@@ -3,15 +3,46 @@
 using Core, Core.Math, Core.Errors
 
 private const MaxObjectDepth = 1024_u64
+private const MaxInstanceDepth  = 64_u64
+private const MaxInstancedNodes = 1024_u64 * 1024
+private const NoNode            = Swag.U32.Max
 
-private const MeshObject   = 1_u64
-private const LightObject  = 10_u64
-private const CameraObject = 11_u64
+private const MeshObject                   = 1_u64
+private const LightObject                  = 10_u64
+private const CameraObject                 = 11_u64
+private const BaseVisibleInDefaultViewport = 1_u64 << 4
+private const HiddenInViewport    = 1_u64 << 0
+private const DuplicateCollection = 1_u64 << 8
+private const EvaluatedDuplicates = (1_u64 << 4) | (1_u64 << 9) | (1_u64 << 11)
 
 private struct PendingSkin
 {
     node, rig: u32
     ownJoint:  bool
+}
+
+private struct CollectionInstance
+{
+    address, owner: u64
+    parent:         u32
+}
+
+private struct MeshBinding
+{
+    mesh:     u32
+    ownJoint: bool
+}
+
+// Every placement of a collection has its own object parents and rig nodes. Meshes stay shared.
+private struct Placement
+{
+    parent:        u32 = NoNode
+    adjustment:    Matrix4x4
+    objects:       HashTable!{u64, u32}
+    activeObjects: Array!{u64}
+    selected:      HashTable!{u64, bool}
+    armatures:     HashTable!{u64, u32}
+    instances:     Array!{CollectionInstance}
 }
 
 struct Builder
@@ -22,13 +53,11 @@ struct Builder
     views:                 ViewObjects
     options:               ImportOptions
     scene:                 Scene
-    private axisTransform: Matrix4x4
-    private objects:       HashTable!{u64, u32}
-    private activeObjects: Array!{u64}
-    private selected:      HashTable!{u64, bool}
-    private meshes:        HashTable!{String, u32}
+    private instancePath:   Array!{u64}
+    private instancedNodes: u64
+    private instancedMeshes: u64
+    private meshes:         HashTable!{String, MeshBinding}
     private rigs:          Array!{ArmatureRig}
-    private armatures:     HashTable!{u64, u32}
     private pendingSkins:  Array!{PendingSkin}
     private usedVertices, usedIndices, usedMorphOffsets: u64
 }
@@ -37,7 +66,9 @@ impl Builder
 {
     mtd build() fail
     {
-        let sceneBlock = try .currentScene()
+        var placement:  Placement
+        var savedLayer: u64
+        let sceneBlock = try .currentScene(ref savedLayer)
         var unit       = 1_f32
         if let block = sceneBlock
         {
@@ -62,28 +93,23 @@ impl Builder
             let collection = try .document.pointer(record, try .document.field(record, "master_collection"))
             if collection
             {
-                try .selectCollection(collection, record.owner)
+                var visible: HashTable!{u64, bool}
+                let hasLayer = try .readViewportObjects(record, savedLayer, ref visible)
+                try .selectCollection(ref placement, collection, record.owner, hasLayer ? ref visible : null)
             }
         }
         else
         {
             for block in .document.blocks where block.code == #run blockCode("OB")
             {
-                try .selectObject(block.address)
+                try .selectObject(ref placement, block.address)
             }
         }
 
         .views.unit = unit
         let up = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
-        .axisTransform = Matrix4x4.createTRS({}, up, {unit, unit, unit})
-        for address, index in .activeObjects
-        {
-            discard try .addObject(address, 0)
-            if index % 256 == 0
-            {
-                try checkImportCancellation("Blender")
-            }
-        }
+        placement.adjustment = Matrix4x4.createTRS({}, up, {unit, unit, unit})
+        try .addPlacement(ref placement)
 
         if not .pendingSkins.isEmpty()
         {
@@ -97,14 +123,17 @@ impl Builder
         }
 
         try .animation.publish(ref .scene)
-        if .scene.meshes.isEmpty() and .scene.cameras.isEmpty() and .scene.lights.isEmpty() and
-           .scene.animations.isEmpty() and .rigs.isEmpty()
+        if .scene.meshes.isEmpty() and
+           .scene.cameras.isEmpty() and
+           .scene.lights.isEmpty() and
+           .scene.animations.isEmpty() and
+           .rigs.isEmpty()
         {
             fail UnsupportedFormatError{"Blender scene contains no supported meshes, cameras, lights or animation"}
         }
     }
 
-    private mtd const currentScene()->maybe *const Block fail
+    private mtd const currentScene(savedLayer: *u64)->maybe *const Block fail
         where result from .document
     {
         for block in .document.blocks where block.code == #run blockCode("GLOB")
@@ -115,6 +144,7 @@ impl Builder
             {
                 if let block = .document.blockAt(address)
                 {
+                    deref savedLayer = try .document.pointerIf(fileGlobal, "cur_view_layer")
                     return block
                 }
 
@@ -130,45 +160,134 @@ impl Builder
         return null
     }
 
-    private mtd selectCollection(address, owner: u64) fail
+    // The saved bases are the scene's view-layer membership with visibility
+    // evaluated across all collection paths. Use the viewport flag, as in Scope.
+    private mtd const readViewportObjects(sceneRecord: Record, savedLayer: u64, visible: *HashTable!{u64, bool})->bool fail
     {
-        var pending:     Array!{Block}
+        let field = .document.schema.find(sceneRecord.structure, "view_layers")
+        if not field
+        {
+            return false
+        }
+
+        let layers = try .document.embedded(sceneRecord, deref field)
+        let first  = try .document.pointerIf(layers, "first")
+        if not first
+        {
+            return false
+        }
+
+        let layer = try .document.record(try .document.requireBlock(savedLayer ? savedLayer : first, sceneRecord.owner), "ViewLayer")
+        let bases = .document.schema.find(layer.structure, "object_bases")
+        if not bases
+        {
+            return false
+        }
+
+        let list    = try .document.embedded(layer, deref bases)
+        var address = try .document.pointerIf(list, "first")
+        var seen: HashTable!{u64, bool}
+        while address
+        {
+            if seen.contains(address)
+            {
+                fail invalidError("Blender view layer contains a cycle in its object bases")
+            }
+
+            seen.add(address, true)
+            let base = try .document.record(try .document.requireBlock(address, layer.owner), "Base")
+            let flags = try .document.numberIf(base, "flag")
+            let objectAddress = try .document.pointerIf(base, "object")
+            if objectAddress and (flags & BaseVisibleInDefaultViewport)
+            {
+                visible.add(objectAddress, true)
+            }
+
+            address = try .document.pointerIf(base, "next")
+            if seen.count % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        return true
+    }
+
+    private mtd selectCollection(placement: *Placement, address, owner: u64, visible: maybe *const HashTable!{u64, bool} = null) fail
+    {
+        // A collection can have several parents. Follow visible paths and expand each member once.
+        var pending:     Array!{{block: Block, closing: bool}}
         var collections: HashTable!{u64, bool}
         var links:       HashTable!{u64, bool}
-        pending.add(try .document.requireBlock(address, owner))
+        pending.add({try .document.requireBlock(address, owner), false})
         while not pending.isEmpty()
         {
-            let block = pending.popBack()
-            if collections.contains(block.address)
+            let item  = pending.popBack()
+            let block = item.block
+            if item.closing
+            {
+                collections.add(block.address, true)
+                continue
+            }
+
+            if let state = collections.tryFind(block.address)
+            {
+                if not state.value
+                {
+                    fail invalidError("Blender collection hierarchy contains a cycle")
+                }
+
+                continue
+            }
+
+            if block.code == #run blockCode("ID")
+            {
+                .scene.noteIgnored("Blender linked libraries")
+                continue
+            }
+
+            let group = try .document.record(block, "Collection")
+            if placement.parent != NoNode and (try .document.numberIf(group, "flag")) & HiddenInViewport
             {
                 continue
             }
 
-            collections.add(block.address, true)
-            let group = try .document.record(block, "Collection")
+            collections.add(block.address, false)
+            pending.add({block, true})
+            links.clear()
             var link  = try .collectionList(group, "gobject")
-            while link and not links.contains(link)
+            while link
             {
-                links.add(link, true)
-                let item = try .document.record(try .document.requireBlock(link, group.owner), "CollectionObject")
-                let objectAddress = try .document.pointer(item, try .document.field(item, "ob"))
-                if objectAddress
+                if links.contains(link)
                 {
-                    try .selectObject(objectAddress)
+                    fail invalidError("Blender collection contains a repeated object link")
                 }
 
-                link = try .document.pointer(item, try .document.field(item, "next"))
+                links.add(link, true)
+                let member        = try .document.record(try .document.requireBlock(link, group.owner), "CollectionObject")
+                let objectAddress = try .document.pointer(member, try .document.field(member, "ob"))
+                if objectAddress and (not visible or visible.contains(objectAddress))
+                {
+                    try .selectObject(placement, objectAddress)
+                }
+
+                link = try .document.pointer(member, try .document.field(member, "next"))
             }
 
             link = try .collectionList(group, "children")
-            while link and not links.contains(link)
+            while link
             {
+                if links.contains(link)
+                {
+                    fail invalidError("Blender collection contains a repeated child link")
+                }
+
                 links.add(link, true)
                 let child        = try .document.record(try .document.requireBlock(link, group.owner), "CollectionChild")
                 let childAddress = try .document.pointer(child, try .document.field(child, "collection"))
                 if childAddress
                 {
-                    pending.add(try .document.requireBlock(childAddress, group.owner))
+                    pending.add({try .document.requireBlock(childAddress, group.owner), false})
                 }
 
                 link = try .document.pointer(child, try .document.field(child, "next"))
@@ -184,9 +303,9 @@ impl Builder
         return try .document.pointer(list, try .document.field(list, "first"))
     }
 
-    private mtd selectObject(address: u64) fail
+    private mtd selectObject(placement: *Placement, address: u64) fail
     {
-        if .selected.contains(address)
+        if placement.selected.contains(address)
         {
             return
         }
@@ -199,20 +318,102 @@ impl Builder
         }
 
         let object = try .document.record(block, "Object")
-        let kind   = try .document.numberIf(object, "type")
-        let animatedEmpty = kind == 0 and (try .document.pointerIf(object, "adt")) != 0 and
-                            ((try .document.numberIf(object, "partype")) & 15) == 0
-        if kind == MeshObject or kind == CameraObject or kind == LightObject or kind == ArmatureObject or animatedEmpty
+        if placement.parent != NoNode and
+           (try .document.numberIf(object, "visibility_flag", try .document.numberIf(object, "restrictflag"))) & HiddenInViewport
         {
-            .selected.add(address, true)
-            .activeObjects.add(address)
+            return
+        }
+
+        let kind   = try .document.numberIf(object, "type")
+        let flags = try .document.numberIf(object, "transflag")
+        if flags & EvaluatedDuplicates
+        {
+            .scene.noteIgnored("Blender evaluated instances")
+        }
+
+        let instance      = try .instanceCollection(object)
+        let animatedEmpty = kind == 0 and (try .document.pointerIf(object, "adt")) != 0
+        if kind == MeshObject or
+           kind == CameraObject or
+           kind == LightObject or
+           kind == ArmatureObject or
+           animatedEmpty or
+           instance
+        {
+            placement.selected.add(address, true)
+            placement.activeObjects.add(address)
         }
     }
 
-    private mtd addObject(address, depth: u64)->u32 fail
+    private mtd const instanceCollection(object: Record)->u64 fail
     {
-        let pending = Swag.U32.Max
-        if let entry = .objects.tryFind(address)
+        if not ((try .document.numberIf(object, "transflag")) & DuplicateCollection)
+        {
+            return 0
+        }
+
+        // SDNA can keep the older stored names after a field is renamed in Blender's API.
+        let field = try .document.fieldAny(object, "instance_collection", "dup_group")
+        return try .document.pointer(object, field)
+    }
+
+    private mtd addPlacement(placement: *Placement) fail
+    {
+        for address, index in placement.activeObjects
+        {
+            discard try .addObject(placement, address, 0)
+            if index % 256 == 0
+            {
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        for instance in placement.instances
+        {
+            try .addInstance(instance)
+        }
+    }
+
+    private mtd addInstance(instance: CollectionInstance) fail
+    {
+        for ancestor in .instancePath where ancestor == instance.address
+        {
+            fail invalidError("Blender collection instances contain a cycle")
+        }
+
+        if .instancePath.count >= MaxInstanceDepth
+        {
+            fail limitError("Blender collection instances are nested too deeply")
+        }
+
+        let block = try .document.requireBlock(instance.address, instance.owner)
+        if block.code == #run blockCode("ID")
+        {
+            .scene.noteIgnored("Blender linked libraries")
+            return
+        }
+
+        let group  = try .document.record(block, "Collection")
+        let field  = try .document.fieldAny(group, "instance_offset", "dupli_ofs")
+        let offset = .document.reader.vectorAt(try .document.fieldOffset(group, field, 12))
+        if not offset.isFinite()
+        {
+            fail invalidError("Blender collection instance offset is not finite")
+        }
+
+        .instancePath.add(instance.address)
+        defer discard .instancePath.popBack()
+
+        // In row-vector order the prototype's world matrix precedes the negative offset and the instancer.
+        var placement = Placement{parent: instance.parent, adjustment: Matrix4x4.createTranslation(-offset)}
+        try .selectCollection(ref placement, instance.address, instance.owner)
+        try .addPlacement(ref placement)
+    }
+
+    private mtd addObject(placement: *Placement, address, depth: u64)->u32 fail
+    {
+        let pending = NoNode
+        if let entry = placement.objects.tryFind(address)
         {
             if entry.value == pending
             {
@@ -227,7 +428,7 @@ impl Builder
             fail UnsupportedFormatError{"Blender object hierarchy is too deep"}
         }
 
-        .objects.add(address, pending)
+        placement.objects.add(address, pending)
         let object        = try .document.record(try .document.requireBlock(address), "Object")
         let parentAddress = try .document.pointer(object, try .document.field(object, "parent"))
         var parent        = pending
@@ -236,7 +437,7 @@ impl Builder
             let block = try .document.requireBlock(parentAddress)
             if block.code == #run blockCode("OB")
             {
-                parent = try .addObject(parentAddress, depth + 1)
+                parent = try .addObject(placement, parentAddress, depth + 1)
             }
             else
             {
@@ -245,16 +446,39 @@ impl Builder
         }
 
         var node = Node{name: try .document.idName(object), hasMatrix: true}
-        node.matrix = try .document.objectTransform(object, parent != pending)
-        if parent == pending
+        var adjustment = placement.adjustment
+        if parent != pending
         {
-            node.matrix = node.matrix.multiplied(.axisTransform)
+            adjustment = try .document.objectParentInverse(object)
+            let parentType = try .document.objectParentType(object)
+            if parentType == BoneParent
+            {
+                let boneName = try .document.name(object, try .document.field(object, "parsubstr"))
+                let rig      = placement.armatures.tryFind(parentAddress)
+                let bone     = rig ? .rigs[rig.value].findBone(boneName.toString()) : null
+                if bone
+                {
+                    let factor = try .document.floatIf(object, "parent_bone_head_tail_factor", 1)
+                    adjustment = adjustment.multiplied(bone.attachment(factor))
+                    parent     = bone.node
+                }
+                else
+                {
+                    .scene.noteIgnored(Format.toString("Blender missing parent bone % for %", boneName, node.name).toString())
+                }
+            }
+            else if parentType != ObjectParent and parentType != SkeletonParent
+            {
+                .scene.noteIgnored(Format.toString("Blender unsupported vertex or path parent for %", node.name).toString())
+            }
         }
 
+        node.matrix = try .document.objectTransform(object, adjustment)
         let data = try .document.pointerIf(object, "data")
         let kind = try .document.numberIf(object, "type")
         var skin = PendingSkin{rig: pending}
-        if .selected.contains(address)
+        let selected = placement.selected.contains(address)
+        if selected
         {
             if data
             {
@@ -264,8 +488,8 @@ impl Builder
                     let armature = try .document.armatureModifier(object, ref .scene)
                     if armature
                     {
-                        discard try .addObject(armature, depth + 1)
-                        if let entry = .armatures.tryFind(armature)
+                        discard try .addObject(placement, armature, depth + 1)
+                        if let entry = placement.armatures.tryFind(armature)
                         {
                             skin.rig = entry.value
                         }
@@ -286,13 +510,34 @@ impl Builder
             }
         }
 
-        if .scene.nodes.count >= Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
+        let instanced = placement.parent != NoNode
+        var nodeLimit = Math.min(.options.maxNodes, cast(u64, NoNode))
+        if instanced
+        {
+            nodeLimit = Math.min(nodeLimit, .scene.nodes.count + (MaxInstancedNodes - .instancedNodes))
+            if node.mesh != NoMesh
+            {
+                if .instancedMeshes >= .options.maxInstances
+                {
+                    fail limitError("Blender scene exceeds the additional mesh placement limit")
+                }
+
+                .instancedMeshes += 1
+            }
+        }
+
+        if .scene.nodes.count >= nodeLimit
         {
             fail limitError("Blender scene exceeds the output node limit")
         }
 
         let index = cast(u32, .scene.nodes.count)
         .scene.nodes.add(#move node)
+        if parent == pending
+        {
+            parent = placement.parent
+        }
+
         if parent != pending
         {
             .scene.nodes[parent].children.add(index)
@@ -302,22 +547,36 @@ impl Builder
             .scene.roots.add(index)
         }
 
-        .objects.add(address, index)
-        try .animation.addObject(address, index, object, parent != pending, .axisTransform)
+        placement.objects.add(address, index)
+        try .animation.addObject(index, object, adjustment)
         if kind == ArmatureObject and data
         {
             var rig = ArmatureRig{node: index}
-            try rig.read(.document, object, data, .options.maxNodes, ref .scene)
+            try rig.read(.document, object, data, nodeLimit, ref .scene)
             if not rig.joints.isEmpty()
             {
                 for pose in rig.poses
                 {
-                    try .animation.addBone(address, pose.node, pose.channel, pose.restLocal, pose.connected)
+                    try .animation.addBone(index, pose.node, pose.channel, pose.restLocal, pose.connected)
                 }
 
                 rig.poses.clear()
-                .armatures.add(address, cast(u32, .rigs.count))
+                placement.armatures.add(address, cast(u32, .rigs.count))
                 .rigs.add(#move rig)
+            }
+        }
+
+        if instanced
+        {
+            .instancedNodes += .scene.nodes.count - index
+        }
+
+        if selected
+        {
+            let collection = try .instanceCollection(object)
+            if collection
+            {
+                placement.instances.add({collection, object.owner, index})
             }
         }
 
@@ -342,30 +601,47 @@ impl Builder
 
         let record = try .document.record(block, "Mesh")
         let slots  = try meshMaterials(.document, record, object)
-        var key    = Format.toString("%", address)
+        var shared = Format.toString("%", address)
         for binding in slots
         {
-            key += Format.toString(":%", binding)
+            shared += Format.toString(":%", binding)
+        }
+
+        // Joint weights depend on the source object's vertex groups. Repeated placements of
+        // that object reuse geometry, with a different skin binding for each armature placement.
+        var key = shared
+        if skin.rig != NoNode
+        {
+            key += Format.toString(":object:%", object.offset)
+        }
+
+        if let binding = .meshes.tryFind(key)
+        {
+            if binding.value.mesh == NoMesh
+            {
+                skin.rig = NoNode
+            }
+
+            skin.ownJoint = binding.value.ownJoint
+            return binding.value.mesh
         }
 
         var source = try MeshSource.read(.document, record)
         var weights: JointInfluences
-        if skin.rig != Swag.U32.Max
+        if skin.rig != NoNode
         {
             weights = try .document.rigWeights(record, object, source.vertexCount, ref .rigs[skin.rig])
             if weights.influences.isEmpty()
             {
-                skin.rig = Swag.U32.Max
+                skin.rig = NoNode
+                key      = #move shared
+                if let binding = .meshes.tryFind(key)
+                {
+                    return binding.value.mesh
+                }
             }
         }
 
-        if skin.rig == Swag.U32.Max
-        {
-            if let mesh = .meshes.tryFind(key)
-            {
-                return mesh.value
-            }
-        }
         let shapes = try ShapeKeys.read(.document, record, source.vertexCount, ref .scene)
         if shapes.basis.offset
         {
@@ -380,7 +656,7 @@ impl Builder
         if primitive.indices.isEmpty()
         {
             skin.rig = Swag.U32.Max
-            .meshes.add(key, NoMesh)
+            .meshes.add(key, {mesh: NoMesh})
             return NoMesh
         }
 
@@ -402,9 +678,7 @@ impl Builder
                 primitive.material = try .materialStore.material(slots[0], ref .scene)
             }
 
-            .usedVertices     += primitive.positions.count
-            .usedMorphOffsets += primitive.positions.count * primitive.targets.count
-            mesh.primitives.add(#move primitive)
+            try .appendPrimitive(ref mesh, #move primitive, maxVertices)
         }
         else
         {
@@ -414,19 +688,46 @@ impl Builder
             {
                 var part = #move parts[slot]
                 part.material     = try .materialStore.material(slots[slot], ref .scene)
-                .usedVertices     += part.positions.count
-                .usedMorphOffsets += part.positions.count * part.targets.count
-                mesh.primitives.add(#move part)
+                try .appendPrimitive(ref mesh, #move part, maxVertices)
             }
         }
 
         let index = cast(u32, .scene.meshes.count)
         .scene.meshes.add(#move mesh)
-        if skin.rig == Swag.U32.Max
-        {
-            .meshes.add(key, index)
-        }
+        .meshes.add(key, {mesh: index, ownJoint: skin.ownJoint})
 
         return index
+    }
+
+    // Generate the frame on the bound part, after its skin and shape streams are in place.
+    private mtd appendPrimitive(mesh: *Mesh, part: #move Primitive, maxVertices: u64) fail
+    {
+        var primitive = #move part
+        if primitive.material < .scene.materials.count
+        {
+            let material = ref .scene.materials[primitive.material]
+            if material.readsTangentFrame()
+            {
+                try checkImportCancellation("Blender")
+                discard primitive.generateTangents(material.tangentTexCoord())
+                try checkImportCancellation("Blender")
+            }
+        }
+
+        let vertices = primitive.positions.count
+        let offsets  = vertices * primitive.targets.count
+        if vertices > maxVertices - .usedVertices
+        {
+            fail limitError("Blender tangent generation exceeds the output vertex limit")
+        }
+
+        if offsets > MaxMorphOffsets - .usedMorphOffsets
+        {
+            fail limitError("Blender tangent generation exceeds the morph offset limit")
+        }
+
+        .usedVertices     += vertices
+        .usedMorphOffsets += offsets
+        mesh.primitives.add(#move primitive)
     }
 }

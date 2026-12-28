@@ -185,7 +185,7 @@ func drawTexel(gpu: IDevice, pipeline: PipelineHandle, constants: LightingConsta
     commands.endPass()
     commands.barrier(Barrier.ofTexture(output, .ColorTarget, .ShaderRead))
     discard expect submitList(gpu, ref commands)
-    return texelAt(expect gpu.readTexture({output}), 0, 0)
+    return texelAt(expect Prism.readTexture(gpu, {output}), 0, 0)
 }
 
 // Returns a pipeline drawing `fragment` over a full screen triangle into a 32-bit float texture.
@@ -266,8 +266,8 @@ func requireNear(actual, expected: Vector4)
     discard expect submitList(gpu, ref commands)
     Swag.require(device.stats().stateMismatches == 0)
 
-    let stored  = expect gpu.readTexture({gradient})
-    let counted = expect gpu.readTexture({counts})
+    let stored  = expect Prism.readTexture(gpu, {gradient})
+    let counted = expect Prism.readTexture(gpu, {counts})
     for row in 4
     {
         for x in 4
@@ -331,7 +331,7 @@ func requireNear(actual, expected: Vector4)
         }
 
         discard expect submitList(gpu, ref commands)
-        let image = expect gpu.readTexture({copied})
+        let image = expect Prism.readTexture(gpu, {copied})
         for row in Size
         {
             for x in Size where texelAt(image, cast(s32, x), cast(s32, row)).x != 2
@@ -380,8 +380,8 @@ func requireNear(actual, expected: Vector4)
     commands.endPass()
     commands.barriers([Barrier.ofTexture(first, .ColorTarget, .ShaderRead), Barrier.ofTexture(second, .ColorTarget, .ShaderRead)])
     discard expect submitList(gpu, ref commands)
-    requireTexel(expect gpu.readTexture({first}), 1, 1, {0, 1, 0, 1})
-    requireTexel(expect gpu.readTexture({second}), 0, 1, {0.25, 0.75, 0, 1})
+    requireTexel(expect Prism.readTexture(gpu, {first}), 1, 1, {0, 1, 0, 1})
+    requireTexel(expect Prism.readTexture(gpu, {second}), 0, 1, {0.25, 0.75, 0, 1})
 
     // A target of two color images and a sampled depth image, drawn at depth one half.
     let target      = expect gpu.createTarget({width: 4, height: 4, format: .Rgba8, sampled: true, colorCount: 2, extraFormats: extraColors, sampledDepth: true})
@@ -414,8 +414,8 @@ func requireNear(actual, expected: Vector4)
     discard expect submitList(gpu, ref commands)
     Swag.require(device.stats().stateMismatches == 0)
 
-    requireTexel(expect gpu.readTexture({output}), 0, 0, {0.25, 0.75, 0.5, 1})
-    Swag.require((expect gpu.readTarget(target)).pixelColor(2, 2).argb == Pixel.Argb.Lime)
+    requireTexel(expect Prism.readTexture(gpu, {output}), 0, 0, {0.25, 0.75, 0.5, 1})
+    Swag.require((expect Prism.readTarget(gpu, target)).pixelColor(2, 2).argb == Pixel.Argb.Lime)
 
     gpu.destroyDescriptor(colorEntry)
     gpu.destroyDescriptor(depthEntry)
@@ -444,8 +444,8 @@ func requireNear(actual, expected: Vector4)
     requireNear(drawTexel(gpu, sample, {volumeEntry.index, samplerEntry.index, 1, 0}), {0, 1, 0, 1})
     requireNear(drawTexel(gpu, sample, {volumeEntry.index, samplerEntry.index, 3, 0}), {1, 1, 1, 1})
     requireNear(drawTexel(gpu, sample, {layersEntry.index, samplerEntry.index, 2, 1}), {0, 0, 1, 1})
-    requireTexel(expect gpu.readTexture({volume, 0, 0, 2}), 0, 0, {0, 0, 1, 1})
-    requireTexel(expect gpu.readTexture({layers, 0, 0, 1}), 0, 0, {0, 1, 0, 1})
+    requireTexel(expect Prism.readTexture(gpu, {volume, 0, 0, 2}), 0, 0, {0, 0, 1, 1})
+    requireTexel(expect Prism.readTexture(gpu, {layers, 0, 0, 1}), 0, 0, {0, 1, 0, 1})
 
     let white: [4] u8 = [255, 255, 255, 255]
     expect gpu.writeTexture({layers, 0, 0, 1}, white)
@@ -453,7 +453,7 @@ func requireNear(actual, expected: Vector4)
     requireNear(drawTexel(gpu, sample, {layersEntry.index, samplerEntry.index, 0, 1}), {1, 0, 0, 1})
 
     // A view past the slices or the layers is refused.
-    requireError(try gpu.readTexture({layers, 0, 0, 3}))
+    requireError(try Prism.readTexture(gpu, {layers, 0, 0, 3}))
 
     gpu.destroyDescriptor(volumeEntry)
     gpu.destroyDescriptor(layersEntry)
@@ -554,10 +554,12 @@ func requireNear(actual, expected: Vector4)
     Swag.require(restoredAddress != address and gpu.accelerationStructureAddress(restoredBottom) != gpu.accelerationStructureAddress(bottom))
     let data: [2] [..] const u8 = [blobs[0].toSlice(), blobs[1].toSlice()]
     let topData = blobs[1].toSlice()
-    let child   = accelerationWord(topData, AccelerationReferences)
-    setAccelerationWord(topData, AccelerationReferences, 2)
+    const FirstChildIndex = 56_u64
+    let child = Gpu.accelerationWord(topData, FirstChildIndex)
+    let invalidChild = 2_u64
+    Memory.copy(topData.buffer + FirstChildIndex, ref invalidChild, #sizeof(u64))
     requireError(try device.deserializeAcceleration(restored, data))
-    setAccelerationWord(topData, AccelerationReferences, child)
+    Memory.copy(topData.buffer + FirstChildIndex, ref child, #sizeof(u64))
     expect device.deserializeAcceleration(restored, data)
 
     commands.clear()

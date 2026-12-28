@@ -380,6 +380,12 @@ impl MaterialLibrary
             .assignSurface(entry, Missing, .shininessMapOf(object), {exponent: stated > 0 ? stated : Obj.DefaultMaxShininess})
         }
 
+        let reflection = .textureOf(object, "ReflectionColor")
+        if reflection != Missing
+        {
+            entry.textured.setTexture(.Reflection, .images.load(reflection, .AsStored))
+        }
+
         let normal = .textureOf(object, "NormalMap")
         let bump   = .textureOf(object, "Bump")
         if not .assign(entry, .Normal, normal, .images.load(normal, .AsStored))
@@ -457,6 +463,11 @@ impl MaterialLibrary
         {
             material.roughness      = isRough ? 1 : Obj.roughnessFromShininess(statedShininess(reader, 20))
             material.specular.color = tint(entry, reader, .SpecularColor, textured, "SpecularColor", {1, 1, 1}, reader.amount("SpecularFactor", 1))
+        }
+
+        if textured and entry.textured.texture(.Reflection).isPresent()
+        {
+            material.reflectionStrength = Math.saturate(reader.amount("ReflectionFactor", 1))
         }
 
         if textured and entry.textured.texture(.Normal).isPresent()

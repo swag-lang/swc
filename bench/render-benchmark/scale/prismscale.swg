@@ -66,7 +66,7 @@ func printTiming(name: string, value: TimingStats)
 // Each rendered frame includes an animation step and GPU skinning for every visible instance.
 func measure(scene: *const Scene, frames, characters, lights: u32) fail
 {
-    let gpu: IDevice = try VulkanDevice.open({})
+    let gpu: IDevice = try Prism.openVulkanDevice({})
     defer closeDevice(gpu)
     let target = try gpu.createTarget({width: 1280, height: 720})
     defer gpu.destroyTarget(target)
@@ -138,7 +138,7 @@ func measure(scene: *const Scene, frames, characters, lights: u32) fail
         camera.yaw = Angle.fromDegrees(5 * Math.sin(cast(f32, frame) * 0.1))
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let reading = profiler.beginWait("readback")
-        discard try gpu.readTarget(target)
+        discard try Prism.readTarget(gpu, target)
         profiler.endJob(reading)
     }
 

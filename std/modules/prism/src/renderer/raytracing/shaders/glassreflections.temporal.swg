@@ -4,16 +4,16 @@
 // The push constants of [[accumulateGlassReflections]].
 struct GlassHistoryPush
 {
-    samples:            u32
-    motion:             u32
-    previous:           u32
-    previousPlacements: u32
-    destination:        u32
-    placements:         u32
+    samples:            Sampled
+    motion:             Sampled
+    previous:           Sampled
+    previousPlacements: Sampled
+    destination:        Texels!{.Rgba32F}
+    placements:         Texels!{.R32F}
     origin:             u32     // Packed corner of the grid in its image, x in the low half.
     previousOrigin:     u32
     checkTarget:        u32
-    cut:                u32
+    cut:                Sampled
 }
 
 // Bits of a placement that name its pane. The others name the target of its reflection.
@@ -29,19 +29,19 @@ private func bitsOf(value: f32)->u32 => cast #bit (u32, value)
 // Returns the accumulated light of a glossy sample.
 private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, motion, current: F32x4, depth: f32)->F32x4
 {
-    if push.previous == 0 or motion.w <= 0 or Swag.vecDot(motion.xy, motion.xy) > 64
+    if not push.previous.exists() or motion.w <= 0 or Swag.vecDot(motion.xy, motion.xy) > 64
     {
         return current
     }
 
-    if push.cut != 0 and fetchTexel(push.cut, [0, 0]).x > 0.5
+    if push.cut.exists() and push.cut.fetch([0, 0]).x > 0.5
     {
         return current
     }
 
     let pane         = bitsOf(motion.w)
     let position     = cast(F32x2, cell + gridOrigin(push.origin) - gridOrigin(push.previousOrigin)) + motion.xy
-    let previousSize = textureExtent(push.previous)
+    let previousSize = push.previous.extent()
     let base         = cast(S32x2, Swag.floor(position))
     let part         = fraction(position)
     let expected     = decodeGuideDepth(motion.z)
@@ -57,12 +57,12 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
             continue
         }
 
-        if ((bitsOf(fetchTexel(push.previousPlacements, tap).x) ^ pane) & mask) != 0
+        if ((bitsOf(push.previousPlacements.fetch(tap).x) ^ pane) & mask) != 0
         {
             continue
         }
 
-        let old   = fetchTexel(push.previous, tap)
+        let old   = push.previous.fetch(tap)
         let guide = Swag.Gpu.unpackHalf2x16(bitsOf(old.w))
         if old.w >= 0 or Swag.abs(decodeGuideDepth(guide.x) - expected) > 0.03 * expected
         {
@@ -87,12 +87,12 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
     for i in 9_s32
     {
         let tap = Swag.min(Swag.max(cell + cast(S32x2, [i % 3 - 1, i / 3 - 1]), 0), size - 1)
-        if ((bitsOf(fetchTexel(push.motion, tap).w) ^ pane) & PaneBits) != 0
+        if ((bitsOf(push.motion.fetch(tap).w) ^ pane) & PaneBits) != 0
         {
             continue
         }
 
-        let neighbor = fetchTexel(push.samples, tap)
+        let neighbor = push.samples.fetch(tap)
         if neighbor.w >= 0
         {
             continue
@@ -109,12 +109,12 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
                 continue
             }
 
-            if ((bitsOf(fetchTexel(push.motion, opposite).w) ^ pane) & PaneBits) != 0
+            if ((bitsOf(push.motion.fetch(opposite).w) ^ pane) & PaneBits) != 0
             {
                 continue
             }
 
-            let back = -fetchTexel(push.samples, opposite).w
+            let back = -push.samples.fetch(opposite).w
             if back <= 0 or Swag.abs(depth / other + depth / decodeGuideDepth(back) - 2) > 0.004
             {
                 continue
@@ -134,14 +134,14 @@ private func glassHistory(push: *const GlassHistoryPush, cell, size: S32x2, moti
 func accumulateGlassReflections(push: GlassHistoryPush)
 {
     let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
-    let size = textureExtent(push.samples)
+    let size = push.samples.extent()
     if Swag.vecAny(cell >= size)
     {
         return
     }
 
-    var value  = fetchTexel(push.samples, cell)
-    let motion = fetchTexel(push.motion, cell)
+    var value  = push.samples.fetch(cell)
+    let motion = push.motion.fetch(cell)
     if value.w < 0
     {
         // The negative upper half tags glossy samples and keeps even zero coverage in a normal float. RGB stays premultiplied so the
@@ -151,6 +151,6 @@ func accumulateGlassReflections(push: GlassHistoryPush)
         value = [signal.x, signal.y, signal.z, cast #bit (f32, guide)]
     }
 
-    Swag.Gpu.store(imageAt!{.Rgba32F}(push.destination), cell, value)
-    Swag.Gpu.store(imageAt!{.R32F}(push.placements), cell, splat4(motion.w))
+    Swag.Gpu.store(push.destination.image(), cell, value)
+    Swag.Gpu.store(push.placements.image(), cell, splat4(motion.w))
 }

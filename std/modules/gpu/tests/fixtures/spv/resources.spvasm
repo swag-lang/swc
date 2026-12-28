@@ -1,0 +1,171 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 96
+
+               OpCapability Shader
+               OpCapability ShaderNonUniform
+               OpCapability RuntimeDescriptorArray
+               OpCapability SampledImageArrayNonUniformIndexing
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %13 %17 %24 %27 %36 %44 %56 %61 %69 %76 %86
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_nonuniform_qualifier"
+               OpName %4 "main"
+               OpName %9 "sampled"
+               OpName %13 "baseColor"
+               OpName %17 "uv"
+               OpName %24 "layers"
+               OpName %27 "layer"
+               OpName %36 "linearSampler"
+               OpName %44 "bindless"
+               OpName %56 "result"
+               OpName %59 "Frame"
+               OpMemberName %59 0 "viewProjection"
+               OpMemberName %59 1 "tint"
+               OpName %61 "frame"
+               OpName %67 "Draw"
+               OpMemberName %67 0 "model"
+               OpMemberName %67 1 "color"
+               OpName %69 "draw"
+               OpName %76 "mask"
+               OpName %84 "Lights"
+               OpMemberName %84 0 "lights"
+               OpName %86 ""
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %17 Location 0
+               OpDecorate %24 Binding 1
+               OpDecorate %24 DescriptorSet 0
+               OpDecorate %27 Flat
+               OpDecorate %27 Location 1
+               OpDecorate %36 Binding 2
+               OpDecorate %36 DescriptorSet 0
+               OpDecorate %44 Binding 0
+               OpDecorate %44 DescriptorSet 2
+               OpDecorate %46 NonUniform
+               OpDecorate %47 NonUniform
+               OpDecorate %48 NonUniform
+               OpDecorate %56 Location 0
+               OpDecorate %59 Block
+               OpMemberDecorate %59 0 ColMajor
+               OpMemberDecorate %59 0 MatrixStride 16
+               OpMemberDecorate %59 0 Offset 0
+               OpMemberDecorate %59 1 Offset 64
+               OpDecorate %61 Binding 0
+               OpDecorate %61 DescriptorSet 1
+               OpDecorate %67 Block
+               OpMemberDecorate %67 0 ColMajor
+               OpMemberDecorate %67 0 MatrixStride 16
+               OpMemberDecorate %67 0 Offset 16
+               OpMemberDecorate %67 1 Offset 80
+               OpDecorate %76 NonWritable
+               OpDecorate %76 Binding 1
+               OpDecorate %76 DescriptorSet 1
+               OpDecorate %83 ArrayStride 16
+               OpDecorate %84 Block
+               OpMemberDecorate %84 0 NonWritable
+               OpMemberDecorate %84 0 Offset 0
+               OpDecorate %86 NonWritable
+               OpDecorate %86 Binding 2
+               OpDecorate %86 DescriptorSet 1
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Function %7
+         %10 = OpTypeImage %6 2D 0 0 0 1 Unknown
+         %11 = OpTypeSampledImage %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %15 = OpTypeVector %6 2
+         %16 = OpTypePointer Input %15
+         %17 = OpVariable %16 Input
+         %20 = OpTypeInt 32 0
+         %21 = OpConstant %20 4
+         %22 = OpTypeArray %10 %21
+         %23 = OpTypePointer UniformConstant %22
+         %24 = OpVariable %23 UniformConstant
+         %25 = OpTypeInt 32 1
+         %26 = OpTypePointer Input %25
+         %27 = OpVariable %26 Input
+         %29 = OpConstant %25 3
+         %31 = OpTypePointer UniformConstant %10
+         %34 = OpTypeSampler
+         %35 = OpTypePointer UniformConstant %34
+         %36 = OpVariable %35 UniformConstant
+         %42 = OpTypeRuntimeArray %10
+         %43 = OpTypePointer UniformConstant %42
+         %44 = OpVariable %43 UniformConstant
+         %55 = OpTypePointer Output %7
+         %56 = OpVariable %55 Output
+         %58 = OpTypeMatrix %7 4
+         %59 = OpTypeStruct %58 %7
+         %60 = OpTypePointer Uniform %59
+         %61 = OpVariable %60 Uniform
+         %62 = OpConstant %25 1
+         %63 = OpTypePointer Uniform %7
+         %67 = OpTypeStruct %58 %7
+         %68 = OpTypePointer PushConstant %67
+         %69 = OpVariable %68 PushConstant
+         %70 = OpTypePointer PushConstant %7
+         %74 = OpTypeImage %6 2D 0 0 0 2 Rgba8
+         %75 = OpTypePointer UniformConstant %74
+         %76 = OpVariable %75 UniformConstant
+         %79 = OpTypeVector %25 2
+         %83 = OpTypeRuntimeArray %7
+         %84 = OpTypeStruct %83
+         %85 = OpTypePointer StorageBuffer %84
+         %86 = OpVariable %85 StorageBuffer
+         %87 = OpConstant %25 0
+         %89 = OpTypePointer StorageBuffer %7
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+          %9 = OpVariable %8 Function
+         %14 = OpLoad %11 %13
+         %18 = OpLoad %15 %17
+         %19 = OpImageSampleImplicitLod %7 %14 %18
+         %28 = OpLoad %25 %27
+         %30 = OpBitwiseAnd %25 %28 %29
+         %32 = OpAccessChain %31 %24 %30
+         %33 = OpLoad %10 %32
+         %37 = OpLoad %34 %36
+         %38 = OpSampledImage %11 %33 %37
+         %39 = OpLoad %15 %17
+         %40 = OpImageSampleImplicitLod %7 %38 %39
+         %41 = OpFAdd %7 %19 %40
+               OpStore %9 %41
+         %45 = OpLoad %25 %27
+         %46 = OpCopyObject %25 %45
+         %47 = OpAccessChain %31 %44 %46
+         %48 = OpLoad %10 %47
+         %49 = OpLoad %34 %36
+         %50 = OpSampledImage %11 %48 %49
+         %51 = OpLoad %15 %17
+         %52 = OpImageSampleImplicitLod %7 %50 %51
+         %53 = OpLoad %7 %9
+         %54 = OpFAdd %7 %53 %52
+               OpStore %9 %54
+         %57 = OpLoad %7 %9
+         %64 = OpAccessChain %63 %61 %62
+         %65 = OpLoad %7 %64
+         %66 = OpFMul %7 %57 %65
+         %71 = OpAccessChain %70 %69 %62
+         %72 = OpLoad %7 %71
+         %73 = OpFMul %7 %66 %72
+         %77 = OpLoad %74 %76
+         %78 = OpLoad %15 %17
+         %80 = OpConvertFToS %79 %78
+         %81 = OpImageRead %7 %77 %80
+         %82 = OpFMul %7 %73 %81
+         %88 = OpLoad %25 %27
+         %90 = OpAccessChain %89 %86 %87 %88
+         %91 = OpLoad %7 %90
+         %92 = OpFAdd %7 %82 %91
+         %93 = OpAccessChain %70 %69 %87 %87
+         %94 = OpLoad %7 %93
+         %95 = OpFAdd %7 %92 %94
+               OpStore %56 %95
+               OpReturn
+               OpFunctionEnd

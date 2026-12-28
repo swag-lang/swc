@@ -89,6 +89,7 @@ struct RecordingDevice
     bufferWrites:       Array!{RecordedBufferWrite}     // Every range of device memory written, in order.
     targetsCreated:     u32                             // Number of targets created.
     bufferQuota:        u32 = Swag.U32.Max              // Buffers created before creation starts to fail.
+    textureDenials:     u32                             // Creations of textures to refuse for want of GPU memory.
     bufferBudgetDenial: bool                            // Exhausting the buffer quota reports a GPU memory budget error.
     structures:         Array!{RecordedStructure}       // Every created acceleration structure, in creation order.
     builds:             u32                             // Acceleration structure builds and updates recorded.
@@ -504,7 +505,7 @@ impl RecordingDevice
     {
         .commands.clear()
         .uniforms.clear()
-        .uniforms.add(list.data.toSlice())
+        .uniforms.add(list.pushConstantData())
         var barriers:       Array!{RecordedBarrier}
         var recorded:       Array!{RecordedQuery}
         var pass:           Prism.TargetHandle
@@ -568,7 +569,7 @@ impl RecordingDevice
                 .use(command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
 
-            case .SetRegion:
+            case .SetRegion, .SetScissor:
                 Swag.require(pass.isValid(), "a region is set outside a pass")
 
             case .GenerateMipmaps:
@@ -583,7 +584,7 @@ impl RecordingDevice
                  .DrawIndexedIndirect, .DrawIndexedIndirectCount:
                 Swag.require(pass.isValid(), "a draw is recorded outside a pass")
                 Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind == .DrawIndexedIndirectCount
                 {
                     Swag.require(.owns(command.destination.id, .Buffer), "an indirect draw reads its count from an unknown buffer")
@@ -602,7 +603,7 @@ impl RecordingDevice
                 Swag.require(.featureSet.meshShaders, "a mesh draw is recorded on a device without mesh shaders")
                 Swag.require(pass.isValid(), "a mesh draw is recorded outside a pass")
                 Swag.require(.pipelineMesh(pipeline), "a mesh draw binds a pipeline without a mesh stage")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind != .DrawMeshTasks
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect mesh draw reads an unknown buffer")
@@ -618,7 +619,7 @@ impl RecordingDevice
             case .Dispatch, .DispatchIndirect:
                 Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
                 Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
-                .useSlots(pipeline, list.data.toSlice(), push, pushSize)
+                .useSlots(pipeline, list.pushConstantData(), push, pushSize)
                 if command.kind == .DispatchIndirect
                 {
                     Swag.require(.owns(command.buffer.id, .Buffer), "an indirect dispatch reads an unknown buffer")
@@ -1214,6 +1215,12 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device lacks a feature of the texture"}
         }
 
+        if .textureDenials
+        {
+            .textureDenials -= 1
+            fail Prism.GpuMemoryBudgetError{"the recording device is out of texture memory"}
+        }
+
         let images = cast(u64, desc.imageCount()) * (desc.dimension == .Texture3D ? desc.depth : 1)
         Swag.require(desc.depth > 0 and desc.layers > 0, "a texture has no slice or no layer")
         Swag.require(desc.dimension == .Texture3D or desc.depth == 1, "a texture that is not 3D has slices")
@@ -1269,15 +1276,18 @@ impl Prism.IDevice for RecordingDevice
         }
     }
 
-    mtd impl readTexture(view: Prism.TextureView)->Pixel.Image fail
+    mtd impl readTextureTexels(view: Prism.TextureView)->Prism.TexelReadback fail
     {
-        if .texture(view.texture.id).format.isCompressed()
+        let format = .texture(view.texture.id).format
+        if format.isCompressed()
         {
             fail Errors.BadParameterError{"a block-compressed texture cannot be read back"}
         }
 
-        let (width, height) = .viewSize(view)
-        return Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
+        let (width, height)     = .viewSize(view)
+        var result: #returntype = {width: width, height: height, format: format}
+        result.bytes.resize(cast(u64, width) * height * format.bytesPerTexel())
+        return result
     }
 
     mtd impl readTextureBytes(view: Prism.TextureView, bytes: *Array!{u8}) fail
@@ -1448,10 +1458,12 @@ impl Prism.IDevice for RecordingDevice
         .remove(pipeline.id, .Pipeline)
     }
 
-    mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail
+    mtd impl readTargetTexels(target: Prism.TargetHandle)->Prism.TexelReadback fail
     {
         Swag.require(.owns(target.id, .Target), "an unknown target is read")
-        var result: #returntype
+        let desc = .targetDescs[target.id - 1]
+        var result: #returntype = {width: desc.width, height: desc.height, format: desc.format}
+        result.bytes.resize(cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel())
         return result
     }
 

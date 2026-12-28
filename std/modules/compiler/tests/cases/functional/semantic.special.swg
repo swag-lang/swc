@@ -1998,3 +1998,36 @@ using Core
             """
     expectOutput(source, "4")
 }
+
+// Two declared structs with the same fields are two types, and only a cast turns one into the other. A record has no name of its
+// own, and goes both ways.
+#test
+{
+    let types = "struct A { x, y: f32 }\nstruct B { x, y: f32 }\nstruct C { x, y: f32 }\nimpl C { mtd opSet(v: f32) { .x = v; .y = v; } }\nfunc f(b: B)->f32 => b.y\n"
+    expectOutput(String.join(types,
+                             """
+                    #main
+                    {
+                        let a = A{1, 2}
+                        let c = cast(C, a)
+                        let r: {x, y: f32} = a
+                        let b: B = r
+                        Swag.print(f(cast(B, a)), " ", c.y, " ", b.x, " ", f({3, 4}), "\\n")
+                    }
+                    """).toString(),
+                 "2.0 2.0 1.0 4.0\n")
+    let start = String.join(types, "#main\n{\nlet a = A{1, 2}\nvar b: B\nvar c: C\ndiscard (b, c)\n")
+    let wrong = ["b = a", "c = a", "let d: B = a; discard d", "discard f(a)", "let e: [2] B = [a, b]; discard e"]
+    let texts = ["cannot cast from 'A' to 'B'",
+                 "cannot cast from 'A' to 'C'",
+                 "'d' needs 'B', but its initial value has type 'A'",
+                 "argument 1 for call to 'f' has type 'A', but parameter 'b' needs 'B'",
+                 "cannot cast from 'A' to 'B'"]
+    let columns = [5, 5, 12, 11, 17]
+    for line, i in wrong
+    {
+        let note = i == 3 ? "\n5:8 sema_note_parameter_declared_here: parameter 'b' of 'f' is declared here" : ""
+        expectMessages(String.join(start, line, "\n}\n").toString(),
+                       Format.toString("12:% sema_err_cannot_cast: %\n12:% sema_note_cast_explicit: consider an explicit cast if this conversion is intentional%\n", columns[i], texts[i], columns[i], note).toString())
+    }
+}

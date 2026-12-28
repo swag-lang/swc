@@ -4,12 +4,12 @@
 // The push constants of the shader of the signal guides.
 struct GuidePush
 {
-    view:        u32       // Record of the view buffer.
-    depth:       u32       // Depth of the G-buffer.
-    normals:     u32       // Normals and roughness of the G-buffer.
-    destination: u32       // Image of the guide.
-    size:        U32x2     // Texels of the guide.
-    scale:       u32       // Full-resolution texels per guide texel along each axis: 1 or 2.
+    view:        ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:       Sampled     // Depth of the G-buffer.
+    normals:     Sampled     // Normals and roughness of the G-buffer.
+    destination: Texels!{.Rgba32F}     // Image of the guide.
+    size:        U32x2       // Texels of the guide.
+    scale:       u32         // Full-resolution texels per guide texel along each axis: 1 or 2.
 }
 
 // Writes the guide of the signals of one resolution, as [[readGuide]] reads it.
@@ -25,14 +25,14 @@ func writeGuide(push: GuidePush)
     let cell   = cast(S32x2, id)
     let view   = screenView(push.view)
     let pixel  = view.signalPixel(cell, push.scale, view.signalOffset(push.scale))
-    let stored = fetchTexel(push.depth, pixel).x
-    let guide  = imageAt!{.Rgba32F}(push.destination)
+    let stored = push.depth.fetch(pixel).x
+    let guide  = push.destination.image()
     if stored >= 1
     {
         Swag.Gpu.store(guide, cell, [0, 0.5, 0.5, 0])
         return
     }
 
-    let texel = fetchTexel(push.normals, pixel)
+    let texel = push.normals.fetch(pixel)
     Swag.Gpu.store(guide, cell, [view.linearDepth(stored), texel.x, texel.y, texel.z])
 }

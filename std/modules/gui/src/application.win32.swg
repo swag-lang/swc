@@ -41,11 +41,6 @@ impl Application
     // the native wait directly; gestures, animations and timer deadlines keep their cadence.
     internal mtd nativeFrameWaitMicroseconds(elapsed: u64)->u64
     {
-        if .renderingSuspended
-        {
-            return elapsed < 16000 ? 16000 - elapsed : 0
-        }
-
         if .frameTrace.busyLoop
         {
             return 0
@@ -299,7 +294,7 @@ impl Application
 
     internal mtd sendSystemEvents()
     {
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             return
         }

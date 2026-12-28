@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Generate the raw Vulkan bindings of Prism (`Prism.Vulkan`) from the Khronos registry.
+"""Generate the raw Vulkan bindings of Gpu (`Gpu.Vulkan`) from the Khronos registry.
 
 The registry is pinned by tag and SHA-256. Without --registry, the script downloads `vk.xml`
 for the pinned tag from the KhronosGroup/Vulkan-Docs repository and checks its hash before use.
 
-    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output std/modules/prism/src/device/vulkan/api]
+    python3 tools/std/vulkan/generate-bindings.py [--registry vk.xml] [--output std/modules/gpu/src/vulkan/api]
 
 The selection is the list of FEATURES and EXTENSIONS below. Each declaration is written to the
 file of the first selected feature that requires it: one file per core version
 (`vulkan.1.0.swg` ...), one per extension vendor (`vulkan.khr.swg`, `vulkan.ext.swg`). The
 dispatch tables go to `dispatch.swg`, and the C layout of every struct, as computed here, to the
-test file `std/modules/prism/tests/cases/functional/vulkan/layout.swg`. Generated files carry a header naming the tag.
+test file `std/modules/gpu/tests/cases/functional/vulkan/layout.swg`. Generated files carry a header naming the tag.
 """
 
 import argparse
@@ -803,7 +803,7 @@ class Generator:
             out.append('{')
             out.append('    // Resolves every entry point of the table.')
             out.append('    //')
-            out.append('    // Fails with a [[Prism.Vulkan.EntryPointError]] when a core command is missing.')
+            out.append('    // Fails with a [[Gpu.Vulkan.EntryPointError]] when a core command is missing.')
             out.append(f'    func load({params})->{type_name} fail')
             out.append('    {')
             out.append('        var result: #returntype')
@@ -852,9 +852,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--registry', help=f'local copy of vk.xml {REGISTRY_TAG}; downloaded when omitted')
     parser.add_argument('--output', type=Path,
-                        default=Path(__file__).resolve().parents[3] / 'std/modules/prism/src/device/vulkan/api')
+                        default=Path(__file__).resolve().parents[3] / 'std/modules/gpu/src/vulkan/api')
     parser.add_argument('--layout-test', type=Path,
-                        default=Path(__file__).resolve().parents[3] / 'std/modules/prism/tests/cases/functional/vulkan/layout.swg')
+                        default=Path(__file__).resolve().parents[3] / 'std/modules/gpu/tests/cases/functional/vulkan/layout.swg')
     args = parser.parse_args()
 
     registry = Registry(load_registry(args.registry))

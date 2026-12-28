@@ -375,10 +375,10 @@ func phongMaterial(properties: string, maps: [..] const string, isBlender: bool)
     Swag.require(shiny.pixel.b == 255 and Math.abs(cast(f32, shiny.pixel.g) - level * 255) <= 1)
     Swag.require(shiny.ignored.isEmpty())
 
-    // An image of the surroundings has no place in a material, and is named.
+    // The reflection map has its own slot alongside the textured diffuse color.
     let mirror = phongMaterial(Shiny, ["ReflectionColor", "DiffuseColor", "ReflectionColor"], false)
     Swag.require(mirror.material.texture(.BaseColor).isPresent() and not mirror.material.texture(.MetallicRoughness).isPresent())
-    Swag.require(mirror.ignored.count == 1 and mirror.ignored[0] == "FBX ReflectionColor map")
+    Swag.require(mirror.material.texture(.Reflection).isPresent() and mirror.ignored.isEmpty())
 }
 
 #test

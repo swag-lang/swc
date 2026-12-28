@@ -82,6 +82,31 @@ using Core, Core.Math
     Swag.check(volume.keptProbes(layout) == 0)
 }
 
+// A pass cannot give a resource to a field that is typed for another kind of resource; an untyped field takes any.
+#test
+{
+    struct Push
+    {
+        color:  Shading.Sampled
+        output: Shading.Texels!{.R32F}
+        fog:    Shading.VolumeTexels!{.Rgba16F}
+        noise:  Shading.SampledVolume
+        cells:  Shading.Elements!{Shading.F32x4}
+        views:  Shading.ConstElements!{u32}
+        plain:  u32
+    }
+
+    let type = #typeof(Push)
+    Swag.require(takesBinding(type, #offsetof(Push.color), .Texture) and takesBinding(type, #offsetof(Push.color), .Depth))
+    Swag.require(not takesBinding(type, #offsetof(Push.color), .Storage) and not takesBinding(type, #offsetof(Push.color), .Buffer))
+    Swag.require(takesBinding(type, #offsetof(Push.output), .Storage) and not takesBinding(type, #offsetof(Push.output), .Texture))
+    Swag.require(takesBinding(type, #offsetof(Push.fog), .Storage) and not takesBinding(type, #offsetof(Push.fog), .Buffer))
+    Swag.require(takesBinding(type, #offsetof(Push.noise), .Texture) and not takesBinding(type, #offsetof(Push.noise), .Storage))
+    Swag.require(takesBinding(type, #offsetof(Push.cells), .Buffer) and not takesBinding(type, #offsetof(Push.cells), .Texture))
+    Swag.require(takesBinding(type, #offsetof(Push.views), .Buffer) and not takesBinding(type, #offsetof(Push.views), .Storage))
+    Swag.require(takesBinding(type, #offsetof(Push.plain), .Texture) and takesBinding(type, #offsetof(Push.plain), .Buffer))
+}
+
 // A history counts one more sample by frame until it saturates, a clipped one keeps the share of its samples that the clipping left,
 // and the weight of a frame never falls below the steady one.
 #test
@@ -97,7 +122,9 @@ using Core, Core.Math
     Swag.require(Shading.frameWeight(0.1, limit, 1) == 0.1)
 
     // Two hits as far as each other blend whole, and a missing distance does not restrict its neighbor.
-    Swag.require(Shading.hitAgreement(0, 0) == 1 and Shading.hitAgreement(0, 4) == 1 and Shading.hitAgreement(4, 4) == 1)
+    Swag.require(Shading.hitAgreement(0, 0) == 1 and
+                 Shading.hitAgreement(0, 4) == 1 and
+                 Shading.hitAgreement(4, 4) == 1)
     Swag.require(Shading.hitAgreement(1, 2) < 0.001)
 }
 

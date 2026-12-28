@@ -162,7 +162,7 @@ func compareOcclusion(gpu: Prism.IDevice, screenSpace: bool, samples: u32)
         for index in 3
         {
             expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
-            images[index] = expect gpu.readTarget(target)
+            images[index] = expect Prism.readTarget(gpu, target)
         }
 
         Swag.require(occluding.gpuCulling.occludes, label)
@@ -298,7 +298,7 @@ func compareVisibilityOcclusion(gpu: Prism.IDevice, screenSpace, software: bool)
         for index in 4
         {
             expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
-            images[index] = expect gpu.readTarget(target)
+            images[index] = expect Prism.readTarget(gpu, target)
         }
 
         // The visibility passes take the place of the depth prepass in both phases.
@@ -502,7 +502,7 @@ func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
             for index in 2
             {
                 expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
-                images[index] = expect gpu.readTarget(target)
+                images[index] = expect Prism.readTarget(gpu, target)
                 Swag.require(renderers[index].gpuCulling.occludes == occlusion, label)
                 let scratch = renderers[index].gpuCulling.pass.constants.scratch
                 slots[index] = culledWord(gpu, renderers[index], scratch)

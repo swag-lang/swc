@@ -29,7 +29,7 @@ impl ImageStreaming
             }
             else
             {
-                job.cancelled = true
+                job.cancel()
             }
 
             image.preparation = null
@@ -61,14 +61,14 @@ impl ImageStreaming
         image.preparingFrame = .frame
         if let job = image.preparation
         {
-            if job.work.isPending()
+            if job.isPending()
             {
                 return false
             }
 
             // Advance native preparation while transfers are busy, but keep completed images
             // in their job until the device thread can record their copies.
-            if job.stage == .Views and vk.captureTransfers and not vk.canQueueStreamTransfer()
+            if job.needsViews() and vk.capturesTransfers() and not vk.canQueueStreamTransfer()
             {
                 return false
             }
@@ -80,12 +80,12 @@ impl ImageStreaming
                 return false
             }
 
-            for index in 2 where job.descs[index].width
+            for index in 2 where job.hasTexture(index)
             {
                 (deref replacements)[index].texture = vk.takeStreamedTexture(job, cast(u32, index))
             }
 
-            if job.descs[2].width
+            if job.hasTexture(2)
             {
                 (deref replacements)[1].normalZ.texture = vk.takeStreamedTexture(job, 2)
             }

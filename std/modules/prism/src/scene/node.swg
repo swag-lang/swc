@@ -5,6 +5,9 @@ using Core, Core.Math
 // A mesh index that places nothing.
 const NoMesh = Swag.U32.Max
 
+// A placement without an authored indirect irradiance binding.
+const NoBakedIrradiance = Swag.U32.Max
+
 // One element of the scene hierarchy, placed relative to its parent.
 //
 // The local transform scales, then rotates, then translates, unless `matrix` was given, in which
@@ -35,6 +38,7 @@ struct Node
         visible:     bool       = true          // Whether the node and its subtree are shown.
         children:    Array!{u32}                // Child node indices.
         instances:   Array!{Transform3}         // Placements of the mesh relative to the node, or empty for one at the node.
+        bakedIrradiance: u32 = NoBakedIrradiance     // Index in [[Prism.Scene.bakedIrradiance]] for the mesh placements of this node, or `NoBakedIrradiance`.
     }
 }
 

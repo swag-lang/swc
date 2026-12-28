@@ -1708,7 +1708,7 @@ impl HtmlLayout
         var natural = Math.Point{0, 0}
         if entry
         {
-            natural = entry.naturalSize
+            natural = cast(Math.Point, entry.naturalSize)
         }
 
         if node != HtmlNoNode and not natural.x

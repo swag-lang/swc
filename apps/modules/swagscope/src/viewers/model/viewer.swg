@@ -566,19 +566,21 @@ func renderSettings(base: Prism.RenderSettings, settings: *const ViewerSettings,
 #[Swag.NoCopy]
 private struct LoadedModel
 {
-    scene:         Prism.Scene
-    summary:       Prism.SceneSummary
-    views:         DebugViews
-    debug:         maybe *Prism.DebugDraw.Overlay
-    triangleCount: u64
-    sunlight:      f32
-    importedAt:    u64
-    missingUnrealMeshes: u32
-    missingUnrealMaterials: u32
+    scene:                      Prism.Scene
+    summary:                    Prism.SceneSummary
+    views:                      DebugViews
+    debug:                      maybe *Prism.DebugDraw.Overlay
+    triangleCount:              u64
+    sunlight:                   f32
+    importedAt:                 u64
+    frameBoundsOnOpen:          bool
+    missingUnrealMeshes:        u32
+    substituteUnrealMeshes:     u32
+    missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
-    unrealSkyIntensity: f32 = -1
-    unrealFog: bool
-    unrealFixedExposure: Prism.Exposure = {scale: 0}
+    unrealSkyIntensity:         f32 = -1
+    unrealFog:                  bool
+    unrealFixedExposure:        Prism.Exposure = {scale: 0}
 }
 
 private impl LoadedModel
@@ -643,83 +645,86 @@ struct ModelView
         optionsButton: *IconButton
     }
 
-    commandProvider: Prism.ViewCommands
-    summary:         Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
-    commandPlayers:  Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
-    view:            maybe *Prism.View
-    settings:        ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
-    prism:           Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
-    prismBefore:     Prism.RenderOptions                // Renderer settings when the options page opened.
-    debug:           maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
-    grid:            maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
-    views:           DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
-    load:            Viewer.BackgroundLoad!{LoadedModel}
-    skyLoad:         Viewer.BackgroundLoad!{Pixel.Image}
-    skyLoadDiscard:  bool
-    skyPath:         String
-    sceneSky:        Pixel.Image     // Environment the model brings, in place of the built-in sky; empty without one.
-    skyNotice:       maybe *Toast
-    skyRestoring:    bool     // The sky loading is the one `g_ModelMemory` kept.
-    hudHover:        Prism.DebugDraw.HudTarget     // Close mark or link of the HUD under the pointer.
-    badges:          Array!{Prism.DebugDraw.HudBadge}
-    closing:         Viewer.BackgroundOperation
-    services:        Viewer.HostServices
-    failure:         Viewer.FailureDiagnostic
-    camera:          Prism.OrbitCamera
-    initialCamera:   Prism.OrbitCamera
-    cameraPose:      Prism.AnimationInstance
-    selectedCamera:  u32     // One-based authored camera, or zero for free navigation.
-    cpuFrames:       bool
-    requestedFrame:  u64
-    collectedFrame:  u64
-    displayedFrame:  u64
-    displayedSize:   {width: u32, height: u32}
-    commandTarget:   String
-    timingNotice:    maybe *Toast
-    resetNotice:     maybe *Toast
-    profileNotice:   maybe *Toast
-    profileReport:   String
-    profileTimeline: String
-    noticedProfile:  String
-    nextProfilePoll: u64
-    panDepth:        f32
-    orbitPivot:      Math.Vector3
-    flyVelocity:     Math.Vector3
-    navigationClock: Time.Stopwatch
-    texture:         Texture
-    sharedTextures:  [Prism.View.SharedFrameSlots] Texture
-    sharedSlot:      u32     // Texture held by OpenGL until its replacement arrives.
-    frameWidth:      u32
-    frameHeight:     u32
-    hudDensity:      f32     // Zero until the first frame applies the overlay, even on a 1× display.
-    cameraRevision:  u64
-    frameCameras:    [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
-    requestedCamera: u64
-    collectedCamera: u64
-    displayedCamera: u64
-    paintedFrames:   u64
-    preparing:       bool     // The imported model has yet to produce a frame.
-    loadingPhase:    Viewer.LoadingPhase = .PreparingGraphics
-    framesShown:     u64             // Frames that came back and were shown.
-    inFlight:        bool            // Whether a frame was asked for and has not come back yet.
-    stale:           bool = true     // Whether the camera or the size changed since the last request.
-    gesture:         MouseGesture
-    dragOrigin:      Math.Point
-    nodeCount:       u64
-    meshCount:       u64
-    triangleCount:   u64
-    pointCount:      u64
-    lineCount:       u64
-    skippedCount:    u64     // Curves and surfaces left out of the scene.
-    missingUnrealMeshes: u32
-    missingUnrealMaterials: u32
+    commandProvider:            Prism.ViewCommands
+    summary:                    Prism.SceneSummary     // What the scene commands answer from; the view owns the scene.
+    waterStarted:               u64     // Milliseconds at the start of the displayed scene's water animation.
+    commandPlayers:             Array!{Prism.AnimationPlayer}     // `player` as the animation commands see it.
+    view:                       maybe *Prism.View
+    settings:                   ViewerSettings                     // Controls of this model, from `g_ModelMemory`.
+    prism:                      Prism.ViewOptions                  // Renderer settings of this view, from `g_RendererDefaults`.
+    prismBefore:                Prism.RenderOptions                // Renderer settings when the options page opened.
+    debug:                      maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
+    grid:                       maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
+    views:                      DebugViews                         // Bounds, normals, wireframe and frame rate over the scene.
+    load:                       Viewer.BackgroundLoad!{LoadedModel}
+    skyLoad:                    Viewer.BackgroundLoad!{Pixel.Image}
+    skyLoadDiscard:             bool
+    skyPath:                    String
+    sceneSky:                   Pixel.Image     // Environment the model brings, in place of the built-in sky; empty without one.
+    skyNotice:                  maybe *Toast
+    skyRestoring:               bool     // The sky loading is the one `g_ModelMemory` kept.
+    hudHover:                   Prism.DebugDraw.HudTarget     // Close mark or link of the HUD under the pointer.
+    badges:                     Array!{Prism.DebugDraw.HudBadge}
+    closing:                    Viewer.BackgroundOperation
+    services:                   Viewer.HostServices
+    failure:                    Viewer.FailureDiagnostic
+    camera:                     Prism.OrbitCamera
+    initialCamera:              Prism.OrbitCamera
+    cameraPose:                 Prism.AnimationInstance
+    selectedCamera:             u32     // One-based authored camera, or zero for free navigation.
+    cpuFrames:                  bool
+    requestedFrame:             u64
+    collectedFrame:             u64
+    displayedFrame:             u64
+    displayedSize:              {width: u32, height: u32}
+    commandTarget:              String
+    timingNotice:               maybe *Toast
+    resetNotice:                maybe *Toast
+    profileNotice:              maybe *Toast
+    profileReport:              String
+    profileTimeline:            String
+    noticedProfile:             String
+    nextProfilePoll:            u64
+    panDepth:                   f32
+    orbitPivot:                 Math.Vector3
+    flyVelocity:                Math.Vector3
+    navigationClock:            Time.Stopwatch
+    texture:                    Texture
+    borrowedView:               bool
+    borrowedFrame:              Prism.BorrowedViewFrame
+    borrowedTexture:            Texture
+    frameWidth:                 u32
+    frameHeight:                u32
+    hudDensity:                 f32     // Zero until the first frame applies the overlay, even on a 1× display.
+    cameraRevision:             u64
+    frameCameras:               [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
+    requestedCamera:            u64
+    collectedCamera:            u64
+    displayedCamera:            u64
+    paintedFrames:              u64
+    preparing:                  bool     // The imported model has yet to produce a frame.
+    loadingPhase:               Viewer.LoadingPhase = .PreparingGraphics
+    framesShown:                u64      // Frames that came back and were shown.
+    inFlight:                   bool     // Whether a frame was asked for and has not come back yet.
+    stale:                      bool                = true     // Whether the camera or the size changed since the last request.
+    gesture:                    MouseGesture
+    dragOrigin:                 Math.Point
+    nodeCount:                  u64
+    meshCount:                  u64
+    triangleCount:              u64
+    pointCount:                 u64
+    lineCount:                  u64
+    skippedCount:               u64     // Curves and surfaces left out of the scene.
+    missingUnrealMeshes:        u32
+    substituteUnrealMeshes:     u32
+    missingUnrealMaterials:     u32
     approximateUnrealMaterials: u32
-    unrealSkyIntensity: f32 = -1
-    unrealFog: bool
-    unrealFixedExposure: Prism.Exposure = {scale: 0}
-    sceneRadius:     f32  = 1
-    hasSceneLights:  bool
-    sunlight:        f32
+    unrealSkyIntensity:         f32                 = -1
+    unrealFog:                  bool
+    unrealFixedExposure:        Prism.Exposure      = {scale: 0}
+    sceneRadius:                f32                 = 1
+    hasSceneLights:             bool
+    sunlight:                   f32
 
     pointerNavigation: Array!{PointerNavigation}
 
@@ -746,7 +751,18 @@ impl ModelView
     {
         let services = host.services()
         let opening  = services.openRequestedAt ? services.openRequestedAt : Time.monotonicTicks()
-        let view     = try Prism.View.start(sharedFrames: host.contentParent().app().renderer.needsNativeWindow())
+        let app      = host.contentParent().app()
+        let backend  = app.vulkanDevice()
+        var view: *Prism.View
+        if let device = backend
+        {
+            view = try Prism.View.openBorrowed(device)
+        }
+        else
+        {
+            view = try Prism.View.start()
+        }
+
         defer #fail Prism.View.close(view)
         view.recordOpening(.Requested, opening)
         var sky = try builtInSky()
@@ -759,6 +775,7 @@ impl ModelView
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
             .view            = view
+            .borrowedView    = backend != null
             .grid            = grid
             .services        = services
             .camera          = defaultCamera()
@@ -883,7 +900,7 @@ impl ModelView
         return {phase: .loadingPhase}
     }
 
-    // Stops unfinished opening in the background. A presented view keeps its image until
+    // Stops unfinished opening. A presented view keeps its image until
     // destruction, so the host can use it during the transition to the next document.
     mtd retire()->bool
     {
@@ -893,9 +910,16 @@ impl ModelView
         {
             let rendererView: *Prism.View = view
             .app().unregisterFrameEvent(me)
-            .clearSharedTextures()
+            .clearBorrowedTexture()
             .view = null
-            .closing.submit(func|rendererView|() { Prism.View.close(rendererView) }, me)
+            if .borrowedView
+            {
+                Prism.View.close(rendererView)
+            }
+            else
+            {
+                .closing.submit(func|rendererView|() { Prism.View.close(rendererView) }, me)
+            }
         }
 
         return importDone and skyDone and (not .closing.isPending() or .closing.isDone())
@@ -914,29 +938,31 @@ impl ModelView
     private mtd showScene(model: #move LoadedModel)
     {
         .cancelPointerNavigation()
-        .preparing      = true
-        .nodeCount      = model.summary.counts.nodes
-        .meshCount      = model.summary.counts.meshes
-        .triangleCount  = model.triangleCount
-        .pointCount     = model.summary.counts.points
-        .lineCount      = model.summary.counts.lines
-        .skippedCount   = model.summary.counts.skippedPrimitives
-        .missingUnrealMeshes = model.missingUnrealMeshes
-        .missingUnrealMaterials = model.missingUnrealMaterials
+        .preparing                  = true
+        .nodeCount                  = model.summary.counts.nodes
+        .meshCount                  = model.summary.counts.meshes
+        .triangleCount              = model.triangleCount
+        .pointCount                 = model.summary.counts.points
+        .lineCount                  = model.summary.counts.lines
+        .skippedCount               = model.summary.counts.skippedPrimitives
+        .missingUnrealMeshes        = model.missingUnrealMeshes
+        .substituteUnrealMeshes     = model.substituteUnrealMeshes
+        .missingUnrealMaterials     = model.missingUnrealMaterials
         .approximateUnrealMaterials = model.approximateUnrealMaterials
-        .unrealSkyIntensity = model.unrealSkyIntensity
-        .unrealFog = model.unrealFog
-        .unrealFixedExposure = model.unrealFixedExposure
-        .hasSceneLights = model.summary.counts.lights != 0
-        .sunlight       = model.sunlight
-        .summary        = #move model.summary
-        .selectedCamera = 0
+        .unrealSkyIntensity         = model.unrealSkyIntensity
+        .unrealFog                  = model.unrealFog
+        .unrealFixedExposure        = model.unrealFixedExposure
+        .hasSceneLights             = model.summary.counts.lights != 0
+        .sunlight                   = model.sunlight
+        .summary                    = #move model.summary
+        .waterStarted               = Time.monotonicMilliseconds()
+        .selectedCamera             = 0
         if not .summary.cameras.items.isEmpty()
         {
             .cameraPose = .summary.cameras.createPose()
         }
 
-        if .summary.hasAuthored
+        if .summary.hasAuthored and not model.frameBoundsOnOpen
         {
             .camera = .summary.authored
         }
@@ -975,10 +1001,11 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        let parts: [6] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+        let parts: [7] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
                                                      {.lineCount, texts().ui_LineCount},
                                                      {.skippedCount, texts().ui_SkippedPrimitives},
                                                      {.missingUnrealMeshes, texts().ui_MissingUnrealMeshes},
+                                                     {.substituteUnrealMeshes, texts().ui_SubstituteUnrealMeshes},
                                                      {.missingUnrealMaterials, texts().ui_MissingUnrealMaterials},
                                                      {.approximateUnrealMaterials, texts().ui_ApproximateUnrealMaterials}]
         for part in parts where part.count
@@ -995,20 +1022,26 @@ impl ModelView
         var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
         if not result.neutralLighting and .renderView() == .None
         {
-            if .unrealSkyIntensity >= 0 and .settings.environmentBackground and not .settings.solarSky and .skyPath.isEmpty()
+            if .unrealSkyIntensity >= 0 and
+               .settings.environmentBackground and
+               not .settings.solarSky and
+               .skyPath.isEmpty()
             {
                 result.environmentIntensity = .unrealSkyIntensity
             }
+
             if .unrealFog
             {
                 result.volumetricFog.enabled = true
             }
+
             if .unrealFixedExposure.scale > 0
             {
                 result.exposure = .unrealFixedExposure.compensated(.settings.exposureStops)
                 result.autoExposure.enabled = false
             }
         }
+
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false
@@ -1053,8 +1086,9 @@ impl ModelView
         .collectBadges()
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
-        let camera = .frameCamera()
-        let serial = .view.request(camera, width, height, background)
+        let camera    = .frameCamera()
+        let waterTime = .summary.counts.waterSurfaces ? cast(f64, Time.monotonicMilliseconds() - .waterStarted) * 0.001 : 0.0
+        let serial    = .view.request(camera, width, height, background, false, waterTime)
         .frameCameras[serial % .frameCameras.count] = .cameraRevision
         .requestedFrame  = serial
         .requestedCamera = .cameraRevision
@@ -1069,6 +1103,18 @@ impl ModelView
     // Match by serial because the worker can skip a superseded request.
     mtd tickFrame()
     {
+        if .borrowedView
+        {
+            discard catch .view!.drawBorrowedRequest() as error
+            {
+                .inFlight  = false
+                .preparing = false
+                .failure   = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
+                .reportFailure()
+                return
+            }
+        }
+
         if .collectFrame()
         {
             let first = .preparing
@@ -1085,6 +1131,12 @@ impl ModelView
         }
         else
         {
+            if .failure.kind != .None
+            {
+                .reportFailure()
+                return
+            }
+
             let reason = .view!.frameFailure()
             if not reason.isEmpty()
             {
@@ -1111,28 +1163,24 @@ impl ModelView
         .requestFrame(.inFlight)
     }
 
-    // Presents the newest frame through a shared texture, or uploads a CPU frame when needed.
+    // Takes the latest borrowed frame, or uploads a readback for offscreen use.
     mtd collectFrame()->bool
     {
-        let shared = .view!.takeSharedFrame()
-        if shared.slot
+        if .borrowedView
         {
-            catch
+            let collected = catch .collectBorrowedFrame() as error
             {
-                try .showSharedFrame(shared)
-                .cpuFrames      = false
-                .collectedFrame = shared.serial
-                return true
+                .inFlight  = false
+                .preparing = false
+                .failure   = Viewer.FailureDiagnostic.fromRenderFailure(Errors.message(error))
+                return false
             }
-            {
-                .view.useCpuFrames()
-                .clearSharedTextures()
-                .inFlight = false
-            }
+
+            return collected
         }
 
         var serial: u64
-        let frame = .view.takeFrame(ref serial)
+        let frame = .view!.takeFrame(ref serial)
         if frame.width == 0
         {
             return false
@@ -1155,42 +1203,43 @@ impl ModelView
         return true
     }
 
-    mtd showSharedFrame(frame: Prism.SharedViewFrame) fail
+    mtd collectBorrowedFrame()->bool fail
     {
-        let renderer = .app().renderer
-        let upcoming = ref .sharedTextures[frame.slot - 1]
-        if frame.image.memoryHandle
+        let view  = unwrap .view
+        let frame = view.takeBorrowedFrame()
+        if not frame.lease.isValid()
         {
-            renderer.removeTexture(upcoming)
-            deref upcoming = try renderer.importExternalImage(frame.image)
+            return false
         }
 
-        try renderer.acquireExternalImage(deref upcoming, hold: true)
-        defer #fail catch renderer.releaseExternalImage(deref upcoming)
-        if .sharedSlot
-        {
-            try renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
-            .view!.releaseSharedFrame(.sharedSlot)
-        }
-
-        .sharedSlot  = frame.slot
-        .frameWidth  = cast(u32, upcoming.width)
-        .frameHeight = cast(u32, upcoming.height)
+        defer #fail discard view.releaseBorrowedFrame(frame.lease)
+        let renderer = try cast(*Pixel.RenderGpu, .app().renderer)
+        let texture  = try renderer.borrowTargetColor(frame.target, bottomUp: true)
+        .clearBorrowedTexture()
+        .borrowedFrame   = frame
+        .borrowedTexture = texture
+        .cpuFrames       = false
+        .collectedFrame  = frame.serial
+        .frameWidth      = cast(u32, texture.width)
+        .frameHeight     = cast(u32, texture.height)
+        return true
     }
 
-    mtd clearSharedTextures()
+    mtd clearBorrowedTexture()
     {
-        let renderer = .app().renderer
-        if .sharedSlot
+        if not .borrowedFrame.lease.isValid()
         {
-            catch renderer.releaseExternalImage(.sharedTextures[.sharedSlot - 1])
-            .sharedSlot = 0
+            return
         }
 
-        for ref texture in .sharedTextures
-        {
-            renderer.removeTexture(texture)
-        }
+        let app = .app()
+        app.renderer.removeTexture(ref .borrowedTexture)
+        let backend = unwrap app.vulkanDevice()
+
+        // Frame events and deferred destruction run between painter submissions on this thread.
+        let lastUse = Gpu.SubmitTicket{queue: .Graphics, value: backend.graphicsSubmitted()}
+        Swag.require(.view!.releaseBorrowedFrame(.borrowedFrame.lease, lastUse))
+        .borrowedFrame = {}
     }
 
     // Returns the grid the render thread draws, its cells following the size of the scene.
@@ -2249,7 +2298,7 @@ impl IWnd for ModelView
             .app().renderer.removeTexture(ref .texture)
         }
 
-        .clearSharedTextures()
+        .clearBorrowedTexture()
         if let view = .view
         {
             Prism.View.close(view)
@@ -2318,7 +2367,7 @@ impl IWnd for ModelView
            (.isVisible() or .isLoading()) and
            .surface and
            not .surface.isMinimized and
-           (not .surface.isHidden or not .app().renderer.needsNativeWindow())
+           (not .surface.isHidden or not .app().usesNativeWindows())
         {
             .tickNavigation()
             .tickFrame()
@@ -2336,7 +2385,7 @@ impl IWnd for ModelView
             .requestFrame()
         }
 
-        let texture = .sharedSlot ? .sharedTextures[.sharedSlot - 1] : .texture
+        let texture = .borrowedView ? .borrowedTexture : .texture
         if texture.isValid()
         {
             // Until the frame of a new size arrives, the previous one is stretched over the window.
@@ -2762,12 +2811,14 @@ private func loadModel(fileName: string)->LoadedModel fail
     if Unreal.EditorPackages.matches(fileName)
     {
         var unreal = try Unreal.load(fileName)
-        result.scene = #move unreal.scene
-        result.missingUnrealMeshes = unreal.missing
-        result.missingUnrealMaterials = unreal.missingMaterials
+        result.frameBoundsOnOpen           = true
+        result.scene                      = #move unreal.scene
+        result.missingUnrealMeshes        = unreal.missing
+        result.substituteUnrealMeshes     = unreal.substituteMeshes
+        result.missingUnrealMaterials     = unreal.missingMaterials
         result.approximateUnrealMaterials = unreal.approximateMaterials
-        result.unrealSkyIntensity = unreal.skyIntensity
-        result.unrealFog = result.scene.fog.density > 0
+        result.unrealSkyIntensity         = unreal.skyIntensity
+        result.unrealFog                  = result.scene.fog.density > 0
         let meter = result.scene.metering
         if meter.enabled and meter.minEv100 == meter.maxEv100
         {

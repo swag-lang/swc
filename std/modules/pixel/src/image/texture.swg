@@ -1,7 +1,11 @@
 #global #[Swag.StrictSafety]
 #global public
 
-using Ogl, Core
+using Core
+
+#[Swag.Strict]
+alias TextureHandle = u64     // Opaque renderer texture identifier.
+const InvalidTextureHandle: TextureHandle = cast(TextureHandle, 0)     // Sentinel that identifies no texture.
 
 // Describes a renderer-owned two-dimensional texture.
 //

@@ -12,11 +12,12 @@ internal struct FrameRequest
     settings:   RenderSettings
     serial:     u64
     picking:    bool
+    waterTime:  f64
 }
 
 // Software Vulkan performs both the shader JIT and rendering on the host. For an
 // interactive view, keep the raster lighting and avoid the traced-lighting passes.
-private func softwareInteractiveSettings(settings: RenderSettings)->RenderSettings
+internal func softwareInteractiveSettings(settings: RenderSettings)->RenderSettings
 {
     var result = settings
     result.globalIllumination.enabled      = false
@@ -71,6 +72,7 @@ internal struct RenderedViewFrame
 struct View
 {
     thread:            Threading.Thread
+    borrowed:          maybe *BorrowedView
     deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
     ready:             Sync.Event        // Signaled when the worker started, or published a frame.
@@ -78,8 +80,8 @@ struct View
     activity:          ViewActivityLog
     snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    reloadMutex:       Swag.Mutex                     // Guards `reloading`.
-    reloading:         maybe *VulkanDevice            // The device of the worker while it watches shader files.
+    shaderMutex:       Swag.Mutex                     // Guards `shaderDevice`.
+    shaderDevice:      maybe *VulkanDevice            // The device that draws the view, while it is open.
     firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
     handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
@@ -105,10 +107,7 @@ struct View
     colorLutSet:      bool            // Whether the next rendered frame changes its table.
     requested:        bool
     serial:           u64
-    sharedFrames:     bool
     fallbacks:        bool     // Whether the device draws with fallback shaders while others cook.
-    sharedFrame:      SharedViewFrame
-    sharedBusy:       [View.SharedFrameSlots] bool
     frame:            Pixel.Image
     picking:          PickingBuffer
     presentedFrame:   u64
@@ -139,9 +138,6 @@ struct View
 
 impl View
 {
-    // Shared textures needed by a presenter that holds an image while two frames are in flight.
-    const SharedFrameSlots = 3_u32
-
     // Returns and clears the kinds of work that started since the last call.
     //
     // Several jobs of the same kind are reported together. Poll independently of frame
@@ -158,9 +154,9 @@ impl View
     //
     // See [[Prism.View.start]] for the options and for starting without waiting. Fails and
     // releases the view if its thread cannot start or its renderer cannot open.
-    func open(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    func open(shaderFallbacks: bool = true)->*View fail
     {
-        let result = try start(sharedFrames, shaderFallbacks)
+        let result = try start(shaderFallbacks)
         defer #fail close(result)
         result.ready.wait()
         let failure = result.frameFailure()
@@ -174,22 +170,19 @@ impl View
 
     // Starts opening a view in the background and returns without waiting for its renderer.
     //
-    // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
-    // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
-    // `shaderFallbacks`, interactive frames draw resident meshes with a shared neutral
-    // material until their specialized pipelines are available. Interactive
+    // With `shaderFallbacks`, interactive frames use a shared neutral material on resident meshes
+    // until their specialized pipelines are available. Interactive
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     //
     // The returned view accepts scenes and frame requests immediately. Poll
     // [[Prism.View.frameFailure]] for problems opening the renderer or rendering the frame.
     // Fails if the view's thread cannot start. Release the returned view with [[Prism.View.close]].
-    func start(sharedFrames: bool = false, shaderFallbacks: bool = true)->*View fail
+    func start(shaderFallbacks: bool = true)->*View fail
     {
         let result = Memory.new!{View}()
         defer #fail Memory.delete(result)
-        result.sharedFrames = sharedFrames
-        result.fallbacks    = shaderFallbacks
+        result.fallbacks = shaderFallbacks
         result.wake.init()
         result.ready.init()
         result.pickReady.init()
@@ -208,15 +201,24 @@ impl View
 
         // The profiler's names remain valid until the snapshot has written its frame data.
         view.snapshot.wait()
-        view.thread.safeForceEnd()
-        view.wake.signal()
-        view.thread.wait()
+        if let borrowed = view.borrowed
+        {
+            view.setShaderDevice(null)
+            borrowed.close()
+            Memory.delete(borrowed)
+        }
+        else
+        {
+            view.thread.safeForceEnd()
+            view.wake.signal()
+            view.thread.wait()
+        }
+
         Memory.delete(view)
     }
 
     mtd opDrop()
     {
-        .sharedFrame.image.close()
         if .scene
         {
             Memory.delete(.scene)
@@ -272,13 +274,14 @@ impl View
 
     // Also captures a [[Prism.PickingBuffer]] when `picking` is true.
     //
-    // Take it using the returned serial once the display frame has arrived.
+    // Take it using the returned serial once the display frame has arrived. `waterTime` gives
+    // the scene's water animation time in seconds and must be finite at shader precision.
     #[Swag.Discardable]
-    mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool)->u64
+    mtd request(camera: OrbitCamera, width, height: u32, background: Vector4, picking: bool, waterTime: f64 = 0)->u64
     {
         Sync.scopedLock(ref .mutex)
         .serial += 1
-        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        .wanted = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking, waterTime}
         if .settings.autoExposure.enabled and
            (.sceneMetering.enabled or
             not .sceneVolumes.isEmpty() or
@@ -337,6 +340,7 @@ impl View
             .wanted.settings.volumetricFog.maxDistance   = .sceneFog.maxDistance
             .wanted.settings.volumetricFog.horizon       = .sceneFog.horizon
             .wanted.settings.volumetricFog.noiseStrength = .sceneFog.noiseStrength
+            .wanted.settings.volumetricFog.inscattering  = .sceneFog.inscattering
         }
 
         .requested = true
@@ -591,48 +595,6 @@ impl View
         return #move .picking
     }
 
-    // Takes the next completed shared frame without waiting for the GPU.
-    //
-    // Import its handles if present, then acquire the slot texture with
-    // [[Pixel.IRenderer.acquireExternalImage]]. A slot is not reused until returned with
-    // [[Prism.View.releaseSharedFrame]]. If import fails, switch to [[Prism.View.useCpuFrames]]
-    // or close the view. Close handles you have taken if you do not pass them to the importer.
-    mtd takeSharedFrame()->SharedViewFrame
-    {
-        Sync.scopedLock(ref .mutex)
-        let result = .sharedFrame
-        .sharedFrame = {}
-        if result.slot
-        {
-            .wake.signal()
-        }
-
-        return result
-    }
-
-    // Makes a slot available once the consumer has queued its release signal.
-    //
-    // The consumer must stop drawing the image until the slot is published again.
-    mtd releaseSharedFrame(slot: u32)
-    {
-        if slot and slot <= .sharedBusy.count
-        {
-            Sync.scopedLock(ref .mutex)
-            .sharedBusy[slot - 1] = false
-            .wake.signal()
-        }
-    }
-
-    // Selects CPU frames for future requests after the presenter cannot import a shared frame.
-    mtd useCpuFrames()
-    {
-        Sync.scopedLock(ref .mutex)
-        .sharedFrames = false
-        .sharedFrame.image.close()
-        .sharedFrame = {}
-        .wake.signal()
-    }
-
     // Returns a copy of the measures of the last frame whose GPU results came back.
     //
     // Callable from the thread that owns the view while frames render, for a user interface or a
@@ -676,14 +638,44 @@ impl View
                 bc1: .activity.bc1, bc5: .activity.bc5, cache: .activity.cache}
     }
 
-    // Returns what the device of the view did of the shader files it watches ([[Prism.VulkanDeviceOptions.shaderSources]]).
+    // Draws with the shader files of Prism as soon as they are saved, in place of those of the program, which goes on.
+    //
+    // `folder` is the one of the module, `std/modules/prism`. An empty one is the folder that the program was built from. Every
+    // view of the same device follows the files. A mistake is shown over the image, which keeps the former shaders. Fails when
+    // the folder has no shader file, when the view has no device yet, or when its device does not compile shaders.
+    mtd watchShaders(folder: string = "") fail
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        let device = .shaderDevice
+        if not device
+        {
+            fail Errors.BadParameterError{"the view has no graphics device yet"}
+        }
+
+        if folder.count
+        {
+            try device.watchShaders(folder)
+            return
+        }
+
+        try device.watchShaders(moduleFolder())
+    }
+
+    // Stops to follow the shader files ([[Prism.View.watchShaders]]). The view keeps the shaders that it has.
+    mtd unwatchShaders()
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        .shaderDevice?.unwatchShaders()
+    }
+
+    // Returns what the device of the view did of the shader files that it watches ([[Prism.View.watchShaders]]).
     //
     // With `rescan`, reads the files first, for a folder whose changes the system does not report. The next frame drawn starts
     // to build the pipelines of the changed ones.
     mtd shaderReload(rescan: bool = false)->ShaderReloadStatus
     {
-        Sync.scopedLock(ref .reloadMutex)
-        if let device = .reloading
+        Sync.scopedLock(ref .shaderMutex)
+        if let device = .shaderDevice
         {
             if rescan
             {
@@ -777,9 +769,9 @@ impl View
         scope
         {
             Sync.scopedLock(ref .mutex)
-            if .sharedFrames
+            if .borrowed
             {
-                fail Errors.BadParameterError{"a view using shared frames requires asynchronous requests"}
+                fail Errors.BadParameterError{"a borrowed view requires asynchronous requests"}
             }
         }
 
@@ -865,18 +857,10 @@ internal impl View
 
         let vulkan = assume cast(*VulkanDevice, device)
 
-        vulkan.shaderCache.viewActivity = activity
-        if vulkan.reload
-        {
-            Sync.scopedLock(ref view.reloadMutex)
-            view.reloading = vulkan
-        }
-
-        defer
-        {
-            Sync.scopedLock(ref view.reloadMutex)
-            view.reloading = null
-        }
+        shadersOf(vulkan).viewActivity = activity
+        vulkan.observePipelines(viewPipelineObserver(activity))
+        view.setShaderDevice(vulkan)
+        defer view.setShaderDevice(null)
 
         let rendererStart = snapshotNow()
         var renderer      = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
@@ -958,7 +942,6 @@ internal impl View
             output.presenting.wait()
             output.published.notifier.close()
             output.published.readback.release(device)
-            output.published.closeSharedTargets(view, vulkan)
         }
 
         // A completed shader cook can replace a mask fallback between submissions. Redraw its depth
@@ -968,7 +951,7 @@ internal impl View
             renderer.dropRetainedShadows = true
         }
 
-        let softwareInteractive = view.fallbacks and vulkan.softwareAdapter
+        let softwareInteractive = view.fallbacks and vulkan.usesSoftwareAdapter()
         var servicing = false
         var observed  = 0_u64
         while true
@@ -981,7 +964,7 @@ internal impl View
             }
 
             var woke = true
-            if Swag.atomicLoad(ref output.published.notifier.signaled) == observed or renderer.hasFrameInFlight()
+            if output.published.notifier.signaledTicket() == observed or renderer.hasFrameInFlight()
             {
                 let waiting = view.snapshot.beginWait(servicing ? "Wait for a streaming poll or view request" : "Wait for a view request")
                 defer view.snapshot.endWait(waiting)
@@ -1000,19 +983,12 @@ internal impl View
                 return
             }
 
-            let signaled = Swag.atomicLoad(ref output.published.notifier.signaled)
+            let signaled = output.published.notifier.signaledTicket()
             if signaled != observed and not renderer.hasFrameInFlight()
             {
                 output.presenting.wait()
                 output.published.publishReady(view, device, renderer.profiler())
                 observed = signaled
-            }
-
-            // Taking an offered image also wakes the view, even when the next
-            // transfer has already signaled.
-            if not renderer.hasFrameInFlight()
-            {
-                output.published.publishSharedReady(view, vulkan)
             }
 
             if not woke
@@ -1040,13 +1016,12 @@ internal impl View
             var replacingScene     = false
             var newEnvironment: Pixel.Image
             var newColorLut:    ColorLut
-            var changeColorLut      = false
+            var changeColorLut     = false
             var request:        FrameRequest
             var requested          = false
             var relight            = false
             var variant:        u32
             var profiling          = true
-            var sharedSlot:     u32
             var uploadSettings: RenderSettings
             var pipelineStatistics = false
             var mirrored           = false
@@ -1091,18 +1066,7 @@ internal impl View
                     view.sceneUploaded = true
                 }
 
-                if requested and view.sharedFrames
-                {
-                    for busy, index in view.sharedBusy where not busy
-                    {
-                        view.sharedBusy[index] = true
-                        sharedSlot = cast(u32, index + 1)
-                        break
-                    }
-
-                    requested = sharedSlot != 0
-                }
-                else if requested
+                if requested
                 {
                     requested = output.published.hasReadbackRoom()
                 }
@@ -1112,9 +1076,9 @@ internal impl View
                     view.requested = false
                     if view.colorLutSet
                     {
-                        newColorLut       = #move view.colorLut
-                        changeColorLut    = true
-                        view.colorLutSet  = false
+                        newColorLut      = #move view.colorLut
+                        changeColorLut   = true
+                        view.colorLutSet = false
                     }
                 }
 
@@ -1155,7 +1119,12 @@ internal impl View
             // it, first.
             let profiler  = renderer.profiler()
             let measuring = profiler.isEnabled() != profiling or profiler.isPipelineStatisticsEnabled() != pipelineStatistics
-            if pickRequests.count or newScene or relight or changeColorLut or newOverlays or sharedSlot or measuring
+            if pickRequests.count or
+               newScene or
+               relight or
+               changeColorLut or
+               newOverlays or
+               measuring
             {
                 renderer.finishFrames()
                 output.presenting.wait()
@@ -1223,11 +1192,10 @@ internal impl View
                 }
             }
 
-            var work:    ViewSceneWork
+            var work: ViewSceneWork
             if newScene
             {
                 output.published.forgetReadbacks()
-                output.published.forgetSharedFrames()
                 for ref rendered in output.published.recent
                 {
                     rendered.request.serial = 0
@@ -1290,71 +1258,8 @@ internal impl View
             // The frame is held before it is rendered: rendering it may complete the frame before,
             // and it completes after that one.
             let frame      = output.hold(request, worlds.players.toSlice(), target)
-            var sharedFrame: SharedViewFrame
             var overlapped = false
-            if failure.isEmpty() and sharedSlot
-            {
-                let slot = ref output.published.targets[sharedSlot - 1]
-                var export: Pixel.ExternalImage
-                let desc = slot.target.isValid() ? expect device.targetDesc(slot.target) : TargetDesc{}
-                if desc.width != request.width or desc.height != request.height
-                {
-                    vulkan.destroySharedTarget(slot)
-                    catch
-                    {
-                        deref slot = try vulkan.createSharedTarget(request.width, request.height)
-                        export     = try vulkan.exportSharedTarget(slot)
-                    }
-                    {
-                        vulkan.destroySharedTarget(slot)
-                        view.releaseSharedFrame(sharedSlot)
-                        view.useCpuFrames()
-                        sharedSlot = 0
-                    }
-                }
-                else
-                {
-                    catch vulkan.transferSharedTarget(slot, false) as error
-                    {
-                        vulkan.destroySharedTarget(slot)
-                        failure = Format.toString("cannot reclaim the scene image: %", Errors.message(error))
-                    }
-                }
-
-                if sharedSlot and failure.isEmpty()
-                {
-                    catch
-                    {
-                        try output.published.notifier.start(ref view.wake, vulkan)
-                        try renderViewRequest(ref renderer,
-                                              ref worlds,
-                                              mirrored,
-                                              view,
-                                              slot.target,
-                                              request,
-                                              drawn.toSlice(),
-                                              ref frame.picking,
-                                              null,
-                                              ref work,
-                                              vulkan,
-                                              ref output)
-                        try vulkan.transferSharedTarget(slot, true)
-                        sharedFrame = {sharedSlot, export, request.serial}
-                    } as error
-                    {
-                        export.close()
-                        vulkan.destroySharedTarget(slot)
-                        failure = Format.toString("cannot render the scene: %", Errors.message(error))
-                    }
-                }
-
-                if sharedSlot and not sharedFrame.slot
-                {
-                    view.releaseSharedFrame(sharedSlot)
-                }
-            }
-
-            if failure.isEmpty() and not sharedSlot
+            if failure.isEmpty()
             {
                 catch
                 {
@@ -1392,6 +1297,7 @@ internal impl View
                                           view,
                                           target,
                                           request,
+                                          scene.waterSurfaces.toSlice(),
                                           drawn.toSlice(),
                                           ref frame.picking,
                                           overlapped ? completed : null,
@@ -1419,14 +1325,7 @@ internal impl View
 
             // The world job of the frame has run: it applied what the hand-off carried.
             frame.worldHandoffs = worlds.received
-            frame.sharedFrame   = sharedFrame
-            servicing           = renderer.streamScheduler != null
-            if sharedSlot and servicing and not renderer.streamingNeedsService()
-            {
-                servicing = false
-                view.recordOpening(.StreamingSettled, Time.monotonicTicks())
-            }
-
+            servicing = renderer.streamScheduler != null
             if not overlapped
             {
                 // The frames before complete first, in order.
@@ -1439,6 +1338,30 @@ internal impl View
 
 // Reports whether the shader cooks of `vulkan` may have replaced a fallback pipeline since the
 // last call, which keeps the count of pipelines it swapped in `swapped`.
+internal impl View
+{
+    // Remembers the device whose shaders the view can follow, or forgets it before it closes.
+    mtd setShaderDevice(device: maybe *VulkanDevice)
+        where .shaderDevice keeps device
+        where ends .shaderDevice
+    {
+        Sync.scopedLock(ref .shaderMutex)
+        .shaderDevice = device
+    }
+}
+
+// Returns the folder of the module that the program was built from.
+private func moduleFolder()->String
+{
+    var folder = String.from(Path.directoryName(#curlocation.fileName) orelse "")
+    while folder.length and (Path.fileName(folder) orelse "") != "src"
+    {
+        folder = String.from(Path.directoryName(folder) orelse "")
+    }
+
+    return folder
+}
+
 internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
 {
     let shaders = vulkan.stats()

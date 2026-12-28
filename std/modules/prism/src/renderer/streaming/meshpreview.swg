@@ -135,12 +135,20 @@ private func previewCell(position: Vector3, bounds: Bounds)->u32
     return (z * PreviewGrid + y) * PreviewGrid + x
 }
 
-func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile) fail
+func decodeMeshPreview(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cooking: bool) fail
 {
     let primitive = try buildMeshPreview(context, file)
     let streams = GeometryStreams.build(ref primitive)
+    let head = geometryHead(ref primitive, streams)
+    let view = streams.view(primitive.indices.toSlice())
+    if not cooking
+    {
+        encodeGeometry(ref context.output, head, view)
+        return
+    }
+
     var bytes: Array!{u8}
-    encodeGeometry(ref bytes, geometryHead(ref primitive, streams), streams.view(primitive.indices.toSlice()))
+    encodeGeometry(ref bytes, head, view)
     var delivery: CookedMesh
     delivery.infos.add({bytes.count, cast(u32, primitive.indices.count), 0})
     delivery.levels.add(#move bytes)

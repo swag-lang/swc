@@ -97,6 +97,7 @@ struct ScreenDispatch
 {
     pipeline:     PipelineHandle
     constants:    [32] u32
+    pushType:     maybe typeinfo     // Type of the push constants, to check what `bind` fills.
     bindings:     [12] ScreenBinding
     bindingCount: u32
     groupsX:      u32
@@ -114,18 +115,63 @@ impl ScreenDispatch
     func of!{T}(pipeline: PipelineHandle, constants: T, width, height: u32)->ScreenDispatch
     {
         Swag.assert(#sizeof(T) <= PushConstantBytes)
-        var result = ScreenDispatch{pipeline: pipeline, groupsX: (width + 7) / 8, groupsY: (height + 7) / 8}
+        var result = ScreenDispatch{pipeline: pipeline, groupsX: (width + 7) / 8, groupsY: (height + 7) / 8, pushType: #typeof(T)}
         Memory.copy(cast(*u8, ref result.constants), cast(*const u8, ref constants), #sizeof(T))
         return result
     }
 
     // Fills word `offset / 4` with the descriptor `kind` of `resource` when the pass records.
+    //
+    // A field that has the type of a resource, such as [[Shading.Sampled]], only takes a descriptor of this kind.
     mtd bind(offset: u64, resource: GraphResource, kind: ScreenBindingKind, index: u32 = 0)
     {
         Swag.assert(.bindingCount < 12)
+        Swag.assert(takesBinding(.pushType, offset, kind), "the field of the shader has the type of another resource")
         .bindings[.bindingCount] = {cast(u32, offset / 4), resource, kind, index}
         .bindingCount += 1
     }
+}
+
+// Returns whether the field at `offset` of the push constants of a shader can take a descriptor of `kind`. A number takes any.
+func takesBinding(type: maybe typeinfo, offset: u64, kind: ScreenBindingKind)->bool
+{
+    if not type or type.kind != .Struct
+    {
+        return true
+    }
+
+    for ref field in (assume cast(*const Swag.TypeInfoStruct, type)).fields orelse []
+    {
+        let held = field.pointedType()
+        if field.offset != offset or not held or held.kind != .Struct
+        {
+            continue
+        }
+
+        let fieldType = assume cast(*const Swag.TypeInfoStruct, held)
+        if fieldType == #typeof(Shading.Sampled) or fieldType == #typeof(Shading.SampledVolume)
+        {
+            return kind == .Texture or kind == .Color or kind == .Depth
+        }
+
+        if isSameGeneric(fieldType, #typeof(Shading.Texels!{.Rgba16F})) or isSameGeneric(fieldType, #typeof(Shading.VolumeTexels!{.Rgba16F}))
+        {
+            return kind == .Storage
+        }
+
+        return kind == .Buffer and
+               (isSameGeneric(fieldType, #typeof(Shading.Elements!{u32})) or
+                isSameGeneric(fieldType, #typeof(Shading.ConstElements!{u32})))
+    }
+
+    return true
+}
+
+// Returns whether two structures come from the same generic one.
+private func isSameGeneric(type: *const Swag.TypeInfoStruct, other: typeinfo)->bool
+{
+    let generic = (assume cast(*const Swag.TypeInfoStruct, other)).fromGeneric
+    return type.fromGeneric and generic and type.fromGeneric.fullname == generic.fullname
 }
 
 impl IRenderPass for ScreenDispatch

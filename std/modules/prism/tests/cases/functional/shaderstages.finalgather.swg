@@ -183,7 +183,7 @@ private func countCells(bytes: [..] const u8)->CellCount
         let hasTop = kind & 1 != 0
         let device = TracedTrial.open(hasTop)
         defer CpuDevice.close(device)
-        device.threads = false     // The cells depend on the order of the rays that claim them.
+        device.useThreadPool(false)     // The cells depend on the order of the rays that claim them.
         var inputs = GatherInputs.create(device, kind < 2 ? .Cutouts : .Opaque)
         inputs.placeReceivers()
         let stage     = ScreenSpaceLighting.gatherStage(false, hasTop, inputs.traced.renderer.rayScene.traceMaterials)

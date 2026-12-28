@@ -5,7 +5,7 @@
 struct TransparentVisibilityPush
 {
     scene:       TraceScene
-    destination: u32     // Two grids side by side, one for each receiver.
+    destination: Texels!{.Rgba32F}     // Two grids side by side, one for each receiver.
     reach:       f32
     low:         u32       // First cell of the blended surfaces, X in the low half,
     high:        u32       // and the one after the last.
@@ -445,7 +445,7 @@ func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPus
         second = tracer.measure(seen.rear, origin, direction, ref push, {fraction(radial + 0.5), azimuth + Pi, 2 - rays, seen.isOrdered}, ref random)
     }
 
-    let destination = imageAt!{.Rgba32F}(push.destination)
+    let destination = push.destination.image()
     Swag.Gpu.store(destination, cast(S32x2, cell), first)
     Swag.Gpu.store(destination, [cast(s32, cell.x + push.size.x), cast(s32, cell.y)], second)
 }

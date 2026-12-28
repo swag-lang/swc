@@ -7,13 +7,13 @@ using Core
 {
     for kind in 6_u32
     {
-        let isDiffuse                         = kind >= 2
-        let hasProbes                         = kind >= 4
-        let scale                             = 1 + kind % 2
-        let scene                             = ScreenScene.create(kind == 1 or kind == 5)
-        let probes                            = ProbeScene.create(false, isCentered: true)
-        let views:     [1] Shading.ScreenView = [scene.view]
-        let constants: [1] Shading.ProbeConstants     = [probes.constant]
+        let isDiffuse                             = kind >= 2
+        let hasProbes                             = kind >= 4
+        let scale                                 = 1 + kind % 2
+        let scene                                 = ScreenScene.create(kind == 1 or kind == 5)
+        let probes                                = ProbeScene.create(false, isCentered: true)
+        let views:     [1] Shading.ScreenView     = [scene.view]
+        let constants: [1] Shading.ProbeConstants = [probes.constant]
         var random:    Random.Generator
         var trial:     StageTrial
         trial.add(views)
@@ -135,7 +135,7 @@ using Core
             push.rays          = tables[3]
             push.lit           = tables[4]
             push.previousDepth = tables[5]
-            push.hitLight      = push.hitLight != 0 ? tables[6] : 0
+            push.hitLight      = push.hitLight.exists() ? tables[6] : 0
             push.cut           = tables[7]
             push.destination   = tables[8]
             push.hitDistance   = tables[9]

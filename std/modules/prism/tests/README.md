@@ -92,21 +92,8 @@ Cooked cluster sizes follow the program configuration, so the LOD golden leaves 
 
 ## Vulkan fixtures
 
-Vulkan's fixtures follow the same `fixtures/<extension>/` layout, with lowercase kebab case file
-names; every one was written for this repository and uses its license.
-
-- `comp/fill.comp` writes `index * scale + bias` into a storage buffer. It uses a 12-byte
-  push-constant block and a 64-wide workgroup.
-- `frag/resources.frag` declares sampler and image resources, uniform and storage buffers, a
-  runtime-sized array of sampled images, and a push-constant block at byte 16.
-- `spv/fill.spv` and `spv/resources.spv` are Vulkan 1.3 binaries used by the compute and shader
-  reflection tests. Regenerate them after changing the corresponding source:
-
-  ```sh
-  cd std/modules/prism/tests/fixtures
-  glslangValidator -V --target-env vulkan1.3 comp/fill.comp -o spv/fill.spv
-  glslangValidator -V --target-env vulkan1.3 frag/resources.frag -o spv/resources.spv
-  ```
+The shared [Gpu compute and reflection fixtures](../../gpu/tests/fixtures/spv/README.md)
+document `fill.spv`, `resources.spv`, and how to regenerate them.
 
 `cases/functional/vulkan/layout.swg` is generated with the bindings by `tools/std/vulkan/generate-bindings.py`: it
 checks the size, alignment and field offsets of every structure against the C rules.
@@ -124,9 +111,3 @@ through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
 `cases/functional/shadercache.compiler.swg` checks the shaders that Prism compiles and their cache, without a driver.
-
-## SoftGpu fixtures
-
-The GLSL and SPIR-V fixtures of the software GPU are under `fixtures/spirv/`, documented in
-`fixtures/spirv/README.md`. The compressed-block textures under `fixtures/dds/`, `fixtures/ktx/` and
-`fixtures/astc/` are described in `fixtures/compressedblocks.md`.

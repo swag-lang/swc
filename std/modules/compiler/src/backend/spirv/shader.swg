@@ -82,6 +82,7 @@ private func hashOfLayout(module: *const IrModule, layout: u32)->u64
     result = mixHash(result, shape.count)
     if shape.kind == .Structure
     {
+        result = mixHash(result, Hash.xxHash64(cast([..] const u8, shape.name.toString())))
         for i in shape.count
         {
             let member = ref module.device.members[shape.first + i]

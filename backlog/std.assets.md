@@ -208,7 +208,7 @@ acting on an entry that proposes a boundary change.
   and open the same tier from a second cold local cache.
 - Done when: the second cache gets a verified shared hit and
   read-only tiers preserve their current behavior.
-- Related: std.assets.001, std.prism.streaming.044
+- Related: std.assets.001
 
 ### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
 
@@ -358,8 +358,10 @@ acting on an entry that proposes a boundary change.
 
 - Tags: #feature #robustness #streaming
 - Evidence: source digests are now incremental for deferred files and world-pack ranges.
-  The coarse fallback is available for deferred, uncompressed glTF triangles. Eager importers
-  and whole-buffer codecs can still allocate substantial memory before a cook starts.
+  Deferred mesh reads and decoding reserve CPU workspace even without a cook cache. Source
+  ranges are released before hierarchy construction. Deferred, uncompressed glTF triangles
+  can fall back to a temporary coarse mesh. Eager importers and whole-buffer codecs still
+  need bounded input paths.
   The source index now merges concurrent writers and bounds its retained metadata by recency.
 - Next: put eager importer buffers under admission and add block-based input paths for imported
   geometry currently decoded as a whole.

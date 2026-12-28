@@ -21,7 +21,7 @@ swc help
 Keep `swc` in that folder: it finds `runtime` and `std` beside itself.
 
 On Linux, a program with a window also needs
-X11 or XWayland, and the packages `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`. Sound needs `libfaudio0`, and HTTP `libcurl4`.
+a Vulkan 1.3 driver, X11 or XWayland, and the packages `libvulkan1 libxcursor1 libxtst6 libxkbcommon-x11-0`. Sound needs `libfaudio0`, and HTTP `libcurl4`.
 
 To work on the compiler itself, see [Build Swag from source](how-to-build-swag.html).
 

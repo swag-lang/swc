@@ -45,8 +45,8 @@ using Core
         {
             push.source      = tables[0]
             push.destination = tables[1]
-            push.third       = push.second != 0 ? tables[3] : 0
-            push.second      = push.second != 0 ? tables[2] : 0
+            push.third       = push.second.exists() ? tables[3] : 0
+            push.second      = push.second.exists() ? tables[2] : 0
         }, [4, 3, 1])
     }
 }
@@ -138,7 +138,7 @@ using Core
     grid.buildWithSun(ref world, gridView(), {}, onGpu: true)
     let clusters = grid.tilesX * grid.tilesY * LightGrid.Slices
     let list     = 16 + clusters * 2
-    var words:   Array!{u32}
+    var words: Array!{u32}
     words.resize(list + grid.indexCapacity)
     words.fill(0)
     words[8]  = grid.tilesX

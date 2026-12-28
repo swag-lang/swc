@@ -455,7 +455,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                 request[0].camera    = camera
                 request[0].waterTime = simulation.time()
                 try renderer.renderViews(ref world, request)
-                let image = try gpu.readTarget(target)
+                let image = try Prism.readTarget(gpu, target)
                 let path  = Path.combine(output, Format.toString("frame-%.png", frame))
                 try image.save(path.toString())
                 if frame % 24 == 0
@@ -550,7 +550,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                         var clock: Time.Stopwatch
                         clock.start()
                         try renderer.renderViews(ref world, request)
-                        discard try gpu.readTarget(target)
+                        discard try Prism.readTarget(gpu, target)
                         let elapsed = clock.elapsedMicroseconds()
                         if i >= 3
                         {
@@ -592,7 +592,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                                         waterBodies: water, waterTime: shot.seconds}]
         try renderer.resetView(view)
         try renderer.renderViews(ref world, request)
-        let image = try gpu.readTarget(target)
+        let image = try Prism.readTarget(gpu, target)
         let path  = Path.combine(output, Format.toString("%.png", shot.name))
         try image.save(path.toString())
         Console.println(Format.toString("saved %", path))
@@ -601,7 +601,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             var clock: Time.Stopwatch
             clock.start()
             try renderer.renderViews(ref world, request)
-            discard try gpu.readTarget(target)
+            discard try Prism.readTarget(gpu, target)
             Console.println(Format.toString("frame % % us", shot.name, clock.elapsedMicroseconds()))
             if let stats = renderer.frameStats(view) where stats.gpuTimed
             {
@@ -664,7 +664,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     var vulkan: maybe *VulkanDevice
     catch
     {
-        vulkan = try VulkanDevice.open({shaderFallbacks: false})
+        vulkan = try Prism.openVulkanDevice({shaderFallbacks: false})
     } into issue
     if vulkan
     {
@@ -678,7 +678,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
     else
     {
         Console.println("Vulkan unavailable ", Errors.message(issue.value()))
-        let cpu = expect CpuDevice.open()
+        let cpu = expect Prism.openCpuDevice()
         defer CpuDevice.close(cpu)
         expect renderCoast(cpu, fixture, output, chosen, width, repeats, frames, spray)
     }

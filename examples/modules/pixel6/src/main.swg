@@ -24,11 +24,10 @@ struct TextCase
 }
 
 var g_Window:         Env.Window
-var g_Renderer:       Pixel.RenderOgl
+var g_WindowRenderer: PixelExample.WindowRenderer
 late var g_Render:    Pixel.IRenderer
 var g_Painter:        Pixel.Painter
-var g_RC:             Pixel.RenderContext
-late var g_TypeFace:  *Pixel.TypeFace
+late var g_TypeFace:  *const Pixel.TypeFace
 late var g_TitleFont: *Pixel.Font
 late var g_LabelFont: *Pixel.Font
 late var g_HelpFont:  *Pixel.Font
@@ -43,9 +42,9 @@ const Samples = [
 func loadFonts() fail
 {
     g_TypeFace  = try TypeFace.create("segoe-ui.ttf", #include("../datas/segoe-ui.ttf"))
-    g_TitleFont = g_Renderer.fonts.createFont(g_TypeFace, 34, .Bitmap)
-    g_LabelFont = g_Renderer.fonts.createFont(g_TypeFace, 16, .Bitmap)
-    g_HelpFont  = g_Renderer.fonts.createFont(g_TypeFace, 13, .Bitmap)
+    g_TitleFont = g_Render.fontCache().createFont(g_TypeFace, 34, .Bitmap)
+    g_LabelFont = g_Render.fontCache().createFont(g_TypeFace, 16, .Bitmap)
+    g_HelpFont  = g_Render.fontCache().createFont(g_TypeFace, 13, .Bitmap)
 }
 
 func insetRect(rect: Math.Rectangle, left, top, right, bottom: f32)->Math.Rectangle
@@ -170,15 +169,14 @@ func drawShadowedOutline(painter: *Pixel.Painter, area: Math.Rectangle, text: st
         with painter
         {
             .bindRenderTarget(rtText)
-            .setShader(ref g_Renderer.shaderResolve)
-            .setShaderParam(g_Renderer.shaderResolve.factor, superSample)
+            .setResolveShader(superSample)
             .setColorMaskFull()
             .setAntialiased(false)
             .setBlendingMode(.Copy)
             .setInterpolationMode(.Linear)
             .clear(Argb.Zero)
             .drawTexture(dstRect, Math.Rectangle{0, 0, srcRect.width * ss, srcRect.height * ss}, rtSuper.colorBuffer)
-            .setShader()
+            .setDefaultShader()
             .unbindRenderTarget()
             .releaseRenderTarget(rtSuper)
         }
@@ -189,25 +187,21 @@ func drawShadowedOutline(painter: *Pixel.Painter, area: Math.Rectangle, text: st
         .setInterpolationMode(.Pixel)
 
         .bindRenderTarget(rtBlur)
-        .setShader(ref g_Renderer.shaderBlur)
-        .setShaderParam(g_Renderer.shaderBlur.axis, 0_s32)
-        .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
+        .setBlurShader(0, 7.0)
         .setBlendingMode(.Copy)
         .setColorMaskFull()
         .clear(Argb.Zero)
         .drawTexture(dstRect, srcRect, rtText.colorBuffer)
-        .setShader()
+        .setDefaultShader()
         .unbindRenderTarget()
 
         .bindRenderTarget(rtShadow)
-        .setShader(ref g_Renderer.shaderBlur)
-        .setShaderParam(g_Renderer.shaderBlur.axis, 1_s32)
-        .setShaderParam(g_Renderer.shaderBlur.radius, 7.0)
+        .setBlurShader(1, 7.0)
         .setBlendingMode(.Copy)
         .setColorMaskFull()
         .clear(Argb.Zero)
         .drawTexture(dstRect, srcRect, rtBlur.colorBuffer, Color.fromArgb(150, Argb.Black))
-        .setShader()
+        .setDefaultShader()
         .unbindRenderTarget()
     }
 
@@ -269,22 +263,27 @@ func drawScene(painter: *Pixel.Painter)
                    .OffsetFill)
 }
 
-func display() fail
+func display()->bool fail
 {
-    g_Render.begin(g_RC)
+    if not (try g_WindowRenderer.begin())
+    {
+        return true
+    }
+
+    defer g_WindowRenderer.end()
     g_Painter.begin()
     drawScene(ref g_Painter)
     g_Painter.end()
     try g_Painter.render()
-    g_Render.end()
+    return try g_WindowRenderer.present()
 }
 
 func onResize(window: *Env.Window, width, height: s32)
 {
     // The client size is physical device pixels; the scene keeps drawing in logical
     // W x H units, so the painter maps them to device pixels on scaled displays.
-    g_RC.width  = width
-    g_RC.height = height
+    g_WindowRenderer.width  = width
+    g_WindowRenderer.height = height
     g_Painter.setContentScale(window.dpiScale())
     g_NeedsPaint = true
 }
@@ -299,12 +298,10 @@ func onPaint(_: *Env.Window)
     g_Window = try Env.createWindow({identifier: "pixel6", title: "Pixel example - text outline quality", width: W, height: H, flags: .Minimizable})
     defer catch g_Window.close()
     try g_Window.setClientSize(W, H)
-    g_Render  = ref g_Renderer
+    try g_WindowRenderer.open(ref g_Window)
+    defer g_WindowRenderer.close()
+    g_Render  = g_WindowRenderer.renderer()
     g_Painter = Pixel.Painter.create(g_Render)
-    g_RC      = try g_Render.createContext(g_Window.nativeRenderHandle(), W, H)
-    defer g_Render.deleteContext(ref g_RC)
-    g_Render.setCurrentContext(g_RC)
-    g_Render.init()
 
     // The GDI+ references rasterize at the display density, so the content scale must
     // be known before they are generated; show() replays it through onResize anyway.
@@ -331,8 +328,7 @@ func onPaint(_: *Env.Window)
     {
         if g_NeedsPaint or smoke
         {
-            g_NeedsPaint = false
-            try display()
+            g_NeedsPaint = not (try display())
         }
         else
         {

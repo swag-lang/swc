@@ -109,7 +109,7 @@ internal struct InfoSheetBlock
     width:     f32             // Width of a fact, or of the link of a footnote, from the latest layout.
     height:    f32             // Height of the block, from the latest layout.
     valueLeft: f32             // Indent of a reading's value or of a footnote's link, from the latest layout.
-    valueTop:  f32             // Offset of a footnote's link below the top of the block, from the latest layout.
+    valueTop:  f32             // Offset of a reading's value or a footnote's link below the top of the block, from the latest layout.
     page:      u32             // Page containing this block.
 }
 
@@ -312,19 +312,19 @@ impl IWnd for InfoSheet
 
             case .Reading:
 
-                // A label longer than its column pushes its value along rather than running into it.
                 let lineCenter = top + metrics.infoSheet_LineHeight * 0.5
-                discard paintTextLine(painter, x, lineCenter, block.label, bodyFont, colors.softText, block.valueLeft, scale)
+                let labelWidth = block.valueTop > 0 ? width : block.valueLeft
+                discard paintTextLine(painter, x, lineCenter, block.label, bodyFont, colors.softText, labelWidth, scale)
                 let valueX = x + block.valueLeft
                 if block.wrapped
                 {
                     var text = .plainRich(block.value)
-                    let rect = .wrappedValueRect(valueX, top, right - valueX, block.height)
+                    let rect = .wrappedValueRect(valueX, top + block.valueTop, right - valueX, block.height - block.valueTop)
                     painter.drawRichString(rect, ref text, .valueFormat(block.mono, colors.text))
                 }
                 else
                 {
-                    discard paintTextLine(painter, valueX, lineCenter, block.value, block.mono ? valueMono : bodyFont, colors.text, right - valueX, scale)
+                    discard paintTextLine(painter, valueX, lineCenter + block.valueTop, block.value, block.mono ? valueMono : bodyFont, colors.text, right - valueX, scale)
                 }
 
             case .Section:
@@ -541,6 +541,8 @@ impl InfoSheet
                                                     theme.icon(.WndClose, theme.metrics.embInfo_CloseGlyph),
                                                     Math.Rectangle{0, 0, theme.metrics.embInfo_CloseSize, theme.metrics.embInfo_CloseSize})
         {
+            let pad      = Math.max(0, (theme.metrics.embInfo_CloseSize - theme.metrics.embInfo_CloseGlyph) * 0.5)
+            .padding     = {pad, pad, pad, pad}
             .toolTip     = Gui.strings().dlg_Close
             .focusPolicy = .None
             .sigPressed  += func|sheet = result|(_)
@@ -1121,12 +1123,18 @@ impl InfoSheet
         var first     = true
         var afterText = false
 
-        // The values of a page share one column, wide enough for its longest label, so a long
-        // label moves every value with it rather than its own alone.
-        var valueLeft = metrics.infoSheet_LabelWidth
+        // Keep at least half the row for values. One long translated label must
+        // not squeeze every other reading into a column of ellipses.
+        let limit     = Math.max(0, Math.floor(inner * 0.5))
+        var valueLeft = Math.min(metrics.infoSheet_LabelWidth, limit)
         for ref block in .blocks where block.page == .pageIndex and block.kind == .Reading
         {
-            valueLeft = Math.max(valueLeft, Math.ceil(Painter.measureString(block.label, bodyFont).width + metrics.iconText_Margin * 2))
+            let labelWidth = Math.ceil(Painter.measureString(block.label, bodyFont).width + metrics.iconText_Margin * 2)
+            block.valueTop = labelWidth > limit ? metrics.infoSheet_LineHeight : 0
+            if labelWidth <= limit
+            {
+                valueLeft = Math.max(valueLeft, labelWidth)
+            }
         }
 
         for ref block in .blocks where block.page == .pageIndex and block.kind != .Fact and block.kind != .Tag
@@ -1142,7 +1150,7 @@ impl InfoSheet
             switch block.kind
             {
             case .Reading:
-                block.valueLeft = valueLeft
+                block.valueLeft = block.valueTop > 0 ? 0 : valueLeft
                 let room       = Math.max(inner - block.valueLeft, 1)
                 let valueWidth = Painter.measureString(block.value, block.mono ? valueMono : bodyFont).width
                 block.wrapped = valueWidth > room
@@ -1155,6 +1163,8 @@ impl InfoSheet
                     Painter.computeLayout(rect, ref text, .valueFormat(block.mono, .themeColors().text), scale)
                     block.height = Math.max(block.height, Math.ceil(text.boundRect.height) + metrics.infoSheet_LineGap)
                 }
+
+                block.height += block.valueTop
 
             case .Link:
                 block.height = metrics.infoSheet_LineHeight

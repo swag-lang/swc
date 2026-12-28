@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-// Exercises a real ARGB XCB drawable and EGL swap, including independent native queries.
+// Exercises a real ARGB XCB drawable and Vulkan presentation, including independent native queries.
 #[Swag.TestTag("integration.desktop")]
 #test
 {

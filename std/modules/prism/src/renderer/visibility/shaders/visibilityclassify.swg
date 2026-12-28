@@ -7,26 +7,26 @@
 struct VisibilityTilePush
 {
     target:      u32     // Visibility texture.
-    texels:      u32     // Descriptors of the 64-bit visibility buffer, zero without software rasterization,
+    texels:      ConstElements!{U32x2}     // Descriptors of the 64-bit visibility buffer, zero without software rasterization,
     chunks:      u32     // and of the draw position of each of its chunks.
     width:       u32
     height:      u32
-    bucketChunk: u32     // First chunk of the buckets.
-    draws:       u32     // Descriptor of the draws of the visibility pass.
-    cpuDraws:    u32     // CPU draws, after which the bucket records follow.
-    culled:      u32     // Descriptors of the culled buffer,
-    blocks:      u32     // and of the bucket of each block of identifiers.
-    entries:     u32     // Entries of the first lists.
+    bucketChunk: u32                     // First chunk of the buckets.
+    draws:       u32                     // Descriptor of the draws of the visibility pass.
+    cpuDraws:    u32                     // CPU draws, after which the bucket records follow.
+    culled:      ConstElements!{u32}     // Descriptors of the culled buffer,
+    blocks:      ConstElements!{u32}     // and of the bucket of each block of identifiers.
+    entries:     u32                     // Entries of the first lists.
     buckets:     u32
-    decoded:     u32     // Descriptors of the decoded pixels,
-    masks:       u32     // of the permutation masks of the tiles,
-    lists:       u32     // of the tiles of each permutation,
-    arguments:   u32     // and of the indirect draw of each permutation.
+    decoded:     Elements!{U32x4}     // Descriptors of the decoded pixels,
+    masks:       u32                  // of the permutation masks of the tiles,
+    lists:       Elements!{u32}       // of the tiles of each permutation,
+    arguments:   u32                  // and of the indirect draw of each permutation.
     tilesPerRow: u32
     tiles:       u32
     maskWords:   u32     // Words of the mask of a tile.
     groups:      u32     // Resolve permutations.
-    counters:    u32     // Descriptor of the counters of the classification, zero for none.
+    counters:    Elements!{u32}     // Descriptor of the counters of the classification, zero for none.
 }
 
 private impl VisibilityTilePush
@@ -38,9 +38,9 @@ private impl VisibilityTilePush
     // Adds a pixel to a counter, when the frame counts.
     mtd const count(counter: u32)
     {
-        if .counters != 0
+        if .counters.exists()
         {
-            discard Swag.Gpu.atomicAdd(ref writableAt!{u32}(.counters)[counter], 1)
+            discard Swag.Gpu.atomicAdd(ref .counters[counter], 1)
         }
     }
 }
@@ -68,9 +68,9 @@ func clearVisibilityTiles(push: VisibilityTilePush)
         writableAt!{u32}(push.masks)[word] = 0
     }
 
-    if word < CountWords and push.counters != 0
+    if word < CountWords and push.counters.exists()
     {
-        writableAt!{u32}(push.counters)[word] = 0
+        push.counters[word] = 0
     }
 
     if word < push.groups
@@ -90,7 +90,7 @@ private func bucketOfEntry(push: *const VisibilityTilePush, listed: u32)->u32
         return VisibilityEmpty
     }
 
-    var bucket = bufferAt!{u32}(push.blocks)[listed / VisibilityLookupBlock]
+    var bucket = push.blocks[listed / VisibilityLookupBlock]
     if bucket >= push.buckets
     {
         return VisibilityEmpty
@@ -113,9 +113,9 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
 {
     var texel: VisibilityTexel
     var isStored = false
-    if push.texels != 0
+    if push.texels.exists()
     {
-        let stored = bufferAt!{U32x2}(push.texels)[place]
+        let stored = push.texels[place]
 
         // A chunk past those of the CPU draws without a bucket names nothing.
         if stored.y == VisibilityEmpty or
@@ -198,7 +198,7 @@ private func classifyPixel(push: *const VisibilityTilePush, pixel: U32x2, place:
     var firstIndex = draw.firstIndex
     if isCulled
     {
-        let culled = bufferAt!{u32}(push.culled)
+        let culled = push.culled.items()
         instance   = culled[(isSecond ? draw.secondList : draw.instance) + index]
         firstIndex = draw.commands != 0 ? culled[draw.commands + index * 5 + 3] : draw.firstIndex
     }
@@ -220,7 +220,7 @@ func classifyVisibilityTile(push: VisibilityTilePush)
     if push.isInView(pixel)
     {
         let index = pixel.y * push.width + pixel.x
-        writableAt!{U32x4}(push.decoded)[index] = classifyPixel(ref push, pixel, index)
+        push.decoded[index] = classifyPixel(ref push, pixel, index)
     }
 
     Swag.Gpu.workgroupBarrier()
@@ -249,7 +249,7 @@ func listVisibilityTiles(push: VisibilityTilePush)
             let group = word * 32 + Swag.trailingZeros(bits)
             bits &= bits - 1
             let place = Swag.Gpu.atomicAdd(ref writableAt!{u32}(push.arguments)[group * 4 + 1], 1)
-            writableAt!{u32}(push.lists)[group * push.tiles + place] = tile
+            push.lists[group * push.tiles + place] = tile
         }
     }
 }

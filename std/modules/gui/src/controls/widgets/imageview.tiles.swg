@@ -582,10 +582,10 @@ impl ImageView
         }
 
         var focus = Math.Point{pixels.horzCenter(), pixels.vertCenter()}
-        if painter.renderer().needsNativeWindow()
+        if let surface = .surface where surface.app.usesNativeWindows()
         {
             var pointer = Input.mousePosition()
-            .surface!.screenToSurface(ref pointer)
+            surface.screenToSurface(ref pointer)
             let local = painter.transform().inverse().transformPoint({pointer.x, pointer.y})
             let pixel = Math.Point{(local.x - source.x) * density.x, (local.y - source.y) * density.y}
             if pixels.contains(pixel)

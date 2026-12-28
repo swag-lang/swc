@@ -7,22 +7,30 @@ enum GeneratorKind
     None
     Cube
     Plane
+    Cylinder
 }
 
 func generatorKind(name: string)->GeneratorKind
 {
     switch name
     {
-    case "polyCube", "PCUB": return .Cube
-    case "polyPlane":        return .Plane
+    case "polyCube", "PCUB":     return .Cube
+    case "polyPlane":            return .Plane
+    case "polyCylinder", "PCYL": return .Cylinder
     default: return .None
     }
 }
 
 struct GeneratorStore
 {
-    items:         Array!{Generator}
-    private names: HashTable!{string, u32}
+    items: Array!{Generator}
+
+    private
+    {
+        names: HashTable!{string, u32}
+        missingCylinderCaps, missingCylinderUvs: bool
+        generatedVertices, generatedIndices:     u64
+    }
 }
 
 impl GeneratorStore
@@ -39,14 +47,52 @@ impl GeneratorStore
             fail limitError("Maya exceeds the limit of % polygon generators", Missing)
         }
 
-        let index = cast(u32, .items.count)
-        .items.add({kind: kind})
+        let index  = cast(u32, .items.count)
+        var source = Generator{kind: kind}
+        if kind == .Cylinder
+        {
+            source.columns = 20
+        }
+
+        .items.add(source)
         discard .names.add(name, index)
         return index
     }
 
     mtd const find(name: string)->u32
         => .names.getOrDefault(name.count != 0 and name[0] == ':' ? name[1 until] : name, Missing)
+
+    mtd fill(index: u32, shape: *Shape, meters: f32, options: ImportOptions) fail
+    {
+        let source = ref .items[index]
+        if source.kind == .Cylinder and not source.hasFlatTriangleCaps()
+        {
+            .missingCylinderCaps = true
+            return
+        }
+
+        if source.kind == .Cylinder and source.uvMode != 0 and not source.hasCylinderUvs()
+        {
+            .missingCylinderUvs = true
+        }
+
+        let geometry = try source.fill(shape, meters, options.maxVertices - .generatedVertices, options.maxIndices - .generatedIndices)
+        .generatedVertices += geometry.vertices
+        .generatedIndices  += geometry.indices
+    }
+
+    mtd const publish(scene: *Scene)
+    {
+        if .missingCylinderCaps
+        {
+            scene.noteIgnored("Maya polygon cylinder cap topology")
+        }
+
+        if .missingCylinderUvs
+        {
+            scene.noteIgnored("Maya polygon cylinder UV mode")
+        }
+    }
 }
 
 struct Generator
@@ -55,10 +101,12 @@ struct Generator
 
     private
     {
-        width, height, depth:  f32     = -1
-        columns, rows, layers: u32     = 1
-        axis:                  Vector3 = Vector3.UnitY
-        uvMode:                s64     = -1
+        width, height, depth, radius: f32     = -1
+        columns, rows, layers:        u32     = 1
+        capSegments:                  u32
+        roundCap:                     bool
+        axis:                         Vector3 = Vector3.UnitY
+        uvMode:                       s64     = -1
     }
 }
 
@@ -80,7 +128,12 @@ private const BoxSides = [BoxSide{[0, 1, 3, 2], {0.375, 0}, [0, 1]},
 impl Generator
 {
     mtd const usesCanonicalVertices()->bool
-        => .kind == .Cube and .columns == 1 and .rows == 1 and .layers == 1
+        => (.kind == .Cube and .columns == 1 and .rows == 1 and .layers == 1) or
+           (.kind == .Cylinder and .hasFlatTriangleCaps() and .axis == Vector3.UnitY)
+
+    private mtd const hasFlatTriangleCaps()->bool => .capSegments == 1 and not .roundCap
+
+    private mtd const hasCylinderUvs()->bool => .uvMode == 3
 
     mtd read!{T}(name: string, reader: *T) fail
     {
@@ -90,23 +143,29 @@ impl Generator
         case "w", "width":               .width = try length(reader)
         case "h", "height":              .height = try length(reader)
         case "d", "depth":               .depth = try length(reader)
+        case "r", "radius":              .radius = try length(reader)
         case "sw", "subdivisionsWidth":  .columns = try segments(reader)
         case "sh", "subdivisionsHeight": .rows = try segments(reader)
         case "sd", "subdivisionsDepth":  .layers = try segments(reader)
+        case "sa", "subdivisionsAxis":   .columns = try segments(reader, 3)
+        case "sc", "subdivisionsCaps":   .capSegments = try segments(reader, 0)
+        case "rcp", "roundCap":          .roundCap = try reader.boolean()
         case "ax", "axis":               .axis = try reader.vector3()
         case "cuv", "createUVs":         .uvMode = try reader.integer()
         default: try reader.skipArguments()
         }
     }
 
-    mtd const fill(shape: *Shape, meters: f32, vertexLimit, indexLimit: u64)->u64 fail
+    private mtd const fill(shape: *Shape, meters: f32, vertexLimit, indexLimit: u64)->{vertices, indices: u64} fail
     {
-        let columns = cast(u64, .columns)
-        let rows    = cast(u64, .rows)
-        let layers  = cast(u64, .layers)
-        let faces   = .kind == .Cube ? 2 * (columns * rows + columns * layers + rows * layers)
-                      : columns * rows
-        if faces > 1_000_000 or faces * 4 > vertexLimit or faces * 6 > indexLimit
+        let columns   = cast(u64, .columns)
+        let rows      = cast(u64, .rows)
+        let layers    = cast(u64, .layers)
+        let quads     = .kind == .Cube ? 2 * (columns * rows + columns * layers + rows * layers) : columns * rows
+        let triangles = .kind == .Cylinder ? 2 * columns : 0
+        let vertices  = quads * 4 + triangles * 3
+        let indices   = quads * 6 + triangles * 3
+        if quads + triangles > 1_000_000 or vertices > vertexLimit or indices > indexLimit
         {
             fail OverflowError{"Maya polygon generator exceeds the import geometry budget"}
         }
@@ -127,7 +186,13 @@ impl Generator
         let halfHeight    = (.height > 0 ? .height : defaultLength) / 2
         let halfDepth     = (.depth > 0 ? .depth : defaultLength) / 2
         let rotation      = Quaternion.fromToRotation(Vector3.UnitY, .axis).toMatrix4x4()
-        if .kind == .Plane
+        if .kind == .Cylinder
+        {
+            let radius = .radius > 0 ? .radius : defaultLength
+            let height = .height > 0 ? .height : 2 * defaultLength
+            try fillCylinder(shape, .columns, .rows, radius, height, rotation, .hasCylinderUvs())
+        }
+        else if .kind == .Plane
         {
             let corners: [4] Vector3 = [{-halfWidth, 0, halfHeight}, {halfWidth, 0, halfHeight},
                                         {halfWidth, 0, -halfHeight}, {-halfWidth, 0, -halfHeight}]
@@ -160,7 +225,7 @@ impl Generator
             }
         }
 
-        return faces
+        return {vertices, indices}
     }
 }
 
@@ -175,12 +240,12 @@ private func length!{T}(reader: *T)->f32 fail
     return value
 }
 
-private func segments!{T}(reader: *T)->u32 fail
+private func segments!{T}(reader: *T, minimum = 1)->u32 fail
 {
     let count = try reader.integer()
-    if count < 1 or count > 32767
+    if count < minimum or count > 32767
     {
-        fail InvalidFormatError{"Maya polygon generator subdivisions must lie between 1 and 32767"}
+        fail invalidError("Maya polygon generator subdivisions must lie between % and 32767", minimum)
     }
 
     return cast(u32, count)
@@ -261,8 +326,6 @@ impl Document
             return
         }
 
-        var vertices = options.maxVertices
-        var indices  = options.maxIndices
         for ref connection in .materialGraph.connections
         {
             if (connection.source.attribute != "out" and connection.source.attribute != "output") or
@@ -291,9 +354,7 @@ impl Document
                 continue
             }
 
-            let faces = try source.fill(shape, .meters, vertices, indices)
-            vertices -= faces * 4
-            indices  -= faces * 6
+            try .generators.fill(generator, shape, .meters, options)
         }
     }
 }

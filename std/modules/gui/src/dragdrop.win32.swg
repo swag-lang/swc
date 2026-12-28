@@ -1407,7 +1407,7 @@ impl Wnd
         where ends data.imageValue
     {
         let surface = .surface
-        if not surface or not surface.app.renderer.needsNativeWindow()
+        if not surface or not surface.app.usesNativeWindows()
         {
             return .None
         }
@@ -1475,7 +1475,7 @@ internal impl Surface
         target.surface  = me
         target.refCount = 1
 
-        if not .app.renderer.needsNativeWindow() or not .hWnd or .dropTargetActive
+        if not .app.usesNativeWindows() or not .hWnd or .dropTargetActive
         {
             return
         }

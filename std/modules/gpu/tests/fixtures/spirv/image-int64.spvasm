@@ -1,0 +1,44 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 24
+
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability Int64ImageEXT
+               OpExtension "SPV_EXT_shader_image_int64"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %9
+               OpExecutionMode %4 LocalSize 1 1 1
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types_int64"
+               OpSourceExtension "GL_EXT_shader_image_int64"
+               OpName %4 "main"
+               OpName %9 "image"
+               OpDecorate %9 Binding 0
+               OpDecorate %9 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 64 0
+          %7 = OpTypeImage %6 2D 0 0 0 2 R64ui
+          %8 = OpTypePointer UniformConstant %7
+          %9 = OpVariable %8 UniformConstant
+         %11 = OpTypeInt 32 1
+         %12 = OpTypeVector %11 2
+         %13 = OpConstant %11 0
+         %14 = OpConstantComposite %12 %13 %13
+         %16 = OpConstant %11 1
+         %17 = OpConstantComposite %12 %16 %16
+         %18 = OpTypeVector %6 4
+         %20 = OpTypeInt 32 0
+         %21 = OpTypeVector %20 3
+         %22 = OpConstant %20 1
+         %23 = OpConstantComposite %21 %22 %22 %22
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %10 = OpLoad %7 %9
+         %15 = OpLoad %7 %9
+         %19 = OpImageRead %18 %15 %17
+               OpImageWrite %10 %14 %19
+               OpReturn
+               OpFunctionEnd

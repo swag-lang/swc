@@ -49,5 +49,8 @@ The program is in `hello/.output/hello/executable/release/x86_64`.
 | `examples` | Scripts and programs to read and run |
 | `reference` | The language reference as programs |
 
-On Linux, a program with a window needs X11 or XWayland and the packages `libegl1 libgl1 libxcursor1 libxtst6
+Desktop windows require a Vulkan 1.3 driver. On Windows, presentation uses DirectComposition
+from Windows 11 build 22000.
+
+On Linux, a program with a window needs X11 or XWayland and the packages `libvulkan1 libxcursor1 libxtst6
 libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and Ubuntu). A program that uses HTTP needs `libcurl4`.

@@ -14,14 +14,14 @@ impl Renderer
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let features = device.caps
+        let features = device.features()
         device.preparePipeline(toneMapDesc())
         device.preparePipeline(resolveDesc())
         device.preparePipeline(copyDesc())
         device.preparePipeline(backgroundDesc())
         device.preparePipeline(compositionDesc())
         EnvironmentBaker.preparePipelines(device)
-        if device.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        if shadersOf(device).canCompile() and AlphaResources.supports(features, 1, 1)
         {
             device.prepareComputePipeline({shaders: AlphaClearShaders})
             device.preparePipeline(alphaResolveDesc())
@@ -273,7 +273,7 @@ internal impl Renderer
         }
 
         if not .deferredPipelines or
-           not .deferredPipelines.options.shaderFallbacks or
+           not .deferredPipelines.usesFallbackShaders() or
            not ShaderKey.samplesOf(key.bits) or
            key.pass() == .VisibilityResolve
         {
@@ -304,8 +304,7 @@ internal impl Renderer
             return fallback
         }
 
-        let neutralPipeline = try .deferredPipelines.pipeline(cache.handle(fallback))
-        if not neutralPipeline.cookError.isEmpty() and neutralPipeline.stageError
+        if try .deferredPipelines.hasPipelineStageFailure(cache.handle(fallback))
         {
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
@@ -333,7 +332,7 @@ internal impl Renderer
         let fallbackOnly    = key.has(ShaderKey.NeutralBit) or
                               (mesh and
                                neutralLayout and
-                               (.deferredPipelines?.options.shaderFallbacks orelse false))
+                               (.deferredPipelines?.usesFallbackShaders() orelse false))
         let queue   = deferredSamples != 0
         let shaders = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh, doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
         var neutral: ShaderTexts

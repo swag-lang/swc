@@ -241,7 +241,9 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
     let primitive = ref scene.meshes[0].primitives[0].deferred
     let preview = meshPreviewBytes(primitive)
     let budget = preview + 1024 * 1024
-    Swag.require(preview != 0 and MeshCook.workingBytes(primitive, false) > budget and MeshCook.workingBytes(primitive, true) > budget)
+    Swag.require(preview != 0 and
+                 MeshCook.workingBytes(primitive, false) > budget and
+                 MeshCook.workingBytes(primitive, true) > budget)
 
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -282,4 +284,195 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
             Swag.check(cache.stats().published == 1)
         }
     }
+}
+
+// Deferred geometry still needs a reservation with the cook cache disabled.
+// Contending loads wait without reading, and a smaller budget gives a temporary preview.
+#test
+{
+    var files = documentFiles()
+    let path = writeWavesDocument(ref files, 192, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref scene.meshes[0].primitives[0].deferred
+    let full = MeshCook.decodeBytes(primitive)
+    let preview = meshPreviewBytes(primitive) + 1024 * 1024
+    Swag.require(preview < full)
+
+    for budget in [full, preview]
+    {
+        let streaming = MeshStreaming.create(null, false, decodeBudget: budget)
+        defer MeshStreaming.close(streaming)
+        streaming.loader = Streaming.Loader.create({manual: true})
+        let file = Memory.new!{PrimitiveFile}()
+        deref file = deref primitive
+        streaming.meshes.add({file: file, profileName: "Uncooked wave"})
+        let mesh = ref streaming.meshes[0]
+        scope
+        {
+            let competing = Cook.reserveProcessCookMemory(budget, budget)
+            Swag.require(competing.hasValue())
+            streaming.start(1)
+            Swag.require(mesh.waitingCook and not mesh.request.isValid())
+            Swag.check(streaming.loader.stats().bytesRead == 0)
+        }
+
+        streaming.followDemandOf(0)
+        Swag.require(not mesh.waitingCook and mesh.request.isValid())
+        streaming.loader.waitFor(mesh.request)
+        let geometry = expect geometryOf(streaming.loader.data(mesh.request))
+        Swag.check(not mesh.wholeCooking and geometry.view.indices.count != 0)
+        if budget == full
+        {
+            Swag.check(not mesh.limitedCook and geometry.view.indices.count == primitive.indexCount)
+        }
+        else
+        {
+            Swag.check(mesh.limitedCook and geometry.view.indices.count < primitive.indexCount)
+            Swag.check(streaming.loader.stats().bytesRead == 0)
+        }
+    }
+}
+
+// Another consumer can repair a pack before the failed read of the old one arrives: the repaired file stays.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = Path.combine(directory, "source.png")
+    var image = Pixel.Image.create(16, 8, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(40, 90, 200))
+    let bytes = expect image.encode("source.png")
+    discard expect File.writeAllBytes(path.toString(), bytes)
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    cookImage(ref cache, path.toString(), bytes.count())
+    for isRepaired in [true, false]
+    {
+        let streaming = ImageStreaming.create({}, ref cache, false)
+        defer ImageStreaming.close(streaming)
+        streaming.loader = Streaming.Loader.create({manual: true})
+        streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+        streaming.active.add(0)
+        let streamed = ref streaming.images[0]
+        streaming.beginCooked(streamed)
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        streaming.loader.waitFor(streamed.head)
+        streaming.readCookedHeader(streamed)
+        Swag.require(streamed.pack != null)
+
+        let pack = cache.localPath(TextureCook.cooker(), streamed.cook.key)
+        let file = String.from(streamed.cookPath.toString())
+        Swag.require(File.exists(file))
+        if isRepaired
+        {
+            // The recipe gives the same bytes: only the file differs.
+            let content = expect File.readAllBytes(file)
+            cache.publish(TextureCook.cooker(), streamed.cook.key, content.toSlice())
+        }
+
+        streaming.levelsFailed(streamed, streamed.tailFirst)
+        Swag.require(File.exists(pack) == isRepaired, "the failure of an old pack only removes that pack")
+    }
+}
+
+// An image that starts again looks for the pack of each encoder again, and keeps their keys apart.
+#test
+{
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "source.png")
+    discard expect File.writeAllBytes(path.toString(), [1_u8, 2, 3])
+    var cache: Cook.Cache
+    cache.open({tiers: [{path: directory}]})
+    let streaming = ImageStreaming.create({}, ref cache, true)
+    defer ImageStreaming.close(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true})
+    if not streaming.vulkanBc7
+    {
+        streaming.vulkanBc7 = Memory.new!{VulkanBc7Encoder}()
+    }
+
+    streaming.images.add({path: path, size: 3, cook: TextureCook.create(true, .Bc7, linearLight: false)})
+    let streamed = ref streaming.images[0]
+    var keys: [2] Cook.Key
+    for attempt in 2
+    {
+        streaming.beginCooked(streamed)
+        Swag.require(streamed.cook.cpuKey.isEmpty())
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        Swag.require(streamed.looking and not streamed.whole.isValid(), "the pack of the other encoder is not looked for")
+        streaming.loader.waitFor(streamed.head)
+        streaming.readLookup(streamed)
+        Swag.require(streamed.whole.isValid() and streamed.cook.key != streamed.cook.cpuKey)
+        let found: [2] Cook.Key = [streamed.cook.key, streamed.cook.cpuKey]
+        Swag.require(attempt == 0 or found == keys)
+        keys = found
+        streaming.stop(streamed)
+    }
+}
+
+// Without cooking on demand, a texture and a mesh that found no pack read their sources. Released and activated again, they find
+// the packs that another renderer published in between.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 27, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var map   = Pixel.Image.create(16, 16, .RGBA8)
+    map.fill(Pixel.Color.fromRgb(40, 90, 200))
+    let bytes = expect map.encode("source.png")
+    let image = Path.combine(directory, "source.png")
+    discard expect File.writeAllBytes(image.toString(), bytes)
+    addImageFile(ref scene, image)
+    scene.samplers.add({mipmapFilter: .Linear})
+    scene.textures.add({image: 0, sampler: 0})
+    if scene.materials.isEmpty()
+    {
+        scene.materials.add({})
+        scene.meshes[0].primitives[0].material = 0
+    }
+
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    let loaded = func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1 and renderer.imageStreamingStats().drawable == 1
+    var reader = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0, onDemand: false}})
+    reader.settings.shadows.enabled = false
+    expect reader.upload(ref scene)
+    drawMeshesUntil(ref reader, ref world, camera, target, loaded)
+    let mesh    = ref (unwrap reader.meshStreaming).meshes[0]
+    let texture = ref (unwrap reader.imageStreaming).images[0]
+    Swag.require(mesh.whole and not mesh.pack and not texture.pack)
+    reader.setMeshStreamingActive(0, false)
+    reader.setImageStreamingActive(0, false)
+
+    scope
+    {
+        var writer = expect Renderer.create(ref device, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        writer.settings.shadows.enabled = false
+        expect writer.upload(ref scene)
+        drawMeshesUntil(ref writer, ref world, camera, target, loaded)
+        let cache = unwrap writer.cookCache
+        cache.waitPublications()
+        Swag.require(cache.stats().published >= 2)
+    }
+
+    let published = (unwrap reader.cookCache).stats().published
+    reader.setMeshStreamingActive(0, true)
+    reader.setImageStreamingActive(0, true)
+    drawMeshesUntil(ref reader, ref world, camera, target, loaded)
+    Swag.require(mesh.pack != null and not mesh.whole, "the mesh ignores the pack published since its first load")
+    Swag.require(not texture.cookPath.isEmpty(), "the texture ignores the pack published since its first load")
+    Swag.require((unwrap reader.cookCache).stats().published == published, "the reader cooked")
 }

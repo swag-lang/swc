@@ -25,6 +25,7 @@ struct TraceFrame
     top:                    u64            // Address of the acceleration structure of the scene, zero for none.
     jitterStep:             F32x2          // Change of the sub-pixel offset of the image since the previous frame, in pixels.
     lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
+    irradiance:             U32x4          // Irradiance atlas bindings, per-instance indices, local reflection captures and the baked light volume.
 }
 
 // Flags of `TraceFrame.counts`.
@@ -139,6 +140,8 @@ struct TraceMaterial
     absorption:        F32x4
     terrainLayers:     U32x4
     terrainParameters: F32x4
+    reflectionU:       F32x4     // First row of the transform, then the texture descriptor bits.
+    reflectionV:       F32x4     // Second row, then the sampler descriptor bits.
 }
 
 // Maps of a material, in the order of their mappings.
@@ -165,6 +168,8 @@ const MaterialShell                = 65536_u32
 const MaterialVisibleEmission      = 131072_u32
 const MaterialShadowless           = 262144_u32
 const MaterialFrontShadow          = 524288_u32
+const MaterialIgnoresVertexRgb     = 1_u32 << 20
+const MaterialIgnoresVertexAlpha   = 1_u32 << 21
 const MaterialAlpha                = MaterialMasked | MaterialBlended
 
 // What a ray hits.
@@ -297,7 +302,7 @@ impl TraceScene
     // Returns the coordinates of a point in one of the sets.
     //
     // The first one is in the main vertices. Read another one only when both the primitive and the map have it.
-    private mtd const setPlace(at: *const TraceCoordinates, set: u32)->MapPlace
+    mtd const setPlace(at: *const TraceCoordinates, set: u32)->MapPlace
     {
         if set == 0 or at.extra == 0
         {
@@ -345,7 +350,7 @@ impl TraceScene
             return sampleTexture(texture, sampler, place.uv)
         }
 
-        let size = cast(F32x2, textureExtent(texture))
+        let size = cast(F32x2, Sampled{texture}.extent())
         return sampleTexture(texture, sampler, place.uv, 0.5 * Swag.log2(Swag.max(1, place.area * size.x * size.y)))
     }
 
@@ -374,10 +379,15 @@ impl TraceScene
     {
         let record   = .material(material)
         let w: F32x3 = [1 - weights.x - weights.y, weights.x, weights.y]
-        var alpha    = record.base.w * .vertexColor(vertices, extra, w).w
-        let color    = record.textures.x
-        let opacity  = record.coverage
-        let map      = cast #bit (u32, opacity.y)
+        var alpha    = record.base.w
+        if (flags & MaterialIgnoresVertexAlpha) == 0
+        {
+            alpha *= .vertexColor(vertices, extra, w).w
+        }
+
+        let color   = record.textures.x
+        let opacity = record.coverage
+        let map     = cast #bit (u32, opacity.y)
         if color == 0 and map == 0
         {
             return [alpha, opacity.x]

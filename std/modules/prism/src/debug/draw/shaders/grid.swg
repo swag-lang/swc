@@ -17,7 +17,7 @@ struct GridConstants
     axisZColor: F32x4
 }
 
-struct GridPush { constants: u32 }
+struct GridPush { constants: ConstElements!{GridConstants} }
 
 // A corner of a strip of the ground.
 struct GridVertex
@@ -27,7 +27,7 @@ struct GridVertex
     worldRay: F32x3
 }
 
-private func gridConstants(push: GridPush)->*const GridConstants => bufferAt!{GridConstants}(push.constants)
+private func gridConstants(push: GridPush)->*const GridConstants => push.constants.items()
 
 // Covers only the visible side of the horizon. Inside each strip, the window depth is linear in screen Y. Splitting at the two clip
 // limits lets fixed function depth testing handle the infinite grid, including its clamped ends.

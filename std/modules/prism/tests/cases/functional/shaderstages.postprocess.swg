@@ -159,7 +159,7 @@ func sceneTexels()->Array!{Shading.F32x4}
             push.weights           = tables[5]
             push.previousDepth     = tables[6]
             push.cut               = tables[7]
-            push.opaque            = push.opaque != 0 ? tables[8] : 0
+            push.opaque            = push.opaque.exists() ? tables[8] : 0
             push.destination       = tables[9]
             push.weightDestination = tables[10]
         }, [18, 12, 1])

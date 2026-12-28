@@ -54,17 +54,6 @@ struct ViewCookStats
     }
 }
 
-// A rendered GPU image handed from a [[Prism.View]] to its presenter.
-struct SharedViewFrame
-{
-    public
-    {
-        slot:   u32     // Slot identifier, or zero when no frame is available.
-        image:  Pixel.ExternalImage     // New import handles, empty when the slot retains its image.
-        serial: u64     // Request serial of this image and its picking pose.
-    }
-}
-
 // Work that started on a render or streaming thread since the last [[Prism.View.takeActivity]].
 #[Swag.EnumFlags]
 enum ViewActivity
@@ -214,7 +203,7 @@ internal func trackViewCook(desc: *Streaming.RequestDesc, log: maybe *ViewActivi
 internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string)
     => reportViewCookProblem(log, .Meshes, name, message)
 
-internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string)
+internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook, name, message: string, lifetime = DebugDraw.Hud.Forever)
 {
     if not log
     {
@@ -225,7 +214,7 @@ internal func reportViewCookProblem(log: maybe *ViewActivityLog, kind: ViewCook,
     if let hud = log.hud where log.logs and message.count
     {
         let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
-        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+        hud.set(.BottomRight, cookKey(kind), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, lifetime)
     }
 }
 
@@ -243,6 +232,34 @@ internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 
     count.cooked = cooked
     log.showCooks()
+}
+
+impl Gpu.IPipelineObserver for ViewActivityLog
+{
+    mtd impl begin(name: string, queued: bool)->u64 => beginViewPipeline(me, name, queued)
+
+    mtd impl finish(ticket: u64, succeeded: bool)
+    {
+        endViewPipeline(me, ticket, succeeded)
+    }
+
+    mtd impl queue(event: Gpu.PipelineQueueEvent)
+    {
+        reportViewCook(me, .Pipelines, event == .Queued ? .Queued : .Dropped)
+    }
+}
+
+// Routes device progress to the view's pipeline counters and work list.
+internal func viewPipelineObserver(log: maybe *ViewActivityLog)->maybe Gpu.IPipelineObserver
+    where result keeps log
+{
+    if let observed = log
+    {
+        let observer: Gpu.IPipelineObserver = observed
+        return observer
+    }
+
+    return null
 }
 
 // Records the native pipeline work separately from the shader-source cache counter.

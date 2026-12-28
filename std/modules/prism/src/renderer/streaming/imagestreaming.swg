@@ -155,13 +155,18 @@ internal struct StreamedImage
     headSize:     u64                              // Bytes of the file the level decodes read, to read them again.
     whole:        Streaming.Request                // The whole file, for images that do not stream by level.
     retriedRead:  bool                             // The current whole load already retried a source failure.
+    readFailures: u32                              // Failed reads of levels since `failedLevel` last arrived.
+    failedLevel:  u32                              // First level of the last range whose read failed.
+    readRetry:    u64                              // Frame before which no level is read after a failure.
     levels:       LevelIndex                       // Level index, once the header is read.
     tailFirst:    u32                              // Largest level of the tail, read as one request.
     resident:     u32                              // First resident level; `levels.levelCount` before the tail.
+    recovering:   bool                             // Whether it is paused but reads its tail again, which a refused allocation took.
     requests:     Array!{Streaming.Request}        // Request of each level not yet resident; the tail's at `tailFirst`.
     mapped:       Array!{maybe *ImageUpload}       // Buffers of the live requests that read directly into upload memory.
     cook:         TextureCook                      // How an image without levels is cooked; disabled for a KTX2 file.
     cookPath:     String                           // File of its cooked pack, once a lookup found it.
+    cookFile:     File.FileInfo                    // What the file at `cookPath` was when its header was requested.
     localCook:    bool                             // The cooked pack is read from the local cache.
     looking:      bool                             // Whether `head` is the lookup of its cooked pack.
     packFormat:   TextureFormat                    // Format recorded in the validated pack descriptor.
@@ -175,7 +180,7 @@ internal struct StreamedImage
     format:         TextureFormat     // Format of the resident levels, linear; meaningful once `formatKnown`.
     formatKnown:    bool
     normalZ:        NormalZBinding
-    preparation:    maybe *VulkanImagePreparation
+    preparation:    maybe *Gpu.VulkanImagePreparation
     preparingFirst: u32
     preparingFrom:  u32
     preparingDrop:  bool
@@ -259,6 +264,10 @@ internal impl ImageStreaming
 
     // Priority added to the tails and the headers, above every finer level.
     const TailPriority = 1000_f32
+
+    // Times the levels of a file are read again after a failed read, and frames before the first of them, doubled each time.
+    const ReadRetries     = 3_u32
+    const ReadRetryFrames = 32_u64
 
     func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
         where result from nothing
@@ -371,6 +380,7 @@ internal impl ImageStreaming
             .retiredPacks.add(pack)
             image.pack = null
         }
+
         .retireMip0(image)
     }
 
@@ -683,6 +693,11 @@ internal impl ImageStreaming
     // flight must reach the screen before its detail competes for admission.
     mtd const missingLevel(image: *const StreamedImage)->u32
     {
+        if .frame < image.readRetry
+        {
+            return NoLevel
+        }
+
         if image.resident == image.levels.levelCount
         {
             if not image.requests[image.tailFirst].isValid()
@@ -842,6 +857,19 @@ internal impl ImageStreaming
 
         let image = ref .images[index]
         image.priority = priority
+        if image.recovering
+        {
+            // Still paused: only its tail comes back. Resumed, it starts again from a pause.
+            if priority <= 0
+            {
+                return
+            }
+
+            .stop(image)
+            image.recovering = false
+            image.stage      = .Paused
+        }
+
         switch image.stage
         {
         case .Header, .Levels, .Whole:
@@ -870,10 +898,14 @@ internal impl ImageStreaming
 
                 image.stage   = .Levels
                 image.urgency = .need(image)
-                if image.pack and image.levels.levelCount > 1 and not image.mip0Pack and not image.mip0Retried
+                if image.pack and
+                   image.levels.levelCount > 1 and
+                   not image.mip0Pack and
+                   not image.mip0Retried
                 {
                     .lookupMip0(image)
                 }
+
                 .requestLevels(image)
             }
             else
@@ -1185,6 +1217,10 @@ impl Renderer
         }
 
         streaming.stop(image)
+        image.recovering   = false
+        image.readFailures = 0
+        image.readRetry    = 0
+        image.cook.enabled = image.cook.cacheable     // A pack may be published before the next activation.
         streaming.active.remove(index)
         streaming.loader.release(image.head)
         image.head = {}
@@ -1196,6 +1232,7 @@ impl Renderer
             image.levels      = {}
             image.mip0Retried = false
         }
+
         image.demand   = UnseenDemand
         image.coverage = 0
         image.stage    = .Dormant
@@ -1319,10 +1356,25 @@ internal impl Renderer
 
     // Returns the entry a material reads in `slot` for an image bound to `entry`: the neutral
     // texture of that slot while the image is absent, whatever its other slots read.
-    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    mtd const isImagePlaceholder(entry: Descriptor)->bool
     {
         for placeholder in .imagePlaceholders where placeholder.texture.isValid() and placeholder.entry.index == entry.index
         {
+            return true
+        }
+
+        return false
+    }
+
+    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    {
+        if .isImagePlaceholder(entry)
+        {
+            if slot == cast(u64, TextureSlot.Reflection)
+            {
+                return 0
+            }
+
             let neutral = ref .imagePlaceholders[cast(u32, slotPlaceholder(slot))]
             return neutral.texture.isValid() ? neutral.entry.index : entry.index
         }
@@ -1408,7 +1460,7 @@ internal impl Renderer
             if not image.preparingDrop and
                image.preparingFrom == image.resident and
                image.preparingFirst == first and
-               job.work.isPending()
+               job.isPending()
             {
                 image.preparingFrame = streaming.frame
                 return
@@ -1451,6 +1503,11 @@ internal impl Renderer
             image.requests[level] = {}
         }
 
+        if first <= image.failedLevel
+        {
+            image.readFailures = 0
+        }
+
         image.resident    = first
         image.raisedFrame = streaming.frame
         streaming.account(image)
@@ -1462,6 +1519,13 @@ internal impl Renderer
             image.head  = {}
             image.stage = .Complete
         }
+        else if image.recovering
+        {
+            streaming.stop(image)
+            image.stage = .Paused
+        }
+
+        image.recovering = false
     }
 
     // Replaces the textures of an image by ones that hold the levels `parts` deliver, largest
@@ -1516,7 +1580,7 @@ internal impl Renderer
 
         let publish = .frameProfiler.beginJob("stream image publish", parent)
         defer .frameProfiler.endJob(publish)
-        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        let capturing = streaming.uploads.device and streaming.uploads.device.capturesTransfers() and not completed
         if capturing
         {
             let device = unwrap streaming.uploads.device
@@ -1593,7 +1657,7 @@ internal impl Renderer
                             end -= size + blue
                             if not capturing
                             {
-                                upload.submitted = device.queues[0].submitted + 1
+                                upload.submitted = device.graphicsSubmitted() + 1
                             }
 
                             try device.writeTextureFromBuffer({replacement.texture, level, 0, 0}, upload.buffer, end)
@@ -1647,7 +1711,7 @@ internal impl Renderer
 
         if capturing
         {
-            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+            image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
                               first: first, textures: replacements}
             return false
         }
@@ -1709,7 +1773,10 @@ internal impl Renderer
             .materialTable[material].maps[slot].x = entry
             .materialTable[material].mappings[slot * 2 + 1].w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
-            .retextureCaster(material, slot)
+            if slot != cast(u32, TextureSlot.Reflection)
+            {
+                .retextureCaster(material, slot)
+            }
 
             if .rayScene.uploaded
             {
@@ -1722,6 +1789,11 @@ internal impl Renderer
             .releaseImageTexture(.colorTextures[index], .colorEntries[index])
             .colorTextures[index] = replacements[0].texture
             .colorEntries[index]  = replacements[0].entry
+            if not .bakedIrradianceTable.atlas.isEmpty()
+            {
+                let entry = replacements[0].entry
+                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index, true)
+            }
         }
 
         if replacements[1].texture.isValid()
@@ -1729,6 +1801,12 @@ internal impl Renderer
             .releaseImageTexture(.dataTextures[index], .dataEntries[index])
             .dataTextures[index] = replacements[1].texture
             .dataEntries[index]  = replacements[1].entry
+            if not .bakedIrradianceTable.atlas.isEmpty()
+            {
+                let entry = replacements[1].entry
+                .bakedIrradianceTable.publish(index, .isImagePlaceholder(entry) ? 0 : entry.index, false)
+            }
+
             let image = ref streaming.images[index]
             .releaseNormalZ(image.normalZ)
             image.normalZ = replacements[1].normalZ

@@ -735,6 +735,107 @@ func storedBlocksFile(fourCc: u32, width, height: u32, blocks: [..] const u8)->A
     Swag.require(device.texture(renderer.colorTextures[1].id).levels == LevelsFileLevels - 1)
 }
 
+// A paused image whose smaller replacement is refused loses its texture, then reads its tail again while it stays paused, and
+// nothing finer. Resumed during that read or after it, it gets its finer level back.
+#test
+{
+    let file = writeLevelsFile(0)
+    defer catch File.delete(file.toString())
+    var scene = texturedSquares(1, {})
+    addImageFile(ref scene, file)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+
+    for resumed in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(ref device, {quality: .Reference})
+        let target          = expect gpu.createTarget({width: 8, height: 8})
+        defer gpu.destroyTarget(target)
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+
+        let image = streamed(ref renderer, 0)
+        renderer.setImagePriority(0, 0)
+        renderer.setImageMemoryBudget(TailBytes)
+        device.textureDenials = 1
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(device.textureDenials == 0 and image.residentBytes == 0 and image.recovering, "the refused downgrade kept its texture")
+        if resumed
+        {
+            renderer.setImagePriority(0, 1)
+            Swag.require(not image.recovering)
+        }
+        else
+        {
+            // Pausing it once more does not give up its tail.
+            renderer.setImagePriority(0, 0)
+            renderer.setImageMemoryBudget(Swag.U64.Max)
+            drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).residentBytes == TailBytes)
+            Swag.require(image.stage == .Paused and image.resident == 1 and not image.recovering)
+            for 4
+            {
+                expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            }
+
+            Swag.require(image.resident == 1, "a paused image read a finer level")
+            renderer.setImagePriority(0, 1)
+        }
+
+        renderer.setImageMemoryBudget(Swag.U64.Max)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+    }
+}
+
+// A read of a fine level that fails keeps the levels an image holds and is tried again a few frames later; one that never
+// succeeds stops after some attempts.
+#test
+{
+    let file = writeLevelsFile(0)
+    defer catch File.delete(file.toString())
+    var scene = texturedSquares(1, {})
+    addImageFile(ref scene, file)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    for fatal in [false, true]
+    {
+        var device: RecordingDevice
+        let gpu:    IDevice = ref device
+        var renderer        = expect Renderer.create(ref device, {quality: .Reference})
+        renderer.setImageMemoryBudget(TailBytes)
+        let target = expect gpu.createTarget({width: 8, height: 8})
+        defer gpu.destroyTarget(target)
+        expect renderer.upload(ref scene)
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).residentBytes == TailBytes)
+
+        let image     = streamed(ref renderer, 0)
+        let streaming = unwrap renderer.imageStreaming
+        var missing: Streaming.MemorySource
+        image.readFailures = fatal ? ImageStreaming.ReadRetries : 0
+        image.requests[0]  = streaming.loader.request({source: ref missing, resource: "none", size: 1})
+        streaming.loader.waitFor(image.requests[0])
+        renderer.setImageMemoryBudget(Swag.U64.Max)
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(image.resident == 1 and image.residentBytes == TailBytes, "the failed read took the resident levels")
+        Swag.require(image.stage == (fatal ? StreamedStage.Failed : .Levels))
+        if fatal
+        {
+            continue
+        }
+
+        Swag.require(image.readFailures == 1 and
+                     image.readRetry > streaming.frame and
+                     not image.requests[0].isValid())
+        drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+        Swag.require(image.readFailures == 0)
+    }
+}
+
 // Requires the material tables of the raster and traced passes to hold the renderer's records.
 func checkMaterialTables(renderer: *Renderer, device: *RecordingDevice)
 {
@@ -1188,7 +1289,9 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool
     {
         let texture = streamed(r, 0)
-        return texture.resident == 1 and not texture.hasMip0Work() and r.imageStreamingStats().drawable == 1
+        return texture.resident == 1 and
+               not texture.hasMip0Work() and
+               r.imageStreamingStats().drawable == 1
     })
     Swag.require(streamed(ref renderer, 0).pack != null and not File.exists(detail))
     Swag.require(cache.stats().localCacheFull == refused + 1 and cache.stats().textureCacheLimited == 1)
@@ -1203,4 +1306,73 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require(cache.stats().published == published + 1)
     Swag.require((expect File.readAllBytes(tail)).toSlice() == tailData.toSlice())
     Swag.require((expect File.readAllBytes(detail)).toSlice() == mipData.toSlice())
+}
+
+// A renderer without a streaming thread also stops asking for service once its images and meshes hold what they need, and asks
+// again when a budget or a priority changes.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let directory       = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    var files    = documentFiles()
+    let document = writeSpheresDocument(ref files, 1, 1)
+    var scene    = expect Scene.load(document.toString(), {deferMeshBuffers: true})
+    let path     = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    let size = expect File.info(path.toString())
+    scene.images.add(Pixel.Image{})
+    scene.imageFiles.add(ImageFile{path, 0, size.size})
+    scene.samplers.add({mipmapFilter: .Linear})
+    scene.textures.add({image: 0, sampler: 0})
+    if scene.materials.isEmpty()
+    {
+        scene.materials.add({})
+        scene.meshes[0].primitives[0].material = 0
+    }
+
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    expect renderer.upload(ref scene)
+
+    func settle(renderer: *Renderer)
+    {
+        for 200
+        {
+            if not (expect renderer.serviceStreaming())
+            {
+                Swag.require(not renderer.streamingNeedsService() and not (expect renderer.serviceStreaming()))
+                return
+            }
+
+            if let images = renderer.imageStreaming
+            {
+                waitForStreamLoader(ref images.loader)
+            }
+
+            if let meshes = renderer.meshStreaming
+            {
+                waitForStreamLoader(ref meshes.loader)
+            }
+        }
+
+        Swag.require(false, "the streaming never settles")
+    }
+
+    Swag.require(renderer.imageStreaming != null, "no image streams")
+    Swag.require(renderer.meshStreaming != null, "no mesh streams")
+    settle(ref renderer)
+    Swag.require(renderer.imageStreamingStats().complete == 1)
+    let mesh = ref (unwrap renderer.meshStreaming).meshes[0]
+    Swag.require(mesh.whole or mesh.resident < mesh.levels.count)
+
+    renderer.setImageMemoryBudget(TailBytes)
+    Swag.require(renderer.streamingNeedsService())
+    settle(ref renderer)
+    Swag.require((unwrap renderer.imageStreaming).residentBytes <= TailBytes)
+
+    renderer.setImageMemoryBudget(TailBytes + LevelBytes)
+    settle(ref renderer)
+    Swag.require((unwrap renderer.imageStreaming).residentBytes == TailBytes + LevelBytes)
 }

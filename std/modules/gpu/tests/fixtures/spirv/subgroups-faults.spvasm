@@ -1,0 +1,270 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 117
+
+               OpCapability Shader
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformVote
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniformBallot
+               OpCapability GroupNonUniformShuffle
+               OpCapability GroupNonUniformShuffleRelative
+               OpCapability GroupNonUniformClustered
+               OpCapability GroupNonUniformQuad
+          %2 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %5 "main" %11 %25 %109
+               OpExecutionMode %5 LocalSize 4 1 1
+          %1 = OpString "subgroups-faults.comp"
+               OpSource GLSL 460 %1 "#version 460
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_KHR_shader_subgroup_quad : require
+// Undefined subgroup operations, each chosen by a push constant.
+layout(local_size_x = 4) in;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+layout(push_constant) uniform Push { uint which; uint k; } push;
+void main()
+{
+    uint id = gl_LocalInvocationIndex;
+    uint unset;
+    if (id != 2u) unset = id;
+    uint v = 0u;
+    switch (push.which)
+    {
+    case 0u: v = subgroupShuffle(id, push.k); break;
+    case 1u: if (id < 3u) v = subgroupShuffle(id, push.k); break;
+    case 2u: if (id < 3u) v = subgroupQuadSwapHorizontal(id); break;
+    case 3u: v = subgroupBallotFindLSB(uvec4(push.k)); break;
+    case 4u: v = subgroupAdd(unset); break;
+    case 5u: v = id < 2u ? subgroupInclusiveAdd(unset) : 0u; break;
+    case 6u: v = subgroupShuffleUp(id, 1u); if (id == 0u) v = 0u; break;
+    case 7u: if (subgroupAny(unset == 9u)) v = 1u; break;
+    case 8u: v = subgroupClusteredAdd(unset, 2u); if (id >= 2u) v = 0u; break;
+    }
+    outb.r[id] = v;
+}
+"
+               OpSourceExtension "GL_KHR_shader_subgroup_arithmetic"
+               OpSourceExtension "GL_KHR_shader_subgroup_ballot"
+               OpSourceExtension "GL_KHR_shader_subgroup_basic"
+               OpSourceExtension "GL_KHR_shader_subgroup_clustered"
+               OpSourceExtension "GL_KHR_shader_subgroup_quad"
+               OpSourceExtension "GL_KHR_shader_subgroup_shuffle"
+               OpSourceExtension "GL_KHR_shader_subgroup_shuffle_relative"
+               OpSourceExtension "GL_KHR_shader_subgroup_vote"
+               OpName %5 "main"
+               OpName %9 "id"
+               OpName %11 "gl_LocalInvocationIndex"
+               OpName %19 "unset"
+               OpName %21 "v"
+               OpName %23 "Push"
+               OpMemberName %23 0 "which"
+               OpMemberName %23 1 "k"
+               OpName %25 "push"
+               OpName %107 "Out"
+               OpMemberName %107 0 "r"
+               OpName %109 "outb"
+               OpModuleProcessed "client vulkan100"
+               OpModuleProcessed "target-env spirv1.6"
+               OpModuleProcessed "target-env vulkan1.3"
+               OpModuleProcessed "entry-point main"
+               OpDecorate %11 BuiltIn LocalInvocationIndex
+               OpDecorate %23 Block
+               OpMemberDecorate %23 0 Offset 0
+               OpMemberDecorate %23 1 Offset 4
+               OpDecorate %106 ArrayStride 4
+               OpDecorate %107 Block
+               OpMemberDecorate %107 0 Offset 0
+               OpDecorate %109 Binding 1
+               OpDecorate %109 DescriptorSet 0
+          %3 = OpTypeVoid
+          %4 = OpTypeFunction %3
+          %7 = OpTypeInt 32 0
+          %8 = OpTypePointer Function %7
+         %10 = OpTypePointer Input %7
+         %11 = OpVariable %10 Input
+         %14 = OpConstant %7 2
+         %15 = OpTypeBool
+         %22 = OpConstant %7 0
+         %23 = OpTypeStruct %7 %7
+         %24 = OpTypePointer PushConstant %23
+         %25 = OpVariable %24 PushConstant
+         %26 = OpTypeInt 32 1
+         %27 = OpConstant %26 0
+         %28 = OpTypePointer PushConstant %7
+         %42 = OpConstant %26 1
+         %45 = OpConstant %7 3
+         %66 = OpTypeVector %7 4
+         %84 = OpConstant %7 1
+         %92 = OpConstant %7 9
+        %106 = OpTypeRuntimeArray %7
+        %107 = OpTypeStruct %106
+        %108 = OpTypePointer StorageBuffer %107
+        %109 = OpVariable %108 StorageBuffer
+        %112 = OpTypePointer StorageBuffer %7
+        %114 = OpTypeVector %7 3
+        %115 = OpConstant %7 4
+        %116 = OpConstantComposite %114 %115 %84 %84
+               OpLine %1 13 11
+          %5 = OpFunction %3 None %4
+          %6 = OpLabel
+          %9 = OpVariable %8 Function
+         %19 = OpVariable %8 Function
+         %21 = OpVariable %8 Function
+         %75 = OpVariable %8 Function
+               OpLine %1 15 0
+         %12 = OpLoad %7 %11
+               OpStore %9 %12
+               OpLine %1 17 0
+         %13 = OpLoad %7 %9
+         %16 = OpINotEqual %15 %13 %14
+               OpSelectionMerge %18 None
+               OpBranchConditional %16 %17 %18
+         %17 = OpLabel
+               OpLine %1 17 0
+         %20 = OpLoad %7 %9
+               OpStore %19 %20
+               OpBranch %18
+         %18 = OpLabel
+               OpLine %1 18 0
+               OpStore %21 %22
+               OpLine %1 19 0
+         %29 = OpAccessChain %28 %25 %27
+         %30 = OpLoad %7 %29
+               OpSelectionMerge %40 None
+               OpSwitch %30 %40 0 %31 1 %32 2 %33 3 %34 4 %35 5 %36 6 %37 7 %38 8 %39
+         %31 = OpLabel
+               OpLine %1 21 0
+         %41 = OpLoad %7 %9
+         %43 = OpAccessChain %28 %25 %42
+         %44 = OpLoad %7 %43
+         %46 = OpGroupNonUniformShuffle %7 %45 %41 %44
+               OpStore %21 %46
+               OpBranch %40
+         %32 = OpLabel
+               OpLine %1 22 0
+         %48 = OpLoad %7 %9
+         %49 = OpULessThan %15 %48 %45
+               OpSelectionMerge %51 None
+               OpBranchConditional %49 %50 %51
+         %50 = OpLabel
+               OpLine %1 22 0
+         %52 = OpLoad %7 %9
+         %53 = OpAccessChain %28 %25 %42
+         %54 = OpLoad %7 %53
+         %55 = OpGroupNonUniformShuffle %7 %45 %52 %54
+               OpStore %21 %55
+               OpBranch %51
+         %51 = OpLabel
+               OpLine %1 22 0
+               OpBranch %40
+         %33 = OpLabel
+               OpLine %1 23 0
+         %57 = OpLoad %7 %9
+         %58 = OpULessThan %15 %57 %45
+               OpSelectionMerge %60 None
+               OpBranchConditional %58 %59 %60
+         %59 = OpLabel
+               OpLine %1 23 0
+         %61 = OpLoad %7 %9
+         %62 = OpGroupNonUniformQuadSwap %7 %45 %61 %22
+               OpStore %21 %62
+               OpBranch %60
+         %60 = OpLabel
+               OpLine %1 23 0
+               OpBranch %40
+         %34 = OpLabel
+               OpLine %1 24 0
+         %64 = OpAccessChain %28 %25 %42
+         %65 = OpLoad %7 %64
+         %67 = OpCompositeConstruct %66 %65 %65 %65 %65
+         %68 = OpGroupNonUniformBallotFindLSB %7 %45 %67
+               OpStore %21 %68
+               OpBranch %40
+         %35 = OpLabel
+               OpLine %1 25 0
+         %70 = OpLoad %7 %19
+         %71 = OpGroupNonUniformIAdd %7 %45 Reduce %70
+               OpStore %21 %71
+               OpBranch %40
+         %36 = OpLabel
+               OpLine %1 26 0
+         %73 = OpLoad %7 %9
+         %74 = OpULessThan %15 %73 %14
+               OpSelectionMerge %77 None
+               OpBranchConditional %74 %76 %80
+         %76 = OpLabel
+               OpLine %1 26 0
+         %78 = OpLoad %7 %19
+         %79 = OpGroupNonUniformIAdd %7 %45 InclusiveScan %78
+               OpStore %75 %79
+               OpBranch %77
+         %80 = OpLabel
+               OpLine %1 26 0
+               OpStore %75 %22
+               OpBranch %77
+         %77 = OpLabel
+               OpLine %1 26 0
+         %81 = OpLoad %7 %75
+               OpStore %21 %81
+               OpBranch %40
+         %37 = OpLabel
+               OpLine %1 27 0
+         %83 = OpLoad %7 %9
+         %85 = OpGroupNonUniformShuffleUp %7 %45 %83 %84
+               OpStore %21 %85
+         %86 = OpLoad %7 %9
+         %87 = OpIEqual %15 %86 %22
+               OpSelectionMerge %89 None
+               OpBranchConditional %87 %88 %89
+         %88 = OpLabel
+               OpLine %1 27 0
+               OpStore %21 %22
+               OpBranch %89
+         %89 = OpLabel
+               OpLine %1 27 0
+               OpBranch %40
+         %38 = OpLabel
+               OpLine %1 28 0
+         %91 = OpLoad %7 %19
+         %93 = OpIEqual %15 %91 %92
+         %94 = OpGroupNonUniformAny %15 %45 %93
+               OpSelectionMerge %96 None
+               OpBranchConditional %94 %95 %96
+         %95 = OpLabel
+               OpLine %1 28 0
+               OpStore %21 %84
+               OpBranch %96
+         %96 = OpLabel
+               OpLine %1 28 0
+               OpBranch %40
+         %39 = OpLabel
+               OpLine %1 29 0
+         %98 = OpLoad %7 %19
+         %99 = OpGroupNonUniformIAdd %7 %45 ClusteredReduce %98 %14
+               OpStore %21 %99
+        %100 = OpLoad %7 %9
+        %101 = OpUGreaterThanEqual %15 %100 %14
+               OpSelectionMerge %103 None
+               OpBranchConditional %101 %102 %103
+        %102 = OpLabel
+               OpLine %1 29 0
+               OpStore %21 %22
+               OpBranch %103
+        %103 = OpLabel
+               OpLine %1 29 0
+               OpBranch %40
+         %40 = OpLabel
+               OpLine %1 31 0
+        %110 = OpLoad %7 %9
+        %111 = OpLoad %7 %21
+        %113 = OpAccessChain %112 %109 %27 %110
+               OpStore %113 %111
+               OpLine %1 32 0
+               OpReturn
+               OpFunctionEnd

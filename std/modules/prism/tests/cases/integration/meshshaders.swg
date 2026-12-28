@@ -139,7 +139,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     record(ref commands)
     commands.endPass()
     discard expect submitList(gpu, ref commands)
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     return {image.pixelColor(4, 8).argb, image.pixelColor(12, 8).argb}
 }
 
@@ -253,7 +253,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     let before       = device.stats().draws
     expect renderer.render(world, camera, target, {0, 0, 0, 1})
     let draws = device.stats().draws - before
-    return {expect gpu.readTarget(target), draws}
+    return {expect Prism.readTarget(gpu, target), draws}
 }
 
 // The clusters of the waves drawn through the task and mesh stages cover the pixels of their
@@ -325,7 +325,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     Swag.require(differ == 0, "the mesh stages draw other pixels than the indexed draws")
     Swag.require(drawn.draws < expected.draws, "the mesh stages do not merge the cluster draws")
 
-    device.caps.maxMeshTaskGroups = 1
+    Gpu.Diagnostics.setMeshTaskGroups(device, 1)
     let split = clusterFrame(device, ref meshed, ref world, camera, target)
     Swag.require(split.draws > drawn.draws, "the task run was not split at the device limit")
     Swag.require(split.image.pixels.toSlice() == drawn.image.pixels.toSlice(), "splitting a task run changes its coverage")
@@ -437,13 +437,10 @@ func meshBuckets(renderer: *const Renderer)->u64
         Swag.require(covered > 0, "the waves are not in view: the test shows nothing")
         Swag.require(drawn.image.pixels.toSlice() == expected.image.pixels.toSlice(), "the mesh stages draw other pixels than the cut's indexed draws")
 
-        let groups = device.meshLimits.maxTaskWorkGroupTotalCount
-        device.meshLimits.maxTaskWorkGroupTotalCount = 1
-        device.describe()
-        Swag.require(device.caps.maxMeshTaskGroups == 1)
+        let groups = Gpu.Diagnostics.limitTaskWorkGroups(device, 1)
+        Swag.require(device.features().maxMeshTaskGroups == 1)
         let bounded = clusterFrame(device, ref meshed, ref world, camera, target)
-        device.meshLimits.maxTaskWorkGroupTotalCount = groups
-        device.describe()
+        discard Gpu.Diagnostics.limitTaskWorkGroups(device, groups)
         Swag.require(meshed.viewState.gpuCulling.clusters and meshBuckets(ref meshed) == 0,
                      "oversized cluster buckets did not use indexed draws")
         Swag.require(bounded.image.pixels.toSlice() == expected.image.pixels.toSlice(), "indexed fallback changes the cut's coverage")

@@ -60,13 +60,13 @@ using Core, Core.Math
     expect gpu.writeBufferRanges(buffer, [])
 
     let expected: [16] u8 = [1, 2, 3, 4, 0, 0, 0, 8, 9, 0, 0, 0, 1, 2, 3, 4]
-    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+    Swag.require((expect device.bufferBytes(buffer)) == expected)
 
     let outside: [2] BufferWrite = [{4, second}, {15, second}]
     var error:   Swag.Error
     discard catch gpu.writeBufferRanges(buffer, outside) into error
     Swag.require(failed(error))
-    Swag.require((expect device.buffer(buffer)).data.toSlice() == expected)
+    Swag.require((expect device.bufferBytes(buffer)) == expected)
 }
 
 // Buffers with a device address get distinct ranges that resolve back to their buffer.
@@ -113,7 +113,7 @@ using Core, Core.Math
     expect gpu.readTextureBytes(TextureView{texture, 1, 0, 0}, ref small)
     Swag.require(small.count == 16 and small[0] == 200 and small[1] == 100)
 
-    let image = expect gpu.readTexture(TextureView{texture, 1, 0, 0})
+    let image = expect Prism.readTexture(gpu, TextureView{texture, 1, 0, 0})
     Swag.require(image.width == 2 and image.height == 2)
     requireTexel(image, 0, 0, {200.0 / 255, 100.0 / 255, 50.0 / 255, 1}, 0.01)
 

@@ -396,7 +396,7 @@ impl Layout
         try checkCancelled()
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
-        var context = #move try renderer.createContext(null, width, height)
+        var context = #move try renderer.createContext(width, height)
         defer renderer.deleteContext(ref context)
 
         renderer.begin(context)

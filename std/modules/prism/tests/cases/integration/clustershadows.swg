@@ -41,7 +41,7 @@ func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderW
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // Returns the draws the last cut of `renderer` appended to the buckets of its shadow views: the
@@ -159,7 +159,7 @@ func cpuCasters(renderer: *const Renderer)->u64
         expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let unmoved = expect gpu.readTarget(target)
+    let unmoved = expect Prism.readTarget(gpu, target)
     onGpu.casterOffsets = true
     var moved = 0_u32
     for y in 96
@@ -262,7 +262,7 @@ func cpuCasters(renderer: *const Renderer)->u64
         expect meshed.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let unmoved = expect gpu.readTarget(target)
+    let unmoved = expect Prism.readTarget(gpu, target)
     var moved   = 0_u32
     for y in 96
     {
@@ -286,9 +286,9 @@ func cpuCasters(renderer: *const Renderer)->u64
     meshed.settings.shadows.depthBias  = indexed.settings.shadows.depthBias
     meshed.settings.shadows.slopeBias  = indexed.settings.shadows.slopeBias
     expect indexed.render(ref world, camera, target, {0, 0, 0, 1})
-    let biasedIndexed = expect gpu.readTarget(target)
+    let biasedIndexed = expect Prism.readTarget(gpu, target)
     expect meshed.render(ref world, camera, target, {0, 0, 0, 1})
-    let biasedMesh = expect gpu.readTarget(target)
+    let biasedMesh = expect Prism.readTarget(gpu, target)
     Swag.require(meshed.meshPipelines.count() == meshPipelines)
     Swag.require(biasedMesh.pixels.toSlice() == biasedIndexed.pixels.toSlice())
     Swag.require(biasedMesh.pixels.toSlice() != image.pixels.toSlice())
@@ -351,7 +351,7 @@ func cpuCasters(renderer: *const Renderer)->u64
             Swag.require(frame <= MeshStreaming.RetainedPlans + 8 or stats.releasedRegions == released, "the clusters of the retained casters leave")
             released = stats.releasedRegions
             retained += retaining.shadows.retainsViews() ? 1 : 0
-            let next = expect gpu.readTarget(target)
+            let next = expect Prism.readTarget(gpu, target)
             Swag.require(next.pixels.toSlice() == expected.pixels.toSlice(), "a retained shadow changes with nothing else")
         }
 
@@ -359,7 +359,7 @@ func cpuCasters(renderer: *const Renderer)->u64
     }
 
     // An instance that moves draws its shadows again.
-    let still = expect gpu.readTarget(target)
+    let still = expect Prism.readTarget(gpu, target)
     world.setTransform(world.instancesOf(0)[0], Matrix4x4.createTranslation({0.1, 0.05, 0}))
     retaining.dropRetainedShadows = true
     let expected = drawSettledShadows(gpu, ref redrawing, ref world, camera, target, draws)
@@ -538,7 +538,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
         result.seeded = Math.max(result.seeded, seededShadowViews(renderer).pages)
         result.bins   = Math.max(result.bins, renderer.shadows.virtual.binJobs)
-        discard expect gpu.readTarget(target)
+        discard expect Prism.readTarget(gpu, target)
         let stats = renderer.virtualShadowStats()
         if stats.primed != 0 and stats.drawn == 0
         {
@@ -546,7 +546,7 @@ func drawPagesAgain(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
         }
     }
 
-    result.image = expect gpu.readTarget(target)
+    result.image = expect Prism.readTarget(gpu, target)
     return result
 }
 

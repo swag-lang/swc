@@ -639,6 +639,8 @@ struct ClusterGateEntry
 {
     key:   ClusterGateKey
     limit: u64
+    slot:       u32     // The instance slot of the draw,
+    generation: u32     // and its generation then.
 }
 
 // What decides between the clusters and the classic level of a draw the CPU queues
@@ -649,6 +651,82 @@ struct ClusterGateKey
 {
     draw: u64     // [[DrawItem.id]].
     view: u64
+}
+
+// What the last cuts read back of each draw decided. A decision goes with its instance, not with the slot that it leaves, and
+// the ones that nothing asks for any more are dropped as the table grows.
+struct ClusterGates
+{
+    items: HashTable!{ClusterGateKey, ClusterGate}
+    frame: u64           // Feedbacks read, the age of the decisions.
+    limit: u64 = 256     // Decisions held before the next sweep.
+}
+
+struct ClusterGate
+{
+    generation: u32      // Generation of the instance slot.
+    draws:      bool     // Whether it draws its clusters.
+    used:       u64      // [[ClusterGates.frame]] of its last use.
+}
+
+impl ClusterGates
+{
+    // Feedbacks a decision stays without a use.
+    const MaxAge = 1024_u64
+
+    // Returns whether the draw `item` of `world` draws its clusters in the view `view`: it does until a cut decides.
+    mtd draws(world: *const RenderWorld, item: DrawItem, view: u64)->bool
+    {
+        let found = .items.tryFind({item.id(), view})
+        if not found or found.value.generation != world.generations[item.instance]
+        {
+            return true
+        }
+
+        found.value.used = .frame
+        return found.value.draws
+    }
+
+    // Keeps the decision of a cut, unless its instance left since.
+    mtd keep(world: *const RenderWorld, entry: ClusterGateEntry, draws: bool)
+        where ends .items
+    {
+        if entry.slot < world.slotCount() and world.generations[entry.slot] == entry.generation
+        {
+            .items.add(entry.key, {entry.generation, draws, .frame})
+        }
+    }
+
+    // Ends a feedback, and drops the decisions out of use when the table has doubled.
+    mtd endFeedback()
+        where ends .items
+    {
+        .frame += 1
+        if .items.count <= .limit
+        {
+            return
+        }
+
+        var old: Array!{ClusterGateKey}
+        for key, gate in .items where .frame - gate.used > MaxAge
+        {
+            old.add(key)
+        }
+
+        for key in old
+        {
+            .items.remove(key)
+        }
+
+        .limit = Math.max(.items.count * 2, 256)
+    }
+
+    mtd clear()
+        where ends .items
+    {
+        .items.clear()
+        .limit = 256
+    }
 }
 
 // A gated primitive of a frame, as its feedback is read back: the primitive, the room of each of
@@ -1829,7 +1907,6 @@ impl Renderer
            streamed.levels.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[primitive].material].transparent
         {
             return false
@@ -1940,7 +2017,6 @@ impl Renderer
         if streamed.clusters.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false
@@ -1970,11 +2046,7 @@ impl Renderer
         }
 
         let culling = ref .gpuCulling
-        var draws   = true
-        if let found = culling.gate.tryFind(ClusterGateKey{item.id(), 0})
-        {
-            draws = found.value
-        }
+        let draws   = culling.gate.draws(world, item, 0)
 
         var cut = Shading.CutView.of(view, meshIndex)
         cut.flags |= draws ? Shading.CutView.Draw : Shading.CutView.Measure
@@ -2027,7 +2099,6 @@ impl Renderer
            (gpu.indexCount and gpu.levelCount != streamed.levels.count) or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false
@@ -2061,11 +2132,8 @@ impl Renderer
 
         let entry   = ClusterCutItem{item, false, cast(u64, streamed.levels[classic].indexCount) * 2 / 3, cast(u32, index), pipeline, view.key}
         let culling = ref .gpuCulling
-        var draws   = true
-        if let found = culling.gate.tryFind(entry.gateKey())
-        {
-            draws = found.value
-        }
+        let key     = entry.gateKey()
+        let draws   = culling.gate.draws(world, item, key.view)
 
         var record = Shading.CutView.of(cut, meshIndex)
         record.flags |= draws ? Shading.CutView.Draw : Shading.CutView.Measure
@@ -2232,8 +2300,10 @@ impl Renderer
                 cut.viewPasses = words[GpuClusterCut.PassesWord]
                 for entry, index in pending
                 {
-                    culling.gate.add(entry.key, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
+                    culling.gate.keep(world, entry, words[GpuClusterCut.HeaderWords + index] <= entry.limit)
                 }
+
+                culling.gate.endFeedback()
 
                 .readSeedFeedback(last, words[0 until GpuClusterCut.HeaderWords], words[casters until demand])
                 if last.feedbackDemand and last.demandRevision == .clusterTables.revision
@@ -2981,7 +3051,8 @@ impl Renderer
         let pending = ref cut.frames[slot].pending
         for entry, index in culling.clusterItems
         {
-            pending.add({entry.gateKey(), entry.limit})
+            let slot = entry.item.instance
+            pending.add({entry.gateKey(), entry.limit, slot, world.generations[slot]})
             if entry.shadow == ClusterCutItem.NoShadow and culling.clusterViews[index].flags & Shading.CutView.Draw
             {
                 culling.demanding.add(entry.item.id(), true)

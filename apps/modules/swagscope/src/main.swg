@@ -15,7 +15,7 @@ private const ViewerCommandHelp = """
     swagscope --mcp
     swagscope --location-viewer=KEY FOLDER [FOLDER ...]
 
-    --help  Show this help.
+    --help    Show this help.
 
     """
 
@@ -80,6 +80,12 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectangle, automation = false, activate = true)->*ViewerWorkspace fail
 {
+    if g_App.renderer == null
+    {
+        let validation = Env.variable("SWAG_PRISM_VALIDATION") == "1"
+        try g_App.useVulkan({validation: validation}, Prism.windowDeviceServices())
+    }
+
     discard Swag.setCurrentThreadName("Scope UI")
     g_App.setAppIcon(expect Image.decode(".png", AppIcon))
     if not automation
@@ -90,7 +96,7 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     registerAppStrings(ref g_App.resources)
 
     let initial = bounds.isEmpty() ? Math.Rectangle{80, 50, ViewerWindow.MinWidth, 680} : bounds
-    var flags   = SurfaceFlags.StandardWindow | .DirectPresentation
+    var flags   = SurfaceFlags.StandardWindow
     if not activate
     {
         flags |= .NoActivate
@@ -148,7 +154,18 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
         return
     }
 
-    let workspace = try createScopeWorkspace(#move index, {})
+    var opened: maybe *ViewerWorkspace
+    catch
+    {
+        opened = try createScopeWorkspace(#move index, {})
+    }
+        as error
+    {
+        Gui.reportStartupError(ProductName, error, nativeDialog: Env.smokeFrames() == 0)
+        Env.exit(1)
+    }
+
+    let workspace = unwrap opened
     let version   = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
     workspace.primary.appearanceButton.enableUpdates(Net.selfUpdate({
         source: func||()->Net.Release fail => try Net.latestGitHubRelease({owner: "swag-lang", repository: "swc", tagPrefix: "swc-"}),

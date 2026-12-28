@@ -526,11 +526,10 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(pdf.informationOpen() and
                  pdf.infoSheet.isLocallyVisible() and
                  not picture.infoSheet.isLocallyVisible())
-    Swag.require(pdf.documentArea() == area)
+    Swag.require(pdf.documentArea().width < area.width and pdf.infoSheet.parent == workspace.inspector)
 
     workspace.selectView(0)
-    Swag.require(outline.isLocallyVisible() and not picture.informationOpen())
-    Swag.require(picture.runCommand(ViewerCommands.Information))
+    Swag.require(outline.isLocallyVisible() and picture.informationOpen())
     host.pump()
     Swag.require(picture.infoSheet.isLocallyVisible() and not pdf.infoSheet.isLocallyVisible())
 

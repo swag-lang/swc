@@ -101,7 +101,7 @@ func holdsPattern(bytes: [..] const u8, seed, offset: u64)->bool
     {
         var profile: ProfileSnapshot
         profile.durationMs = 600_000     // Longer than any wait of the test: no span falls outside.
-        profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
+        profile.collecting.store(Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks()))
         var files = Streaming.FileSource.create({backend: backend})
         var batch: RangeBatch
         batch.add(path, seed: 1, offset: 900, size: 100)
@@ -165,7 +165,7 @@ impl Streaming.ISource for DelayedFileSource
     defer catch File.delete(slow)
     var profile: ProfileSnapshot
     profile.durationMs = 600_000     // Longer than any wait of the test: no span falls outside.
-    profile.collecting.store(monotonicTicksToNanoseconds(Time.monotonicTicks()))
+    profile.collecting.store(Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks()))
     var files   = DelayedFileSource{Streaming.FileSource.create({backend: .Threads, threads: 1}), slow, ref profile}
     var loader  = Streaming.Loader.create({})
     var decoded = Sync.Event.create()

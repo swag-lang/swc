@@ -34,7 +34,7 @@ private func fogColumnShader(entry: string, arguments: [..] const u64 = [])->str
 
 private func fogCellShader(isDilated, onlyMarks: bool)->string
 {
-    let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagLightShadows, SwagFog, swagFile("foglight.swg", #include("shaders/foglight.swg"))]
+    let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagLightShadows, SwagFog, SwagFogTail, swagFile("foglight.swg", #include("shaders/foglight.swg"))]
     return kept(swagStage("lightCells", files, [isDilated ? 1_u64 : 0, onlyMarks ? 1_u64 : 0]))
 }
 
@@ -80,6 +80,16 @@ struct FogLighting
     lightRadiance: Vector3           // Its illuminance, zero for none.
     sky:           maybe *const Environment     // Environment whose average radiance lights the medium from every side; null for none.
     exposure:      f32 = 1           // Exposure scale the scene color is stored with.
+}
+
+private func fogRadiance(color: Vector3)->Vector3
+{
+    if not color.isFinite()
+    {
+        return {}
+    }
+
+    return {Math.clamp(color.x, 0, 65504), Math.clamp(color.y, 0, 65504), Math.clamp(color.z, 0, 65504)}
 }
 
 // What the volumetric fog of a frame declared before the injection of its cells
@@ -231,7 +241,7 @@ impl ScreenSpaceLighting
             graph.read(injecting, history.previous)
         }
 
-        if .probes.volume
+        if inject.probes
         {
             graph.read(injecting, .probes.resources.irradiance)
             graph.read(injecting, .probes.resources.visibility)
@@ -263,6 +273,17 @@ impl ScreenSpaceLighting
                                    extraRadiance: [extra.x, extra.y, extra.z, 0],
                                    ambient: [cast #bit (f32, entry), ambient, albedo, 0],
                                    lights: [lighting.lightData, 0, flags, 0]}}
+        if settings.inscattering.enabled
+        {
+            let authored    = settings.inscattering
+            let color       = fogRadiance(authored.color)
+            let directional = fogRadiance(authored.directionalColor)
+            let exponent    = authored.directionalExponent
+            let start       = authored.directionalStartDistance
+            .fogCompose.constants.ambient       = [color.x, color.y, color.z, Math.isFinite(start) ? Math.max(start, 0) : 0]
+            .fogCompose.constants.extraRadiance = [directional.x, directional.y, directional.z, Math.isFinite(exponent) ? Math.clamp(exponent, 0.001, 128) : 4]
+        }
+
         let composing = graph.addPass("volumetric fog composite")
         graph.read(composing, integrated)
         graph.read(composing, gbuffer)
@@ -383,11 +404,12 @@ impl ScreenSpaceLighting
         .fogDrift += settings.wind * elapsed
 
         // Light scattered rather than absorbed: the albedo's share of the extinction.
-        let albedo = Math.clamp(settings.albedo, 0, 1)
-        let extra  = lighting.lightRadiance * albedo
+        let albedo   = Math.clamp(settings.albedo, 0, 1)
+        let authored = settings.inscattering.enabled
+        let extra    = lighting.lightRadiance * albedo
         var ambient: f32
         var entry:   u32
-        if let sky = lighting.sky
+        if let sky = lighting.sky where not authored
         {
             ambient = albedo * Math.max(settings.ambient, 0) * sky.intensity
             if ambient > 0
@@ -396,7 +418,7 @@ impl ScreenSpaceLighting
             }
         }
 
-        var flags: u32
+        var flags = authored ? Shading.FogAuthoredInscattering : 0_u32
         if lighting.lights
         {
             flags |= Shading.FogLightData
@@ -409,7 +431,7 @@ impl ScreenSpaceLighting
                 }
             }
 
-            if lighting.virtualPool.isValid()
+            if not authored and lighting.virtualPool.isValid()
             {
                 flags |= Shading.FogVirtualShadows
             }
@@ -456,7 +478,7 @@ impl ScreenSpaceLighting
                              Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
         let inject = Shading.FogLightPush{view: .viewDescriptor.index,
                                           size: columns | (rows << 16),
-                                          probes: .probes.volume,
+                                          probes: authored ? 0 : .probes.volume,
                                           slices: slices | (volumes.scenes << 16) | (volumes.particles << 24),
                                           volumes: volumes.scenes or volumes.bins ? .fogVolumeEntry.index : 0,
                                           medium: vectorOf(medium),

@@ -1,0 +1,93 @@
+#global private
+
+using Core, Core.Math, Viewers.Model.Unreal
+
+#test
+{
+    var package: Package
+    for name in ["None", "FogInscatteringColor", "DirectionalInscatteringColor", "DirectionalInscatteringExponent",
+                 "DirectionalInscatteringStartDistance", "StructProperty", "LinearColor", "FloatProperty"]
+    {
+        package.names.add(String.from(name))
+    }
+
+    // Two legacy FLinearColor tags, then two float tags. Each has no property GUID.
+    for index in [1_u32, 2, 3, 4]
+    {
+        let isColor = index < 3
+        let header  = [index, 0, isColor ? 5_u32 : 7, 0, isColor ? 16_u32 : 4, 0]
+        package.data.add(Swag.makeSlice(cast([*] const u8, header), #sizeof(header)))
+        if isColor
+        {
+            let tag: [6] u32 = [6, 0, 0, 0, 0, 0]
+            package.data.add(Swag.makeSlice(cast([*] const u8, tag), #sizeof(tag)))
+        }
+
+        package.data.add(0)
+        let values: [4] f32 = index == 1 ? [0.125, 0.25, 0.5, 1] :
+                              index == 2 ? [2, 1, 0, 1] :
+                              index == 3 ? [16, 0, 0, 0] : [1250, 0, 0, 0]
+        package.data.add(Swag.makeSlice(cast([*] const u8, values), isColor ? 16 : 4))
+    }
+
+    let end = package.data.count
+    package.data.add([0_u8, 0, 0, 0, 0, 0, 0, 0])
+    var reader: LightingReader
+    var scene:  Prism.Scene
+    expect reader.readSceneLighting(ref scene, ref package, {offset: end, size: 8}, "ExponentialHeightFogComponent")
+    let defaults = scene.fog.inscattering
+    Swag.require(defaults.enabled and defaults.color == Vector3{0.447, 0.638, 1})
+    Swag.require(defaults.directionalColor == Vector3{0.25, 0.25, 0.125} and defaults.directionalStartDistance == 100)
+
+    scene.fog = {}
+    expect reader.readSceneLighting(ref scene, ref package, {size: package.data.count}, "ExponentialHeightFogComponent")
+    let fog = scene.fog.inscattering
+    Swag.require(fog.enabled and fog.color == Vector3{0.125, 0.25, 0.5})
+    Swag.require(fog.directionalColor == Vector3{2, 1, 0})
+    Swag.require(fog.directionalExponent == 16 and fog.directionalStartDistance == 12.5)
+}
+
+#test
+{
+    var transform = Prism.TextureTransform{scale: {2, 1}, offset: {0.25, 0.125}}
+    let center    = Vector2{0.25, 0.125}
+    rotateTextureCoordinates(ref transform, center, 0.25)
+    Swag.require((transform.apply({0, 0}) - center).length() < 1e-5)
+    Swag.require((transform.apply({0.125, 0}) - Vector2{0.25, -0.125}).length() < 1e-5)
+    Swag.require((transform.apply({0, 0.25}) - Vector2{0.5, 0.125}).length() < 1e-5)
+}
+
+#test
+{
+    var scene:    Prism.Scene
+    var lighting: LightingReader
+    let fill = Quaternion.fromAxisAngle({0, 0, 1}, -0.2)
+    let sun  = Quaternion.fromAxisAngle({0, 0, 1}, -0.7)
+    scene.nodes.add([Prism.Node{rotation: fill}, {rotation: sun}])
+    scene.roots.add([0_u32, 1_u32])
+    let light = Prism.Light{kind: .Directional}
+    expect lighting.addLight(ref scene, 0, {light: light})
+    let fillDirection = lighting.daylightDirection(ref scene)
+    Swag.require(fillDirection.y > 0)
+
+    expect lighting.addLight(ref scene, 1, {light: light, atmosphereSun: true})
+    let sunDirection = lighting.daylightDirection(ref scene)
+    Swag.require(sunDirection.y > fillDirection.y)
+
+    scene.nodes[1].rotation = Quaternion.fromAxisAngle({0, 0, 1}, 0.7)
+    Swag.require(lighting.daylightDirection(ref scene) == Vector3{})
+}
+
+#test
+{
+    var scene: Prism.Scene
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [0_u8, 0, 0, 255]))
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, [255_u8, 255, 255, 255]))
+    scene.textures.add([Prism.Texture{image: 0}, {image: 1}])
+    var value = SurfaceValue{blendWeight: {0.5, 0.5, 0.5, 0.5}}
+    value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
+    value.blend.add(SurfaceValue{factor: {1, 1, 1, 1}})
+    let mixed    = blendColorImages(ref scene, {texture: 0}, {texture: 1}, ref value)
+    let expected = Pixel.linearToSrgbByte(0.5)
+    Swag.require(mixed.pixels[0] == expected and mixed.pixels[1] == expected and mixed.pixels[2] == expected)
+}

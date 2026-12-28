@@ -8,8 +8,6 @@ func pushAllocatorAcceptsNull()->bool
     {
         return Swag.getContext().allocator == null
     }
-
-    return false
 }
 
 var g_MemoryArrayDropCount: u32

@@ -1114,22 +1114,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   memory.
 - Related: std.prism.streaming.010
 
-### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: `applyDeviceMemory` computes the usual one-third geometry
-  and two-thirds image split, then leaves any manually set budget
-  untouched. An available streaming share of 1,152 MiB and a manual
-  geometry budget of 768 MiB can therefore leave an automatic image
-  budget of 768 MiB, overcommitting the share by 384 MiB.
-- Next: test each manual override above its usual share on a recording
-  device. Cap the automatic sibling by the available remainder while
-  retaining the manual cap and existing minimum-budget policy.
-- Done when: one override cannot overcommit the automatic allocation
-  where the reserve and mandatory floors fit, and the automatic pair
-  still follows the normal split.
-- Related: std.prism.streaming.001, std.prism.streaming.010
-
 ### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
 
 - Tags: #optim #archive #3d #streaming
@@ -1210,28 +1194,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   driven recook with bounded retries.
 - Done when: the mesh can regain its earlier detail after pressure
   subsides, or the necessary levels are explicitly kept and charged.
-- Related: std.prism.geometry.014, std.prism.streaming.022
-
-### std.prism.streaming.033 — Honor a zero-priority pause for partially resident meshes
-
-- Tags: #bug #3d #streaming
-- Evidence: `MeshStreaming.setPriority` pauses header, whole and
-  level requests but leaves the `Resident` stage unchanged. A
-  nonpaged cook can enter that stage after publishing only coarse
-  levels. When the camera approaches, the next plan can reopen
-  the pack for finer levels despite the zero priority. A paged
-  mesh has the opposite problem: CPU and GPU cut selection reject
-  its resident pages at zero priority, and the planners can then
-  retire them. It can switch abruptly to a coarser classic level
-  or lose its first drawable root before the classic merge arrives.
-- Next: pause a partially resident nonpaged mesh and approach it
-  with room in the budget. Also pause a paged mesh that is already
-  drawing, with a coarse or pending classic replacement. Separate
-  use of resident pages from demand for new reads and transfers.
-- Done when: a paused mesh keeps its drawable representation
-  at steady budget, starts no new fine work, and resumes normally
-  when its priority is raised.
-- Related: std.prism.streaming.001, std.prism.streaming.032
+- Related: std.prism.streaming.022
 
 ### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
 
@@ -1323,21 +1286,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the loader reorders queued cluster reads for the new
   demand while shared classic-cut consumers keep their own priority.
 - Related: std.prism.streaming.001, std.prism.geometry.006
-
-### std.prism.streaming.044 — Honor disabled on-demand cooking after a fine mesh level fails
-
-- Tags: #bug #robustness #3d #streaming
-- Evidence: a texture or mesh pack that is missing, or refused at its header,
-  falls back to its source without cooking when `onDemand` is off. A mesh
-  pack that fails later, while a fine level is read, still cooks and publishes
-  a replacement: `MeshStreaming.levelsFailed` keeps the resident levels drawn
-  during the repair, and the whole source has no cooked levels to replace them.
-- Next: fail a fine-level read with on-demand cooking disabled. Swap the
-  resident levels for the source geometry in one step, or keep the levels
-  already resident and stop asking for the failed ones.
-- Done when: disabled on-demand cooking neither simplifies a mesh nor
-  publishes a pack after a level read fails, and the mesh stays drawn.
-- Related: std.assets.001
 
 ### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
 
@@ -1452,20 +1400,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail, and service returns to idle once it settles.
 - Related: std.prism.streaming.003, std.prism.streaming.011
 
-### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
-
-- Tags: #bug #3d #streaming
-- Evidence: without a streaming scheduler, `streamingNeedsService`
-  reports whether any image or mesh is active. Residency keeps
-  these entries active after their work finishes, so a CPU
-  renderer's service-only loop can keep returning true forever.
-- Next: account for outstanding work and unapplied demand in
-  the synchronous planner path. Service a deferred image and a
-  mesh to completion on the CPU device without further draws.
-- Done when: service returns false after both settle, then
-  resumes for new requests, budget changes or pending deliveries.
-- Related: std.prism.streaming.003, std.prism.streaming.011
-
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
 - Tags: #bug #optim #gpu #3d #streaming
@@ -1498,21 +1432,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   deliveries and recorded copies still count against the budget.
 - Related: std.prism.streaming.052, std.prism.streaming.058
 
-### std.prism.streaming.060 — Keep BC7 recipe keys separate across texture reactivation
-
-- Tags: #bug #gpu #image #3d #streaming
-- Evidence: a completed Vulkan BC7 cook keeps its CPU fallback
-  key after deactivation. When reactivated without a level
-  index, the image repeats the CPU lookup but can skip the
-  Vulkan lookup because that fallback key is still set.
-  The Vulkan encoder can then publish under the CPU recipe key.
-- Next: track the lookup variant and initialize its state on
-  each attempt. Cook an opaque BC7 image with no CPU pack,
-  deactivate it and reactivate it while the Vulkan pack remains.
-- Done when: reactivation finds the Vulkan pack without
-  recooking, and only the CPU encoder fills the CPU recipe entry.
-- Related: std.prism.streaming.044
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming
@@ -1541,21 +1460,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the GPU's read priorities agree with the CPU control.
 - Related: std.prism.streaming.017
 
-### std.prism.streaming.063 — Retry cache lookup when a raw fallback is reactivated
-
-- Tags: #bug #3d #streaming
-- Evidence: a cache miss with on-demand cooking disabled clears
-  the same flag that enables future lookups. Deactivating and
-  reactivating the texture or mesh releases the raw residency
-  but keeps the flag cleared. A pack published since the miss
-  is ignored until the scene is reloaded.
-- Next: distinguish configured cache eligibility from the
-  current load's fallback. Activate with an empty cache,
-  deactivate, publish a matching pack and reactivate.
-- Done when: the new activation can use the pack without a
-  local cook or a scene reload.
-- Related: std.prism.streaming.044
-
 ### std.prism.streaming.064 — Share source verification across texture cook variant lookups
 
 - Tags: #optim #image #3d #streaming
@@ -1569,7 +1473,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   Measure read and hash bytes on a cold BC7 image and a BC5 control.
 - Done when: the two lookups share source verification, the CPU
   pack remains preferred and normal maps skip the redundant lookup.
-- Related: std.prism.streaming.060, std.prism.streaming.061
+- Related: std.prism.streaming.061
 
 ### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
 
@@ -1639,22 +1543,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the small texture becomes resident during the
   pending drop, and both the logical and GPU budgets hold.
 - Related: std.prism.streaming.066
-
-### std.prism.streaming.073 — Keep absent pages out of deferred cluster retirement
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: retiring the previous camera cut is time- and
-  count-limited. Beyond the limit, even pages with no resident
-  allocation, request or upload are marked wanted again.
-  The next cluster plan can start reads for those pages when
-  budget becomes available after the camera turns away.
-- Next: leave more than 32 pages of one cut unloaded, change
-  the cut while the primitive remains active and then add room.
-  Charge the retirement allowance to work that owns resources
-  and keep deferred retirement distinct from new read demand.
-- Done when: the abandoned cut starts no reads while outstanding
-  uploads and resident pages still retire safely.
-- Related: std.prism.streaming.041, std.prism.streaming.045
 
 ### std.prism.streaming.074 — Reserve geometry residency while uploads are in flight
 
@@ -1853,7 +1741,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   net logical growth and keep the transient allocation check.
 - Done when: the replacement publishes without evicting
   unrelated detail when the resulting residency fits.
-- Related: std.prism.streaming.044, std.prism.streaming.072
+- Related: std.prism.streaming.072
 
 ### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
 
@@ -1870,24 +1758,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: repair preserves the drawable base and the fine
   mips can be dropped and requested again like those in a
   warm pack.
-- Related: std.prism.streaming.044, std.prism.streaming.090
-
-### std.prism.streaming.092 — Recover a KTX2 fine mip after a transient read failure
-
-- Tags: #bug #robustness #image #3d #streaming
-- Evidence: a failed fine read of an ordinary KTX2 asset
-  marks the image Failed while leaving its tail bound.
-  The planner no longer requests ranges for that state,
-  so it cannot restore detail even when the file becomes
-  readable and its demand stays high.
-- Next: fail one fine range after publishing a valid tail,
-  then let the same source answer normally. Retry a transient
-  failure within a bounded policy and keep a separate
-  permanent-failure control.
-- Done when: the tail stays drawable, the requested detail
-  returns during the same activation and a permanent
-  failure does not keep spinning.
-- Related: std.prism.streaming.044, std.prism.streaming.047
+- Related: std.prism.streaming.090
 
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
@@ -2158,23 +2029,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
 
-### std.prism.streaming.127 — Drain automatic decode batches iteratively when the pool runs inline
-
-- Tags: #bug #crash #robustness #concurrency #3d #streaming
-- Evidence: a decode completion reserves and submits the
-  next automatic decode before returning. With no scheduler
-  workers, `Work.submit` immediately runs it on the same
-  thread. Many loads released by one completed dependency
-  can therefore build a call stack proportional to the queue.
-- Next: use the zero-worker configuration with one decode
-  slot and let one held read release a large batch of small
-  dependent decodes. Drain inline completions iteratively
-  outside the loader lock and include cancellation during drain.
-- Done when: all ready decodes finish with bounded stack
-  depth, the loader still observes priorities and every
-  cancelled load releases its slot and data.
-- Related: std.assets.002
-
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
 - Tags: #optim #3d #streaming
@@ -2340,43 +2194,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
 - Related: std.prism.geometry.021, std.prism.geometry.084
-
-### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
-
-- Tags: #bug #robustness #memory #rendering #image #3d #streaming
-- Evidence: a memory-budget refusal during `publishImageDrops`
-  releases the entire image and swaps in placeholder bindings.
-  With priority zero the image becomes paused, so subsequent
-  plans cannot restore the tail although the mip budget promises
-  to retain it. A temporary allocation refusal can therefore
-  remove an existing texture indefinitely.
-- Next: start with a visible KTX2 texture containing fine mips
-  and its tail. Pause it and lower the budget, refuse the smaller
-  replacement once, then restore allocation headroom while it
-  stays paused. Preserve the old texture where it fits, or
-  recover the tail without treating that as a fine-mip request.
-- Done when: the temporary refusal cannot strand a paused
-  texture on a placeholder and hard memory limits still hold.
-- Related: std.prism.streaming.037
-
-### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
-
-- Tags: #bug #dataloss #robustness #concurrency #image #archive #3d #streaming
-- Evidence: the texture level failure path calls `Cache.remove`
-  by key, even though its read can refer to an older pack
-  generation. A different consumer can have published a
-  valid replacement under that key before the fault is
-  delivered. Removing the current file sends later cold
-  readers back through cooking and can delay changes that
-  wait for the texture planner.
-- Next: keep a drawable tail, hold a failed fine-mip delivery
-  from an old pack and publish a valid replacement before
-  releasing that failure. Repair with atomic publication or
-  generation-checked invalidation, preserving the old drawable
-  image until a valid replacement arrives.
-- Done when: the late failure leaves the repaired pack usable
-  by future activations and the current tail stays visible.
-- Related: std.prism.streaming.091
 
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 

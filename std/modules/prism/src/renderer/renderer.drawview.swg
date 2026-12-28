@@ -857,8 +857,16 @@ internal impl Renderer
 
             lighting.virtualPool  = d.virtualPool
             lighting.virtualMarks = d.virtualMarks
+            if .settings.volumetricFog.inscattering.enabled
+            {
+                let slot = .lightGrid.brightestDirectional()
+                if slot != Swag.U32.Max
+                {
+                    lighting.towardLight = vector3Of(-.lightGrid.gpuLights[.lightGrid.directional[slot]].direction)
+                }
+            }
         }
-        else
+        else if not .settings.volumetricFog.inscattering.enabled
         {
             let headlight = Vector3{d.frame.lightDirection.x, d.frame.lightDirection.y, d.frame.lightDirection.z}
             lighting.towardLight   = headlight

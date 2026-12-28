@@ -4,9 +4,9 @@
 // The push constants of the copy of the opaque color.
 struct OpaqueCopyPush
 {
-    color:       u32       // Resolved scene color.
-    destination: u32       // Image of the copy.
-    size:        U32x2     // Texels of the frame.
+    color:       Sampled     // Resolved scene color.
+    destination: Texels!{.Rgba16F}     // Image of the copy.
+    size:        U32x2       // Texels of the frame.
 }
 
 // Copies the resolved scene color before the transparent pass, so that the temporal anti-aliasing can tell the pixels that
@@ -24,5 +24,5 @@ func copyOpaque(push: OpaqueCopyPush)
     }
 
     let at = cast(S32x2, id)
-    Swag.Gpu.store(imageAt!{.Rgba16F}(push.destination), at, fetchTexel(push.color, at))
+    Swag.Gpu.store(push.destination.image(), at, push.color.fetch(at))
 }

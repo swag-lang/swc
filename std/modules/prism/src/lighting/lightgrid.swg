@@ -552,6 +552,7 @@ internal impl LightGrid
             kind: cast(u32, light.kind) | (light.twoSided ? 0x100 : 0) | scattering,
             intensity: vectorOf(light.radiance),
             shadow: Shading.NoShadowView,
+            shadows: [light.bakedShadowKey << 8, 0],
             cone: [light.spotScale, light.spotOffset],
             axisX: [light.axisX.x, light.axisX.y, light.axisX.z, light.extentX],
             axisY: [light.axisY.x, light.axisY.y, light.axisY.z, light.extentY]}

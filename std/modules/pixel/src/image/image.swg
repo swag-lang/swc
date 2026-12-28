@@ -453,6 +453,42 @@ impl Image
         return result
     }
 
+    // Converts an owned GPU readback in RGBA8, sRGB RGBA8 or RGBA32F to an image.
+    //
+    // Samples keep their native encoding. Pass `bottomUp` for rows already ordered like a
+    // [[Pixel.Image]], such as a [[Gpu.IDevice.readTargetTexels]] result. They are adopted
+    // without copying. Top-first rows, such as a [[Gpu.IDevice.readTextureTexels]] result,
+    // are reversed. Fails if the format, geometry or byte count cannot form a packed image.
+    func fromTexelReadback(readback: #move Gpu.TexelReadback, bottomUp: bool)->Image fail
+    {
+        var format: PixelFormat
+        switch readback.format
+        {
+        case .Rgba8, .Rgba8Srgb: format = .RGBA8
+        case .Rgba32Float:       format = .RGBAF32
+        default: fail Errors.BadParameterError{"the readback format has no packed RGBA image representation"}
+        }
+
+        let rowBytes = cast(u64, readback.width) * readback.format.bytesPerTexel()
+        if not readback.width or
+           not readback.height or
+           rowBytes > Swag.S32.Max or
+           readback.height > Swag.S32.Max or
+           readback.bytes.count != rowBytes * readback.height
+        {
+            fail Errors.BadParameterError{"the readback bytes do not match a packed image"}
+        }
+
+        var image = describe(cast(s32, readback.width), cast(s32, readback.height), format)
+        image.pixels = #move readback.bytes
+        if bottomUp
+        {
+            return image
+        }
+
+        return image.flipped()
+    }
+
     // Describes a packed image without allocating pixel storage.
     //
     // Use this to return geometry from an [[Pixel.IImageDecoder]] when pixel decoding is disabled.

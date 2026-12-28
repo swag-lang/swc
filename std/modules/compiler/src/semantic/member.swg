@@ -296,13 +296,13 @@ func followPointer(body: *Body, value: Operand, node: NodeId)->Operand
         return body.reject(.SemaErrNullableMemberAccess, isAccess ? body.tree().slot(node, 0) : node, {"type", body.program.typeName(value.type)})
     }
 
-    completeType(body.program, record.element)
     return pointedBy(body, value, node)
 }
 
 // Returns the place a pointer refers to.
 func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
 {
+    completeType(body.program, body.typeOf(value.type).element)
     let record = body.typeOf(value.type)
     let flags  = record.flags & .Const ? OperandFlags.Zero : OperandFlags.Mutable
     if value.kind == .Data and not isShaderRecord(body.program, value.bits)

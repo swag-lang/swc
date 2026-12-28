@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Core, Pixel, Win32, Pixel.Ogl
+using Core, Pixel, Win32
 
 // Publish full paints, partial paints and native placements through the composition swap chain.
 #[Swag.TestTag("integration.host.windows")]
@@ -28,19 +28,18 @@ using Core, Pixel, Win32, Pixel.Ogl
     Swag.require(surface.paintArea < cast(u64, surface.rc.width) * cast(u64, surface.rc.height))
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
-    // Keep the swap chain on a partial update, then replace it at the committed size.
-    let chain = surface.composition.swapChain
+    // A partial update still presents, and a resize uses the committed client size.
     button.name.set("Repaint")
     button.invalidate()
     app.runFrame()
-    Swag.require(surface.composition.swapChain == chain and not surface.isDirty)
+    Swag.require(not surface.isDirty)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     surface.setPosition({60, 50, 420, 280})
     Swag.require(surface.position == {60, 50, 420, 280})
     Swag.require(not surface.presentedFrame)
     app.runFrame()
-    Swag.require(surface.composition.width == 420 and surface.composition.height == 280)
+    Swag.require(surface.rc.width == 420 and surface.rc.height == 280)
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     var bounds: RECT
@@ -51,12 +50,16 @@ using Core, Pixel, Win32, Pixel.Ogl
     Swag.require(expect Testing.verifyNativePresentation(surface))
 
     // A failed submission schedules a complete repaint and leaves the previous frame visible.
+    var other: RenderCpu
+    let foreignRenderer: IRenderer = ref other
+    var foreign = foreignRenderer.addImage(Image.create(1, 1, .RGBA8))
+    defer foreignRenderer.removeTexture(ref foreign)
     var inject = true
-    surface.wnd.view.hookOnEvent = func|ref inject|(_, evt)->bool
+    surface.wnd.view.hookOnEvent = func|ref inject, ref foreign|(_, evt)->bool
     {
-        if inject and evt is PaintEvent
+        if evt is PaintEvent as paint where inject
         {
-            glScissor(0, 0, 1, -1)
+            paint.paintContext.painter.drawTexture({0, 0, 1, 1}, foreign)
             inject = false
         }
 

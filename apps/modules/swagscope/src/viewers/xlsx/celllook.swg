@@ -279,7 +279,7 @@ impl CellLook
     {
         for edge, index in .edges where edge.width > 0 and (mask & (1_u32 << index))
         {
-            var first, last: Math.Point
+            var first, last: Math.Vector2
             switch index
             {
             case 0: first = {rect.x, rect.y}

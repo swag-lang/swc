@@ -275,6 +275,18 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     after[0] = moved
     requirePrevious(ref device, ref renderer, after)
 
+    // Another instance in the slot has no older place: its record says so for the frame, then gives its place.
+    world.remove(grid[3])
+    let other = world.add(world.meshes[0], Matrix4x4.createTranslation({0, 2, 0}))
+    Swag.require(other.slot == grid[3].slot)
+    expect renderer.render(ref world, camera, target, {})
+    after[3] = world.transforms[3]
+    var fresh = after
+    fresh[3].m[3, 3] = 0
+    requirePrevious(ref device, ref renderer, fresh)
+    expect renderer.render(ref world, camera, target, {})
+    requirePrevious(ref device, ref renderer, after)
+
     // With the instances culled on the GPU, the G-buffer pass draws them indirectly too.
     renderer.settings.gpuCulling = true
     expect renderer.render(ref world, camera, target, {})
@@ -760,4 +772,44 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(GpuCullBuffer.grownWords(gpu, 4000) == 6000)
     Swag.require(GpuCullBuffer.grownWords(gpu, largest - 8) == largest)
     Swag.require(GpuCullBuffer.grownWords(gpu, largest + 8) == largest + 8)
+}
+
+// A decision between the clusters and the classic level of a draw belongs to its instance, and leaves once nothing asks for it.
+#test
+{
+    var world: RenderWorld
+    var scene = screenCube()
+    world.extract(ref scene)
+    var held = world.add(0, Matrix4x4.createIdentity())
+    let item = DrawItem{instance: held.slot, primitive: 3}
+    var gates: ClusterGates
+
+    func entryOf(world: *const RenderWorld, item: DrawItem, view: u64)->ClusterGateEntry
+        =>
+    {{item.id(), view}, 100, item.instance, world.generations[item.instance]}
+
+    let early = entryOf(ref world, item, 0)
+    Swag.require(gates.draws(ref world, item, 0))
+    gates.keep(ref world, early, false)
+    Swag.require(not gates.draws(ref world, item, 0) and gates.draws(ref world, item, 1))
+
+    // The next instance of the slot decides for itself, whatever the frame in flight measured.
+    world.remove(held)
+    held = world.add(0, Matrix4x4.createIdentity())
+    Swag.require(held.slot == item.instance)
+    Swag.require(gates.draws(ref world, item, 0))
+    gates.keep(ref world, early, false)
+    Swag.require(gates.draws(ref world, item, 0))
+    gates.keep(ref world, entryOf(ref world, item, 0), false)
+    Swag.require(not gates.draws(ref world, item, 0))
+
+    // Views that come and go do not add up, and the draw still in use keeps its decision.
+    for frame in 20000
+    {
+        gates.keep(ref world, entryOf(ref world, item, frame + 1), true)
+        gates.endFeedback()
+        Swag.require(not gates.draws(ref world, item, 0))
+    }
+
+    Swag.require(gates.items.count < 4 * ClusterGates.MaxAge)
 }

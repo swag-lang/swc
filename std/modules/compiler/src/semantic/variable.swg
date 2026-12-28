@@ -1131,6 +1131,12 @@ private func lentStruct(body: *Body, node: NodeId)->u32
         return 0
     }
 
+    // No code calls a shader: what its parameters show belongs to the device.
+    if body.function != NoValue and hasAttribute(body.program, ref body.program.function(body.function).attributes, "Shader")
+    {
+        return 0
+    }
+
     // A function has its own copy of an array, but a macro only has the one of its caller.
     let kind    = body.kindOf(body.locals[local - 1].value.type)
     let isArray = kind == .Array and

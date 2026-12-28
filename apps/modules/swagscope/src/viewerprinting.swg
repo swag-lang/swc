@@ -198,17 +198,7 @@ func renderViewerForPrint(view: *Wnd, surface: *Surface)->Image fail
 
     let renderer = surface.app.renderer
     renderer.begin(surface.renderingContext())
-    defer
-    {
-        if renderer is RenderOgl as ogl
-        {
-            ogl.finishFrameWithoutPresent()
-        }
-        else
-        {
-            renderer.end()
-        }
-    }
+    defer renderer.end()
 
     var target = renderer.createRenderTarget(width, height)
     if not target.colorBuffer.isValid()

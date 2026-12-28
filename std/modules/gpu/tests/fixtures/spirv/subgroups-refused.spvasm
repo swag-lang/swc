@@ -1,0 +1,51 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 25
+
+               OpCapability Shader
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformClustered
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %10 %14
+               OpExecutionMode %4 LocalSize 8 1 1
+               OpSource GLSL 460
+               OpSourceExtension "GL_KHR_shader_subgroup_basic"
+               OpSourceExtension "GL_KHR_shader_subgroup_clustered"
+               OpName %4 "main"
+               OpName %8 "Out"
+               OpMemberName %8 0 "r"
+               OpName %10 "outb"
+               OpName %14 "gl_LocalInvocationIndex"
+               OpDecorate %7 ArrayStride 4
+               OpDecorate %8 Block
+               OpMemberDecorate %8 0 Offset 0
+               OpDecorate %10 Binding 1
+               OpDecorate %10 DescriptorSet 0
+               OpDecorate %14 BuiltIn LocalInvocationIndex
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpTypeRuntimeArray %6
+          %8 = OpTypeStruct %7
+          %9 = OpTypePointer StorageBuffer %8
+         %10 = OpVariable %9 StorageBuffer
+         %11 = OpTypeInt 32 1
+         %12 = OpConstant %11 0
+         %13 = OpTypePointer Input %6
+         %14 = OpVariable %13 Input
+         %17 = OpConstant %6 8
+         %18 = OpConstant %6 3
+         %20 = OpTypePointer StorageBuffer %6
+         %22 = OpTypeVector %6 3
+         %23 = OpConstant %6 1
+         %24 = OpConstantComposite %22 %17 %23 %23
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %15 = OpLoad %6 %14
+         %16 = OpLoad %6 %14
+         %19 = OpGroupNonUniformIAdd %6 %18 ClusteredReduce %16 %17
+         %21 = OpAccessChain %20 %10 %12 %15
+               OpStore %21 %19
+               OpReturn
+               OpFunctionEnd

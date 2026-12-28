@@ -55,8 +55,8 @@ func skyImage(sunAzimuth: f32)->Pixel.Image
 // Requires two levels of textures to hold the same texels, bit for bit.
 func requireSameTexels(gpu: IDevice, left, right: TextureView)
 {
-    let a = expect gpu.readTexture(left)
-    let b = expect gpu.readTexture(right)
+    let a = expect Prism.readTexture(gpu, left)
+    let b = expect Prism.readTexture(gpu, right)
     Swag.require(a.width == b.width and a.height == b.height and a.pixels.count == b.pixels.count)
     Swag.require(Memory.compare(unwrap a.pixels.buffer, unwrap b.pixels.buffer, a.pixels.count) == 0, "a cached texture differs from the baked one")
 }
@@ -263,7 +263,7 @@ func rewriteFile(path: string, change: func||(*Array!{u8}))
         Swag.require(renderer.environments.count == 1)
         let stats = renderer.baker.cache.stats
         Swag.require(index == 0 ? (stats.reads == 0 and stats.writes == 2) : (stats.reads == 2 and stats.writes == 0))
-        images[index] = expect gpu.readTarget(target)
+        images[index] = expect Prism.readTarget(gpu, target)
     }
 
     Swag.require(Memory.compare(unwrap images[0].pixels.buffer, unwrap images[1].pixels.buffer, images[0].pixels.count) == 0)

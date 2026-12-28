@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 #test
 {
@@ -23,7 +23,7 @@ struct RecordedDraw
     pipeline:   u32                        // Pipeline id.
     vertices:   u32                        // Vertex buffer id.
     stride:     u32                        // Bytes between two vertices.
-    constants:  Shading.ForwardPush           // Push constants of the draw.
+    constants:  Shading.ForwardPush        // Push constants of the draw.
     textures:   [TextureSlotCount] u32     // Texture id of each map of its material, zero for none; filled by `recordedDraws`.
     samplers:   [TextureSlotCount] u32     // Sampler id read with each texture.
     indexCount: u32                        // Indices drawn.
@@ -817,7 +817,7 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
         Memory.copy(ref levels, (unwrap passes[2].uniforms.buffer) + command.dataOffset, #sizeof(Shading.DownsamplePush))
     }
 
-    Swag.require(levels.second != 0 and levels.third != 0 and levels.second != levels.third)
+    Swag.require(levels.second.exists() and levels.third.exists() and levels.second != levels.third)
 
     // The frame record of the transparent pass names the copy and a sampler in the tables.
     var record: Shading.FrameConstants
@@ -1650,8 +1650,7 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     published.reserveReadback()
     published.current.request.serial = 1
     published.startReadback(ref view, gpu, target)
-    published.notifier.failure = .VK_ERROR_DEVICE_LOST
-    published.notifier.failed.raise()
+    published.notifier.indicateFailure(.VK_ERROR_DEVICE_LOST)
     published.publishReady(ref view, gpu, ref profiler)
     let failure = view.status().failure
     Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)

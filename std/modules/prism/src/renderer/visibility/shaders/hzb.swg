@@ -4,17 +4,17 @@
 // The push constants of the hierarchical depth.
 struct HzbPush
 {
-    view:        u32         // Record of the view buffer.
-    depth:       u32         // Depth of the G-buffer, sampled; read by the first level.
-    source:      u32         // Image of the level below; read by the other levels.
-    destination: [4] u32     // Images of consecutive output levels.
-    linear:      u32         // Image of the linear depth, written by the first level; for the culling, the 64-bit visibility buffer, zero for none.
-    level:       u32         // First level built.
-    levels:      u32         // Number of levels to write.
-    sourceSize:  U32x2       // Texels of what the level reduces.
-    size:        U32x2       // Texels of the level built.
-    samples:     u32         // For the culling, samples of each pixel of the depth.
-    sampler:     u32         // Not read.
+    view:        ConstElements!{ScreenView}     // Record of the view buffer.
+    depth:       u32                 // Depth of the G-buffer, sampled; read by the first level.
+    source:      Texels!{.Rg32F}     // Image of the level below; read by the other levels.
+    destination: [4] u32             // Images of consecutive output levels.
+    linear:      u32                 // Image of the linear depth, written by the first level; for the culling, the 64-bit visibility buffer, zero for none.
+    level:       u32                 // First level built.
+    levels:      u32                 // Number of levels to write.
+    sourceSize:  U32x2               // Texels of what the level reduces.
+    size:        U32x2               // Texels of the level built.
+    samples:     u32                 // For the culling, samples of each pixel of the depth.
+    sampler:     u32                 // Not read.
 }
 
 private groupshared var HzbTile: [8] [8] F32x2
@@ -91,7 +91,7 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
                 let view   = screenView(push.view)
                 let first  = cell * 2
                 let uv     = cast(F32x2, Swag.min(first + 1, extent)) * view.viewport.zw
-                let depths = Swag.Gpu.gather(textureAt(push.depth), samplerAt(view.samplers.x), uv).wzxy
+                let depths = Swag.Gpu.gather(textureAt(push.depth), view.nearest().sampler(), uv).wzxy
                 reduced = [Swag.vecReduceMin(depths), Swag.vecReduceMax(depths)]
                 for i in 4_s32
                 {
@@ -107,7 +107,7 @@ func reduceDepth!{IsCulling: bool}(push: HzbPush)
         {
             for i in 4_s32
             {
-                let below = Swag.Gpu.load(imageAt!{.Rg32F}(push.source), Swag.min(cell * 2 + cornerOf(i), last)).xy
+                let below = Swag.Gpu.load(push.source.image(), Swag.min(cell * 2 + cornerOf(i), last)).xy
                 reduced = covering(reduced, below)
             }
         }

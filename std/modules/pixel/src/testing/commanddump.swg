@@ -21,8 +21,8 @@ enum DumpLevel
 // The result is meant to be stored as a golden file and compared verbatim, so every value that
 // is not reproducible across runs or machines is normalized away:
 //
-// - Texture handles, font and render target addresses, and shader uniform locations are replaced
-//   by 'tex#N', 'font#N', 'rt#N', 'shader#N' and 'p#N' indices assigned in first-use order.
+// - Texture handles and font and render target addresses use 'tex#N', 'font#N', and 'rt#N'
+//   indices assigned in first-use order.
 // - Font labels keep only the file name of the underlying typeface, never its directory.
 // - Floating point values are rounded to three decimals and printed without an exponent.
 //
@@ -123,8 +123,6 @@ private
         textures: Array!{TextureHandle}
         fonts:    Array!{maybe *const Font}
         targets:  Array!{maybe *const RenderTarget}
-        shaders:  Array!{maybe *const ShaderBase}
-        params:   Array!{ShaderParamHandle}
     }
 
     impl CommandDump
@@ -175,35 +173,6 @@ private
             let idx = .targets.count - 1
             .legend.appendFormat("# rt#% %x%\n", idx, target.colorBuffer.width, target.colorBuffer.height)
             return Format.toString("rt#%", idx)
-        }
-
-        mtd shaderRef(shader: maybe *const ShaderBase)->String
-        {
-            if not shader
-            {
-                return String.from("none")
-            }
-
-            for it, idx in .shaders where it == shader
-            {
-                return Format.toString("shader#%", idx)
-            }
-
-            .shaders.add(shader)
-            return Format.toString("shader#%", .shaders.count - 1)
-        }
-
-        // A shader parameter handle is a uniform location assigned by the driver at link time,
-        // so it is remapped like any other opaque handle.
-        mtd paramRef(param: ShaderParamHandle)->String
-        {
-            for it, idx in .params where it == param
-            {
-                return Format.toString("p#%", idx)
-            }
-
-            .params.add(param)
-            return Format.toString("p#%", .params.count - 1)
         }
 
         mtd run(painter: *const Painter)
@@ -271,20 +240,6 @@ private
 
             case .SetDefaultShader:
                 .body.appendFormat(" % axis=% radius=% factor=%", fmtEnum(cmd.defaultShader.id), cmd.defaultShader.axis, fmtF(cmd.defaultShader.radius), cmd.defaultShader.factor)
-
-            case .SetShader:
-                .body.appendFormat(" %", .shaderRef(cmd.shader.shader))
-
-            case .SetShaderParam:
-                .body.appendFormat(" % %=", .paramRef(cmd.shaderParam.param), cmd.shaderParam.type.name)
-                if cmd.shaderParam.type == s32
-                {
-                    .body.appendFormat("%", cmd.shaderParam._s32)
-                }
-                else
-                {
-                    .body += fmtF(cmd.shaderParam._f32)
-                }
 
             case .SetFontEffect:
                 .dumpFontEffect(ref cmd.fontEffect)

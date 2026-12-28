@@ -1075,7 +1075,7 @@ private impl ShadowMaps
         if count
         {
             grid.gpuLights[light].shadow    = first
-            grid.gpuLights[light].shadows.x = count
+            grid.gpuLights[light].shadows.x |= count
             grid.header.directional[slot].y = first
             grid.header.directional[slot].z = count
         }
@@ -1140,7 +1140,7 @@ private impl ShadowMaps
 
             let light = grid.localLights[request.bound]
             grid.gpuLights[light].shadow    = first
-            grid.gpuLights[light].shadows.x = views
+            grid.gpuLights[light].shadows.x |= views
             if record.kind != .Spot
             {
                 grid.gpuLights[light].shadows.y = faces

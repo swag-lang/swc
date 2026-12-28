@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Tolerance of the floating-point comparisons of the tests.
 const Tolerance = 0.0001_f32
@@ -195,7 +195,7 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
 // is exact.
 //
 // The devices of a process take turns on one native device and keep its pipelines, which are most
-// of the cost of a test: see [[Vulkan.SharedGpu]]. A test of the opening, the closing or the shader
+// of the cost of a test: see [[Gpu.Vulkan.SharedGpu]]. A test of the opening, the closing or the shader
 // cache of a device calls [[Prism.VulkanDevice.open]].
 func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shaderFallbacks: false})->*Prism.VulkanDevice
 {
@@ -206,7 +206,7 @@ func openTestDevice(options: Prism.VulkanDeviceOptions = {validation: true, shad
         opened.cacheDirectory = directory
     }
 
-    return expect Prism.VulkanDevice.openObserved(opened, rendererStageCompiler(), null, loader: Vulkan.Loader.sharing())
+    return expect openObservedVulkanDevice(opened, null, loader: sharedGpuLoader())
 }
 
 var g_TestShaderDirectory: String

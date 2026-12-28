@@ -2468,7 +2468,7 @@ impl ViewerWindow
             {
                 .workspace!.closeComparisonSheet()
             }
-            else if .infoSheet.isLocallyVisible() and not .infoSheet.docked
+            else if .infoSheet.isLocallyVisible() and .informationFloats()
             {
                 .keepInformation(false)
                 .closeInformation()
@@ -2915,6 +2915,11 @@ impl ViewerWindow
     // pane beside the work, and stays until its own key closes it.
     mtd informationFloats()->bool
     {
+        if .sharedInformation()
+        {
+            return .workspace!.inspectorLane() == 0
+        }
+
         if .infoSheet.isLocallyVisible() and not .infoSheet.docked
         {
             return true
@@ -2980,6 +2985,11 @@ impl ViewerWindow
     // Opens the sheet of readings on what the window shows.
     mtd openInformation()
     {
+        if .shortSearch() and not .docksInformation()
+        {
+            .hideSearch()
+        }
+
         .placeInformation()
         .refreshInformation()
         .infoSheet.open()
@@ -2999,7 +3009,7 @@ impl ViewerWindow
     {
         // The lane takes one panel: the information closes the one of the viewer.
         let side = .currentSidePanelButton
-        if open and .infoSheet.docked and side and side.id != OutlineToggleId and side.isChecked
+        if open and .infoSheet.docked and not .sharedInformation() and side and side.id != OutlineToggleId and side.isChecked
         {
             side.setChecked(false)
             side.sigCheckedChanged.call(side)
@@ -3016,7 +3026,11 @@ impl ViewerWindow
             .information.stop()
         }
 
-        .layoutSearchBar()
+        .layoutFloatingParts()
+        if .workspace and .isWorkspaceActive() and (.sharesTools() or .workspace.inspector.isLocallyVisible())
+        {
+            .workspace.layoutScene()
+        }
     }
 
     // Describes what the window shows in the information sheet: the open file, or the item chosen

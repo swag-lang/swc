@@ -1,0 +1,158 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 122
+
+               OpCapability Shader
+               OpCapability Sampled1D
+               OpCapability ImageQuery
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %4 "main" %9 %13 %16 %27 %52 %68 %82 %106
+               OpExecutionMode %4 OriginUpperLeft
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %9 "sampled"
+               OpName %13 "line"
+               OpName %16 "where"
+               OpName %27 "lines"
+               OpName %52 "lod"
+               OpName %68 "depths"
+               OpName %82 "fetched"
+               OpName %106 "sizes"
+               OpDecorate %9 Location 0
+               OpDecorate %13 Binding 0
+               OpDecorate %13 DescriptorSet 0
+               OpDecorate %16 Location 0
+               OpDecorate %27 Binding 1
+               OpDecorate %27 DescriptorSet 0
+               OpDecorate %52 Location 1
+               OpDecorate %68 Binding 2
+               OpDecorate %68 DescriptorSet 0
+               OpDecorate %82 Location 2
+               OpDecorate %106 Location 3
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeVector %6 4
+          %8 = OpTypePointer Output %7
+          %9 = OpVariable %8 Output
+         %10 = OpTypeImage %6 1D 0 0 0 1 Unknown
+         %11 = OpTypeSampledImage %10
+         %12 = OpTypePointer UniformConstant %11
+         %13 = OpVariable %12 UniformConstant
+         %15 = OpTypePointer Input %7
+         %16 = OpVariable %15 Input
+         %17 = OpTypeInt 32 0
+         %18 = OpConstant %17 0
+         %19 = OpTypePointer Input %6
+         %24 = OpTypeImage %6 1D 0 1 0 1 Unknown
+         %25 = OpTypeSampledImage %24
+         %26 = OpTypePointer UniformConstant %25
+         %27 = OpVariable %26 UniformConstant
+         %31 = OpConstant %6 1
+         %32 = OpTypeVector %6 2
+         %39 = OpTypeInt 32 1
+         %40 = OpConstant %39 1
+         %46 = OpConstant %6 2
+         %52 = OpVariable %8 Output
+         %61 = OpConstant %6 0.5
+         %62 = OpConstant %6 0
+         %65 = OpTypeImage %6 1D 1 0 0 1 Unknown
+         %66 = OpTypeSampledImage %65
+         %67 = OpTypePointer UniformConstant %66
+         %68 = OpVariable %67 UniformConstant
+         %72 = OpTypeVector %6 3
+         %82 = OpVariable %8 Output
+         %84 = OpConstant %39 2
+         %85 = OpConstant %39 0
+         %90 = OpTypeVector %39 2
+         %91 = OpConstant %39 3
+         %92 = OpConstantComposite %90 %91 %40
+        %101 = OpConstant %39 4
+        %106 = OpVariable %8 Output
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %14 = OpLoad %11 %13
+         %20 = OpAccessChain %19 %16 %18
+         %21 = OpLoad %6 %20
+         %22 = OpImageSampleImplicitLod %7 %14 %21
+         %23 = OpCompositeExtract %6 %22 0
+         %28 = OpLoad %25 %27
+         %29 = OpAccessChain %19 %16 %18
+         %30 = OpLoad %6 %29
+         %33 = OpCompositeConstruct %32 %30 %31
+         %34 = OpImageSampleImplicitLod %7 %28 %33
+         %35 = OpCompositeExtract %6 %34 0
+         %36 = OpLoad %11 %13
+         %37 = OpAccessChain %19 %16 %18
+         %38 = OpLoad %6 %37
+         %41 = OpImageSampleImplicitLod %7 %36 %38 ConstOffset %40
+         %42 = OpCompositeExtract %6 %41 0
+         %43 = OpLoad %11 %13
+         %44 = OpAccessChain %19 %16 %18
+         %45 = OpLoad %6 %44
+         %47 = OpFMul %6 %45 %46
+         %48 = OpCompositeConstruct %32 %47 %46
+         %49 = OpImageSampleProjImplicitLod %7 %43 %48
+         %50 = OpCompositeExtract %6 %49 0
+         %51 = OpCompositeConstruct %7 %23 %35 %42 %50
+               OpStore %9 %51
+         %53 = OpLoad %11 %13
+         %54 = OpAccessChain %19 %16 %18
+         %55 = OpLoad %6 %54
+         %56 = OpImageSampleExplicitLod %7 %53 %55 Lod %31
+         %57 = OpCompositeExtract %6 %56 0
+         %58 = OpLoad %11 %13
+         %59 = OpAccessChain %19 %16 %18
+         %60 = OpLoad %6 %59
+         %63 = OpImageSampleExplicitLod %7 %58 %60 Grad %61 %62
+         %64 = OpCompositeExtract %6 %63 0
+         %69 = OpLoad %66 %68
+         %70 = OpAccessChain %19 %16 %18
+         %71 = OpLoad %6 %70
+         %73 = OpCompositeConstruct %72 %71 %62 %61
+         %74 = OpCompositeExtract %6 %73 2
+         %75 = OpImageSampleDrefImplicitLod %6 %69 %73 %74
+         %76 = OpLoad %11 %13
+         %77 = OpAccessChain %19 %16 %18
+         %78 = OpLoad %6 %77
+         %79 = OpImageQueryLod %32 %76 %78
+         %80 = OpCompositeExtract %6 %79 0
+         %81 = OpCompositeConstruct %7 %57 %64 %75 %80
+               OpStore %52 %81
+         %83 = OpLoad %11 %13
+         %86 = OpImage %10 %83
+         %87 = OpImageFetch %7 %86 %84 Lod %85
+         %88 = OpCompositeExtract %6 %87 0
+         %89 = OpLoad %25 %27
+         %93 = OpImage %24 %89
+         %94 = OpImageFetch %7 %93 %92 Lod %85
+         %95 = OpCompositeExtract %6 %94 0
+         %96 = OpLoad %11 %13
+         %97 = OpImage %10 %96
+         %98 = OpImageFetch %7 %97 %40 Lod %40
+         %99 = OpCompositeExtract %6 %98 0
+        %100 = OpLoad %11 %13
+        %102 = OpImage %10 %100
+        %103 = OpImageFetch %7 %102 %101 Lod %85
+        %104 = OpCompositeExtract %6 %103 0
+        %105 = OpCompositeConstruct %7 %88 %95 %99 %104
+               OpStore %82 %105
+        %107 = OpLoad %11 %13
+        %108 = OpImage %10 %107
+        %109 = OpImageQuerySizeLod %39 %108 %85
+        %110 = OpConvertSToF %6 %109
+        %111 = OpLoad %25 %27
+        %112 = OpImage %24 %111
+        %113 = OpImageQuerySizeLod %90 %112 %85
+        %114 = OpConvertSToF %32 %113
+        %115 = OpLoad %11 %13
+        %116 = OpImage %10 %115
+        %117 = OpImageQueryLevels %39 %116
+        %118 = OpConvertSToF %6 %117
+        %119 = OpCompositeExtract %6 %114 0
+        %120 = OpCompositeExtract %6 %114 1
+        %121 = OpCompositeConstruct %7 %110 %119 %120 %118
+               OpStore %106 %121
+               OpReturn
+               OpFunctionEnd

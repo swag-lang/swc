@@ -188,6 +188,30 @@ impl MeshClusterDag
 
     mtd const root()->u32 => cast(u32, .groups.count - 1)
 
+    // Whether a pack describing `other` holds the pages of this hierarchy, each under the same resource.
+    mtd const isSame(other: *const MeshClusterDag)->bool
+    {
+        if .groups.count != other.groups.count or .clusters.count != other.clusters.count
+        {
+            return false
+        }
+
+        for ref cluster, number in .clusters
+        {
+            let same = ref other.clusters[number]
+            if cluster.source != same.source or
+               cluster.group != same.group or
+               cluster.indexCount != same.indexCount or
+               cluster.resource != same.resource or
+               cluster.bytes != same.bytes
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     mtd const parentsOf(group: u32)->[..] const u32
     {
         let entry = .groups[group]
@@ -616,7 +640,6 @@ private impl Renderer
         if streamed.clusters.isEmpty() or
            not streamed.pack or
            streamed.clustersFailed or
-           streamed.priority <= 0 or
            .materials[.primitives[item.primitive].material].transparent
         {
             return false
@@ -907,7 +930,10 @@ private impl Renderer
             let cluster = ref mesh.clusters.clusters[load.cluster]
             load.load       = false
             cluster.planned = false
-            if mesh.stage == .Dormant or not mesh.pack or mesh.clustersFailed or mesh.priority <= 0
+            if mesh.stage == .Dormant or
+               not mesh.pack or
+               mesh.clustersFailed or
+               (mesh.priority <= 0 and not cluster.resident)
             {
                 .dropMeshCluster(streaming, ref mesh.clusters, load.cluster)
                 continue
@@ -982,13 +1008,22 @@ private impl Renderer
                 continue
             }
 
+            // Retiring a cluster that holds nothing costs nothing. Kept, it would be read once the budget has room.
+            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
+            if not live
+            {
+                cluster.planned = false
+                continue
+            }
+
             let deferred = streaming.planner and (dropped >= 32 or clock.elapsedMicroseconds() >= 500)
 
             // A cached shadow page issues no new cut. Keep its outstanding reads through
             // gaps in feedback so the next arrival can invalidate and refine the page.
             // Retained work ranks after fresh demand and still obeys the memory budget.
-            let live = cluster.resident or cluster.request.isValid() or cluster.uploadSequence != 0
-            if deferred or (live and streaming.plans - cluster.needed < streaming.retention)
+            // A paused mesh reads nothing again: its resident pages stay while the budget holds them.
+            let paused = cluster.resident and streaming.meshes[load.mesh].priority <= 0
+            if deferred or paused or streaming.plans - cluster.needed < streaming.retention
             {
                 streaming.clusterDemand.add(load)
                 cluster.wanted = true
@@ -1095,7 +1130,9 @@ private impl Renderer
         {
             // The coarse cut can draw before publication, while the pack still names its old
             // generation. Wait for the replacement index before requesting any more pages.
-            if mesh.packless or mesh.awaitingClusters or (mesh.stage != .Levels and mesh.stage != .Resident)
+            if mesh.packless or
+               mesh.awaitingClusters or
+               (mesh.stage != .Levels and mesh.stage != .Resident)
             {
                 return
             }
@@ -1110,8 +1147,9 @@ private impl Renderer
         case .Failed:
             if not streaming.keepEvictedLevels(load.mesh)
             {
-                mesh.clustersFailed = true
+                streaming.clusterReadFailed(mesh, load.cluster, cluster.request)
             }
+
             .dropMeshCluster(streaming, dag, load.cluster)
 
         case .Ready:
@@ -1174,7 +1212,7 @@ private impl Renderer
             return
         }
 
-        if .device is VulkanDevice as device where device.captureTransfers
+        if .device is VulkanDevice as device where device.capturesTransfers()
         {
             if not device.canQueueStreamTransfer()
             {
@@ -1183,7 +1221,7 @@ private impl Renderer
 
             try keepStreamRead(device, ref streaming.loader, cluster.request)
             cluster.place = try .clusterPages.place(.device, data)
-            cluster.uploadSequence = device.streamDraft!.sequence
+            cluster.uploadSequence = device.transferSequence()
             return
         }
 
@@ -1210,6 +1248,11 @@ private impl Renderer
         .meshLevelBytes           += cluster.place.bytes
         streaming.bytes           += cluster.bytes
         cluster.resident          = true
+        if number == mesh.clusterFailed
+        {
+            mesh.clusterFailures = 0
+        }
+
         dag.residency             += 1
         streaming.residentRegions += 1
         streaming.loadedRegions   += 1

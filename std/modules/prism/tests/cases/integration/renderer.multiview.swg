@@ -51,7 +51,7 @@ using Core.Math, Core
         expect renderer.composeViews(display, layout, {0, 0, 1, 1})
     }
 
-    let image   = expect gpu.readTarget(display)
+    let image   = expect Prism.readTarget(gpu, display)
     let monitor = image.pixelColor(18, 14)
     let player  = image.pixelColor(52, 14)
     Swag.require(Math.abs(cast(s32, monitor.g) - 166) <= 2 and monitor.r < 25 and monitor.b < 45)
@@ -104,10 +104,10 @@ using Core.Math, Core
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
-    let baseline = expect gpu.readTarget(first)
+    let baseline = expect Prism.readTarget(gpu, first)
     Swag.require(baseline.pixelColor(32, 24).r > 100)
     for ref view in views
     {
@@ -118,49 +118,44 @@ using Core.Math, Core
     {
         expect renderer.renderViews(ref world, views)
         device.waitForShaderCooks()
-        device.swapCooked()
+        device.publishCompletedPipelines()
     }
 
     for view in views
     {
         Swag.require((unwrap renderer.stateOf(view.view)).gpuCulling.instanced)
-        let image = expect gpu.readTarget(view.target)
+        let image = expect Prism.readTarget(gpu, view.target)
         Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
     }
 
-    var pyramid: maybe *VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "hzb.comp" and job.built
-    {
-        pyramid = job
-        break
-    }
+    let pyramid = Gpu.Diagnostics.findBuiltCompute(device, "hzb.comp")
 
     settings.gpuCulling   = true
     settings.gpuOcclusion = true
     renderer.settings     = settings
-    let pending = unwrap pyramid
+    let pending = pyramid
     scope
     {
         // Leave the completed build queued while the frame adopts other prepared work.
-        let lanes = device.pipelineLaneLimit
-        device.pipelineLaneLimit = 0
-        pending.started = false
+        let lanes = device.pipelineConcurrency()
+        device.setPipelineConcurrency(0)
+        Gpu.Diagnostics.setComputeStarted(device, pending, false)
         defer
         {
-            pending.started = true
-            device.pipelineLaneLimit = lanes
+            Gpu.Diagnostics.setComputeStarted(device, pending, true)
+            device.setPipelineConcurrency(lanes)
         }
 
         expect renderer.render(ref world, camera, first, {})
         Swag.require(renderer.gpuCulling.instanced and not renderer.gpuCulling.occludes)
-        let image = expect gpu.readTarget(first)
+        let image = expect Prism.readTarget(gpu, first)
         Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
     }
 
     let before = device.stats()
     expect renderer.render(ref world, camera, first, {})
     Swag.require(renderer.gpuCulling.instanced and renderer.gpuCulling.occludes)
-    let image = expect gpu.readTarget(first)
+    let image = expect Prism.readTarget(gpu, first)
     Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
     let after = device.stats()
     Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
@@ -213,12 +208,12 @@ using Core.Math, Core
         {view: renderer.createView(), camera: camera, target: output, settings: settings, textures: texture}]
 
     expect renderer.renderViews(ref world, views)
-    let hardware = expect gpu.readTarget(output)
+    let hardware = expect Prism.readTarget(gpu, output)
     Swag.require(hardware.pixelColor(48, 32).g > 0)
 
     views[1].settings.softwareRaster = true
     expect renderer.renderViews(ref world, views)
-    let software = expect gpu.readTarget(output)
+    let software = expect Prism.readTarget(gpu, output)
     Swag.require(software.pixels.toSlice() == hardware.pixels.toSlice())
 
     var phases = 0_u32

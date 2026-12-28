@@ -4,14 +4,10 @@ using Core, Core.Math
 
 impl IRenderer for RenderCpu
 {
-    mtd const impl needsNativeWindow()->bool => false
-
-    mtd impl createContext(renderHandle: maybe *const void, width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
-        where result from renderHandle
+    mtd impl createContext(width, height: s32, _: maybe *RenderContext = null)->RenderContext fail
     {
-        Swag.assert(renderHandle == null, "CPU renderer contexts do not use a platform drawable")
         Swag.assert(width > 0 and height > 0, "renderer context dimensions must be positive")
-        return RenderContext{renderHandle, null, width, height}
+        return RenderContext{null, width, height}
     }
 
     mtd impl deleteContext(context: *RenderContext)
@@ -87,29 +83,10 @@ impl IRenderer for RenderCpu
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
     mtd impl addImage(view: *const HdrPlanarView)->Texture => .addImageImpl(view)
 
-    mtd impl releaseExternalImage(texture: Texture) fail
-    {
-        discard texture
-        fail RenderResourceError{"the CPU renderer cannot synchronize external GPU images"}
-    }
-
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
     mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .updateHdrImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
-
-    mtd impl importExternalImage(image: ExternalImage)->Texture fail
-    {
-        var owned = image
-        owned.close()
-        fail RenderResourceError{"the CPU renderer cannot import external GPU images"}
-    }
-
-    mtd impl acquireExternalImage(texture: Texture, _: bool = false) fail
-    {
-        discard texture
-        fail RenderResourceError{"the CPU renderer cannot synchronize external GPU images"}
-    }
 
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
 

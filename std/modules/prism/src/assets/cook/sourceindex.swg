@@ -58,14 +58,15 @@ struct SourceIndexStats
 #[Swag.NoCopy]
 struct SourceIndex
 {
-    mutex:     Mutex
-    entries:   HashTable!{String, SourceRecord}
+    mutex:      Mutex
+    entries:    HashTable!{String, SourceRecord}
     entryBytes: u64
     internal maxEntryBytes: u64 = 16 * 1024 * 1024
-    path:      String
-    racyTicks: u64
-    dirty:     bool
-    counters:  SourceIndexStats
+    path:       String
+    racyTicks:  u64
+    lastUse:    u64     // Recency of the last entry used.
+    dirty:      bool
+    counters:   SourceIndexStats
 }
 
 #[Swag.NoDoc]
@@ -73,7 +74,7 @@ struct SourceRecord
 {
     stamp:  SourceStamp
     digest: Hash.Md5.Digest
-    used:   u64  // In-memory recency. The on-disk order preserves it without changing version.
+    used:   u64     // In-memory recency. The on-disk order preserves it without changing version.
 }
 
 private struct SourceIndexOrder
@@ -165,10 +166,10 @@ impl SourceIndex
         {
             if Memory.compare(ref entry.value.stamp, ref stamp, #sizeof(SourceStamp)) == 0
             {
-                .counters.hits += 1
-                entry.value.used = cast(u64, Time.Timestamp.utcNow().ticks)
-                result.found   = true
-                result.digest  = entry.value.digest
+                .counters.hits   += 1
+                entry.value.used = .nextUse()
+                result.found     = true
+                result.digest    = entry.value.digest
             }
         }
 
@@ -189,16 +190,18 @@ impl SourceIndex
             {
                 .entries.remove(name)
                 .entryBytes -= entrySize(name)
-                .dirty = true
+                .dirty      = true
             }
+
             return
         }
 
-        .keep(name, {stamp, digest, hashedAt})
+        .keep(name, {stamp, digest, .nextUse()})
         if .entryBytes > .maxEntryBytes
         {
             .trim(.maxEntryBytes - .maxEntryBytes / 4)
         }
+
         .dirty = true
     }
 
@@ -279,9 +282,10 @@ impl SourceIndex
         {
             try Directory.create(directory, true)
         }
+
         let lockPath = String.join(.path.toString(), ".lock")
         var writer: File.FileStream
-        let started = monotonicMilliseconds()
+        let started  = monotonicMilliseconds()
         while not writer.isOpen()
         {
             writer = try tryLockLocalWriter(lockPath)
@@ -291,6 +295,7 @@ impl SourceIndex
                 {
                     fail Swag.SystemError{"the source index writer is busy"}
                 }
+
                 Threading.Thread.sleep(2_ms)
             }
         }
@@ -338,6 +343,13 @@ impl SourceIndex
 
 private impl SourceIndex
 {
+    // Returns the recency of an entry used now, above every other one even when the clock gives the same time twice.
+    mtd nextUse()->u64
+    {
+        .lastUse = Math.max(.lastUse + 1, cast(u64, Time.Timestamp.utcNow().ticks))
+        return .lastUse
+    }
+
     func entrySize(name: String)->u64
         => #sizeof(u32) + name.count + #sizeof(SourceStamp) + #sizeof(Hash.Md5.Digest)
 
@@ -347,6 +359,7 @@ private impl SourceIndex
         {
             .entryBytes += entrySize(name)
         }
+
         .entries.add(name, record)
     }
 
@@ -454,7 +467,7 @@ private impl SourceIndex
             let name   = try reader.take(size)
             let stamp  = try reader.value!{SourceStamp}()
             let digest = try reader.value!{Hash.Md5.Digest}()
-            let key = String.from(cast(string, name))
+            let key    = String.from(cast(string, name))
             if merge
             {
                 if let current = .entries.tryFind(key) where current.value.stamp.modified >= stamp.modified

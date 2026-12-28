@@ -112,6 +112,9 @@ struct Renderer
     clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
     clampEntry:                          Descriptor        // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
     baker:                               EnvironmentBaker
+    fallbackEnvironment:                 maybe *Environment
+    lightingFallbacks:                   bool = true
+    brdfRetryAt, studioRetryAt:          u64
     panoramaSelected:                    bool     // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
@@ -141,9 +144,12 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
-    topPending:                          bool                 // The top level of the traced scene was still preparing in the last traced frame.
-    defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
-    decalGrid:                           ElementArray         // World-space projection lists in material paint order.
+    topPending:                          bool             // The top level of the traced scene was still preparing in the last traced frame.
+    defaultEntry:                        Descriptor       // Sampler table entry of `defaultSampler`.
+    decalGrid:                           ElementArray     // World-space projection lists in material paint order.
+    bakedIrradianceTable:                BakedIrradianceTable
+    bakedLightVolume:                    BakedLightVolumeTable
+    reflectionCaptureTable:              ReflectionCaptureTable
     wetnessFields:                       ElementArray         // Wetness sources of the current view.
     wetnessLayout:                       Array!{Vector4}      // Uploaded rows of the wetness source table.
     wetnessScratch:                      Array!{Vector4}      // Rows assembled for the next view.
@@ -191,9 +197,10 @@ struct Renderer
     rayScene:                            RayScene                    // The uploaded scene for the traced passes, on devices with compute.
     cookCache:                           maybe *Cook.Cache           // Where cooked results are kept; null when nothing is.
     internal activity:                   maybe *ViewActivityLog
-    cooking:                             CookChoices             // What is cooked into `cookCache`.
+    cooking:                             CookChoices     // What is cooked into `cookCache`.
+    meshDecodeBudget:                    u64  = Cook.DefaultMemoryBudget
     deferredPipelines:                   maybe *VulkanDevice     // Builds material permutations off the render thread.
-    interactiveAccelerationWarmup:       bool                    // The view can present software-traced frames while Vulkan starts its builder.
+    interactiveAccelerationWarmup:       bool     // The view can present software-traced frames while Vulkan starts its builder.
     streamOnUpload:                      bool = true
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
@@ -204,6 +211,7 @@ struct Renderer
     profileCapture:                      maybe *ProfileSnapshot
     firstPresentation:                   maybe *const Swag.AtomicFlag
     streamFailure:                       Swag.Error
+    settledStreaming:                    u64     // [[Renderer.streamingState]] that a step without a scheduler left as it was, zero when it changed.
     streamPending:                       bool
     streamUploads:                       Array!{StreamingUpload}
     streamTrim:                          bool     // Base uploads were refused by the device memory ceiling.
@@ -259,6 +267,10 @@ impl Renderer
     // illumination, and no solar sky, shadows or screen-space lighting. The caller chooses the
     // camera and target. The first frame uses the studio unless an environment is set with
     // [[Prism.Renderer.setEnvironment]] or the solar sky is enabled.
+    //
+    // In [[Prism.RendererMode.Standard]], memory pressure can cause approximate reflectance,
+    // with the last usable environment or neutral lighting for the first frame. Rendering
+    // retries the requested table and automatic sky as memory becomes available.
     func create(device: IDevice, options: RendererOptions = {})->Renderer fail
     {
         let thumbnail = options.mode == .Thumbnail
@@ -284,9 +296,11 @@ impl Renderer
         let cooking = CookChoices{options.cook.textures and not thumbnail, options.cook.meshes and not thumbnail,
                                   options.cook.onDemand, options.cook.vulkanBc7 and not thumbnail}
         var result = Renderer{device: device,
-                              baker: try EnvironmentBaker.create(device, bakerOptions(options, cookCache)),
+                              baker: try EnvironmentBaker.create(device, bakerOptions(device, options, cookCache), allowApproximation: not thumbnail),
+                              lightingFallbacks: not thumbnail,
                               cookCache: cookCache,
                               cooking: cooking,
+                              meshDecodeBudget: options.cook.cookMemoryBudget,
                               streamOnUpload: options.streamOnUpload,
                               fixedFrameSeconds: fixedFrameSecondsOf(options.pacing),
                               frames: FrameRing.create(2),
@@ -313,7 +327,7 @@ impl Renderer
         result.copyPipeline    = try device.createPipeline(copyDesc())
 
         let features = device.features()
-        if device is VulkanDevice as vulkan where vulkan.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
+        if device is VulkanDevice as vulkan where shadersOf(vulkan).canCompile() and AlphaResources.supports(features, 1, 1)
         {
             try result.createAlphaPipelines()
         }
@@ -351,7 +365,7 @@ impl Renderer
     }
 
     // Returns the options of the environment baker of a renderer created with `options`.
-    internal func bakerOptions(options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
+    internal func bakerOptions(device: IDevice, options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
         where result from cache
     {
         var result: EnvironmentBakerOptions
@@ -361,10 +375,18 @@ impl Renderer
         {
             result.brdfTableSize = options.brdfTableSize
         }
+        else if device is CpuDevice
+        {
+            result.brdfTableSize = CpuBrdfTableSize
+        }
 
         if options.brdfTableSamples
         {
             result.brdfTableSamples = options.brdfTableSamples
+        }
+        else if device is CpuDevice
+        {
+            result.brdfTableSamples = CpuBrdfTableSamples
         }
 
         return result
@@ -531,6 +553,7 @@ impl Renderer
             Memory.delete(cached.environment)
         }
 
+        Memory.delete(.fallbackEnvironment)
         if let streaming = .imageStreaming
         {
             ImageStreaming.close(streaming)

@@ -369,13 +369,15 @@ private impl BranchFlattener
         reset(ref .rows, function.blocks.count, NoValue)
         .code.clear()
         .known.clear()
-        let count = function.values.count
+        let count  = function.values.count
+        let listed = function.arguments.count
         for block, i in .blocks
         {
             .rows[block] = cast(u32, i)
             if not .enter(function, graph, block) or not .copy(function, graph, block)
             {
                 function.values.resize(count)
+                function.arguments.resize(listed)
                 return false
             }
         }
@@ -480,6 +482,18 @@ private impl BranchFlattener
             if inst.op == .Nop or at == range.first + range.count - 1 and block != .latch
             {
                 continue
+            }
+
+            // The turn can still be refused: the call that is there must keep its own arguments.
+            if traitsOf(inst.op) & .ReadsList
+            {
+                let from = inst.b
+                inst.b = cast(u32, function.arguments.count)
+                for i in inst.imm
+                {
+                    let value = function.arguments[from + i]
+                    function.arguments.add(value)
+                }
             }
 
             visitReads(function, ref inst)

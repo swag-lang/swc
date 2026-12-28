@@ -26,7 +26,7 @@ private func receiverAt(push: *const GatherPush, view: *const ScreenView, pixel:
     }
 
     let position = view.worldPosition(texelCenter(pixel, view.viewport.xy), stored)
-    let normal   = readGBuffer(push.pass.z, pixel).normal
+    let normal   = readGBuffer({push.pass.z}, pixel).normal
     let depth    = view.linearDepth(stored)
     let probes   = push.field().gather({position: position, normal: normal, diffuse: normal, specular: normal, hasDiffuse: true})
 
@@ -167,8 +167,8 @@ private func matchProbes(push: *const GatherPush, view: *const ScreenView, point
     }
 
     let offset        = Swag.floor(sampleNoise([0, 0], frame - #wrap 1, 0) * cast(f32, span))
-    let size          = cast(F32x2, textureExtent(push.params.w))
-    let atlas         = textureExtent(push.history.x)
+    let size          = cast(F32x2, Sampled{push.params.w}.extent())
+    let atlas         = Sampled{push.history.x}.extent()
     let tiles:  S32x2 = [atlas.x / GatherTileProbes, atlas.y / GatherRows]
     let corner: S32x2 = [cast(s32, lane & 1), cast(s32, (lane >> 1) & 1)]
     let tile          = cast(S32x2, Swag.floor(before.uv * size / 16 + offset / cast(f32, span) - 0.5)) + corner
@@ -252,7 +252,7 @@ private func priorRadianceLength(push: *const GatherPush, view: *const ScreenVie
         return 0
     }
 
-    let size      = textureExtent(push.history.y)
+    let size      = Sampled{push.history.y}.extent()
     let address   = before.uv * cast(F32x2, size) - 0.5
     let base      = cast(S32x2, Swag.floor(address))
     let f         = fraction(address)
@@ -412,7 +412,7 @@ private func storeProposal(push: *const GatherPush, view: *const ScreenView, poi
 #[Swag.Shader(.Compute), Swag.Workgroup(PlaceLanes)]
 func placeGather(push: GatherPush)
 {
-    let view   = screenView(push.pass.x)
+    let view   = screenView({push.pass.x})
     let frame  = cast(u32, view.camera.w)
     let scale  = cast(s32, push.params.y)
     let size   = (cast(S32x2, view.viewport.xy) + scale - 1) / scale

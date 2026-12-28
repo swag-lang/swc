@@ -157,7 +157,7 @@ private func requireSurfaces(trial: *StageTrial)
     Swag.require(found > 1500, Format.toString("% surfaces", found))
 }
 
-private func unpackHalves(word: u32)->Shading.F32x2 => [halfToFloat(cast(u16, word & 0xFFFF)), halfToFloat(cast(u16, word >> 16))]
+private func unpackHalves(word: u32)->Shading.F32x2 => [Gpu.halfToFloat(cast(u16, word & 0xFFFF)), Gpu.halfToFloat(cast(u16, word >> 16))]
 
 private func requireReservoirs(trial: *StageTrial, frame: u32)
 {

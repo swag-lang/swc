@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Renders the cube with one setting turned on, and prints the outcome: development only.
 func variant(name: string, mutate: func(*Prism.RenderSettings))

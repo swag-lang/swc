@@ -1,0 +1,58 @@
+#import("gpu", location: "swag@std")
+
+using Core, Gpu
+
+struct FillPush
+{
+    descriptor: u32
+    count:      u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(4)]
+func fill(push: FillPush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    if index < push.count
+    {
+        Swag.Gpu.buffer!{u32}(0, 2, push.descriptor)[index] = 100 + 3 * index
+    }
+}
+
+#main
+{
+    let backend = try VulkanDevice.open({validation: Env.variable("SWAG_GPU_VALIDATION") == "1"})
+    defer VulkanDevice.close(backend)
+    let gpu: IDevice = backend
+    const Count = 13_u32
+    const Bytes = cast(u64, Count) * #sizeof(u32)
+
+    let values = try gpu.createBuffer({size: Bytes, usage: .Storage | .CopySource}, [])
+    defer gpu.destroyBuffer(values)
+    let readback = try gpu.createBuffer({size: Bytes, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    let entry = try gpu.createBufferDescriptor(values, 0, 0)
+    defer gpu.destroyDescriptor(entry)
+    let shader   = Swag.shaderOf(fill)
+    let pipeline = try gpu.createComputePipeline({shaders: {compute: shader}})
+    defer gpu.destroyPipeline(pipeline)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(values, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(FillPush{entry.index, Count})
+    commands.dispatchInvocations(shader, Count, 1)
+    commands.barrier(Barrier.ofBuffer(values, .ShaderWrite, .CopySource))
+    commands.copyBuffer(values, 0, readback, 0, Bytes)
+    let lists: [1] *const CommandList = [ref commands]
+    try gpu.wait(try gpu.submit({lists: lists}))
+    try gpu.invalidateBuffer(readback, 0, Bytes)
+
+    let data = try gpu.mapBuffer(readback)
+    for index in Count
+    {
+        Swag.assert(Slice.loadAt!{u32}(data, cast(u64, index) * #sizeof(u32)) == 100 + 3 * index)
+    }
+
+    Swag.assert(backend.stats().validationMessages == 0)
+    Console.println("Computed and verified 13 values with std/gpu.")
+}

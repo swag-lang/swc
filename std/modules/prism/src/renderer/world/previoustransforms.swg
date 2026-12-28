@@ -69,7 +69,7 @@ impl PreviousTransformTable
         // Slots past those written are new, or every slot when the table was unknown.
         for slot in kept until count
         {
-            .models[slot] = temporal.previousTransform(world, cast(u32, slot))
+            .models[slot] = previousModel(world, temporal, cast(u32, slot))
             .dirty.mark(slot)
         }
 
@@ -92,10 +92,23 @@ impl PreviousTransformTable
         .written = false
     }
 
+    // Returns the record of slot `slot`: its previous transform, whose last element is zero rather than one when the slot held no
+    // instance or another one then. The deformation in the range of the slot is then not that of the instance either.
+    private func previousModel(world: *const RenderWorld, temporal: *const TemporalState, slot: u32)->Matrix4x4
+    {
+        var model = temporal.previousTransform(world, slot)
+        if not temporal.hadInstance(world, slot)
+        {
+            model.m[3, 3] = 0
+        }
+
+        return model
+    }
+
     // Updates the previous transform of slot `slot` and marks it when it changed.
     private mtd refresh(world: *const RenderWorld, temporal: *const TemporalState, slot: u32)
     {
-        let model = temporal.previousTransform(world, slot)
+        let model = previousModel(world, temporal, slot)
         if not Memory.bytesEqual(ref .models[slot], ref model)
         {
             .models[slot] = model

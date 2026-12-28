@@ -45,7 +45,7 @@ public impl View
 
     // Records an opening milestone using the host monotonic clock in [[Core.Time.monotonicTicks]].
     // Record `Requested` once before starting a new model opening. Later milestones retain their first time.
-    mtd recordOpening(stage: OpeningStage, ticks: u64) => .snapshot.recordOpening(stage, monotonicTicksToNanoseconds(ticks))
+    mtd recordOpening(stage: OpeningStage, ticks: u64) => .snapshot.recordOpening(stage, Gpu.monotonicTicksToNanoseconds(ticks))
 }
 
 // Milestones on the timeline of a model opening.
@@ -136,7 +136,7 @@ struct StreamingSpan
     bytes:      u64
     assetType:  ProfileAssetType = .Unspecified
     transfer:   bool
-    proxyBatch: ProxyBuildSample
+    proxyBatch: Gpu.ProxyBuildSample
     phases:     Array!{StreamingPhase}
 }
 
@@ -152,7 +152,7 @@ struct ProfileWork
 
 impl ProfileWork
 {
-    mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [], transfer: bool = false, proxyBatch: ProxyBuildSample = {})
+    mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [], transfer: bool = false, proxyBatch: Gpu.ProxyBuildSample = {})
         where ends any ProfileSnapshot.pipelineSpans
         where ends any ProfileSnapshot.streaming
     {
@@ -517,13 +517,43 @@ impl ProfileSnapshot
     }
 }
 
+impl Gpu.IDeviceProfile for ProfileSnapshot
+{
+    mtd impl startup(name: string, start: u64)->u64 => .recordStartupWork(name, start)
+
+    mtd impl begin(name: string, pipeline: bool)->Gpu.DeviceProfileWork
+    {
+        let session = .collecting.load()
+        return session ? {profile: me, session, start: snapshotNow(), name, pipeline} : {}
+    }
+
+    mtd impl finish(work: Gpu.DeviceProfileWork, asset: string, proxyBatch: Gpu.ProxyBuildSample)
+    {
+        let span = ProfileWork{capture: me, session: work.session, start: work.start, name: work.name, pipeline: work.pipeline}
+        span.finish(asset, proxyBatch: proxyBatch)
+    }
+}
+
+// Lends the snapshot to device workers without exposing the rest of the renderer's profile.
+internal func deviceProfile(profile: maybe *ProfileSnapshot)->maybe Gpu.IDeviceProfile
+    where result keeps profile
+{
+    if let snapshot = profile
+    {
+        let observer: Gpu.IDeviceProfile = snapshot
+        return observer
+    }
+
+    return null
+}
+
 private func releaseSnapshot()
 {
     Sync.scopedLock(ref g_SnapshotMutex)
     g_SnapshotActive = false
 }
 
-func snapshotNow()->u64 => monotonicTicksToNanoseconds(Time.monotonicTicks())
+func snapshotNow()->u64 => Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks())
 
 private func snapshotWorker(thread: *const Threading.Thread)
 {

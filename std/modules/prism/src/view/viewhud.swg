@@ -284,8 +284,10 @@ internal impl ViewHudState
 
     // Raises the warnings of the budgets `memory` exceeds at `now`, and shows those held at the
     // top of the statistics panel while the HUD shows warnings.
-    mtd updateWarnings(hud: *DebugDraw.Hud, memory: RendererMemory, now: u64, cook: Cook.CacheStats = {})
+    // `shaders` is what the last save of a watched shader file needs from its author, or empty.
+    mtd updateWarnings(hud: *DebugDraw.Hud, memory: RendererMemory, now: u64, cook: Cook.CacheStats = {}, shaders: string = "")
     {
+        .budgets.checkShaders(shaders, now)
         .budgets.check(memory, now, cook)
         let show     = .settings.visible and .settings.warnings
         let revision = show ? .budgets.revision : 0
@@ -377,13 +379,13 @@ internal const ViewCookKinds = cast(u32, ViewCook.Pipelines) + 1
 // One step of the cooking of an asset.
 internal enum ViewCookEvent
 {
-    Queued        // A cook was requested and waits to begin.
-    Started       // A cook began and has not ended.
-    Finished      // A cook that began ended.
-    Failed        // A cook that began could not finish.
-    Cancelled     // A cook stopped after its last owner released it.
-    Dropped       // A queued cook was given up before it began.
-    Unavailable   // Admission or publication failed outside the running cook.
+    Queued          // A cook was requested and waits to begin.
+    Started         // A cook began and has not ended.
+    Finished        // A cook that began ended.
+    Failed          // A cook that began could not finish.
+    Cancelled       // A cook stopped after its last owner released it.
+    Dropped         // A queued cook was given up before it began.
+    Unavailable     // Admission or publication failed outside the running cook.
 }
 
 // Counts resource preparation for one kind of asset in the current scene.

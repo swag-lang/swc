@@ -104,7 +104,7 @@ impl PopupMenuSurface
         }
 
         let app = view.app()
-        if app.renderer.needsNativeWindow() ? app.nativeFocusSurface == view.surface : app.isActivated
+        if app.usesNativeWindows() ? app.nativeFocusSurface == view.surface : app.isActivated
         {
             deref wasActive = true
             return false

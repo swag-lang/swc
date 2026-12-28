@@ -74,7 +74,7 @@ func drawnFromFront(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const
     let target = try gpu.createTarget({width: width, height: height})
     defer gpu.destroyTarget(target)
     try renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
-    return try gpu.readTarget(target)
+    return try Prism.readTarget(gpu, target)
 }
 
 // Draws `scene` from `frontCamera` into a square target `size` pixels wide and returns the
@@ -1037,37 +1037,25 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let camera = frontCamera()
     Prism.GlassReflectionPass.preparePipelines(device)
     device.waitForShaderCooks()
-    var spatial: maybe *Prism.VulkanPreparedPipeline
-    for job in device.preparedJobs where job.compute and job.state.name == "glassreflections.spatial.comp" and job.built
-    {
-        spatial = job
-        break
-    }
+    let spatial = Gpu.Diagnostics.findBuiltCompute(device, "glassreflections.spatial.comp")
 
-    let pending = unwrap spatial
+    let pending = spatial
     scope
     {
-        pending.built = false
-        defer
-        {
-            for job in device.preparedJobs where job == pending
-            {
-                job.built = true
-                break
-            }
-        }
+        Gpu.Diagnostics.setComputeBuilt(device, pending, false)
+        defer Gpu.Diagnostics.setComputeBuilt(device, pending, true)
 
         // Let the trace and material pipelines settle while the spatial filter stays pending.
         for 6
         {
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
             device.waitForShaderCooks()
-            device.swapCooked()
+            device.publishCompletedPipelines()
         }
 
         let before = device.stats()
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let raw   = (expect gpu.readTarget(target)).pixelColor(64, 64)
+        let raw   = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64)
         let after = device.stats()
         Swag.require(raw.r > 20 and livePasses(ref renderer, "glass reflections") == 1)
         Swag.require(livePasses(ref renderer, "glass reflection history") == 0)
@@ -1080,7 +1068,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    let reflected = (expect gpu.readTarget(target)).pixelColor(64, 64)
+    let reflected = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64)
     Swag.require(reflected.r > 20 and livePasses(ref renderer, "glass reflection history") == 1)
     Swag.require(livePasses(ref renderer, "glass reflection filter") == 1)
 
@@ -1089,7 +1077,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     transform.m[3, 0] += 20
     world.setTransform(panel, transform)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let moved = (expect gpu.readTarget(target)).pixelColor(64, 64)
+    let moved = (expect Prism.readTarget(gpu, target)).pixelColor(64, 64)
     Swag.require(moved.r < reflected.r / 3, "the rough glass retains the reflection of a departed panel")
     Swag.require(device.stats().stateMismatches == 0)
 }
@@ -1163,8 +1151,8 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
 
-    let color  = expect gpu.readTexture({filtered})
-    let guides = expect gpu.readTexture({depth})
+    let color  = expect Prism.readTexture(gpu, {filtered})
+    let guides = expect Prism.readTexture(gpu, {depth})
     requireTexel(color, 1, 1, {2, 0, 0.5, 0.3125})
     Swag.require(texelAt(guides, 1, 1).x == 1)
     Swag.require(texelAt(guides, 4, 1).x == 0 and texelAt(guides, 7, 1).x == 0)
@@ -1519,7 +1507,7 @@ func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
         discard expect drawnFromFront(gpu, ref renderer, ref scene, 32, 32)
         let weights = accessOf(ref renderer, "alpha resolve", "alpha tail weights", .Sampled)
         Swag.require(weights != null)
-        let raw    = expect gpu.readTexture({weights.texture})
+        let raw    = expect Prism.readTexture(gpu, {weights.texture})
         let sample = texelAt(raw, 16, 16)
         Swag.require(sample.w > 0 and Math.abs(sample.x / sample.w - 59904) < 600)
     }

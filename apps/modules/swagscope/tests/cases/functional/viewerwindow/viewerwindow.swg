@@ -1414,7 +1414,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.sendCommandEvent(ViewerCommands.Find)
     Swag.require(window.searchBar.isLocallyVisible() and window.searchBox.hasFocus())
     let area = window.documentArea()
-    Swag.require(Math.abs(window.searchBar.position.right() - (area.right() - window.themeMetrics().floating_Inset)) <= 1)
+    Swag.require(Math.abs(window.searchBar.position.horzCenter() - area.horzCenter()) <= 1)
     Swag.require(window.searchBar.position.x >= area.x and window.searchBar.position.right() <= area.right())
     Swag.require(window.searchBar.position.bottom() <= area.y)
     let actionSize = themeActionButtonSize(window.themeMetrics())

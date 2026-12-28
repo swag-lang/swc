@@ -21,9 +21,6 @@ struct DeviceOptions
 // With the environment variable `SWAG_PRISM_VALIDATION=1`, the device runs under the validation
 // layer, and [[Prism.closeDevice]] stops the program when the layer reported anything: tests of
 // code that opens its own device, such as [[Prism.View]], run validated this way.
-//
-// With `SWAG_PRISM_SHADER_SOURCES`, the folder of the module Prism, the device draws with the shader files of this folder and
-// follows their changes ([[Prism.VulkanDeviceOptions.shaderSources]]).
 func openDevice(options: DeviceOptions = {})->IDevice fail => try openObservedDevice(options, null)
 
 internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->IDevice fail
@@ -31,7 +28,7 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
     where ends profile.startupWork
 {
     let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
-    let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks}, rendererStageCompiler(), onCompile, profile)
+    let device: IDevice = try openObservedVulkanDevice({validation: validation, shaderFallbacks: options.shaderFallbacks}, onCompile, profile)
     return device
 }
 
@@ -51,29 +48,21 @@ func closeDevice(device: IDevice)
     }
 }
 
-impl VulkanDevice
+// Opens a Vulkan device using Prism's runtime shader compiler and shader cache.
+func openVulkanDevice(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObservedVulkanDevice(options, null)
+
+// Opens a software device using Prism's runtime shader compiler and shader cache.
+func openCpuDevice(options: CpuDeviceOptions = {})->*CpuDevice fail
 {
-    // Creates a Vulkan device.
-    //
-    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
-    // with `validation`, no validation layer. With `compileShaders` off, the device runs from the
-    // shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are
-    // in no tier fails, unless it names fallback shaders a tier holds.
-    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, rendererStageCompiler(), null)
+    let directory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
+    let cache     = openShaderStore(directory, options.bakedShaders, options.sharedShaders, options.compileShaders)
+    return try CpuDevice.open(options, cache)
 }
 
-impl CpuDevice
-{
-    // Creates a CPU device.
-    //
-    // Fails when a creation of its null resources does. With `compileShaders` off, the device runs
-    // from the shaders its cook tiers hold, and creating a pipeline whose shaders are in no tier
-    // fails.
-    func open(options: CpuDeviceOptions = {})->*CpuDevice fail => try open(options, rendererStageCompiler())
-
-    // Creates a CPU device that checks its shaders, as the tests of the repository open it.
-    func openTest()->*CpuDevice fail => try CpuDevice.open({checkShaders: true})
-}
+internal func shadersOf(device: *const VulkanDevice)->*ShaderCache
+    => assume cast(*ShaderCache, unwrap device.shaderStore())
+internal func shadersOf(device: *const CpuDevice)->*ShaderCache
+    => assume cast(*ShaderCache, unwrap device.shaderStore())
 
 impl ShaderCache
 {
@@ -84,4 +73,20 @@ impl ShaderCache
     {
         .open(options, rendererStageCompiler())
     }
+}
+
+// Opens a Vulkan device with Prism's cache and runtime shader compiler.
+internal func openObservedVulkanDevice(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Gpu.VulkanLoader = null)->*VulkanDevice fail
+    where result from nothing
+    where ends profile.startupWork
+{
+    let services = rendererDeviceServices(options, deviceProfile(profile), onCompile)
+    return try VulkanDevice.openObserved(options, services.shaders, services.directory, services.profile, loader, pipelineStore: services.pipelines)
+}
+
+// Returns the number of shader compilations performed by a Prism Vulkan device.
+internal func shaderCompileCount(device: IDevice)->u64
+{
+    let vulkan = assume cast(*VulkanDevice, device)
+    return vulkan.stats().shaderCompiles
 }

@@ -9,86 +9,34 @@ struct RenderResourceError
     public using base: Swag.BaseError     // Message describing the refused resource operation.
 }
 
-// Describes one drawable owned by an [[Pixel.IRenderer]].
+// Describes one drawing context owned by an [[Pixel.IRenderer]].
 //
-// The renderer creates and invalidates this value. `data` is opaque backend
-// state; callers preserve it unchanged and only read the dimensions and opaque
-// render handle.
+// The renderer creates and invalidates this value. Callers may read the dimensions and preserve
+// the opaque renderer state unchanged.
 struct RenderContext
 {
     public
     {
-        renderHandle: maybe *const void     // Platform drawable handle, or `null` for an off-screen context.
-        data:         maybe *void           // Opaque renderer-owned state.
-        width:        s32                   // Drawable width, in pixels.
-        height:       s32                   // Drawable height, in pixels.
-    }
-}
-
-// Kind of native handle carrying external image memory and synchronization between graphics APIs.
-enum ExternalImageHandleType
-{
-    Win32Opaque
-    OpaqueFileDescriptor     // File descriptor plus one, with zero reserved for an absent handle.
-}
-
-// A Vulkan color image and its binary semaphores exported for import by a same-device OpenGL
-// renderer. The owner either transfers all handles to [[Pixel.IRenderer.importExternalImage]]
-// or releases them with [[Pixel.ExternalImage.close]].
-struct ExternalImage
-{
-    public
-    {
-        handleType:     ExternalImageHandleType     // Native handle representation used by all three handles.
-        memoryHandle:   maybe *void     // Native handle of one dedicated RGBA8 image allocation.
-        memorySize:     u64             // Size of the dedicated Vulkan allocation.
-        readyHandle:    maybe *void     // Signaled by Vulkan when the image is ready to sample.
-        reusableHandle: maybe *void     // Signaled by OpenGL after the frame has sampled it.
-        deviceUuid:     [16] u8         // UUID of the Vulkan physical device.
-        driverUuid:     [16] u8         // UUID of the Vulkan driver.
-        width:          s32             // Image width, in texels.
-        height:         s32             // Image height, in texels.
-    }
-}
-
-impl ExternalImage
-{
-    // Closes the unimported handles and clears the descriptor.
-    mtd close()
-    {
-        #static if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
-        {
-            #[Swag.Trusted("The descriptor owns its handles, and forgets them once they are closed")]
-            {
-                closeExternalHandle(.handleType, .memoryHandle)
-                closeExternalHandle(.handleType, .readyHandle)
-                closeExternalHandle(.handleType, .reusableHandle)
-            }
-        }
-
-        deref me = {}
+        data:   maybe *void     // Opaque renderer-owned state.
+        width:  s32             // Drawable width, in pixels.
+        height: s32             // Drawable height, in pixels.
     }
 }
 
 // Executes painter command streams and owns every resource created through it.
 //
-// `IRenderer` is a borrowed dynamic interface. [[Pixel.RenderOgl]],
+// `IRenderer` is a borrowed dynamic interface. [[Pixel.RenderGpu]],
 // [[Pixel.RenderCpu]], and third-party backends implement the same contract, so
 // code that records or submits painter work does not need a closed backend list.
 // The concrete renderer must outlive the interface value, its painters, and all
 // textures and render targets created through it.
 interface IRenderer
 {
-    // Reports whether contexts created by this backend need a platform drawable.
-    mtd const needsNativeWindow()->bool
-
-    // Creates a context for an opaque platform drawable or an off-screen surface.
+    // Creates a drawing context of the requested size.
     //
     // `shared` is borrowed during the call and belongs to this same renderer.
     // The returned context remains owned by the caller until [[Pixel.IRenderer.deleteContext]].
-    mtd createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
-        where result from renderHandle
-        where me keeps renderHandle
+    mtd createContext(width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
         where ends me
 
     // Releases renderer state held by `context` and invalidates the descriptor.
@@ -104,12 +52,9 @@ interface IRenderer
     // Initializes renderer-owned resources.
     //
     // Call this once before creating textures or submitting painter work.
-    // OpenGL requires a current context; software backends may do nothing.
     mtd init()
 
     // Selects the rendering context used by following operations.
-    //
-    // A backend that does not use a platform context may use only its dimensions.
     mtd setCurrentContext(rc: RenderContext)
         where me keeps rc
 
@@ -117,7 +62,7 @@ interface IRenderer
     mtd begin(rc: RenderContext)
         where me keeps rc
 
-    // Finishes the current frame and presents it when the backend has a display surface.
+    // Finishes recording for the current frame and retires temporary drawing resources.
     mtd end()
         where ends me
 
@@ -179,26 +124,6 @@ interface IRenderer
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
     mtd addImage(image: Image)->Texture
         where ends me
-
-    // Imports a same-device Vulkan image and its binary semaphores as an OpenGL texture.
-    //
-    // Consumes the exported handles, including on failure. A renderer without compatible
-    // external memory support fails with [[Pixel.RenderResourceError]].
-    mtd importExternalImage(image: ExternalImage)->Texture fail
-
-    // Queues a GPU wait for the external producer.
-    //
-    // By default, the renderer returns the image to the producer at the end of the next frame.
-    // With `hold`, the texture can be drawn in multiple frames until
-    // [[Pixel.IRenderer.releaseExternalImage]] returns it.
-    mtd acquireExternalImage(texture: Texture, hold: bool = false) fail
-        where ends me
-
-    // Returns a held texture to its external producer after all previously queued draws.
-    //
-    // The texture must no longer be sampled until it is acquired again. Fails if this renderer
-    // no longer owns the texture or it was not acquired with `hold`.
-    mtd releaseExternalImage(texture: Texture) fail
 
     // Copies a planar 4:2:0, 4:2:2, or 4:4:4 picture into a texture owned by this renderer.
     //

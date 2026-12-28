@@ -74,9 +74,9 @@ operands are constant. '#bit' reinterprets a vector as another vector or a
 typed fixed-size array of the same size, and can reinterpret that array as a
 vector.
 
-Filling every lane with the same value is a broadcast, not a conversion, so it
-has its own operation: 'Swag.vecSplat' takes a scalar and the lane type it carries
-names the vector, so a 'u8' fills sixteen lanes and an 'f64' fills two.
+A number fills every lane where a vector is expected. Where nothing tells the
+vector, 'Swag.vecSplat' takes a scalar and the lane type it carries names it, so a
+'u8' fills sixteen lanes and an 'f64' fills two.
 'Swag.vecSplatWide' fills the 32-byte vector of the same lane type. Both fold
 like the other forms, which is what lets a vector be declared 'const'.
 */
@@ -86,6 +86,9 @@ like the other forms, which is what lets a vector be declared 'const'.
     let fours = Swag.vecSplat(4_s32)
     let sum   = cast([4] s32, (lanes + fours))
     Swag.require(sum[0] == 5 and sum[3] == 8)
+
+    let halves: #simd [3] f32 = 0.5
+    Swag.require(halves[0] == 0.5 and halves[2] == 0.5)
 
     // A broadcast of a constant is a constant.
     const Ones     = Swag.vecSplat(1_u8)
@@ -222,6 +225,34 @@ lowerings. Unary '+' is the identity for every vector shape.
     let big  = Swag.vecSplat(2_147_483_647_s32)
     let wrap = cast([4] s32, (big + Swag.vecSplat(1_s32)))
     Swag.require(wrap[0] == -2_147_483_648)
+}
+
+/**
+An array literal beside a vector is a vector of the same type, and the vector can be on
+either side. Before '*', an array literal reads as the start of a type, such as
+'[2] *u8': write the vector first.
+*/
+#test
+{
+    let v: #simd [3] f32 = [1, 2, 3]
+    Swag.require((v + [1, 0, 1]).x == 2)
+    Swag.require(([1, 1, 1] - v).z == -2)
+    Swag.require((v * [2, 1, 1]).x == 2)
+}
+
+/**
+A number given for a vector to a function also fills its lanes. It does not choose the
+function: one that takes the arguments as they are comes first.
+*/
+#test
+{
+    alias F32x3 = #simd [3] f32
+    func sum(v: F32x3)->f32      => v.x + v.y + v.z
+    func largest!{T}(x, y: T)->T => Swag.max(x, y)
+
+    let v: F32x3 = [-1, 2, 3]
+    Swag.require(sum(2) == 6)
+    Swag.require(sum(largest(v, 0)) == 5)
 }
 
 /**

@@ -6,6 +6,10 @@ using Core, Core.Errors
 const PackageSignature    = 0x9E2A83C1_u32
 const MaximumPackageBytes = 256 * 1024 * 1024_u64
 
+private const PackageOwnerVersion    = 518_u32
+private const NonOuterImportVersion  = 520_u32
+private const LatestUE4ObjectVersion = 522_u32
+
 struct ObjectExport
 {
     classIndex: s32
@@ -33,13 +37,16 @@ struct Property
 
 struct Package
 {
-    data:      Array!{u8}
-    path:      String
-    version:   u32
-    bulkStart: u64
-    names:     Array!{String}
-    imports:   Array!{ObjectImport}
-    exports:   Array!{ObjectExport}
+    data:              Array!{u8}
+    path:              String
+    version:           u32
+    bulkStart:         u64
+    renderingVersion:  s32 = -1
+    reflectionVersion: s32 = -1
+    mobileVersion:     s32 = -1
+    names:             Array!{String}
+    imports:           Array!{ObjectImport}
+    exports:           Array!{ObjectExport}
 }
 
 impl Package
@@ -68,7 +75,13 @@ impl Package
         }
 
         try reader.skip(4)     // Legacy UE3 version.
-        if (try reader.number!{u32}()) != 522
+        let ue4Version = try reader.number!{u32}()
+        if ue4Version == 0
+        {
+            fail UnsupportedFormatError{"This Unreal package omits its object version. Open the versioned editor package."}
+        }
+
+        if ue4Version < PackageOwnerVersion or ue4Version > LatestUE4ObjectVersion
         {
             fail UnsupportedFormatError{"This Unreal object version is outside the preview's supported range."}
         }
@@ -87,7 +100,25 @@ impl Package
         }
 
         let customVersions = try reader.count(1024)
-        try reader.skip(cast(u64, customVersions) * 20)
+        for customVersions
+        {
+            let first    = try reader.number!{u64}()
+            let second   = try reader.number!{u64}()
+            let revision = try reader.number!{s32}()
+            if first == 0x88754AFC12F88B9F_u64 and second == 0x383ABD29A67CD90C_u64
+            {
+                result.renderingVersion = revision
+            }
+            else if first == 0x1EC74B8F6B266CEC_u64 and second == 0x0942FC07A30BE4D9_u64
+            {
+                result.reflectionVersion = revision
+            }
+            else if first == 0xBB2044E9B02B49B5_u64 and second == 0x52E40360A30432B7_u64
+            {
+                result.mobileVersion = revision
+            }
+        }
+
         if version < 1016
         {
             try reader.skip(4)
@@ -135,6 +166,11 @@ impl Package
         }
 
         try reader.skip(16)     // Persistent GUID.
+        if ue4Version < NonOuterImportVersion
+        {
+            try reader.skip(16)     // Owner's persistent GUID.
+        }
+
         let generations = try reader.count(65536)
         try reader.skip(cast(u64, generations) * 8)
         for 2
@@ -174,7 +210,16 @@ impl Package
             let outer  = try reader.number!{s32}()
             let name   = try result.readNameIndex(ref reader)
             let number = try reader.number!{u32}()
-            try reader.skip(version >= 1003 ? 12 : 8)     // Package name and optional import flag.
+            if ue4Version >= NonOuterImportVersion
+            {
+                try reader.skip(8)     // Package name.
+            }
+
+            if version >= 1003
+            {
+                try reader.skip(4)     // Optional import flag.
+            }
+
             result.imports.add({outer: outer, nameIndex: name, number: number})
         }
 
@@ -253,6 +298,23 @@ impl Package
     {
         var reader = Archive{bytes: .data.toSlice(), offset: object.offset}
         return {bytes: try reader.read(object.size)}
+    }
+
+    mtd const objectReference(object: ObjectExport, propertyName: string)->s32 fail
+    {
+        var reader = try .objectData(object)
+        try .beginObjectProperties(ref reader)
+        var property: Property
+        while try .readProperty(ref reader, ref property)
+        {
+            if .name(property.nameIndex) == propertyName and .name(property.typeIndex) == "ObjectProperty"
+            {
+                var field = Archive{bytes: property.data}
+                return try field.number!{s32}()
+            }
+        }
+
+        return 0
     }
 
     mtd const readNumberedName(reader: *Archive)->String fail

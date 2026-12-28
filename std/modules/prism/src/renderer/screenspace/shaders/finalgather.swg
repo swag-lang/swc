@@ -569,8 +569,8 @@ impl Gatherer
             return false
         }
 
-        let depths   = .push.pass.y
-        let normals  = .push.pass.z
+        let depths   = Sampled{.push.pass.y}
+        let normals  = Sampled{.push.pass.z}
         let start    = transform(view.viewProjection, [origin.x, origin.y, origin.z, 1])
         let delta    = transform(view.viewProjection, [direction.x, direction.y, direction.z, 0])
         let size     = cast(S32x2, view.viewport.xy)
@@ -587,7 +587,7 @@ impl Gatherer
 
             let place = clip.xyz / clip.w * 0.5 + 0.5
             let p     = Swag.min(cast(S32x2, place.xy * view.viewport.xy), size - 1)
-            let depth = fetchTexel(depths, p).x
+            let depth = depths.fetch(p).x
             if place.z < depth
             {
                 previous = travel
@@ -625,7 +625,7 @@ impl Gatherer
             }
 
             let q      = Swag.min(cast(S32x2, seen.xy * view.viewport.xy), size - 1)
-            let stored = fetchTexel(depths, q).x
+            let stored = depths.fetch(q).x
             if stored >= 1 or Swag.abs(view.linearDepth(stored) - view.linearDepth(seen.z)) > 1.5 * pixel
             {
                 return false
@@ -707,7 +707,7 @@ private func sectorLight(push: *const GatherPush, base: S32x2, point: *const Gat
 #[Swag.Shader(.Compute), Swag.Workgroup(RowLanes, 3)]
 func traceGather!{Mode: TraceMode}(push: GatherPush)
 {
-    let view     = screenView(push.pass.x)
+    let view     = screenView({push.pass.x})
     let frame    = cast(u32, view.camera.w)
     let proposal = push.params.x
     let local    = Swag.Gpu.localInvocationId()
@@ -751,7 +751,7 @@ func traceGather!{Mode: TraceMode}(push: GatherPush)
         let current  = uv * 2 - 1 - view.jitter.xy
         let travel   = (previous.xy - current * previous.w) * (view.viewport.xy * 0.5)
         let isMoving = Swag.vecLength(travel) > Swag.max(previous.w, 0)
-        let state    = push.params.w != 0 ? sampleTexture(push.params.w, view.samplers.x, uv) : splat4(0)
+        let state    = push.params.w != 0 ? Sampled{push.params.w}.sample(view.nearest(), uv) : splat4(0)
         prior = fetchTexel(proposal, atlasRow(base, ProposalHistory))
 
         // The first packet still sees the eight sectors. At rest, save the others only on a receiver with a long and settled history. On

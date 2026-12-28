@@ -4,8 +4,8 @@
 struct ParticlePaneTilesPush
 {
     size:        U32x2
-    nearest:     u32
-    rear:        u32
+    nearest:     Sampled
+    rear:        Sampled
     destination: u32
     sampler:     u32
 }
@@ -15,13 +15,13 @@ struct ParticlePaneMaskPush
     projection:  Columns4x4
     size:        U32x2
     count:       u32
-    records:     u32
-    tiles:       u32
+    records:     ConstElements!{ParticleRecord}
+    tiles:       ConstElements!{F32x4}
     destination: u32
 }
 
 // The bits use the values of PaneClip. Empty directions start outside the depth range.
-const ParticlePaneLayers = 19_u32
+const ParticlePaneLayers       = 19_u32
 private const ParticleTileSize = 8_u32
 
 // A tile stores the greatest front depth, the least rear-layer depth, and the interval in
@@ -36,22 +36,22 @@ func reduceParticlePaneTiles(push: ParticlePaneTilesPush)
         return
     }
 
-    if push.nearest == 0 or push.rear == 0
+    if not push.nearest.exists() or not push.rear.exists()
     {
         writableAt!{F32x4}(push.destination)[tile.y * size.x + tile.x] = [1, 0, 0, 1]
         return
     }
 
-    let first = tile * ParticleTileSize
-    let last  = Swag.min(first + ParticleTileSize, push.size)
+    let first         = tile * ParticleTileSize
+    let last          = Swag.min(first + ParticleTileSize, push.size)
     var limits: F32x4 = [-1, 2, 2, -1]
     for y in first.y until last.y
     {
         for x in first.x until last.x
         {
             let at: S32x2 = [cast(s32, x), cast(s32, y)]
-            let nearest  = fetchTexel(push.nearest, at).x
-            let rear     = fetchTexel(push.rear, at).x
+            let nearest   = push.nearest.fetch(at).x
+            let rear      = push.rear.fetch(at).x
             limits.x = Swag.max(limits.x, nearest)
             if nearest < 1
             {
@@ -70,7 +70,7 @@ func reduceParticlePaneTiles(push: ParticlePaneTilesPush)
 
 private func ribbonPaneMask(push: *const ParticlePaneMaskPush, record: u32)->u32
 {
-    let records = bufferAt!{ParticleRecord}(push.records)
+    let records = push.records.items()
     let start   = records[record]
     let ribbon  = cast(u32, start.effect.z)
     if ribbon == 0
@@ -78,11 +78,11 @@ private func ribbonPaneMask(push: *const ParticlePaneMaskPush, record: u32)->u32
         return ParticlePaneLayers
     }
 
-    let tip  = records[ribbon]
-    let side = records[ribbon + 1].sphere.xyz
+    let tip     = records[ribbon]
+    let side    = records[ribbon + 1].sphere.xyz
     let corners = [start.sphere.xyz - tip.effect.xyz, start.sphere.xyz + tip.effect.xyz, tip.sphere.xyz - side, tip.sphere.xyz + side]
-    var lo = splat3(1e6)
-    var hi = splat3(-1e6)
+    var lo      = splat3(1e6)
+    var hi      = splat3(-1e6)
     for corner in corners
     {
         let clip = transform(push.projection, withAlpha(corner, 1))
@@ -92,7 +92,7 @@ private func ribbonPaneMask(push: *const ParticlePaneMaskPush, record: u32)->u32
         }
 
         let projected = clip.xyz / clip.w
-        let extent = Swag.max(Swag.abs(projected.x), Swag.max(Swag.abs(projected.y), Swag.abs(projected.z)))
+        let extent    = Swag.max(Swag.abs(projected.x), Swag.max(Swag.abs(projected.y), Swag.abs(projected.z)))
         if not (extent < 1e5)
         {
             return ParticlePaneLayers
@@ -111,11 +111,12 @@ private func ribbonPaneMask(push: *const ParticlePaneMaskPush, record: u32)->u32
         return ParticlePaneLayers
     }
 
-    let width  = (push.size.x + 7) / ParticleTileSize
-    let tiles  = bufferAt!{F32x4}(push.tiles)
+    let width = (push.size.x + 7) / ParticleTileSize
+    let tiles = push.tiles.items()
+
     // Prism projects depth to [-1, 1]; pane textures store viewport depth.
-    let near  = lo.z * 0.5 + 0.5 - 2e-6
-    let far   = hi.z * 0.5 + 0.5 + 2e-6
+    let near = lo.z * 0.5 + 0.5 - 2e-6
+    let far  = hi.z * 0.5 + 0.5 + 2e-6
     var mask: u32
     for y in first.y until last.y + 1
     {

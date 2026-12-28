@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // A pane of half-transparent glass in front of opaque cubes: the transparent pass, its sorted draws
 // and the capture of what lies behind.

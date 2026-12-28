@@ -12,11 +12,11 @@ using Core, Core.Math
         let lanes   = Shading.decodeSrgb(Shading.splat3(encoded))
         Swag.require(Math.abs(Shading.encodeSrgb(linear) - encoded) < 1e-6)
         Swag.require(Math.abs(lanes.y - linear) < 1e-6 and Math.abs(Shading.encodeSrgb(lanes).z - encoded) < 1e-6)
-        Swag.require(Math.abs(CpuTexel.SrgbToLinear[code] - linear) < 1e-6)
+        Swag.require(Math.abs(Gpu.CpuTexel.SrgbToLinear[code] - linear) < 1e-6)
     }
 
     // The bits that every host must have: those of the exact curve, at both sides of its joint, inside, and at its end.
-    func bits(code: u32)->u32 => cast #bit (u32, CpuTexel.SrgbToLinear[code])
+    func bits(code: u32)->u32 => cast #bit (u32, Gpu.CpuTexel.SrgbToLinear[code])
     Swag.require(bits(0) == 0 and bits(1) == 0x399F22B4 and bits(10) == 0x3B46EB61 and bits(11) == 0x3B5B518E)
     Swag.require(bits(253) == 0x3F7B74C6 and bits(254) == 0x3F7DB8DE and bits(255) == 0x3F800000)
 }

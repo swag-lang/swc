@@ -30,11 +30,13 @@ struct IDCompositionDeviceVtbl
 {
     public
     {
-        inherited:           [3] *void
-        Commit:              func(*IDCompositionDevice)->HRESULT
-        beforeTarget:        [2] *void
-        CreateTargetForHwnd: func(*IDCompositionDevice, HWND, BOOL, maybe **IDCompositionTarget)->HRESULT
-        CreateVisual:        func(*IDCompositionDevice, maybe **IDCompositionVisual)->HRESULT
+        inherited:               [3] *void
+        Commit:                  func(*IDCompositionDevice)->HRESULT
+        beforeTarget:            [2] *void
+        CreateTargetForHwnd:     func(*IDCompositionDevice, HWND, BOOL, maybe **IDCompositionTarget)->HRESULT
+        CreateVisual:            func(*IDCompositionDevice, maybe **IDCompositionVisual)->HRESULT
+        beforeSurfaceFromHandle: [2] *void
+        CreateSurfaceFromHandle: func(*IDCompositionDevice, HANDLE, *maybe *IUnknown)->HRESULT
     }
 }
 
@@ -59,6 +61,7 @@ struct IDCompositionVisualVtbl
 }
 
 #assert(#offsetof(IDCompositionDeviceVtbl.CreateTargetForHwnd) == 6 * #sizeof(*void))
+#assert(#offsetof(IDCompositionDeviceVtbl.CreateSurfaceFromHandle) == 10 * #sizeof(*void))
 #assert(#offsetof(IDCompositionVisualVtbl.SetContent) == 15 * #sizeof(*void))
 
 #[Foreign("dcomp", callconv: Swag.CallConv.C)]

@@ -184,7 +184,7 @@ private func renderThumbnailFrame(renderer: *Prism.Renderer,
     try renderer.render(world, camera, target, {})
 
     // Reading back finishes the frame before the worker releases its scene or reuses the target.
-    var frame = try device.readTarget(target)
+    var frame = try Prism.readTarget(device, target)
     if Swag.isCancelled()
     {
         return {}

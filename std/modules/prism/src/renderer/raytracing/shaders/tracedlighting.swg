@@ -18,7 +18,7 @@ impl Tracer
     // Returns the part of a light that a surface sends back toward `view`, with its shadow.
     mtd shadowedLight(surface: *const TraceSurface, view: F32x3, light: LightSample)->F32x3
     {
-        let value = surface.reflected(view, light.direction) * light.radiance
+        let value = surface.reflected(view, light.direction) * light.radiance * surface.bakedShadows.forLight(light.bakedShadowKey)
         if Swag.vecAll(value == 0)
         {
             return value
@@ -67,7 +67,7 @@ impl TraceScene
         {
             // Bias the visibility along the geometric normal, as for a hit on the screen.
             let field = ProbeField{volume: probeVolume, data: bufferAt!{ProbeConstants}(probeVolume)[0].atlases.w}
-            light = field.gather({surface.position, surface.geometric, surface.normal, mirror, true, true, true})
+            light = field.gather({surface.position, surface.geometric, surface.normal, mirror, surface.irradiance.w == 0, true, true})
         }
 
         var diffuse  = light.irradiance / Pi
@@ -82,6 +82,22 @@ impl TraceScene
             let visibility  = mix(1.0_f32, clamp(light.sky.w, 0.0_f32, 1.0_f32), confidence)
             diffuse  = mix(fallback, diffuse, light.coverage)
             radiance = mix(.surroundings(mirror) * visibility, radiance, light.coverage)
+        }
+
+        if surface.irradiance.w > 0
+        {
+            diffuse = surface.irradiance.xyz / Pi
+        }
+
+        let local = localReflection(.frame().irradiance.z, surface.position, mirror, surface.roughness)
+        radiance = mix(radiance, local.xyz, local.w)
+        let material = .material(surface.material)
+        let texture = cast #bit(u32, material.reflectionU.w)
+        if texture != 0 and material.terrainParameters.w != 0
+        {
+            let maps: U32x2 = [texture, cast #bit(u32, material.reflectionV.w)]
+            let mapped = mappedReflection(mirror, surface.roughness, material.terrainParameters.w, maps, material.reflectionU.xyz, material.reflectionV.xyz)
+            radiance = mix(radiance, mapped.xyz, mapped.w)
         }
 
         return surface.emission + albedo * diffuse + mix(dielectric, metal, surface.metallic) * radiance

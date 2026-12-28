@@ -12,7 +12,7 @@ using Core, Core.Math
     let device  = openTestDevice(options)
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    Swag.require(not device.shaders().canCompile())
+    Swag.require(not shadersOf(device).canCompile())
     requireCodeCompute(gpu)
 
     var desc = tintDesc({vertex: Swag.shaderOf(coverTinted), fragment: Swag.shaderOf(paintTinted)})

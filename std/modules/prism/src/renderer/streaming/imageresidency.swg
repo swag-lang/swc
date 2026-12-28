@@ -370,7 +370,9 @@ internal impl ImageStreaming
                 {
                     break
                 }
-                if image.stage == .Paused and not resident
+
+                // A paused image reads no detail, even while it reads its tail again.
+                if image.priority <= 0 and not resident
                 {
                     break
                 }
@@ -836,6 +838,35 @@ internal impl ImageStreaming
     }
 }
 
+impl ImageStreaming
+{
+    mtd addDemand(index: u32, scale, coverage: f32)
+    {
+        if let planner = .planner
+        {
+            let sample = ref planner.demand[index]
+            if sample.frame != planner.demandFrame
+            {
+                deref sample = {planner.demandFrame, scale, coverage}
+            }
+            else
+            {
+                sample.scale    = Math.max(sample.scale, scale)
+                sample.coverage = Math.min(sample.coverage + coverage, 1)
+            }
+        }
+        else
+        {
+            let image = ref .images[index]
+            if image.stage != .Dormant
+            {
+                image.demand   = Math.max(image.demand, scale)
+                image.coverage = Math.min(image.coverage + coverage, 1)
+            }
+        }
+    }
+}
+
 // Returns how many units of coordinate set `set` one unit of local space spans on `primitive`,
 // as the square root of the ratio of their areas over its triangles; zero when it has no such
 // set or no area.
@@ -938,7 +969,13 @@ internal impl Renderer
     mtd measureImageDemand(world: *const RenderWorld, items: [..] const DrawItem, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
     {
         let streaming = .imageStreaming
-        if not streaming or streaming.uses.isEmpty()
+        if not streaming
+        {
+            return
+        }
+
+        .measureIrradianceDemand(streaming, world, viewProjection, eye, pixels, screenArea, weight)
+        if streaming.uses.isEmpty()
         {
             return
         }
@@ -1030,26 +1067,72 @@ internal impl Renderer
                 continue
             }
 
-            if let planner = streaming.planner
+            streaming.addDemand(imageIndex, demand, coverage)
+        }
+    }
+
+    // The GPU culls repeated meshes by primitive, which loses their distinct atlas bindings.
+    // Measure the sparse set of baked placements against the view for both culling modes.
+    private mtd const measureIrradianceDemand(streaming: *ImageStreaming, world: *const RenderWorld, viewProjection: Matrix4x4, eye: Vector3, pixels, screenArea, weight: f32)
+    {
+        let bindings = .bakedIrradianceTable.demand.toSlice()
+        if not bindings.count or world.irradianceSlots.isEmpty()
+        {
+            return
+        }
+
+        let planes = CullPlanes.from(viewProjection)
+        let depth  = cameraLodDepth(viewProjection)
+        for slot, binding in world.irradianceSlots where binding <= bindings.count
+        {
+            let map = ref bindings[binding - 1]
+            if (map.image == NoImage and map.coefficients == NoImage and map.shadows == NoImage) or
+               planes.classify(world.boxes[slot]) == .Outside
             {
-                let sample = ref planner.demand[imageIndex]
-                if sample.frame != planner.demandFrame
-                {
-                    deref sample = {planner.demandFrame, demand, coverage}
-                }
-                else
-                {
-                    sample.scale    = Math.max(sample.scale, demand)
-                    sample.coverage = Math.min(sample.coverage + coverage, 1)
-                }
+                continue
             }
-            else
+
+            let mesh         = world.meshes[slot]
+            var demand       = UnseenDemand
+            var shadowDemand = UnseenDemand
+            var coverage     = 0_f32
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
             {
-                let image = ref streaming.images[imageIndex]
-                if image.stage != .Dormant
+                let view = .screenMeasure(world, slot, cast(u32, primitive), eye, depth, pixels, screenArea)
+                if not view.seen
                 {
-                    image.demand   = Math.max(image.demand, demand)
-                    image.coverage = Math.min(image.coverage + coverage, 1)
+                    continue
+                }
+
+                let density = map.set < 2 and primitive < streaming.texelScales.count ? streaming.texelScales[primitive][map.set] : 0
+                let texels  = map.scale * (density > 0 ? density : 1)
+                let level   = Math.clamp(Math.log2(view.scale / Math.max(texels, 1e-8)), MinDemand, MaxDemand)
+                demand = Math.max(demand, level)
+                if map.shadows != NoImage
+                {
+                    let shadowTexels = map.shadowScale * (density > 0 ? density : 1)
+                    let shadowLevel  = Math.clamp(Math.log2(view.scale / Math.max(shadowTexels, 1e-8)), MinDemand, MaxDemand)
+                    shadowDemand = Math.max(shadowDemand, shadowLevel)
+                }
+
+                coverage = Math.min(coverage + view.coverage, 1)
+            }
+
+            if demand != UnseenDemand
+            {
+                if map.image != NoImage
+                {
+                    streaming.addDemand(map.image, demand, coverage * weight)
+                }
+
+                if map.coefficients != NoImage and map.coefficients != map.image
+                {
+                    streaming.addDemand(map.coefficients, demand, coverage * weight)
+                }
+
+                if map.shadows != NoImage
+                {
+                    streaming.addDemand(map.shadows, shadowDemand, coverage * weight)
                 }
             }
         }
@@ -1091,11 +1174,12 @@ internal impl Renderer
                     if error is GpuMemoryBudgetError
                     {
                         // Keeping the tail would need a second allocation beside the old image.
-                        // Retire the old image and let the next plan reload the needed levels.
+                        // Retire the old image and let the next plan reload the needed levels: the tail alone when it is paused.
                         streaming.stop(image)
                         streaming.evicted += image.levels.levelCount - image.resident
                         .releaseImageLevels(index, image)
-                        image.stage = image.priority > 0 ? .Levels : .Paused
+                        image.recovering = image.priority <= 0
+                        image.stage      = .Levels
                         image.requests.resize(image.levels.levelCount)
                         continue
                     }
@@ -1133,7 +1217,7 @@ internal impl Renderer
             return false
         }
 
-        let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
+        let capturing = streaming.uploads.device and streaming.uploads.device.capturesTransfers() and not completed
 
         for pass in 2 where not completed
         {
@@ -1165,7 +1249,7 @@ internal impl Renderer
 
         if capturing
         {
-            image.transfer = {sequence: streaming.uploads.device!.streamDraft!.sequence, from: image.resident,
+            image.transfer = {sequence: streaming.uploads.device!.transferSequence(), from: image.resident,
                               first: first, dropping: true, textures: replacements}
             return false
         }

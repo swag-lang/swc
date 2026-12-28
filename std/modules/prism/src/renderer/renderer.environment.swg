@@ -60,53 +60,89 @@ impl Renderer
         where ends .environments
         where ends any Environment
     {
+        let now = Time.monotonicMilliseconds()
+        if .baker.pendingBrdf.size and now >= .brdfRetryAt
+        {
+            catch .baker.restoreBrdfTable() as error
+            {
+                if not (error is Cook.MemoryBudgetError or error is GpuMemoryBudgetError)
+                {
+                    fail error
+                }
+
+                .brdfRetryAt = Time.monotonicMilliseconds() + LightingRetryMs
+                reportViewCook(.baker.activity, .Environment, .Unavailable)
+                reportViewCookProblem(.baker.activity, .Environment, "Environment",
+                                      "Using approximate reflectance while the BRDF table waits for memory.", DebugDraw.Hud.Lifetime)
+            }
+        }
+
         let solar   = .settings.solarSky.enabled
         var azimuth = .settings.environmentRotation.radians
         if solar
         {
             let requested = .settings.solarSky.hour
             let hour      = Math.isFinite(requested) ? Math.clamp(requested, 6, 18) : 12_f32
-            if not .solarEnvironment or
-               hour != .solarHour or
-               .settings.solarSky.atmosphere != .solarAtmosphere or
-               .settings.solarSky.sunColor != .solarColor
+            if now >= .solarRetryAt and
+               (not .solarEnvironment or hour != .solarHour or
+                .settings.solarSky.atmosphere != .solarAtmosphere or .settings.solarSky.sunColor != .solarColor)
             {
-                let sky   = SolarSky.create(hour, .settings.solarSky.atmosphere, .settings.solarSky.sunColor)
-                let image = sky.image()
-                let baked = Memory.new!{Environment}()
-                defer #fail Memory.delete(baked)
-                deref baked      = try .baker.bakeImage(image, SolarOptions, false)
-                baked.contentKey = Hash.xxHash64(image.pixels.toSlice())
+                catch .bakeSolarEnvironment(hour) as error
+                {
+                    if not .reportEnvironmentPressure(error)
+                    {
+                        fail error
+                    }
 
-                .discardEnvironment(.solarEnvironment)
-                .solarEnvironment = baked
-                .solarHour        = hour
-                .solarAtmosphere  = .settings.solarSky.atmosphere
-                .solarColor       = .settings.solarSky.sunColor
-                .solarSun         = sky.sun
+                    .solarRetryAt = Time.monotonicMilliseconds() + LightingRetryMs
+                }
             }
 
-            .frameEnvironment = .solarEnvironment
-            azimuth = 0
-            let lights = world.lights.records.toSlice()
-            let slot   = solarLightSlot(lights, .solarSun)
-            if slot < lights.count
+            .frameEnvironment = .solarEnvironment orelse .environment
+            if .solarEnvironment
             {
-                let toward = -lights[slot].direction
-                if toward.x * toward.x + toward.z * toward.z > 1e-6
+                azimuth = 0
+                let lights = world.lights.records.toSlice()
+                let slot   = solarLightSlot(lights, .solarSun)
+                if slot < lights.count
                 {
-                    azimuth = Math.atan2(toward.x, toward.z)
+                    let toward = -lights[slot].direction
+                    if toward.x * toward.x + toward.z * toward.z > 1e-6
+                    {
+                        azimuth = Math.atan2(toward.x, toward.z)
+                    }
                 }
             }
         }
         else
         {
-            if not .environment
+            if not .environment and now >= .studioRetryAt
             {
-                try .useEnvironment(Environment.studioImage(), StudioOptions, panorama: false)
+                catch .useEnvironment(Environment.studioImage(), StudioOptions, panorama: false) as error
+                {
+                    if not .reportEnvironmentPressure(error)
+                    {
+                        fail error
+                    }
+
+                    .studioRetryAt = Time.monotonicMilliseconds() + LightingRetryMs
+                }
             }
 
-            .frameEnvironment = .environment
+            .frameEnvironment = .environment orelse .solarEnvironment
+        }
+
+        if not .frameEnvironment
+        {
+            if not .fallbackEnvironment
+            {
+                let neutral = Memory.new!{Environment}()
+                defer #fail Memory.delete(neutral)
+                deref neutral = try Environment.neutral(.device)
+                .fallbackEnvironment = neutral
+            }
+
+            .frameEnvironment = .fallbackEnvironment
         }
 
         let environment = unwrap .frameEnvironment
@@ -116,7 +152,7 @@ impl Renderer
 
     internal mtd const frameSun()->RenderLight
     {
-        if not .settings.solarSky.enabled or .settings.neutralLighting
+        if not .settings.solarSky.enabled or not .solarEnvironment or .settings.neutralLighting
         {
             return {}
         }
@@ -163,6 +199,44 @@ internal func backgroundRadiance(background: Vector4, environment: bool)->Vector
 
 private impl Renderer
 {
+    const LightingRetryMs = 500_u64
+
+    mtd reportEnvironmentPressure(error: any)->bool
+    {
+        // Asset captures can be written to disk and need their requested lighting.
+        if not .lightingFallbacks
+        {
+            return false
+        }
+
+        if error is GpuMemoryBudgetError
+        {
+            reportViewCookProblem(.baker.activity, .Environment, "Environment",
+                                  "Using available lighting while the environment waits for GPU memory.", DebugDraw.Hud.Lifetime)
+            return true
+        }
+
+        return error is Cook.MemoryBudgetError
+    }
+
+    mtd bakeSolarEnvironment(hour: f32) fail
+        where ends any Environment
+    {
+        let sky   = SolarSky.create(hour, .settings.solarSky.atmosphere, .settings.solarSky.sunColor)
+        let image = sky.image()
+        let baked = Memory.new!{Environment}()
+        defer #fail Memory.delete(baked)
+        deref baked      = try .baker.bakeImage(image, SolarOptions, false)
+        baked.contentKey = Hash.xxHash64(image.pixels.toSlice())
+
+        .discardEnvironment(.solarEnvironment)
+        .solarEnvironment = baked
+        .solarHour        = hour
+        .solarAtmosphere  = .settings.solarSky.atmosphere
+        .solarColor       = .settings.solarSky.sunColor
+        .solarSun         = sky.sun
+    }
+
     const SolarOptions = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 32,
                                             irradianceSize: 16, sheenSize: 16, sheenSamples: 16}
 }

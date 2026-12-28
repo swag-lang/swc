@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // Returns a scene placing one triangle on each of `count` root nodes along X.
 func rowScene(count: u32)->Scene

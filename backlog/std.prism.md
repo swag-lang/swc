@@ -9,6 +9,7 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | --- | --- |
 | [Virtualized geometry](std.prism.geometry.md) | Prism’s Nanite-like geometry path, with GPU culling, clusters, the visibility buffer and hierarchical LOD. |
 | [Global illumination](std.prism.gi.md) | Indirect lighting, probes, radiance caches, reflected light, emissive sampling and signal reconstruction. |
+| [Scene import](std.prism.import.md) | Coverage, diagnostics and scale validation for Maya, Blender and GoZ. |
 | [Materials and transparency](std.prism.materials.md) | PBR material models, decals, water, vegetation, transparent passes, refraction and scene-specific material comparisons. |
 | [Post-processing and display](std.prism.postprocess.md) | Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output. |
 | [Shaders](std.prism.shaders.md) | Correctness and performance work on the shaders, including material sampling, visibility, temporal reconstruction and post-processing. |
@@ -70,23 +71,17 @@ follows these rules even while the engine is small:
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
-Swag Scope opens a glTF scene rendered by Prism through Vulkan. Compatible OpenGL drivers
-present its targets through shared GPU memory. The CPU image path serves other drivers and
-headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
+Swag Scope opens a glTF scene rendered by Prism on the GUI application device. The native
+window samples the scene texture directly. Headless callers can request CPU readback. The viewer side is tracked in [app.scope.model.md](app.scope.model.md).
 
 ## Renderer and device
 
-### std.prism.004 — Validate GPU presentation on Linux
+### std.prism.004 — Validate GPU presentation on Linux (done)
 
 - Tags: #test #validate #gpu #linux #3d
-- Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
-  window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
-  The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
-  In the tested WSL setup, Mesa's D3D12 backend exposes the Intel GPU and the OpenGL extensions,
-  while the Vulkan loader provides llvmpipe without `VK_KHR_external_semaphore_fd`.
-- Next: run the sharing integration test with `SWAG_TEST_REQUIRE_GPU_SHARING=1` on a Linux driver
-  that exposes external memory and semaphore file descriptors, then open a glTF in Scope.
-- Done when: Scope presents on Linux with no readback on a compatible driver.
+- Outcome: Scope displays a glTF test cube under Xvfb and lavapipe. The picture comes from a
+  borrowed target on the application device. Pixel checks distinguish the cube from its backdrop.
+  Frame replacement retires the previous lease and the run reports no validation errors.
 - Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
@@ -136,13 +131,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the Prism golden pass is green on both hosts without a tolerance.
 - Related: std.softgpu.001, std.prism.010, std.prism.082
 
-### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
+### std.prism.010 — Share scene textures with GUI (done)
 
 - Tags: #feature #optim #gpu #3d
-- Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
-  imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
-  Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
-  incompatible drivers. The native integration test checks repeat draws and resize.
+- Outcome: `Prism.View` can borrow the GUI's device. The painter samples its completed color
+  targets directly and hands each lease back with the last graphics ticket that used it.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -150,8 +143,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Tags: #feature #gpu #windows #3d
 - Evidence: Direct3D 12 is the native explicit API on Windows and the reference for some
   drivers and tools.
-- Next: implement `Prism.IDevice` in `src/device/d3d12/` and share its output with the OpenGL GUI
-  through `WGL_NV_DX_interop2`, or by moving the GUI to the same device.
+- Next: implement `Gpu.IDevice` in `std/modules/gpu` and place the GUI and Prism on the same
+  Direct3D device.
 - Done when: the same scenes render through Direct3D 12 on Windows with no change above the
   device layer.
 - Related: std.prism.010
@@ -392,6 +385,14 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
   the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
   pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Evidence: during the Treatment Station demo on Vulkan lavapipe, the preparation counters stayed
+  at 103 queued and two active native material pipelines over repeated polls. The camera had a
+  frame, textures and meshes reported no pending cooks, and parts of the scene remained in
+  fallback shading.
+- Next: replay the demo with a cold native cache and record queue age, shader key, pass and
+  native compile time. Check whether the opening view can prioritize the pipelines it draws
+  while every pending material keeps its fallback. Verify queue completion and a navigable
+  viewport on lavapipe and a hardware Vulkan device.
 - Next: keep the exact material cook pending for a cold geometry layout and measure the first
   neutral pipeline separately. Prepare the required raster state off the frame path and verify
   the fallback still draws. Separate the initial base-geometry priming time from later frame
@@ -492,8 +493,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
   It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
   the shadow cascades, which all assume one on the axis.
-- Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
-  `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
+- Next: give Prism reflection probes placed by nodes as a new `NodeItem` kind. Allow an importer
+  to supply a probe's authored capture and its influence volume (std.prism.gi.007).
+- Next: measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
   products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
@@ -811,19 +813,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: Sponza shows haze over distance and light shafts through the arcades at noon and in
   the afternoon, with the same atmosphere lighting opaque and transparent surfaces.
 - Related: std.prism.shadows.001, std.prism.gi.001, std.prism.gi.002
-
-### std.prism.039 — Draw volumetric clouds
-
-- Tags: #feature #gpu #rendering #3d
-- Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
-  engines raymarch clouds that shade the sun and the sky.
-- Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
-  and Hillaire's cloud model), lit by the sun with multiple-scattering approximation and by the
-  sky, reprojected over frames at a quarter of the pixels; cast the clouds' shadow onto the scene
-  and the fog through a shadow texture.
-- Done when: a sunlit scene shows clouds that move, light and shadow the ground consistently, at
-  a cost a mid-range GPU affords.
-- Related: std.prism.032
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 
@@ -1182,9 +1171,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.193 — Finish FBX import
 
 - Tags: #feature #conformance #rendering #3d
-- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
-  layers over the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a
-  volume, no reflection image of its own and one texture per slot.
+- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights and the texture layers over
+  the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a volume
+  and one texture per slot.
 - Evidence: the face of an area light, or the diameter of its sphere, is one unit of the file times
   the scale of its model, by choice, since no FBX file states a size. Its luminance is its intensity
   over its area, so it lights a far surface like a point light (`fbx.lights.swg`).
@@ -1313,6 +1302,19 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Next: run the case repeatedly under load and keep both images when they differ.
 - Done when: the cause is known and the case passes in repeated runs on a loaded machine.
 
+### std.prism.207 — Explain the CPU device tests that never end in a parallel Release pass
+
+- Tags: #bug #test #flaky #windows
+- Evidence: on Windows (20 cores, 14 GB), on 2026-12-27, `tool.py batches -bc release --module std/prism` stopped twice at the
+  1200 s limit: on `4153f1c4a2` in `shaderstages.traceprobes.swg:55`, `shaderstages.transparency.swg:25` and
+  `cpu.shaderchecks.swg:44`, then on `ec241f091b` in `shaderstages.visibility.swg:169`. Each test passes alone.
+- Evidence: the stopped process had used 0.6 s of CPU. Its main thread waited on a condition variable, under the test, and its 19
+  workers slept in one other wait: a wait that nothing ends, not a long computation. The build had no symbols.
+- Evidence: not reproduced since. The one batch of the last case ran 900 times alone without it, and eight whole passes on
+  `024f596e1a` and `64d3d1a3f0` had none, four of them with a print on the joins of `runtime/scheduler.swg` that wait more than 30 s.
+- Next: when it happens again, keep the process, and read its stacks from a build with `--debug`.
+- Done when: the wait that nothing ends is named and corrected, with a test that shows it.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.
@@ -1340,7 +1342,7 @@ Moved entries have file-scoped identifiers. Use this index to find references th
 | <a name="stdprism040--shade-skin-hair-and-dense-translucent-materials"></a>`std.prism.040` | [std.prism.materials.004](std.prism.materials.md#stdprismmaterials004--shade-skin-hair-and-dense-translucent-materials) Shade skin, hair and dense translucent materials |
 | <a name="stdprism041--render-camera-effects-like-a-physical-camera"></a>`std.prism.041` | [std.prism.postprocess.003](std.prism.postprocess.md#stdprismpostprocess003--render-camera-effects-like-a-physical-camera) Render camera effects like a physical camera |
 | <a name="stdprism042--present-to-hdr-displays-through-a-wide-gamut-color-pipeline"></a>`std.prism.042` | [std.prism.postprocess.004](std.prism.postprocess.md#stdprismpostprocess004--present-to-hdr-displays-through-a-wide-gamut-color-pipeline) Present to HDR displays through a wide-gamut color pipeline |
-| <a name="stdprism043--project-decals-onto-surfaces"></a>`std.prism.043` | [std.prism.materials.005](std.prism.materials.md#stdprismmaterials005--project-decals-onto-surfaces) Project decals onto surfaces |
+| <a name="stdprism043--project-decals-onto-surfaces"></a>`std.prism.043` | [std.prism.materials.005](std.prism.materials.md#stdprismmaterials005--validate-projected-decals-from-authored-scenes) Validate projected decals from authored scenes |
 | <a name="stdprism045--cut-the-cost-of-shading-each-pixel"></a>`std.prism.045` | [std.prism.shaders.001](std.prism.shaders.md#stdprismshaders001--cut-the-cost-of-shading-each-pixel) Cut the cost of shading each pixel |
 | <a name="stdprism046--sample-textures-through-virtual-texturing"></a>`std.prism.046` | [std.prism.streaming.002](std.prism.streaming.md#stdprismstreaming002--sample-textures-through-virtual-texturing) Sample textures through virtual texturing |
 | <a name="stdprism047--render-particles-and-volumetric-effects-lit-like-the-scene"></a>`std.prism.047` | [std.prism.materials.006](std.prism.materials.md#stdprismmaterials006--render-particles-and-volumetric-effects-lit-like-the-scene) Render particles and volumetric effects lit like the scene |

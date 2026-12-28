@@ -212,7 +212,7 @@ public impl MessageDlg
         }
 
         var availableHeight = maxSurfaceHeight
-        if srf.app.renderer.needsNativeWindow()
+        if srf.app.usesNativeWindows()
         {
             let monitor = Env.monitorForPoint(.parentSurface!.position.center())
             availableHeight = Math.min(availableHeight, monitor.physicalWorkArea.height / srf.dpiScale - 2 * metrics.dialog_Padding)

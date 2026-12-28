@@ -37,8 +37,7 @@ using Swag, Core
 // Rotation, blending, and explicit effect programs are not ordinary copies.
 #test
 {
-    var custom: ShaderBase
-    for mode in 6
+    for mode in 5
     {
         var painter: Painter
         var texture: Texture
@@ -52,7 +51,6 @@ using Swag, Core
         case 2: painter.setBlurShader(0, 3)
         case 3: painter.setResolveShader(2)
         case 4: painter.setBlendingMode(.Alpha)
-        case 5: painter.setShader(ref custom)
         }
 
         painter.drawTexture({0, 0, 64, 32}, texture)

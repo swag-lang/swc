@@ -154,7 +154,7 @@ impl CellResources
     Swag.require(after.pushConstantWrites - before.pushConstantWrites == Cells)
 
     // Every cell is drawn, at the offset of its own draw.
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     for cell in Cells
     {
         let x = cast(s32, (cell % 4) * 8 + 4)
@@ -261,7 +261,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let scene  = cubeGrid(16, 16)
     let serial = steadyFrame(device, scene)
     Swag.require(serial.parallelLists == 0)
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
     let jobs = steadyFrame(device, scene)
     Swag.require(jobs.parallelLists > 1 and jobs.stateMismatches == 0)
     Swag.require(jobs.draws == serial.draws)
@@ -277,7 +277,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
 
     var cells = CellResources.create(gpu, [-1, -1, 1, -1, 1, 1, -1, 1])
     defer cells.release()
@@ -324,7 +324,7 @@ func steadyFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene)->Prism.
     Swag.require(after.validationMessages == before.validationMessages)
     for list in Lists
     {
-        Swag.require((expect gpu.readTarget(targets[list])).pixelColor(4, 4).argb == Pixel.Argb.Lime)
+        Swag.require((expect Prism.readTarget(gpu, targets[list])).pixelColor(4, 4).argb == Pixel.Argb.Lime)
         gpu.destroyDescriptor(entries[list])
         gpu.destroyTarget(targets[list])
     }
@@ -378,7 +378,7 @@ func sameImage(a, b: Pixel.Image)->bool
     var whole: CommandList
     recordCells(ref whole, target, cells, 0, Draws)
     discard expect submitList(gpu, ref whole)
-    let expected = expect gpu.readTarget(target)
+    let expected = expect Prism.readTarget(gpu, target)
 
     // The same pass in four parts, translated in order, then in parallel.
     const Parts = 4_u32
@@ -403,14 +403,14 @@ func sameImage(a, b: Pixel.Image)->bool
 
     for inJobs in 2
     {
-        device.parallelCommands = inJobs ? 0 : Swag.U64.Max
+        Gpu.Diagnostics.setParallelEncodingThreshold(device, inJobs ? 0 : Swag.U64.Max)
         let before = device.stats()
         discard expect gpu.submit(SubmitDesc{lists: pointers.toSlice()})
         let after = device.stats()
         Swag.require(after.parallelLists - before.parallelLists == (inJobs ? Parts : 0))
         Swag.require(after.draws - before.draws == Draws)
         Swag.require(after.validationMessages == before.validationMessages)
-        Swag.require(sameImage(expect gpu.readTarget(target), expected))
+        Swag.require(sameImage(expect Prism.readTarget(gpu, target), expected))
     }
 }
 
@@ -479,7 +479,7 @@ func litAndBlended(scene: *Prism.Scene, count: u32)
 func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPerList: u32)->{stats: Prism.VulkanDeviceStats, image: Pixel.Image, forward: Prism.PipelineStatistics}
 {
     let gpu: Prism.IDevice = device
-    device.parallelCommands = 0
+    Gpu.Diagnostics.setParallelEncodingThreshold(device, 0)
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
     renderer.profiler().setPipelineStatistics(true)
     renderer.settings.background   = .Environment
@@ -504,7 +504,7 @@ func splitFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, drawsPer
     result.stats.parallelLists      = after.parallelLists - before.parallelLists
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
-    result.image                    = expect gpu.readTarget(target)
+    result.image                    = expect Prism.readTarget(gpu, target)
     renderer.profiler().collect(gpu)
     for pass in renderer.frameStats().passes where pass.name == "forward"
     {
@@ -572,7 +572,7 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
 
     // Older resources can expire during the measured frame, so check creations directly.
     let before        = device.stats()
-    let allocations   = device.memory.allocations
+    let allocations   = Gpu.Diagnostics.allocationCount(device)
     let poolCreations = renderer.graph.poolCreations
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let after = device.stats()
@@ -580,9 +580,9 @@ func transientFrame(device: *Prism.VulkanDevice, scene: *const Prism.Scene, alia
     result.memory                   = renderer.transientMemoryStats()
     result.stats.stateMismatches    = after.stateMismatches - before.stateMismatches
     result.stats.validationMessages = after.validationMessages - before.validationMessages
-    result.allocations              = device.memory.allocations - allocations
+    result.allocations              = Gpu.Diagnostics.allocationCount(device) - allocations
     result.poolCreations            = renderer.graph.poolCreations - poolCreations
-    result.image                    = expect gpu.readTarget(target)
+    result.image                    = expect Prism.readTarget(gpu, target)
     return result
 }
 

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Prism.Vulkan
+using Core, Gpu.Vulkan
 
 func composeLayer(layer: Usd.Layer, limits: Usd.ReadLimits = {})->Usd.Composition fail
 {

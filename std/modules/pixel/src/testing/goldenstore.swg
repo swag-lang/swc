@@ -139,8 +139,8 @@ func assertImagesNear(expected, actual: *const Image, name: string, options: Ima
 //
 // [[Pixel.Testing.ImageGoldenOptions.acceptEdgeChoice]] also accepts a boundary between two
 // areas that sits exactly one pixel off. That is what a picture drawn in pixel mode shows where
-// a pixel centre maps onto a texel boundary: OpenGL leaves the side to the implementation, so
-// one row or column of the picture reads the neighbouring texel. A boundary two pixels off, and
+// a pixel centre maps onto a texel boundary. The two renderers can choose different texels
+// for that row or column. A boundary two pixels off, and
 // a rule or stem that is missing rather than moved, stay differences. The option cannot tell
 // such a tie from a filled shape whose edge really moved by one pixel, so a dedicated parity
 // scene leaves it off and avoids the tie instead; the parity sweep, which draws real

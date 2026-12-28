@@ -276,7 +276,7 @@ private func findObstacle(body: *Body, site: *CallSite, result: *FailedCandidate
             result.given    = givenText(body, argument)
             let type    = signalType(body, param.type, owner, argument.value)
             let value   = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, type)
-            let context = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: callee, index: result.number}
+            let context = CastContext{role: .Argument, isTrial: not site.fillsLanes, isOpen: isOpen, name: param.name, callee: callee, index: result.number}
             let isGiven = j == 0 and site.hasReceiver
             let given   = isGiven
                           ? convertReceiver(body, value, type, site.calleeNode, index)

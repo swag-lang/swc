@@ -59,7 +59,7 @@ using Core, Core.Math
         commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
         discard expect submitList(gpu, ref commands)
 
-        let result = expect gpu.readTexture({output})
+        let result = expect Prism.readTexture(gpu, {output})
         for index, pixel in indices
         {
             requireTexel(result, cast(s32, pixel), 0, values[index])
@@ -204,7 +204,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         expect renderer.render(ref world, glossyFloorCamera(), target, {0, 0, 0, 1})
     }
 
-    return expect gpu.readTarget(target)
+    return expect Prism.readTarget(gpu, target)
 }
 
 // A pan moves a narrow polished strip through the phases of the half-resolution trace.
@@ -253,7 +253,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         camera.yaw    = Angle.fromDegrees(cast(f32, frame) * 0.35)
         camera.target = eye - camera.axes().back * camera.distance
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         let at    = tracedPixelOf(camera, point, 128, 96)
         let red   = cast(s32, image.pixelColor(at.x, at.y).r)
         lowRed  = Math.min(lowRed, red)
@@ -326,7 +326,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         }
 
         expect renderer.render(ref world, camera, target, {})
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         for i in 9
         {
             let point = Vector3{(cast(f32, i) - 4) * 0.25, 0, 0.5}
@@ -405,13 +405,13 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let moving = expect gpu.readTarget(target)
+    let moving = expect Prism.readTarget(gpu, target)
     for 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let settled = expect gpu.readTarget(target)
+    let settled = expect Prism.readTarget(gpu, target)
     // The centroid measures lag without penalizing individual noisy rays.
     var movingLight, settledLight, movingMoment, settledMoment: f32
     for y in Height
@@ -481,13 +481,13 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let moving = expect gpu.readTarget(target)
+    let moving = expect Prism.readTarget(gpu, target)
     for 80
     {
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let settled = expect gpu.readTarget(target)
+    let settled = expect Prism.readTarget(gpu, target)
     let at = tracedPixelOf(camera, {0, 0, 0.86}, Width, Height)
     var movingLight, settledLight: f32
     for y in 16
@@ -709,7 +709,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        let color = (expect gpu.readTarget(target)).pixelColor(48, 32)
+        let color = (expect Prism.readTarget(gpu, target)).pixelColor(48, 32)
         Console.printf("reflection from near sheet at camera distance %: % % %\n", distance, color.r, color.g, color.b)
         Swag.require(cast(s32, color.r) > cast(s32, color.g) + 40, "the reflection ray reaches the red sheet")
         radiance[index] = color.toLinear().x
@@ -776,7 +776,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        radiance[version] = (expect gpu.readTarget(target)).pixelColor(48, 32).toLinear().x
+        radiance[version] = (expect Prism.readTarget(gpu, target)).pixelColor(48, 32).toLinear().x
     }
 
     Console.printf("grazing reflectance of a rough sheet, direct % through mirror %\n", radiance[0], radiance[1])

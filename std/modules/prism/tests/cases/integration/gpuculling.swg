@@ -211,7 +211,7 @@ func compareCulling(gpu: Prism.IDevice, screenSpace: bool, visibility = false)
         for index in 2
         {
             expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
-            images[index] = expect gpu.readTarget(target)
+            images[index] = expect Prism.readTarget(gpu, target)
         }
 
         let gpuItems = gpuCulled(gpu, ref gpuRenderer)
@@ -374,7 +374,7 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
         for index in 2
         {
             expect renderers[index].render(ref world, camera, target, {0.02, 0.02, 0.03, 1})
-            images[index] = expect gpu.readTarget(target)
+            images[index] = expect Prism.readTarget(gpu, target)
         }
 
         // The GPU renderer culls every caster on the GPU, in one pass for every view.

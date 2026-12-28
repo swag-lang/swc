@@ -86,8 +86,12 @@ struct Application
         }
     }
 
-    rendererOgl:            Pixel.RenderOgl     // Default OpenGL renderer, owned by the window thread.
-    renderingSuspended:     bool     // The next paint needs a usable rendering context.
+    rendererGpu:            maybe *Pixel.RenderGpu
+    vulkanRequested:        bool
+    vulkanOptions:          Gpu.VulkanDeviceOptions
+    vulkanServices:         maybe Gpu.WindowDeviceServicesFactory
+    vulkan:                 maybe *Gpu.VulkanDevice
+    vulkanPresentPipelines: [2] Gpu.PipelineHandle
     deterministicStreaming: bool     // Headless hosts limit streaming turns by work alone.
 
     public
@@ -353,7 +357,7 @@ private impl Application
         // drive the pointer through synthesized events, so the polled state must not reach the
         // window tree — a real cursor parked over a popup's rectangle was enough to light one of
         // its rows in a golden image.
-        if not .renderer.needsNativeWindow()
+        if not .usesNativeWindows()
         {
             return
         }
@@ -1012,12 +1016,6 @@ private impl Application
     // on.
     internal mtd paintSurfaces()
     {
-        .recoverLostRenderer()
-        if .renderingSuspended
-        {
-            return
-        }
-
         // A stress run measures what a complete repaint of a full-screen window costs, so it
         // maximizes what it is about to measure and asks for a complete repaint every frame
         // instead of depending on what the user happened to move.
@@ -1048,53 +1046,13 @@ private impl Application
 
             // Nobody sees a hidden window, and showing it paints it: it keeps its pending
             // repaint and only settles its layout.
-            if .renderer.needsNativeWindow() and surface.isOffDesktop()
+            if .usesNativeWindows() and surface.isOffDesktop()
             {
                 surface.wnd.flushLayout()
                 continue
             }
 
             surface.paint()
-        }
-    }
-
-    // Rebuilds what a reset of the graphics device took with it, before any surface paints again.
-    //
-    // A heavily loaded GPU can be reset by the system without one drawing call failing; every
-    // window would then go on publishing stale or empty pixels for good. The renderer rebuilds
-    // its own state and retires every texture it had created; the theme textures, the pending
-    // presentations and the picture of every surface are rebuilt here.
-    mtd recoverLostRenderer()
-    {
-        if not .mainSurface
-        {
-            return
-        }
-
-        if .renderer is Pixel.RenderOgl as ogl
-        {
-            let recovered = catch ogl.recoverLostDevice()
-            {
-                .renderingSuspended = true
-                return
-            }
-
-            defer .renderingSuspended = false
-            if not recovered
-            {
-                return
-            }
-
-            .renderingSuspended = true
-            .theme.restoreLostTextures(.renderer)
-            for surface in .surfaces
-            {
-                surface.recoverLostRendering()
-            }
-
-            // A window with local style overrides draws from a private copy of the theme, lost
-            // textures included: resolving every style again copies the restored ones.
-            .notifyThemeChanged()
         }
     }
 
@@ -1198,7 +1156,7 @@ private impl Application
         .collectRetiredPdfWorkers(false)
 
         .sigFrame.call(me)
-        if .renderer.needsNativeWindow() and not .mustQuit
+        if .usesNativeWindows() and not .mustQuit
         {
             .waitForNativeFrame(startedAt)
         }
@@ -1363,7 +1321,7 @@ private impl Application
 
         if mustRestore and restoreSurface and .isOpen(restoreSurface)
         {
-            if .renderer.needsNativeWindow() and restoreSurface != .nativeFocusSurface
+            if .usesNativeWindows() and restoreSurface != .nativeFocusSurface
             {
                 restoreSurface.requestNativeFocus()
             }
@@ -1462,7 +1420,7 @@ internal impl Application
     // Finds the visible surface at a screen position.
     mtd surfaceAt(x, y: f32)->maybe *Surface
     {
-        if .renderer.needsNativeWindow()
+        if .usesNativeWindows()
         {
             return .surfaceAtNative(x, y)
         }
@@ -1494,6 +1452,7 @@ impl Application
     // Releases resources owned by this value.
     mtd opDrop()
     {
+        defer .closeVulkan()
         .releaseNativeApplication()
         .animator.cancelAll()
         .setGlobalHotKeysEnabled(false)
@@ -1633,7 +1592,7 @@ impl Application
             return
         }
 
-        if .renderer.needsNativeWindow() and not .acceptsNativeKeyboard(surface)
+        if .usesNativeWindows() and not .acceptsNativeKeyboard(surface)
         {
             return
         }
@@ -1676,16 +1635,15 @@ impl Application
     // streaming or upload budget measured in time applies.
     mtd const isDeterministicStreaming()->bool => .deterministicStreaming
 
-    // Selects the renderer borrowed by every painter and surface of this application.
+    // Selects an offscreen renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
-    // application. When omitted, the first surface selects [[Pixel.RenderOgl]].
+    // application. When omitted, the first surface opens the application Vulkan renderer.
     mtd setRenderer(renderer: Pixel.IRenderer)
         where .renderer keeps renderer
     {
-        Swag.assert(not .mainSurface, "renderer must be selected before creating a surface")
+        Swag.assert(not .mainSurface and not .vulkanRequested, "renderer must be selected before creating a surface")
         .renderer = renderer
-        .renderingSuspended = false
     }
 
     internal mtd clearWndInputState(wnd: *Wnd)
@@ -1718,7 +1676,7 @@ impl Application
     // window, `hook` intercepts the events of the surface view, and `init` runs once the surface
     // exists, before it is shown. A smoke run stops on its own after the frame budget its
     // launcher set, so an example written with this needs nothing special to be exercised by the
-    // test suite; `testFrames` is ignored.
+    // test suite; `testFrames` is ignored. A startup error is reported to the user and exits the program.
     func runSurface(x, y, width, height: s32, title: maybe string = null, view: maybe *Wnd = null, borders = true, canSize = true, hook: maybe HookEvent = null, init: maybe func(*Application) = null, testFrames: u32 = 50)
     {
         discard testFrames
@@ -1735,7 +1693,7 @@ impl Application
             flags &= ~.Border
         }
 
-        let surface = expect app.createSurface(x, y, width, height, flags, view, hook)
+        let surface = app.createStartupSurface(x, y, width, height, title, flags, view, hook)
         surface.setTitle(title)
         if init
         {
@@ -1777,14 +1735,9 @@ impl Application
         {
             .refreshSystemMotionPreference()
             .refreshSystemAppearance()
-            if .renderer == null
+            if .renderer == null and not .vulkanRequested
             {
-                // Keep WGL drawing and native geometry on the same thread. Resizing a drawable
-                // while a worker uses it makes the driver retire its buffers concurrently with
-                // USER32's window transaction. Synchronously waiting for that worker stalls even
-                // wglMakeCurrent and glFlush for seconds; moving only the swap off-thread is not
-                // an independent presentation path.
-                .setRenderer(ref .rendererOgl)
+                try .useVulkan()
             }
 
             if .theme == null
@@ -2728,7 +2681,7 @@ impl Application
         .cursorHidden = hidden
 
         // Revealing the pointer must preserve the cursor of the captured or hovered control.
-        if .renderer != null and .renderer.needsNativeWindow()
+        if .renderer != null and .usesNativeWindows()
         {
             Cursor.activate(.pointerCursor(.mouseCaptureWnd orelse .mouseEnterWnd))
         }

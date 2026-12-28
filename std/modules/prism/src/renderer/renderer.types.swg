@@ -32,6 +32,10 @@ internal struct GpuPrimitive
 // Entry of `Renderer.meshLevels` of a draw that uses the buffers of its primitive.
 internal const NoLevel = Swag.U32.Max
 
+// The split-sum BRDF table that a CPU device integrates unless the options say otherwise.
+internal const CpuBrdfTableSize    = 64_u32
+internal const CpuBrdfTableSamples = 128_u32
+
 // Pipelines a primitive resolves: one per shading pass, mirroring and deformation.
 internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1)
 
@@ -95,27 +99,27 @@ struct CookOptions
 {
     public
     {
-        enabled:       bool   = true                       // Whether anything is cooked, or read cooked, at all.
-        directory:     string = ""                         // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
-        shared:        string = ""                         // Shared tier, searched after the local one; empty for none.
-        sharedAccess:  Cook.TierAccess = .ReadWrite        // Whether the shared tier is read, written, or both.
-        sharedCompression: Cook.SharedCompression = .None // Format of packs published to the shared tier.
-        adaptiveLocal: bool                               // Reclaims confirmed shared copies and compacts cold local packs under disk pressure.
-        copyShared:    bool   = true                       // Whether a result found in the shared tier is copied to the local one, or read where it lies.
-        cookMemoryBudget: u64 = Cook.DefaultMemoryBudget // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
-        localBudget:   u64    = 0                         // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
-        sharedTimeout: u32    = 2000                       // Milliseconds a shared operation may wait without progress.
-        racyWindow:    u32    = 2000                       // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
-        onDemand:      bool   = true                       // Whether a result found in no tier is cooked; otherwise the source is used as it is.
-        textures:      bool   = true                       // Whether images without levels are cooked into textures of levels.
-        meshes:        bool   = true                       // Whether streamed primitives are cooked into levels of detail.
-        environments:  bool   = true                       // Whether baked environments and the BRDF table are kept.
+        enabled:           bool                   = true           // Whether anything is cooked, or read cooked, at all.
+        directory:         string                 = ""             // Local tier; empty for `cache` under Prism's default cache root. Tests use no implicit local tier.
+        shared:            string                 = ""             // Shared tier, searched after the local one; empty for none.
+        sharedAccess:      Cook.TierAccess        = .ReadWrite     // Whether the shared tier is read, written, or both.
+        sharedCompression: Cook.SharedCompression = .None          // Format of packs published to the shared tier.
+        adaptiveLocal:     bool     // Reclaims confirmed shared copies and compacts cold local packs under disk pressure.
+        copyShared:        bool                   = true           // Whether a result found in the shared tier is copied to the local one, or read where it lies.
+        cookMemoryBudget:  u64                    = Cook.DefaultMemoryBudget     // Estimated CPU cook workspace. Concurrent asset cooks share the smallest of their configured budgets.
+        localBudget:       u64                    = 0              // Optional ceiling in bytes for packs and manifests. Zero uses the free-space policy alone.
+        sharedTimeout:     u32                    = 2000           // Milliseconds a shared operation may wait without progress.
+        racyWindow:        u32                    = 2000           // Milliseconds after its last change during which a file is hashed again at each run: file systems, network ones above all, keep coarse modification times.
+        onDemand:          bool                   = true           // Whether a result found in no tier is cooked; otherwise the source is used as it is.
+        textures:          bool                   = true           // Whether images without levels are cooked into textures of levels.
+        meshes:            bool                   = true           // Whether streamed primitives are cooked into levels of detail.
+        environments:      bool                   = true           // Whether baked environments and the BRDF table are kept.
 
         // Opts into the experimental Vulkan BC7 mode 6 encoder for new texture base levels.
         // Existing CPU packs take priority. Unavailable or failed Vulkan work uses the CPU encoder.
         vulkanBc7: bool
 
-        localFreeSpaceReserve: u64 = Cook.DefaultLocalFreeSpaceReserve // Minimum free bytes to leave on the local cache volume. Zero reserves no space.
+        localFreeSpaceReserve: u64 = Cook.DefaultLocalFreeSpaceReserve     // Minimum free bytes to leave on the local cache volume. Zero reserves no space.
     }
 }
 
@@ -156,7 +160,7 @@ struct RendererOptions
         // `Reference` too: its frames depend on the scene and the camera alone.
         quality: RenderQuality = .High
 
-        // Builds material shaders and graphics pipelines off the render thread on Vulkan.
+        // Builds material shaders and graphics pipelines off the render thread on Gpu.Vulkan.
         //
         // With Vulkan shader fallbacks, a shared neutral pipeline keeps resident geometry
         // visible while its specialized material cooks. Without them, pending draws wait.
@@ -181,8 +185,8 @@ struct RendererOptions
         pacing: FramePacing
 
         // Side of the split-sum BRDF table in texels, and GGX samples integrated per texel; zero
-        // keeps the defaults of [[Prism.EnvironmentBakerOptions]]. A device that integrates the
-        // table slowly, such as the CPU device, asks for less.
+        // keeps the defaults of [[Prism.EnvironmentBakerOptions]], or on [[Prism.CpuDevice]], which
+        // integrates the table slowly, 64 texels and 128 samples.
         brdfTableSize:    u32
         brdfTableSamples: u32
     }

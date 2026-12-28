@@ -107,10 +107,10 @@ using Core, Core.Math
         boxes.add(box)
     }
 
-    var nodes: Array!{BvhNode}
+    var nodes: Array!{Gpu.BvhNode}
     var order: Array!{u32}
-    nodes.add(BvhNode{})     // Another hierarchy before this one.
-    let root = buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
+    nodes.add(Gpu.BvhNode{})     // Another hierarchy before this one.
+    let root = Gpu.buildBvh(boxes.toSlice(), 1000, ref nodes, ref order)
     Swag.require(root == 1)
 
     var seen: Array!{u32}
@@ -329,4 +329,63 @@ using Core, Core.Math
     expect renderer.upload(ref scene, [probes, reflections])
     Swag.require(first > 0 and first == renderer.streamingProxyBound)
     Swag.require(first < 0.1, "the view without probes measured its proxies against no scene")
+}
+
+private impl RayScene
+{
+    func emissionForTest(scene: *const Scene, primitive: *const Primitive, material: Material)->Array!{Vector3} => emissionOf(scene, primitive, material)
+}
+
+// A surface without opacity stays out of the light list, and the power of a panel follows the texels its sampler reads.
+#test
+{
+    for mode in AlphaMode
+    {
+        let clear = Material{emissive: {1, 1, 1}, baseColor: {1, 1, 1, 0}, alphaMode: mode}
+        Swag.require(RayScene.lightsScene(clear) == (mode == .Opaque))
+        var thin = clear
+        thin.baseColor.w = 0.1
+        Swag.require(RayScene.lightsScene(thin), "a surface that a texture or a clip can show is left out")
+    }
+
+    // Black on the left half, white on the right one.
+    var scene: Scene
+    var map = Pixel.Image.create(8, 2, .RGBA8)
+    map.fill(Pixel.Color.fromRgb(255, 255, 255))
+    for x in 4
+    {
+        for y in 2_u64
+        {
+            Memory.set(map.pixels.storage() + y * cast(u64, map.rowStride) + cast(u64, x) * 4, 0, 3)
+        }
+    }
+
+    scene.images.add(map)
+    var primitive: Primitive
+    primitive.positions.add([{0, 0, 0}, {1, 0, 0}, {0, 1, 0}])
+    primitive.indices.add([0, 1, 2])
+
+    // The coordinate that the panel reads, and whether each wrapping gives white there.
+    let cases: [4] {u: f32, white: [3] bool} = [
+        {2.1,  [false, true, false]},
+        {-0.1, [true, false, false]},
+        {1.1,  [false, true, true]},
+        {-1.9, [false, false, false]}]
+    for wrap in TextureWrap
+    {
+        scene.samplers.clear()
+        scene.samplers.add(Sampler{wrapS: wrap, wrapT: wrap})
+        scene.textures.clear()
+        scene.textures.add({image: 0, sampler: 0})
+        var material = Material{emissive: {1, 1, 1}}
+        material.setTexture(.Emissive, {texture: 0})
+        for sample in cases
+        {
+            primitive.texCoordSets.clear()
+            primitive.texCoordSets.resize(1)
+            primitive.texCoordSets[0].add([{sample.u, 0.5}, {sample.u, 0.5}, {sample.u, 0.5}])
+            let share = RayScene.emissionForTest(ref scene, ref primitive, material)
+            Swag.require(share.count == 1 and share[0].x == (sample.white[cast(u32, wrap)] ? 1.0 : 0.01))
+        }
+    }
 }

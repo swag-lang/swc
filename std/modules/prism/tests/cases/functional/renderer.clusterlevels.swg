@@ -357,7 +357,9 @@ func requireDetailUpClose(sharedOnly: bool)
         }
         else
         {
-            Swag.require(mesh.resident == coarse and stats.drawnTriangles > 0 and stats.drawnTriangles < 48 * 48 * 2)
+            Swag.require(mesh.resident == coarse and
+                         stats.drawnTriangles > 0 and
+                         stats.drawnTriangles < 48 * 48 * 2)
         }
     }
 
@@ -510,6 +512,34 @@ func requireDetailUpClose(sharedOnly: bool)
         Swag.require(cache.stats().published == published + 1 and renderer.meshStreamingStats().drawnTriangles > 0)
         let replacement = expect File.readAllBytes(pack)
         Swag.require(replacement.toSlice() == valid.toSlice(), "recovery did not publish the source geometry")
+    }
+
+    // Without cooking on demand, a mesh whose level read fails keeps the levels it holds, or draws the geometry of its source
+    // when it holds none. Nothing is cooked either way.
+    for held in [true, false]
+    {
+        var uncooked = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0, onDemand: false}})
+        uncooked.settings.shadows.enabled = false
+        uncooked.setMeshLevelFade(0)
+        expect uncooked.upload(ref scene)
+        let meshes = unwrap uncooked.meshStreaming
+        let mesh   = ref meshes.meshes[0]
+        if held
+        {
+            drawMeshesUntil(ref uncooked, ref world, camera, target, ref levelsSettled)
+            Swag.require(mesh.resident < mesh.levels.count and not mesh.whole)
+        }
+
+        let resident = mesh.resident
+        meshes.loader.batch(func|meshes|()
+        {
+            meshes.levelsFailed(0)
+        })
+
+        drawMeshesUntil(ref uncooked, ref world, camera, target, held ? ref levelsSettled : func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].whole)
+        Swag.require(mesh.whole == not held and (not held or mesh.resident == resident))
+        Swag.require((unwrap uncooked.cookCache).stats().published == 0 and uncooked.meshStreamingStats().failed == 0)
+        Swag.require(uncooked.meshStreamingStats().drawnTriangles > 0)
     }
 }
 

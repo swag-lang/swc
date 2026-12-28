@@ -162,7 +162,7 @@ func renderOnce(device: *RecordingDevice, overlay: *DebugDraw.Overlay)->Array!{C
     Swag.require(culler.dispatches.count == 2)
     Swag.require(culler.dispatches[0].count == 1 and culler.dispatches[0].first == 0)
     Swag.require(culler.dispatches[1].count == CulledBlocks and culler.dispatches[1].first == 1)
-    Swag.require(culler.push.ranges == overlay.library.table.index and culler.push.shapes == DebugDraw.BuiltinShapes)
+    Swag.require(culler.push.ranges.descriptor == overlay.library.table.index and culler.push.shapes == DebugDraw.BuiltinShapes)
     let stats = overlay.stats()
     Swag.require(stats.lines == 1 and stats.wires == CulledShapes and stats.batches == 1)
 

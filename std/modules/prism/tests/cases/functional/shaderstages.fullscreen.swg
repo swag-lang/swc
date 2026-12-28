@@ -40,7 +40,7 @@ private func scaled(factor: f32)->Array!{Vector4}
         {
             push.source  = tables[0]
             push.sampler = tables[2]
-            push.motion  = push.motion ? tables[1] : 0
+            push.motion  = push.motion.exists() ? tables[1] : 0
         })
     }
 }
@@ -75,14 +75,14 @@ private func scaled(factor: f32)->Array!{Vector4}
             var push = Shading.TonemapPush{background: [0.1, 0.4, 0.7, 1], toneAndGrain: tone}
             if isFull
             {
-                push.bloomLevels  = 3
-                push.localGrid    = [4, 4]
-                push.post         = [0.3, 8, 8, 0.2]
-                push.contrast     = packPair(0.4, 0)
-                push.spacing      = 2
-                push.shadowRange  = 0.2
-                push.effects      = displayEffects(.Rgba8, 1.5, 3.25)
-                push.grade        = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
+                push.bloomLevels = 3
+                push.localGrid   = [4, 4]
+                push.post        = [0.3, 8, 8, 0.2]
+                push.contrast    = packPair(0.4, 0)
+                push.spacing     = 2
+                push.shadowRange = 0.2
+                push.effects     = displayEffects(.Rgba8, 1.5, 3.25)
+                push.grade       = [packPair(1.1, 0.9), packPair(1, 1), packPair(0.9, 1.1), packPair(1.2, 1), packPair(1, 1.1), packPair(1, 0.9), packPair(0, 0), packPair(0, 0)]
             }
 
             trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc()}, push, func(push, tables)
@@ -218,7 +218,7 @@ private func scaled(factor: f32)->Array!{Vector4}
     let plain  = drawGrain(radiance.toSlice(), 0, 7)
     let first  = drawGrain(radiance.toSlice(), 1, 7)
     let second = drawGrain(radiance.toSlice(), 1, 8)
-    var total, variation: f32
+    var total, variation:  f32
     var changed, midtones: u32
     for i in Width * Height
     {
@@ -366,10 +366,9 @@ private const EdgeSource = """
     var trial: StageTrial
     let device = openStageDevice()
     defer CpuDevice.close(device)
-    let gpu:      IDevice = device
-    let readback: ITargetTexelReadback = device
-    let resolve = expect gpu.createPipeline(Renderer.resolveDesc())
-    let target  = expect gpu.createTarget({width: Size, height: Size, samples: 4, format: .Rgba16Float, sampled: true, resolve: resolve})
+    let gpu: IDevice = device
+    let resolve      = expect gpu.createPipeline(Renderer.resolveDesc())
+    let target       = expect gpu.createTarget({width: Size, height: Size, samples: 4, format: .Rgba16Float, sampled: true, resolve: resolve})
     Swag.require((expect gpu.targetDesc(target)).samples == 4)
     var list: CommandList
     list.beginPass(target, {})
@@ -380,7 +379,8 @@ private const EdgeSource = """
     list.draw(3)
     list.endPass()
     discard expect submitList(gpu, ref list)
-    trial.keepTexels(expect readback.readTargetTexels(target), .Rgba16Float)
+    var readback = expect gpu.readTargetTexels(target)
+    trial.keepTexels(#move readback.bytes, readback.format)
     var partial: u32
     let texels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
     for i in Size * Size

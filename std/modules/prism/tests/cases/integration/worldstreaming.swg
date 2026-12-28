@@ -71,7 +71,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         {view: renderer.createView(), camera: camera, target: side,  settings: settings}]
     views[1].camera.target.x = 1600
     expect renderer.renderViews(ref world, views)
-    discard expect gpu.readTarget(side)
+    discard expect Prism.readTarget(gpu, side)
 
     let first        = expect cells.mountPack(ref house)
     let second       = expect cells.mountPack(ref hill)
@@ -104,7 +104,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     {
         expect renderer.renderViews(world, deref views)
         let gpu: Prism.IDevice = device
-        discard expect gpu.readTarget(side)
+        discard expect Prism.readTarget(gpu, side)
         let state = unwrap renderer.views[(deref views)[0].view.slot - 1].state
         return state.occlusion.hidden == HiddenInstances and
                device.stats().budgetDenials > startDenials and
@@ -120,15 +120,15 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect renderer.renderViews(ref world, views)
     let withCull = device.stats().drawnInstances - beforeCull
     Swag.require(frontState.occludedDraws == HiddenInstances and sideState.occludedDraws == 0)
-    let culledFront = expect gpu.readTarget(front)
-    let culledSide  = expect gpu.readTarget(side)
+    let culledFront = expect Prism.readTarget(gpu, front)
+    let culledSide  = expect Prism.readTarget(gpu, side)
     expect renderer.resetView(views[0].view)
     let beforeReference = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
     let withoutCull = device.stats().drawnInstances - beforeReference
     Swag.require(frontState.occludedDraws == 0 and withoutCull == withCull + 2 * HiddenInstances)
-    let unculledFront = expect gpu.readTarget(front)
-    let unculledSide  = expect gpu.readTarget(side)
+    let unculledFront = expect Prism.readTarget(gpu, front)
+    let unculledSide  = expect Prism.readTarget(gpu, side)
     requireOcclusionFrame(ref culledFront, ref unculledFront)
     requireOcclusionFrame(ref culledSide, ref unculledSide)
     expect renderer.renderViews(ref world, views)
@@ -143,7 +143,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         views[1].camera.target.y += 0.03
         views[0].camera.yaw      = Angle.fromDegrees(cast(f32, step + 1) * 0.4)
         views[1].camera.yaw      = Angle.fromDegrees(cast(f32, step + 1) * -0.5)
-        discard expect gpu.readTarget(side)
+        discard expect Prism.readTarget(gpu, side)
         expect renderer.renderViews(ref world, views)
         Swag.require(frontState.occlusion.usable and frontState.occlusion.hidden == HiddenInstances)
         Swag.require(sideState.occlusion.usable and sideState.occlusion.hidden == 0)
@@ -208,7 +208,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     }
 
     Threading.waitUntil("the first cell is ready behind the wall", ready)
-    let covered = expect gpu.readTarget(front)
+    let covered = expect Prism.readTarget(gpu, front)
 
     // Animated placements can move without invalidating the pending GPU depth. The old
     // hint still marks the house as hidden, so the current-frame proof must restore it.
@@ -226,11 +226,11 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
                  frontState.occlusion.hidden == HiddenInstances and
                  hiddenPartial > 0 and
                  hiddenPartial < HiddenInstances)
-    let partlyRevealed = expect gpu.readTarget(front)
+    let partlyRevealed = expect Prism.readTarget(gpu, front)
     expect renderer.resetView(views[0].view)
     let beforePartialReference = device.stats().drawnInstances
     expect renderer.renderViews(ref world, views)
-    let partialReference = expect gpu.readTarget(front)
+    let partialReference = expect Prism.readTarget(gpu, front)
     Swag.require(device.stats().drawnInstances - beforePartialReference == partialDraws + 2 * hiddenPartial)
     requireOcclusionFrame(ref partlyRevealed, ref partialReference)
     Swag.require(partlyRevealed.pixels.toSlice() != covered.pixels.toSlice())
@@ -242,7 +242,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     {
         expect renderer.renderViews(world, deref views)
         let gpu: Prism.IDevice = device
-        discard expect gpu.readTarget(front)
+        discard expect Prism.readTarget(gpu, front)
         return frontState.occludedDraws == HiddenInstances
     }
 
@@ -259,10 +259,10 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Swag.require(frontState.occlusion.usable and
                  frontState.occlusion.hidden == HiddenInstances and
                  frontState.occludedDraws == 0)
-    let revealed = expect gpu.readTarget(front)
+    let revealed = expect Prism.readTarget(gpu, front)
     expect renderer.resetView(views[0].view)
     expect renderer.renderViews(ref world, views)
-    let reference = expect gpu.readTarget(front)
+    let reference = expect Prism.readTarget(gpu, front)
     requireOcclusionFrame(ref revealed, ref reference)
     Swag.require(revealed.pixelColor(32, 32).r < covered.pixelColor(32, 32).r)
 
@@ -285,7 +285,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     }
 
     Threading.waitUntil("the packs of both cells are ready", packed)
-    let pixels = expect gpu.readTarget(front)
+    let pixels = expect Prism.readTarget(gpu, front)
     Swag.require(pixels.pixelColor(32, 32).r > 200)
     let stats = device.stats()
     Swag.require(stats.peakAllocatedBytes <= Budget and stats.budgetDenials > startDenials)
@@ -329,7 +329,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
     expect renderer.render(ref world, camera, target, {})
-    discard expect gpu.readTarget(target)
+    discard expect Prism.readTarget(gpu, target)
 
     // A replacement image fits. Its upload staging cannot coexist with the filler.
     let fillerSize = Budget - device.stats().allocatedBytes - 14 * MiB
@@ -380,7 +380,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         Swag.require(device.stats().peakAllocatedBytes <= Budget)
     }
 
-    let shore = expect gpu.readTarget(target)
+    let shore = expect Prism.readTarget(gpu, target)
     Swag.require(shore.pixelColor(16, 16).r >= 200)
     Swag.require(cells.remove(2))
     camera.target = {}
@@ -388,12 +388,12 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect cells.prefetch(3, previous)
     cells.setVisible(3, true)
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1 and renderer.meshStreamingStats().resident == 1)
-    let gate = expect gpu.readTarget(target)
+    let gate = expect Prism.readTarget(gpu, target)
     Swag.require(cells.isReady(3) and gate.pixelColor(16, 16).r <= 60)
 
     cells.clear()
     expect renderer.render(ref world, camera, target, {})
-    discard expect gpu.readTarget(target)
+    discard expect Prism.readTarget(gpu, target)
     let stats = device.stats()
     Swag.require(stats.retiringBytes == 0 and stats.peakAllocatedBytes <= Budget)
     var commands: Commands.Catalog
@@ -462,7 +462,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
     expect renderer.render(ref world, camera, target, {})
     Swag.require(renderer.meshStreamingStats().residentBytes == 0 and renderer.imageStreamingStats().resident == 0)
-    discard expect gpu.readTarget(target)
+    discard expect Prism.readTarget(gpu, target)
 
     // A withdrawn replacement may still be recording on the transfer worker. Its
     // allocation must retire once the frame loop has submitted and collected its ticket.
@@ -475,7 +475,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
         expect renderer.render(world, deref camera, target, {})
         let gpu: Prism.IDevice = device
-        discard expect gpu.readTarget(target)
+        discard expect Prism.readTarget(gpu, target)
         return false
     }
 
@@ -510,15 +510,15 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect cells.prefetchCell(home, placements)
     cells.setVisible(home.id(), true)
     expect renderer.render(ref world, camera, target, {})
-    let reference = expect gpu.readTarget(target)
+    let reference = expect Prism.readTarget(gpu, target)
     expect renderer.render(ref world, camera, target, {})
     expect cells.setGridOrigin({home.x + 1, home.z}, 128)
     expect renderer.render(ref world, camera, target, {})
-    let away = expect gpu.readTarget(target)
+    let away = expect Prism.readTarget(gpu, target)
     Swag.require(away.pixels.toSlice() != reference.pixels.toSlice())
     expect cells.setGridOrigin(home, 128)
     expect renderer.render(ref world, camera, target, {})
-    let restored = expect gpu.readTarget(target)
+    let restored = expect Prism.readTarget(gpu, target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
 }
 
@@ -572,11 +572,11 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     expect cells.prefetch(0, coarse)
     Swag.require(cells.trySetDetail(0, children, false))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let reference = expect gpu.readTarget(target)
+    let reference = expect Prism.readTarget(gpu, target)
     expect cells.prefetch(1, left)
     Swag.require(not cells.trySetDetail(0, children, true))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let pending = expect gpu.readTarget(target)
+    let pending = expect Prism.readTarget(gpu, target)
     Swag.require(pending.pixels.toSlice() == reference.pixels.toSlice())
 
     expect cells.prefetch(2, right)
@@ -586,7 +586,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         let forward = step != 2
         Swag.require(not cells.advanceDetail(0, children, forward, 0.0625))
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let frame = expect gpu.readTarget(target)
+        let frame = expect Prism.readTarget(gpu, target)
         var blue  = 0
         var red   = 0
         for y in 64
@@ -617,7 +617,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
 
     Swag.require(cells.advanceDetail(0, children, true, 0.0625))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let detail  = expect gpu.readTarget(target)
+    let detail  = expect Prism.readTarget(gpu, target)
     var covered = 0
     for y in 64
     {
@@ -636,7 +636,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     Swag.require(covered > 256)
     Swag.require(cells.trySetDetail(0, children, false))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let restored = expect gpu.readTarget(target)
+    let restored = expect Prism.readTarget(gpu, target)
     Swag.require(restored.pixels.toSlice() == reference.pixels.toSlice())
 
     // The neighbor uses the same proxy mesh. Its GPU draw must stay fully
@@ -649,11 +649,11 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     bounds.add({3, 1, 0})
     camera.fit(bounds)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let neighbor = expect gpu.readTarget(target)
+    let neighbor = expect Prism.readTarget(gpu, target)
     cells.setVisible(0, true)
     Swag.require(not cells.advanceDetail(0, children, true, 0.125))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let mixed = expect gpu.readTarget(target)
+    let mixed = expect Prism.readTarget(gpu, target)
     var stable, transitioning: u32
     for y in 64
     {
@@ -719,7 +719,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let reference = expect gpu.readTarget(target)
+    let reference = expect Prism.readTarget(gpu, target)
     Swag.require(reference.pixelColor(32, 32).r > reference.pixelColor(32, 32).b)
     let baseBytes = renderer.meshStreamingStats().residentBytes
     var region    = expect HlodRegion.open(path.toString(), 128)
@@ -727,7 +727,7 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
     let pending   = expect cells.mountHlodStep(ref region, budget)
     Swag.require(pending.isEmpty() and region.remainingMeshes() == 1)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    let midway = expect gpu.readTarget(target)
+    let midway = expect Prism.readTarget(gpu, target)
     Swag.require(midway.pixels.toSlice() == reference.pixels.toSlice())
     let resolving = expect cells.mountHlodStep(ref region, budget)
     Swag.require(resolving.isEmpty() and region.remainingNodes() == 1)
@@ -743,11 +743,11 @@ func hasImageDemand(images: *const ImageStreaming, index: u32)->bool
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().resident == 1)
         Swag.require(not cells.advanceDetail(0, [1], false, 0.125))
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let fading = expect gpu.readTarget(target)
+        let fading = expect Prism.readTarget(gpu, target)
         Swag.require(fading.pixels.toSlice() == reference.pixels.toSlice())
         Swag.require(cells.advanceDetail(0, [1], false, 0.125))
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-        let coarse = expect gpu.readTarget(target)
+        let coarse = expect Prism.readTarget(gpu, target)
         Swag.require(coarse.pixels.toSlice() == reference.pixels.toSlice())
         Swag.require(cells.trySetDetail(0, [1], true))
         cells.remove(0)

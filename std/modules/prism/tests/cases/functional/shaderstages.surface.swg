@@ -150,7 +150,7 @@ impl StandPages
 impl SurfaceStand
 {
     // Creates what the draws read on `gpu`.
-    func create(gpu: IDevice)->SurfaceStand
+    func create(gpu: IDevice, older = OlderPose.Kept)->SurfaceStand
     {
         var result: #returntype
         result.renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 16, cook: {enabled: false}})
@@ -194,6 +194,7 @@ impl SurfaceStand
             draw.normals[1] = [0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1]
             draw.normals[2] = [0, 0, i == 2 ? 1 : 1 / scale.z, 0]
             previous[i]          = matrixOf(draw.model).multiplied(Matrix4x4.createTranslation({0.05, -0.02, 0.1}))
+            previous[i].m[3, 3] = older == .Replaced ? 0 : 1
         }
 
         // A device needs a power of two for the levels.
@@ -261,6 +262,11 @@ impl SurfaceStand
                                           levelFade: 0.6, casterOffset: 0.5, visibilityDraw: 7}
         result.deformed = StandDeformation.create(gpu, ref random)
         result.paged    = StandPages.create(gpu)
+        if older == .Missing
+        {
+            result.deformed.deform.skin.y = 0
+        }
+
         return result
     }
 
@@ -295,14 +301,22 @@ impl SurfaceStand
     }
 }
 
+// The pose that the instances of a stand had in the previous frame.
+enum OlderPose
+{
+    Kept         // Its own, but for the last instance.
+    Missing      // None, as the array is too short.
+    Replaced     // That of the instance that left the slot.
+}
+
 // Draws the variants `keys` in each pass, and returns the images that they write, the depth after the colors.
-func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{Array!{u8}}
+func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass, older = OlderPose.Kept)->Array!{Array!{u8}}
 {
     var result: #returntype
     let device = openStageDevice()
     defer CpuDevice.close(device)
     let gpu: IDevice = device
-    var stand = SurfaceStand.create(gpu)
+    var stand        = SurfaceStand.create(gpu, older)
     for pass in passes
     {
         for bits in keys
@@ -368,6 +382,7 @@ func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{
             }
         }
     }
+
     return result
 }
 
@@ -416,6 +431,23 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
     discard drawSurfaces([ShaderKey.PagedBit, ShaderKey.PagedBit | whole, ShaderKey.DeformedBit, ShaderKey.DeformedBit | whole], [ShadingPass.GBuffer, .Shadow, .Visibility])
 }
 
+// An instance that takes the slot of another moves from its own pose, not from the one that the slot held.
+#test
+{
+    let keys     = [ShaderKey.DeformedBit]
+    let kept     = drawSurfaces(keys, [ShadingPass.GBuffer])
+    let missing  = drawSurfaces(keys, [ShadingPass.GBuffer], .Missing)
+    let replaced = drawSurfaces(keys, [ShadingPass.GBuffer], .Replaced)
+    var motions: u32
+    for i in kept.count
+    {
+        Swag.require(replaced[i] == missing[i])
+        motions += kept[i] == missing[i] ? 0_u32 : 1
+    }
+
+    Swag.require(motions == 1, "only the motion depends on the older pose")
+}
+
 // Two passes find the same depth of a surface, to the last bit.
 #test
 {
@@ -433,7 +465,7 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
 // Every variant of the coverage in several samples compiles.
 #test
 {
-    let device = expect CpuDevice.open({cacheDirectory: testShaderDirectory()})
+    let device = expect Prism.openCpuDevice({cacheDirectory: testShaderDirectory()})
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     var stand        = SurfaceStand.create(gpu)

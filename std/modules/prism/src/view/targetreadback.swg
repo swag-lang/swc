@@ -75,7 +75,7 @@ impl TargetReadback
         let ticket = .slots[slot].ticket
         if device is VulkanDevice as vulkan
         {
-            return try vulkan.waitQueueFor(vulkan.kindQueue[cast(u32, ticket.queue)], ticket.value, 0)
+            return try vulkan.pollTicket(ticket)
         }
 
         return device.isComplete(ticket)

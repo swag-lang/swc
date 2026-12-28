@@ -13,7 +13,7 @@ using Core, Prism
         Env.exit(2)
     }
 
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = expect Prism.openVulkanDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     var catalog: Commands.Catalog
     expect Impostor.registerCommands(device, ref catalog, "baker", "Impostor Baker")

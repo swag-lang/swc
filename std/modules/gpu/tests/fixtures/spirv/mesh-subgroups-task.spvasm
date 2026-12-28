@@ -1,0 +1,144 @@
+; SPIR-V 1.6
+; Generator word: 0x0008000b
+; ID bound: 83
+
+               OpCapability GroupNonUniform
+               OpCapability GroupNonUniformArithmetic
+               OpCapability GroupNonUniformBallot
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint TaskEXT %4 "main" %12 %19 %23 %29 %34 %39 %46 %53
+               OpExecutionModeId %4 LocalSizeId %7 %8 %8
+               OpSource GLSL 460
+               OpSourceExtension "GL_EXT_mesh_shader"
+               OpSourceExtension "GL_KHR_shader_subgroup_arithmetic"
+               OpSourceExtension "GL_KHR_shader_subgroup_ballot"
+               OpSourceExtension "GL_KHR_shader_subgroup_basic"
+               OpName %4 "main"
+               OpName %10 "i"
+               OpName %12 "gl_LocalInvocationIndex"
+               OpName %17 "Out"
+               OpMemberName %17 0 "r"
+               OpName %19 "outb"
+               OpName %23 "gl_SubgroupInvocationID"
+               OpName %29 "gl_SubgroupID"
+               OpName %34 "gl_NumSubgroups"
+               OpName %39 "gl_SubgroupSize"
+               OpName %46 "gl_SubgroupLtMask"
+               OpName %53 "gl_SubgroupGeMask"
+               OpDecorate %12 BuiltIn LocalInvocationIndex
+               OpDecorate %15 ArrayStride 4
+               OpDecorate %16 ArrayStride 32
+               OpDecorate %17 Block
+               OpMemberDecorate %17 0 Offset 0
+               OpDecorate %19 Binding 0
+               OpDecorate %19 DescriptorSet 0
+               OpDecorate %23 RelaxedPrecision
+               OpDecorate %23 BuiltIn SubgroupLocalInvocationId
+               OpDecorate %24 RelaxedPrecision
+               OpDecorate %29 BuiltIn SubgroupId
+               OpDecorate %34 BuiltIn NumSubgroups
+               OpDecorate %39 RelaxedPrecision
+               OpDecorate %39 BuiltIn SubgroupSize
+               OpDecorate %40 RelaxedPrecision
+               OpDecorate %46 BuiltIn SubgroupLtMask
+               OpDecorate %53 BuiltIn SubgroupGeMask
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %7 = OpConstant %6 6
+          %8 = OpConstant %6 1
+          %9 = OpTypePointer Function %6
+         %11 = OpTypePointer Input %6
+         %12 = OpVariable %11 Input
+         %14 = OpConstant %6 8
+         %15 = OpTypeArray %6 %14
+         %16 = OpTypeRuntimeArray %15
+         %17 = OpTypeStruct %16
+         %18 = OpTypePointer StorageBuffer %17
+         %19 = OpVariable %18 StorageBuffer
+         %20 = OpTypeInt 32 1
+         %21 = OpConstant %20 0
+         %23 = OpVariable %11 Input
+         %25 = OpTypePointer StorageBuffer %6
+         %28 = OpConstant %20 1
+         %29 = OpVariable %11 Input
+         %33 = OpConstant %20 2
+         %34 = OpVariable %11 Input
+         %38 = OpConstant %20 3
+         %39 = OpVariable %11 Input
+         %43 = OpConstant %20 4
+         %44 = OpTypeVector %6 4
+         %45 = OpTypePointer Input %44
+         %46 = OpVariable %45 Input
+         %47 = OpConstant %6 0
+         %52 = OpConstant %20 5
+         %53 = OpVariable %45 Input
+         %58 = OpConstant %20 6
+         %61 = OpConstant %6 3
+         %65 = OpConstant %20 7
+         %67 = OpConstant %6 2
+         %69 = OpTypeBool
+         %74 = OpConstantTrue %69
+         %81 = OpTypeVector %6 3
+         %82 = OpConstantComposite %81 %7 %8 %8
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %10 = OpVariable %9 Function
+         %71 = OpVariable %9 Function
+         %13 = OpLoad %6 %12
+               OpStore %10 %13
+         %22 = OpLoad %6 %10
+         %24 = OpLoad %6 %23
+         %26 = OpAccessChain %25 %19 %21 %22 %21
+               OpStore %26 %24
+         %27 = OpLoad %6 %10
+         %30 = OpLoad %6 %29
+         %31 = OpAccessChain %25 %19 %21 %27 %28
+               OpStore %31 %30
+         %32 = OpLoad %6 %10
+         %35 = OpLoad %6 %34
+         %36 = OpAccessChain %25 %19 %21 %32 %33
+               OpStore %36 %35
+         %37 = OpLoad %6 %10
+         %40 = OpLoad %6 %39
+         %41 = OpAccessChain %25 %19 %21 %37 %38
+               OpStore %41 %40
+         %42 = OpLoad %6 %10
+         %48 = OpAccessChain %11 %46 %47
+         %49 = OpLoad %6 %48
+         %50 = OpAccessChain %25 %19 %21 %42 %43
+               OpStore %50 %49
+         %51 = OpLoad %6 %10
+         %54 = OpAccessChain %11 %53 %47
+         %55 = OpLoad %6 %54
+         %56 = OpAccessChain %25 %19 %21 %51 %52
+               OpStore %56 %55
+         %57 = OpLoad %6 %10
+         %59 = OpLoad %6 %10
+         %60 = OpIAdd %6 %59 %8
+         %62 = OpGroupNonUniformIAdd %6 %61 Reduce %60
+         %63 = OpAccessChain %25 %19 %21 %57 %58
+               OpStore %63 %62
+         %64 = OpLoad %6 %10
+         %66 = OpLoad %6 %10
+         %68 = OpUMod %6 %66 %67
+         %70 = OpIEqual %69 %68 %47
+               OpSelectionMerge %73 None
+               OpBranchConditional %70 %72 %77
+         %72 = OpLabel
+         %75 = OpGroupNonUniformBallot %44 %61 %74
+         %76 = OpCompositeExtract %6 %75 0
+               OpStore %71 %76
+               OpBranch %73
+         %77 = OpLabel
+               OpStore %71 %47
+               OpBranch %73
+         %73 = OpLabel
+         %78 = OpLoad %6 %71
+         %79 = OpAccessChain %25 %19 %21 %64 %65
+               OpStore %79 %78
+               OpEmitMeshTasksEXT %47 %47 %47
+               OpFunctionEnd

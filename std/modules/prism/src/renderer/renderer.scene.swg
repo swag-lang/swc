@@ -27,7 +27,9 @@ impl Renderer
     // views and Draco primitives on workers, and each frame writes the primitives ready within the
     // budget of [[Prism.Renderer.setMeshUploadBudget]] ([[Prism.Renderer.meshStreamingStats]],
     // [[Prism.Renderer.setMeshPriority]]). Ray-traced passes only see the primitives resident at
-    // upload.
+    // upload. Eligible meshes that are already decoded are drawable at upload. When mesh cooking
+    // is enabled, their cluster hierarchies arrive in the background. Their uploaded geometry
+    // remains available if the cook cannot run within the cache or CPU memory budgets.
     mtd upload(scene: *const Scene)->void fail => try .upload(scene, [])
 
     // Uploads the scene once for the supplied view settings, including their traced passes.
@@ -47,8 +49,18 @@ impl Renderer
     internal mtd uploadScene(scene: *const Scene, viewSettings: [..] const RenderSettings = []) fail
     {
         try scene.validateTerrainMaterials()
+        try scene.validateBakedIrradiance()
+        try scene.validateReflectionCaptures()
+        if not scene.bakedLightVolume.indirection.isEmpty() and not scene.bakedLightVolume.isValid()
+        {
+            fail Core.Errors.InvalidFormatError{"Invalid baked light volume."}
+        }
+
         .releaseScene()
         defer #fail .releaseScene()
+        .brdfRetryAt   = 0
+        .studioRetryAt = 0
+        .solarRetryAt  = 0
         .post.resetExposure()
         try .globalIllumination.cache.clear(.device)
 
@@ -126,6 +138,11 @@ impl Renderer
 
         // Images the importer left in their files stream in over the following frames.
         try .startStreaming(scene, uses.toSlice())
+        .bakedIrradianceTable.describe(me, scene)
+        try .bakedLightVolume.upload(me, ref scene.bakedLightVolume)
+        .uploadedTextureBytes += .bakedLightVolume.bytes
+        try .reflectionCaptureTable.upload(me, scene)
+        .uploadedTextureBytes += .reflectionCaptureTable.bytes
 
         // Scene materials keep their index; the default material moves after them.
         try .uploadDecals(scene)
@@ -169,8 +186,10 @@ impl Renderer
                 .primitives.backPtr().pipelines = Unresolved
                 if primitive.deferred.isEmpty()
                 {
-                    let streams = GeometryStreams.build(primitive)
-                    try .writeGeometry(cast(u32, .primitives.count - 1), streams.view(primitive.indices.toSlice()))
+                    var streams = GeometryStreams.build(primitive)
+                    let index = cast(u32, .primitives.count - 1)
+                    try .writeGeometry(index, streams.view(primitive.indices.toSlice()))
+                    .queueEagerMesh(mesh, primitive, index, ref streams)
                 }
                 else
                 {
@@ -250,7 +269,7 @@ impl Renderer
         // Primitives the importer left in their files stream in over the following frames; a
         // traced scene takes their proxy levels as they arrive.
         .streamingProxyBound = proxyBound
-        if let device = .deferredPipelines where device.options.shaderFallbacks
+        if let device = .deferredPipelines where device.usesFallbackShaders()
         {
             try .queueStreamedBaseMaterials(scene)
         }
@@ -258,19 +277,29 @@ impl Renderer
         .startMeshStreaming(scene, proxyBound)
         if traced
         {
+            var deferred = false
+            if let streaming = .meshStreaming
+            {
+                for mesh in streaming.meshes where mesh.file
+                {
+                    deferred = true
+                    break
+                }
+            }
+
             try .rayScene.upload(.device, scene, me)
             if hardware and RayTracingScene.isSupported(.device)
             {
                 if let vulkan = .deferredPipelines where .interactiveAccelerationWarmup and
-                                                         vulkan.warmAcceleration and
-                                                         vulkan.shaders().canCompile()
+                                                         vulkan.nativeAccelerationNeedsWarmup() and
+                                                         shadersOf(vulkan).canCompile()
                 {
                     // This Intel driver spends much longer compiling the fast-trace builder.
                     // For a small scene, favor construction latency over BVH traversal throughput.
                     let fastBuild = .rayScene.triangles.count <= RayTracingScene.FastBuildTriangleLimit
                     try .rayStructures.build(.device, ref .rayScene, fastBuild)
                     if let cache = .cookCache where fastBuild and
-                                                    not .meshStreaming and
+                                                    not deferred and
                                                     scene.skins.isEmpty() and
                                                     scene.animations.isEmpty()
                     {
@@ -281,8 +310,8 @@ impl Renderer
                     {
                         // The streaming worker records real bottom levels. The first top level
                         // still needs to be safe to record on the frame thread.
-                        let topOnly = .meshStreaming and .rayStructures.building.isEmpty()
-                        catch vulkan.prepareAccelerationWarmup(.activity, fastBuild, topOnly: topOnly)
+                        let topOnly = deferred and .rayStructures.building.isEmpty()
+                        catch vulkan.prepareAccelerationWarmup(viewPipelineObserver(.activity), fastBuild, topOnly: topOnly)
                     }
                 }
                 else
@@ -292,8 +321,8 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     TracedReflections.supports(vulkan.caps) and
-                                                     (.rayStructures.isBuilt() or not vulkan.caps.rayQuery)
+                                                     TracedReflections.supports(vulkan.features()) and
+                                                     (.rayStructures.isBuilt() or not vulkan.features().rayQuery)
             {
                 TracedReflections.prepareTrace(vulkan, .rayStructures.isBuilt(), .rayScene.traceMaterials)
             }
@@ -630,6 +659,9 @@ internal impl Renderer
         }
 
         .decalGrid.release(.device)
+        .bakedIrradianceTable.release(.device)
+        .bakedLightVolume.release(.device)
+        .reflectionCaptureTable.release(.device)
         .wetnessFields.release(.device)
         .wetnessLayout.clear()
         .wetnessScratch.clear()
@@ -773,6 +805,7 @@ internal impl Renderer
     // when it may still be drawn.
     mtd uploadMaterialTable() fail
     {
+        try .bakedIrradianceTable.upload(.device)
         let slot = .drawTableSlot
         try .materialsDirty[slot].write(.device, ref .materialBuffers[slot], elementsOf(.materialTable.toSlice()), #sizeof(Shading.MaterialConstants) / #sizeof(Vector4))
     }
@@ -848,8 +881,8 @@ private impl Renderer
         record.terrainParameters.x = material.terrain.heightBlend
         let period = material.terrain.triplanarPeriod
         record.terrainParameters.y = period != 0 ? 1.0 / cast(f32, period) : 0
-        record.terrainMacro = material.terrain.macroVariation
-        record.wetnessResponse = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
+        record.terrainMacro        = material.terrain.macroVariation
+        record.wetnessResponse     = Math.isFinite(material.wetnessResponse) ? Math.saturate(material.wetnessResponse) : 0
         if record.terrainLayers[0]
         {
             gpu.key &= ~ShaderKey.DielectricBit
@@ -953,7 +986,8 @@ internal func isColorSlot(slot: u64)->bool
                        (1_u64 << cast(u64, TextureSlot.Emissive)) |
                        (1_u64 << cast(u64, TextureSlot.SheenColor)) |
                        (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
-                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
+                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor)) |
+                       (1_u64 << cast(u64, TextureSlot.Reflection))
     return (ColorSlots & (1_u64 << slot)) != 0
 }
 
@@ -984,6 +1018,35 @@ private func imageUsage(scene: *const Scene)->Array!{ImageUsage}
                 usage.data      = true
                 usage.nonNormal = usage.nonNormal or not isNormalSlot(slot)
             }
+        }
+    }
+
+    for ref binding in scene.bakedIrradiance
+    {
+        let image = scene.imageOf(binding.map)
+        if image < scene.images.count
+        {
+            result[image].color  = true
+            result[image].nonRed = true
+        }
+
+        let direction = scene.imageOf({texture: binding.direction.texture})
+        if direction < scene.images.count
+        {
+            result[direction].data      = true
+            result[direction].nonRed    = true
+            result[direction].nonNormal = true
+        }
+    }
+
+    for ref shadow in scene.bakedShadowMaps
+    {
+        let image = scene.imageOf({texture: shadow.texture})
+        if image < scene.images.count
+        {
+            result[image].data      = true
+            result[image].nonRed    = true
+            result[image].nonNormal = true
         }
     }
 

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Prism.Vulkan
+using Core, Core.Math, Gpu.Vulkan
 
 // The cove hides both luminous strips from the camera. The ceiling must catch their light.
 #[Swag.TestTag("integration.renderer.vulkan")]
@@ -39,7 +39,7 @@ using Core, Core.Math, Prism.Vulkan
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let image = expect gpu.readTarget(target)
+    let image = expect Prism.readTarget(gpu, target)
     var warm, cool: f32
     for y in 12_u32
     {
@@ -95,7 +95,7 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var red, blue: f32
         for y in 72_u32 until 90_u32
         {
@@ -126,7 +126,7 @@ using Core, Core.Math, Prism.Vulkan
             if renderer.supportsVisibilityBuffer()
             {
                 expect renderer.render(ref world, camera, target, {})
-                let resolved = expect gpu.readTarget(target)
+                let resolved = expect Prism.readTarget(gpu, target)
                 let cover    = resolved.pixelColor(20, 6)
                 Console.printf("resolved cover: red %, blue %\n", cover.r, cover.b)
                 Swag.require(livePasses(ref renderer, "visibility") == 1)
@@ -150,7 +150,7 @@ using Core, Core.Math, Prism.Vulkan
                 expect renderer.render(ref world, camera, target, {})
             }
 
-            let moved = expect gpu.readTarget(target)
+            let moved = expect Prism.readTarget(gpu, target)
             let left  = moved.pixelColor(20, 6).r
             let right = moved.pixelColor(107, 6).r
             Console.printf("moved emitters: left %, right %\n", left, right)
@@ -201,7 +201,7 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         for y in 12_u32
         {
             for x in 24_u32
@@ -261,7 +261,7 @@ using Core, Core.Math, Prism.Vulkan
             expect renderer.render(ref world, camera, target, {})
         }
 
-        let image = expect gpu.readTarget(target)
+        let image = expect Prism.readTarget(gpu, target)
         var sum, squares: f32
         for y in 72_u32 until 90_u32
         {

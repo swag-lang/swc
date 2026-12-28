@@ -72,15 +72,15 @@ impl FogRay
 }
 
 // Returns how deep a column and its neighbors are seen. The filter of a pixel near the edge of a column reads the next one.
-private func fogReach(depths: u32, column: S32x2)->f32
+private func fogReach(depths: Sampled, column: S32x2)->f32
 {
-    let last  = textureExtent(depths) - 1
+    let last  = depths.extent() - 1
     var reach = 0.0_f32
     for y in Swag.max(column.y - 1, 0) until Swag.min(column.y + 1, last.y) + 1
     {
         for x in Swag.max(column.x - 1, 0) until Swag.min(column.x + 1, last.x) + 1
         {
-            reach = Swag.max(reach, fetchTexel(depths, [x, y]).x)
+            reach = Swag.max(reach, depths.fetch([x, y]).x)
         }
     }
 
@@ -89,9 +89,9 @@ private func fogReach(depths: u32, column: S32x2)->f32
 
 struct FogColumnPush
 {
-    view:        u32
-    depth:       u32
-    destination: u32
+    view:        ConstElements!{ScreenView}
+    depth:       Sampled
+    destination: Texels!{.R32F}
     unused:      u32
     columns:     U32x2
     size:        U32x2
@@ -115,7 +115,7 @@ func measureColumns(push: FogColumnPush)
         var x = first.x
         while x < last.x
         {
-            stored = Swag.max(stored, fetchTexel(push.depth, cast(S32x2, cast(U32x2, [x, y]))).x)
+            stored = Swag.max(stored, push.depth.fetch(cast(S32x2, cast(U32x2, [x, y]))).x)
             x      += 8
         }
 
@@ -137,13 +137,13 @@ func measureColumns(push: FogColumnPush)
 
     let view  = screenView(push.view)
     let depth = stored < 1 ? Swag.min(view.linearDepth(stored), push.far) : push.far
-    Swag.Gpu.store(imageAt!{.R32F}(push.destination), cast(S32x2, column), splat4(depth))
+    Swag.Gpu.store(push.destination.image(), cast(S32x2, column), splat4(depth))
 }
 
 struct FogReachPush
 {
-    source:      u32
-    destination: u32
+    source:      Sampled
+    destination: Texels!{.R32F}
     size:        U32x2
 }
 
@@ -155,19 +155,19 @@ func dilateColumns(push: FogReachPush)
     if Swag.vecAll(column < push.size)
     {
         let at = cast(S32x2, column)
-        Swag.Gpu.store(imageAt!{.R32F}(push.destination), at, splat4(fogReach(push.source, at)))
+        Swag.Gpu.store(push.destination.image(), at, splat4(fogReach(push.source, at)))
     }
 }
 
 struct FogIntegratePush
 {
-    view:        u32
-    source:      u32
-    destination: u32
+    view:        ConstElements!{ScreenView}
+    source:      SampledVolume
+    destination: VolumeTexels!{.Rgba16F}
     slices:      u32
     size:        U32x2
     far:         f32
-    reach:       u32     // Depths of the columns.
+    reach:       Sampled     // Depths of the columns.
 }
 
 // Adds up the cells of a column. `IsDilated` tells that the depths of the columns include those of their neighbors.
@@ -183,10 +183,10 @@ func integrateColumns!{IsDilated: bool}(push: FogIntegratePush)
     let view    = screenView(push.view)
     let slices  = FogSlices.of(ref view, push.slices, push.far)
     let at      = cast(S32x2, column)
-    let reach   = IsDilated ? fetchTexel(push.reach, at).x : fogReach(push.reach, at)
+    let reach   = IsDilated ? push.reach.fetch(at).x : fogReach(push.reach, at)
     let stretch = FogRay.through(ref view, (cast(F32x2, column) + 0.5) / cast(F32x2, push.size)).stretch
-    let source  = Swag.Gpu.texture3D(TableSet, TextureTable, push.source)
-    let output  = Swag.Gpu.image3D(TableSet, ImageTable, push.destination, .Rgba16F)
+    let source  = push.source.texture()
+    let output  = push.destination.image()
     var light   = splat3(0)
     var passing = 1.0_f32
     var start   = slices.near

@@ -72,7 +72,7 @@ impl ElementArray
     // Appends past the published prefix when there is room. Otherwise fills a replacement,
     // taking the common prefix from the published buffer. Compaction always replaces it.
     mtd writeSnapshot(device: *VulkanDevice, published: *ElementArray, elements: [..] const Vector4, kept: u64, appendOnly: bool) fail
-        where ends any VulkanStreamBatch.copies
+        where ends any Gpu.VulkanStreamBatch.copies
     {
         .concurrentRead = published.concurrentRead
         if appendOnly and elements.count <= published.count
@@ -158,7 +158,7 @@ impl ElementArray
 
     // Fills a replacement buffer, taking its unchanged prefix from `source`.
     mtd writeAfterCopy(device: *VulkanDevice, source: BufferHandle, elements: [..] const Vector4, kept: u64) fail
-        where ends any VulkanStreamBatch.copies
+        where ends any Gpu.VulkanStreamBatch.copies
     {
         try device.copyUploadBufferPrefix(source, .buffer, kept * #sizeof(Vector4))
         if kept < elements.count

@@ -9,8 +9,7 @@ using Swag, Core, Core.Math
 // then read the surface or an off-screen target back as an [[Pixel.Image]].
 //
 // Every renderer-independent painter operation, including MSDF font effects, blur, and
-// supersampling resolve, is interpreted directly. Custom OpenGL shaders remain specific to
-// [[Pixel.RenderOgl]] and are a programmer error when submitted to this backend.
+// supersampling resolve, is interpreted directly.
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct RenderCpu
 {
@@ -752,8 +751,7 @@ private impl RenderCpu
 
     // Returns the transform mapping painter-stream positions to device pixels.
     //
-    // The content scale is applied last, so positions and translations scale alike
-    // (see RenderOgl.buildModelMatrix).
+    // The content scale is applied last, so positions and translations scale alike.
     mtd deviceTransform()->Transform2
     {
         var result = .worldTransform
@@ -840,8 +838,8 @@ private impl RasterState
     // A band carries its ramp in zero to one, and subtracting the contour signs it. A measured
     // stroke carries a signed distance around [[Pixel.StrokeCoverageBias]] instead, because one
     // quad has to describe both of its sides; the two travel in the same batch and are told apart
-    // by range. This is the OpenGL fragment program's rule, and the two have to agree to the
-    // pixel — see `render.parity.swg`.
+    // by range. The coverage shader uses the same rule, checked against this implementation
+    // in the stroke parity scenes.
     #[Swag.Inline]
     func signedCoverage(raw: f32)->f32
     {
@@ -867,10 +865,8 @@ private impl RasterState
 
     // Says whether the edge from `a` to `b` owns the pixel centres lying exactly on it.
     //
-    // A left edge does, and of the two horizontal edges the lower one does. That is the fill rule
-    // of a GPU seen from this top-down surface: OpenGL applies its top-left rule in a window
-    // whose rows run upward, so the edge it calls the top one is the lower one here. A one-pixel
-    // rule drawn on a whole coordinate therefore lands on the same row on both renderers.
+    // A left edge does, and of the two horizontal edges the lower one does. In the top-down
+    // raster surface that choice gives a shared pixel to one of the two edges meeting there.
     func isTopLeft(a, b: Vector2)->bool
     {
         let dx = b.x - a.x
@@ -1325,7 +1321,7 @@ private impl RasterState
     {
         // Render targets accumulate premultiplied color under source-over blending. Recover the
         // backdrop color for the blend function, then combine the overlap, source-only, and
-        // backdrop-only coverage exactly as the advanced OpenGL equations do.
+        // backdrop-only coverage with the advanced blend equations.
         let backdrop = dstAlpha > 0 ? Math.Vector3{Math.clamp(dst.x / dstAlpha, 0.0, 1.0),
                                                    Math.clamp(dst.y / dstAlpha, 0.0, 1.0),
                                                    Math.clamp(dst.z / dstAlpha, 0.0, 1.0)} : Math.Vector3.Zero
@@ -1660,7 +1656,7 @@ private impl RasterState
 
     mtd const blendPixel(planes: *const TargetPlanes, x, y: s32, src: Color)
     {
-        // A zero-alpha source is coverage, not ink: the OpenGL shader discards it under
+        // A zero-alpha source is discarded under
         // every mode except 'Copy', where a transparent write is the erase operation.
         if src.a == 0 and .blendingMode != .Copy
         {
@@ -1758,7 +1754,7 @@ private impl RasterState
         // The alpha channel composites with a source factor of one, not with the source alpha the
         // colour channels use: weighting it by itself accumulates coverage as a square, so a stack
         // of faint layers reaches almost no opacity at all. This matches the separate blend
-        // function the OpenGL renderer sets, so a CPU render and a GPU render cover the same.
+        // function configured by the GPU renderer.
         var outA = blendChannel(sa, da, sa, da, .blendingMode)
         if .blendingMode.usesAdvancedBlending()
         {
@@ -2029,7 +2025,7 @@ private impl RasterState
         var fx     = px - floorX
         var fy     = py - floorY
 
-        // Sharp bilinear (see the OpenGL base shader): pixel mode at a fractional
+        // Sharp bilinear: pixel mode at a fractional
         // content scale keeps one device pixel of smoothing at each texel boundary
         // instead of dropping texels or smearing one-texel tile borders.
         if sampler.sharp
@@ -2531,54 +2527,10 @@ private impl RasterState
         case .Hatch:
             let x = modFloor(cast(s32, Math.floor(paintPos.x - p.boundRect.x)), 8)
             let y = modFloor(cast(s32, Math.floor(paintPos.y - p.boundRect.y)), 8)
-            return hatchPixel(p.hatch, x, y) ? Color.fromArgb(Argb.White) : Color.fromArgb(Argb.Zero)
+            return Hatch.tile(p.hatch)[cast(u64, y * 8 + x)] != 0 ? Color.fromArgb(Argb.White) : Color.fromArgb(Argb.Zero)
 
         case .LinearGradient, .RadialGradient, .SweepGradient:
             return .sampleGradient(batch, paintPos)
-        }
-    }
-
-    func hatchPixel(style: HatchStyle, x, y: s32)->bool
-    {
-        let idx = cast(u64, (y * 8 + x))
-        switch #complete style
-        {
-        case .Dot:                   return Hatch.Dot[idx] != 0
-        case .Horizontal:            return Hatch.Horizontal[idx] != 0
-        case .HorizontalLight:       return Hatch.HorizontalLight[idx] != 0
-        case .HorizontalNarrow:      return Hatch.HorizontalNarrow[idx] != 0
-        case .Vertical:              return Hatch.Vertical[idx] != 0
-        case .VerticalLight:         return Hatch.VerticalLight[idx] != 0
-        case .VerticalNarrow:        return Hatch.VerticalNarrow[idx] != 0
-        case .SolidDiamond:          return Hatch.SolidDiamond[idx] != 0
-        case .OutlinedDiamond:       return Hatch.OutlinedDiamond[idx] != 0
-        case .HorizontalDark:        return Hatch.HorizontalDark[idx] != 0
-        case .VerticalDark:          return Hatch.VerticalDark[idx] != 0
-        case .Grid:                  return Hatch.Grid[idx] != 0
-        case .GridLarge:             return Hatch.GridLarge[idx] != 0
-        case .GridDotted:            return Hatch.GridDotted[idx] != 0
-        case .Cross:                 return Hatch.Cross[idx] != 0
-        case .CrossLarge:            return Hatch.CrossLarge[idx] != 0
-        case .Percent5:              return Hatch.Percent5[idx] != 0
-        case .Percent10:             return Hatch.Percent10[idx] != 0
-        case .Percent20:             return Hatch.Percent20[idx] != 0
-        case .Percent25:             return Hatch.Percent25[idx] != 0
-        case .Percent30:             return Hatch.Percent30[idx] != 0
-        case .Percent40:             return Hatch.Percent40[idx] != 0
-        case .Percent50:             return Hatch.Percent50[idx] != 0
-        case .Percent60:             return Hatch.Percent60[idx] != 0
-        case .Percent70:             return Hatch.Percent70[idx] != 0
-        case .Percent75:             return Hatch.Percent75[idx] != 0
-        case .Percent80:             return Hatch.Percent80[idx] != 0
-        case .Percent90:             return Hatch.Percent90[idx] != 0
-        case .CheckBoard:            return Hatch.CheckBoard[idx] != 0
-        case .CheckBoardLarge:       return Hatch.CheckBoardLarge[idx] != 0
-        case .Weave:                 return Hatch.Weave[idx] != 0
-        case .DiagonalForward:       return Hatch.DiagonalForward[idx] != 0
-        case .DiagonalForwardLight:  return Hatch.DiagonalForwardLight[idx] != 0
-        case .DiagonalBackward:      return Hatch.DiagonalBackward[idx] != 0
-        case .DiagonalBackwardLight: return Hatch.DiagonalBackwardLight[idx] != 0
-        case .DiagonalCross:         return Hatch.DiagonalCross[idx] != 0
         }
     }
 
@@ -5584,11 +5536,8 @@ private impl RasterState
 
     // Zeroes the destination alpha over `bounds`, the scratch channel of the overlap resolve.
     //
-    // OpenGL does this with an alpha-masked `glClear` bounded by the scissor, which it narrows to
-    // the same range for the same reason: the scratch only has to start from zero where the batch
-    // can write, and zeroing the whole clipping rectangle instead costs its area once per batch
-    // and destroys alpha the batch never touches. The two backends narrow identically, so the
-    // alpha they leave behind stays comparable.
+    // The scratch needs to start from zero only where the batch can write. Bounding the reset
+    // to that area keeps alpha the batch never touches and reduces the number of bytes cleared.
     //
     // The alpha byte is written in place: routing a single-channel reset through a `Color` round
     // trip made this the dominant cost of rasterizing a vector atlas.
@@ -8559,20 +8508,6 @@ private impl RenderCpu
                 .resolveFactor = cmd.defaultShader.factor
             }
 
-        case .SetShader:
-            let shader = cmd.shader.shader
-            if not shader
-            {
-                .program = CpuProgram_Default
-            }
-            else
-            {
-                Swag.assert(false, "RenderCpu does not support custom shaders")
-            }
-
-        case .SetShaderParam:
-            Swag.assert(false, "RenderCpu does not support custom shader parameters")
-
         case .SetFontEffect:
             .fontEffect = cmd.fontEffect
         }
@@ -9316,7 +9251,7 @@ impl RenderCpu
             return result
         }
 
-        // Match RenderOgl's small buckets and let larger, unused targets expire.
+        // Keep small targets in nearby buckets and let larger, unused targets expire.
         for rt, idx in .stackReleasedRT
         {
             let candidate = unwrap rt

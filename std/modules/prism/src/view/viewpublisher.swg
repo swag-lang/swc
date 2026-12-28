@@ -9,7 +9,6 @@ private struct ViewFrameRecord
     players:          Array!{AnimationPlayer}
     frame:            Pixel.Image
     picking:          PickingBuffer
-    sharedFrame:      SharedViewFrame
     failure:          String
     drawnMeshRegions: u32
     resolution:       ViewResolution
@@ -18,7 +17,7 @@ private struct ViewFrameRecord
     hasStats:         bool
 }
 
-#assert(TargetReadback.Slots + View.SharedFrameSlots <= VulkanFrameNotifier.MaxSlots)
+#assert(TargetReadback.Slots <= Gpu.VulkanFrameNotifier.MaxSlots)
 
 // What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
 // picks.
@@ -31,13 +30,11 @@ private struct ViewPublisher
     recent:   [3] RenderedViewFrame
     latest:   u32
     frames:   [TargetReadback.Slots] ViewFrameRecord
-    shared:   [View.SharedFrameSlots] ViewFrameRecord
-    targets:  [View.SharedFrameSlots] VulkanSharedTarget
     current:  ViewFrameRecord
     first:    u32     // Oldest submitted copy that has not been consumed.
     reserved: s32     // Atomic. From render admission to consumption of the copy.
     readback: TargetReadback
-    notifier: VulkanFrameNotifier
+    notifier: Gpu.VulkanFrameNotifier
 }
 
 internal impl ViewPublisher
@@ -66,106 +63,6 @@ internal impl ViewPublisher
         for ref record in .frames
         {
             record.request.serial = 0
-        }
-    }
-
-    mtd forgetSharedFrames()
-    {
-        for ref record in .shared
-        {
-            record.request.serial = 0
-        }
-    }
-
-    // Queues a shared image for publication after Vulkan releases its ownership.
-    mtd stageShared()
-    {
-        let index = .current.sharedFrame.slot - 1
-        Swag.assert(not .shared[index].sharedFrame.slot, "a shared frame is still pending")
-        swap(ref .current, ref .shared[index])
-        .notifier.watch(TargetReadback.Slots + index, .targets[index].ticket)
-    }
-
-    // Offers the oldest completed transfer once the presenter has taken the preceding one.
-    // A transfer abandoned on scene change or CPU fallback is retired after completion.
-    mtd publishSharedReady(view: *View, device: *VulkanDevice)
-    {
-        for View.SharedFrameSlots
-        {
-            var next: maybe *ViewFrameRecord
-            var ticket = Swag.U64.Max
-            for ref record, index in .shared where record.sharedFrame.slot and .targets[index].ticket.value < ticket
-            {
-                next   = record
-                ticket = .targets[index].ticket.value
-            }
-
-            if not next
-            {
-                return
-            }
-
-            var offer  = false
-            var retire = false
-            scope
-            {
-                Sync.scopedLock(ref view.mutex)
-                retire = not view.sharedFrames or view.scene != null or not next.request.serial
-                offer  = not retire and not view.sharedFrame.slot
-            }
-
-            if not (offer or retire)
-            {
-                return
-            }
-
-            let slot = next.sharedFrame.slot
-            catch
-            {
-                try .notifier.check("wait for shared image ownership", ticket)
-                if not try device.waitQueueFor(0, ticket, 0)
-                {
-                    return
-                }
-
-                if offer
-                {
-                    .publish(view, next)
-                    if not next.sharedFrame.slot
-                    {
-                        return
-                    }
-                }
-            } as error
-            {
-                next.failure = Format.toString("cannot render the scene: %", Errors.message(error))
-                next.drawnMeshRegions = 0
-            }
-
-            next.sharedFrame.image.close()
-            next.sharedFrame = {}
-            device.destroySharedTarget(ref .targets[slot - 1])
-            view.releaseSharedFrame(slot)
-            if offer and not next.failure.isEmpty()
-            {
-                .publish(view, next)
-                return
-            }
-        }
-    }
-
-    mtd closeSharedTargets(view: *View, device: *VulkanDevice)
-    {
-        scope
-        {
-            Sync.scopedLock(ref view.mutex)
-            view.sharedFrame.image.close()
-        }
-
-        for ref record, index in .shared
-        {
-            record.sharedFrame.image.close()
-            device.destroySharedTarget(ref .targets[index])
         }
     }
 
@@ -274,8 +171,7 @@ internal impl ViewPublisher
     mtd publish(view: *View, record: *ViewFrameRecord)
     {
         Sync.scopedLock(ref view.mutex)
-        if record.request.serial <= view.frameSerial or
-           (record.sharedFrame.slot and (not view.sharedFrames or view.sharedFrame.slot))
+        if record.request.serial <= view.frameSerial
         {
             return
         }
@@ -298,12 +194,6 @@ internal impl ViewPublisher
             rendered.request = record.request
             rendered.players.clear()
             rendered.players.add(record.players.toSlice())
-        }
-
-        if record.sharedFrame.slot
-        {
-            view.sharedFrame   = record.sharedFrame
-            record.sharedFrame = {}
         }
 
         view.frame            = #move record.frame
@@ -329,7 +219,6 @@ private struct ViewPendingFrame
     request:       FrameRequest
     players:       Array!{AnimationPlayer}
     picking:       PickingBuffer
-    sharedFrame:   SharedViewFrame
     worldHandoffs: u64
     target:        TargetHandle     // Target read back once complete.
     readback:      bool             // Whether the frame is read back from `target`.
@@ -368,7 +257,6 @@ internal impl ViewOutput
         frame.players.clear()
         frame.players.add(players)
         frame.picking       = {}
-        frame.sharedFrame   = {}
         frame.worldHandoffs = 0
         frame.target        = target
         frame.readback      = false
@@ -401,7 +289,6 @@ internal impl ViewOutput
             .players.clear()
             .players.add(frame.players.toSlice())
             .picking          = #move frame.picking
-            .sharedFrame      = frame.sharedFrame
             .failure          = failure
             .drawnMeshRegions = .failure.isEmpty() ? renderer.drawnRegions : 0
             .resolution       = resolutionOf(renderer, .request.width, .request.height)
@@ -414,29 +301,37 @@ internal impl ViewOutput
         }
 
         let memory = renderer.memoryReport()
-        let cook = renderer.cookStats()
-        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook)
+        let cook   = renderer.cookStats()
+        .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds(), cook, view.shaderReload().message)
         scope
         {
             Sync.scopedLock(ref view.activity.mutex)
             view.activity.cache = cook
         }
+
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
         reportViewResidency(ref view.activity, memory)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
-        reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
+        if not view.borrowed
+        {
+            reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
+        }
+
         let imagesBusy = renderer.imageStreaming and renderer.imageStreaming.loader.needsService(ref .imageLoads)
-        let meshesBusy = renderer.meshStreaming and (renderer.meshStreaming.loader.needsService(ref .meshLoads) or renderer.meshStreaming.pendingPacks != 0 or renderer.meshStreaming.pendingCooks != 0)
+        let meshesBusy = renderer.meshStreaming and
+                         (renderer.meshStreaming.loader.needsService(ref .meshLoads) or
+                          renderer.meshStreaming.pendingPacks != 0 or
+                          renderer.meshStreaming.pendingCooks != 0)
         settleViewCooks(ref view.activity, not imagesBusy and not meshesBusy)
         if record.failure.isEmpty()
         {
             view.snapshot.addFrame(record.request.serial, record.hasStats ? ref record.stats : null, .imageLoads, .meshLoads)
         }
 
-        if record.sharedFrame.slot
+        if view.borrowed
         {
-            .published.stageShared()
+            .published.publish(view, record)
             return
         }
 
@@ -520,7 +415,7 @@ internal func pickRenderedFrame(renderer: *Renderer,
     return result
 }
 
-// Renders the same view to a shared or local target, publishing its optional editor snapshot.
+// Renders the view to the supplied target, publishing its optional editor snapshot.
 // The frame's graph first brings the world of its slot up to date, after extracting a new scene
 // `work` names, and runs what `work` asks of the device beside it. With `completed`, the frame
 // goes on once this returns, and completes with `completed` while the next frame prepares.
@@ -530,6 +425,7 @@ internal func renderViewRequest(renderer: *Renderer,
                                 view: *View,
                                 target: TargetHandle,
                                 request: FrameRequest,
+                                water: [..] const WaterSurface,
                                 overlays: [..] const IRenderOverlay,
                                 picking: *PickingBuffer,
                                 completed: maybe func||(string),
@@ -564,6 +460,8 @@ internal func renderViewRequest(renderer: *Renderer,
         target: target,
         settings: request.settings,
         background: request.background,
+        waterBodies: water,
+        waterTime: request.waterTime,
         overlays: overlays}
     if request.picking
     {

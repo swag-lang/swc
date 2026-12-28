@@ -303,7 +303,7 @@ impl GlobalIllumination
         var dispatchLimits: ProbeDispatchLimits
         if device is VulkanDevice as vulkan
         {
-            let groups = vulkan.limits.maxComputeWorkGroupCount
+            let groups = vulkan.maxDispatchGroups()
             dispatchLimits.full    = Math.min(groups[0], groups[1])
             dispatchLimits.partial = groups[1]
             dispatchLimits.listed  = cast(u32, Math.min(cast(u64, groups[0]) * 32, cast(u64, Swag.U32.Max)))
@@ -327,23 +327,21 @@ impl GlobalIllumination
         .volume.setLayout(layout, automatic)
         .volume.dispatchLimits = dispatchLimits
 
+        if device is VulkanDevice as vulkan
+        {
+            let limit = vulkan.maxTextureDimension()
+            let fits  = .volume.fitAtlases(limit)
         if .volume.storageCount() > .volume.probeCount()
         {
-            switch device
-            {
-            case VulkanDevice as vulkan:
-                let limit      = vulkan.limits.maxImageDimension2D
                 let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
                 let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
                 let bytes      = cast(u64, irradiance.width) * irradiance.height * 8 +
                                  cast(u64, visibility.width) * visibility.height * 4 +
                                  cast(u64, .volume.storageCount()) * ProbeBytes
-                if irradiance.height > limit or
-                   visibility.width > limit or
-                   visibility.height > limit or
-                   bytes > vulkan.memory.available()
+                if not fits or bytes > vulkan.availableMemory()
                 {
                     .volume.storageCounts = .volume.counts
+                    discard .volume.fitAtlases(limit)
                 }
             }
         }

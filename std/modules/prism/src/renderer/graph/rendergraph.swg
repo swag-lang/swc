@@ -459,6 +459,7 @@ internal impl RenderGraphHistories
 struct RenderGraph
 {
     resources:     Array!{GraphResourceEntry}
+    imports:       [cast(u32, GraphResourceKind.AccelerationStructure) + 1] HashTable!{u64, u32}
     passes:        Array!{GraphPassEntry}
     accesses:      Array!{GraphAccess}
     writes:        Array!{u32}                    // Resource indices written, grouped by pass.
@@ -493,6 +494,7 @@ struct RenderGraph
     using history: RenderGraphHistories
     poolFrame:     u64                      // One age for every view submitted in the same frame.
     badRead:       u32                      // One more than the first resource read before any write.
+    badImport:     u32                      // One more than the first import with conflicting declarations.
     profiler:      maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
@@ -567,6 +569,11 @@ impl RenderGraph
         }
 
         .resources.clear()
+        for ref imports in .imports
+        {
+            imports.clear()
+        }
+
         .passes.clear()
         .accesses.clear()
         .writes.clear()
@@ -575,7 +582,41 @@ impl RenderGraph
         .post.clear()
         .waits.clear()
         .badRead       = 0
+        .badImport     = 0
         .history.frame += 1
+    }
+
+    // A caller resource has one state history and one set of queue dependencies in the graph.
+    private mtd importResource(id: u64, resource: GraphResourceEntry)->GraphResource
+        where ends .resources
+        where ends .imports
+    {
+        var entry: maybe *HashTableEntry!{u64, u32}
+        if id
+        {
+            let known = .imports[cast(u32, resource.kind)].findOrAdd(id)
+            if known.value
+            {
+                let original = ref .resources[known.value - 1]
+                if not .badImport and (original.importState != resource.importState or original.imported != resource.imported)
+                {
+                    .badImport = known.value
+                }
+
+                return {known.value}
+            }
+
+            entry = known
+        }
+
+        .resources.add(resource)
+        let result = cast(u32, .resources.count)
+        if entry
+        {
+            entry.value = result
+        }
+
+        return {result}
     }
 
     // Declares the caller's `target`, whose content is the frame's result.
@@ -584,17 +625,17 @@ impl RenderGraph
     // image in `DepthWrite`.
     mtd importTarget(name: string, target: TargetHandle, state: ResourceState = .ColorTarget)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Target, physical: target, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(target.id, {name: name, kind: .Target, physical: target, imported: true, written: true, importState: state})
     }
 
     // Declares the caller's `buffer`, which enters and leaves the frame in `state`.
     mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Buffer, buffer: buffer, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true, importState: state})
     }
 
     // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
@@ -604,17 +645,17 @@ impl RenderGraph
     // probes or a cache of radiance, enters the graph: the passes that write it always run.
     mtd importTexture(name: string, texture: TextureHandle, state: ResourceState)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, imported: true, written: true, importState: state})
     }
 
     // Declares the caller's acceleration structure, which enters and leaves the frame in `state`.
     mtd importAccelerationStructure(name: string, structure: AccelerationStructureHandle, state: ResourceState = .AccelerationRead)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .AccelerationStructure, structure: structure, imported: true, written: true, importState: state})
-        return {cast(u32, .resources.count)}
+        return .importResource(structure.id, {name: name, kind: .AccelerationStructure, structure: structure, imported: true, written: true, importState: state})
     }
 
     // Declares a renderable texture of the caller that passes draw into and read.
@@ -625,9 +666,9 @@ impl RenderGraph
     // transmission refracts, to the passes after it.
     mtd importTexture(name: string, texture: TextureHandle)->GraphResource
         where ends .resources
+        where ends .imports
     {
-        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture, discardFirst: true})
-        return {cast(u32, .resources.count)}
+        return .importResource(texture.id, {name: name, kind: .Texture, texture: texture, discardFirst: true})
     }
 
     // Declares a target that lives within the frame, created or reused by the graph.
@@ -958,6 +999,12 @@ impl RenderGraph
     {
         Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
         .tickets.clear()
+        if .badImport
+        {
+            let resource = ref .resources[.badImport - 1]
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("the render graph imports '%' with conflicting states or lifetimes", resource.name))}
+        }
+
         let compiling = .beginJob("compile graph")
         .selectQueues(device.features())
         try .cullPasses()

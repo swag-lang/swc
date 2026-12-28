@@ -9,7 +9,7 @@ const NoPremultipliedGrayscaleDriver = "--pixel-premultiplied-grayscale-without-
 {
     if Env.hasArgument(NoPremultipliedGrayscaleDriver)
     {
-        for format in [PixelFormat.RGBA8, .BGRA8]
+        for format in PremultipliedGrayscaleFormats
         {
             let input = premultipliedGrayscaleInput(format, 11, 3)
             var reference = input
@@ -26,7 +26,7 @@ const NoPremultipliedGrayscaleDriver = "--pixel-premultiplied-grayscale-without-
 
         let maps = expect File.readAllText("/proc/self/maps")
         Swag.require(not Utf8.contains(maps.toString(), "libvulkan.so"))
-        for format in [PixelFormat.RGBA8, .BGRA8]
+        for format in PremultipliedGrayscaleFormats
         {
             let input = premultipliedGrayscaleInput(format, 11, 3)
             var forced = input

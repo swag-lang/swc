@@ -28,7 +28,7 @@ using Core
         }
     }
 
-    for format in [PixelFormat.GrayAlpha8, .GrayAlpha16, .RGBA16]
+    for format in [PixelFormat.GrayAlpha8, .GrayAlpha16, .RGBAF16]
     {
         var input = Image.create(3, 5, format, alphaMode: .Premultiplied)
         for i in input.pixels.count

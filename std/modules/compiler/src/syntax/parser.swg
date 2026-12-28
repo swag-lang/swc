@@ -225,6 +225,12 @@ private impl SyntaxParser
 
     mtd const kindAt(token: TokenId)->TokenKind => .items[token].kind
 
+    mtd const touchesAfter(token: TokenId, kind: TokenKind)->bool
+    {
+        return token < .last and .kindAt(token + 1) == kind and
+               (.items[token + 1].flags & (.BlankBefore | .EolBefore)) == .Zero
+    }
+
     mtd const textOf(token: TokenId)->string => .source.slice(.items[token].start, .tokens.lengthOf(token))
 
     mtd const sameDepth(depth: *const Depth)->bool
@@ -330,6 +336,12 @@ private impl SyntaxParser
 
         case .ParserErrSpacedPostfix where start != .items[token].start:
             .diagnostics.edit(length, "")
+
+        case .ParserErrScopeSpelling:
+            .diagnostics.edit(length, ".")
+
+        case .ParserErrSliceSpelling where .kind == .SymRightBracket:
+            .diagnostics.edit(length, " until ")
 
         case .ParserErrVarStruct, .ParserErrDuplicatedModifier where not .kindAt(token).isModifier():
             let next = .items[token + 1].start
@@ -1407,6 +1419,14 @@ private impl SyntaxParser
 
                     node = .add(.MemberAccessExpr, token, node, .parseName(), isOptional ? NodeFlag.MemberOptional : 0_u8)
 
+                case .SymColon:
+                    if .startsLine() or not .touchesAfter(.index, .SymColon)
+                    {
+                        break to chain
+                    }
+
+                    node = .add(.MemberAccessExpr, .takeForeignScope(), node, .parseName())
+
                 case .SymLeftBracket:
                     if .blankBefore()
                     {
@@ -1444,6 +1464,14 @@ private impl SyntaxParser
 
         // One node wraps the whole chain, which is what a null receiver skips.
         return optional != NoToken ? .add(.OptionalChainExpr, optional, node) : node
+    }
+
+    mtd takeForeignScope()->TokenId
+    {
+        let token = .consume()
+        discard .consume()
+        .errorAt(.ParserErrScopeSpelling, token, .items[token].start, 2, {})
+        return token
     }
 
     // A space or tab can be removed, but a comment in the gap needs a manual edit.
@@ -1593,12 +1621,17 @@ private impl SyntaxParser
         }
 
         let first = .index
-        let low   = .kind == .KwdTo or .kind == .KwdUntil ? 0_u32 : .parseExpression()
-        if .kind == .KwdTo or .kind == .KwdUntil
+        let low   = .kind == .KwdTo or .kind == .KwdUntil or .kind == .SymColon ? 0_u32 : .parseExpression()
+        if .kind == .KwdTo or .kind == .KwdUntil or .kind == .SymColon
         {
-            let flags = .kind == .KwdTo ? NodeFlag.RangeInclusive : 0_u8
-            discard .consume()
-            let high  = .kind == .SymRightBracket ? 0_u32 : .parseExpression()
+            let flags     = .kind == .KwdTo ? NodeFlag.RangeInclusive : 0_u8
+            let separator = .consume()
+            let high      = .kind == .SymRightBracket ? 0_u32 : .parseExpression()
+            if .kindAt(separator) == .SymColon
+            {
+                .error(.ParserErrSliceSpelling, separator)
+            }
+
             let range = .add(.RangeExpr, first, low, high, flags)
             discard .expectClosing(.SymRightBracket, open)
             return .add(.IndexExpr, first, value, range)
@@ -1707,7 +1740,7 @@ private impl SyntaxParser
 
     mtd parseNamedArgument()->NodeId
     {
-        if .kind == .Identifier and .nextIs(.SymColon)
+        if .kind == .Identifier and .nextIs(.SymColon) and not .touchesAfter(.index + 1, .SymColon)
         {
             let name = .consume()
             discard .consume()
@@ -2114,10 +2147,11 @@ private impl SyntaxParser
         let outer = .startChain()
         defer .endChain(outer)
         var left = .parseGenericName()
-        while left != 0 and .kind == .SymDot and not .startsLine()
+        while left != 0 and not .startsLine() and
+              (.kind == .SymDot or (.kind == .SymColon and .touchesAfter(.index, .SymColon)))
         {
             .addLink()
-            let token = .consume()
+            let token = .kind == .SymDot ? .consume() : .takeForeignScope()
             let right = .parseGenericName()
             if right == 0
             {
@@ -4574,6 +4608,12 @@ private impl SyntaxParser
 
                 left = .add(.AssignList, token, 0, .takeList(mark))
             }
+        }
+
+        if .kind == .SymColon and not .startsLine() and .touchesAfter(.index, .SymEqual)
+        {
+            let token = .consume()
+            .errorAt(.ParserErrShortDeclaration, token, .items[token].start, 2, {})
         }
 
         switch .kind

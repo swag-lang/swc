@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Viewers.Model.Unreal
+using Core, Core.Math, Core.Errors, Viewers.Model.Unreal
 
 #test
 {
@@ -122,4 +122,43 @@ using Core, Core.Math, Viewers.Model.Unreal
     surfaces.finish(ref scene)
     Swag.require(scene.waterSurfaces.count == 1)
     Swag.require(scene.nodes[0].mesh == Prism.NoMesh and scene.nodes[1].mesh == 0)
+}
+
+#test
+{
+    var library: MaterialLibrary
+    var scene: Prism.Scene
+    var mounts: ProjectMounts
+    let package = Package{path: String.from("Terrain.umap")}
+    let source = landscapeObjectKey(ref package, 1)
+    let layer = landscapeObjectKey(ref package, 2)
+    const Texture = "/MissingTerrainPlugin/Textures/T_Grass"
+
+    var surface: SurfaceSource
+    surface.values[cast(u32, SurfaceInput.BaseColor)] = {texture: String.from(Texture), present: true}
+    var layers: HashTable!{String, SurfaceSource}
+    layers["grass"] = #move surface
+    library.landscapes[source] = #move layers
+    library.layerNames[layer] = String.from("grass")
+
+    // Repeated palettes and distinct palettes sharing a texture must keep the original cause.
+    for palette in [[2_s32, 0], [2, 0], [2, 3]]
+    {
+        var reason: String
+        catch
+        {
+            discard try library.landscapeMaterial(ref scene, ref mounts, ref package, 1, palette)
+        } as error
+        {
+            reason = String.from(Errors.message(error))
+        }
+
+        Swag.require(Utf8.contains(reason, "Layer 'grass' of landscape material 'Terrain.umap#1'"))
+        Swag.require(Utf8.contains(reason, Texture))
+        Swag.require(Utf8.contains(reason, "Unreal content mount /MissingTerrainPlugin is unavailable"))
+    }
+
+    Swag.require(scene.materials.isEmpty())
+    Swag.require(library.report.issues.count == 1)
+    Swag.require(library.report.issues[0].resource == .Texture)
 }

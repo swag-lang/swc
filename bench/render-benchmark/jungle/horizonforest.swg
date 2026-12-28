@@ -9,19 +9,23 @@ private const ForegroundLead   = 2
 private const FadeSeconds      = 0.12_f32
 private const AngleFadeSeconds = 0.16_f32
 private const ViewRefreshDot   = 0.9781476_f32     // Twelve degrees between directions at the tile center.
+private const TileBorder       = 6_f32
+private const EnterDistance    = 130_f32
+private const RetainDistance   = 156_f32
 
 private struct ForestTile
 {
-    source:              [TileCells] Array!{StreamCellPlacement}
-    requests:            [TileCells] Streaming.Request
-    placements:          Array!{HorizonPlacement}
-    origin:              WorldCell
-    offset:              Vector3
+    source:                        [TileCells] Array!{StreamCellPlacement}
+    requests:                      [TileCells] Streaming.Request
+    placements:                    Array!{HorizonPlacement}
+    shownViews, nextViews:         Array!{u32}
+    origin:                        WorldCell
+    offset:                        Vector3
     active, retain, fading, empty: bool
-    readCount:           u32
-    shown, next, wanted: HorizonTier
-    shownKey, nextKey:   u64
-    direction, nextDirection, predictedEye, shownEye, nextEye: Vector3
+    readCount:                     u32
+    shown, next, wanted:           HorizonTier
+    shownKey, nextKey:             u64
+    direction, nextDirection, predictedEye: Vector3
 }
 
 private struct ForestCandidate
@@ -35,15 +39,19 @@ struct HorizonForest
     reader:         WorldPackCellReader
     assets:         [PrototypeCount] HorizonAsset
     tiles:          Array!{ForestTile}
+    planned:        Array!{u32}     // Active and retained tiles in catalog order.
     candidates:     Array!{ForestCandidate}
     finished:       Array!{Streaming.Request}
     firstMesh:      u32
     limit:          u32
+    width:          u32
     aspect:         f32
     nextKey:        u64 = 1_u64 << 32
     displayed:      HashSet!{u32}
     promotions, retirements, refreshes, geometryEntries: u32
     placementBytes: u64
+    rankVisits, ranked, viewSelections: u64
+    planUs:         u64
 }
 
 impl HorizonForest
@@ -64,8 +72,8 @@ impl HorizonForest
         .firstMesh = mount.firstMesh
         .reader.open(pack)
         .assets = try openHorizonAssets(cut.stream, options.horizonImpostors.toString())
-        let width = cut.side / TileWidth
-        .tiles.resize(width * width)
+        .width  = cut.side / TileWidth
+        .tiles.resize(.width * .width)
         for ref tile, index in .tiles
         {
             tile.origin = cut.nodeCell(cast(u32, index)).origin
@@ -74,24 +82,50 @@ impl HorizonForest
         }
     }
 
+    private mtd const rangeOf(axis: f32)->{first, end: u32}
+    {
+        const Margin = TileBorder + RetainDistance
+        let width = cast(f32, .width)
+
+        // Include the tile whose right edge coincides with the lower search bound.
+        let first = Math.clamp(Math.floor((axis - Margin) / TileMeters) - 1, 0, width)
+        let end   = Math.clamp(Math.floor((axis + Margin) / TileMeters) + 1, 0, width)
+        return {cast(u32, first), cast(u32, end)}
+    }
+
     private mtd rank(camera: OrbitCamera)
     {
         .candidates.clear()
         let frustum = Frustum3.fromMatrix(camera.viewMatrix().multiplied(camera.projectionMatrix(.aspect)))
         let eye     = camera.position()
-        for ref tile, index in .tiles
+        let xRange  = .rangeOf(eye.x)
+        let zRange  = .rangeOf(eye.z)
+        .rankVisits += (xRange.end - xRange.first) * (zRange.end - zRange.first)
+        for x in xRange.first until xRange.end
         {
-            let low  = tile.offset + Vector3{-6, -7, -6}
-            let high = tile.offset + Vector3{TileMeters + 6, 28, TileMeters + 6}
-            let near = Vector3{Math.clamp(eye.x, low.x, high.x), Math.clamp(eye.y, low.y, high.y),
-                               Math.clamp(eye.z, low.z, high.z)}
-            let distance = Math.max(1_f32, (eye - near).length())
-            let limit    = tile.shown == .Canopy ? 130_f32 : 156_f32
-            if not tile.empty and distance <= limit and frustum.intersects({low, high})
+            for z in zRange.first until zRange.end
             {
-                .candidates.add({cast(u32, index), distance})
+                let index = x * .width + z
+                let tile  = ref .tiles[index]
+                if tile.empty
+                {
+                    continue
+                }
+
+                let low  = tile.offset + Vector3{-TileBorder, -7, -TileBorder}
+                let high = tile.offset + Vector3{TileMeters + TileBorder, 28, TileMeters + TileBorder}
+                let near = Vector3{Math.clamp(eye.x, low.x, high.x), Math.clamp(eye.y, low.y, high.y),
+                                   Math.clamp(eye.z, low.z, high.z)}
+                let distance = Math.max(1_f32, (eye - near).length())
+                let limit    = tile.shown == .Canopy ? EnterDistance : RetainDistance
+                if distance <= limit and frustum.intersects({low, high})
+                {
+                    .candidates.add({cast(u32, index), distance})
+                }
             }
         }
+
+        .ranked += .candidates.count
 
         .candidates.sort(func(a, b)->s32
         {
@@ -106,26 +140,30 @@ impl HorizonForest
 
     mtd plan(cut: *HorizonCut, camera, forecast: OrbitCamera) fail
     {
-        for ref node in cut.nodes
-        {
-            node.pinned = false
-        }
+        var clock: Time.Stopwatch
+        clock.start()
+        .rankVisits, .ranked, .viewSelections = 0
+        cut.clearPins()
 
         var active: u32
         var geometry = Swag.U32.Max
-        for ref tile, index in .tiles
+        for index in .planned
         {
+            let tile = ref .tiles[index]
             tile.wanted = .Canopy
             tile.retain = false
             if tile.active
             {
+                .planned[active] = index
                 active += 1
                 if tile.shown == .Geometry or (tile.nextKey and tile.next == .Geometry)
                 {
-                    geometry = cast(u32, index)
+                    geometry = index
                 }
             }
         }
+
+        .planned.resize(active)
 
         .rank(camera)
         for choice, index in .candidates where index < .limit
@@ -137,6 +175,10 @@ impl HorizonForest
             let slot = geometry == Swag.U32.Max or geometry == choice.tile
             tile.wanted = not index and slot and choice.distance < geometryLimit ? .Geometry : .Impostors
             tile.retain = true
+            if not tile.active
+            {
+                .planned.add(choice.tile)
+            }
         }
 
         // Two additional placement batches can arrive before they enter the near cut.
@@ -148,11 +190,18 @@ impl HorizonForest
             tile.retain       = true
             tile.predictedEye = forecast.position() - tile.offset
             lead              += 1
+            if not tile.active
+            {
+                .planned.add(choice.tile)
+            }
         }
 
+        // Releases and new loads share a budget. Keep the exhaustive scan's order.
+        .planned.sort()
         var started: u32
-        for ref tile, index in .tiles
+        for index in .planned
         {
+            let tile = ref .tiles[index]
             if tile.active and not tile.retain and not tile.shownKey and not tile.fading
             {
                 .releaseTile(cut, tile)
@@ -168,9 +217,11 @@ impl HorizonForest
 
             if tile.active and (tile.wanted != .Canopy or tile.shownKey or tile.fading)
             {
-                cut.pinFine(cast(u32, index))
+                cut.pinFine(index)
             }
         }
+
+        .planUs = clock.elapsedMicroseconds()
     }
 
     private mtd queue(tile: *ForestTile) fail
@@ -210,8 +261,14 @@ impl HorizonForest
     {
         .finished.clear()
         .reader.pump(ref .finished)
-        for ref tile in .tiles where tile.active and tile.readCount < TileCells
+        for index in .planned
         {
+            let tile = ref .tiles[index]
+            if not tile.active or tile.readCount == TileCells
+            {
+                continue
+            }
+
             for ref request, cell in tile.requests where request.isValid() and Slice.contains(.finished.toSlice(), deref request)
             {
                 tile.source[cell] = try .reader.take(deref request)
@@ -242,20 +299,28 @@ impl HorizonForest
 
     private mtd prepare(cut: *HorizonCut, tile: *ForestTile, tier: HorizonTier, eye: Vector3) fail
     {
-        try requestHorizonTier(cut.stream, tier, .nextKey, tile.origin, tile.placements.toSlice(), .assets, .firstMesh, eye)
+        tile.nextViews.clear()
+        if tier == .Impostors
+        {
+            tile.nextViews.reserve(tile.placements.count)
+        }
+
+        try requestHorizonTier(cut.stream, tier, .nextKey, tile.origin, tile.placements.toSlice(), .assets, .firstMesh, eye, ref tile.nextViews)
+        .viewSelections    += tile.nextViews.count
         tile.nextKey       = .nextKey
         tile.next          = tier
-        tile.nextEye       = eye
         tile.nextDirection = (eye - Vector3{TileMeters * 0.5, 6, TileMeters * 0.5}).normalized()
         .nextKey           += 1
     }
 
-    private mtd const sameViews(tile: *const ForestTile, eye: Vector3)->bool
+    private mtd sameViews(tile: *const ForestTile, eye: Vector3)->bool
     {
-        for ref position in tile.placements
+        Swag.assert(tile.shownViews.count == tile.placements.count)
+        for ref position, index in tile.placements
         {
             let impostor = ref .assets[position.original.mesh].impostor
-            if impostor.selectEye(tile.shownEye, position.inverse) != impostor.selectEye(eye, position.inverse)
+            .viewSelections += 1
+            if tile.shownViews[index] != impostor.selectEye(eye, position.inverse)
             {
                 return false
             }
@@ -272,8 +337,14 @@ impl HorizonForest
         counts.readUs += clock.elapsedMicroseconds()
         let eye = camera.position()
         var queued: u32
-        for ref tile, index in .tiles where tile.active and not tile.empty
+        for index in .planned
         {
+            let tile = ref .tiles[index]
+            if not tile.active or tile.empty
+            {
+                continue
+            }
+
             if tile.retain and tile.wanted == .Canopy and not tile.shownKey and not tile.fading
             {
                 if not tile.nextKey and queued < 2 and tile.readCount == TileCells
@@ -308,6 +379,7 @@ impl HorizonForest
                 }
 
                 tile.nextKey = 0
+                tile.nextViews.clear()
             }
 
             if not tile.nextKey and
@@ -376,10 +448,13 @@ impl HorizonForest
 
             tile.shown     = tile.next
             tile.direction = tile.nextDirection
-            tile.shownEye  = tile.nextEye
             tile.shownKey  = tile.shown == .Canopy ? 0 : tile.nextKey
             tile.nextKey   = 0
             tile.fading    = false
+            var oldViews = #move tile.shownViews
+            tile.shownViews = #move tile.nextViews
+            tile.nextViews  = #move oldViews
+            tile.nextViews.clear()
         }
     }
 
@@ -432,8 +507,16 @@ impl HorizonForest
         }
 
         var loading, staged, ready, eligible: u32
-        for ref tile, index in .tiles where tile.active and tile.wanted != .Canopy
+        var viewBytes: u64
+        for index in .planned
         {
+            let tile = ref .tiles[index]
+            viewBytes += (tile.shownViews.capacity + tile.nextViews.capacity) * #sizeof(u32)
+            if not tile.active or tile.wanted == .Canopy
+            {
+                continue
+            }
+
             if tile.readCount < TileCells
             {
                 loading += 1
@@ -457,7 +540,7 @@ impl HorizonForest
         Swag.require(cut.covered == cut.side * cut.side and actual == instances,
                      "the forest cut does not match the visible world")
         Swag.require(meshes <= 1, "the forest exceeded its detailed tile budget")
-        Console.printf("forest_cut frame=% covered=% instances=% impostor_tiles=% geometry_tiles=% fading=% pending=% visited=% promotions=% retirements=% angular_updates=% geometry_entries=% placement_bytes=% loading=% staged=% ready=% eligible=%\n",
+        Console.printf("forest_cut frame=% covered=% instances=% impostor_tiles=% geometry_tiles=% fading=% pending=% visited=% promotions=% retirements=% angular_updates=% geometry_entries=% placement_bytes=% loading=% staged=% ready=% eligible=% rank_visits=% ranked=% view_selections=% view_cache_bytes=% plan_us=%\n",
                        frame,
                        cut.covered,
                        actual,
@@ -474,7 +557,12 @@ impl HorizonForest
                        loading,
                        staged,
                        ready,
-                       eligible)
+                       eligible,
+                       .rankVisits,
+                       .ranked,
+                       .viewSelections,
+                       viewBytes,
+                       .planUs)
     }
 }
 

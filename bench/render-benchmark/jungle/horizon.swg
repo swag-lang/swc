@@ -22,6 +22,7 @@ struct HorizonCut
     nodes:                Array!{HorizonNode}
     requested:            Array!{u32}
     visible:              Array!{u32}
+    pinned:               Array!{u32}
     regionPending:        Array!{bool}
     covered:              u32
     fine:                 bool
@@ -127,8 +128,23 @@ impl HorizonCut
             width /= 2
             x     /= 2
             z     /= 2
-            .nodes[.offsets[level + 1] + x * width + z].pinned = true
+            let parent = .offsets[level + 1] + x * width + z
+            if not .nodes[parent].pinned
+            {
+                .nodes[parent].pinned = true
+                .pinned.add(parent)
+            }
         }
+    }
+
+    mtd clearPins()
+    {
+        for index in .pinned
+        {
+            .nodes[index].pinned = false
+        }
+
+        .pinned.clear()
     }
 
     mtd const nodeLevel(index: u32)->u32

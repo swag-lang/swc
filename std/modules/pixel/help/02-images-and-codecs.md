@@ -115,8 +115,10 @@ strict float32 controls. A cancelled GPU call returns an error before publishing
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
 overloads support forced GPU placement. A zero width or height derives that dimension from
 the source aspect ratio. Nearest preserves all packed source bytes. Weighted modes support
-straight RGBA8 and BGRA8, RGBF32 and RGBAF32. RGBF32 uses the same accumulation as the CPU
-for samples in [-1, 1]. RGBAF32 alpha lies in [0, 1], and straight RGB lies in [-1, 1].
+straight RGBA8 and BGRA8, GrayF32, RGBF32 and RGBAF32. GrayF32 and RGBF32 use the same
+accumulation as the CPU for samples in [-1, 1]. GrayF32 also rounds the luminance after each
+pass, matching the native stored value. RGBAF32 alpha lies in [0, 1], and straight RGB lies
+in [-1, 1].
 Premultiplied float RGB may range from -65,504 to 65,504 and is filtered in its stored
 association. The GPU uses the CPU weights and rounding order and requires strict 32-bit
 floating-point controls. Unsupported formats or capabilities give an error. Cpu and Auto retain

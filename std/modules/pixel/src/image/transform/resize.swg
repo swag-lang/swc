@@ -18,9 +18,14 @@ private func resizeAspectDimension(sourceSize, sourceBase, targetBase: s32)->s32
 }
 
 #[Swag.Inline]
+internal func accumulateResizeSample(sum, value, weight: f32)->f32 => sum + value * weight
+
+#[Swag.Inline]
 internal func accumulateResizeRgb(sum, value: Math.Simd.F32x3, weight: f32)->Math.Simd.F32x3
 {
-    return [sum.x + value.x * weight, sum.y + value.y * weight, sum.z + value.z * weight]
+    return [accumulateResizeSample(sum.x, value.x, weight),
+            accumulateResizeSample(sum.y, value.y, weight),
+            accumulateResizeSample(sum.z, value.z, weight)]
 }
 
 public impl Image

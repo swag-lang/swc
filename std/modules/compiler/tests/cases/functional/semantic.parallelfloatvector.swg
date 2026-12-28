@@ -277,3 +277,122 @@ private func checkFloatOps(shader: *const SpirvShader, expectedAdds, expectedPro
         checkFloatOps(shader, 0, 1, 1)
     }
 }
+
+// A helper argument used twice still emits just one multiply and subtract.
+// The ordinary relaxed loop remains native and requires no provider.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.StrictFloat]
+            func twice(x: f32)->f32 => x + x
+            #[Swag.StrictFloat]
+            func adjust(x, factor: f32)->f32 => x * factor - 1.0_f32
+            func copy(x: f32)->f32 => x
+            func relaxed(x: f32)->f32 => x * 2.0_f32
+            #main
+            {
+                var a, b: [20] f32
+                let scale = 0.5_f32
+                a[0] = 3
+                catch parallel for #gpu |ref b, const a, scale| i in 20
+                {
+                    b[i] = twice(adjust(a[i], scale))
+                }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable) }
+                catch parallel for #gpu |ref b, const a, scale| cell in Swag.grid2(5, 4)
+                {
+                    let v = copy(a[cell.clampedIndex(-1, 0)])
+                    b[cell.index] = adjust(twice(v), scale)
+                }
+                as error { Swag.require(error is Swag.ParallelComputeUnavailable) }
+                Swag.require(b[0] == 0)
+                parallel for |ref b, const a| i in 20 { b[i] = relaxed(a[i]) }
+                Swag.require(b[0] == 6)
+            }
+            """
+    var parsed  = ParsedSources.from([source])
+    var program = lowerSources(parsed.sources.toSlice())
+    Swag.require(program.errorCount == 0 and program.shaders.count == 2)
+    for ref shader in program.shaders
+    {
+        checkFloatOps(shader, 1, 1, 1)
+    }
+
+    expectOutput(source, "")
+}
+
+// A strict caller cannot turn a relaxed callee into a strict one.
+#test
+{
+    let source =
+        #raw """
+            var sharedValue: f32
+            func contract(a, b: f32)->f32 => a * b - 1.0_f32
+            #[Swag.StrictFloat]
+            func divide(a: f32)->f32 => a / 2.0_f32
+            #[Swag.StrictFloat]
+            func read(a: f32)->f32 => a + sharedValue
+            #[Swag.StrictFloat]
+            func recurse(a: f32)->f32 => recurse(a)
+            #[Swag.StrictFloat]
+            func write(a: f32)->f32
+            {
+                sharedValue = a
+                return a
+            }
+            #[Swag.StrictFloat]
+            func defaulted(a: f32, b = 1.0_f32)->f32 => a + b
+            #[Swag.StrictFloat]
+            func add(a, b: f32)->f32 => a + b
+            #[Swag.StrictFloat]
+            func test()
+            {
+                var a, b: [17] f32
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = contract(a[i], 0.5_f32) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = divide(a[i]) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = read(a[i]) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = recurse(a[i]) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = write(a[i]) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = defaulted(a[i]) }
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = add(b: a[i], a: 2.0_f32) }
+            }
+            #main { test() }
+            """
+    let expected =
+        #raw """
+            2:34 sema_err_parallel_gpu: 'parallel for #gpu' needs '#[Swag.StrictFloat]' on a helper that performs f32 arithmetic
+            4:29 sema_err_parallel_gpu: 'parallel for #gpu' needs f32 input elements, scalar values, addition, subtraction or multiplication
+            6:31 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper that reads only its f32 parameters
+            8:30 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper expression without calls
+            27:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a helper with a single return expression
+            28:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional f32 arguments and an f32 result
+            29:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional f32 arguments and an f32 result
+            """
+    expectMessages(source, expected)
+}
+
+// An ambiguous host call must never select a device helper by name.
+#test
+{
+    let source =
+        #raw """
+            #[Swag.StrictFloat]
+            func blend(value: f32, bias = 1.0_f32)->f32 => value + bias
+            #[Swag.StrictFloat]
+            func blend(value: f32, bias = 1_u32)->f32 => value + cast(f32, bias)
+            #main
+            {
+                var a, b: [17] f32
+                expect parallel for #gpu |ref b, const a| i in 17 { b[i] = blend(a[i]) }
+            }
+            """
+    let expected =
+        #raw """
+            8:64 sema_err_ambiguous_symbol: ambiguous function name 'blend'
+            2:6 sema_note_could_be: could refer to a function 'blend'
+            4:6 sema_note_could_be: could refer to a function 'blend'
+            8:64 sema_err_parallel_gpu: 'parallel for #gpu' needs a named helper in the same file with one or two positional f32 arguments and an f32 result
+            """
+    expectMessages(source, expected)
+}

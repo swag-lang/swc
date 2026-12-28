@@ -410,6 +410,8 @@ A forced unsigned range or grid map can call a function declared in the same fil
 such as 'func masked(value, mask: u32)->u32 => value & mask'. Pass one or two
 positional 'u32' arguments. The helper returns 'u32' from a single expression
 using literals, parameters and the same checked or wrapped operators as the loop.
+Scalar 'f32' range and rectangular maps can likewise call a helper taking and returning
+'f32'. Apply '#[Swag.StrictFloat]' to the helper when it adds, subtracts or multiplies.
 The arguments are evaluated once in order. The helper expression can have at most
 32 nodes and the kernel can expand at most 16 calls. A helper body can read only
 its parameters and cannot call another function.

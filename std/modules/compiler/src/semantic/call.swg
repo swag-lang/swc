@@ -432,7 +432,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     noteCall(body, site.calleeNode, info.symbol)
-    if info.returnType == Native.U32 and program.quiet == 0 and isPartition(body)
+    if (info.returnType == Native.U32 or info.returnType == Native.F32) and program.quiet == 0 and isPartition(body)
     {
         noteParallelHelper(body, site, index)
     }

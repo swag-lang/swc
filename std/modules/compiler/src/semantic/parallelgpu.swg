@@ -984,6 +984,7 @@ private struct KernelInputs
     floating:   bool
     vector:     bool
     helper:     bool
+    strict:     bool     // The selected helper itself promises to round after each floating operation.
     calls:      u32
     nodes:      u32
     locals:     HashTable!{NameId, KernelValue}
@@ -1238,7 +1239,7 @@ func noteParallelHelper(body: *Body, site: *const CallSite, index: u32)
 
     for ref param, i in program.paramsOf(index)
     {
-        if param.type != Native.U32 or param.name == 0 or param.isVariadic or param.init != 0 or
+        if param.type != info.returnType or param.name == 0 or param.isVariadic or param.init != 0 or
            param.isMove or param.isForward or site.arguments[i].name != 0
         {
             return
@@ -1253,7 +1254,7 @@ func noteParallelHelper(body: *Body, site: *const CallSite, index: u32)
 }
 
 // Evaluate arguments once in the caller, even if a parameter is used multiple
-// times. Only the resulting u32 values are visible in the callee. Reusing the
+// times. Only the resulting scalar values are visible in the callee. Reusing the
 // scalar proof preserves overflow checks, and forbids globals or nested calls.
 private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
 {
@@ -1261,10 +1262,13 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
     let program   = body.program
     let found     = program.parallelHelpers.tryFind(factKey(inputs.partition, node))
     let arguments = tree.childList(node, Slot.CallExpr.Arguments)
+    let scalar    = inputs.floating ? Native.F32 : Native.U32
     if found == null or program.function(found.value).unit != body.unit or
-       arguments.count != program.function(found.value).paramCount
+       program.function(found.value).returnType != scalar or arguments.count != program.function(found.value).paramCount
     {
-        return refuseKernel(body, node, "a named helper in the same file with one or two positional u32 arguments and a u32 result")
+        return refuseKernel(body, node, inputs.floating
+                            ? "a named helper in the same file with one or two positional f32 arguments and an f32 result"
+                            : "a named helper in the same file with one or two positional u32 arguments and a u32 result")
     }
 
     if inputs.calls >= 16
@@ -1287,7 +1291,7 @@ private func kernelHelper(body: *Body, builder: *FunctionBuilder, node: NodeId, 
         return refuseKernel(body, node, "a helper with a single return expression")
     }
 
-    var local = KernelInputs{helper: true}
+    var local = KernelInputs{helper: true, floating: inputs.floating, strict: info.attributes.flags & .StrictFloat != .Zero}
     for argument, i in arguments
     {
         var value = kernelValue(body, builder, argument, inputs, depth + 1)
@@ -1398,7 +1402,8 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
 
         if inputs.helper
         {
-            return refuseKernel(body, node, "a helper that reads only its u32 parameters")
+            return refuseKernel(body, node, inputs.floating ? "a helper that reads only its f32 parameters"
+                                : "a helper that reads only its u32 parameters")
         }
     }
 
@@ -1418,7 +1423,7 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         return neighborValue(body, builder, node, inputs, sample: true)
     }
 
-    if not inputs.vector and not inputs.floating and tree.kindOf(node) == .CallExpr and
+    if not inputs.vector and tree.kindOf(node) == .CallExpr and
        tree.kindOf(tree.child(node, Slot.CallExpr.Callee)) == .Identifier
     {
         if inputs.helper
@@ -1481,6 +1486,14 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
                                 node,
                                 inputs.vector ? "'#simd [4] f32' input elements, a captured vector, addition, subtraction or multiplication"
                                 : "f32 input elements, scalar values, addition, subtraction or multiplication")
+        }
+
+        // A strict caller does not constrain an independently compiled callee.
+        // Copies need no annotation. Arithmetic must have the same contract on
+        // the host as the generated kernel, which always uses NoContraction.
+        if inputs.helper and not inputs.strict
+        {
+            return refuseKernel(body, node, "'#[Swag.StrictFloat]' on a helper that performs f32 arithmetic")
         }
     }
 

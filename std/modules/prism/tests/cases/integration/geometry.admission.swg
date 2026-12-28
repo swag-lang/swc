@@ -620,3 +620,93 @@ func checkLateVisibleBase(preparedBatches: u32)
     Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
     Swag.require(device.stats().peakAllocatedBytes <= Budget)
 }
+
+// The decoded geometry and one short copy fit the device even when the ordinary slice does not.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const MiB = 1024 * 1024_u64
+    const Budget = 48 * MiB
+    const Slice = 2 * MiB
+    const Headroom = 512 * 1024_u64
+    var files = documentFiles()
+    let path  = writeSpheresDocument(ref files, 2, 0)
+    let asset = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let smallPrimitive = ref asset.meshes[0].primitives[0]
+    let smallStreams = GeometryStreams.build(smallPrimitive)
+    let small = smallStreams.view(smallPrimitive.indices.toSlice())
+
+    let sphere = icosphere(7)
+    var largePrimitive = Primitive{positions: sphere.positions, normals: sphere.positions, indices: sphere.indices}
+    let largeStreams = GeometryStreams.build(ref largePrimitive)
+    let large = largeStreams.view(largePrimitive.indices.toSlice())
+    Swag.require(large.streams()[0].count > Slice and large.streams()[2].count > Slice)
+    var largeBytes, smallBytes: Array!{u8}
+    encodeGeometry(ref largeBytes, geometryHead(ref largePrimitive, largeStreams), large)
+    encodeGeometry(ref smallBytes, geometryHead(smallPrimitive, smallStreams), small)
+    var source: Streaming.MemorySource
+    source.add("large", largeBytes.toSlice())
+    source.add("small", smallBytes.toSlice())
+
+    let device = openTestDevice({validation: true, memoryBudget: Budget})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    renderer.setMeshUploadBudget(Slice)
+    expect renderer.upload(ref scene)
+    let streaming = unwrap renderer.meshStreaming
+    streaming.untimed = true
+
+    let available = device.availableMemory()
+    Swag.require(available > large.byteCount() + Headroom + 4 * MiB)
+    let filler = expect gpu.createBuffer({size: available - large.byteCount() - Headroom, usage: .Storage}, [])
+    defer gpu.destroyBuffer(filler)
+    let denials = device.stats().budgetDenials
+
+    let background = ref streaming.meshes[0]
+    let first = streaming.loader.request({source: ref source, resource: "large", size: largeBytes.count, priority: 1})
+    streaming.active.add(0)
+    streaming.owners.add(first.id(), 0)
+    background.request  = first
+    background.stage    = .Whole
+    background.seen     = true
+    background.coverage = 0.1
+    streaming.loader.waitFor(first)
+
+    Threading.waitUntil("the capped upload attempts the first slice", func|renderer = ref renderer, device, denials, streaming|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return streaming.transfer.progress > 0 or device.stats().budgetDenials > denials
+    })
+    let progress = streaming.transfer.progress
+    Console.printf("incremental base: % of % bytes copied with % bytes left for staging\n",
+                   progress, large.byteCount(), Headroom)
+    Swag.require(progress > 0 and progress <= Headroom and not background.whole,
+                 "the first staging slice must fit beside the destination")
+
+    let foreground = ref streaming.meshes[1]
+    let second = streaming.loader.request({source: ref source, resource: "small", size: smallBytes.count, priority: 2})
+    streaming.active.add(1)
+    streaming.owners.add(second.id(), 1)
+    foreground.request  = second
+    foreground.stage    = .Whole
+    foreground.seen     = true
+    foreground.coverage = 1
+
+    Threading.waitUntil("the smaller base publishes while the large mesh is still partial", func|renderer = ref renderer, background, foreground|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        Swag.require(not background.whole)
+        return foreground.whole
+    })
+
+    Threading.waitUntil("the large destination finishes under the same memory cap", func|renderer = ref renderer, background|()->bool
+    {
+        discard expect renderer.serviceStreaming()
+        return background.whole
+    })
+    Swag.require(renderer.primitives[0].indexCount == largePrimitive.indices.count)
+    Swag.require(renderer.primitives[1].indexCount == smallPrimitive.indices.count)
+    Swag.require(device.stats().peakAllocatedBytes <= Budget)
+}

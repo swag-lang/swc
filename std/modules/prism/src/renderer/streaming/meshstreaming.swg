@@ -197,6 +197,7 @@ internal impl MeshTransfer
     mtd write(geometry: GeometryView, room: u64, spent: *u64, transferred: *u64) fail
     {
         let device  = unwrap .device
+        let vulkan  = catch cast(maybe *VulkanDevice, device) orelse null
         let streams = geometry.streams()
         let targets = [.buffers.vertices, .buffers.extras, .buffers.indices]
         var base    = 0_u64
@@ -205,13 +206,20 @@ internal impl MeshTransfer
         {
             if .progress < base + stream.count and left
             {
-                let first = .progress - base
-                let size  = Math.min(left, stream.count - first)
+                let first   = .progress - base
+                let pending = stream.count - first
+                // A tiny write can still use a suballocation when there is no new commitment room.
+                let staging = vulkan ? Math.max(vulkan.bufferUploadRoom() & ~3_u64, 4) : Swag.U64.Max
+                let size    = Math.min(Math.min(left, pending), staging)
                 try device.writeBuffer(targets[index], first, stream[first until first + size])
                 .progress         += size
                 deref spent       += size
                 deref transferred += size
                 left              -= size
+                if size != pending
+                {
+                    break
+                }
             }
 
             base += stream.count
@@ -3199,7 +3207,15 @@ internal impl Renderer
                 transfer.sequence = vulkan.transferSequence()
             }
 
-            try transfer.write(view, room, spent, ref streaming.bytes)
+            catch transfer.write(view, room, spent, ref streaming.bytes) as error
+            {
+                if not transfer.progress and error is GpuMemoryBudgetError
+                {
+                    transfer.release()
+                }
+
+                fail error
+            }
             if transfer.progress != transfer.buffers.bytes
             {
                 return {}

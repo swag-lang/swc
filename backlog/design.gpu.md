@@ -66,6 +66,11 @@ The shared GPU architecture and its validation are documented in the [GPU design
 ### design.gpu.015 — Schedule only dependent resources and retain intermediates across passes
 
 - Tags: #optim #safety #robustness #memory #concurrency #gpu
+- Evidence: `Gpu.ResidentCompute` records bounded windowless passes with declared whole-resource
+  dependencies on a borrowed device. An asynchronous submission returns a ticket to retire explicitly.
+  `observeBuffer` publishes host bytes after one copy and wait. SoftGpu and Vulkan validation cover
+  alternating buffers, aliases, host updates between batches, failed dispatch and readback, and device
+  reuse after closing the recorder.
 - Next: Apply `Gpu.ComputeResourceTracker` to a windowless resident pipeline, beginning with
   the crop/resize/filter chain in `examples/scripts/pixel-compute.swgs`. Track versions and host
   observation before extending the existing whole-resource graphics-queue contract to subresources

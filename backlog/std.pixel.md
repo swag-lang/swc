@@ -681,7 +681,12 @@ ships; history lives in Git, not here.
   clear cover all packed formats. Straight RGBA8 and BGRA8 also support gamma, contrast, fade,
   grayscale, lightness and channel writes.
 - Next: cover the remaining depths, alpha associations and domains in local filters, then add
-  colorize, gradients, keying, noise and transparency operations.
+  colorize, gradients, keying and transparency operations.
+- Seeded FastNoise runs all eight kinds on strict-FP32 compute devices for straight RGBA8 and BGRA8.
+  It keeps the native bottom-up coordinates and signed seed, repeats exactly on a device and preserves
+  alpha. CPU and GPU RGB differ by at most one byte. SoftGpu verifies repeats and bounds, and Vulkan
+  without strict FP32 controls gives a typed decline. Extend the format and strict physical-device
+  coverage. Compare wider fractal settings against the CPU before raising the 32-octave and gain bounds.
 - Cover setAlphaMode, setPixelFormat, packed rows, color transfer, ICC transforms, HDR, display range and
   planar YUV conversion using the existing CPU definitions. Preserve channel order, premultiplication at
   zero alpha, clipping, rounding, out-of-range floats and padded rows. Define seed and coordinate mapping

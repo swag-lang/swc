@@ -451,17 +451,14 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   false culling rejects. Derive a shift threshold with hysteresis per camera family.
 - Related: std.prism.frame.030, std.prism.geometry.081, std.prism.animation.025
 
-### std.prism.frame.032 — Choose camera depth limits independently of catalog extent
+### std.prism.frame.032 — Verify camera depth precision as catalog extent changes
 
 - Tags: #test #investigate #rendering #api #3d
-- Next: Exercise OrbitCamera.depthRange with a target 10 m away and sceneRadius 10000 m. Compare
-  explicit nearClip and automatic planes as distant cells arrive. Include cockpit geometry,
-  orthographic maps, imported infinite projections and camera cuts.
-- Evidence: The automatic far plane is 20010 m and the near plane 20.01 m in this case,
-  excluding the target.
-- Done when: Expose effective planes and a host policy. Keep intended near objects visible
-  without unstable clipping or distant depth flicker. Test zoom and streaming transitions
-  against fixed reference planes.
+- Next: Compare floating-point depth precision as distant cells arrive with the camera held
+  at ground level. Include cockpit geometry, orthographic maps and camera cuts. Compare the
+  automatic planes with a fixed `nearClip` chosen by the host.
+- Done when: Measure relevant near-object visibility and distant depth flicker during zoom
+  and streaming transitions against fixed reference planes.
 - Related: std.prism.frame.031, std.prism.frame.033
 
 ### std.prism.frame.033 — Evaluate direct reversed floating point depth end to end

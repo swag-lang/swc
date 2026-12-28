@@ -105,3 +105,20 @@ layer installed.
 ```text
 python tools/tool.py std test gpu -bc release --test-file prefixsum.gpu.swg --test-tag integration.compute.parallel.hardware
 ```
+
+### Physical Fluid baseline
+
+Revision `7ac94f49e06ed442628d1d524f4082544a1f34c8`, native Release on Windows 11 build 26300.
+Intel Iris Xe driver 32.0.101.5768 and NVIDIA RTX 4050 Laptop driver 32.0.15.5599. Each time is
+a first call, warm median and warm p95, in milliseconds over 20 warm samples. A parallel test
+run was active on the host. Use these times as indicative measurements.
+
+| Device | Rounds | Host first / p50 / p95 | GPU first / p50 / p95 | Barriers |
+| --- | ---: | ---: | ---: | ---: |
+| Intel Iris Xe | 23 | 35.071 / 2.064 / 2.753 | 1.552 / 1.549 / 2.130 | 46 |
+| Intel Iris Xe | 24 | 10.089 / 3.918 / 6.650 | 1.798 / 1.796 / 2.330 | 48 |
+| NVIDIA RTX 4050 Laptop | 23 | 40.319 / 0.431 / 0.500 | 0.191 / 0.182 / 0.183 | 46 |
+| NVIDIA RTX 4050 Laptop | 24 | 7.931 / 0.765 / 12.272 | 0.200 / 0.189 / 0.190 | 48 |
+
+Every row used 480 × 270 logical cells, one submission, one host wait and zero frame copies.
+The offscreen Vulkan validation fixture and all six scenes also passed on both physical devices.

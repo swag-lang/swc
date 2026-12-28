@@ -1082,7 +1082,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: coverage counters show one write per cell for odd and exact group extents in each dimension.
   Empty grids launch nothing. CPU and SPIR-V agree on all border modes. Negative tests reject a barrier
   behind a divergent return, including in a helper.
-- Related: std.compiler.133, design.gpu.013, std.pixel.061
+- Related: std.compiler.133, design.gpu.015, std.pixel.061
 
 ### std.compiler.135 — Optimize portable kernels under an explicit numerical contract
 

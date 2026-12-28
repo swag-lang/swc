@@ -177,6 +177,24 @@ func laneOf(v: Vector3)->Shading.F32x3 => [v.x, v.y, v.z]
     Swag.require(Math.abs(polygon - cosineOver(c, a, b, false)) < 2e-3)
     Swag.require(Math.abs(ellipse.z - cosineOver(c, a, b, true)) < 2e-3)
 
+    // A long rectangle near the horizon is clipped by its edges. A cap of the same
+    // vector form factor would give light where every point is below the horizon.
+    let heights: [7] f32 = [-0.31, -0.3, -0.29, -0.05, 0.29, 0.3, 0.31]
+    for roll in [0.0_f32, 0.45_f32]
+    {
+        let width  = Vector3{1.2 * Math.cos(roll), 0, 1.2 * Math.sin(roll)}
+        let height = Vector3{-0.3 * Math.sin(roll), 0, 0.3 * Math.cos(roll)}
+        for z in heights
+        {
+            let center    = Vector3{0, 2, z}
+            let reference = cosineOver(center, width, height, false)
+            let facing    = frame.parallelogram(laneOf(center), laneOf(width), laneOf(height))
+            let reversed  = frame.parallelogram(laneOf(center), laneOf(height), laneOf(width))
+            Swag.require(Math.abs(facing - reference) < 2e-5 and Math.abs(reversed - reference) < 2e-5,
+                         "the rectangle must match the cosine integral as it crosses the horizon")
+        }
+    }
+
     // A disk straight above, of radius one at height one, subtends a cone of half angle 45
     // degrees: a form factor of one half.
     let disk = Shading.ellipseFormFactor([0, 0, 1], [1, 0, 0], [0, 1, 0])

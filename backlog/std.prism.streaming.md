@@ -2209,9 +2209,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Evidence: a follow-up paired replay reduced median slot publication from 5.13 ms to 3.68 ms
   with partitioned copies. Its four cold allocations finished in 10.17–13.49 ms. The warm
   publication p99 stayed near 39 ms in that replay.
-- Next: bring the final publication tail within the frame budget. Measure renderer table uploads
-  and overlapping GPU residency during the handoff independently of preparation, including a
-  teleport with many arrivals and retirements.
+- Evidence: a [draw-table replay](../bench/render-benchmark/reports/cooking.md#uploading-the-tables-after-a-burst-of-arrivals)
+  takes the world from 100,000 to 200,000 placements before retiring the old cells. Bounded buffer
+  headroom reduced median arrival upload time from 20.11 ms to 3.98 ms on the CPU backend.
+  Software Vulkan measured 50.41 ms after the change, including 44.94 ms median hierarchy work.
+- Next: bring the final publication tail within the frame budget. Reduce hierarchy rebuild cost
+  during bursts and measure actual GPU handoff and overlapping residency on a camera teleport.
 - Done when: a burst, reversal, cancellation and teleport respect the configured preparation
   budget per frame, never expose a partial cell or a hole, and release all abandoned handles.
   Report activation p95/p99, time to visibility and peak overlapping bytes before and after.

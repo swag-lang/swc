@@ -376,10 +376,9 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 ### std.prism.validation.019 — Separate forest world size, visible density and transition cost
 
 - Tags: #optim #test #validate #memory #gpu #rendering #3d #streaming
-- Next: start with [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128
-  cells per side with the same window and seeds. Then vary window and density independently.
-  Compare authored proxies, wind and shadows one switch at a time. In `prismscatter` move
-  per-frame target readback to a separate capture replay before comparing timings.
+- Next: run [forest.py](../bench/render-benchmark/jungle/forest.py) at 24 and 128 cells per side
+  with `--cache-mode paired --repeats 3 --no-captures` and the same window and seeds. Then vary
+  window and density independently. Compare authored proxies, wind and shadows one switch at a time.
   Then run [horizon.py](../bench/render-benchmark/jungle/horizon.py) with `--forest-cut`
   at 1, 4, 12 and 24 tiles, then allow multiple detailed tiles. Include fast turns and
   return trips. Record adapter, driver, resolution, settings and pack hash for three or

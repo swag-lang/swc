@@ -1373,10 +1373,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.023 — Preserve leaf coverage and shading across imported foliage levels
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: add an imported alpha-tested crown without authored distant meshes alongside the
-  jungle fixture's opaque two-sided leaves. Film a slow dolly and a grazing sun with wind
-  off, then on. Compare automatic levels, authored proxies and full geometry at equal
-  projected crown area. Sweep mip levels independently of geometric detail.
+- Evidence: at an alpha cutoff of 0.5, the masked crown's authored KTX2 has 72.5% covered texels
+  at 128×128, 62.5% at 4×4 and 100% at 2×2. The mip sweep can expose the texture contribution
+  before changing the geometry simplifier.
+- Next: use `forest.py --masked-crown --no-proxies` for the alpha-tested crown alongside the
+  opaque two-sided leaves. Film a slow dolly and a grazing sun with wind off, then on. Compare
+  automatic levels, authored proxies and full geometry at equal projected crown area.
+  Sweep mip levels independently of geometric detail.
 - Done when: the replay flags regressions against recorded per-distance tolerances for
   silhouette overlap, backlit transmission, shadow coverage and temporal flicker.
   Report shaded fragments per covered pixel and GPU time for camera and shadow passes.

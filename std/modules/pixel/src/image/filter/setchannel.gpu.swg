@@ -199,7 +199,7 @@ impl Image
     {
         if .alphaMode == .Premultiplied and mode == .Alpha and value == .Color
         {
-            if .pixelFormat == .GrayAlpha16 or .pixelFormat == .RGBA16
+            if .hasPackedAlpha16()
             {
                 try .checkPixelMapCompute()
             }
@@ -238,9 +238,9 @@ impl Image
         try .checkSetChannelsGpu(mode, value)
         if .alphaMode == .Premultiplied
         {
-            if .pixelFormat.bitDepth() == 16
+            if .hasPackedAlpha16()
             {
-                try .setPremultipliedAlpha16Gpu(color, device)
+                try .transformPackedAlpha16Gpu(.Replace, device, color)
                 return
             }
 

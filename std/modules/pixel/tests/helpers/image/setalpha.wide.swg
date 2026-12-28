@@ -1,8 +1,8 @@
 using Core
 
-func premultipliedAlpha16Input(format: PixelFormat, width: s32 = 257, height: s32 = 257)->Image
+func packedAlpha16Input(format: PixelFormat, width: s32 = 257, height: s32 = 257, association = AlphaMode.Premultiplied)->Image
 {
-    var image = Image.create(width, height, format, alphaMode: .Premultiplied)
+    var image = Image.create(width, height, format, alphaMode: association)
     image.setColorEncoding(format.isFloat() ? .Linear : .Srgb)
     image.metadata.add({tag: "wide alpha input", value: "kept", signature: 97})
     let data = image.pixels.toSlice()
@@ -114,7 +114,7 @@ func verifyPremultipliedAlpha16(device: Gpu.IDevice, hardware: maybe *Gpu.Vulkan
 {
     for format in [PixelFormat.GrayAlpha16, .RGBA16]
     {
-        let small = premultipliedAlpha16Input(format, 17, 9)
+        let small = packedAlpha16Input(format, 17, 9)
         if not supportsPremultipliedAlpha16Gpu(device)
         {
             var image = small
@@ -130,7 +130,7 @@ func verifyPremultipliedAlpha16(device: Gpu.IDevice, hardware: maybe *Gpu.Vulkan
 
         // Every possible input alpha and every possible code in each stored color.
         // The small image separately crosses the edge codes for alpha and color.
-        let sweep = premultipliedAlpha16Input(format)
+        let sweep = packedAlpha16Input(format)
         for value in [0_u8, 1, 2, 37, 73, 127, 128, 200, 254, 255]
         {
             try verifyPremultipliedAlpha16Result(ref sweep, value, device, hardware, value % 2 == 0)
@@ -149,7 +149,7 @@ func verifyPremultipliedAlpha16StorageLimit(device: Gpu.IDevice, hardware: maybe
     for format in [PixelFormat.GrayAlpha16, .RGBA16]
     {
         // With a 256 KiB storage limit the table fits and the image output fails.
-        let input = premultipliedAlpha16Input(format)
+        let input = packedAlpha16Input(format)
         var image = input
         let storage = image.pixels.storage()
         requireError(try runPremultipliedAlpha16(ref image, 73, device, hardware, false), Errors.BadParameterError)

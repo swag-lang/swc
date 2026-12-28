@@ -185,11 +185,11 @@ validates and unpacks the source rows on the CPU. The default `.Auto` converts t
 without loading a graphics driver. `.Gpu` requires a hardware compute device when decoding
 pixels in either of those formats.
 
-Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 DDS, KTX, KTX2 and
-PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
+Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 and BC7 blocks in
+DDS, KTX, KTX2 and PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
 `Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped
 edge blocks, row orientation and alpha association. Use
-`CompressedTextureSource.decode(.Gpu)` for owned unsigned BC1 through BC5 or ETC2 RGB/RGBA blocks.
+`CompressedTextureSource.decode(.Gpu)` for owned unsigned BC1 through BC5, BC7 or ETC2 RGB/RGBA blocks.
 Signed BC4 and BC5 in DDS, KTX and KTX2 expand to GrayF16 and RGBF16 respectively.
 Unsigned EAC R11 and RG11 in KTX, KTX2 and PVR expand to Gray16 and RGB16. Signed
 EAC in KTX and KTX2 expands to GrayF16 and RGBF16. ETC1-compatible RGB, ETC2 RGB,

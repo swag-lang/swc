@@ -49,8 +49,8 @@ func comparePlacedContainer(name: string, bytes: [..] const u8, reference: *cons
 #test
 {
     let payload = bcPlacementPayload(.BC3, 7, 5)
-    let ktx = ktxBcPlacementFixture(0x8E8C, 7, 5, payload.toSlice())     // BC7.
-    let pvr = pvrBcPlacementFixture(15, 7, 5, payload.toSlice())        // BC7.
+    let ktx = ktxBcPlacementFixture(0x8E8F, 7, 5, payload.toSlice())     // Unsigned BC6H.
+    let pvr = pvrBcPlacementFixture(14, 7, 5, payload.toSlice())        // Unsigned BC6H.
     for file in [{name: "blocks.ktx", bytes: ktx.toSlice()}, {"blocks.pvr", pvr.toSlice()}]
     {
         var error: Swag.Error

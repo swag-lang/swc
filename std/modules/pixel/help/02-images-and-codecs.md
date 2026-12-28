@@ -106,8 +106,8 @@ placement policy. They use the same clamped rectangle on both processors. The co
 returns the image and the placement used. Cropping preserves the encoded samples and metadata.
 
 The fallible overload of [[Pixel.Image.histogram]] returns the histogram and the placement used.
-The forced GPU path counts straight RGBA8 or BGRA8 pixels with the same luma bins, clipping
-thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
+The forced GPU path counts straight RGB8, BGR8, RGBA8, BGRA8 and all four packed integer gray
+formats with the same luma bins, clipping thresholds and clamped regions as the eager CPU path. A cancelled GPU call returns an error
 without publishing partial counts.
 
 The fallible [[Pixel.Image.resize]], [[Pixel.Image.resized]] and [[Pixel.Image.resizedInto]]
@@ -167,7 +167,7 @@ views with either alpha association. The unmarked luminance view accepts straigh
 Straight packed F16 and F32 images support the channel, composite and opaque views. Clipping is decided in the original sample domain before
 linear light is shown in sRGB. CPU and GPU agree on all returned bytes, including how undefined
 samples and infinities are displayed. [[Pixel.ImageHistogram.add]] accepts placement when
-accumulating regions of the straight RGBA8 and BGRA8 formats.
+accumulating regions of the same straight packed integer formats supported by the histogram overload.
 
 [[Pixel.YuvPlanarView.convertToRgb]] and [[Pixel.YuvPlanarView.convertToImage]] use the same
 fixed-point matrix and chroma interpolation on CPU and GPU. A GPU call keeps the input planes

@@ -13,7 +13,7 @@ private struct HistogramImagePush
     counters:          Gpu.Canvas.Elements!{u32}
     image:             u32
     ties:              Gpu.Canvas.ConstElements!{u32}
-    sourceWidth:       u32
+    sourceWidth, channels: u32
     left, bottom:      u32
     width, height:     u32
     blueFirst:         u32
@@ -90,7 +90,22 @@ private func byteHistogramShader(push: HistogramImagePush)
     }
 
     let index = (push.bottom + cell.y) * push.sourceWidth + push.left + cell.x
-    let word  = Swag.Shader.readBuffer!{u32}(0, 2, push.image)[index]
+    let source = Swag.Shader.readBuffer!{u32}(0, 2, push.image)
+    var word: u32
+    if push.channels == 4
+    {
+        word = source[index]
+    }
+    else
+    {
+        let byteIndex = index * 3
+        let shift = (byteIndex % 4) * 8
+        word = source[byteIndex / 4] >> shift
+        if shift >= 16
+        {
+            word |= source[byteIndex / 4 + 1] << (32 - shift)
+        }
+    }
     let low   = word & 255
     let green = (word >> 8) & 255
     let high  = (word >> 16) & 255
@@ -103,7 +118,10 @@ private func byteHistogramShader(push: HistogramImagePush)
     discard Swag.Shader.atomicAdd(ref push.counters[red], 1)
     discard Swag.Shader.atomicAdd(ref push.counters[ByteBinCount + green], 1)
     discard Swag.Shader.atomicAdd(ref push.counters[2 * ByteBinCount + blue], 1)
-    discard Swag.Shader.atomicAdd(ref push.counters[3 * ByteBinCount + alpha], 1)
+    if push.channels == 4
+    {
+        discard Swag.Shader.atomicAdd(ref push.counters[3 * ByteBinCount + alpha], 1)
+    }
     discard Swag.Shader.atomicAdd(ref push.counters[4 * ByteBinCount + luminance], 1)
     if red >= push.firstHighlight or green >= push.firstHighlight or blue >= push.firstHighlight
     {
@@ -120,8 +138,8 @@ public impl Image
     // Counts samples and returns the histogram and the compute placement used.
     //
     // Cpu and Auto use the eager histogram implementation, including its partial count on
-    // cancellation. Gpu supports valid, straight RGBA8 and BGRA8 images within the compute extent
-    // limits. A supplied hardware compute device is borrowed for this call. Cancellation or
+    // cancellation. Gpu supports straight packed RGB8, BGR8, RGBA8, BGRA8 and all four
+    // integer grayscale formats within the compute extent limits. A supplied device is borrowed. Cancellation or
     // failure of a forced GPU call returns an error before publishing a histogram.
     mtd const histogram(options: ImageHistogramOptions, placement: Swag.ComputePlacement, device: maybe *Gpu.VulkanDevice = null)->struct { histogram: ImageHistogram, placement: Swag.ComputePlacement } fail
         where waits
@@ -131,24 +149,63 @@ public impl Image
             return {.histogram(options), .Cpu}
         }
 
-        try .checkStraightColorCompute()
+        try .checkPackedHistogramGpu()
         if let borrowed = device
         {
             if not borrowed.hasHardwareCompute()
             {
                 fail ImageProcessingError{"Image histogram needs a hardware compute device"}
             }
-            return {try .byteHistogramGpu(options, borrowed), .Gpu}
+            return {try .packedHistogramGpu(options, borrowed), .Gpu}
         }
 
         let owned = try Gpu.VulkanDevice.open({requireHardwareCompute: true})
         defer Gpu.VulkanDevice.close(owned)
-        return {try .byteHistogramGpu(options, owned), .Gpu}
+        return {try .packedHistogramGpu(options, owned), .Gpu}
     }
+}
+
+internal func uploadPackedHistogram(image: *const Image, device: Gpu.IDevice)->ImageComputeBuffer fail
+{
+    let bytes = image.pixels.toSlice()
+    let aligned = bytes.count & ~3_u64
+    let input = try createImageComputeBuffer(device, (bytes.count + 3) & ~3_u64, bytes[until aligned], .Storage)
+    defer #fail releaseImageComputeBuffer(device, input)
+    if aligned < bytes.count
+    {
+        var tail: [4] u8
+        Slice.copy(tail[until bytes.count - aligned], bytes[aligned to])
+        try device.writeBuffer(input.handle, aligned, tail)
+    }
+    return input
 }
 
 impl Image
 {
+    private mtd const checkPackedHistogramGpu() fail
+    {
+        try .checkPixelMapCompute()
+        if not .pixelFormat.isNormalizedInteger() or .alphaMode != .Straight or
+           (not .pixelFormat.isGrayscale() and .pixelFormat.bitDepth() != 8)
+        {
+            fail ImageProcessingError{"GPU histogram needs straight integer gray or byte RGB samples"}
+        }
+        if .width > 8 * 65535 or .height > 8 * 65535
+        {
+            fail ImageProcessingError{"Image histogram exceeds the supported compute extent"}
+        }
+    }
+
+    internal mtd const packedHistogramGpu(options: ImageHistogramOptions, device: Gpu.IDevice)->ImageHistogram fail
+        where waits
+    {
+        if .pixelFormat.isGrayscale()
+        {
+            return try .grayHistogramGpu(options, device)
+        }
+        return try .byteHistogramGpu(options, device)
+    }
+
     internal mtd const byteHistogramGpu(options: ImageHistogramOptions, device: Gpu.IDevice)->ImageHistogram fail
         where waits
     {
@@ -164,11 +221,8 @@ impl Image
             return #move result
         }
 
-        let imageBytes = .pixels.toSlice()
-        let input = try device.createBuffer({size: imageBytes.count, usage: .Storage}, imageBytes)
-        defer device.destroyBuffer(input)
-        let imageBinding = try device.createBufferDescriptor(input, 0, imageBytes.count)
-        defer device.destroyDescriptor(imageBinding)
+        let input = try uploadPackedHistogram(me, device)
+        defer releaseImageComputeBuffer(device, input)
 
         let ties = byteLumaTies()
         let tieBytes = Slice.asBytes(ties)
@@ -177,9 +231,9 @@ impl Image
         let tieBinding = try device.createBufferDescriptor(tieBuffer, 0, tieBytes.count)
         defer device.destroyDescriptor(tieBinding)
 
-        let push = try byteHistogramPush(imageBinding, tieBinding, .width, .height, .pixelFormat, area, options.thresholds)
+        let push = try byteHistogramPush(input.descriptor, tieBinding, .width, .height, .pixelFormat, area, options.thresholds)
 
-        // At most 128 MiB of four-byte pixels contributes to a dispatch, so a counter fits u32.
+        // At most 128 MiB of packed pixels contributes, so every counter fits u32.
         var counters: [ByteHistogramCounterCount] u32
         var compute: Gpu.ComputeContext
         try compute.open(device)
@@ -210,16 +264,23 @@ private func byteHistogramPush(image, ties: Gpu.Descriptor, sourceWidth, sourceH
     let levels = byteClippingLevels(thresholds)
     return {image: image.index, ties: try Gpu.Canvas.ConstElements!{u32}.fromDescriptor(ties), sourceWidth: cast(u32, sourceWidth),
             left: cast(u32, area.x), bottom: cast(u32, sourceHeight - area.y - area.height),
-            width: width, height: height, blueFirst: format == .BGRA8 ? 1_u32 : 0_u32,
+            width: width, height: height, channels: cast(u32, format.channels()),
+            blueFirst: format == .BGRA8 or format == .BGR8 ? 1_u32 : 0_u32,
             shadowCount: levels.shadowCount, firstHighlight: levels.firstHighlight}
 }
 
 internal func byteClippingLevels(thresholds: ClippingThresholds)->struct { shadowCount, firstHighlight: u32 }
 {
-    var result: #returntype = {0, ByteBinCount}
-    for sample in ByteBinCount
+    return integerHistogramClippingLevels(thresholds, ByteBinCount)
+}
+
+internal func integerHistogramClippingLevels(thresholds: ClippingThresholds, bins: u32)->struct { shadowCount, firstHighlight: u32 }
+{
+    var result: #returntype = {0, bins}
+    let divisor = cast(f32, bins - 1)
+    for sample in bins
     {
-        let value = cast(f32, sample) / 255.0
+        let value = cast(f32, sample) / divisor
         if thresholds.isShadow(value)
         {
             result.shadowCount = sample + 1
@@ -258,6 +319,10 @@ internal impl ImageHistogram
         .highlightPixels = (deref counters)[ByteHighBin]
         for ref channel, index in .channels
         {
+            if channel.bins.isEmpty()
+            {
+                continue
+            }
             for bin in ByteBinCount
             {
                 channel.bins[bin] = (deref counters)[index * ByteBinCount + bin]
@@ -271,7 +336,7 @@ internal impl ImageHistogram
 public impl ImageHistogram
 {
     // Adds a region with the requested placement and reports completion and the processor used.
-    // Gpu accepts straight RGBA8 and BGRA8 with the format this histogram was created for.
+    // Gpu accepts the straight packed integer formats supported by [[Pixel.Image.histogram]].
     // Cancellation or failure before GPU readback leaves the existing counts intact.
     mtd add(image: *const Image, region: Math.Rectangle, placement: Swag.ComputePlacement,
             device: maybe *Gpu.VulkanDevice = null)->struct { completed: bool, placement: Swag.ComputePlacement } fail
@@ -287,15 +352,15 @@ public impl ImageHistogram
             fail ImageProcessingError{"The image does not match the histogram"}
         }
         let addition = try image.histogram({region: region, thresholds: .thresholds}, .Gpu, device)
-        try .mergeByteHistogram(ref addition.histogram)
+        try .mergeIntegerHistogram(ref addition.histogram)
         return {true, .Gpu}
     }
 }
 
 internal impl ImageHistogram
 {
-    // Both histograms describe the same packed byte format and clipping thresholds.
-    mtd mergeByteHistogram(addition: *const ImageHistogram) fail
+    // Both histograms describe the same packed integer format and clipping thresholds.
+    mtd mergeIntegerHistogram(addition: *const ImageHistogram) fail
         where lends me
         where lends addition
     {

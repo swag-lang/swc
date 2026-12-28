@@ -67,7 +67,7 @@ using Core
     {
         Swag.require(expected.add(ref source, region))
         let next = expect source.byteHistogramGpu({region: region, thresholds: thresholds}, device)
-        expect actual.mergeByteHistogram(ref next)
+        expect actual.mergeIntegerHistogram(ref next)
     }
     assertHistogramsMatch(ref actual, ref expected)
 
@@ -85,12 +85,19 @@ using Core
     for 63
     {
         let previous = actual
-        expect actual.mergeByteHistogram(ref previous)
+        expect actual.mergeIntegerHistogram(ref previous)
     }
     Swag.require(actual.pixelCount == 0x8000000000000000_u64)
     let before = actual
     var failure: Swag.Error
-    catch actual.mergeByteHistogram(ref before) into failure
+    catch actual.mergeIntegerHistogram(ref before) into failure
     Swag.require(failure.value() is ImageProcessingError)
     assertHistogramsMatch(ref actual, ref before)
+}
+
+#test
+{
+    let device = expect Gpu.CpuDevice.open({checkShaders: true})
+    defer Gpu.CpuDevice.close(device)
+    expect verifyPackedHistogram(device)
 }

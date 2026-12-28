@@ -50,75 +50,6 @@ private func averageFourHalfFloats(box: F32x4)->f32
     return (box.x + box.y + box.z + box.w) * 0.25_f32
 }
 
-// Normalize the hidden bit of a nonzero, finite binary32 magnitude, including subnormals.
-private func unpackHalfFloatSignificand(magnitude: u32)->struct { significand: u32, exponent: s32 }
-{
-    let exponent = magnitude >> 23
-    let bits = magnitude & 0x7FFFFF
-    if exponent != 0
-    {
-        return {bits | 0x800000, cast(s32, exponent) - 127}
-    }
-    let shift = Swag.leadingZeros(bits) - 8
-    return {bits << shift, -126 - cast(s32, shift)}
-}
-
-// Computes the round-to-nearest-even quotient for a finite numerator and positive finite divisor.
-private func divideHalfFloatBits(numerator, divisor: u32)->u32
-{
-    let sign = numerator & 0x80000000
-    let magnitude = numerator & 0x7FFFFFFF
-    if magnitude == 0
-    {
-        return sign
-    }
-
-    var left = unpackHalfFloatSignificand(magnitude)
-    let right = unpackHalfFloatSignificand(divisor)
-    var exponent = left.exponent - right.exponent
-    if left.significand < right.significand
-    {
-        left.significand <<= 1
-        exponent -= 1
-    }
-
-    if exponent > 127
-    {
-        return sign | 0x7F800000
-    }
-    if exponent < -150
-    {
-        return sign
-    }
-    if exponent == -150
-    {
-        // Exactly half the smallest subnormal rounds to signed zero.
-        return sign | (left.significand == right.significand ? 0_u32 : 1_u32)
-    }
-
-    // Consume up to eight quotient bits per step. The remainder is below 2^24.
-    var fraction = cast(u32, exponent < -126 ? exponent + 149 : 23)
-    var quotient = 1_u32
-    var remainder = left.significand - right.significand
-    while fraction != 0
-    {
-        let step = fraction < 8 ? fraction : 8_u32
-        let scaled = remainder << step
-        let next = scaled / right.significand
-        remainder = scaled - next * right.significand
-        quotient = (quotient << step) | next
-        fraction -= step
-    }
-    let twice = 2 * remainder
-    if twice > right.significand or (twice == right.significand and (quotient & 1) != 0)
-    {
-        quotient += 1
-    }
-
-    // A significand carry rounds into the next exponent, including the first normal value.
-    return sign | (exponent < -126 ? quotient : (cast(u32, exponent + 126) << 23) + quotient)
-}
-
 private func invalidHalfFloatSample(push: FloatHalfPush)->u32
 {
     discard Swag.Shader.atomicOr(ref push.target[push.wordCount], 1)
@@ -154,7 +85,7 @@ private func averageHalfFloatSample!{Straight: bool}(push: FloatHalfPush, sample
         if (coverage & 0x7FFFFFFF) != 0
         {
             let weighted = cast #bit(u32, averageFourHalfFloats(box * weights))
-            value = cast #bit(f32, divideHalfFloatBits(weighted, coverage))
+            value = cast #bit(f32, divideFiniteFloatBits(weighted, coverage))
         }
     }
     else

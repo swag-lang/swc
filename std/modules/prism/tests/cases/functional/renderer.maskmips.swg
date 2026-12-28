@@ -86,6 +86,34 @@ func coveredAlpha(pixels: [..] const u8, cutoff: u32)->u64
     Swag.require(cook.recipe("", 0, 0).sourceKey(source, []) == sharedKey)
 }
 
+// Tiles with different authored coverage can have the same box-filtered alpha.
+// Split the ties for both thresholds and keep the last column of padding clear.
+#test
+{
+    var image = Pixel.Image.create(10, 8, .RGBA8)
+    let pixels = image.pixels.toSlice()
+    for i in pixels.count / 4
+    {
+        let x = i % 10
+        let y = i / 10
+        if x < 8 and y % 2 == 0
+        {
+            pixels[i * 4 + 3] = x < 4 ? (x % 2 == 0 ? 255 : 0) : 128
+        }
+    }
+
+    var cook = TextureCook.create(true, .Rgba8, linearLight: true)
+    cook.maskCutoffs.add(128)
+    cook.maskCutoffs.add(192)
+    let cooked = expect cook.cook(image)
+    let mip = cooked.levels[1].toSlice()
+    Swag.require(coveredAlpha(mip, 128) == 6 and coveredAlpha(mip, 192) == 2)
+    for row in 4
+    {
+        Swag.require(mip[(row * 5 + 4) * 4 + 3] == 0)
+    }
+}
+
 // Static uses collect exact cutoffs and uniform animation covers their full range.
 // Blending, vertex alpha, mapped opacity and mixed color/data reads keep the ordinary chain.
 #test

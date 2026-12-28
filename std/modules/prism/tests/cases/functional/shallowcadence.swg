@@ -93,3 +93,101 @@ using Core, Core.Math
     Swag.require(simulation.queuedTime() == 0 and simulation.displayTime() == simulation.time())
     Swag.require(Math.abs(simulation.time() - (elapsed + 0.01)) < 1e-8)
 }
+
+// Replaying a scheduled impact must produce the same droplets and foam even when a frame
+// executes no physics or catches up across several steps.
+#test
+{
+    const Side     = 12_u32
+    const Duration = 0.42_f64
+    const Impact   = 0.095_f64
+    let crest = WaterBreaker{center: {1.5, 1.5}, offshore: {1, 0}, halfWidth: 0.72,
+                             speed: 1.4, height: 0.45, plunge: 0.9}
+    var bed: [Side * Side] f32
+    var referenceWater: Array!{Vector4}
+    var referenceDroplets: Array!{Vector3}
+    var referenceSprites: Array!{Vector3}
+    var referenceImpact = 0.0_f64
+    for ref level in bed
+    {
+        deref level = -0.5
+    }
+
+    for cadence in [24_f64, 60_f64, 120_f64, 0_f64]
+    {
+        var simulation = expect ShallowWater.create({width: Side, height: Side, cellSize: 0.25}, bed)
+        var emitter    = WaterSprayEmitter.create(418667)
+        var particles  = expect ParticleSystem.create(768)
+        var storage: [128] ParticleSpawn
+        var droplets: Array!{Vector3}
+        var wallTime, impactTime = 0.0_f64
+        var done = false
+        while not done
+        {
+            let wall = cadence > 0 ? 1 / cadence : (wallTime == 0 ? 0.36_f64 : 0.003_f64)
+            var input = Math.min(wall, Duration - wallTime)
+            wallTime += input
+            for 4
+            {
+                let before = simulation.time()
+                let steps  = expect simulation.advanceFrame(input, 1)
+                input = 0
+                if steps == 0
+                {
+                    done = wallTime >= Duration
+                    break
+                }
+
+                if impactTime == 0 and simulation.time() >= Impact
+                {
+                    expect simulation.disturb(crest.center, 0.72, 0.75)
+                    impactTime = simulation.time()
+                }
+
+                let seconds = cast(f32, simulation.time() - before)
+                expect particles.advance(seconds, {}, 1.65, {0, -9.80665, 0})
+                if impactTime > 0 and simulation.time() < 0.30
+                {
+                    expect simulation.entrainBreakerFoam(crest, seconds)
+                    for drop in (expect emitter.spawn(ref simulation, crest, seconds, storage))
+                    {
+                        Swag.require(expect particles.emit(drop))
+                        droplets.add(drop.sprite.position)
+                    }
+                }
+            }
+        }
+
+        let sprites = particles.sprites()
+        Swag.require(impactTime >= Impact and impactTime - Impact < 1 / 45.0 and droplets.count > 12 and sprites.count > 0)
+        if cadence == 24
+        {
+            referenceWater.add(simulation.cells.toSlice())
+            referenceDroplets.add(droplets.toSlice())
+            for sprite in sprites
+            {
+                referenceSprites.add(sprite.position)
+            }
+
+            referenceImpact = impactTime
+        }
+
+        Swag.require(impactTime == referenceImpact and droplets.count == referenceDroplets.count and sprites.count == referenceSprites.count)
+        for state, i in simulation.cells
+        {
+            let expected = referenceWater[i]
+            Swag.require(state.x == expected.x and state.y == expected.y and state.z == expected.z and state.w == expected.w)
+        }
+
+        for position, i in droplets
+        {
+            let expected = referenceDroplets[i]
+            Swag.require(position.x == expected.x and position.y == expected.y and position.z == expected.z)
+        }
+
+        for sprite, i in sprites
+        {
+            Swag.require(sprite.position == referenceSprites[i])
+        }
+    }
+}

@@ -32,17 +32,6 @@ struct MaterialConstants
     iris:                F32x4          // Inverse radius, axial center and limbus in radii, caustic weight.
 }
 
-// Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
-// that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019), with their kernel
-// variance and clamp.
-func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
-{
-    let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
-    let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
-    let alpha    = roughness * roughness
-    return Swag.sqrt(Swag.sqrt(clamp(alpha * alpha + kernel, 0.0_f32, 1.0_f32)))
-}
-
 // What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
 // of the quad can show other triangles.
 struct SurfaceQuad
@@ -521,14 +510,10 @@ func surfaceFrame(normal: F32x3, tangent: F32x4, isFront: bool)->SurfaceFrame
 impl SurfaceFrame
 {
     // Returns the normal that a texel of a normal map tilts this frame to, and the variance of the slopes that it does not resolve.
-    //
-    // Filtering unit normals shortens their mean: its missing length measures the spread of the slopes (Toksvig). A margin for eight
-    // bits keeps the lobe of the author at every level of a constant tilted normal.
     mtd const tilted(texel: F32x3, scale: f32, slopeVariance: *f32)->F32x3
     {
-        let local  = texel * 2 - 1
-        let length = Swag.min(Swag.sqrt(Swag.vecDot(local, local)) + 0.0068, 1)
-        deref slopeVariance = scale * scale * (1 - length) / Swag.max(length, 1e-4)
+        let local = texel * 2 - 1
+        deref slopeVariance = normalSlopeVariance(local, scale)
         let turned = .tangent * (local.x * scale) + .bitangent * (local.y * scale) + .normal * local.z
         let square = Swag.vecDot(turned, turned)
         return square > 1e-12 ? turned * (1 / Swag.sqrt(square)) : .normal

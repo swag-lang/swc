@@ -1419,8 +1419,7 @@ private impl SyntaxParser
         switch .kind
         {
         case .Identifier:
-            let start = .index
-            return .parseNullableSuffix(start, .parseGenericName())
+            return .parseGenericName()
 
         case .KwdMe, .CompilerUniq0, .CompilerUniq1, .CompilerUniq2, .CompilerUniq3, .CompilerUniq4,
              .CompilerUniq5, .CompilerUniq6, .CompilerUniq7, .CompilerUniq8, .CompilerUniq9:
@@ -2729,7 +2728,7 @@ private impl SyntaxParser
         return .parseNullableSuffix(start, .parsePostfix())
     }
 
-    // Reads the retired `T?`, reported with the exact edit. A spaced `?` is the conditional operator.
+    // Recovers the retired `T?` in a type position and suggests the `maybe` prefix.
     mtd parseNullableSuffix(start: TokenId, type: NodeId)->NodeId
     {
         if .kind != .SymQuestion or .blankBefore()

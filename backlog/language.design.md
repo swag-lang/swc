@@ -649,20 +649,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
-### language.design.085 — Decide whether a declaration and a lent name of one scope clash
-
-- Tags: #design #language #compiler
-- Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
-  declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
-  declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
-  module shares with `Swag`, `Gui`, `Pixel`, or a sibling codec namespace. A lent name that would win
-  over a declaration is already an error.
-- Proposed contract: keep "declared comes first" in one scope, which a reader can tell without the
-  lent scope, unless a case shows that it surprises.
-- Next: decide between that rule and an error, which needs a qualifier at those uses.
-- Done when: the rule is decided, and the reference keeps stating it.
-- Related: std.compiler.056.
-
 ### language.design.088 — A `#run` value that writes a global depends on the file names
 
 - Tags: #bug #design #language #compiler
@@ -695,15 +681,6 @@ propose language declarations where they can express facts that the compiler can
   body. An initializer there takes parentheses.
 - Next: apply the rule in the two places and build the workspaces.
 - Done when: the two spellings give the same tree.
-
-### language.design.093 — A `?` that touches a name is read as the retired nullable suffix
-
-- Tags: #bug #design #language
-- Evidence: `let x = c? 1 : 2` reports that a nullable type is written with `maybe`, while `f()? 1 : 2` and
-  `n > 2? 1 : 2` compile. `c ?.A : .B` is read as an optional access, because `?.` is one token.
-- Proposed contract: an expression never looks for the old `T?` form, which stays reported in a type.
-- Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
-- Done when: the three conditions compile alike.
 
 ### language.design.094 — Spell the negated type test `is not`
 

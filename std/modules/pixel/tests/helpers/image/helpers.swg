@@ -68,3 +68,39 @@ func nextRandom(state: *u32)->u32
     deref state ^= deref state << 5
     return deref state
 }
+
+const OrientTestFormats = [PixelFormat.Gray8, .GrayAlpha8, .RGB8, .BGR8, .RGBA8, .BGRA8, .Gray16, .GrayAlpha16,
+                           .GrayF16, .GrayAlphaF16, .GrayF32, .GrayAlphaF32, .RGB16, .RGBA16, .RGBF16, .RGBAF16,
+                           .RGBF32, .RGBAF32]
+
+func orientInput(format: PixelFormat, width, height: s32)->Image
+{
+    var image = Image.create(width, height, format, alphaMode: format.hasAlpha() ? .Premultiplied : .Straight)
+    for i in image.pixels.count
+    {
+        image.pixels[i] = cast #wrap(u8, 151 * i + 37)
+    }
+    if format.isFloat()
+    {
+        image.setColorEncoding(.Linear)
+    }
+
+    // Little-endian TIFF orientation 6, with a one-byte EXIF wrapper.
+    var record: ImageMetadata
+    record.signature = 1
+    record.tag = "Exif"
+    record.value.add([0_u8, 0x49, 0x49, 0x2A, 0, 8, 0, 0, 0, 1, 0,
+                      0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0])
+    image.metadata.add(#move record)
+    return image
+}
+
+func assertOriented(actual, reference: *const Image)
+{
+    Swag.require(actual.width == reference.width and actual.height == reference.height)
+    Swag.require(actual.rowStride == reference.rowStride and actual.pixelFormat == reference.pixelFormat)
+    Swag.require(actual.alphaMode == reference.alphaMode and actual.colorEncoding == reference.colorEncoding)
+    Swag.require(Slice.equals(actual.pixels.toSlice(), reference.pixels.toSlice()))
+    Swag.require(actual.metadata.count == 1 and reference.metadata.count == 1)
+    Swag.require(Slice.equals(actual.metadata[0].value.toSlice(), reference.metadata[0].value.toSlice()))
+}

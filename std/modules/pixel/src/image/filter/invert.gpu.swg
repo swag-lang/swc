@@ -1,7 +1,5 @@
 #global #[Swag.StrictSafety]
 
-using Core
-
 public impl Image
 {
     // Inverts color channels using the requested placement and preserves alpha.
@@ -49,9 +47,9 @@ public struct ImageProcessingError
 
 private struct InvertImagePush
 {
-    descriptor: u32
-    width:      u32
-    height:     u32
+    pixels: Gpu.Canvas.Elements!{u32}
+    width:  u32
+    height: u32
 }
 
 #[Swag.Shader.Compute(8, 8)]
@@ -64,8 +62,7 @@ private func invertImageShader(push: InvertImagePush)
     }
 
     let index = cell.y * push.width + cell.x
-    let pixels = Swag.Shader.buffer!{u32}(0, 2, push.descriptor)
-    pixels[index] ^= InvertColorMask
+    push.pixels[index] ^= InvertColorMask
 }
 
 impl Image
@@ -90,32 +87,14 @@ impl Image
 
     internal mtd invertGpu(device: Gpu.IDevice) fail
         where lends me
+        where waits
     {
-        let bytes = .pixels.toSlice()
-        let count = bytes.count
-        let buffer = try device.createBuffer({size: count, usage: .Storage | .CopySource}, bytes)
-        defer device.destroyBuffer(buffer)
-        let readback = try device.createBuffer({size: count, usage: .CopyDest, memory: .Readback}, [])
-        defer device.destroyBuffer(readback)
-        let descriptor = try device.createBufferDescriptor(buffer, 0, count)
-        defer device.destroyDescriptor(descriptor)
-        let shader = Swag.shaderOf(invertImageShader)
-        let pipeline = try device.createComputePipeline({shaders: {compute: shader}})
-        defer device.destroyPipeline(pipeline)
-
+        var compute: Gpu.ComputeContext
+        try compute.open(device)
+        defer compute.close()
         let width  = cast(u32, .width)
         let height = cast(u32, .height)
-        var commands: Gpu.CommandList
-        commands.barrier(Gpu.Barrier.ofBuffer(buffer, .AnyRead, .ShaderWrite))
-        commands.setPipeline(pipeline)
-        commands.setPushConstants(InvertImagePush{descriptor.index, width, height})
-        commands.dispatchInvocations(shader, width, height)
-        commands.barrier(Gpu.Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
-        commands.copyBuffer(buffer, 0, readback, 0, count)
-        let lists: [1] *const Gpu.CommandList = [ref commands]
-        try device.wait(try device.submit({lists: lists}))
-        try device.invalidateBuffer(readback, 0, count)
-        let result = try device.mapBuffer(readback)
-        Slice.copy(bytes, result[until count])
+        let bind = func|width, height|(pixels: Gpu.Canvas.Elements!{u32})->InvertImagePush => {pixels, width, height}
+        try compute.dispatchBufferBytes(Swag.shaderOf(invertImageShader, InvertImagePush), .pixels.toSlice(), bind, width, height)
     }
 }

@@ -3,7 +3,7 @@
 [[Pixel.Image]] is the center of the CPU image API. It owns its storage and carries
 the geometry and [[Pixel.PixelFormat]] needed to interpret every row.
 
-## Invert pixels on CPU or GPU
+## Choose where image processing runs
 
 An image can use a compute device independently of the renderer and window system.
 The eager `image.invert()` runs on the CPU. The fallible overload of [[Pixel.Image.invert]]
@@ -21,6 +21,11 @@ let placement = try image.invert(.Auto)
 With `.Gpu`, the operation can borrow an open [[Gpu.VulkanDevice]] or open one for the call.
 It requires a hardware compute device. If the device is unavailable or the operation fails,
 the image keeps its input pixels.
+
+The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
+EXIF orientation to packed images on the GPU, including the formats that store individual
+pixels in one, two or three bytes. It preserves the encoded samples and updates dimensions
+and EXIF Orientation in the same way as the eager operation.
 
 ## Load, transform, save
 

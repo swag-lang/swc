@@ -51,6 +51,52 @@ readback bytes, measured Auto startup and the scope state. A startup attempt wit
 unavailable driver can be followed by successful CPU results in the same scope.
 
 
+## Windowless resident stencil
+
+`resident.swgs` repeats a one-neighbor unsigned stencil. Each pass reads the next input
+element, wrapping at the end of the array, and adds seven. The device uploads the immutable
+input once and alternates between two working buffers. Each sample starts from that same
+input. The host checks every result against the shifted input plus seven times the pass count.
+
+Run the same element and pass counts in fresh processes. The defaults are 16,384 elements
+and eight passes. The accepted ranges are 1 to 1,048,576 elements and 1 to 64 passes.
+
+```text
+swc run -f bench/parallel-compute-benchmark/resident.swgs -e native -bc release --run-arg cpu --run-arg 8193 --run-arg 8
+swc run -f bench/parallel-compute-benchmark/resident.swgs -e native -bc release --run-arg gpu --run-arg 8193 --run-arg 8 --run-arg timing
+```
+
+The CPU command uses the native pool with explicit CPU placement and works without Vulkan
+or a display. The strict GPU command requires an integrated or discrete Vulkan adapter.
+Set `SWAG_VULKAN_ADAPTER` to choose it. For shader parity through the emulator, select
+`softgpu` with a small count. To admit a software Vulkan implementation, select `vulkan`
+and point the loader to its ICD manifest. The reported adapter class and identity distinguish
+these runs from hardware measurements.
+
+```sh
+swc run -f bench/parallel-compute-benchmark/resident.swgs -e native -bc release --run-arg softgpu --run-arg 13 --run-arg 3 --run-arg timing
+VK_DRIVER_FILES=/path/to/lvp_icd.json swc run -f bench/parallel-compute-benchmark/resident.swgs -e native -bc release --run-arg vulkan --run-arg 8193 --run-arg 8 --run-arg timing
+```
+
+The host timer stops at usable output. The first call includes pipeline preparation. The
+20 warm calls reuse the device, pipeline and resident buffers. Startup and setup, including
+the one-time input upload, are reported separately and included in the cold total. Input
+generation, output sentinel writes and result verification are outside the timed interval. The Vulkan row also
+reports peak allocated driver bytes, including allocations beyond the three resident buffers.
+
+Append `timing` on a device run to request device timestamps. Their interval covers the
+recorded batch, including the terminal copy. The host timing includes command recording
+and the existing wait and readback. Queue percentiles use only samples marked `Measured`
+and report their sample count. Unavailable timings print as `n/a`. Without `timing`, the
+benchmark records no timestamp commands. Use `SWAG_GPU_VALIDATION=1` for a separate
+correctness run with a Vulkan validation layer.
+
+Each resident sample verifies one recorded buffer copy, one submission and one wait. The
+trace reports actual dispatches and barriers and the final copy's command index, buffer
+handles and half-open byte ranges. With 8,193 elements, the terminal copy reads and writes
+the range `[0,32772)`. There is no host copy between passes.
+
+
 ## Fluid pressure
 
 The shader showcase also runs the 480×270 pressure grid offscreen. Each invocation uses a

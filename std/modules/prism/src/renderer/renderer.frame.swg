@@ -473,7 +473,7 @@ internal impl Renderer
             }
 
             .recordClusterDemandSubmission(graphics)
-            .recordImageDemandSubmission(graphics)
+            .recordInstanceDemandSubmission(graphics)
         }
 
         if tracing and .rayScene.frame.hasTop()

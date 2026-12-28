@@ -208,6 +208,7 @@ struct Renderer
     imageStreaming:                      maybe *ImageStreaming     // Images streamed from their files, created by the first upload that has one.
     internal uploadedTextureBytes:       u64
     imageUploadBudget:                   u64  = 16 * 1024 * 1024     // Bytes of streamed image levels a frame writes, beyond its first change.
+    instanceDemand:                      InstanceDemandBatch      // The last batch that measured streamed assets through instance culling.
     meshStreaming:                       maybe *MeshStreaming        // Primitives streamed from their files, created by the first upload that has one.
     fixedFrameSeconds:                   f32     // Duration of every frame, or zero when the clock measures it (FramePacing).
     streamScheduler:                     maybe *StreamingScheduler

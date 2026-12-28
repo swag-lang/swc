@@ -221,6 +221,66 @@ func clean(dirty: *DirtyRecords)
     requireTree(ref tree, records.toSlice())
 }
 
+// Swapping two compact leaves can double the traversal work without growing either leaf.
+#test
+{
+    const Leaf = InstanceTree.Fanout
+    const Branch = Leaf * Leaf
+    var records: Array!{CullRecord}
+    for slot in 2 * Branch
+    {
+        let x = cast(f32, (slot / Leaf) % Leaf) * 0.125
+        records.add(boxAt({x + (slot < Branch ? -500 : 500), 0, 0}))
+    }
+
+    var tree: InstanceTree
+    var dirty: DirtyRecords
+    dirty.markAll()
+    tree.update(records.toSlice(), ref dirty)
+    clean(ref dirty)
+    let built = tree.generation
+
+    for offset in Leaf
+    {
+        records[offset].center.y += 0.125
+        dirty.mark(offset)
+    }
+
+    tree.update(records.toSlice(), ref dirty)
+    clean(ref dirty)
+    Swag.require(tree.generation == built, "ordinary motion rebuilt the hierarchy")
+
+    for offset in Leaf
+    {
+        records[offset].center.x += 1000
+        records[Branch + offset].center.x -= 1000
+        dirty.mark(offset)
+        dirty.mark(Branch + offset)
+    }
+
+    tree.update(records.toSlice(), ref dirty)
+    Swag.require(tree.generation == built + 1, "two widened internal bounds kept the old hierarchy")
+    requireTree(ref tree, records.toSlice())
+    clean(ref dirty)
+
+    // Removing and restoring placements in the same leaf only refits the existing boxes.
+    for offset in 16
+    {
+        let saved = records[offset]
+        records[offset].mesh = NoMesh
+        dirty.mark(offset)
+        tree.update(records.toSlice(), ref dirty)
+        clean(ref dirty)
+        records[offset] = saved
+        dirty.mark(offset)
+        tree.update(records.toSlice(), ref dirty)
+        clean(ref dirty)
+    }
+
+    Swag.require(tree.generation == built + 1)
+    requireTree(ref tree, records.toSlice())
+}
+
 // A few slots more or less leave the visibility words of the nodes where they were.
 #test
 {

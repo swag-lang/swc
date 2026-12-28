@@ -432,6 +432,77 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps, phase 
     }
 }
 
+// Neither seeded nor CPU-queued casters allocate commands for page chunks
+// that have no page of their primitives. Both still match the CPU shadow depth.
+#[Swag.TestTag("integration.renderer.vulkan.shadowchunks")]
+#test
+{
+    const OtherChunks = 16_u32
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        reportSkippedCase()
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.06)
+    var scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let second = scene.meshes[0].primitives[0]
+    scene.meshes[0].primitives.add(second)
+    let world  = shadowGrid(ref scene)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
+
+    var cpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
+    discard drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+
+    var onGpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    let ready = func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0
+    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, ready)
+    let first = onGpu.clusterPages.chunks.count
+    for _ in OtherChunks
+    {
+        let buffer     = expect gpu.createBuffer({size: 64, usage: .Storage | .Index}, [])
+        let descriptor = expect gpu.createBufferDescriptor(buffer, 0, 0)
+        onGpu.clusterPages.chunks.add({words: buffer, storage: descriptor, pages: 1})
+    }
+
+    let culling = ref onGpu.viewState.gpuCulling
+    var foreign = 0_u64
+    for seeded in [true, false]
+    {
+        onGpu.settings.gpuShadowCulling = seeded
+        discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, ready)
+        Swag.require(onGpu.viewState.shadowCulling.seedsCut == seeded)
+        Swag.require((culling.cut.constants.viewCount == 0) == seeded)
+        if seeded
+        {
+            Swag.require(culling.seeds[0].shadow != Shading.CutNone and culling.seeds[0].shadow == culling.seeds[1].shadow)
+        }
+
+        Swag.require(shadowClusterDraws(gpu, ref onGpu) > 0)
+        requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows, seeded ? "seeded chunks" : "queued chunks")
+        var unused = 0_u64
+        for bucket in culling.shadowBuckets where bucket.chunk != ClusterPagePool.NoChunk and bucket.chunk >= first
+        {
+            unused += cast(u64, bucket.capacity) * (GpuClusterCut.ArgumentWords + 2) * #sizeof(u32)
+        }
+
+        let used = culling.cut.frames[culling.cut.current].used * #sizeof(u32)
+        Console.printf("shadow chunks: seeded %, % bytes of cut data, % bytes reserved in % unrelated chunks\n", seeded, used, unused, OtherChunks)
+        foreign += unused
+    }
+
+    Swag.require(foreign == 0)
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+}
+
 // The GPU seeds the casters of a grid of rippled grounds in every shadow view (std.prism.098).
 // It draws each caster's clusters or cheaper classic level. Its shadow depth matches the CPU's,
 // which cuts and draws each caster individually. Once the GPU demand settles, its buffers shrink

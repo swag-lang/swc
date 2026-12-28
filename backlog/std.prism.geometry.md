@@ -186,6 +186,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   of their mesh in each chunk. The gate can further bound the reservation. In a native waves
   replay with 16 unrelated chunks, the cut uses 259,136 bytes instead of 30,197,576 and draws
   the same pixels. Unrelated chunks add only their bucket table entries and counters.
+  This also bounds shadow buckets for CPU-queued and seeded casters by their resident pages.
+  A shared opaque run sums the per-chunk bound of each contributing primitive. The shadow
+  replay keeps CPU cascade depths exactly with no draw storage in 16 unrelated chunks.
 - Next: weigh retention against the budget instead of a fixed plan count, and keep the children
   out of view of a refined group only within reach of the camera's motion. Measure
   chunk compression on resources of one cluster, compact pool chunks when merged draws split,
@@ -200,8 +203,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   demand reaches the plan a few frames late, counts draws the streaming occlusion would have
   dropped, and reads back one word per cluster of every mesh each frame; read back only the
   meshes a view cut, and move the classic-level measure of the draws the cut only measures. Cut
-  shadow casters and deformed instances on the GPU, test clusters against the depth pyramid, and
-  bound shadow bucket capacity per chunk, as for the camera buckets. Count
+  shadow casters and deformed instances on the GPU and test clusters against the depth pyramid. Count
   GPU cluster draws in the frame statistics, which see only the CPU's. Measure the visibility-buffer resolve, mesh shaders where available, and compute
   rasterization for subpixel triangles against the current forward passes (std.prism.materials.003).
 - Outcome: with `RenderSettings.gpuCulling` (off by default) the draw table keeps a GPU copy of

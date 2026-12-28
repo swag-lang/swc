@@ -71,7 +71,7 @@ struct ClusterCutTables
     residency:      ElementArray
     meshes:         Array!{ClusterCutMesh}
     residencyWords: Array!{u32}
-    chunkPages:     Array!{Array!{u32}}    // Resident pages of each mesh, by chunk, for its camera bucket limits.
+    chunkPages:     Array!{Array!{u32}}    // Resident pages of each mesh, by chunk, for its draw bucket limits.
     pendingResidency: Array!{u32}        // Meshes whose page placements have changed.
     dirty:            Array!{u32}        // Meshes whose updated residency the GPU has not received.
     revision:       u64                    // Revision of the hierarchies the tables hold.
@@ -842,7 +842,7 @@ struct ClusterSeedCaster
     pipeline:     u32     // Its paged shadow pipeline, which draws its clusters,
     classic:      u32     // and its shadow pipeline, which draws its classic levels.
     slots:        u64     // Instance slots that place it.
-    room:         u32     // Draws each of its cluster buckets holds in a view.
+    room:         u32     // Draws its clusters may take across the buckets of a view.
     classicFirst: u32     // Its first bucket in the classic run of a view.
     run:          u32     // First caster of the shared paged depth run.
     drawRoom:     u32     // Combined capacity at that first caster, zero elsewhere.
@@ -2654,12 +2654,7 @@ impl Renderer
             {
                 let valid = chunk < pages.count and .clusterPages.chunks[chunk].words.isValid()
                 let capacity = valid ? Math.min(capacities[run], placements[run] * pages[chunk]) : 0
-                if capacity > drawLimit
-                {
-                    fail Errors.OverflowError{"the camera's cluster bucket exceeds the storage binding"}
-                }
-
-                buckets.add({draws: {capacity: cast(u32, capacity)}})
+                buckets.add({draws: {capacity: try clusterBucketCapacity(capacity, drawLimit)}})
                 if capacity
                 {
                     let storage  = .clusterPages.chunks[chunk].storage
@@ -2740,6 +2735,7 @@ impl Renderer
         swap(ref cameraRuns, ref runs)
         swap(ref cameraFirsts, ref firsts)
         capacities.clear()
+        placements.clear()
         heads.clear()
         for entry, index in culling.clusterItems where entry.shadow != ClusterCutItem.NoShadow
         {
@@ -2755,19 +2751,23 @@ impl Renderer
                 runs.add(key, run)
                 firsts.add(cast(u32, buckets.count + cast(u64, run) * chunks))
                 capacities.add(0)
+                placements.add(0)
                 heads.add(entry)
             }
 
             capacities[run] += .clusterTables.meshes[culling.clusterViews[index].mesh].clusterCount
+            placements[run] += 1
             culling.clusterViews[index].bucket = run
         }
 
-        for run in heads.count
+        for head, run in heads
         {
+            let pages = .clusterTables.chunkPages[streaming.byPrimitive[head.item.primitive]].toSlice()
             for chunk in chunks
             {
-                let valid = .clusterPages.chunks[chunk].words.isValid()
-                buckets.add({draws: {capacity: valid ? cast(u32, capacities[run]) : 0}})
+                let valid    = chunk < pages.count and .clusterPages.chunks[chunk].words.isValid()
+                let capacity = valid ? placements[run] * pages[chunk] : 0
+                buckets.add({draws: {capacity: try clusterBucketCapacity(capacity, drawLimit)}})
             }
         }
 
@@ -2852,15 +2852,25 @@ impl Renderer
                 leaders.add(caster.pipeline, caster.run)
             }
 
+            // Opaque casters can share a run, while each keeps its own gate. Sum
+            // their bounds for each chunk once, then use that layout in every view.
+            var shadowRoom: Array!{u32}
+            shadowRoom.resize(shadowCasters.count * chunks)
+            for caster in shadowCasters
+            {
+                let pages = .clusterTables.chunkPages[streaming.byPrimitive[caster.primitive]].toSlice()
+                let base  = cast(u64, caster.run) * chunks
+                for count, chunk in pages where count and chunk < chunks and .clusterPages.chunks[chunk].words.isValid()
+                {
+                    shadowRoom[base + chunk] += cast(u32, Math.min(caster.room, caster.slots * count))
+                }
+            }
+
             for _ in shadowViews.count
             {
-                for caster in shadowCasters
+                for capacity in shadowRoom
                 {
-                    for chunk in chunks
-                    {
-                        let valid = .clusterPages.chunks[chunk].words.isValid()
-                        buckets.add({draws: {capacity: valid ? caster.drawRoom : 0}})
-                    }
+                    buckets.add({draws: {capacity: try clusterBucketCapacity(capacity, drawLimit)}})
                 }
 
                 // A classic level drawn from the GPU must be on it.
@@ -3226,6 +3236,16 @@ impl Renderer
         culling.clusters = true
         culling.occludes = occludes
         culling.seeded   = seeding
+    }
+
+    private func clusterBucketCapacity(draws, limit: u64)->u32 fail
+    {
+        if draws > limit
+        {
+            fail Errors.OverflowError{"a cluster bucket exceeds the storage binding"}
+        }
+
+        return cast(u32, draws)
     }
 
     // Reads the feedback `words` of the gated primitives of the cut of frame `last`, casters then

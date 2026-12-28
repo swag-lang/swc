@@ -1009,24 +1009,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   alone does not reread an already evicted level.
 - Related: std.prism.streaming.001, std.prism.streaming.010
 
-### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
-
-- Tags: #bug #memory #3d #streaming
-- Evidence: for CPU decompression, `decodeEntry` acquires an
-  inflation block before accounting
-  for it. World-pack reads can also allocate an extra stored span
-  in `Pack.Source.submit` and charge it to the loader only in `harvest`.
-- Next: account for temporary storage at read and decode admission.
-  Exercise CPU Zstd and a mounted pack with a held ready result.
-  Overlap several loader decodes with pack decompression and a mapped destination.
-  Log simultaneous stored spans, inflated blocks, decoded output and size-class padding
-  under the loader lock. Inject cancellation and decode failure after each acquisition
-  and prove every reservation returns to its owner exactly once.
-- Done when: measured peak staging includes concurrent compressed
-  inputs and destinations, with the budget exceeded only for
-  documented progress cases.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
 - Tags: #optim #3d #streaming

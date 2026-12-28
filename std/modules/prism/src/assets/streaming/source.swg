@@ -201,8 +201,13 @@ impl Read
                 }
                 else
                 {
-                    inflated = try Compress.Zstd.decompress(bytes, chunk.outputSize)
-                    if inflated.count != chunk.outputSize
+                    if inflated.capacity < chunk.outputSize
+                    {
+                        inflated.free()
+                    }
+
+                    inflated.resizeUninitialized(chunk.outputSize)
+                    if try Compress.Zstd.decompressInto(inflated.toSlice(), bytes) != chunk.outputSize
                     {
                         fail Errors.InvalidFormatError{"a stored chunk does not have its output size"}
                     }

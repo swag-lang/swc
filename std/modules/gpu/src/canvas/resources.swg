@@ -79,6 +79,16 @@ impl ConstTexels
 
 impl Elements
 {
+    // Views a storage buffer descriptor as writable elements of `T`.
+    //
+    // The caller keeps the descriptor and its buffer alive while submitted work uses this view.
+    // The descriptor range must contain the layout of `T`. This call checks the table kind and
+    // presence of the descriptor without changing its ownership.
+    func fromDescriptor(descriptor: Descriptor)->Elements!{T} fail
+    {
+        return {try storageDescriptorIndex(descriptor)}
+    }
+
     // Returns the first of all the elements, for a function that takes them.
     #[Swag.Inline]
     mtd const items()->[*] T => Swag.Shader.buffer!{T}(0, 2, .index)
@@ -94,6 +104,14 @@ impl Elements
 
 impl ConstElements
 {
+    // Views a storage buffer descriptor as read-only elements of `T`.
+    //
+    // The same lifetime and layout requirements as [[Gpu.Canvas.Elements.fromDescriptor]] apply.
+    func fromDescriptor(descriptor: Descriptor)->ConstElements!{T} fail
+    {
+        return {try storageDescriptorIndex(descriptor)}
+    }
+
     // Returns the first of all the elements, for a function that takes them.
     #[Swag.Inline]
     mtd const items()->[*] const T => Swag.Shader.readBuffer!{T}(0, 2, .index)
@@ -105,4 +123,16 @@ impl ConstElements
     // Returns the place of the element at `at`, to read a part of it.
     #[Swag.Inline]
     mtd const opIndexPtr(at: u32)->*const T => .items() + at
+}
+
+
+// Accepts a non-null entry of the buffer table.
+private func storageDescriptorIndex(descriptor: Descriptor)->u32 fail
+{
+    if descriptor.kind != .Buffer or not descriptor.isValid()
+    {
+        fail Core.Errors.BadParameterError{"A typed buffer view needs a live storage buffer descriptor"}
+    }
+
+    return descriptor.index
 }

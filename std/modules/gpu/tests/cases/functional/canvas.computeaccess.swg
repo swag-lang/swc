@@ -68,3 +68,22 @@ func addToFirst(push: FillPush)
     let result = expect gpu.mapBuffer(readback)
     Swag.require(Slice.loadAt!{u32}(result) == 15)
 }
+
+
+// A previously allocated buffer can be bound to the same typed view as a canvas-owned buffer.
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let buffer = expect gpu.createBuffer({size: 4, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    let descriptor = expect gpu.createBufferDescriptor(buffer, 0, 4)
+    defer gpu.destroyDescriptor(descriptor)
+
+    let writable = expect Canvas.Elements!{u32}.fromDescriptor(descriptor)
+    let readonlyView = expect Canvas.ConstElements!{u32}.fromDescriptor(descriptor)
+    Swag.require(writable.index == descriptor.index and readonlyView.index == descriptor.index)
+    requireError(try Canvas.Elements!{u32}.fromDescriptor({kind: .Texture, index: 1}))
+    requireError(try Canvas.ConstElements!{u32}.fromDescriptor({kind: .Buffer}))
+}

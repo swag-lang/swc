@@ -197,6 +197,7 @@ impl View
     func close(view: *View)
         where ends view
     {
+        view.detachWorld()
         discard view.snapshot.stop()
 
         // The profiler's names remain valid until the snapshot has written its frame data.
@@ -425,17 +426,29 @@ impl View
         where .handoff keeps handoff
     {
         Sync.scopedLock(ref .handoffMutex)
+        if let previous = .handoff where previous != handoff
+        {
+            previous.cancelDelivery()
+        }
+
+        handoff.resumeDelivery()
         .handoff = handoff
     }
 
     // Goes back to the world the view extracts from its scene, for the frames requested from now
     // on.
     //
-    // Once this returns, the view no longer reads the hand-off it had, which may be released.
-    // Attaching the same hand-off again resumes from what the view had received.
+    // Once this returns, the view no longer reads the hand-off. A producer blocked in
+    // [[Prism.WorldHandoff.deliver]] is woken with cancellation. Wait for that producer before
+    // releasing the hand-off. Reattaching resumes from the remaining packets.
     mtd detachWorld()
     {
         Sync.scopedLock(ref .handoffMutex)
+        if let handoff = .handoff
+        {
+            handoff.cancelDelivery()
+        }
+
         .handoff = null
     }
 

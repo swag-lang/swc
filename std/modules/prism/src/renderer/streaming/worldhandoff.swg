@@ -2,6 +2,13 @@
 
 using Core, Core.Math
 
+// The outcome of waiting for a [[Prism.WorldHandoff]] to deliver its latest publication.
+enum WorldDelivery
+{
+    Received      // The reader applied the snapshot to its mirror.
+    Cancelled     // Delivery was cancelled before receipt could be confirmed.
+}
+
 // A packet of a [[Prism.WorldHandoff]] that nobody holds.
 private const PacketFree = 0_u32
 
@@ -436,7 +443,12 @@ struct WorldHandoff
     states:           [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
     writer:           u32               // Packet the writer fills.
     published:        u64               // Next serial the writer publishes.
-    received:         u64               // Next serial the reader applies.
+    received:         u64               // Next serial the reader applies; published atomically.
+    deliveryMutex:    Swag.Mutex
+    deliveryWake:     Swag.Condition
+    deliveryEpoch:    u64               // Cancellation sequence guarded by deliveryMutex.
+    deliveryCancelled: bool
+    deliveryWaiting:  u32               // Whether the writer is awaiting delivery; accessed atomically.
     revision:         u64               // Placement revision of the source at the last publish.
     lightingRevision: u64               // Direct lights of the source at the last publish.
     lightEnd:         u64               // Next direct light edit after the last publish.
@@ -472,11 +484,7 @@ impl WorldHandoff
         }
 
         // The source ring can supply a bounded delta when the reader frees a packet.
-        var next = 0_u32
-        while next < 3 and (next == .writer or Swag.atomicLoad(ref .states[next]) != PacketFree)
-        {
-            next += 1
-        }
+        let next = .freePacket()
 
         if next == 3
         {
@@ -531,6 +539,72 @@ impl WorldHandoff
         return true
     }
 
+    // Publishes `source` and waits until the reader has applied every packet up to that state.
+    //
+    // Use this on the producer thread when it is about to pause. The reader must continue on
+    // another thread. Start scheduling its frames before waiting when the reader is a
+    // [[Prism.View]]. Keep the source unchanged until this returns. A received state can be
+    // rendered or presented later, through the reader's usual frame loop.
+    mtd deliver(source: *const RenderWorld)->WorldDelivery
+    {
+        .deliveryMutex.lock()
+        defer .deliveryMutex.unlock()
+        if .deliveryCancelled
+        {
+            return .Cancelled
+        }
+
+        let epoch = .deliveryEpoch
+        Swag.atomicStore(ref .deliveryWaiting, 1)
+        defer Swag.atomicStore(ref .deliveryWaiting, 0)
+        while epoch == .deliveryEpoch
+        {
+            // The reader must be able to apply and release packets during snapshot capture.
+            .deliveryMutex.unlock()
+            let posted = .publish(source)
+            .deliveryMutex.lock()
+            if posted
+            {
+                let wanted = .published
+                while Swag.atomicLoad(ref .received) < wanted
+                {
+                    if epoch != .deliveryEpoch
+                    {
+                        return .Cancelled
+                    }
+
+                    .deliveryWake.wait(ref .deliveryMutex)
+                }
+
+                return .Received
+            }
+
+            if epoch == .deliveryEpoch and .freePacket() == 3
+            {
+                .deliveryWake.wait(ref .deliveryMutex)
+            }
+        }
+
+        return .Cancelled
+    }
+
+    // Cancels the current delivery wait and subsequent waits until [[Prism.WorldHandoff.resumeDelivery]].
+    // Already published packets stay available to the reader.
+    mtd cancelDelivery()
+    {
+        Sync.scopedLock(ref .deliveryMutex)
+        .deliveryCancelled = true
+        .deliveryEpoch     += 1
+        .deliveryWake.wake()
+    }
+
+    // Allows delivery waits again. Attaching a [[Prism.View]] calls this automatically.
+    mtd resumeDelivery()
+    {
+        Sync.scopedLock(ref .deliveryMutex)
+        .deliveryCancelled = false
+    }
+
     // Applies up to two published packets to `target` in publication order.
     //
     // Returns the number of packets applied. The target holds the state of the last applied
@@ -540,16 +614,25 @@ impl WorldHandoff
     mtd receive(target: *RenderWorld)->u64
     {
         var result: u64
+        defer
+        {
+            if result and Swag.atomicLoad(ref .deliveryWaiting)
+            {
+                Sync.scopedLock(ref .deliveryMutex)
+                .deliveryWake.wake()
+            }
+        }
 
         // The producer can refill each slot we free. Bound this call by the number of slots
         // it can have ready at once, with one slot reserved for writing.
         for _ in .states.count - 1
         {
+            let expected = Swag.atomicLoad(ref .received)
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
             {
                 // A flag read earlier in the scan may have missed the preceding publish.
-                if .packets[index].serial == .received
+                if .packets[index].serial == expected
                 {
                     next = index
                     break
@@ -565,10 +648,21 @@ impl WorldHandoff
             packet.apply(target)
             packet.reset()
             Swag.atomicStore(ref .states[next], PacketFree)
-            .received += 1
-            result    += 1
+            Swag.atomicStore(ref .received, expected + 1)
+            result += 1
         }
 
         return result
+    }
+
+    // Returns the slot the writer can take next, or the end of the array when both slots are occupied.
+    private mtd freePacket()->u32
+    {
+        var next = 0_u32
+        while next < 3 and (next == .writer or Swag.atomicLoad(ref .states[next]) != PacketFree)
+        {
+            next += 1
+        }
+        return next
     }
 }

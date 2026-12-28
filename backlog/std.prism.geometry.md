@@ -1220,9 +1220,8 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   Scatter cells can now sample the finest patch's published relief at their anchors.
   A painted fixture with a 20 cm displacement checks the vertical position of both
   streamed representations through a handoff, reversal, patch removal and a grid rebase.
-  The source heights return when the patch leaves the cut in the default mode.
-  The flight enables coarse contact. Its placements follow each visible height
-  lattice. The [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
+  Scatter follows the current base triangles as a patch leaves the cut. The
+  [morph regression](../std/modules/prism/tests/cases/functional/terrain.morph.swg)
   checks against the published child mesh through a reversal and both endpoints.
   A native fixture moved 1,000 placements in 97–137 µs per changing step, excluding
   terrain publication. The 40-frame CPU descent with coarse anchors measured a

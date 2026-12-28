@@ -57,7 +57,7 @@ func requireMorphAnchor(terrain: *const TerrainStreaming, scatter: *WorldStreami
     var world: RenderWorld
     world.extract(ref scene)
     var terrain = expect TerrainStreaming.create(ref renderer, ref world, {0, 0}, 4, 1,
-                                  {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, geomorphSeconds: 0.25, coarseScatterAnchors: true})
+                                  {regionRadius: 0, maxTiles: 5, requestsPerFrame: 1, geomorphSeconds: 0.25})
     expect terrain.mount(ref region)
     let root = ref (unwrap terrain.trees.tryFind(WorldCell{0, 0}.id())).value
     let mesh = renderer.streamedPrimitivesOf(root.firstMesh)[0]

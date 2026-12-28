@@ -592,9 +592,13 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
 - Next: Translate by 128 m at fixed time with terrain seams, anchored foliage, waves, ribbons,
   clouds, fog, probes and a traced occluder. Repeat while paused before advanceWind and while a
   shallow-water update is pending.
-- Evidence: Wind phases use absolute coordinates. The water pass derives phases from the snapped
-  center. A 128 m shift spans whole 3.2 m cycles but fractional 1.47 m cycles before UV
-  compensation.
+- Evidence: Wind phases use absolute coordinates. Before anchoring water phases, a 128 m shift
+  spanned whole 3.2 m cycles but fractional 1.47 m cycles.
+- Progress: The water pass anchors ocean snapping, Gerstner waves, spectrum sampling, surface
+  detail and caustics to the streamed world's absolute origin. Vulkan checks those phases and
+  the resulting surface pixels on a lake and an ocean, near the origin and near a signed cell
+  boundary. The replay holds animation time fixed and moves the camera and local water geometry
+  together.
 - Done when: Compare corresponding absolute points against a local replay. Verify wave height,
   flow phase, shoreline, vegetation pose, noise, hit positions, lighting and particle lifetime.
   Explain discontinuities per system before changing phase conventions.

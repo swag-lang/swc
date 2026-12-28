@@ -303,6 +303,7 @@ struct WaterPass
     opaqueColor:   GraphResource
     opaqueDepth:   GraphResource
     constants:     Shading.WaterConstants
+    phaseCenter:   [2] f64                // Absolute XZ of the geometry's local center.
     sampler:       u32
     environment:   u32
     cubeSampler:   u32
@@ -324,11 +325,28 @@ private func waterTexturePhase(cycles: f64)->f32 => cast(f32, Math.wrap(cycles, 
 
 private func waterDot(a, b: Vector2)->f64 => cast(f64, a.x) * b.x + cast(f64, a.y) * b.y
 
+private func waterDot(a: [2] f64, b: Vector2)->f64 => a[0] * b.x + a[1] * b.y
+
+// Snap to the same ocean grid from any render origin. Keep the eye local
+// while rounding so small camera movements survive far from the world origin.
+private func waterSnap(eye, step: f32, origin: f64)->f32
+{
+    if origin == 0
+    {
+        return Math.floor(eye / step) * step
+    }
+
+    let width  = cast(f64, step)
+    let offset = Math.wrap(origin, 0_f64, width)
+    return cast(f32, Math.floor((cast(f64, eye) + offset) / width) * width - offset)
+}
+
 impl WaterPass
 {
     func of(surface: *const WaterSurface, d: *const ViewDraw, environment: Shading.EnvironmentConstants, sun: RenderLight, waterline: struct {medium, clips: bool}, margin: f32)->WaterPass
     {
         let exposure = d.frame.exposure.x
+        let grid     = d.world.renderOriginXZ()
         var center   = surface.center
         var baseCell = 0.0_f32
         var result: WaterPass
@@ -346,7 +364,7 @@ impl WaterPass
             }
 
             let snap = baseCell * 4
-            center = {Math.floor(d.eye.x / snap) * snap, Math.floor(d.eye.z / snap) * snap}
+            center = {waterSnap(d.eye.x, snap, grid[0]), waterSnap(d.eye.z, snap, grid[1])}
             let far         = d.cameraFrame.farPlane + snap
             let innerExtent = baseCell * (simulated ? WaterPipelines.ShallowCells : WaterPipelines.Cells) / 2
             var extent      = innerExtent
@@ -370,6 +388,8 @@ impl WaterPass
 
         let constants = ref result.constants
         let suspended = surface.turbidityTint * surface.turbidity
+        let absolute: [2] f64 = [grid[0] + center.x, grid[1] + center.y]
+        result.phaseCenter = absolute
         constants.viewProjection        = d.frame.viewProjection
         constants.inverseViewProjection = d.frame.inverseViewProjection
         constants.environmentRotation   = environment.rotation
@@ -423,11 +443,11 @@ impl WaterPass
             let k         = cast(f32, Tau / (surface.wavelength * wavelengths[i]))
             let wave      = direction * k
             let omega     = Math.sqrt(Gravity * k) + wave.dot(surface.current)
-            let phase     = cast(f64, wave.x) * center.x + cast(f64, wave.y) * center.y - omega * d.request.waterTime + 1.71 * i
+            let phase     = waterDot(absolute, wave) - omega * d.request.waterTime + 1.71 * i
             constants.waves[i] = [wave.x, wave.y, height * weights[i], wrapped(phase)]
         }
 
-        waterTextureMotion(constants, center, surface.current, wind, d.request.waterTime)
+        waterTextureMotion(constants, absolute, surface.current, wind, d.request.waterTime)
         let wavelength = surface.wavelength
         if surface.geometry == .Ocean and surface.waveHeight > 0
         {
@@ -440,8 +460,8 @@ impl WaterPass
             let lengths = [constants.cascadeLengths.x, constants.cascadeLengths.y, constants.cascadeLengths.z]
             for size, band in lengths
             {
-                let x = cast(f64, center.x) / size
-                let z = cast(f64, center.y) / size
+                let x = absolute[0] / size
+                let z = absolute[1] / size
                 constants.cascadeOrigins[band] = [waterTexturePhase(x), waterTexturePhase(z), 0, 0]
             }
         }
@@ -463,12 +483,12 @@ impl WaterPass
         return result
     }
 
-    private func waterTextureMotion(constants: *Shading.WaterConstants, center, current, wind: Vector2, seconds: f64)
+    private func waterTextureMotion(constants: *Shading.WaterConstants, center: [2] f64, current, wind: Vector2, seconds: f64)
     {
         let across = Vector2{0.61, 0.79}
         let along  = Vector2{-0.79, 0.61}
-        let rippleX = (center.x - (cast(f64, current.x) + 0.31 * wind.x) * seconds) / 3.2
-        let rippleZ = (center.y - (cast(f64, current.y) + 0.31 * wind.y) * seconds) / 3.2
+        let rippleX = (center[0] - (cast(f64, current.x) + 0.31 * wind.x) * seconds) / 3.2
+        let rippleZ = (center[1] - (cast(f64, current.y) + 0.31 * wind.y) * seconds) / 3.2
         let secondX = waterDot(center, across) / 5.3 + (0.035 * wind.y - waterDot(current, across) / 5.3) * seconds
         let secondZ = waterDot(center, along) / 5.3 + (0.035 * wind.x - waterDot(current, along) / 5.3) * seconds
         constants.ripplePhases = [waterTexturePhase(rippleX), waterTexturePhase(rippleZ),
@@ -479,7 +499,7 @@ impl WaterPass
         let lateral = Vector2{-direction.y, direction.x}
         let streakX = waterDot(center, lateral) * 0.42
         let streakZ = (waterDot(center, direction) - cast(f64, speed) * seconds) * 0.11
-        constants.streamPhases = [waterTexturePhase(cast(f64, center.x) * 0.76), waterTexturePhase(cast(f64, center.y) * 0.76),
+        constants.streamPhases = [waterTexturePhase(center[0] * 0.76), waterTexturePhase(center[1] * 0.76),
                                   waterTexturePhase(streakX), waterTexturePhase(streakZ)]
     }
 
@@ -492,10 +512,10 @@ impl WaterPass
         let origin = .constants.origin
         let wind   = .constants.wind
         let flow   = .constants.flow
-        let broadX = (origin.x - (cast(f64, flow.x) + 0.31 * wind.x) * seconds) / 3.2
-        let broadZ = (origin.z - (cast(f64, flow.y) + 0.31 * wind.y) * seconds) / 3.2
-        let fineX  = (origin.x - (cast(f64, flow.x) + 0.13 * wind.x) * seconds) / 1.47
-        let fineZ  = (origin.z - (cast(f64, flow.y) + 0.13 * wind.y) * seconds) / 1.47
+        let broadX = (.phaseCenter[0] - (cast(f64, flow.x) + 0.31 * wind.x) * seconds) / 3.2
+        let broadZ = (.phaseCenter[1] - (cast(f64, flow.y) + 0.31 * wind.y) * seconds) / 3.2
+        let fineX  = (.phaseCenter[0] - (cast(f64, flow.x) + 0.13 * wind.x) * seconds) / 1.47
+        let fineZ  = (.phaseCenter[1] - (cast(f64, flow.y) + 0.13 * wind.y) * seconds) / 1.47
         return {origin: origin, bounds: [.constants.bounds.xy, attenuation, .simulation.elevationDatum], shore: .constants.shore,
                 flow: [waterTexturePhase(fineX), waterTexturePhase(fineZ), .constants.suspended.w, flow.w],
                 capillary: [waterTexturePhase(broadX), waterTexturePhase(broadZ), 0, wind.w],

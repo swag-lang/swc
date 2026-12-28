@@ -1,6 +1,6 @@
 # Prism post-processing and display
 
-Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output.
+Volumetric fog, exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR output.
 
 [Prism backlog](std.prism.md)
 
@@ -182,32 +182,29 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 ### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: moving, changing or removing a local fog volume
-  updates the world's lighting revision. The fog history uses
-  view continuity and valid depth bounds. Its injection shader
-  can reuse 92 percent of the reprojected extinction at the
-  default blend even after the local density disappears.
-- Next: move and remove an absorbing volume with a fixed
-  camera and a persistent weak atmosphere. Compare extinction
-  and integrated transmittance in the old and new footprints,
-  and limit history rejection to affected froxels.
-- Done when: edited fog leaves no stale extinction and
-  unedited regions retain their temporal stability.
+- Next: Move, resize and remove an absorbing volume with a fixed camera and persistent weak
+  atmosphere. Compare both footprints to a fresh render. Invalidate changed cells in
+  foglight.swg independently of the light history and keep the particle rejection mask.
+- Evidence: With fully accepted history the old share decays as (1 − blend)^n. High at 0.08
+  takes 36 frames to fall below 5%, UltraHigh at 0.04 takes 74. These bounds describe the filter
+  with unit history weight.
+- Done when: At 30, 60 and 120 Hz the edited region reaches the fresh transmission within 0.01
+  in two frames. Check unchanged-region variance against a stationary control with a proposed 5%
+  allowance. Repeat with overlapping volumes.
+- Related: std.prism.postprocess.014, std.prism.validation.027
 
 ### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
 
 - Tags: #bug #gpu #rendering #3d
-- Evidence: `VolumetricFogSettings.horizon` documents where
-  the medium ends. The sky composition uses it as the end of
-  the analytic tail, but opaque surfaces use their full ray
-  length and alpha-blended surfaces use the full fragment
-  distance once the tail is enabled.
-- Next: compare equally colored opaque and blended cards
-  at 10 and 40 meters and the sky through a uniform absorbing
-  medium with a 5-meter volume and a 10-meter horizon.
-  Bound the tail in world-space distance for all consumers.
-- Done when: transmittance stops changing past the horizon
-  along the same ray for the sky and both surface paths.
+- Next: Use uniform absorption 0.1 per unit, no noise, near 0.1, maxDistance 5 and horizon 10.
+  Compare sky, opaque and blended cards at 10 and 40. Share a world-ray endpoint for
+  fogcompose.swg and blended.swg, including authored in-scattering in fogtail.swg.
+- Evidence: With integration starting at 0.1, the axial sky gives exp(−0.99) ≈ 0.372 while the
+  surface at 40 gives exp(−3.99) ≈ 0.0185. Both surface paths already extend past the grid.
+- Done when: Along a common ray, all three stop accumulating at the same endpoint within 0.01
+  absolute transmission. Check corners, orthographic views, surfaces inside the grid and horizon
+  zero. Define behavior for a horizon shorter than the grid.
+- Related: std.prism.postprocess.013, std.prism.validation.027
 
 ### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
 
@@ -227,3 +224,119 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Done when: an unused or pending stage cannot delay or
   abort presentation and each optional effect becomes
   available once the stages it uses are ready.
+
+### std.prism.postprocess.013 — Keep near-camera fog independent of the distant grid limit
+
+- Tags: #bug #gpu #rendering #3d
+- Next: Vary maxDistance from 120 to 500 and 1,000 with a fixed near plane of 0.1 and cards at
+  1, 5 and 10. Define the integration origin for each projection. Compare an explicit first
+  segment with redistributed logarithmic slices, including local density around the camera.
+- Evidence: FogSlices.of in fog.swg starts at max(near, far × 0.01). Integration skips the
+  preceding segment. At range 120 and extinction 0.05 the axial transmission at 1.2 is 1 instead
+  of about 0.942 from the eye.
+- Done when: Uniform absorption agrees with Beer–Lambert within 0.01 for fixed visible distances
+  throughout the sweep. Check the first slice on either side, off-axis rays, glass, opaque and
+  blended surfaces and an eye inside a smoke volume.
+- Related: std.prism.postprocess.009, std.prism.validation.027
+
+### std.prism.postprocess.014 — Respond to fast light and wind changes without persistent fog trails
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Pulse a local light, move an occluder, reverse the noise wind and cut the camera
+  independently. Compare previousCell against fresh radiance and extinction. Evaluate time-based
+  filter weights, local rejection and motion compensation for advected noise.
+- Evidence: foglight.swg reprojects the world position while the two noise octaves drift at
+  different speeds. The blend floor uses a per-frame weight.
+- Done when: Publish decay in milliseconds, residual radiance and stationary variance at 30, 60
+  and 120 Hz. Equal elapsed times give comparable decay. A cut rejects stale light and a
+  lighting-only change preserves stable extinction.
+- Related: std.prism.postprocess.007, std.prism.validation.027
+
+### std.prism.postprocess.015 — Bound per-view fog memory before allocating the grid
+
+- Tags: #optim #memory #gpu #rendering #3d
+- Next: Account for both history images, integrated volume, column textures and optional R32F
+  density in volumetricfog.swg. Compare a 12-pixel tile with 96 slices against 8 with 128 at 4K.
+  Fit grid dimensions to a byte budget with hysteresis and safe history transitions.
+- Evidence: Three RGBA16F volumes cost 24 bytes per cell. At internal 3840 × 2160 this gives
+  47.46 MiB High and 379.69 MiB UltraHigh before a possible 63.28 MiB density grid. Depth
+  rejection leaves dimensions unchanged.
+- Done when: Report logical and peak resident bytes with one and two views, dynamic resolution
+  and virtual shadows. Test allocation pressure and empty scenes. Target at least 30% less
+  UltraHigh memory while preserving thin shafts and silhouette stability under the image checks.
+- Related: std.prism.shaders.045, std.prism.validation.025, std.prism.validation.027
+
+### std.prism.postprocess.016 — Select local fog volumes without sorting every candidate
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Instrument uploadFogVolumes with 32, 256 and 4,096 sparse and overlapping shapes.
+  Compare a spatial query and bounded selection against the distance sort. Define stable tie
+  breaking, hysteresis and overflow handling when more than 32 volumes contribute.
+- Evidence: The CPU scans records, sorts qualifying bounds by distance and retains at most
+  MaxFogVolumes. Volumetric particles have a separate limit of 16.
+- Done when: Record visited records, selected and omitted shapes, CPU p95 and transmission error
+  versus an all-shapes control. Crossing the selection boundary avoids abrupt density jumps.
+  Moving and deleting handles leaves no stale contribution.
+- Related: std.prism.postprocess.007, std.prism.postprocess.017, std.prism.validation.025
+
+### std.prism.postprocess.017 — Restrict local density evaluations to intersecting froxel blocks
+
+- Tags: #optim #gpu #rendering #3d
+- Next: Use the particle 8³ block masks as a starting point for conservative box and sphere
+  lists. Count shape tests per active cell. Compare list construction plus injection with a
+  direct loop for sparse and fully overlapping shapes. Include page marking and a bounded
+  overflow path.
+- Evidence: volumeExtinction in foglight.swg tests every retained shape. One evaluation in all
+  16,588,800 UltraHigh 4K cells with 32 shapes implies 530,841,600 tests before visibility
+  reductions.
+- Done when: Randomized transforms and boundary cells match exhaustive extinction and shadow
+  marks. Publish crossover by occupancy and keep the cheaper path for small lists. Account for
+  list memory and particle emission separately.
+- Related: std.prism.postprocess.016, std.prism.shaders.045, std.prism.validation.025
+
+### std.prism.postprocess.018 — Reduce full-screen fog composition and injection cost
+
+- Tags: #optim #validate #gpu #rendering #3d
+- Next: Profile fogcompose.swg with and without the analytic tail, sky-only pixels and authored
+  scattering. Compare reusing sky terms and combining compatible HDR work. For injection isolate
+  noise, shadow reads, local light count and probe gathering. Keep transmission copy ordering
+  intact.
+- Evidence: The [Arc CSV](../bench/render-benchmark/reports/intel-arc-pixel-cost.csv) gives
+  0.7232 ms composite and 0.6844 ms injection out of 1.5661 ms summed pass medians for
+  sky-noon-fog at 720p High. Frame time varies independently.
+- Done when: Report timestamps, bandwidth, active cells and total frame p95 on integrated and
+  discrete GPUs. Select variants only where matched views improve cost with stable depth edges,
+  transparent layers and MSAA coverage.
+- Related: std.prism.validation.025, std.prism.shaders.045
+
+### std.prism.postprocess.019 — Return scattered light consistently to fog-dimmed surfaces
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Compare dimsSunlight on and off for a white receiver under a dense column, a window
+  shaft and a cloudy valley. Separate direct attenuation, isotropic redistribution and sky or
+  probe illumination. Test directional ambient against symmetric probe weights and local shadow
+  transmission.
+- Evidence: The height profile attenuates incident light. The cell shader approximates a further
+  isotropic bounce. Surface dimming omits the corresponding scattered return and the sky
+  fallback reads the mean coefficient.
+- Done when: Compare direct and diffuse energy against reference rays for pure absorption and
+  varying albedo and anisotropy. A zero-density layer preserves the receiver. Avoid adding the
+  same bounce through probes and ambient fog. Measure extra samples and cost.
+- Related: std.prism.gi.116, std.prism.atmosphere.011, std.prism.validation.027
+
+### std.prism.postprocess.020 — Compose air, local fog and transparent paths once per segment
+
+- Tags: #feature #gpu #rendering #3d
+- Next: Trace a camera across maxDistance past a tree, spot beam, glass pane and lake. Separate
+  background air from additional density. For disjoint segments compose L₁ + T₁ × L₂ and T₁ ×
+  T₂. For overlap compare integrating combined coefficients with a bounded approximation.
+  Account for fog already in the transmission copy.
+- Evidence: The distant tail keeps the height profile without local shadows or noise. The opaque
+  composite precedes transmission sampling. At range 120 the last logarithmic slice spans about
+  8.33 units High and 4.24 UltraHigh.
+- Done when: Glass reflections, refraction, water, sky, blended and opaque surfaces match
+  independent path-length controls. No duplicate attenuation or unattenuated reflection occurs.
+  Bound the transition error as shadows and noise end at the grid edge and verify air-only and
+  fog-only modes.
+- Related: std.prism.atmosphere.005, std.prism.postprocess.009, std.prism.materials.019,
+  std.prism.validation.024, std.prism.validation.027

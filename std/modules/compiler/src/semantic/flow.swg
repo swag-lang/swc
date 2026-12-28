@@ -18,6 +18,46 @@ func actsBetween(body: *Body, before, last: NodeId)->bool
     return false
 }
 
+// Reads the left operand of an operator before the code of the right one runs, when this code can change it: operands are read from left to
+// right. A structure goes to its operator by its address, as the receiver of a method, and is not copied.
+//
+// This is a function of its own because operators nest, and its operands would use the stack of each of them.
+#[Swag.NoInline]
+func keepLeft(body: *Body, left: *Operand, leftNode, rightNode: NodeId)
+{
+    if not left.isValue() or left.isKnown() or not actsInside(body, leftNode, rightNode)
+    {
+        return
+    }
+
+    if isVector(body.program, left.type)
+    {
+        deref left = heldVector(body, deref left)
+    }
+    else if not body.isAggregate(left.type) and not (left.flags & .Late)
+    {
+        let flags = left.flags & .Unproven
+        deref left = body.detach(deref left)
+        left.flags |= flags
+    }
+}
+
+// Returns whether the nodes after `before`, up to `last`, can run code that changes something: also an atomic operation, or the operator
+// that gives an element.
+private func actsInside(body: *Body, before, last: NodeId)->bool
+{
+    for i in before + 1 to last
+    {
+        let kind = body.tree().kindOf(i)
+        if kind == .CallExpr or kind == .AssignStmt or kind == .IntrinsicCallExpr or kind == .IndexExpr or kind == .IndexListExpr
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // A variable, or a field reached from one, that some code may change.
 //
 // Only names are compared, so another variable of the same name counts too.

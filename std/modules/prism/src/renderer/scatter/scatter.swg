@@ -18,12 +18,13 @@ struct Prototype
 {
     public
     {
-        mesh:          u32  = NoMesh     // Index in the destination [[Prism.Scene.meshes]].
-        weight:        f32  = 1          // Positive relative probability within the palette.
-        minScale:      f32  = 1          // Positive minimum uniform scale.
-        maxScale:      f32  = 1          // Maximum uniform scale, at least `minScale`.
-        alignToNormal: bool              // Aligns local +Y with the receiver face normal.
-        randomYaw:     bool = true       // Turns around the chosen up axis over a full revolution.
+        mesh:            u32  = NoMesh     // Index in the destination [[Prism.Scene.meshes]].
+        weight:          f32  = 1          // Positive relative probability within the palette.
+        minScale:        f32  = 1          // Positive minimum uniform scale.
+        maxScale:        f32  = 1          // Maximum uniform scale, at least `minScale`.
+        alignToNormal:   bool              // Aligns local +Y with the receiver face normal.
+        randomYaw:       bool = true       // Turns around the chosen up axis over a full revolution.
+        exclusionRadius: f32               // Horizontal radius at unit scale for [[Prism.Scatter.cookCell]].
     }
 }
 
@@ -90,8 +91,9 @@ func trianglesOf(mesh: *const Mesh, transform: Matrix4x4 = Matrix4x4.createIdent
 //
 // Each used prototype adds one root with compact [[Prism.Node.instances]]. Its geometry and
 // materials stay shared with the source mesh. Placement is stratified by weighted surface area,
-// with a low-discrepancy sequence on each triangle. When the budget is reached, the whole region
-// is thinned proportionally. Degenerate faces and zero-density regions add nothing.
+// with a low-discrepancy sequence on each triangle. Reordering the triangle list produces the
+// same placements. When the budget is reached, the whole region is thinned proportionally.
+// Degenerate faces and zero-density regions add nothing.
 //
 // `device` optionally samples the placements in compute. It must support
 // compute and storage buffers and be used from its submission thread. This cooking call waits
@@ -163,7 +165,7 @@ private struct PlacementBatch
     profile: Profile
 }
 
-private func buildPlacements(scene: *const Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options, device: maybe IDevice, measure: bool)->PlacementBatch fail
+internal func validatePlacementOptions(options: Options) fail
 {
     if not Math.isFinite(options.density) or
        options.density < 0 or
@@ -173,7 +175,11 @@ private func buildPlacements(scene: *const Scene, triangles: [..] const Triangle
     {
         fail BadParameterError{"Scatter density or slope limit is out of range"}
     }
+}
 
+private func buildPlacements(scene: *const Scene, triangles: [..] const Triangle, prototypes: [..] const Prototype, options: Options, device: maybe IDevice, measure: bool)->PlacementBatch fail
+{
+    try validatePlacementOptions(options)
     let palette = try Palette.create(scene, prototypes)
     var plan    = try Plan.create(triangles, options)
     if not plan.count

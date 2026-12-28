@@ -2270,3 +2270,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the batch budget. Account for index growth separately. Random cell reads reproduce the
   original transforms and catalog mapping, and interrupted cooks leave no partial published pack.
 - Related: std.prism.streaming.158, std.prism.validation.018
+
+### std.prism.streaming.160 — Bound repeated sampling during terrain cooking
+
+- Tags: #optim #memory #3d #streaming
+- Next: count sampler and displacement calls by level in [buildTile](../std/modules/prism/src/renderer/terrain/terrainregion.swg).
+  Separate normal stencils and skirt envelopes. Try rolling rows keyed by absolute lattice
+  position and cascade spacing with a deterministic sampler. Compare cheap and procedural inputs.
+- Evidence: a finest 32-quad tile makes 5,445 main reads for 1,221 distinct coordinates.
+  A 16,384 m region at 1 m spacing needs at least 1.90 billion main reads across levels.
+- Done when: report cook throughput, call counts and peak memory at 1,024 and 4,096 m
+  before scaling to 16,384 m. Require less work on the procedural route, bounded scratch
+  space and identical heights, edge envelopes, paint, normals and error bounds across
+  adjacent positive and negative origins, including spacing-dependent displacement.
+- Related: std.prism.streaming.161, std.prism.geometry.002
+
+### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
+
+- Tags: #optim #memory #3d #streaming
+- Next: mount successive 1 m regions along a one-way route, then revisit the start.
+  Keep the active window fixed. Measure CPU catalogue, error tables and mount time
+  separately from live, reserved and retiring geometry, images and traced proxies.
+  Compare contiguous and interleaved mounts. Track clear and full teardown separately.
+- Evidence: TerrainStreaming.clear keeps mounted indexes. At 32 m cells a single
+  32,768 m region needs 1,398,101 nodes and 138.67 MiB under checkHlodIndex, exceeding
+  the default 64 MiB limit. Use aligned smaller regions for the traversal.
+- Done when: report permanent bytes per region and enforce a declared working-set bound.
+  If growth exceeds it, retire distant catalogues after the last reader and remount on
+  demand. Verify shared material lifetime, cancellation, old handles and repeat visits
+  with no missing roots, stale proxies or unbounded growth across repeated loops.
+- Related: std.prism.geometry.002, std.prism.streaming.001, std.prism.validation.020

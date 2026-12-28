@@ -573,21 +573,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
-### language.design.077 — Give the dot of a number and the dot of a member distinct readings
-
-- Tags: #design #language #compiler
-- Evidence: the lexer takes a `.` after digits as the start of a fraction, whatever follows. `1.max(2)`
-  reports that `max` is attached to a number, while `5.0.max` parses as a member access. A tool
-  that receives incomplete text, such as `1..`, also loses the first dot to the number.
-- Proposed contract: a `.` belongs to a number only when a digit follows it, so `1.` and `2.e3` are
-  written `1.0` and `2.0e3`.
-- Impact: no `.swg` or `.swgs` source writes a float that ends with its dot, apart from the test of
-  `lex_err_leading_num_sep`.
-- Next: reject `1.` and `2.e3` in the lexer with a message that shows the added zero, and measure
-  whether anything outside the repository's tests depends on them.
-- Done when: `1.max` reads as a member of `1`, and the lexer never takes a dot without a digit.
-- Related: language.design.076.
-
 ### language.design.078 — Read an array type without scanning to its closing bracket
 
 - Tags: #bug #design #language #compiler
@@ -812,17 +797,3 @@ propose language declarations where they can express facts that the compiler can
 - Decisions: whether a user-defined pattern is worth its cost in the language.
 - Next: measure the slot reads that a generated accessor per kind would already make safe.
 - Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.
-
-### language.design.107 — Read the operands of an operator from left to right
-
-- Tags: #bug #design #safety #language #compiler
-- Evidence: an operator reads a variable on its left after the call on its right. With `g[0] = 1` and a function `set(v)` that writes 100 in
-  `g[0]` and returns `v`, `g[0] + set(5)` is 105 in the program and at compile time, and so is `l + bump(ref l)` for a local variable. `-g[0] + set(5)`,
-  `[g[0], set(5)]`, `(g[0], set(5))` and `show(g[0], set(5))` read `g[0]` first, as the reference says for a literal
-  ([006_009](../reference/modules/language/src/006_009_custom_copy_and_move.swg)). So a sign before the variable changes the moment of its read.
-- Evidence: the strict checker follows the code, and refuses `.list[i] <= .edge(h).x` when `edge` can end the list, while the source seems right.
-- Proposed contract: the left operand is read before the right one runs, for every operator but the ones that write (`+=`).
-- Decision: whether the language promises this order.
-- Next: detach the left operand in `joinOperands` of [operator.swg](../std/modules/compiler/src/semantic/operator.swg) when the right one can write
-  (a call), then compare the programs that change, and the code size.
-- Done when: the order is written in the reference, with tests for each kind of operand, at compile time and in the program.

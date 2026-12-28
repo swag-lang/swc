@@ -70,6 +70,7 @@ private struct SentValue
     isWhole:  bool     // `name` is only the one of the parameter that receives the closure
     isKnown:  bool     // `position` is the only one, or there is no write
     isShown:  bool     // The captured value shows it, among other things
+    isBehind: bool     // It is only read, and what it shows is written
 }
 
 // Walks a function until the turns of its loops leave nothing new, and once more to report.
@@ -283,6 +284,7 @@ private impl TaskChecker
                     isWrite: lend.isWrite,
                     isShared: lend.isShared,
                     isObject: true,
+                    isBehind: .behind.writes(function, callee, lend.param),
                     size: .reachOfArgument(inst, info, lend.param),
                     value: .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))}
                 .addLoans(at, lend.param, place, lend.group == NoValue, ref sent)
@@ -540,7 +542,9 @@ private impl TaskChecker
 
     mtd addLoans(at, item: u32, group: ThreadPlace, isJoined: bool, sent: *const SentValue)
     {
-        let function = unwrap .function
+        let function   = unwrap .function
+        let program    = function.program
+        let signatures = function.signatures
         for ref origin in .found where origin.root != .Value or not isNumberArgument(function, origin.index)
         {
             // A value that lets write one thing can have a `const` view of another one.
@@ -564,6 +568,36 @@ private impl TaskChecker
                 write: sent.write,
                 shown: sent.shown,
                 isRead: sent.isRead})
+        }
+
+        // Nothing tells what an object of a caller shows: two parts of a parameter can show the same storage.
+        for ref origin in .found where not sent.isShared and
+                                       (origin.root == .Value or origin.root == .Capture) and
+                                       not isNumberArgument(function, origin.index) and
+                                       not .isManyParam(origin)
+        {
+            let param  = origin.root == .Value ? paramAt(program, function.info, origin.index) : NoValue
+            let type   = program.types.plainOf(param == NoValue ? sent.type : program.params[function.info.firstParam + param].type)
+            let kind   = program.types.kindOf(type)
+            let object = kind == .Pointer or kind == .BlockPointer or kind == .Slice ? program.types.get(type).element : 0_u32
+            if object == 0 or not signatures.isView(program, object)
+            {
+                continue
+            }
+
+            .loans.add({
+                origin: {place: {origin.root, origin.index, 0}},
+                size: Swag.U64.Max,
+                at: at,
+                item: sent.item != 0 ? sent.item - 1 : item,
+                group: group,
+                isJoined: isJoined,
+                isWrite: (sent.isWrite or sent.isBehind) and leadsToWrites(program, signatures, object) and not (sent.isKnown and sent.position == NoValue),
+                isObject: sent.isObject,
+                name: sent.isWhole ? nameOfOrigin(function, origin, sent.name) : sent.name,
+                value: sent.value,
+                position: sent.position,
+                write: sent.write})
         }
     }
 

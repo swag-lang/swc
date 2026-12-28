@@ -62,6 +62,7 @@ impl SoundFile
     // The frames are the same as those of [[Audio.SoundFile.decodePcm16]]. `consumer` borrows each chunk only until it returns; returning
     // `false` cancels the remaining work without failure.
     mtd const decodeFloat32(consumer: SoundFloat32Consumer)->void fail
+        where lends me
         => try .decodeFloat32(0, .frameCount, consumer)
 
     // Decodes a selected audible sample-frame range to interleaved Float32 chunks.
@@ -113,6 +114,7 @@ impl SoundFile
     // The length of `destination` must be a multiple of [[Audio.SoundFile.numChannels]] and selects the number of
     // audible sample frames starting at `firstFrame`. A decode failure may leave part of it written.
     mtd const decodeFloat32(firstFrame: u64, destination: [..] f32) fail
+        where lends me
     {
         if not .channelCount or destination.count % .channelCount
         {

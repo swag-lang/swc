@@ -313,7 +313,7 @@ private const Variants = """
 //
 // A change that fails this test gives other words to the shaders of the programs, whose caches would keep the old ones.
 // Raise `Driver.ShaderVersion`, then add the entry that the message gives.
-private const Versions: [1] ShaderWords = [{2, 14432053884712658998}]
+private const Versions: [2] ShaderWords = [{2, 14432053884712658998}, {3, 10255665617343890928}]
 
 private struct ShaderWords
 {

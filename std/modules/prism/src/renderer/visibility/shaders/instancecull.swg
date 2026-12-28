@@ -113,9 +113,10 @@ const FoldLevel = 2_u32
 private const TreeHeader = 4_u32
 private const HiddenBit  = 0x80000000_u32
 
-// Words of the demand of a primitive, and units of the share of the screen.
+// Words of the demand of a primitive, and fixed-point units per screen of coverage.
+// With 24 fractional bits, small boxes survive rounding before the two-word sum.
 const DemandWords  = 3_u32
-const CoverageUnit = 65536.0_f32
+const CoverageUnit = 16_777_216.0_f32
 
 // The planes of a view in the input: normal, then distance.
 struct CullPlanes

@@ -150,6 +150,77 @@ func compareImageStreaming(gpu: Prism.IDevice, occlusion: bool)
     compareImageStreaming(device, true)
 }
 
+// Tiny instances collectively carry enough coverage to affect streaming priority.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const TinyInstances = 30_000_u32
+    const FullInstances = 384_u32
+    let first  = writeLevelsFile(0)
+    let second = writeLevelsFile(1)
+    defer
+    {
+        catch File.delete(first.toString())
+        catch File.delete(second.toString())
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var scene = texturedSquares(2, {magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .Nearest})
+    addImageFile(ref scene, first)
+    addImageFile(ref scene, second)
+    scene.nodes.clear()
+    scene.roots.clear()
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let tiny = Matrix4x4.createScale({0.002, 0.002, 0.002})
+    let full = Matrix4x4.createScale({32, 32, 32})
+    for _ in TinyInstances
+    {
+        discard world.add(0, tiny)
+    }
+
+    for _ in FullInstances
+    {
+        discard world.add(1, full)
+    }
+
+    var camera: Prism.OrbitCamera
+    camera.fit(squareBounds(0))
+    var cpu   = streamingRenderer(gpu, ref scene, false, false)
+    var onGpu = streamingRenderer(gpu, ref scene, true, false)
+    cpu.settings.samples = 1
+    onGpu.settings.samples = 1
+    expect cpu.render(ref world, camera, target, {})
+    let cpuPlan = unwrap (unwrap cpu.imageStreaming).planner
+    let cpuDemand = cpuPlan.sampleFrame == cpuPlan.demandFrame ? cpuPlan.sample.toSlice() : cpuPlan.demand.toSlice()
+    let expected = cpuDemand[0].coverage
+    Swag.require(expected > 0.02 and expected < 0.2 and cpuDemand[1].coverage == 1)
+
+    let culling = ref onGpu.viewState.gpuCulling
+    Threading.waitUntil("instance streaming coverage is read back", func|renderer = ref onGpu, world = ref world, camera = ref camera, target, culling|()->bool
+    {
+        expect renderer.render(world, deref camera, target, {})
+        return culling.measured and culling.demand[0].scale > 0
+    })
+
+    // Reading the frame slot and applying its demand are separate steps.
+    expect onGpu.render(ref world, camera, target, {})
+    let gpuPlan = unwrap (unwrap onGpu.imageStreaming).planner
+    let gpuDemand = gpuPlan.sampleFrame == gpuPlan.demandFrame ? gpuPlan.sample.toSlice() : gpuPlan.demand.toSlice()
+    let actual = gpuDemand[0].coverage
+    Console.printf("instance coverage: % tiny placements, CPU %, GPU raw %, applied %, % overlapping full views\n",
+                   TinyInstances, expected, culling.demand[0].coverage, actual, culling.demand[1].coverage)
+    Swag.require(Math.abs(culling.demand[0].coverage - expected) <= expected * 0.02,
+                 "the GPU discarded coverage that the CPU uses for streaming")
+    Swag.require(Math.abs(actual - expected) <= expected * 0.02,
+                 "the image planner lost the coverage from GPU feedback")
+    Swag.require(culling.demand[1].coverage == cast(f32, FullInstances), "the accumulation lost a carry")
+}
+
 // Returns two squares that stream their images, the second hidden behind the first, which is
 // twice as large, and a camera that frames the first.
 func hiddenSquare(first, second: String)->struct {scene: Prism.Scene, camera: Prism.OrbitCamera}

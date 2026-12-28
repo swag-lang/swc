@@ -1179,21 +1179,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   staging budget, and each pack still names the bytes cooked.
 - Related: std.prism.streaming.047, std.assets.001
 
-### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
-
-- Tags: #bug #gpu #rendering #image #3d #streaming
-- Evidence: the instance culler rounds every primitive placement's
-  coverage to a multiple of 1/65536 before summing it. At 3840 ×
-  2160, a 32-pixel contribution becomes zero. Thirty thousand
-  such placements of one primitive can lose over a tenth of the
-  view's measured coverage and fall behind other read requests.
-- Next: compare CPU and GPU demand for small repeated placements.
-  Increase accumulation precision or aggregate before rounding,
-  retaining the carry into the high word.
-- Done when: small placements retain their combined coverage and
-  the GPU's read priorities agree with the CPU control.
-- Related: std.prism.streaming.017
-
 ### std.prism.streaming.064 — Share source verification across texture cook variant lookups
 
 - Tags: #optim #image #3d #streaming

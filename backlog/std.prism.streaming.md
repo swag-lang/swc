@@ -813,6 +813,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
   pages a feedback pass records as sampled, with tile-based transcoding from the cooked pack and
   a fixed physical page cache.
+- Next: First verify whole-mip demand and filtering against std.prism.streaming.006,
+  std.prism.streaming.018, std.prism.streaming.019, std.prism.streaming.049 and
+  std.prism.streaming.051. Use std.prism.streaming.162 for packs and std.prism.streaming.163 for
+  demand. Compare fixed-cache bytes, sampling cost and visible misses to ordinary textures in
+  std.prism.validation.036. Keep a direct path for small maps whose full chains are cheaper.
 - Done when: a scene whose textures exceed GPU memory several times renders without visible
   blur at the camera, within a fixed texture memory budget.
 - Related: std.prism.streaming.001
@@ -933,6 +938,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   different unused charts, using both resident meshes and cooked geometry.
   Carry the selected set's scale across pack publication and define a
   compatible fallback for existing packs.
+- Next: Use a 512-pixel square with UV1 spanning 16 repeats and UV2 spanning one. Log requested,
+  resident and sampled levels separately for each set using a colored mip ramp. Repeat with
+  animated material variants, proxy geometry and deferred pack loading. The four-level gap
+  corresponds to 256× the texel area.
 - Done when: changing an unused coordinate set has no effect on the target
   mip and selecting a different set uses that set's scale in both paths.
 - Related: std.prism.streaming.001
@@ -1018,6 +1027,10 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   requesting levels and use it to estimate residency. Compare eager
   and deferred loading of bottom-up BC1, native top-down BC1 and a
   BC4 color binding that requires decoding.
+- Next: For KTX2 exercise odd block extents, unsupported compressed formats, orientation
+  changes, tiny mips and an sRGB view. Record source, selected and delivered format and the
+  reason for RGBA8 fallback. Assert preflight and actual bytes for each plane, including normal
+  Z when present.
 - Done when: all streamed mips agree with eager orientation and
   the pre-admission byte costs match the delivered format.
 - Related: std.prism.streaming.001
@@ -1048,6 +1061,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: compare a shared image with separate copies bound as color
   and data. Distinguish the generated mip payloads and their cache
   keys where the interpretations differ.
+- Next: Use a half-black, half-white RGBA8 checker and an odd 131 × 9 image. At a balanced
+  footprint compare data code 128 with sRGB code 188. Decoding 128 gives 0.216 instead of 0.5.
+  Target linear error below 0.005 on the uncompressed checker. Share compatible base bytes and
+  keep alpha linear. Test independent color and data eviction and separately supplied KTX2
+  levels.
 - Done when: both interpretations match their separate-image controls
   through cold cooking, warm cache loading and streamed mip changes.
 - Related: std.prism.streaming.001
@@ -1064,6 +1082,11 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   varying density. Compare coverage-preserving mask mips with plain
   averaging, including a blended control and a shared image with
   multiple cutoffs.
+- Next: Sweep cutoffs 0.25, 0.5 and 0.75 on leaves, fences and hair cards. Track visible area
+  over a large repeating chart, shadow maps and ray hits through animated mip transitions.
+  Compare per-level coverage correction and temporally stable stochastic testing. Target under
+  two percentage points of mean coverage drift where representable. Check atlas padding for
+  transparent edge color bleed.
 - Done when: masked silhouettes retain representative coverage as
   mips change and blended materials preserve their intended opacity.
 - Related: std.prism.streaming.001, std.prism.materials.003
@@ -1223,6 +1246,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: restore mapped slots with requests when reopening level
   streaming. Load a cooked block-compressed image to mip zero,
   evict its fine levels and request them again on Vulkan.
+- Next: Force a return trip after dropping just mip zero and again after full release. Count
+  mapped and staged bytes, canceled reads and publication latency. Repeat with a deferred pack
+  and incompatible format to verify staging still works when required.
 - Done when: reacquired levels are identical and the mapped byte
   counter increases again for compatible mips.
 - Related: std.prism.streaming.003, std.prism.streaming.015
@@ -1332,6 +1358,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: include base-level-only use when deriving demand. Draw a
   texture with distinct authored mips under a non-mipmapped sampler
   and a trilinear control, using view-only demand and spare budget.
+- Next: Bind one image to base-only and trilinear samplers together, then remove the base-only
+  user. Record effective base, sampled mip and fallback reason before and after restoring
+  budget. Ensure obsolete high-resolution demand is released.
 - Done when: the base-level-only binding can reach the same
   sampled level as the resident image while normal mipmapped
   bindings retain their footprint-based residency policy.
@@ -1364,6 +1393,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   coverage and an isotropic mip sampler. Use directional texture
   footprint and the actual sampler when ranking detail, or
   use measured mip feedback where available.
+- Next: Use a per-mip color ramp, rotate the reciprocal stretch through 90° and compare
+  isotropic and 4×, 8× and 16× anisotropic views. Log both footprint axes and compare against
+  shader reads and the ray control in std.prism.gi.037.
 - Done when: the residency plan can drop unused fine mips for
   the stretched binding while preserving detail required by
   anisotropic sampling.
@@ -1523,6 +1555,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   prefetch with enough memory for them all. Give the ranked
   tails a turn before admitting fine reads in both the mapped
   pack and ordinary read paths.
+- Next: Measure time until every visible material has a drawable tail during a cold teleport.
+  Repeat with one large foreground atlas and hundreds of small cards, then reverse camera motion
+  before reads complete. Track starvation, wasted I/O and delay to first conforming detail.
 - Done when: the first pass reserves a tail read for each
   eligible texture in the fixture, then uses the remaining
   admission slots for detail.
@@ -1739,6 +1774,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Next: reproduce the replacement with enough GPU memory for
   both old and new allocations during the transfer. Admit the
   net logical growth and keep the transient allocation check.
+- Next: Record simultaneously resident old and new allocations, staging and deferred destruction
+  by frame slot. Inject cancellation and device pressure during the swap. Check that rollback
+  restores both logical charges and physical availability without evicting valid unrelated mips.
 - Done when: the replacement publishes without evicting
   unrelated detail when the resulting residency fits.
 - Related: std.prism.streaming.072
@@ -1921,6 +1959,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the lit receiver before and after a forced page redraw.
   Route changes in shadow-relevant material bindings to the
   affected casters in each atlas.
+- Next: Change a cutout from solid to perforated and back while the camera remains still.
+  Compare affected pages with a forced redraw and log invalidations beyond the changed bounds.
+  Repeat for tinted transmission and compare reflected history against std.prism.gi.130.
 - Done when: overlapping depth or filter pages follow the
   new binding while unrelated pages stay cached, including
   across eviction to a placeholder.
@@ -2272,3 +2313,62 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   demand. Verify shared material lifetime, cancellation, old handles and repeat visits
   with no missing roots, stale proxies or unbounded growth across repeated loops.
 - Related: std.prism.geometry.002, std.prism.streaming.001, std.prism.validation.020
+
+### std.prism.streaming.162 — Cook independently readable virtual texture pages
+
+- Tags: #feature #memory #image #3d #streaming
+- Next: Split an 8K atlas into 128 × 128 useful texels per page. Store mip and page coordinates,
+  format, usage, border policy and byte ranges in a versioned pack. Generate gutters from the
+  correct neighbors for repeat, clamp and mirrored repeat. Keep a coarse mip tail readable
+  without fine pages.
+- Evidence: Four texels on each side turn 128 into 136, adding 12.89% texels before alignment.
+  Validate this width against 16× anisotropic sampling and measure alternative gutters.
+- Done when: Random page reads match whole-chain decoding across seams, corners, odd extents and
+  BC block boundaries. Verify color, scalar, alpha and normal planes independently. Recover from
+  one corrupt page via its parent and retain compatibility with existing packs.
+- Related: std.prism.streaming.002, std.prism.streaming.018, std.prism.streaming.019,
+  std.prism.streaming.163
+
+### std.prism.streaming.163 — Keep virtual page demand bounded across views and offscreen hits
+
+- Tags: #feature #optim #memory #gpu #rendering #image #3d #streaming
+- Next: Collect and compact page IDs with a bounded GPU feedback buffer. Combine requests from
+  visibility and forward shading, masked shadows, mirrors and indirect hits. Weight projected
+  demand, prefetch adjacent pages and retain a usable parent while fine data is absent. Publish
+  mappings only after all planes arrive and protect slots in flight.
+- Evidence: Whole-level demand misses spatial sparsity. Screen-only feedback would also miss
+  textures visible solely in a mirror or shadow.
+- Done when: With two cameras, fast reversals, a cut and forced feedback overflow, no view
+  samples another page or loses the coarse fallback. Track duplicate IDs, misses, overflow,
+  arrival latency, evictions, wasted reads and GPU feedback time under a fixed byte cap.
+- Related: std.prism.streaming.002, std.prism.streaming.162, std.prism.streaming.115,
+  std.prism.validation.036
+
+### std.prism.streaming.164 — Select normal and mask compression by shading error and bytes
+
+- Tags: #optim #validate #memory #gpu #rendering #image #3d #streaming
+- Next: Compare BC5 XY with BC4 Z, reconstructed Z, a reduced variance plane and variance folded
+  into roughness. Test constant tilt, alternating slopes and animated normal scale. For color
+  sweep the BC1 error cutoff against BC7, with separate cutout tests. Measure decode, upload,
+  sample counts and rendered error per mip.
+- Evidence: One complete 4K BC5 chain uses about 21.33 MiB plus 10.67 MiB for BC4 Z.
+  texturecook.swg can reject BC1 for the entire chain when one level exceeds its channel or
+  squared-error limit.
+- Done when: Select a recipe only within stated angular, coverage, energy and flicker tolerances
+  against uncompressed sources. Keep high-fidelity fallback and include the recipe in cache
+  keys. Report cold and warm performance, device format support and final allocation.
+- Related: std.prism.materials.043, std.prism.streaming.016, std.prism.streaming.019
+
+### std.prism.streaming.165 — Keep texture delivery within budget on devices without desktop BC formats
+
+- Tags: #design #validate #memory #gpu #image #3d #streaming
+- Next: Build a format matrix for native blocks, KTX2 transcoding and RGBA8 decode. On a target
+  without BC compare ASTC and ETC2 delivery where supported. Separate offline pack size, CPU
+  decode, worker contention, staging, upload and first usable mip for the same source assets.
+- Evidence: The streamed compressed-level path in imagestreaming.swg may expand unsupported
+  input to RGBA8. A 4K chain then needs 85.33 MiB compared with about 21.33 MiB for BC7.
+- Done when: Publish the supported device and format combinations and measured crossover for
+  adding a delivery variant. Verify sRGB, normal orientation, mask coverage and descriptor
+  replacement against decoded controls. Unsupported inputs have a deterministic budgeted
+  fallback.
+- Related: std.prism.streaming.016, std.prism.streaming.080, std.prism.streaming.164

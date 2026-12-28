@@ -2215,22 +2215,22 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the passes cost no more in total.
 - Related: std.prism.gi.001, std.prism.gi.004
 
-### std.prism.gi.037 — Filter textures and sky by the width of each ray
+### std.prism.gi.037 — Filter texture and sky footprints consistently across ray paths
 
-- Tags: #bug #gpu #rendering #3d
-- Evidence: traced hits read textures at level 0, and `traceEnvironmentRadiance` reads level 0 of a
-  cube of up to 1,024 texels, for 16 to 128 wide rays. A small sun in a panorama becomes a rare,
-  very bright hit. Reflected hits outside the probes use one such texel times Pi as irradiance.
-- Next: choose the sky level from the solid angle of the ray, for the probes and the gather together
-  so that they agree. Stop at faces of 32 to 64 texels, which is level 4 or 5 of a cube of
-  1,024 and level 0 or 1 of a cube of 64 (faces go from 16 to 1,024): a coarser texel would leak
-  the sun through an opening that does not see it. Do the same for textures from the hit distance
-  and the texel density of the triangle. Keep level 0 for alpha tests and smooth reflections.
-- Next: replace the single texel in `reflectedIndirectLight` by the nine-coefficient irradiance of the
-  raster path. The distance floor of punctual lights at hits is in std.prism.gi.038.
-- Done when: a room lit by a panorama with a visible sun shows no bright flashes, with the same mean
-  light as the reference, and trace times do not rise.
-- Related: std.prism.gi.004, std.prism.gi.034
+- Tags: #investigate #gpu #rendering #image #3d
+- Next: Trace a colored mip ramp on a grazing floor with UV0 and UV2 and transforms (1,1) and
+  (16,1/16). Record footprint, resident base and sampled level for probe, gather, glossy and
+  mirror hits. Compare area-only sampling with a directional footprint and preserve visibility
+  and degenerate-coordinate controls. Compare sky LOD by ray solid angle for 16 to 128 rays,
+  with 64 and 1,024 texel cube faces.
+- Evidence: tracesurface.swg passes footprint area to sampleHitMap in tracescene.swg. mapPlace
+  scales area by the absolute UV determinant. Reciprocal stretches keep that area constant. A
+  zero area selects level zero.
+- Done when: Against supersampled references, bound shimmer and mean radiance error for the
+  floor and a small sun seen through an opening. No sky leak through the wall or loss of mirror
+  detail. Compare nine-coefficient diffuse sky irradiance outside probe coverage with the
+  current fallback and report trace time.
+- Related: std.prism.gi.004, std.prism.gi.034, std.prism.streaming.051, std.prism.materials.017
 
 ### std.prism.gi.038 — Match area-light bounces to equivalent emitting panels
 

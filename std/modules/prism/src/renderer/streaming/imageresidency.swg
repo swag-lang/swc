@@ -226,9 +226,7 @@ internal impl ImageStreaming
         }
     }
 
-    // Returns the format the levels of an image are expected in until the first ones arrive, for
-    // their size: universal texels as the blocks of the device's texture compression, stored
-    // blocks as 16-byte blocks, other texels as RGBA8, as they are decoded.
+    // Returns the delivery format used to reserve bytes before the levels arrive.
     mtd const expectedFormat(image: *const StreamedImage)->TextureFormat
     {
         if image.formatKnown
@@ -241,31 +239,7 @@ internal impl ImageStreaming
             return image.packFormat
         }
 
-        // Vulkan formats 131 to 184 are the BC, ETC2, EAC and ASTC block formats.
-        let stored = image.levels.vkFormat
-
-        if stored == TextureCook.VkFormatBc4
-        {
-            return .Bc4
-        }
-
-        if stored >= 131 and stored <= 184
-        {
-            return .Bc7
-        }
-
-        if stored != 0
-        {
-            return .Rgba8
-        }
-
-        switch .compression
-        {
-        case .Bc7:     return .Bc7
-        case .Astc4x4: return .Astc4x4
-        case .Etc2:    return .Etc2Rgba
-        default:       return .Rgba8
-        }
+        return image.levels.format
     }
 
     // Returns the GPU bytes of levels `first` until `end` of an image in `format`, over all its

@@ -171,6 +171,7 @@ private struct ForestCell
     positions:      Array!{StreamCellPlacement}
     registered:     [2] bool
     visible:        s32 = -1
+    preparing:      s32 = -1
     logged:         bool
 }
 
@@ -236,6 +237,7 @@ impl ForestTravel
         const MaxRegistrations = 24
         const MaxActivations   = 96
         var counts: CellCounts
+        var activationBudget: WorldCellActivationBudget
         .departures.clear()
         for ref id, resident in .active
         {
@@ -298,6 +300,12 @@ impl ForestTravel
                     let useProxy = .proxies and (visible ? current : ahead).useProxy(coordinate, cell.visible == 1)
                     let next     = useProxy ? 1 : 0
                     let nextId   = forestId(coordinate, next)
+                    if cell.preparing >= 0 and (not visible or cell.preparing != next)
+                    {
+                        Swag.require(.stream.setVisible(forestId(coordinate, cell.preparing), false))
+                        cell.preparing = -1
+                    }
+
                     if not cell.registered[next] and
                        cell.positions.count and
                        registrations < MaxRegistrations
@@ -331,14 +339,22 @@ impl ForestTravel
 
                     if ready and cell.visible != next and activations < MaxActivations
                     {
-                        if cell.visible >= 0
+                        if .stream.prepareActivation(nextId, ref activationBudget)
                         {
-                            Swag.require(.stream.setVisible(forestId(coordinate, cell.visible), false))
-                        }
+                            if cell.visible >= 0
+                            {
+                                Swag.require(.stream.setVisible(forestId(coordinate, cell.visible), false))
+                            }
 
-                        Swag.require(.stream.setVisible(nextId, true))
-                        cell.visible = next
-                        activations  += 1
+                            Swag.require(.stream.setVisible(nextId, true))
+                            cell.visible   = next
+                            cell.preparing = -1
+                            activations   += 1
+                        }
+                        else
+                        {
+                            cell.preparing = next
+                        }
                     }
 
                     counts.visible += 1

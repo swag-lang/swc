@@ -573,21 +573,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
-### language.design.077 — Give the dot of a number and the dot of a member distinct readings
-
-- Tags: #design #language #compiler
-- Evidence: the lexer takes a `.` after digits as the start of a fraction, whatever follows. `1.max(2)`
-  reports that `max` is attached to a number, while `5.0.max` parses as a member access. A tool
-  that receives incomplete text, such as `1..`, also loses the first dot to the number.
-- Proposed contract: a `.` belongs to a number only when a digit follows it, so `1.` and `2.e3` are
-  written `1.0` and `2.0e3`.
-- Impact: no `.swg` or `.swgs` source writes a float that ends with its dot, apart from the test of
-  `lex_err_leading_num_sep`.
-- Next: reject `1.` and `2.e3` in the lexer with a message that shows the added zero, and measure
-  whether anything outside the repository's tests depends on them.
-- Done when: `1.max` reads as a member of `1`, and the lexer never takes a dot without a digit.
-- Related: language.design.076.
-
 ### language.design.078 — Read an array type without scanning to its closing bracket
 
 - Tags: #bug #design #language #compiler

@@ -270,11 +270,11 @@ using Core
     requirePart(html, "it's one's")
 }
 
-// A number ends before the dots of a range.
+// A number ends before a dot that does not start a fraction.
 #test
 {
     let html = Doc.markdownToHtml("```swag\n1..2 1.5 1.\n```\n")
-    requirePart(html, "<span class=\"SNum\">1</span>..<span class=\"SNum\">2</span> <span class=\"SNum\">1.5</span> <span class=\"SNum\">1.</span>")
+    requirePart(html, "<span class=\"SNum\">1</span>..<span class=\"SNum\">2</span> <span class=\"SNum\">1.5</span> <span class=\"SNum\">1</span>.")
 }
 
 // A backslash makes a bar a part of a cell, in its code too.

@@ -632,6 +632,8 @@ namespace Fluid
         let push = FlowPush{width: Width, height: Height, other: gain.constTexels}
         var hostWarm, gpuWarm: [Samples] u64
         var hostFirst, gpuFirst, barriers: u64
+        var gpuFirstValid: bool
+        var gpuWarmCount: u32
         for sample in Samples + 1
         {
             let started = Time.monotonicTicks()
@@ -649,11 +651,16 @@ namespace Fluid
             let hostNs = Gpu.monotonicTicksToNanoseconds(Time.monotonicTicks() - started)
 
             var gpuNs: u64
+            var gpuValid = false
             if timestamps
             {
                 var elapsed: [2] u64
                 try gpu.readTimestamps(queries, 0, elapsed)
-                gpuNs = elapsed[1] - elapsed[0]
+                if elapsed[1] >= elapsed[0]
+                {
+                    gpuNs    = elapsed[1] - elapsed[0]
+                    gpuValid = true
+                }
             }
 
             var dispatches = 0_u32
@@ -673,13 +680,18 @@ namespace Fluid
 
             if sample == 0
             {
-                hostFirst = hostNs
-                gpuFirst  = gpuNs
+                hostFirst     = hostNs
+                gpuFirst      = gpuNs
+                gpuFirstValid = gpuValid
             }
             else
             {
                 hostWarm[sample - 1] = hostNs
-                gpuWarm[sample - 1]  = gpuNs
+                if gpuValid
+                {
+                    gpuWarm[gpuWarmCount] = gpuNs
+                    gpuWarmCount += 1
+                }
             }
         }
 
@@ -697,10 +709,12 @@ namespace Fluid
         Swag.require(changed)
 
         Slice.sort(hostWarm)
-        Slice.sort(gpuWarm)
-        Console.printf("fluid_width=% fluid_height=% rounds=% host_first_ns=% host_p50_ns=% host_p95_ns=% gpu_timestamps=% gpu_first_ns=% gpu_p50_ns=% gpu_p95_ns=% barriers=% copies=0 submissions=1 waits=1 warm_samples=%\n",
-                       Width, Height, rounds, hostFirst, hostWarm[Samples / 2 - 1], hostWarm[95 * Samples / 100 - 1],
-                       timestamps, gpuFirst, gpuWarm[Samples / 2 - 1], gpuWarm[95 * Samples / 100 - 1], barriers, Samples)
+        Slice.sort(gpuWarm[until gpuWarmCount])
+        let gpuP50 = gpuWarmCount != 0 ? gpuWarm[(gpuWarmCount - 1) / 2] : 0
+        let gpuP95 = gpuWarmCount != 0 ? gpuWarm[(95 * gpuWarmCount + 99) / 100 - 1] : 0
+        Console.printf("fluid_width=% fluid_height=% rounds=% host_first_ns=% host_p50_ns=% host_p95_ns=% host_warm_samples=% gpu_timestamps=% gpu_first_valid=% gpu_first_ns=% gpu_p50_ns=% gpu_p95_ns=% gpu_warm_samples=% barriers=% copies=0 submissions=1 waits=1\n",
+                       Width, Height, rounds, hostFirst, hostWarm[Samples / 2 - 1], hostWarm[95 * Samples / 100 - 1], Samples,
+                       timestamps, gpuFirstValid, gpuFirst, gpuP50, gpuP95, gpuWarmCount, barriers)
     }
 
     var g_Speed:    DoubleImage
@@ -1107,7 +1121,14 @@ namespace Fluid
                 try gpu.wait(try gpu.submit({lists: [ref start, list, ref stop]}))
                 var elapsed: [2] u64
                 try gpu.readTimestamps(queries, 0, elapsed)
-                Console.println("fluid frame GPU time (ns): ", elapsed[1] - elapsed[0])
+                if elapsed[1] >= elapsed[0]
+                {
+                    Console.println("fluid frame GPU time (ns): ", elapsed[1] - elapsed[0])
+                }
+                else
+                {
+                    Console.println("fluid frame GPU timestamp wrapped across the command list")
+                }
             }
             else
             {

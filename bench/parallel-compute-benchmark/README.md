@@ -67,7 +67,8 @@ The first timed sample starts after the initial textures are ready and includes 
 creation. Warm samples continue from the preceding pressure field. Host times cover
 recording, submission and completion. GPU timestamps include the pressure passes and
 the clear of the 1×1 Canvas target. When timestamp support is absent, the row reports
-`gpu_timestamps=false` and zero GPU timing fields. The final texture is read and checked
+`gpu_timestamps=false` and zero GPU timing fields. Intervals that span a timestamp
+counter wrap are excluded from GPU percentiles. The final texture is read and checked
 after timing. The row counts barriers and confirms zero copies, one submission and one wait
 per measured frame.
 

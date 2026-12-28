@@ -240,12 +240,14 @@ private impl TurnChecker
             .add(at, inst.a, 0, widthOf(inst.type), true)
 
         case .CallHost, .CallIndirect:
+            let method = inst.op == .CallIndirect ? quietMethodAt(unwrap .function, at) : null
             for i in cast(u32, inst.imm)
             {
-                let value = .function!.code.arguments[inst.b + i]
-                .add(at, value, 0, Swag.U64.Max, true)
-                .addShown(at, value, true)
-                .addHeld(at, value, true)
+                let value   = .function!.code.arguments[inst.b + i]
+                let isWrite = method == null or i == 0 and returnsInMemory(.function.program, method.returnType)
+                .add(at, value, 0, Swag.U64.Max, isWrite)
+                .addShown(at, value, isWrite)
+                .addHeld(at, value, isWrite)
             }
 
         case .Call:
@@ -1440,6 +1442,26 @@ func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)
+
+// Returns the method of an interface that an instruction calls, when it promises to write nothing and lets nothing be written, or null.
+private func quietMethodAt(function: *const StrictFunction, at: u32)->maybe *const FunctionInfo
+    where result from function.program.functions
+{
+    let program = function.program
+    for ref mark in program.marksOf(function.info.target).methods where mark.at == at
+    {
+        let method = ref program.functions[mark.function]
+        // The type of the receiver of an interface does not tell whether the method is 'const'.
+        for ref param in program.params[method.firstParam + 1 until method.firstParam + method.paramCount] where canWrite(program, param.type)
+        {
+            return null
+        }
+
+        return method.never & .Writes != .Zero ? method : null
+    }
+
+    return null
+}
 
 // Returns whether the word at `offset` in a value belongs to a field that is a `const` view, which leads to nothing that can be written.
 private func onlyReadsAt(program: *const Program, signatures: *const StrictSignatures, type: TypeId, offset: u64)->bool

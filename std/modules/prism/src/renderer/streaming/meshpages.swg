@@ -22,6 +22,7 @@ struct MeshCluster
     queuedPrevious: bool     // Whether retirement still needs to consider this page.
     priority:       f32
     needed:         u32     // Plan of the last batch whose views needed it ([[MeshStreaming.plans]]).
+    requested:      f32     // Priority last assigned to the cluster's read handle.
     request:        Streaming.Request
     place:          ClusterPagePlace     // Where its geometry lies in the page pool, while resident.
 }
@@ -30,6 +31,8 @@ impl MeshCluster
 {
     // A prior demand can need retirement only while it holds a read, transfer or resident page.
     mtd const holdsResources()->bool => .resident or .request.isValid() or .uploadSequence != 0
+
+    mtd const readPriority()->f32 => MeshStreaming.CoarsePriority + Math.log2(Math.max(.priority, 1))
 
     // Returns the bytes its page takes in the pool: those it holds there, or at most those it will.
     mtd const poolBytes()->u64 => .resident or .uploadSequence ? .place.bytes : .bytes + ClusterPage.widenedBytes(.indexCount)
@@ -1165,13 +1168,21 @@ private impl Renderer
                 return
             }
 
-            let priority = MeshStreaming.CoarsePriority + Math.log2(Math.max(cluster.priority, 1))
-            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, priority, mesh.profileName)
+            cluster.requested = cluster.readPriority()
+            cluster.request = requestMeshCluster(ref streaming.loader, unwrap mesh.pack, cluster, cluster.requested, mesh.profileName)
             return
         }
 
         switch streaming.loader.state(cluster.request)
         {
+        case .Queued, .Reading, .Waiting:
+            let priority = cluster.readPriority()
+            if Math.abs(priority - cluster.requested) > MeshStreaming.PriorityStep
+            {
+                cluster.requested = priority
+                streaming.loader.setPriority(cluster.request, priority)
+            }
+
         case .Failed:
             if not streaming.keepEvictedLevels(load.mesh)
             {

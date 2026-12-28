@@ -337,6 +337,7 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Threading.waitUntil("the renderer is idle before a cluster plan", idle)
 
     let meshes = unwrap renderer.meshStreaming
+    meshes.untimed = true
     let planner = ref meshes.planner!.clusters
     let mesh = ref meshes.meshes[0]
     mesh.clusters = readMeshClusters(ref index, cast(u32, primitive.indices.count))
@@ -360,6 +361,113 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
     Swag.require(expect renderer.serviceStreaming(), "a completed cluster admission plan was ignored")
     Threading.waitUntil("the cluster page is published and streaming returns to idle", idle)
     Swag.require(page.resident and meshes.loadedRegions == 1 and renderer.isStreamingSettled())
+
+    // Collect a trim result but reopen admission before the device can apply it.
+    let scheduler = unwrap renderer.streamScheduler
+    let restored = meshes.clusterBudget
+    planner.work.wait()
+    planner.running = false
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    planner.work.wait()
+    Swag.require(planner.kept == 0 and planner.drop < planner.order.count)
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, restored, ref spent)
+    Swag.require(page.resident and meshes.releasedRegions == 0, "an abandoned trim retired a visible page")
+    planner.work.wait()
+
+    // The global budget can change while the cluster allowance remains constant.
+    let previous = renderer.meshMemoryBudget
+    renderer.setMeshMemoryBudget(renderer.meshAdmissionBytes() - page.place.bytes)
+    planner.running = false
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, restored, ref spent)
+    planner.work.wait()
+    Swag.require(planner.drop < planner.order.count)
+    renderer.setMeshMemoryBudget(previous)
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, restored, ref spent)
+    Swag.require(page.resident and meshes.releasedRegions == 0, "a plan built under the previous cap retired a visible page")
+
+    // Releasing an unrelated geometry charge can make room without a budget edit.
+    planner.work.wait()
+    renderer.setMeshMemoryBudget(renderer.meshAdmissionBytes())
+    let other = page.place.bytes
+    renderer.eagerMeshBytes += other
+    planner.running = false
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, restored, ref spent)
+    planner.work.wait()
+    Swag.require(planner.drop < planner.order.count)
+    renderer.eagerMeshBytes -= other
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, restored, ref spent)
+    Swag.require(page.resident and meshes.releasedRegions == 0, "retired geometry left enough room for the visible page")
+    renderer.setMeshMemoryBudget(previous)
+
+    func queuePage(renderer: *Renderer, meshes: *MeshStreaming, planner: *ClusterPlanner, scheduler: *StreamingScheduler,
+                   page: *MeshCluster, room: u64)->u64
+    {
+        planner.work.wait()
+        planner.running = false
+        var spent = 0_u64
+        expect renderer.pumpClusterPlan(meshes, planner, scheduler, room, ref spent)
+        planner.work.wait()
+        expect renderer.pumpClusterPlan(meshes, planner, scheduler, room, ref spent)
+        Swag.require(page.request.isValid())
+        meshes.loader.waitFor(page.request)
+        planner.work.wait()
+        expect renderer.pumpClusterPlan(meshes, planner, scheduler, room, ref spent)
+        planner.work.wait()
+        Swag.require(page.uploadSequence != 0 and not page.resident and planner.kept == 1)
+        return page.uploadSequence
+    }
+
+    // A transfer accepted under a permissive plan can finish just before trim starts.
+    // Keep its ownership until the trim plan retires it, without publishing its contents.
+    planner.work.wait()
+    renderer.dropMeshCluster(meshes, ref mesh.clusters, root)
+    device.setTransferCapture(true)
+    defer device.setTransferCapture(false)
+    let sequence = queuePage(ref renderer, meshes, planner, scheduler, page, restored)
+    let reserved = meshes.reservedBytes
+    device.sealStreamBatch()
+    Threading.waitUntil("the queued page transfer completes", func|device, sequence|()->bool
+    {
+        device.collectStreamTransfers()
+        return device.streamDone(sequence)
+    })
+
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    Swag.require(not page.resident and page.uploadSequence == sequence and meshes.reservedBytes == reserved)
+    planner.work.wait()
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    Swag.require(not page.resident and page.uploadSequence == 0 and meshes.retiredUploads.count == 1)
+    Swag.require(meshes.reservedBytes == reserved)
+    renderer.collectRetiredMeshUploads(meshes, device)
+    Swag.require(meshes.retiredUploads.isEmpty() and meshes.reservedBytes == 0)
+
+    // Also leave a worker holding the transfer when the trim plan retires the page.
+    var gate = Sync.Event.create()
+    var worker: Swag.Work
+    Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+    defer
+    {
+        gate.signal()
+        worker.wait()
+        device.drainStreamTransfers()
+    }
+
+    let pending = queuePage(ref renderer, meshes, planner, scheduler, page, restored)
+    device.sealStreamBatch()
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    planner.work.wait()
+    expect renderer.pumpClusterPlan(meshes, planner, scheduler, 0, ref spent)
+    renderer.collectRetiredMeshUploads(meshes, device)
+    Swag.require(not device.streamDone(pending) and not page.resident and meshes.reservedBytes == reserved)
+    gate.signal()
+    Threading.waitUntil("the retired cluster transfer returns its reservation", func|renderer = ref renderer, device, meshes, pending|()->bool
+    {
+        device.collectStreamTransfers()
+        renderer.collectRetiredMeshUploads(meshes, device)
+        return device.streamDone(pending) and meshes.retiredUploads.isEmpty() and meshes.reservedBytes == 0
+    })
+    Swag.require(meshes.loadedRegions == 1 and not page.resident)
+    Console.printf("cluster trim: stale plans preserve the visible page, trimmed transfers return % bytes after completion\n", reserved)
 }
 
 // Cancelling the second partial upload keeps both reservations charged until their transfers finish.

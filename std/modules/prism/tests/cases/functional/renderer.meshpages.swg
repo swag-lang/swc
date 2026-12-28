@@ -1474,3 +1474,72 @@ private impl Renderer
 
     Swag.require(streaming.clusterDemand.count == 1 and streaming.clusterDemand[0].cluster == Pages - 1)
 }
+
+// A queued cluster follows new demand while a classic cut keeps its own priority on the same read.
+#test
+{
+    var source: FakeSource
+    source.add("blocker", "b")
+    source.add("other", "o")
+    var writer = Streaming.Pack.Writer.create(7, 42)
+    writer.addRaw(7, "first", [cast([..] const u8, "a")], [], 1)
+    writer.addRaw(7, "second", [cast([..] const u8, "z")], [], 1)
+    let bytes = writer.finish()
+    source.add("clusters.pack", cast(string, bytes.toSlice()))
+    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let streaming = MeshStreaming.create(null, false)
+    defer
+    {
+        streaming.loader.abandon()
+        source.flush()
+        Memory.delete(streaming)
+    }
+
+    streaming.loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.stage = .Levels
+    let pack = Memory.new!{Streaming.Pack.Source}()
+    pack.open(index, "clusters.pack", ref source, localCook: true)
+    mesh.pack = pack
+    mesh.clusters.clusters.add({resource: index.find("first"), bytes: 1, priority: 32})
+    mesh.clusters.clusters.add({resource: index.find("second"), bytes: 1, priority: 1})
+    let first  = ref mesh.clusters.clusters[0]
+    let second = ref mesh.clusters.clusters[1]
+    let loader = ref streaming.loader
+    let blocker = loader.request({source: ref source, resource: "blocker", size: 1})
+    var delivered: Array!{Streaming.Request}
+    loader.pump(ref delivered)
+    Swag.require(loader.state(blocker) == .Reading and source.heldCount() == 1)
+
+    var spent = 0_u64
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    renderer.pumpMeshCluster(streaming, mesh, {0, 1}, ref spent)
+    let classic = requestMeshCluster(loader, pack, first, MeshStreaming.CoarsePriority + 3, "Classic cut")
+    let other = loader.request({source: ref source, resource: "other", size: 1, priority: MeshStreaming.CoarsePriority + 2})
+    Swag.require(loader.stats().coalesced == 1 and loader.state(first.request) == .Queued and loader.state(second.request) == .Queued)
+
+    let unchanged = first.requested
+    first.priority = 34
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    Swag.require(first.requested == unchanged)
+
+    first.priority = 1
+    second.priority = 32
+    renderer.pumpMeshCluster(streaming, mesh, {0, 0}, ref spent)
+    renderer.pumpMeshCluster(streaming, mesh, {0, 1}, ref spent)
+    source.advance()
+    loader.pump(ref delivered)
+    Console.printf("cluster read after priority reversal: first %, second %\n", loader.state(first.request), loader.state(second.request))
+    Swag.require(loader.state(second.request) == .Reading and loader.state(first.request) == .Queued)
+
+    source.advance()
+    loader.pump(ref delivered)
+    Swag.require(loader.state(first.request) == .Reading and loader.state(classic) == .Reading and loader.state(other) == .Queued)
+    source.advance()
+    loader.pump(ref delivered)
+    Swag.require(loader.state(first.request) == .Ready and loader.state(classic) == .Ready and loader.state(other) == .Reading)
+}

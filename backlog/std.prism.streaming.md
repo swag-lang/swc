@@ -1103,37 +1103,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   documented progress cases.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
-
-- Tags: #bug #optim #concurrency #3d #streaming
-- Evidence: `pumpMeshCluster` passes the projected priority when
-  creating a request. It polls an existing request without
-  updating that priority, even when the next cut raises it.
-  Under I/O contention a newly important page can wait behind
-  pages whose current demand is lower.
-- Next: hold read slots busy, keep two sets of pages in the
-  residency plan and invert their demand. Apply the same
-  priority-change threshold used for classic mesh reads.
-- Done when: the loader reorders queued cluster reads for the new
-  demand while shared classic-cut consumers keep their own priority.
-- Related: std.prism.streaming.001, std.prism.geometry.006
-
-### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
-
-- Tags: #bug #memory #concurrency #3d #streaming
-- Evidence: the asynchronous cluster plan snapshots the space
-  left for pages, but validates only the hierarchy revision before
-  applying retirements. A zero-room trim plan can drop usable
-  pages after room has returned. An earlier permissive plan can
-  also publish a finished page after admission switches to zero
-  room, because publication precedes the room check.
-- Next: keep a cluster plan in flight while switching into and
-  out of trim. Revalidate its budget before retirement and
-  publication, and reclaim superseded transfers after their fence.
-- Done when: budget changes take effect at application, retained
-  pages survive an abandoned trim and already queued transfers
-  preserve correct ownership until they finish.
-
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
 - Tags: #bug #dataloss #robustness #archive #3d #streaming

@@ -223,7 +223,7 @@
 {
     let source =
         #raw """
-            union Shared { total: u32; values: [2] u32 }
+            union Shared { total: u32, values: [2] u32 }
             var calls, bounds: u32
             func provider(input: [..] const u32)->u64 fail
             {

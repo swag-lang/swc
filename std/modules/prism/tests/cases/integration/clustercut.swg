@@ -89,3 +89,113 @@ func exactMath(device: *const VulkanDevice)->bool
     Swag.require(widest * GpuClusterCut.GroupSize >= visited and widest > 1, "the groups of the view do not spread over workgroups")
     Console.printf("cluster cut of one view: % groups visited over up to % workgroups, % clusters drawn, the CPU's cut\n", visited, widest, cpuDrawn.count)
 }
+
+// Each branch can stand on its coarse page or replace it with its original
+// page. Replacing it when neither page is ready takes a chain of producers.
+func clusterChains(branches, depth: u32)->MeshClusterDag
+{
+    var dag: MeshClusterDag
+    let root = branches * depth
+    let bounds = Bounds{min: {-0.25, -0.25, -0.25}, max: {0.25, 0.25, 0.25}}
+    for group in root
+    {
+        let parent = Math.min(group + branches, root)
+        dag.groups.add({bounds: bounds, reach: bounds, firstChild: group, childCount: 1,
+                        firstParent: group, parentCount: 1})
+        dag.parents.add(parent)
+        dag.clusters.add({bounds: bounds, group: group, indexCount: 3,
+                          source: group < branches ? MeshPageCook.NoGroup : group - branches})
+    }
+
+    dag.groups.add({bounds: bounds, reach: bounds, firstChild: root, childCount: branches})
+    for branch in branches
+    {
+        dag.clusters.add({bounds: bounds, group: root, indexCount: 3, source: root - branches + branch, resident: true})
+    }
+
+    return dag
+}
+
+// Replay partial residency from both directions. The missing original pages
+// prune chains of otherwise refined groups across workgroups; every branch
+// must still select one resident page, with the CPU's final memberships.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    const Branches = 12_u32
+    const Depth    = 12_u32
+    var dag = clusterChains(Branches, Depth)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var tables: ClusterCutTables
+    defer tables.release(gpu)
+    var cut: GpuClusterCut
+    defer cut.release(gpu)
+    let dags: [1] *const MeshClusterDag = [ref dag]
+    expect tables.build(gpu, dags)
+
+    let eye        = Vector3{0, 0, 2}
+    let projection = Matrix4x4.createPerspective(1.2, 1, 0.01, 20)
+    let frustum    = Frustum3.fromMatrix(Matrix4x4.createLookAt(eye, {}, {0, 1, 0}).multiplied(projection))
+    let view       = MeshClusterView{frustum: frustum, transform: Matrix4x4.createIdentity(), eye: eye, pixels: 120, scale: 1, resident: true}
+    let record     = Shading.CutView.of(view, 0)
+    let records    = [record, record, record, record]
+    var gpuDrawn, cpuDrawn: Array!{u32}
+    var expected: Array!{f32}
+    var converged = 0_u32
+    for reverse in [false, true]
+    {
+        for branch in Branches
+        {
+            dag.clusters[branch].resident = reverse
+        }
+
+        for batch in 2_u32
+        {
+            for i in Branches / 2
+            {
+                let step = batch * (Branches / 2) + i
+                let branch = reverse ? Branches - step - 1 : step
+                dag.clusters[branch].resident = branch % 2 == 0
+            }
+
+            discard tables.setResidency(0, ref dag, [])
+            expect tables.upload(gpu)
+            dag.cut(ref expected, view)
+            cpuDrawn.clear()
+            discard dag.drawn(expected.toSlice(), frustum, ref cpuDrawn)
+            cpuDrawn.sort()
+            Swag.require(cpuDrawn.count == Branches)
+
+            // Different queue widths vary how adjacent groups share workgroups.
+            for views in [1_u32, cast(u32, records.count)]
+            {
+                expect cut.prepare(gpu, ref tables, 0, records[0 until views], [])
+                let output = readCut(gpu, ref cut, cut.constants.listBase + cut.constants.listCapacity * 2)
+                Swag.require(output[GpuClusterCut.VisitedWord] == dag.groups.count * views and output[GpuClusterCut.WidestWord] > 1)
+                Swag.require(output[0] == Branches * views)
+                converged += output[GpuClusterCut.PassesWord]
+                for index in views
+                {
+                    let resident = cut.refineOf(index) + expected.count
+                    for value, group in expected
+                    {
+                        Swag.require((output[resident + group] != 0) == (value > 0), "resident group differs from the CPU fixed point")
+                    }
+
+                    gpuDrawn.clear()
+                    for pair in output[0] where output[cut.constants.listBase + pair * 2] == index
+                    {
+                        gpuDrawn.add(output[cut.constants.listBase + pair * 2 + 1])
+                    }
+
+                    gpuDrawn.sort()
+                    Swag.require(gpuDrawn.toSlice() == cpuDrawn.toSlice(), "the resident cut lost or duplicated a branch")
+                }
+            }
+        }
+    }
+
+    Console.printf("cluster chains: % groups, % cuts needed the per-view convergence step\n", dag.groups.count, converged)
+}

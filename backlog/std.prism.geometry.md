@@ -931,27 +931,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   instructions with identical pyramids and draw results.
 - Related: std.prism.geometry.007, std.prism.shaders.063
 
-### std.prism.geometry.049 — Synchronize resident cluster-cut convergence within a dispatch
-
-- Tags: #bug #concurrency #gpu #3d
-- Evidence: a convergence pass reads the residency words of
-  neighboring producers and parents while their own lanes can
-  clear those words. The reads and writes are ordinary storage
-  buffer accesses. The later barriers order passes or workgroup
-  iterations, leaving the conflicting accesses within an
-  iteration unordered. The accelerated pass also writes a
-  shared removal flag from several lanes.
-- Next: use ordered snapshots for each iteration or a consistent
-  atomic access protocol for the residency words and removal flag.
-  Compare the GPU with the CPU cut on a chain of missing visible
-  children that needs more than three pruning passes.
-  Replay the same partial residency with different page arrival orders, workgroup
-  counts and repeated runs. Compare final membership with a serial fixed point for
-  each identical input snapshot and check shared boundaries for holes or overlap.
-- Done when: pruning reaches the same resident cut regardless of
-  lane scheduling, including cases spanning several workgroups.
-- Related: std.prism.geometry.006, std.prism.geometry.007
-
 ### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
 
 - Tags: #bug #conformance #rendering #3d
@@ -1384,7 +1363,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   exact fit and one excess item across simultaneous views. Stay within a declared byte
   cap, preserve complete parent or classic coverage and recover the reference cut after
   pressure clears without CPU synchronization or duplicate draws.
-- Related: std.prism.geometry.006, std.prism.geometry.047, std.prism.geometry.049,
+- Related: std.prism.geometry.006, std.prism.geometry.047,
   std.prism.geometry.078
 
 ### std.prism.geometry.111 — Reduce excess cluster reads during camera motion

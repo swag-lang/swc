@@ -338,10 +338,10 @@ func filterSumAverage(source, previous: [..] const u8, bytesPerPixel: u64)->s32
 
 func paethScalar(a, b, c: s32)->s32
 {
-    let p  = cast(s16, (a + b - c))
-    let pa = Math.abs(cast(s16, (p - a)))
-    let pb = Math.abs(cast(s16, (p - b)))
-    let pc = Math.abs(cast(s16, (p - c)))
+    let p  = a + b - c
+    let pa = Math.abs(p - a)
+    let pb = Math.abs(p - b)
+    let pc = Math.abs(p - c)
 
     if pa <= pb and pa <= pc
     {

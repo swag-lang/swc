@@ -26,25 +26,25 @@ With `.Gpu`, the operation can borrow an open [[Gpu.VulkanDevice]] or open one f
 It requires a hardware compute device. If the device is unavailable or the operation fails,
 the image keeps its input pixels.
 
-[[Pixel.Image.gamma]] and [[Pixel.Image.contrast]] also support
-a forced GPU call for straight RGBA8 and BGRA8 images. [[Pixel.Image.fade]] uses a table
-for each color channel. These operations share the native byte rounding and preserve alpha.
+[[Pixel.Image.gamma]], [[Pixel.Image.contrast]], [[Pixel.Image.lightness]] and [[Pixel.Image.fade]]
+accept GPU placement in every straight packed integer layout. The table maps preserve the
+native rounding and alpha. Fade can use a separate curve for each color channel.
 
 [[Pixel.Image.setAlpha]] and [[Pixel.Image.setChannel]] accept the same placement.
-Their packed GPU path preserves unselected bytes and uses the eager implementation's
-format-specific rounding for channel means.
+GPU channel edits support straight RGB, BGR, RGBA and BGRA byte layouts and straight
+RGB16 and RGBA16. Straight GrayAlpha8 and GrayAlpha16 support alpha writes. These paths preserve
+unselected samples and use the native rounding for channel means.
 
 [[Pixel.Image.applyKernel]] and [[Pixel.Image.withKernelApplied]] support the predefined
-3-by-3 and 5-by-5 kernels on straight RGBA8 and BGRA8. Both repeat the nearest pixel at the
-border and preserve the center alpha. On the GPU, signed and unnormalized kernels match
-the CPU exactly. Nonnegative normalized kernels weight colors by source alpha and stay
-within one color sample unit of the CPU. A fully transparent neighborhood preserves
-the center color.
+3-by-3 and 5-by-5 kernels on straight RGB8, BGR8, RGBA8 and BGRA8. They repeat the nearest
+pixel at the border and preserve center alpha. RGB8, BGR8 and signed or unnormalized kernels
+match the CPU exactly. Nonnegative normalized kernels with alpha weight colors by source alpha
+and stay within one color byte of the CPU. A fully transparent neighborhood keeps its center color.
 
 [[Pixel.Image.mix]] and [[Pixel.Image.mixed]] support Copy and SourceOver on straight RGBA8
-and BGRA8, including when the images use different byte orders. Their GPU path uses the
-same bottom-left placement and clipping as the eager calls. Copy and pixels outside the
-region match exactly. SourceOver matches CPU alpha exactly and stays within one color
+and BGRA8, including when the images use different byte orders. Copy also accepts any matching
+packed format and alpha association. The GPU uses the native bottom-left placement and clipping.
+Copy and pixels outside the region match exactly. SourceOver matches CPU alpha exactly and stays within one color
 sample unit of the CPU.
 
 [[Pixel.Image.colorize]] uses the same hue and saturation palette and byte rounding on
@@ -56,9 +56,9 @@ each source color onto the declared ground-to-foreground axis and multiplies tha
 coverage by the source alpha. The GPU uses native alpha cutoffs to match the CPU's
 byte rounding exactly.
 
-[[Pixel.Image.setTransparentColor]] supports RGBA8 and BGRA8 on the GPU. It uses the
-native conversion to straight alpha for premultiplied images, then assigns the new color
-to zero-alpha pixels. The result matches the CPU byte for byte.
+[[Pixel.Image.setTransparentColor]] supports RGBA8, BGRA8 and GrayAlpha8 in either alpha
+association, plus straight GrayAlpha16, RGBA16, RGBAF16 and RGBAF32. It performs native
+unassociation when needed and assigns the new color to zero-alpha pixels with exact bytes.
 
 [[Pixel.Image.fillGradient]] supports horizontal GPU gradients in every packed format by
 repeating one native row. Four-corner gradients on straight RGBA8 and BGRA8 use strict
@@ -78,21 +78,17 @@ The GPU also supports premultiplied channel changes, gray replication and alpha 
 to RGB. These paths preserve the CPU's byte rounding and color encoding.
 Straight RGB and RGBA can also convert between 8- and 16-bit integer storage. Straight gray can
 convert to 8- or 16-bit gray or RGB. These paths preserve alpha insertion and exact integer
-rounding. Premultiplied RGB reduction to gray and conversion from wider color to gray use CPU placement.
+rounding. Straight RGB to gray involving a 16-bit layout needs strict binary32 controls.
+Premultiplied RGB reduction to gray uses CPU placement.
 
-[[Pixel.Image.lightness]] accepts the placement for straight RGBA8 and BGRA8 and uses the
-same signed byte offset as the CPU. [[Pixel.Image.grayscale]] supports full conversion
-and fractional blends for those formats with the same byte weights and rounding as the CPU.
-Both operations preserve alpha. [[Pixel.Image.convertAlphaTo]] and [[Pixel.Image.convertedAlphaTo]]
-can change alpha association on RGBA8 and BGRA8 with the same byte rounding as the native conversion.
+[[Pixel.Image.grayscale]] supports full conversion and fractional blends on straight RGBA8 and
+BGRA8 with native byte weights and rounding. Alpha is preserved. [[Pixel.Image.convertAlphaTo]]
+and [[Pixel.Image.convertedAlphaTo]] change alpha association on RGBA8, BGRA8 and GrayAlpha8
+with the native byte rounding.
 
 [[Pixel.Image.fill]] and [[Pixel.Image.clear]] also accept placement for all packed image
 formats. Their GPU path uses the original color encoding and writes the new samples without
 uploading the existing image.
-
-The processor overloads of `Image.gamma`, `Image.contrast` and `Image.lightness` support
-all straight packed integer layouts. The device maps each color sample through the native
-adjustment table while alpha and metadata retain their values.
 
 The fallible overload of [[Pixel.Image.orient]] also accepts the placement. It can apply any
 EXIF orientation to packed images on the GPU, including the formats that store individual
@@ -772,6 +768,14 @@ settings in its metadata, as one record for each block of the document, tagged w
 to true color when the image has too many. `Quantized` approximates the image with the
 requested number of colors, including translucent ones, and spreads the error unless
 dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.
+
+[[Pixel.Png.encodeWithPlacement]] can apply the chosen scanline filters on a hardware GPU for
+noninterlaced direct Gray, GrayAlpha, RGB and RGBA at 8 or 16 bits. The CPU chooses the filters,
+compresses the residuals and writes PNG chunks and metadata. Auto and Cpu run the native encoder.
+
+```swag
+let encoded = try Png.encodeWithPlacement(image, {filterPlacement: .Gpu})
+```
 
 Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
 lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color

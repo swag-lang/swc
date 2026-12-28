@@ -504,6 +504,10 @@ ships; history lives in Git, not here.
   per read or replay. Tests cover every source and destination alpha pair, repeated blending,
   disposal, nonsequential reads, metadata-only probes, unsupported storage and restart after
   a strict failure following an already cached frame.
+- `Png.encodeWithPlacement` applies the native-selected row filters on the GPU for direct,
+  noninterlaced Gray, GrayAlpha, RGB and RGBA at 8 or 16 bits. Tests compare all five filters,
+  network byte order, encoded bytes, and native Auto without loading Vulkan. The CPU retains
+  filter scoring, Deflate and container writing. Other encode layouts use the native path.
 - Next: isolate dependent scanline prediction and disposal, and extend encoder stages. Extend animation
   composition to more storage formats with the same exact replay contract. The codec stage table in
   `std/modules/pixel/tests/image-processing-coverage.md` tracks

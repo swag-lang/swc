@@ -78,10 +78,10 @@ func refuseFirstRecording(device: VkDevice, info: maybe *const VkCommandPoolCrea
     Swag.require(native.result == .VK_ERROR_OUT_OF_HOST_MEMORY)
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "vkCreateCommandPool returned"))
     Swag.require(device.streamDone(completed) and not device.streamDone(failed) and not device.streamDone(skipped))
-    Threading.waitUntil("both unsubmitted transfers release their leases", func|ref renderer, ref released|()->bool
+    Threading.waitUntil("both unsubmitted transfers release their leases", func|ref renderer, ref released, device|()->bool
     {
         discard catch renderer.serviceStreaming()
-        return Swag.atomicLoad(ref released) == 2
+        return Swag.atomicLoad(ref released) == 2 and not device.hasTransferWork()
     })
     Swag.require(not device.hasTransferWork())
     Swag.require(not device.streamDone(failed) and not device.streamDone(skipped))

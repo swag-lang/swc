@@ -760,8 +760,11 @@ internal impl Renderer
         {
             let device: *VulkanDevice = vulkan
             let reclaim = profiler.beginJob("stream reclaim", streaming)
-            device.beginStreamingUploads()
-            profiler.endJob(reclaim)
+            scope
+            {
+                defer profiler.endJob(reclaim)
+                try device.beginStreamingUploads()
+            }
             device.setTransferCapture(.streamScheduler != null)
             defer
             {

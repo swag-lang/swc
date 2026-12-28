@@ -220,6 +220,13 @@ public func submitTransferWork(device: *VulkanDevice, work: *Swag.Work, run: fun
     work.submit(run, executor: ref device.streamExecutor)
 }
 
+// Queues work ahead of image jobs, so a test can hold their native destruction.
+#[Swag.NoDoc]
+public func submitImageWork(device: *VulkanDevice, work: *Swag.Work, run: func||())
+{
+    work.submit(run, executor: ref device.imageExecutor)
+}
+
 #[Swag.NoDoc]
 public func shaderSourcePaths(folder: string)->Array!{String} fail
 {

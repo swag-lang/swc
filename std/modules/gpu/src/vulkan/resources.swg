@@ -310,6 +310,7 @@ struct VulkanGarbage
     tableIndex:    u32
     preparedImage: bool
     afterUploads:  bool     // Released while upload commands that may use it were recorded: retires once they are submitted.
+    streaming:     bool     // Its reclamation contributes to streaming service and to the idle decision.
 }
 
 // Returns the Vulkan format of a texture format.
@@ -644,6 +645,12 @@ impl VulkanDevice
         var item = garbage
         item.retirement   = .retirement()
         item.afterUploads = .uploads != cast(VkCommandBuffer, 0)
+        item.streaming    = .memory.streaming or .captureTransfers or item.afterStream != 0 or item.preparedImage
+        if item.streaming
+        {
+            .streamGarbage += 1
+        }
+
         for allocation in item.allocations where not allocation.placed
         {
             .counters.retiringBytes += allocation.size
@@ -689,6 +696,7 @@ impl VulkanDevice
                 continue
             }
 
+            let streaming = .garbage[index].streaming
             if not all and .garbage[index].preparedImage
             {
                 if .imageRetirements.count >= PendingImageLimit
@@ -702,6 +710,11 @@ impl VulkanDevice
             else
             {
                 .destroyGarbage(ref .garbage[index])
+            }
+
+            if streaming
+            {
+                .streamGarbage -= 1
             }
 
             .garbage.removeAt(index)
@@ -803,38 +816,50 @@ impl VulkanDevice
         return {buffer: raw.buffer, allocation: raw.allocation, size: size}
     }
 
-    // Reclaims completed resources before admitting new streamed uploads. An idle staging
-    // buffer may be released after a denial, so a large earlier transfer cannot pin the pool.
-    public mtd beginStreamingUploads()
+    // Reclaims completed resources before admitting new streamed uploads.
+    //
+    // Submits recorded uploads if their completion is needed to reclaim resources. An idle
+    // staging buffer may be released after a budget denial to make space for the next transfer.
+    public mtd beginStreamingUploads() fail
     {
+        if .uploads != cast(VkCommandBuffer, 0)
+        {
+            for item in .garbage where item.afterUploads
+            {
+                try .flushUploads()
+                break
+            }
+        }
+
         .collectImagePreparations(false)
-        if .memory.budget
+        if .memory.budget or not .garbage.isEmpty() or not .imageRetirements.isEmpty()
         {
             .collect(false)
-            if .lastStreamingDenials != .memory.budgetDenials
-            {
-                .lastStreamingDenials = .memory.budgetDenials
-                .trimStreamStaging()
-                var index = 0_u64
-                while index < .chunks.count
-                {
-                    let chunk = ref .chunks[index]
-                    if chunk.active or chunk.used
-                    {
-                        index += 1
-                        continue
-                    }
-
-                    .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
-                    .memory.free(chunk.allocation)
-                    .chunks.removeAt(index)
-                }
-            }
         }
         else
         {
             .collectStreamTransfers()
             .collectRetiredProxyRecordings(false)
+        }
+
+        if .memory.budget and .lastStreamingDenials != .memory.budgetDenials
+        {
+            .lastStreamingDenials = .memory.budgetDenials
+            .trimStreamStaging()
+            var index = 0_u64
+            while index < .chunks.count
+            {
+                let chunk = ref .chunks[index]
+                if chunk.active or chunk.used
+                {
+                    index += 1
+                    continue
+                }
+
+                .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
+                .memory.free(chunk.allocation)
+                .chunks.removeAt(index)
+            }
         }
 
         .memory.streaming = true

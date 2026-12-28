@@ -239,6 +239,7 @@ struct VulkanDevice
     streamBatches:          Array!{maybe *VulkanStreamBatch}
     streamReleased:         Array!{maybe *VulkanStreamBatch}
     streamChunks:           Array!{VulkanStreamChunk}
+    streamGarbage:          u64            // Garbage belonging to streaming rather than draw-only work.
     chunks:                 Array!{VulkanChunk}
     garbage:                Array!{VulkanGarbage}
     readback:               VulkanChunk     // Host buffer of readTarget and readTexture.
@@ -282,8 +283,13 @@ impl VulkanDevice
         .streamDraft!.payloads.add(#move bytes)
     }
 
-    // Reports whether any background transfer or non-warmup proxy work remains.
-    mtd const hasTransferWork()->bool => not .streamBatches.isEmpty() or not .imagePreparations.isEmpty()
+    // Reports whether uploads or their deferred resource releases still need service.
+    mtd const hasTransferWork()->bool
+    {
+        return not .streamBatches.isEmpty() or not .streamReleased.isEmpty() or
+               not .imagePreparations.isEmpty() or not .imageRetirements.isEmpty() or
+               .streamGarbage != 0
+    }
 
     mtd const hasRetiringProxyWork()->bool
     {

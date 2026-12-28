@@ -1129,22 +1129,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   latency budget.
 - Related: std.prism.streaming.001, std.prism.streaming.026
 
-### std.prism.streaming.028 — Reclaim retired Vulkan resources during uncapped service-only streaming
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: with the default uncapped allocator,
-  `beginStreamingUploads` collects transfer tickets and proxy
-  recordings without running the general garbage collector.
-  Replaced textures and descriptors enter that collector's queue,
-  which can remain pending indefinitely when the client services
-  streaming without submitting a graphics frame.
-- Next: stream several replacements without rendering or waiting on
-  a graphics frame. Process completed retirements on the service
-  path and include genuinely pending retirement in its idle check.
-- Done when: texture memory and descriptor slots become reusable
-  after their fences while service still reaches idle.
-- Related: std.prism.streaming.003, std.prism.streaming.015
-
 ### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
 
 - Tags: #bug #memory #concurrency #3d #streaming
@@ -1568,7 +1552,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: staging shrinks after the burst without freeing
   blocks still referenced by transfers or reallocating on
   every steady-state upload.
-- Related: std.prism.streaming.027, std.prism.streaming.028
+- Related: std.prism.streaming.027
 
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 
@@ -1702,7 +1686,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and staging memory are released.
 - Done when: every eligible pack retires before service reports
   settled with no new render or asset requests.
-- Related: std.prism.streaming.028, std.prism.streaming.039
+- Related: std.prism.streaming.039
 
 ### std.prism.streaming.090 — Charge the residency delta of a recooked texture
 
@@ -1813,28 +1797,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   delivered geometry.
 - Related: std.prism.streaming.003
 
-
-### std.prism.streaming.104 — Retire completed transfer batches before service goes idle
-
-- Tags: #bug #memory #gpu #3d #streaming
-- Evidence: timeline completion removes the last Vulkan
-  transfer from the active list and queues lease and command
-  pool cleanup. Only a later collection deletes the batch
-  and releases its host copies and payload arrays. The idle
-  predicate ignores that release queue and can skip collection
-  even if the caller continues to service without drawing.
-- Next: block the cleanup worker after the final transfer
-  leaves the active list, then release it and continue with
-  service calls alone. Track the host payload retained by
-  the finished batch.
-  Stop draws after a final image replacement, cluster read and proxy build.
-  Exercise both memory cap modes. Observe pending callbacks, held request leases,
-  retired command buffers and deferred destruction until idle. Inject a failed
-  transfer and require the service caller to receive its error before reporting idle.
-- Done when: release work and host payloads retire without
-  another frame or scene teardown, and the renderer can
-  settle normally afterwards.
-- Related: std.prism.streaming.028, std.prism.streaming.088
 
 ### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
 
@@ -2069,21 +2031,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   or superseded allocations retire without publishing geometry.
 - Related: std.prism.streaming.003, std.prism.streaming.099
 
-### std.prism.streaming.134 — Reclaim retired streamed image memory before service goes idle
-
-- Tags: #bug #memory #gpu #image #3d #streaming
-- Evidence: Vulkan sends retired streamed images to an image worker
-  for native destruction. Their memory and descriptors are reclaimed
-  only during a subsequent collection. The service predicate omits
-  that second phase, including when a device memory cap is enabled.
-- Next: replace one streamed texture under a Vulkan cap, hold its
-  destruction worker and continue service without rendering. Release
-  the worker after the last upload and observe the memory commitment
-  and descriptor reclamation.
-- Done when: service remains available through final reclamation,
-  the committed bytes fall and the renderer can then settle.
-- Related: std.prism.streaming.028, std.prism.streaming.104
-
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
 - Tags: #optim #memory #3d #streaming
@@ -2114,7 +2061,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the opening trace records its streaming milestone
   promptly in both presentation paths and pending work does not
   produce an early milestone.
-- Related: std.prism.streaming.003, std.prism.streaming.104
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
 
@@ -2576,6 +2523,5 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   drawable representation during replacement. On integrated and discrete GPUs compare
   telemetry enabled and fallback modes. Separate cold runs from A/B/B/A runs with 120
   warm-up and 600 measured frames, fixed packs, trajectory, internal size and driver.
-- Related: std.prism.streaming.030, std.prism.streaming.074,
-  std.prism.streaming.104, std.prism.streaming.134, std.prism.streaming.166,
+- Related: std.prism.streaming.030, std.prism.streaming.074, std.prism.streaming.166,
   std.prism.streaming.173

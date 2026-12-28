@@ -238,6 +238,34 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     Swag.require(grid.gpuLights[1].shadow == Swag.U32.Max)
 }
 
+// The scarce shadow view follows the light with the larger projected contribution when it
+// enters the viewport. A broader, dimmer light retains its direct illumination.
+#test
+{
+    var world: RenderWorld
+    let position = Matrix4x4.createTranslation({0, 1, -4})
+    let broad = world.addLight({kind: .Spot, intensity: 1, range: 6}, position)
+    let bright = world.addLight({kind: .Spot, intensity: 200, range: 4}, Matrix4x4.createTranslation({1000, 1, -4}))
+    var grid: LightGrid
+    var maps: ShadowMaps
+    maps.atlasSize = 4096
+    let settings = ShadowSettings{localViews: 1}
+    let casters  = Bounds{min: {-30, -1, -30}, max: {30, 8, 30}}
+    let view     = gridView()
+
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, casters)
+    Swag.require(grid.gpuLights[grid.lightIndex(broad.slot)].shadow != Swag.U32.Max)
+
+    world.setLightTransform(bright, position)
+    grid.build(ref world, view)
+    maps.plan(ref grid, settings, casters)
+    let admitted = grid.gpuLights[grid.lightIndex(bright.slot)]
+    let omitted  = grid.gpuLights[grid.lightIndex(broad.slot)]
+    Swag.require(maps.viewCount == 1 and admitted.shadow != Swag.U32.Max)
+    Swag.require(omitted.shadow == Swag.U32.Max and omitted.intensity.x == 1)
+}
+
 // The shade is five centimeters in front of a bare bulb with no explicit range.
 // Increasing exposure must not clip the shade out of the shadow map.
 #test

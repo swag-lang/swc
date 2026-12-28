@@ -2237,12 +2237,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 ### std.prism.streaming.161 — Bound terrain catalogue growth during long journeys
 
 - Tags: #optim #memory #3d #streaming
-- Next: compare interleaved mounts with the contiguous route. Prototype retiring distant
-  catalogue ranges while preserving mesh handles and waiting for their last readers.
-  Measure reserved and retiring geometry, images and traced proxies independently.
+- Next: prototype retiring distant catalogue ranges while preserving mesh handles and
+  waiting for their last readers. Measure reserved and retiring geometry, images and
+  traced proxies independently.
 - Evidence: 32 contiguous 512 m regions with 1 m sampling retained at least 10.36 MiB of
-  CPU catalogue records after `clear`. One root stayed drawable at 105,792 geometry bytes
-  during the route and the start could be revisited.
+  CPU catalogue records after `clear`. Interleaving mounts in pairs added 43,648 B for mesh
+  mappings. Both routes drew one root at 105,792 geometry bytes and revisited the start.
   [Catalogue measurements](../bench/render-benchmark/reports/cooking.md#mounted-terrain-catalogues)
 - Done when: report permanent bytes per region and enforce a declared working-set bound.
   If growth exceeds it, retire distant catalogues after the last reader and remount on

@@ -1332,7 +1332,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   reflection, spray and caustics toggled independently. Report the water share of the
   whole-frame budget and keep software timing separate.
 - Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019,
-  std.prism.materials.021, std.prism.materials.027, std.prism.materials.037,
+  std.prism.materials.021, std.prism.materials.037,
   std.prism.validation.023, std.prism.validation.024
 
 ### std.prism.materials.021 — Scale the shoreline solve with active water
@@ -1373,10 +1373,13 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.023 — Preserve leaf coverage and shading across imported foliage levels
 
 - Tags: #test #validate #gpu #rendering #3d
-- Next: add an imported alpha-tested crown without authored distant meshes alongside the
-  jungle fixture's opaque two-sided leaves. Film a slow dolly and a grazing sun with wind
-  off, then on. Compare automatic levels, authored proxies and full geometry at equal
-  projected crown area. Sweep mip levels independently of geometric detail.
+- Evidence: at an alpha cutoff of 0.5, the masked crown's authored KTX2 has 72.5% covered texels
+  at 128×128, 62.5% at 4×4 and 100% at 2×2. The mip sweep can expose the texture contribution
+  before changing the geometry simplifier.
+- Next: use `forest.py --masked-crown --no-proxies` for the alpha-tested crown alongside the
+  opaque two-sided leaves. Film a slow dolly and a grazing sun with wind off, then on. Compare
+  automatic levels, authored proxies and full geometry at equal projected crown area.
+  Sweep mip levels independently of geometric detail.
 - Done when: the replay flags regressions against recorded per-distance tolerances for
   silhouette overlap, backlit transmission, shadow coverage and temporal flicker.
   Report shaded fragments per covered pixel and GPU time for camera and shadow passes.
@@ -1424,20 +1427,6 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   shadow depth, including cancellation and reload. The patch stops submitting detail
   work once its inputs settle.
 - Related: std.prism.geometry.099, std.prism.streaming.001, std.prism.validation.021
-
-### std.prism.materials.027 — Preserve small simulated waves at high elevations
-
-- Tags: #bug #test #gpu #rendering #3d
-- Next: pass 1,024 phases of a ±0.10 m sine through [writeTexels](../std/modules/prism/src/renderer/water/shallowwatertexture.swg)
-  at levels 0, 100, ±500, ±1,000 and ±2,000 m. Read back heights and slopes. Store
-  residual heights relative to an explicit grid datum and reconstruct consistently in
-  the surface, CPU elevation range, caustics and wetness. Vary the body's nominal level
-  independently and include dry neighbours.
-- Evidence: a Python f32-to-binary16 probe of absolute elevation gives five values at
-  100 m and one at 500 m. Subtracting the datum after sampling loses the wave.
-- Done when: keep RMS height error below 1 mm for this probe, preserve crest-to-trough
-  height and match the sea-level crossing sequence, wet marks and shading after translation.
-- Related: std.prism.materials.008, std.prism.materials.020, std.prism.validation.024
 
 ### std.prism.materials.028 — Match water normals to the blended shoreline position
 
@@ -1578,7 +1567,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   against the dense CPU and active tile paths. Avoid full-field readback per frame.
   Match depth, discharge, foam and wetness within recorded numerical tolerances through
   tile changes and delayed GPU completion.
-- Related: std.prism.materials.021, std.prism.validation.023, std.prism.materials.027
+- Related: std.prism.materials.021, std.prism.validation.023
 
 ### std.prism.materials.040 — Reduce the fixed cost of sparse material records
 

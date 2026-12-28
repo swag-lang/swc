@@ -181,6 +181,36 @@ private func scaled(factor: f32)->Array!{Vector4}
     Swag.require(pixels[Row + Edge] == Vector4{0.125, 0.25, 0.375, 0.5})
 }
 
+// Half-covered white carries half its linear light over an opaque black display background.
+#test
+{
+    const Width = 4_u32
+    let scene: [Width] Shading.F32x4 = [[0, 0, 0, 0], [0.25, 0.25, 0.25, 0.25], [0.5, 0.5, 0.5, 0.5], [1, 1, 1, 1]]
+    let encoded = [0.0_f32, 0.53709873, 0.73535698, 1.0]
+    for alpha in [0.0_f32, 1.0]
+    {
+        var trial: StageTrial
+        trial.addTexture(Width, 1, .Rgba32Float, scene)
+        let push = Shading.TonemapPush{background: [0, 0, 0, alpha], toneAndGrain: packToneAndGrain(.Clamp)}
+        trial.draw!{Shading.TonemapPush}({desc: Renderer.toneMapDesc(), width: Width, height: 1}, push, func(push, tables)
+        {
+            push.source  = tables[0]
+            push.sampler = tables[1]
+        })
+
+        let pixels = cast([*] const Vector4, trial.results[0].toSlice().buffer)
+        for i in Width
+        {
+            let coverage = scene[i].w
+            let expected = alpha == 1 ? encoded[i] : coverage
+            let observed = pixels[i]
+            Swag.require(Math.abs(observed.x - expected) < 0.0002)
+            Swag.require(observed.y == observed.x and observed.z == observed.x)
+            Swag.require(observed.w == Math.max(coverage, alpha))
+        }
+    }
+}
+
 // Grain changes the midtones each frame while preserving the luma of the flat field on average.
 #test
 {

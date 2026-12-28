@@ -86,6 +86,7 @@ struct ClusterPageChunk
     storage: Descriptor     // Its storage entry, through which the shaders read it.
     runs:    RunAllocator
     pages:   u32     // Pages placed in it.
+    bytes:   u64     // Buffer allocation, including guard words and backend padding.
 }
 
 // Where the pool placed one page: the run of words it takes in its chunk.
@@ -123,7 +124,9 @@ impl ClusterPagePlace
 // read the page that occupied the run before.
 struct ClusterPagePool
 {
-    chunks: Array!{ClusterPageChunk}
+    chunks:         Array!{ClusterPageChunk}
+    payloadBytes:   u64     // Placed pages, including pending transfers.
+    committedBytes: u64     // Allocations of the live chunk buffers.
 }
 
 impl ClusterPagePool
@@ -178,7 +181,7 @@ impl ClusterPagePool
             }
             else
             {
-                chunk.release(device)
+                .releaseChunk(device, chunk)
             }
         }
 
@@ -188,8 +191,9 @@ impl ClusterPagePool
             vulkan.holdTransferBytes(#move widened)
         }
 
-        chunk.pages  += 1
-        result.bytes = page.count
+        chunk.pages   += 1
+        result.bytes   = page.count
+        .payloadBytes += result.bytes
         return result
     }
 
@@ -204,9 +208,10 @@ impl ClusterPagePool
         let chunk = ref .chunks[place.chunk]
         chunk.runs.release(place.words)
         chunk.pages -= 1
+        .payloadBytes -= place.bytes
         if not chunk.pages
         {
-            chunk.release(device)
+            .releaseChunk(device, chunk)
         }
     }
 
@@ -220,6 +225,14 @@ impl ClusterPagePool
         }
 
         .chunks.clear()
+        .payloadBytes   = 0
+        .committedBytes = 0
+    }
+
+    private mtd releaseChunk(device: IDevice, chunk: *ClusterPageChunk)
+    {
+        .committedBytes -= chunk.bytes
+        chunk.release(device)
     }
 
     // Creates a chunk, in the place of a released one when there is one, and returns its number.
@@ -233,11 +246,19 @@ impl ClusterPagePool
         }
 
         // The shaders read the pages from storage; a device without storage buffers draws no cluster.
+        let desc = BufferDesc{size: cast(u64, ChunkWords + SpareWords) * 4, usage: .Storage | .Index}
         var chunk: ClusterPageChunk
         defer #fail chunk.release(device)
-        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords + SpareWords) * 4, usage: .Storage | .Index}, [])
+        chunk.bytes   = desc.size
+        if device is VulkanDevice
+        {
+            chunk.bytes = (try device.bufferMemory(desc)).size
+        }
+
+        chunk.words   = try device.createBuffer(desc, [])
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
         chunk.runs    = RunAllocator.create(ChunkWords)
+        .committedBytes += chunk.bytes
         if number == .chunks.count
         {
             .chunks.add(#move chunk)
@@ -261,5 +282,6 @@ impl ClusterPageChunk
         .words   = {}
         .runs.free.clear()
         .pages = 0
+        .bytes = 0
     }
 }

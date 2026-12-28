@@ -930,19 +930,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Tags: #bug #memory #gpu #3d #streaming
 - Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
-  The mesh residency budget and statistics count page payloads instead.
+  The mesh residency budget counts page payloads.
   A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
   while contributing only 4 KiB to the budget.
 - Fixed: a failed first write now releases its empty chunk. Under a 32 MiB
   Vulkan device budget, the failed chunk held 8,388,624 bytes before the fix.
   After GPU retirement it now holds zero, and another buffer of the same size fits.
-- Next: track committed and payload bytes separately, charge allocations
-  at chunk creation and compare low-budget churn across several partially
-  occupied chunks.
-  After filling 100 chunks, leave one 4 KiB page in each by selective eviction.
-  Reconcile 400 KiB of payload with 800 MiB of chunk capacity, four guard words per
-  chunk and the underlying Vulkan allocations. Compare repacking with natural reuse
-  including the temporary duplicate, patched references and last reader of each range.
+- Measured: `Renderer.memoryReport` exposes occupied page bytes and live buffer
+  allocations separately. On Lavapipe, one 4 KiB page in each of 100 chunks
+  kept 838,862,400 bytes of buffer allocations for 409,600 bytes of pages,
+  including four guard words per chunk. Vulkan held 1 GiB across its allocator
+  blocks at that point. Filling a free run committed no new buffer, and a
+  relocation replay copied all 400 KiB into one additional 8 MiB chunk before
+  releasing the old ones.
+- Next: charge chunk allocations against mesh admission, compare low-budget
+  churn, and carry the relocation through live page references. Check the
+  temporary duplicate and the last readers before reclaiming old ranges.
 - Done when: the budget reflects actual allocations, failed placements
   leave no empty allocations, and residency still preserves fallback
   geometry under the existing mandatory-tail rules.

@@ -82,6 +82,8 @@ struct ResidentCompute
     generation:         u64
     maxBuffers:         u32
     trace:              maybe *ComputeCommandTrace
+    measureGpu:         bool
+    timer:              ComputeTimestampSample
 }
 
 impl ResidentCompute
@@ -93,8 +95,9 @@ impl ResidentCompute
     // the complete command list before releasing it, including on failure. The submission stage
     // has one successful submission while its ticket is pending, or zero when submission fails.
     // Waiting updates that snapshot in place. Copy the trace to retain it across another recording.
+    // Set measureGpu with a trace to time the submission. Its timing remains pending until wait.
     mtd open(device: IDevice, maxPasses = 128_u32, maxAccessesPerPass = 16_u32, maxBuffers = 64_u32,
-             trace: maybe *ComputeCommandTrace = null) fail
+             trace: maybe *ComputeCommandTrace = null, measureGpu = false) fail
         where .device keeps device
         where .context keeps device
         where .trace keeps trace
@@ -111,9 +114,10 @@ impl ResidentCompute
         .maxBuffers = maxBuffers
         .generation = generation
         .trace = trace
+        .measureGpu = measureGpu
         if let report = trace
         {
-            report.setup(device.features())
+            report.setup(device.features(), .measureGpu)
         }
     }
 
@@ -237,7 +241,7 @@ impl ResidentCompute
     {
         if let report = .trace where not .commands.isEmpty()
         {
-            report.setup((unwrap .device).features())
+            report.setup((unwrap .device).features(), .measureGpu)
         }
         .clearRecording()
     }
@@ -268,8 +272,10 @@ impl ResidentCompute
             .ticket = {}
             if let report = .trace
             {
+                .timer.read(device, report)
                 report.advance(.Complete)
             }
+            .timer.release(device)
         }
     }
 
@@ -329,6 +335,7 @@ impl ResidentCompute
         {
             if let device = .device
             {
+                .timer.release(device)
                 for storage in .buffers
                 {
                     storage.release(device)
@@ -409,7 +416,7 @@ private impl ResidentCompute
     {
         if let report = .trace where .commands.isEmpty()
         {
-            report.setup(device.features())
+            report.setup(device.features(), .measureGpu)
         }
     }
 
@@ -428,15 +435,17 @@ private impl ResidentCompute
         }
         .tracker.restore(ref .commands)
         defer .clearRecording()
+        defer #fail .timer.release(device)
         if let report = .trace
         {
             report.capture(ref .commands)
             report.advance(.Submission)
-        }
-        .ticket = try device.submit({lists: [ref .commands]})
-        if let report = .trace
-        {
+            .ticket = try .timer.submit(device, ref .commands, report)
             report.advance(.Submission, submissions: 1)
+        }
+        else
+        {
+            .ticket = try device.submit({lists: [ref .commands]})
         }
         return .ticket
     }

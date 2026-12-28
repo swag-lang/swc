@@ -117,8 +117,13 @@ The shared GPU architecture and its validation are documented in the [GPU design
   checks distinguish dependencies from unrelated reads and verify that pipeline reuse preserves each
   dispatch's source. A resident observation transitions directly from shader write to copy source,
   reducing the tested three-kernel readback from seven to six barriers with one copy and wait.
-- Next: include execution timings when timestamps are supported and expose trace inspection through
-  typed Core.Commands operations.
+- `ComputeContext` and `ResidentCompute` can opt in to device timing with `measureGpu: true` and
+  a trace. Two queries bracket the existing Vulkan submission. The duration is read after the
+  usual wait and uses the actual graphics queue's timestamp width and period. The trace separates
+  unsupported, pending and unmeasurable cases. Tests cover wraparound, cleanup on failure and
+  Vulkan software execution. Default submissions emit no timestamp commands.
+- Next: expose trace inspection and timing through typed Core.Commands operations and record
+  measured durations on integrated and discrete hardware.
 - For deterministic fixtures compare native CPU with SoftGpu running the emitted SPIR-V and with physical
   Vulkan. Report first differing index or pixel, channel, inputs, expected and actual values, tolerance
   and seed. Never report a software ICD as hardware. Keep no-driver tests mandatory in the normal

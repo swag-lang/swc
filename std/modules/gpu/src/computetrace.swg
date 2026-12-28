@@ -73,7 +73,7 @@ struct ComputeBufferCopyTrace
 // Counts include omitted details and describe recorded commands, including rejected submissions.
 // Command indices refer to the recorded list and may start above zero for a context writing to
 // a caller's list. Resource handles identify commands without retaining resources.
-// Timestamp capabilities describe the device; capturing a trace adds no timestamp commands.
+// Timestamp commands are recorded only when the submission's owner opts into device timing.
 struct ComputeCommandTrace
 {
     public readonly
@@ -82,6 +82,7 @@ struct ComputeCommandTrace
         deviceIdentity:  String
         capabilities:    ComputeTraceCapabilities
         stage:           ComputeDispatchStage
+        timing:          ComputeTiming
         kernels:         Array!{ComputeKernelTrace}
         transitions:     Array!{ComputeBarrierTrace}
         bufferCopies:    Array!{ComputeBufferCopyTrace}
@@ -98,9 +99,10 @@ struct ComputeCommandTrace
 
 internal impl ComputeCommandTrace
 {
-    mtd setup(features: DeviceFeatures)
+    mtd setup(features: DeviceFeatures, measureGpu = false)
     {
         deref me = {device: String.from(features.name), deviceIdentity: String.from(features.identity),
+                       timing: ComputeTiming.snapshot(measureGpu ? .Unsubmitted : .Disabled),
                        capabilities: {maxDispatchGroups: features.maxDispatchGroups, maxPushConstantBytes: features.maxPushConstantBytes,
                                       maxStorageBufferBytes: features.maxStorageBufferBytes, float32Rte: features.float32Rte,
                                       float32DenormPreserve: features.float32DenormPreserve,
@@ -108,6 +110,11 @@ internal impl ComputeCommandTrace
                                       shaderInt64: features.shaderInt64, bufferInt64Atomics: features.bufferInt64Atomics,
                                       sharedInt64Atomics: features.sharedInt64Atomics, timestamps: features.timestamps,
                                       calibratedTimestamps: features.calibratedTimestamps}}
+    }
+
+    mtd setTiming(state: ComputeTimingState, elapsedNs: u64 = 0, timestampWrites: u32 = 0)
+    {
+        .timing = ComputeTiming.snapshot(state, elapsedNs, .timing.timestampWrites + timestampWrites)
     }
 
     mtd addKernel(shader: *const Swag.ShaderCode, extent, groups: [3] u32,

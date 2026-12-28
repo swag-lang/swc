@@ -93,6 +93,7 @@ struct ComputeContext
     pipelines: Array!{ComputePipelineEntry}
     counters:  ComputeContextStats
     trace:     maybe *ComputeDispatchTrace
+    measureGpu: bool
 }
 
 impl ComputeContext
@@ -106,8 +107,9 @@ impl ComputeContext
     // Borrows a device until [[Gpu.ComputeContext.close]].
     //
     // An optional trace must live through close. Each dispatch replaces it after shader binding.
-    // The trace owns its strings and remains available after close. Tracing adds no GPU commands.
-    mtd open(device: IDevice, trace: maybe *ComputeDispatchTrace = null) fail
+    // The trace owns its strings and remains available after close. Set measureGpu with a trace
+    // to time the synchronous helpers' submissions. Recording into a caller's list adds no queries.
+    mtd open(device: IDevice, trace: maybe *ComputeDispatchTrace = null, measureGpu = false) fail
         where .device keeps device
         where .trace keeps trace
     {
@@ -123,6 +125,7 @@ impl ComputeContext
 
         .device = device
         .trace  = trace
+        .measureGpu = measureGpu
         if let result = trace
         {
             deref result = {}
@@ -502,19 +505,29 @@ private impl ComputeContext
         }
         commands.barrier(Barrier.ofBuffer(buffer, .ShaderWrite, .CopySource))
         commands.copyBuffer(buffer, 0, readback, 0, size)
+        var timer: ComputeTimestampSample
+        defer timer.release(device)
+        var ticket: SubmitTicket
         if let trace = .trace
         {
             trace.stage = .Submission
             trace.commands.capture(ref commands)
             trace.barriers = trace.commands.barriers
             trace.copies   = trace.commands.copies
+            ticket = try timer.submit(device, ref commands, ref trace.commands)
         }
-
-        let ticket = try device.submit({lists: [ref commands]})
+        else
+        {
+            ticket = try device.submit({lists: [ref commands]})
+        }
         .counters.submissions += 1
         .counters.waits += 1
         .traceStage(.Wait)
         try device.wait(ticket)
+        if let trace = .trace
+        {
+            timer.read(device, ref trace.commands)
+        }
         .traceStage(.Readback)
         try device.invalidateBuffer(readback, 0, size)
         let returned = try device.mapBuffer(readback)
@@ -533,7 +546,7 @@ private impl ComputeContext
         {
             let features = device.features()
             trace.device = features.name
-            trace.commands.setup(features)
+            trace.commands.setup(features, .measureGpu)
         }
         return start
     }

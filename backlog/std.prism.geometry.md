@@ -1177,9 +1177,9 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 ### std.prism.geometry.100 — Keep relief continuous across terrain patch edges
 
 - Tags: #test #investigate #gpu #rendering #3d
-- Next: light four adjacent patches at grazing incidence. Sweep the shared corner across
-  region boundaries, mixed refinement factors and different morph phases. Compare edge
-  height, normals and shadow profiles with a continuous reference and visualize skirts.
+- Next: light four adjacent patches at grazing incidence and sweep the shared corner
+  across region boundaries and morph phases. Compare screen coverage and shadow profiles
+  with a continuous reference. Visualize skirts and the band where relief fades.
 - Evidence: [terrainEdgeWeight](../std/modules/prism/src/renderer/terrain/shaders/terraintessellation.swg)
   attenuates material relief over four dense steps. On a 32 m tile at factor four the
   first 25 cm stay flat and full relief starts at 1 m. Check for a visible grid.

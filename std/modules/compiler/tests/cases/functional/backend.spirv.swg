@@ -173,7 +173,12 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             }
         """)
     Swag.require(report.count(.Any) == 1 and report.count(.All) == 1)
-    Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+    Swag.require(report.shaders[0].statistics.wordAccesses != 0)
+    let strides = numbersOf(ref report.shaders[0], .ArrayStride)
+    for stride in strides
+    {
+        Swag.require(stride != 12)
+    }
 }
 
 // An index into a table of constants, a local array and push constants.

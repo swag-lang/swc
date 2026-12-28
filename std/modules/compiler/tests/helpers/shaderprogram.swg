@@ -129,8 +129,9 @@ func lowerShaderText(text: string)->ShaderReport
 
 private func requireValid(shader: *const SpirvShader)
 {
-    const Validator = "/usr/bin/spirv-val"
-    if not File.exists(Validator)
+    let configured = Env.variable("SWAG_SPIRV_VAL")
+    let validator  = configured.count ? configured.toString() : "/usr/bin/spirv-val"
+    if not File.exists(validator)
     {
         return
     }
@@ -138,7 +139,7 @@ private func requireValid(shader: *const SpirvShader)
     let root = Env.getSpecialDirectory(Env.SpecialDirectory.Temp)
     let file = Path.combine(root.toString(), Format.toString("swag_shader_%.spv", Guid64.random()).toString())
     discard expect File.writeAllBytes(file.toString(), Swag.makeSlice(cast(*const u8, shader.words.storage()), shader.words.count * 4))
-    let process = expect Env.runProcess(Validator, ["--target-env", "vulkan1.3", "--scalar-block-layout", file.toString()])
+    let process = expect Env.runProcess(validator, ["--target-env", "vulkan1.3", file.toString()])
     expect File.delete(file.toString())
     Swag.require(process.exitCode() == 0, shader.name.toString())
 }

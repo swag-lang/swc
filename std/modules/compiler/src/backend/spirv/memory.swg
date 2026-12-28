@@ -257,7 +257,7 @@ impl SpirvMemory
         let layout  = .layouts[element]
         if layout.kind != .Structure or
            layout.size > size * MaxUnused or
-           not .isWhole(element) or
+           not .isWhole(element) or not .validBufferElement(element) or
            .module.device.resources[place.index].kind == .CoherentBuffer or
            .recordAt(place)
         {
@@ -841,30 +841,53 @@ private impl SpirvMemory
         return .constants
     }
 
-    // Uses base alignment for a typed block. A scalar word block also works on devices that do
-    // not enable scalar block layout, and keeps Swag's packed byte offsets unchanged.
-    mtd const validBlockLayout(layout: u32)->bool
+    // A runtime array of buffer elements must preserve the host stride as well as member offsets.
+    mtd const validBufferElement(layout: u32)->bool
+    {
+        return .layouts[layout].size % .blockAlignment(layout) == 0 and .validBlockLayout(layout)
+    }
+
+    // Checks a typed block against Vulkan's relaxed layout rules. A vector member can start at
+    // scalar alignment when it fits inside one 16-byte region. Arrays and structures still need
+    // their base alignment, including each array stride.
+    mtd const validBlockLayout(layout: u32, at: u64 = 0)->bool
     {
         let it = .layouts[layout]
+        if not .canDeclare(layout) or it.kind == .Ray
+        {
+            return false
+        }
+
         switch it.kind
         {
+        case .Vector:
+            let width = sizeOf(it.type)
+            return at % width == 0 and (it.size <= 16 ? at % 16 + it.size <= 16 : at % 16 == 0)
+
         case .Array:
-            return it.stride % .blockAlignment(it.element) == 0 and .validBlockLayout(it.element)
+            let alignment = .blockAlignment(it.element)
+            return at % alignment == 0 and it.stride % alignment == 0 and .validBlockLayout(it.element, at)
+
         case .Structure:
+            if at % .blockAlignment(layout) != 0
+            {
+                return false
+            }
+
             for i in it.count
             {
                 let member = .module!.device.members[it.first + i]
-                if member.offset % .blockAlignment(member.layout) != 0 or not .validBlockLayout(member.layout)
+                if .canDeclare(member.layout) and not .validBlockLayout(member.layout, at + member.offset)
                 {
                     return false
                 }
             }
 
         default:
-            break
+            return at % .blockAlignment(layout) == 0
         }
 
-        return .canDeclare(layout)
+        return true
     }
 
     mtd const blockAlignment(layout: u32)->u32
@@ -880,7 +903,11 @@ private impl SpirvMemory
             var alignment = 4_u32
             for i in it.count
             {
-                alignment = Math.max(alignment, .blockAlignment(.module!.device.members[it.first + i].layout))
+                let member = .module!.device.members[it.first + i]
+                if .canDeclare(member.layout)
+                {
+                    alignment = Math.max(alignment, .blockAlignment(member.layout))
+                }
             }
 
             return alignment
@@ -919,7 +946,7 @@ private impl SpirvMemory
 
         case .Resource:
             let layout = .module!.device.resources[place.index].layout
-            return .canDeclare(layout) ? .followPath(.views[.viewOf(place.index, layout)].list, place, type, false) : {}
+            return .validBufferElement(layout) ? .followPath(.views[.viewOf(place.index, layout)].list, place, type, false) : {}
 
         default:
             return {}

@@ -174,6 +174,7 @@ internal struct GeometryUploadRetirement
     sequence: u64
     bytes:    u64
     page:     ClusterPagePlace
+    whole:    bool
 }
 
 internal impl MeshTransfer
@@ -402,6 +403,7 @@ internal struct MeshStreaming
     transferDevice:  maybe IDevice
     transfer:        MeshTransfer     // One large delivery reserves its buffers across frames.
     reservedBytes:   u64              // Submitted or retiring geometry that is not counted as resident.
+    reservedWholeBytes:   u64              // Of those bytes, primitives uploaded whole.
     retiredUploads:  Array!{GeometryUploadRetirement}
     delivered:       Array!{Streaming.Request}
     byPrimitive:     Array!{u32}     // Streamed primitive of each renderer primitive, `NotStreamed` for the others.
@@ -617,6 +619,7 @@ internal impl MeshStreaming
         .bytes           = 0
         .wholeBytes      = 0
         .reservedBytes   = 0
+        .reservedWholeBytes   = 0
         .retiredUploads.clear()
         .hasClusters     = false
         .clusterRevision += 1
@@ -1039,8 +1042,11 @@ internal impl MeshStreaming
         {
             if .transfer.sequence
             {
-                .reservedBytes += .transfer.buffers.bytes
-                .retiredUploads.add({sequence: .transfer.sequence, bytes: .transfer.buffers.bytes})
+                let bytes = .transfer.buffers.bytes
+                let whole = .transfer.level == Whole
+                .reservedBytes += bytes
+                .reservedWholeBytes += whole ? bytes : 0
+                .retiredUploads.add({sequence: .transfer.sequence, bytes: bytes, whole: whole})
             }
 
             .transfer.release()
@@ -1048,7 +1054,8 @@ internal impl MeshStreaming
 
         if mesh and mesh.uploadSequence and mesh.uploadRequest == request
         {
-            .retiredUploads.add({sequence: mesh.uploadSequence, bytes: mesh.uploadBuffers.bytes})
+            .retiredUploads.add({sequence: mesh.uploadSequence, bytes: mesh.uploadBuffers.bytes,
+                                 whole: mesh.uploadLevel == Whole})
             mesh.uploadBuffers.release(unwrap .transferDevice)
             mesh.uploadRequest  = {}
             mesh.uploadSequence = 0
@@ -2886,6 +2893,7 @@ internal impl Renderer
             }
 
             streaming.reservedBytes -= upload.bytes
+            streaming.reservedWholeBytes -= upload.whole ? upload.bytes : 0
         }
 
         streaming.retiredUploads.resize(kept)
@@ -2980,6 +2988,7 @@ internal impl Renderer
 
                 let buffers = mesh.uploadBuffers
                 streaming.reservedBytes -= buffers.bytes
+                streaming.reservedWholeBytes -= level == MeshStreaming.Whole ? buffers.bytes : 0
                 mesh.uploadBuffers  = {}
                 mesh.uploadSequence = 0
                 mesh.uploadRequest  = {}
@@ -3057,6 +3066,7 @@ internal impl Renderer
             mesh.uploadLevel         = level
             mesh.uploadSequence      = vulkan.transferSequence()
             streaming.reservedBytes += buffers.bytes
+            streaming.reservedWholeBytes += level == MeshStreaming.Whole ? buffers.bytes : 0
             return {}
         }
 

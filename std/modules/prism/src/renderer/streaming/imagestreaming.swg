@@ -217,6 +217,7 @@ internal struct StreamedImage
     dropTo:         u32                    // First level kept by the evictions of the current frame.
     handoffRefs:    u32                    // Hidden cells waiting for the first drawable data.
     residentBytes:  u64                    // GPU bytes its textures hold.
+    residentWhole:  bool                   // Whether its last accounting counted the whole chain as fixed.
     raisedFrame:    u64                    // Frame of its last raise: among equal priorities, the oldest drops first.
 }
 
@@ -252,6 +253,7 @@ internal struct ImageStreaming
     viewDemandOnly:    bool                        // A view batch requests finer mips only for its measured demand.
     frame:             u64                         // Frames pumped since creation.
     residentBytes:     u64                         // GPU bytes the textures of every image hold.
+    wholeResidentBytes: u64                         // Bytes of the images delivered as whole chains.
     evictable:         u64                         // Of them, those of levels finer than their image's target.
     uses:              Array!{ImageUse}            // Streamed images each scene material reads, material by material.
     useFirst:          Array!{u32}                 // First of `uses` of each scene material, then their count.
@@ -391,6 +393,7 @@ internal impl ImageStreaming
         .changes           = 0
         .evicted           = 0
         .residentBytes     = 0
+        .wholeResidentBytes = 0
         .evictable         = 0
         .mappedUploadBytes = 0
     }
@@ -1295,14 +1298,13 @@ internal impl Renderer
             }
 
             .swapImageTextures(index, placeholders)
-            streaming.residentBytes -= image.residentBytes
-            streaming.changes       += 1
+            streaming.changes += 1
         }
 
-        image.residentBytes = 0
-        image.resident      = image.levels.levelCount
-        image.target        = image.tailFirst
-        image.formatKnown   = false
+        image.resident    = image.levels.levelCount
+        image.target      = image.tailFirst
+        image.formatKnown = false
+        streaming.account(image)
     }
 
     // Starts streaming the images the importer left in their files and gives each a one-texel

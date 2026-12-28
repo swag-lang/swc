@@ -203,3 +203,102 @@ func refuseGeometrySubmit(_: VkQueue, _: u32, _: maybe [*] const VkSubmitInfo2, 
         }
     }
 }
+
+// Whole geometry stays outside the detail share throughout an upload and a
+// cancellation. Publication moves the charge to resident storage once.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 48, 0.025)
+    let eager = expect Scene.load(path.toString())
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref eager.meshes[0].primitives[0]
+    let streams   = GeometryStreams.build(primitive)
+    let geometry  = streams.view(primitive.indices.toSlice())
+    let head      = geometryHead(primitive, streams)
+    var bytes: Array!{u8}
+    encodeGeometry(ref bytes, head, geometry)
+    let source = bytes.toSlice()
+    let loadedBytes = geometry.byteCount()
+    Swag.require(loadedBytes > MeshStreaming.MinUploadBytes)
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    for partial in [true, false]
+    {
+        var renderer = expect Renderer.create(device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let mesh      = ref streaming.meshes[0]
+        let request   = streaming.loader.request({decode: func|source|(context: *Streaming.DecodeContext)
+        {
+            context.output.add(source)
+        }})
+        streaming.loader.waitFor(request)
+        mesh.request = request
+        streaming.owners.add(request.id(), 0)
+        let delivery = MeshDelivery{0, MeshStreaming.Whole, request}
+        renderer.setMeshUploadBudget(partial ? 1 : loadedBytes)
+
+        var gate = Sync.Event.create()
+        var worker: Swag.Work
+        Gpu.Diagnostics.submitTransferWork(device, ref worker, func|ref gate|() { gate.wait() })
+        defer
+        {
+            device.setTransferCapture(false)
+            gate.signal()
+            worker.wait()
+            device.drainStreamTransfers()
+        }
+
+        device.setTransferCapture(true)
+        var spent = 0_u64
+        expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+        let sequence = device.latestTransferSequence()
+        device.sealStreamBatch()
+        Swag.require(sequence != 0 and not device.streamDone(sequence))
+        Swag.require(renderer.meshResidentBytes() == 0 and renderer.meshAdmissionBytes() == loadedBytes)
+        Swag.require((streaming.transfer.progress != 0) == partial)
+        Swag.require(streaming.reservedWholeBytes == (partial ? 0 : loadedBytes))
+
+        var memory = DeviceMemory{heapCount: 1, measured: true}
+        memory.heaps[0] = {size: 4 * 1024 * 1024, budget: 4 * 1024 * 1024, usage: loadedBytes, deviceLocal: true}
+        renderer.applyDeviceMemory(memory, settle: false)
+        let pending = renderer.memoryReport()
+        Swag.require(pending.meshFixed == 0 and pending.budgetBase.mesh == loadedBytes)
+
+        if partial
+        {
+            streaming.forget(request)
+            mesh.request = {}
+            renderer.collectRetiredMeshUploads(streaming, device)
+            renderer.applyDeviceMemory(memory, settle: false)
+            Swag.require(renderer.memoryReport().budgetBase.mesh == loadedBytes and streaming.reservedWholeBytes == loadedBytes)
+        }
+
+        gate.signal()
+        Threading.waitUntil("the whole geometry transfer completes", func|device, sequence|()->bool
+        {
+            device.collectStreamTransfers()
+            return device.streamDone(sequence)
+        })
+
+        if partial
+        {
+            renderer.collectRetiredMeshUploads(streaming, device)
+            memory.heaps[0].usage = 0
+        }
+        else
+        {
+            spent = 0
+            expect renderer.writeDelivery(streaming, delivery, ref spent, baseOnly: false)
+        }
+
+        renderer.applyDeviceMemory(memory, settle: false)
+        let settled = renderer.memoryReport()
+        let fixed = partial ? 0 : loadedBytes
+        Swag.require(settled.meshFixed == fixed and settled.budgetBase.mesh == fixed)
+        Swag.require(renderer.meshAdmissionBytes() == fixed and streaming.reservedWholeBytes == 0)
+    }
+}

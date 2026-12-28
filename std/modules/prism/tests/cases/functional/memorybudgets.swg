@@ -416,6 +416,67 @@ func localMemory(size, budget, usage: u64)->DeviceMemory
     Swag.require(report.meshBudget == 1504 * MiB and report.imageBudget == StreamingBudgets.MinImage)
 }
 
+// A scene that holds most of device memory leaves the same room for detail
+// whether its fixed bytes come from eager assets or whole streamed assets.
+#test
+{
+    const SceneBytes = 3 * GiB
+    let memory   = localMemory(4 * GiB, 4 * GiB, SceneBytes)
+    let expected = StreamingBudgets.fromDevice(memory, 0)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    for mode in 4
+    {
+        var renderer = expect Renderer.create(gpu, {quality: .Reference})
+        switch mode
+        {
+        case 0:
+            renderer.eagerMeshBytes = SceneBytes
+        case 1:
+            renderer.uploadedTextureBytes = SceneBytes
+        case 2:
+            let meshes = renderer.ensureMeshStreaming()
+            meshes.wholeBytes = SceneBytes
+        case 3:
+            let images = ImageStreaming.create({}, null, false)
+            renderer.imageStreaming = images
+            images.residentBytes = SceneBytes
+            images.wholeResidentBytes = SceneBytes
+        }
+
+        let geometry  = mode == 0 or mode == 2 ? SceneBytes : 0
+        let imageBase = mode == 3 ? SceneBytes : 0
+        renderer.applyDeviceMemory(memory, settle: false)
+        var report = renderer.memoryReport()
+        Swag.require(report.streamingShare == 512 * MiB, "fixed scene storage was credited to the streaming share")
+        Swag.require(report.meshBudget == expected.mesh + geometry and report.imageBudget == expected.image + imageBase)
+        Swag.require(report.meshFixed == geometry and report.imageFixed == SceneBytes - geometry)
+        Swag.require(report.budgetBase.mesh == geometry and report.budgetBase.image == imageBase)
+
+        // A manual budget including its own fixed assets leaves room only for detail.
+        renderer.setMeshMemoryBudget(geometry + 480 * MiB)
+        renderer.applyDeviceMemory(memory, settle: false)
+        report = renderer.memoryReport()
+        Swag.require(report.imageBudget == imageBase + 32 * MiB and report.manualOvercommit == 0)
+        renderer.setImageMemoryBudget(imageBase + 48 * MiB)
+        Swag.require(renderer.memoryReport().manualOvercommit == 16 * MiB)
+
+        // With no memory left, a fresh automatic budget still covers the fixed floor.
+        var full = memory
+        full.heaps[0].usage += 1 * GiB
+        renderer.meshBudgetSet = false
+        renderer.imageBudgetSet = false
+        renderer.applyDeviceMemory(full, settle: true)
+        report = renderer.memoryReport()
+        Swag.require(report.streamingShare == 0 and report.meshBudget == geometry and report.imageBudget == imageBase)
+
+        renderer.releaseScene()
+        renderer.applyDeviceMemory(localMemory(4 * GiB, 4 * GiB, 0), settle: false)
+        report = renderer.memoryReport()
+        Swag.require(report.meshFixed == 0 and report.imageFixed == 0 and report.streamingShare == 3584 * MiB)
+    }
+}
+
 // Each budget warns on its own key and severity, in the order they were first raised; a warning
 // raised again keeps its place and its revision unless its message changes.
 #test

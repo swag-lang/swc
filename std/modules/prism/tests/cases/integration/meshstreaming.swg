@@ -8,9 +8,15 @@ func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Pri
 {
     var world: Prism.RenderWorld
     world.extract(scene)
+    return drawFrames(gpu, renderer, ref world, camera, target, count)
+}
+
+// Draws consecutive frames of the same world, preserving the view's history.
+func drawFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, count: u32)->Pixel.Image
+{
     for _ in count
     {
-        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
     }
 
     return expect Prism.readTarget(gpu, target)
@@ -320,12 +326,12 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     renderer.setMeshLevelFade(4, .Frames)
     renderer.setMeshLevelError(0)
     drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Prism.Renderer)->bool => renderer.meshStreamingStats().residentLevels == renderer.meshStreamingStats().levels)
-    let fine = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    let fine = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
 
     // Toward the coarsest level: a quarter, a half, three quarters, then the coarsest alone.
     renderer.setMeshLevelError(1e6)
-    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
-    let middle = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    discard drawFrames(gpu, ref renderer, ref world, camera, target, 1)
+    let middle = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
     var stats  = renderer.meshStreamingStats()
     Swag.require(stats.fading == 1, "the change of level did not crossfade")
 
@@ -342,19 +348,19 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     swap(ref transition.shown, ref transition.target)
     transition.progress = 1 - transition.progress
     transition.frame    = renderer.levelFades.frame + 1
-    requireSameFrame(middle, drawFrames(gpu, ref renderer, ref scene, camera, target, 1))
+    requireSameFrame(middle, drawFrames(gpu, ref renderer, ref world, camera, target, 1))
     deref transition = original
     transition.frame = renderer.levelFades.frame
 
-    discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
-    let coarse = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
+    discard drawFrames(gpu, ref renderer, ref world, camera, target, 1)
+    let coarse = drawFrames(gpu, ref renderer, ref world, camera, target, 1)
     Swag.require(renderer.meshStreamingStats().fading == 0)
 
     var alone = streamingRenderer(gpu, ref scene, directory.toString())
     alone.setMeshLevelFade(0)
     alone.setMeshLevelError(1e6)
     drawMeshesUntil(ref alone, ref world, camera, target, func(_: *Prism.Renderer)->bool => true)
-    requireSameFrame(coarse, drawFrames(gpu, ref alone, ref scene, camera, target, 1))
+    requireSameFrame(coarse, drawFrames(gpu, ref alone, ref world, camera, target, 1))
 
     // Where the levels differ, the middle frame shows one of them at each pixel, each about half.
     var fromFine   = 0_u32

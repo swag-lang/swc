@@ -1310,6 +1310,40 @@ func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first:
     Swag.require((expect File.readAllBytes(detail)).toSlice() == mipData.toSlice())
 }
 
+// A whole decoded image consumes fixed storage until its source is deactivated.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path = Path.combine(directory, "whole.png")
+    let pixels = checkerAlpha(17, 4)
+    discard expect File.writeAllBytes(path.toString(), expect pixels.encode("whole.png"))
+    var scene = texturedSquare({})
+    addImageFile(ref scene, path)
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
+
+    renderer.followDeviceMemory(settle: false)
+    let bytes = renderer.imageStreamingStats().resident
+    let resident = renderer.memoryReport()
+    Swag.require(bytes > 0 and resident.imageFixed == bytes and resident.budgetBase.image == bytes)
+
+    renderer.setImageStreamingActive(0, false)
+    renderer.followDeviceMemory(settle: false)
+    let released = renderer.memoryReport()
+    Swag.require(released.imageResident == 0 and released.imageFixed == 0 and released.budgetBase.image == 0)
+}
+
 // A renderer without a streaming thread also stops asking for service once its images and meshes hold what they need, and asks
 // again when a budget or a priority changes.
 #test

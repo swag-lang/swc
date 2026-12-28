@@ -1087,27 +1087,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.061
 
-### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
-
-- Tags: #optim #startup #image #3d #streaming
-- Evidence: the texture planner ranks each image by its next
-  missing mip, but read admission can use the remaining quota
-  on finer mips from that same image before visiting the next
-  one. Under the 48-request cap, twelve textures with a tail
-  and three fine reads each can leave four other textures
-  without even a tail request in the same service pass.
-- Next: start with sixteen textures whose headers are ready and
-  prefetch with enough memory for them all. Give the ranked
-  tails a turn before admitting fine reads in both the mapped
-  pack and ordinary read paths.
-- Next: Measure time until every visible material has a drawable tail during a cold teleport.
-  Repeat with one large foreground atlas and hundreds of small cards, then reverse camera motion
-  before reads complete. Track starvation, wasted I/O and delay to first conforming detail.
-- Done when: the first pass reserves a tail read for each
-  eligible texture in the fixture, then uses the remaining
-  admission slots for detail.
-- Related: std.prism.streaming.050
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Tags: #optim #3d #streaming

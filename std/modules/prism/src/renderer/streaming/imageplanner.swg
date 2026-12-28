@@ -69,7 +69,9 @@ struct ImagePlanner
     viewDemandOnly: bool     // Whether the plan requested finer mips only for measured demand.
     planning:       bool
     mapped:         Array!{u32}
+    mappedTails:    Array!{u32}     // Bases offered before any mapped detail during prefetch.
     nextMapped:     u64     // Resume a scan cut short by refused leases.
+    nextMappedTail: u64
     drops:          Array!{u32}
     uploads:        Array!{StreamingUpload}
     baseReady:      bool
@@ -299,14 +301,64 @@ impl ImageStreaming
             }
 
             Slice.sort(images.keys.toSlice())
-            for key in images.keys
+            if images.viewDemandOnly
             {
-                let index = cast(u32, key & 0xFFFF_FFFF)
-                images.requestLevels(ref images.images[index], index)
+                images.requestRankedLevels(.All)
+            }
+            else
+            {
+                images.requestRankedLevels(.Tails)
+                images.requestRankedLevels(.Detail)
             }
 
             profiler?.endJob(requests)
         })
+    }
+
+    private mtd requestRankedLevels(phase: ImageReadPhase)
+    {
+        for key in .keys
+        {
+            let index = cast(u32, key & 0xFFFF_FFFF)
+            .requestLevels(ref .images[index], index, phase)
+        }
+    }
+
+    mtd admitMappedLevels(indices: [..] const u32, resume: *u64, phase: ImageReadPhase)
+    {
+        if not indices.count
+        {
+            deref resume = 0
+            return
+        }
+
+        let count = indices.count
+        let first = deref resume % count
+        let refusals = .requestAttempts - .requestsMade
+        var visited = 0_u64
+        for offset in Math.min(count, cast(u64, ImageRequestAttemptsPerFrame))
+        {
+            if not .canRequestImages()
+            {
+                break
+            }
+
+            let image = ref .images[indices[(first + offset) % count]]
+            if image.stage == .Levels
+            {
+                .requestLevels(image, phase: phase)
+            }
+
+            visited += 1
+        }
+
+        if visited
+        {
+            // Resume the admission scan after refusals. A tail pass can use the entire cap
+            // before a detail pass starts, in which case that pass keeps its earlier position.
+            let refused = .requestAttempts - .requestsMade > refusals
+            deref resume = refused and visited < count ? (first + visited) % count : 0
+        }
     }
 
     mtd buildPlan(planner: *ImagePlanner, memoryBudget, uploadBudget: u64)
@@ -320,6 +372,7 @@ impl ImageStreaming
         planner.viewDemandOnly = .viewDemandOnly
         defer planner.planning = false
         planner.mapped.clear()
+        planner.mappedTails.clear()
         planner.drops.clear()
         planner.abandoned.clear()
         for index in .active.items
@@ -437,6 +490,7 @@ impl Renderer
         }
 
         omitEdited(ref planner.mapped, ref edited)
+        omitEdited(ref planner.mappedTails, ref edited)
         omitEdited(ref planner.drops, ref edited)
         var kept = 0_u64
         planner.baseReady = false
@@ -493,35 +547,15 @@ impl Renderer
             let stream = images
             stream.loader.batch(func|stream, planner|()
             {
-                let count = planner.mapped.count
-                let first = planner.nextMapped % count
-                var visited = 0_u64
-                for offset in Math.min(count, cast(u64, ImageStreaming.ImageRequestAttemptsPerFrame))
-                {
-                    if not stream.canRequestImages()
-                    {
-                        break
-                    }
-
-                    let index = planner.mapped[(first + offset) % count]
-                    let image = ref stream.images[index]
-                    if image.stage == .Levels
-                    {
-                        stream.requestLevels(image)
-                    }
-
-                    visited += 1
-                }
-
-                // Under normal admission the next pass starts with the most urgent image.
-                // Keep moving through the ready set when the earlier leases do not fit.
-                let refused = stream.requestsMade < stream.requestAttempts
-                planner.nextMapped = refused and visited < count ? (first + visited) % count : 0
+                stream.admitMappedLevels(planner.mappedTails.toSlice(), ref planner.nextMappedTail, .Tails)
+                let phase = planner.viewDemandOnly ? ImageReadPhase.All : ImageReadPhase.Detail
+                stream.admitMappedLevels(planner.mapped.toSlice(), ref planner.nextMapped, phase)
             })
         }
         else
         {
             planner.nextMapped = 0
+            planner.nextMappedTail = 0
         }
 
         images.dropsPending = try .publishImageDrops(images, planner.drops.toSlice())

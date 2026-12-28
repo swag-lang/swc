@@ -386,7 +386,7 @@ private func pivotDateLabel(stored: string, format: u32, formats: *const CellFor
         return String.from(stored.count == 19 and Utf8.endsWith(stored, "T00:00:00") ? stored[until 10] : stored)
     }
 
-    let serial = catch pivotDateNumber(stored, formats.date1904) { return String.from(stored); }
+    let serial = catch pivotDateNumber(stored, formats.date1904) { return String.from(stored) }
     return formats.formatId(generalNumber(serial), format).text
 }
 
@@ -431,7 +431,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
                     return {}
                 }
 
-                pageField = catch StrConv.toU32(token.attribute("fld") orelse "") { return {}; }
+                pageField = catch StrConv.toU32(token.attribute("fld") orelse "") { return {} }
                 savedItem = catch StrConv.toU32(token.attribute("item") orelse "") orelse Swag.U32.Max
                 if pageField >= fields.count
                 {
@@ -440,7 +440,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
             }
             else if rowFields and token.isElement("field")
             {
-                let field = catch StrConv.toU32(token.attribute("x") orelse "") { return {}; }
+                let field = catch StrConv.toU32(token.attribute("x") orelse "") { return {} }
                 if rowCount >= 2 or field >= fields.count
                 {
                     return {}
@@ -458,7 +458,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
             }
             else if colItems and token.isElement("i")
             {
-                let measure = catch StrConv.toU32(token.attribute("i") orelse "0") { return {}; }
+                let measure = catch StrConv.toU32(token.attribute("i") orelse "0") { return {} }
                 let kind    = token.attribute("t") orelse "data"
                 if measure != colCount or (kind != "data" and (kind != "grand" or colCount != 0))
                 {
@@ -470,7 +470,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
             }
             else if token.isElement("dataField")
             {
-                let field = catch StrConv.toU32(token.attribute("fld") orelse "") { return {}; }
+                let field = catch StrConv.toU32(token.attribute("fld") orelse "") { return {} }
                 let kind  = pivotMeasureKind(token.attribute("subtotal") orelse "sum")
                 if field >= fields.count or kind == .Unknown
                 {
@@ -574,7 +574,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
 
     for ref measure in result.measures
     {
-        measure.shared = catch readPivotSharedValues(cache, measure.field, formats.date1904) { return {}; }
+        measure.shared = catch readPivotSharedValues(cache, measure.field, formats.date1904) { return {} }
     }
 
     result.date1904 = formats.date1904

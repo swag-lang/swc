@@ -200,7 +200,7 @@ namespace compiler226
 namespace compiler257
 {
     //
-    func test1()->s32 { return 666; }
+    func test1()->s32 { return 666 }
 
     #test
     {
@@ -263,8 +263,8 @@ namespace compiler284
 namespace compiler307
 {
     //
-    func toto()->bool { return true; }
-    func toto1()->bool { return true; }
+    func toto()->bool { return true }
+    func toto1()->bool { return true }
 
     #test
     {

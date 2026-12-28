@@ -136,7 +136,7 @@ func resultOver(index: u64)->u32
     return 0
 }
 
-func observes(value: u32) { discard value; }
+func observes(value: u32) { discard value }
 
 func ofGlobal(index: u64)->u32
 {
@@ -149,7 +149,7 @@ func ofGlobal(index: u64)->u32
     return 0
 }
 
-private func shrinks(list: *List) { list.count = 0; }
+private func shrinks(list: *List) { list.count = 0 }
 
 func afterPrivate(index: u64)->u32
 {
@@ -166,7 +166,7 @@ func afterPrivate(index: u64)->u32
 func inAClosure(index: u64)->u32
 {
     var list = made(4)
-    let cut = func|ref list|() { list.count = 0; }
+    let cut = func|ref list|() { list.count = 0 }
     if index < list.count
     {
         cut()
@@ -231,7 +231,7 @@ func copied(a: *const List, index: u64)->u32
 func forgetsWhatAClosureWrites(value: u32)->u32
 {
     var total = value
-    let clear = func|ref total|() { total = 0; }
+    let clear = func|ref total|() { total = 0 }
     if total != 0
     {
         clear()

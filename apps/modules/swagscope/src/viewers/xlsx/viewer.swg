@@ -1160,7 +1160,10 @@ private impl Panel
             let option = Format.toString("address: %", query)
             let target = catch .cellDestination(query)
             {
-                let named = catch .definedCellDestination(query) { return; }
+                let named = catch .definedCellDestination(query)
+                {
+                    return
+                }
                 let first = named.first
                 let last  = named.last
                 let index = named.sheet

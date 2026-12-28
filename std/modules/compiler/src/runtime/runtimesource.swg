@@ -7,20 +7,20 @@ const LinuxSystemText = #raw """
 
     namespace System
     {
-    func write(descriptor: s32, text: [*] const u8, count: u64)->s64;
-    func exit(code: s32);
-    func open(path: [*] const u8, flags, mode: s32)->s64;
-    func read(descriptor: s32, buffer: u64, count: u64)->s64;
-    func close(descriptor: s32)->s64;
-    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
-    func unmap(address, size: u64)->s64;
-    func action(signal: s32, new, old, size: u64)->s64;
-    func protect(address, size: u64, protection: s32)->s64;
-    func alternate(new, old: u64)->s64;
-    func leave();
-    func identity()->s32;
-    func send(process, signal: s32)->s64;
-    func pause()->s64;
+    func write(descriptor: s32, text: [*] const u8, count: u64)->s64
+    func exit(code: s32)
+    func open(path: [*] const u8, flags, mode: s32)->s64
+    func read(descriptor: s32, buffer: u64, count: u64)->s64
+    func close(descriptor: s32)->s64
+    func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64
+    func unmap(address, size: u64)->s64
+    func action(signal: s32, new, old, size: u64)->s64
+    func protect(address, size: u64, protection: s32)->s64
+    func alternate(new, old: u64)->s64
+    func leave()
+    func identity()->s32
+    func send(process, signal: s32)->s64
+    func pause()->s64
     }
 
     """
@@ -79,9 +79,15 @@ const LinuxText = #raw """
     const Page = 4096_u64
 
     let memory = System.map(0, StackSize + Page, 0, 0x22, -1, 0)
-    if memory <= 0 { return; }
+    if memory <= 0
+    {
+        return
+    }
     let stack = cast(u64, memory) + Page
-    if System.protect(stack, StackSize, 3) != 0 { return; }
+    if System.protect(stack, StackSize, 3) != 0
+    {
+        return
+    }
     deref cast(*u64, stack) = StackMark
     var given: [3] u64 = [stack, 0, StackSize]
     var known: [3] u64
@@ -116,7 +122,7 @@ const LinuxText = #raw """
     for signal in [11, 7, 8]
     {
     var known: [4] u64
-    if System.action(signal, 0, cast(u64, ref known[0]), 8) != 0 { continue; }
+    if System.action(signal, 0, cast(u64, ref known[0]), 8) != 0 { continue }
     known[1] |= OnStack
     discard System.action(signal, cast(u64, ref known[0]), 0, 8)
     }
@@ -220,14 +226,14 @@ const WindowsSystemText = #raw """
 
     namespace Kernel
     {
-    func GetStdHandle(which: u32)->u64;
-    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32;
-    func ExitProcess(code: u32);
-    func GetCommandLineW()->[*] const u16;
-    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64;
-    func VirtualFree(address, size: u64, kind: u32)->s32;
-    func SetThreadStackGuarantee(size: *u32)->s32;
-    func SetUnhandledExceptionFilter(filter: u64)->u64;
+    func GetStdHandle(which: u32)->u64
+    func WriteFile(file: u64, text: [*] const u8, count: u32, written: *u32, overlapped: u64)->s32
+    func ExitProcess(code: u32)
+    func GetCommandLineW()->[*] const u16
+    func VirtualAlloc(address, size: u64, kind, protection: u32)->u64
+    func VirtualFree(address, size: u64, kind: u32)->s32
+    func SetThreadStackGuarantee(size: *u32)->s32
+    func SetUnhandledExceptionFilter(filter: u64)->u64
     }
 
     """
@@ -746,9 +752,15 @@ const NativeText = #raw """
     func choose(list: [*] const u8, size: u64)
     {
     let count = Host.__ReadArguments(0, 0, 0)
-    if count == 0 { return; }
+    if count == 0
+    {
+        return
+    }
     let memory = Host.__ReserveMemory(0, count)
-    if memory == 0 { return; }
+    if memory == 0
+    {
+        return
+    }
     discard Host.__ReadArguments(0, memory, count)
     var at = memory
     while at < memory + count
@@ -911,7 +923,10 @@ const NativeText = #raw """
     // Ends the test that runs, which stops the process: the next ones could wait for what it holds.
     func abandon()
     {
-    if not isRunning { return; }
+    if not isRunning
+    {
+        return
+    }
     hasFailed = 1
     end()
     writeTally()

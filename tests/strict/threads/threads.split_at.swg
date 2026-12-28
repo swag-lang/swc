@@ -117,7 +117,7 @@ func usesLentSide() fail
     let cut    = Swag.splitAt(values, 8)
     let before = cut.before
     var group:  Swag.TaskGroup
-    group.spawn(func|before|() { setFirst(before); })
+    group.spawn(func|before|() { setFirst(before) })
     before[1] = 2     // swc-expected-error {{strict_err_lent_storage}}
     try group.join()
 }
@@ -130,7 +130,7 @@ func tasksOfEachRun() fail
     {
         let cut   = Swag.splitAt(values, index * 8)     // swc-expected-error {{strict_err_lent_storage}}
         let after = cut.after
-        group.spawn(func|after|() { setFirst(after); })     // swc-expected-error {{strict_err_shared_write}}
+        group.spawn(func|after|() { setFirst(after) })     // swc-expected-error {{strict_err_shared_write}}
     }
 
     try group.join()
@@ -202,8 +202,8 @@ func taskOfEachSide() fail
     let before = cut.before
     let after  = cut.after
     var group:  Swag.TaskGroup
-    group.spawn(func|before|() { setFirst(before); })
+    group.spawn(func|before|() { setFirst(before) })
     after[1] = 2
-    group.spawn(func|after|() { setFirst(after); })
+    group.spawn(func|after|() { setFirst(after) })
     try group.join()
 }

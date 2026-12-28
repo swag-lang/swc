@@ -407,7 +407,7 @@ impl ViewerWindow
         switch id
         {
         case TabCommands.Select:
-            let tab = catch StrConv.toU64(argument) { return true; }
+            let tab = catch StrConv.toU64(argument) { return true }
             if tab
             {
                 workspace.selectScene(tab - 1)

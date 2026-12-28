@@ -203,7 +203,7 @@ public impl Keyboard
 
         if button
         {
-            let context    = catch LinuxDesktop.ensure() { return false; }
+            let context    = catch LinuxDesktop.ensure() { return false }
             let connection = unwrap context.connection
             var pointer: maybe *Linux.xcb_query_pointer_reply_t
             #[Swag.Trusted("The display is open while the program runs, and the library reads only what the request says")]

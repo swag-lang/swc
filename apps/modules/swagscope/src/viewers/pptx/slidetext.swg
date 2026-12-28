@@ -335,8 +335,14 @@ impl SlideText
     {
         func readPictureExtent(token: *const Package.Token, width, height: *u32)
         {
-            let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }
-            let cy = catch StrConv.toU64(token.attribute("cy") orelse "") { return; }
+            let cx = catch StrConv.toU64(token.attribute("cx") orelse "")
+            {
+                return
+            }
+            let cy = catch StrConv.toU64(token.attribute("cy") orelse "")
+            {
+                return
+            }
             if cx >= 9525 and cy >= 9525 and cx <= 39_014_400 and cy <= 39_014_400
             {
                 deref width  = cast(u32, (cx + 4762) / 9525)

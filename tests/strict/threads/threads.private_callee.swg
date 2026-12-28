@@ -71,7 +71,7 @@ impl Source
     {
         output[0] = 1
         let target = .other
-        let action = func|target|() { target.count += 1; }
+        let action = func|target|() { target.count += 1 }
         action()
     }
 
@@ -111,7 +111,7 @@ public impl Source
     }
 }
 
-func add(counter: *Counter) { counter.count += 1; }
+func add(counter: *Counter) { counter.count += 1 }
 
 func writesTheSharedCounter(source: *const Source, pixels: [..] u32)
 {
@@ -171,7 +171,7 @@ func callsAPublicOne(source: *const Source, pixels: [..] u32)
 func writesTheSourceMeanwhile(source: *const Source, pixels: [..] u32)
 {
     var group: Swag.TaskGroup
-    group.spawn(func|source|() { source.other.count += 1; })
+    group.spawn(func|source|() { source.other.count += 1 })
     source.copyRow(pixels)     // swc-expected-error {{strict_err_lent_storage}}
     catch group.join()
 }

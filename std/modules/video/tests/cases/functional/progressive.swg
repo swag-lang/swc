@@ -13,7 +13,7 @@ struct LongFile
 
 impl LongFile
 {
-    mtd opDrop() { discard catch File.delete(.path); }
+    mtd opDrop() { discard catch File.delete(.path) }
 }
 
 // Repeats a fixture until the reader calls it long, then adds `tail`.

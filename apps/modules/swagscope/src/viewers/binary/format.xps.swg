@@ -503,7 +503,9 @@ func reportXpsPackage(fileName: string, size: u64, report: *Report, previews: *A
         return
     }
 
-    let archive = catch Archive.Zip.load(fileName) { report.note(texts.xps_InvalidPackage); return; }
+    let archive = catch Archive.Zip.load(fileName) { report.note(texts.xps_InvalidPackage)
+        return
+    }
     if archive.entries.count > XpsMemberLimit
     {
         report.note(texts.xps_InspectionLimit)

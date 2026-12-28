@@ -19,7 +19,7 @@ func readInAChild(values: [..] const u32)->u64 fail
 {
     var sum = 0_u64
     var group: Swag.TaskGroup
-    group.spawn(func|ref sum|() { sum = 1; })
+    group.spawn(func|ref sum|() { sum = 1 })
     parallel for |values, reduce sum with +| index in values.count     // swc-expected-error {{strict_err_shared_write}}
     {
         sum += values[index]

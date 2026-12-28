@@ -283,7 +283,7 @@ impl IActionUI for ActionFile
 
         case .OpenRecent:
             var options: RecentFileOptions
-            discard catch Commands.parse(ref options, cxt.arguments) { return true; }
+            discard catch Commands.parse(ref options, cxt.arguments) { return true }
             main.openRecentFile(options.path)
             return true
 

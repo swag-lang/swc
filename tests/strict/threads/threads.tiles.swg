@@ -56,7 +56,7 @@ func givesOneOfTwo(pixels: [..] u32)
     parallel for |tiles| index in tiles.count()
     {
         var tile = tiles[index]
-        if index == 2 { tile = tiles[0]; }
+        if index == 2 { tile = tiles[0] }
         fills(tile, 1)     // swc-expected-error {{strict_err_shared_write}}
     }
 }
@@ -86,8 +86,8 @@ func givesItToTwoTasks(pixels: [..] u32)
     let tiles = Swag.tilesOf(pixels, 16, 4, 4)
     let tile  = tiles[0]
     var group: Swag.TaskGroup
-    group.spawn(func|tile|() { fills(tile, 1); })
-    group.spawn(func|tile|() { fills(tile, 2); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|tile|() { fills(tile, 1) })
+    group.spawn(func|tile|() { fills(tile, 2) })     // swc-expected-error {{strict_err_shared_write}}
     catch group.join()
 }
 

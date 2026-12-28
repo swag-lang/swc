@@ -19,6 +19,6 @@ struct SpecSlice
 
 impl SpecSlice
 {
-    mtd opCount()->u64 { return 2; }
-    mtd opSlice(low: u64, up: u64)->[..] s32 { return Swag.makeSlice(ref .values[low], (up + 1) - low); }
+    mtd opCount()->u64 { return 2 }
+    mtd opSlice(low: u64, up: u64)->[..] s32 { return Swag.makeSlice(ref .values[low], (up + 1) - low) }
 }

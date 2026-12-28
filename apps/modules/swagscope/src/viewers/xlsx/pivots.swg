@@ -304,7 +304,7 @@ private func readPivotGroups(scan: *Package.Scanner, first, last: u32)->Array!{P
         }
 
         let kind     = token.attribute("t") orelse "data"
-        let repeated = catch StrConv.toU32(token.attribute("r") orelse "0") { return {}; }
+        let repeated = catch StrConv.toU32(token.attribute("r") orelse "0") { return {} }
         var item     = 0_u32
         if not token.empty
         {
@@ -319,7 +319,7 @@ private func readPivotGroups(scan: *Package.Scanner, first, last: u32)->Array!{P
 
                 if not read and next.kind == .Start and next.isElement("x")
                 {
-                    item = catch StrConv.toU32(next.attribute("v") orelse "0") { return {}; }
+                    item = catch StrConv.toU32(next.attribute("v") orelse "0") { return {} }
                     read = true
                 }
             }
@@ -416,7 +416,7 @@ private func readPivotColumns(source: string, fields: [..] const String, pivot: 
                     return {}
                 }
 
-                field = catch StrConv.toU32(token.attribute("x") orelse "") { return {}; }
+                field = catch StrConv.toU32(token.attribute("x") orelse "") { return {} }
                 if field >= fields.count
                 {
                     return {}
@@ -1250,12 +1250,12 @@ func readWorksheetPivots(parts: *const Package.PartReader, sheetPath: string, fo
             break
         }
 
-        let source     = catch parts.text(link.path, limit: 2 * 1024 * 1024) { continue; }
+        let source     = catch parts.text(link.path, limit: 2 * 1024 * 1024) { continue }
         let cacheLinks = catch parts.relationships(link.path) orelse {}
         let cachePath  = Package.relationshipPath(cacheLinks.toSlice(), "/pivotCacheDefinition")
         let cache      = cachePath.isEmpty() ? String{} : catch parts.text(cachePath, limit: 4 * 1024 * 1024) orelse String{}
         let fields     = readPivotFields(cache)
-        var pivot      = catch readSavedPivot(source, fields.toSlice()) { continue; }
+        var pivot      = catch readSavedPivot(source, fields.toSlice()) { continue }
         if not pivot.groups.isEmpty()
         {
             let recordsLinks = catch parts.relationships(cachePath) orelse {}

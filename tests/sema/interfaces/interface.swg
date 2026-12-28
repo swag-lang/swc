@@ -11,7 +11,7 @@ impl I for A
 {
     mtd A()->s32
     {
-        return 0;
+        return 0
     }
 }
 

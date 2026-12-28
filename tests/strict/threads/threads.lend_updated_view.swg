@@ -28,7 +28,7 @@ func ofAnInnerOwner() fail
         let name = String.from("ab")
         text = name.toString()
         text = same(text)
-        group.spawn(func|text|() { discard text.count + #wrap 1; })     // swc-expected-error {{strict_err_escaping_view}}
+        group.spawn(func|text|() { discard text.count + #wrap 1 })     // swc-expected-error {{strict_err_escaping_view}}
     }
 
     try group.join()
@@ -41,7 +41,7 @@ func updatedBefore() fail
     var text = name.toString()
     text = same(text)
     var group: Swag.TaskGroup
-    group.spawn(func|text|() { discard text.count + #wrap 1; })
+    group.spawn(func|text|() { discard text.count + #wrap 1 })
     try group.join()
 }
 
@@ -51,7 +51,7 @@ func updatedAfter() fail
     let name = String.from("ab")
     var text = name.toString()
     var group: Swag.TaskGroup
-    group.spawn(func|text|() { discard text.count + #wrap 1; })
+    group.spawn(func|text|() { discard text.count + #wrap 1 })
     try group.join()
     text = same(text)
     discard text.count
@@ -64,6 +64,6 @@ func updatedInAStruct() fail
     var shown = Shown{name.toString()}
     shows(ref shown, shown.text)
     var group: Swag.TaskGroup
-    group.spawn(func|shown|() { discard shown.text.count + #wrap 1; })
+    group.spawn(func|shown|() { discard shown.text.count + #wrap 1 })
     try group.join()
 }

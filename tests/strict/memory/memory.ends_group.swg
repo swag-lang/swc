@@ -177,5 +177,5 @@ func throughFunction()
 
 func throughClosure()
 {
-    run(func() { runFrame(); })     // swc-expected-error {{strict_err_missing_clause}}
+    run(func() { runFrame() })     // swc-expected-error {{strict_err_missing_clause}}
 }

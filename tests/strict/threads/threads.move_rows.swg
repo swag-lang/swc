@@ -33,7 +33,7 @@ func twoTables() fail
     var one = tableOf(values[0 until 4])
     var two = tableOf(others[0 until 4])
     var group: Swag.TaskGroup
-    group.spawn(func|#move one|() { writes(ref one); })
-    group.spawn(func|#move two|() { writes(ref two); })
+    group.spawn(func|#move one|() { writes(ref one) })
+    group.spawn(func|#move two|() { writes(ref two) })
     try group.join()
 }

@@ -32,7 +32,7 @@ func publishedTooEarly(node: *Node)->u32 fail
 // A task read through a pointer what its caller still wrote.
 func throughACapturedPointer(total: *u32, task: *Swag.Task!{void})
 {
-    task.submit(func|total|() { discard deref total + #wrap 1; })
+    task.submit(func|total|() { discard deref total + #wrap 1 })
     deref total = 2     // swc-expected-error {{strict_err_lent_storage}}
     task.wait()
 }
@@ -67,7 +67,7 @@ func bothAtomic(node: *AtomicNode)->u32 fail
 {
     var found = Swag.AtomicValue!{u32}{}
     var group: Swag.TaskGroup
-    group.spawn(func|node, ref found|() { found.store(node.state.load() == 1 ? node.shard.load() : 0); })
+    group.spawn(func|node, ref found|() { found.store(node.state.load() == 1 ? node.shard.load() : 0) })
     node.state.store(1)
     node.shard.store(3)
     try group.join()

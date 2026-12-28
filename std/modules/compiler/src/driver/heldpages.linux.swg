@@ -19,7 +19,7 @@ func placeOfCompiler()->u64
 {
     // The program is never moved. The number is the one of this start of the system, as a file that was not whole on the
     // disk when it stopped belongs to another one.
-    let boot = catch File.readAllBytes("/proc/sys/kernel/random/boot_id") { return 0; }
+    let boot = catch File.readAllBytes("/proc/sys/kernel/random/boot_id") { return 0 }
     return Hash.xxHash64(boot.toSlice())
 }
 
@@ -61,8 +61,14 @@ func emptyHeld(address, size: u64)
 func followHeld(path: string, place, size: u64)
 {
     const PrivateFixed = 0x12_s32
-    var stream = catch File.openRead(path) { return; }
-    let file   = catch stream.nativeFileDescriptor() { return; }
+    var stream = catch File.openRead(path)
+    {
+        return
+    }
+    let file   = catch stream.nativeFileDescriptor()
+    {
+        return
+    }
     discard mmap(cast(*void, place), size, ReadWrite, PrivateFixed, file, 0)
 }
 
@@ -71,8 +77,8 @@ func followHeld(path: string, place, size: u64)
 func mapHeld(path: string, place, size, room: u64)->bool
 {
     const PrivateFixed = 0x12_s32
-    var stream = catch File.openRead(path) { return false; }
-    let file   = catch stream.nativeFileDescriptor() { return false; }
+    var stream = catch File.openRead(path) { return false }
+    let file   = catch stream.nativeFileDescriptor() { return false }
     if reserveHeld(place, room) == 0
     {
         return false

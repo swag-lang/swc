@@ -245,7 +245,7 @@ impl IPictureParser for AvcParser
         }
     }
 
-    mtd impl acceptPicture() { .sets.accept(.sequence); }
+    mtd impl acceptPicture() { .sets.accept(.sequence) }
 
     mtd impl restart()
     {

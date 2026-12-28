@@ -24,7 +24,7 @@ func byList() fail
     var parts: Array!{[..] u32}
     parts.add(part)
     var group: Swag.TaskGroup
-    group.spawn(func|#move parts|() { firstOf(ref parts); })
-    group.spawn(func|#move part|() { part[0] = 2; })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|#move parts|() { firstOf(ref parts) })
+    group.spawn(func|#move part|() { part[0] = 2 })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }

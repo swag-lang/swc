@@ -101,7 +101,7 @@ func afterClosure()
     var holder = Holder{ref item}
     var outer  = Outer{ref holder}
     let shown  = ref outer
-    let wipe   = func|shown|() { shown.holder.what.wipe(); }
+    let wipe   = func|shown|() { shown.holder.what.wipe() }
     let text   = item.name.toString()
     wipe()
     use(text[0])     // swc-expected-error {{strict_err_ended_view}}

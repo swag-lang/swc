@@ -2011,7 +2011,10 @@ impl Panel
                                    .GoTo,
                                    func|view = me|(position)
                                    {
-                                       let index = catch StrConv.toU64(position) { return; }
+                                       let index = catch StrConv.toU64(position)
+                                       {
+                                           return
+                                       }
                                        if index and index <= view.bookmarks.count
                                        {
                                            discard view.navigateToBookmark(index - 1)
@@ -2069,7 +2072,10 @@ impl Panel
                                    func|view = me|(arguments)
                                    {
                                        var options: RenameBookmarkOptions
-                                       discard catch Commands.parse(ref options, arguments) { return; }
+                                       discard catch Commands.parse(ref options, arguments)
+                                       {
+                                           return
+                                       }
                                        if options.bookmark and options.bookmark <= view.bookmarks.count
                                        {
                                            view.promptRenameBookmark(options.bookmark - 1)

@@ -11,7 +11,7 @@ func fills(run: Swag.TileRun!{u16}, value: u16)
     for i in run.count()
     {
         let tile = run[i]
-        for ref item in tile[0] { deref item = value; }
+        for ref item in tile[0] { deref item = value }
     }
 }
 
@@ -24,7 +24,7 @@ func ofArray(value: u16) fail
     for 1 until runs.count()
     {
         let run = runs.take()
-        group.spawn(func|run, value|() { fills(run, value); })
+        group.spawn(func|run, value|() { fills(run, value) })
     }
 
     fills(runs.take(), value)
@@ -50,8 +50,8 @@ func ofSwapped(value: u16) fail
     let kept   = first
     swapRuns(ref first, ref second)
     var group: Swag.TaskGroup
-    group.spawn(func|kept, value|() { fills(kept, value); })
-    group.spawn(func|second, value|() { fills(second, value); })     // swc-expected-error {{strict_err_shared_write}} {{strict_err_lent_storage}}
+    group.spawn(func|kept, value|() { fills(kept, value) })
+    group.spawn(func|second, value|() { fills(second, value) })     // swc-expected-error {{strict_err_shared_write}} {{strict_err_lent_storage}}
     try group.join()
 }
 
@@ -67,8 +67,8 @@ func ofList(value: u16) fail
     let first  = list[0]
     let second = list[1]
     var group: Swag.TaskGroup
-    group.spawn(func|first, value|() { fills(first, value); })
-    group.spawn(func|second, value|() { fills(second, value); })     // swc-expected-error {{strict_err_shared_write}}
+    group.spawn(func|first, value|() { fills(first, value) })
+    group.spawn(func|second, value|() { fills(second, value) })     // swc-expected-error {{strict_err_shared_write}}
     try group.join()
 }
 
@@ -79,7 +79,7 @@ func ofTheArray(value: u16) fail
     var runs = Swag.tilesOf(pixels.toSlice(), 16, 4, 4).runs(4)
     var group: Swag.TaskGroup
     let run = runs.take()
-    group.spawn(func|run, value|() { fills(run, value); })
+    group.spawn(func|run, value|() { fills(run, value) })
     pixels[0] = value     // swc-expected-error {{strict_err_lent_storage}} {{strict_err_lent_storage}}
     try group.join()
 }

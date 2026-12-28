@@ -5,7 +5,7 @@ using Core
 // What a function that stops the program does before is nothing for the caller of who asks it: `grows` runs no closure.
 
 #[Swag.Foreign("c", "exit", callconv: Swag.CallConv.C)]
-func exit(code: s32);
+func exit(code: s32)
 
 #[Swag.NoReturn]
 func stops(place: *const void)
@@ -31,6 +31,6 @@ func stopsOrGrows()
     var name = String.from("a")
     let text = name.toString()
     var all: Array!{func||()}
-    grows(ref all, func|ref name|() { name.clear(); })
+    grows(ref all, func|ref name|() { name.clear() })
     discard text.count
 }

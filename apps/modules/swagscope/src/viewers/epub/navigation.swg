@@ -49,7 +49,7 @@ impl NavigationEntry
             return result
         }
 
-        let decoded = catch Url.decodeComponent(resource) { return result; }
+        let decoded = catch Url.decodeComponent(resource) { return result }
         let local   = cast(string, decoded.toSlice())
         if Utf8.contains(local, ':'_rune) or
            Utf8.contains(local, "\\") or
@@ -61,7 +61,7 @@ impl NavigationEntry
         result.path = local.count ? Package.resolvePath(Package.parentPath(basePath), local) : String.from(basePath)
         if hash != Swag.U64.Max
         {
-            let fragment = catch Url.decodeComponent(reference[hash + 1 to]) { return NavigationEntry{}; }
+            let fragment = catch Url.decodeComponent(reference[hash + 1 to]) { return NavigationEntry{} }
             if not Utf8.isValid(fragment.toSlice())
             {
                 return NavigationEntry{}

@@ -69,7 +69,7 @@ func readDescription(line, name: string, result: *LiveDescription)->bool
         var result: #returntype
         for word in Tokenize.split(text, ','_u8) where word.count != 0
         {
-            let number = catch StrConv.parseU64(word) { continue; }
+            let number = catch StrConv.parseU64(word) { continue }
             result.add(number.value)
         }
 
@@ -179,7 +179,7 @@ impl LiveShaders
             return null
         }
 
-        let live: maybe *LiveShaders = catch open(script, compiler) { return null; }
+        let live: maybe *LiveShaders = catch open(script, compiler) { return null }
         return live
     }
 
@@ -269,7 +269,7 @@ impl LiveShaders
     // Returns a number that changes with the file, or zero when it cannot be read.
     private mtd const stamp()->u64
     {
-        let info = catch File.info(.script) { return 0; }
+        let info = catch File.info(.script) { return 0 }
         let time = info.lastWriteTime
         return Hash.xxHash64(Format.toString("% % % % % % %", time.day, time.hour, time.minute, time.second, time.millisecond, info.size, info.identity)) | 1
     }

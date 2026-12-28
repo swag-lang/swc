@@ -144,7 +144,10 @@ impl VulkanDevice
     // Keep the imported resource alive through its submitted graphics work.
     mtd retireWindowsCompositionTexture(handle: TextureHandle)
     {
-        let texture = catch .texture(handle) { return; }
+        let texture = catch .texture(handle)
+        {
+            return
+        }
         Swag.assert(texture.windowOwned and texture.image.presentExternal)
         texture.windowOwned = false
         let device: IDevice = me

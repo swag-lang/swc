@@ -225,7 +225,7 @@ impl ParagraphFormat
                 return result
             }
 
-            result.value = catch StrConv.toS32(value) { return result; }
+            result.value = catch StrConv.toS32(value) { return result }
             result.valid = result.value >= -31680 and result.value <= 31680
             return result
         }

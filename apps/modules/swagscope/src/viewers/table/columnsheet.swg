@@ -381,7 +381,10 @@ impl Panel
                                    func|view = me, run|(args)
                                    {
                                        var options: ColumnOptions
-                                       discard catch Commands.parse(ref options, args) { return; }
+                                       discard catch Commands.parse(ref options, args)
+                                       {
+                                           return
+                                       }
                                        run(view, ref options)
                                    },
                                    list: false,
@@ -433,7 +436,10 @@ impl Panel
         .addOptionCommand(entries, "scope.table.showColumn", strings.cmd_ShowColumn, .Eye, "Use column: with a one-based column number. Use visible: false to hide it.", func(view, options) { view.setColumnShown(options.columnIndex(), options.visible) })
         .addOptionCommand(entries, "scope.table.moveColumn", strings.cmd_MoveColumn, .Columns, "Use column: with a one-based column number. Use position: with its one-based place among the columns shown.", func(view, options)
         {
-            let place = catch StrConv.toU32(options.position) { return; }
+            let place = catch StrConv.toU32(options.position)
+            {
+                return
+            }
             if place
             {
                 view.moveColumn(options.columnIndex(), place - 1)

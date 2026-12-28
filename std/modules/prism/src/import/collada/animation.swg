@@ -125,7 +125,10 @@ impl AnimationSet
 
         let curve = .curveOf[sampler]
         let width = .curves[curve].width
-        let rest  = catch document.floats(address.element) { return; }
+        let rest  = catch document.floats(address.element)
+        {
+            return
+        }
         if .curves[curve].times.isEmpty() or
            address.first + width > rest.count or
            (address.isOne and width != 1)

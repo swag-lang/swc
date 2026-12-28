@@ -36,7 +36,8 @@ impl BorrowFieldCache
     }
 
     #[Swag.NoInline]
-    mtd set(value: *s32) { .data![0].value = value; .data[0].marker = 7 }
+    mtd set(value: *s32) { .data![0].value = value
+        .data[0].marker = 7 }
 
     #[Swag.NoInline]
     mtd entry()->maybe *BorrowFieldEntry => ref .data![0]

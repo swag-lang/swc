@@ -16,12 +16,12 @@ private const ContextHostText = """
 
     namespace Swag
     {
-    func __ReserveMemory(host, size: u64)->u64;
-    func __ReleaseMemory(host, address, size: u64);
-    func __ReadArguments(host: u64, buffer: u64, capacity: u64)->u64;
-    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column, kind: u32);
-    func __ReportCheck(host, text, count, file, fileCount: u64, line, column: u32)->u64;
-    func __EndChecks(host, isFailed: u64);
+    func __ReserveMemory(host, size: u64)->u64
+    func __ReleaseMemory(host, address, size: u64)
+    func __ReadArguments(host: u64, buffer: u64, capacity: u64)->u64
+    func __StopWithPanic(host, text, count, file, fileCount: u64, line, column, kind: u32)
+    func __ReportCheck(host, text, count, file, fileCount: u64, line, column: u32)->u64
+    func __EndChecks(host, isFailed: u64)
     }
 
     """
@@ -105,7 +105,10 @@ private const ProcessText = """
 
     func __compilerMessage(host: u64, kind: u32, message: string, loc: SourceCodeLocation)
     {
-    if not __jit() { return; }
+    if not __jit()
+    {
+        return
+    }
     let file = loc.fileName orelse ""
     __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
     }
@@ -369,7 +372,10 @@ private const ContextText = """
     {
     let alignment = cast(u64, request.alignment)
     request.address = null
-    if request.size == 0 or alignment != 0 and alignment & (alignment - 1) != 0 { return; }
+    if request.size == 0 or alignment != 0 and alignment & (alignment - 1) != 0
+    {
+        return
+    }
     request.address = cast(maybe *void, .newBlock(request.size, alignment))
     }
 
@@ -397,9 +403,15 @@ private const ContextText = """
     }
 
     let room = cast(*const __HeapPage, old & ~0xFFFF_u64).size
-    if request.size <= room and request.size >= room / 2 and (alignment == 0 or old & (alignment - 1) == 0) { return; }
+    if request.size <= room and request.size >= room / 2 and (alignment == 0 or old & (alignment - 1) == 0)
+    {
+        return
+    }
     let new = .newBlock(request.size, alignment)
-    if new == 0 { return; }
+    if new == 0
+    {
+        return
+    }
     Swag.memcpy(cast([*] void, new), cast([*] const void, old), Swag.min(Swag.min(request.oldSize, request.size), room))
     .freeBlock(old)
     request.address = cast(*void, new)
@@ -479,7 +491,10 @@ private const ContextText = """
 
     func __startProgram()
     {
-    if __isInterpreted != 0 { return; }
+    if __isInterpreted != 0
+    {
+        return
+    }
     __hook = ref __callHook
     __setupRuntime(RuntimeFlags.Zero)
     }
@@ -524,7 +539,10 @@ private const ContextText = """
 
     func __stopHosted()
     {
-    if __isInterpreted != 0 { return; }
+    if __isInterpreted != 0
+    {
+        return
+    }
     __closeScheduler()
     __releaseRuntime()
     __closeAllocatorKeys()

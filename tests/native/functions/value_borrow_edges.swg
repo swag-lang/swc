@@ -14,7 +14,8 @@ struct SelfValue { value, padding: u64, target: maybe *SelfValue }
 impl SelfValue
 {
     #[Swag.Implicit]
-    mtd opSet(value: u64) { .value = value; .target = me }
+    mtd opSet(value: u64) { .value = value
+        .target = me }
 }
 #[Swag.NoInline]
 func writeConstructed(value: SelfValue)->u64
@@ -73,7 +74,8 @@ struct PublishedValue { first, second, third: u64 }
 impl PublishedValue
 {
     #[Swag.Implicit]
-    mtd opSet(value: u64) { .first = value; publish(cast(u64, me)) }
+    mtd opSet(value: u64) { .first = value
+        publish(cast(u64, me)) }
     mtd opPostCopy() { publish(cast(u64, me)) }
 }
 #[Swag.NoInline]

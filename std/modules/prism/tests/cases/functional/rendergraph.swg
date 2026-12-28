@@ -304,6 +304,57 @@ impl IRenderPass for RecordWriterPass
     graph.records.finish([])
 }
 
+// A failed graphics submission leaves the accepted compute prefix holding the transient
+// buffer and history texture. The next frame can record with fresh storage before it retires.
+#test
+{
+    var device = RecordingDevice{holdQueues: true, submissionQuota: 1, lenient: true}
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    defer device.completeAll()
+
+    var issued: SubmitTicket
+    var failedHistory: TextureHandle
+    for attempt in 2
+    {
+        graph.begin()
+        let shown = graph.importTarget("display", display)
+        let scratch = graph.createBuffer("scratch", {size: 16, usage: .Storage})
+        let history = graph.createHistory("temporal", {width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true})
+        Swag.require(not graph.isHistoryValid(history.previous))
+        let build = graph.addPass("build", .Compute, .Compute)
+        graph.write(build, scratch)
+        graph.write(build, history.current)
+        let draw = graph.addPass("draw")
+        graph.read(draw, scratch)
+        graph.read(draw, history.current)
+        graph.write(draw, shown)
+
+        var empty = RecordWriterPass{}
+        var present = LoggedPass{shown}
+        let recorders: [2] IRenderPass = [ref empty, ref present]
+        if attempt == 0
+        {
+            requireError(try graph.execute(gpu, recorders), Swag.SystemError)
+            Swag.require(graph.submissions().count == 1)
+            issued = graph.submissions()[0]
+            failedHistory = graph.texture(history.current)
+            Swag.require(issued.queue == .Compute)
+            device.submissionQuota = Swag.U64.Max
+        }
+        else
+        {
+            expect graph.execute(gpu, recorders)
+            Swag.require(graph.texture(history.current) != failedHistory, "retry reused a history from the partial frame")
+            Swag.require(device.violations.isEmpty(), "retry used the state of a pass the device rejected")
+            Swag.require(not gpu.isComplete(issued) and device.waited == 0)
+        }
+    }
+}
+
 // An imported texture, such as a shadow atlas, is not a result of the frame: the pass that draws
 // it runs only when a live pass reads it, and the graph gives the texture back as imported.
 #test

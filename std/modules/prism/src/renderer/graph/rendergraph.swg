@@ -578,20 +578,8 @@ impl RenderGraph
         where ends .pool
         where ends .records
     {
-        for ref pooled in .pool
-        {
-            destroyPooled(device, pooled)
-        }
-
-        for heap in .heaps
-        {
-            device.destroyHeap(heap.handle)
-        }
-
-        .pool.clear()
-        .heaps.clear()
+        .releaseFrameStorage(device)
         .memoryCache.clear()
-        .history.release(device)
         .records.release(device)
     }
 
@@ -1087,6 +1075,7 @@ impl RenderGraph
         .selectQueues(device.features())
         try .cullPasses()
         .history.collectResized(device)
+        defer #fail .releaseFrameStorage(device)
         try .compile(device)
         .startTicks = Time.monotonicTicks()
         let listCount = .layoutLists()
@@ -1116,9 +1105,11 @@ impl RenderGraph
     // Submits the execution whose pieces are recorded, after recording the passes of a frame of one
     // list, then keeps the histories and trims the pool.
     //
-    // Fails when the device fails to run a pass.
+    // Fails when the device fails to run a pass. A failure retires pooled storage and the view's
+    // history images. [[RenderGraph.submissions]] still reports the work accepted by the device.
     mtd endExecution(device: IDevice, recorders: [..] const IRenderPass) fail
     {
+        defer #fail .releaseFrameStorage(device)
         if .recordInPlace
         {
             for passEntry, index in .passes where passEntry.live
@@ -2557,6 +2548,26 @@ private impl RenderGraph
                 history.current = 1 - history.current
             }
         }
+    }
+
+    // Retires the graph's GPU storage through the device. An incomplete frame may have
+    // left the resource states ahead of the submitted commands.
+    mtd releaseFrameStorage(device: IDevice)
+        where ends .pool
+    {
+        for ref pooled in .pool
+        {
+            destroyPooled(device, pooled)
+        }
+
+        for heap in .heaps
+        {
+            device.destroyHeap(heap.handle)
+        }
+
+        .pool.clear()
+        .heaps.clear()
+        .history.release(device)
     }
 
     // Destroys a pooled resource and its descriptors.

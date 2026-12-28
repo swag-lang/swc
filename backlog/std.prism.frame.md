@@ -138,6 +138,12 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   The borrowed view polls the graphics timeline without blocking and propagates device loss to
   its owner. An injected Vulkan error verifies this path, including a completed older submission
   while the latest host submission is still pending.
+- Progress: A graph that fails during allocation or submission retires its own pooled resources
+  and the current view's history images. It reports accepted tickets and keeps their upload
+  records alive. On Lavapipe, a real accepted graphics prefix followed by an injected native
+  submission failure previously left a write-after-write hazard on retry. The retry now renders
+  with clean storage and passes synchronization validation. A recording test holds the accepted
+  queue and checks that the new frame proceeds without waiting on the CPU.
 - Check: Hold all three exchange slots with distinct graphics tickets. Return completions
   out of publication order where allowed and verify take selects the newest completed serial.
   Resize while an old presenter holds a lease. Reject stale generations on release.

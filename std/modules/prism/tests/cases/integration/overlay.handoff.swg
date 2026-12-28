@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Core.Math, Gpu.Vulkan
 
 private struct ReadHostBuffer
 {
@@ -234,4 +234,115 @@ impl IOverlayRecorder for SampleHostTexture
     Swag.require(updated.pixelColor(8, 6).argb == Pixel.Argb.Red)
     Swag.require(device.stats().stateMismatches == 0)
     Swag.require(device.stats().validationMessages == 0)
+}
+
+
+var g_RealGraphSubmit: maybe PFN_vkQueueSubmit2
+var g_GraphSubmitCount: u32
+
+#[Swag.CallingConvention(.C)]
+func failSecondGraphSubmit(queue: VkQueue, count: u32, infos: maybe [*] const VkSubmitInfo2, fence: VkFence)->VkResult
+{
+    g_GraphSubmitCount += 1
+    if g_GraphSubmitCount == 2
+    {
+        return .VK_ERROR_OUT_OF_HOST_MEMORY
+    }
+
+    return (unwrap g_RealGraphSubmit)(queue, count, infos, fence)
+}
+
+struct ClearRetryTextures { transient, history: GraphResource }
+
+impl IRenderPass for ClearRetryTextures
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginTexturePass({graph.texture(.transient)}, {0.25, 0.125, 0.0625, 1})
+        commands.endPass()
+        commands.beginTexturePass({graph.texture(.history)}, {0.25, 0.125, 0.0625, 1})
+        commands.endPass()
+    }
+}
+
+struct ClearRetryDisplay { display: GraphResource }
+
+impl IRenderPass for ClearRetryDisplay
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
+    {
+        commands.beginPass(graph.target(.display), {0.5, 0.25, 0.125, 1})
+        commands.endPass()
+    }
+}
+
+// One graphics batch has written both images when the wait-dependent batch fails. A retry
+// on the same live device can draw without reusing the failed frame's planned GPU states.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let input = expect gpu.createBuffer({size: 16, usage: .Storage | .CopyDest}, [])
+    defer gpu.destroyBuffer(input)
+    var release = Barrier.ofBuffer(input, .AnyRead, .AnyRead)
+    release.fromQueue = .Transfer
+    release.toQueue   = .Graphics
+    var handoff: CommandList
+    handoff.barrier(release)
+    let lists: [1] *const CommandList = [ref handoff]
+    let ready = expect gpu.submit({queue: .Transfer, lists})
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var graph = RenderGraph{aliasing: true}
+    defer graph.release(gpu)
+
+    let desc = TextureDesc{width: 16, height: 16, format: .Rgba16Float, mipmaps: false, renderable: true}
+    for attempt in 2
+    {
+        graph.begin()
+        let shown = graph.importTarget("display", target)
+        let scratch = graph.createTexture("scratch", desc)
+        let history = graph.createHistory("history", desc)
+        Swag.require(not graph.isHistoryValid(history.previous))
+        let build = graph.addPass("build")
+        graph.write(build, scratch)
+        graph.write(build, history.current)
+        let draw = graph.addPass("draw")
+        graph.read(draw, scratch)
+        graph.read(draw, history.current)
+        graph.write(draw, shown)
+        if attempt == 0
+        {
+            let buffer = graph.importBuffer("host submission", input, ready: ready)
+            graph.read(draw, buffer)
+        }
+
+        var prepare = ClearRetryTextures{scratch, history.current}
+        var present = ClearRetryDisplay{shown}
+        let recorders: [2] IRenderPass = [ref prepare, ref present]
+        if attempt == 0
+        {
+            let parts = expect graph.beginExecution(gpu, recorders)
+            graph.recordPieces(parts, recorders)
+            // Submit the initialization of newly created textures before counting graph batches.
+            var flush: CommandList
+            discard expect submitList(gpu, ref flush)
+
+            g_GraphSubmitCount = 0
+            let submit = Gpu.Diagnostics.exchangeQueueSubmitEntry(device, ref failSecondGraphSubmit)
+            g_RealGraphSubmit = submit
+            defer discard Gpu.Diagnostics.exchangeQueueSubmitEntry(device, submit)
+            requireError(try graph.endExecution(gpu, recorders), ResultError)
+            Swag.require(g_GraphSubmitCount == 2 and graph.submissions().count == 1)
+        }
+        else
+        {
+            expect graph.execute(gpu, recorders)
+            let image = expect Prism.readTarget(gpu, target)
+            Swag.require(Math.abs(cast(s32, image.pixelColor(4, 4).r) - 128) <= 1)
+            Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
+        }
+    }
 }

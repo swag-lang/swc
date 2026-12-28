@@ -378,7 +378,8 @@ internal func pickRenderedFrame(renderer: *Renderer,
                                 worlds: *ViewWorlds,
                                 animated: bool,
                                 rendered: *const RenderedViewFrame,
-                                pick: PickRequest)->ViewPick
+                                pick: PickRequest,
+                                region: PassRegion = {})->ViewPick
     where ends worlds.pose.players
 {
     let request = ref rendered.request
@@ -396,6 +397,24 @@ internal func pickRenderedFrame(renderer: *Renderer,
 
     result.available = world != null
     result.inBounds  = result.available and pick.x < request.width and pick.y < request.height
+
+    // A split frame answers in the pane of its camera only, as a frame of the size of that pane.
+    var x      = pick.x
+    var y      = pick.y
+    var width  = request.width
+    var height = request.height
+    if region.width
+    {
+        result.inBounds = result.inBounds and x >= region.x and y >= region.y and x - region.x < region.width and y - region.y < region.height
+        if result.inBounds
+        {
+            x     -= region.x
+            y     -= region.y
+            width  = region.width
+            height = region.height
+        }
+    }
+
     if not result.inBounds
     {
         return result
@@ -413,10 +432,10 @@ internal func pickRenderedFrame(renderer: *Renderer,
     renderer.settings = request.settings
     result.surface    = catch renderer.pickPixel(unwrap world,
                                                  request.camera,
-                                                 request.width,
-                                                 request.height,
-                                                 pick.x,
-                                                 pick.y)
+                                                 width,
+                                                 height,
+                                                 x,
+                                                 y)
     {
         result.available = false
         result.inBounds  = false

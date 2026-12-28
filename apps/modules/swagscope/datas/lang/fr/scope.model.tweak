@@ -121,3 +121,7 @@ cmd_EnableTextureSky Utiliser un ciel texturé
 cmd_DisableSky Désactiver le ciel
 cmd_EarlierSolarTime Reculer l'heure solaire
 cmd_LaterSolarTime Avancer l'heure solaire
+cmd_SingleView Vues : une seule
+cmd_SplitViews Vues : caméra et dessus
+cmd_QuadViews Vues : caméra, dessus, face, droite
+cmd_StudyViews Vues : caméra, isométrique, filaire

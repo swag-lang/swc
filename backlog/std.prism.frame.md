@@ -285,6 +285,10 @@ RenderWorld, entity synchronization, frame ownership, host scheduling, graph com
   renderPicking available to tools.
 - Evidence: Renderer.renderPicking waits for GPU readback. The latest requested frame can
   differ from the one the player clicked.
+- Progress: A shared auto-reset event could wake a blocking caller whose pick still depended on a
+  later reply. Blocking picks now get one completion per request. A regression queues two calls,
+  answers the later request first and cancels the earlier one. A borrowed view's owner returns
+  unavailable for an uncached blocking pick and can still queue it for the next owner step.
 - Done when: No simulation or recording job waits for a pick. Compare depth and identity
   with synchronous reference samples of that frame, including mirrored and masked objects.
   Report an explicit unavailable or cancelled result for expired snapshots. Bound outstanding

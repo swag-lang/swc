@@ -52,7 +52,6 @@ public impl View
         defer #fail Memory.delete(result)
         result.wake.init()
         result.ready.init()
-        result.pickReady.init()
         result.fallbacks = device.usesFallbackShaders()
         result.snapshot.recordStartup(.DeviceReady)
 
@@ -395,13 +394,6 @@ internal impl BorrowedView
             }
         }
 
-        Sync.scopedLock(ref view.mutex)
-        for ref pending in view.picks where pending.request.serial == pick.serial
-        {
-            pending.result = result
-            pending.ready  = true
-            view.pickReady.signal()
-            break
-        }
+        view.publishPick(pick.serial, result)
     }
 }

@@ -35,11 +35,30 @@ internal struct PickRequest
     x, y:   u32
 }
 
+#[Swag.NoCopy]
+private struct BlockingViewPick
+{
+    mutex:  Swag.Mutex
+    ready:  Sync.Event
+    result: ViewPick
+}
+
+private impl BlockingViewPick
+{
+    mtd publish(result: ViewPick)
+    {
+        Sync.scopedLock(ref .mutex)
+        .result = result
+        .ready.signal()
+    }
+}
+
 private struct PendingViewPick
 {
-    request: PickRequest
-    result:  ViewPick
-    ready:   bool
+    request:    PickRequest
+    result:     ViewPick
+    ready:      bool
+    completion: maybe *BlockingViewPick
 }
 
 internal struct RenderedViewFrame
@@ -77,7 +96,6 @@ struct View
     deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
     wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
     ready:             Sync.Event        // Signaled when the worker started, or published a frame.
-    pickReady:         Sync.Event        // Signaled when the worker answered a pick request.
     activity:          ViewActivityLog
     snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
@@ -186,7 +204,6 @@ impl View
         result.fallbacks = shaderFallbacks
         result.wake.init()
         result.ready.init()
-        result.pickReady.init()
         try result.thread.init(ref worker, result)
         try result.thread.start()
 
@@ -214,6 +231,18 @@ impl View
             view.thread.safeForceEnd()
             view.wake.signal()
             view.thread.wait()
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref view.mutex)
+            for pick in view.picks
+            {
+                if let completion = pick.completion
+                {
+                    completion.publish({frameRequest: view.frameSerial})
+                }
+            }
         }
 
         Memory.delete(view)
@@ -528,10 +557,17 @@ impl View
     mtd requestPick(x, y: u32, expectedFrame: u64 = 0)->u64
         where ends .picks
     {
+        return .queuePick(x, y, expectedFrame, null)
+    }
+
+    private mtd queuePick(x, y: u32, expectedFrame: u64, completion: maybe *BlockingViewPick)->u64
+        where ends .picks
+        where me keeps completion
+    {
         Sync.scopedLock(ref .mutex)
         .pickSerial += 1
         let frame = expectedFrame ? expectedFrame : .frameSerial
-        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}}
+        var pick  = PendingViewPick{request: {.pickSerial, frame, x, y}, completion: completion}
         if not .frameSerial or .scene or .startupFailed
         {
             pick.result = {frameRequest: .frameSerial}
@@ -542,13 +578,48 @@ impl View
             pick.result = .picking.sample(x, y, frame, frame)
             pick.ready  = true
         }
-        else
+        else if completion and .borrowed and .borrowed.owner == Env.Process.currentThreadId()
         {
-            .wake.signal()
+            // The thread that would service this pick is the one asking to wait.
+            pick.result = {frameRequest: .frameSerial}
+            pick.ready  = true
         }
 
-        .picks.add(pick)
+        if pick.ready and completion
+        {
+            completion.publish(pick.result)
+        }
+        else
+        {
+            .picks.add(pick)
+            if not pick.ready
+            {
+                .wake.signal()
+            }
+        }
+
         return .pickSerial
+    }
+
+    // Delivers the result to the blocking caller for this serial, or keeps it for polling.
+    internal mtd publishPick(serial: u64, result: ViewPick)
+    {
+        Sync.scopedLock(ref .mutex)
+        for ref pick, index in .picks where pick.request.serial == serial
+        {
+            if let completion = pick.completion
+            {
+                .picks.removeAtOrdered(index)
+                completion.publish(result)
+            }
+            else
+            {
+                pick.result = result
+                pick.ready  = true
+            }
+
+            return
+        }
     }
 
     // Takes the completed result of a [[Prism.View.requestPick]] without waiting.
@@ -576,6 +647,11 @@ impl View
         for pick, index in .picks where pick.request.serial == serial
         {
             .picks.removeAtOrdered(index)
+            if let completion = pick.completion
+            {
+                completion.publish({frameRequest: .frameSerial})
+            }
+
             return
         }
     }
@@ -583,18 +659,18 @@ impl View
     // Requests a pick and waits for its result when the caller can block.
     //
     // Uses the same coordinates and frame selection as [[Prism.View.requestPick]]. An unavailable
-    // frame, a replaced scene or a failed pick returns an unavailable result.
+    // frame, a replaced scene or a failed pick returns an unavailable result. A borrowed view's
+    // owner gets an unavailable result for a pixel it would have to render again. Queue that pick
+    // with [[Prism.View.requestPick]] and service it with [[Prism.View.drawBorrowedRequest]].
     mtd pickFrame(x, y: u32, expectedFrame: u64 = 0)->ViewPick
         where ends .picks
     {
-        let serial = .requestPick(x, y, expectedFrame)
-        var result: ViewPick
-        while not .takePick(serial, ref result)
-        {
-            .pickReady.wait()
-        }
-
-        return result
+        var completion: BlockingViewPick
+        completion.ready.init()
+        discard .queuePick(x, y, expectedFrame, ref completion)
+        completion.ready.wait()
+        Sync.scopedLock(ref completion.mutex)
+        return completion.result
     }
 
     // Takes the completed picking snapshot for `serial`, or an empty buffer if it is unavailable.
@@ -1159,14 +1235,7 @@ internal impl View
                     }
                 }
 
-                Sync.scopedLock(ref view.mutex)
-                for ref pending in view.picks where pending.request.serial == pick.serial
-                {
-                    pending.result = result
-                    pending.ready  = true
-                    view.pickReady.signal()
-                    break
-                }
+                view.publishPick(pick.serial, result)
             }
 
             // Release the overlays no longer drawn, and remember the new ones.

@@ -38,3 +38,59 @@ using Core, Core.Math
         Swag.require(renderer.visibilityFrame == visibility)
     }
 }
+
+private struct WaitingPick
+{
+    view:   *View
+    frame:  u64
+    result: ViewPick
+}
+
+private func waitForViewPick(thread: *const Threading.Thread)
+{
+    let request = expect cast(*WaitingPick, thread.userParam)
+    request.result = request.view.pickFrame(4, 5, request.frame)
+}
+
+// Completing a later blocking pick wakes its own caller while the earlier pick
+// stays pending. Cancelling the earlier pick also releases its blocked caller.
+#test
+{
+    var view: View
+    view.wake.init()
+    view.frameSerial = 3
+    var first = WaitingPick{view: ref view, frame: 1}
+    var second = WaitingPick{view: ref view, frame: 2}
+    var earlier, later: Threading.Thread
+    expect earlier.init(ref waitForViewPick, ref first)
+    expect later.init(ref waitForViewPick, ref second)
+    expect earlier.start()
+    Threading.waitUntil("the earlier blocking pick is queued", func|ref view|()->bool
+    {
+        Sync.scopedLock(ref view.mutex)
+        return view.picks.count == 1
+    })
+    expect later.start()
+    Threading.waitUntil("both blocking picks are queued", func|ref view|()->bool
+    {
+        Sync.scopedLock(ref view.mutex)
+        return view.picks.count == 2
+    })
+
+    var serials: [2] u64
+    scope
+    {
+        Sync.scopedLock(ref view.mutex)
+        for pending in view.picks
+        {
+            serials[pending.request.frame - 1] = pending.request.serial
+        }
+    }
+
+    view.publishPick(serials[1], {frameRequest: 2, width: 20, height: 12, available: true, inBounds: true})
+    Swag.require(expect later.waitFor(5_s))
+    Swag.require(second.result.available and second.result.inBounds and second.result.frameRequest == 2)
+    view.cancelPick(serials[0])
+    Swag.require(expect earlier.waitFor(5_s))
+    Swag.require(not first.result.available and first.result.frameRequest == view.frameSerial)
+}

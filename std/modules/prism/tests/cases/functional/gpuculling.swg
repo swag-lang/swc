@@ -904,3 +904,54 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
 
     Swag.require(gates.items.count < 4 * ClusterGates.MaxAge)
 }
+
+// A small descriptor may fit camera culling but fail to hold the same buckets
+// replicated for every redrawn shadow view.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var scene = screenCube()
+    scene.nodes.clear()
+    scene.roots.clear()
+    let representative = scene.meshes[0].primitives[0]
+    for _ in 23
+    {
+        scene.meshes[0].primitives.add(representative)
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.retainShadowAtlas = false
+    var world: RenderWorld
+    prepareShadowCulling(ref renderer, ref world, ref scene)
+    discard addGrid(ref world, 0, 0, 2048)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {})
+
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(culling.active and culling.buckets.count == 24)
+    let views = culling.pass.constants.viewCount
+    Swag.require(views >= 2)
+    let requested = cast(u64, culling.lists) + cast(u64, views) * culling.entries + renderer.drawTable().tree.scratchWords(views)
+    let bytes = requested * #sizeof(u32)
+    Console.printf("shadow budget: % views, % words per view, % bytes required\n", views, culling.entries, bytes)
+
+    device.featureSet.maxStorageBufferBytes = bytes
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.active and livePasses(ref renderer, "shadow culling") == 1, "an exact-fit list should stay on the GPU")
+
+    device.featureSet.maxStorageBufferBytes = bytes - #sizeof(u32)
+    let first = device.submissions.count
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(not culling.active and livePasses(ref renderer, "shadow culling") == 0,
+                 "oversized shadow lists were selected after the binding limit was known")
+    let cpu = shadowDraws(ref device, first)
+    Swag.require(cpu.direct > 0 and cpu.indirect == 0 and livePasses(ref renderer, "instance culling") == 1)
+
+    device.featureSet.maxStorageBufferBytes = bytes
+    expect renderer.render(ref world, camera, target, {})
+    Swag.require(culling.active and livePasses(ref renderer, "shadow culling") == 1)
+}

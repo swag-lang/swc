@@ -1227,7 +1227,12 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   with counted offsets and compacted caster lists. Include moving, thin and offscreen
   casters and exercise overflow while the camera sees no objects.
 - Evidence: Reserving one entry per eligible slot per view grows with the product even
-  when light volumes barely overlap.
+  when light volumes barely overlap. Vulkan reproduced a rejected 50,328-byte shadow
+  binding under a 49,152-byte range while camera culling fit.
+- Progress: Prism checks the shadow input, caster lists and hierarchy scratch before
+  filtering the CPU's casters. Oversized shadow batches use the CPU's full caster lists
+  while camera culling can stay on the GPU. A recording-device test covers exact fit,
+  one word over and recovery. Vulkan matches explicit CPU caster culling pixel for pixel.
 - Done when: Report reserved and emitted entries, count and scatter cost, p99 shadow
   time and peak memory. Preserve shadow depth and filtered coverage against independent
   per-light culling, including cache invalidation and transitions between caster levels.

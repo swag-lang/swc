@@ -16,8 +16,8 @@ impl IRenderPass for ReadHostBuffer
     }
 }
 
-// A host copy releases a buffer to graphics. The graph waits on the transfer ticket,
-// acquires the buffer and copies its exact contents to a readback allocation.
+// A host copy releases a buffer to graphics. The graph reads it back and returns it
+// for the host to overwrite. Both frames use queue waits and preserve the uploaded bytes.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -50,8 +50,8 @@ impl IRenderPass for ReadHostBuffer
     var overlays: Array!{OverlayRecorder}
     var outputDraws, screenDraws: OverlayLatePasses
     var overlay = OverlayGraph{graph: ref graph, recorders: ref overlays, output: ref outputDraws, screen: ref screenDraws}
-    let imported = overlay.importBufferAfter("host upload", input, ready, .CopyDest).id
-    let duplicate = overlay.importBufferAfter("same upload", input, ready, .CopyDest).id
+    let imported = overlay.importBufferAfter("host upload", input, ready, .CopyDest, returnToProducer: true).id
+    let duplicate = overlay.importBufferAfter("same upload", input, ready, .CopyDest, returnToProducer: true).id
     Swag.require(imported.id == duplicate.id)
     let readback = graph.importBuffer("readback", output, .CopyDest)
     let pass = graph.addPass("read the host upload", .Copy)
@@ -60,9 +60,38 @@ impl IRenderPass for ReadHostBuffer
     var recorder = ReadHostBuffer{imported, readback, bytes.count}
     let recorders: [1] IRenderPass = [ref recorder]
     expect graph.execute(gpu, recorders)
+    let returned = graph.tickets.back()
+    Swag.require(returned.queue == .Graphics)
+
+    let nextValues = [1013_u32, 99, 0x4423355A, 0x7233]
+    let nextBytes = Swag.makeSlice(cast([*] const u8, ref nextValues), #sizeof(nextValues))
+    let nextSource = expect gpu.createBuffer({size: nextBytes.count, usage: .CopySource, memory: .Upload}, nextBytes)
+    defer gpu.destroyBuffer(nextSource)
+    let nextOutput = expect gpu.createBuffer({size: nextBytes.count, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(nextOutput)
+
+    var acquire = release
+    acquire.fromQueue = .Graphics
+    acquire.toQueue   = .Transfer
+    var rewrite: CommandList
+    rewrite.barriers([acquire, Barrier.ofBuffer(nextSource, .AnyRead, .CopySource)])
+    rewrite.copyBuffer(nextSource, 0, input, 0, nextBytes.count)
+    rewrite.barrier(release)
+    let updated = expect gpu.submit({queue: .Transfer, lists: [ref rewrite], waits: [returned]})
+
+    graph.begin()
+    recorder.source = overlay.importBufferAfter("host overwrite", input, updated, .CopyDest, returnToProducer: true).id
+    recorder.destination = graph.importBuffer("new readback", nextOutput, .CopyDest)
+    let next = graph.addPass("read the host overwrite", .Copy)
+    graph.use(next, recorder.source, .CopySource)
+    graph.use(next, recorder.destination, .CopyDest)
+    expect graph.execute(gpu, recorders)
     expect gpu.wait(graph.tickets.back())
+    expect gpu.invalidateBuffer(output, 0, bytes.count)
+    expect gpu.invalidateBuffer(nextOutput, 0, nextBytes.count)
     Swag.require(Slice.equals(expect gpu.mapBuffer(output), bytes))
-    Swag.require(device.stats().stateMismatches == 0)
+    Swag.require(Slice.equals(expect gpu.mapBuffer(nextOutput), nextBytes))
+    Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 
     let other = openStageDevice()
     defer CpuDevice.close(other)

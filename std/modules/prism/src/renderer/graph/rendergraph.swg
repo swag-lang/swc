@@ -119,6 +119,7 @@ struct GraphResourceEntry
     physical:     TargetHandle           // Target used this frame: the imported one, or one of the pool.
     buffer:       BufferHandle           // Buffer used this frame: the imported one, or one of the pool.
     producerTicket: SubmitTicket         // Host work that leaves this resource available to graphics.
+    returnToProducer: bool               // Graphics gives ownership back to the producer's queue.
     texture:      TextureHandle          // Texture used this frame: the imported one, one of the pool, or an image of a history.
     structure:    AccelerationStructureHandle     // Imported acceleration structure.
     imported:     bool                   // Whether the resource belongs to the caller and outlives the frame.
@@ -504,6 +505,8 @@ struct RenderGraph
     badRead:       u32                      // One more than the first resource read before any write.
     badImport:     u32                      // One more than the first import with conflicting declarations.
     badProducer:   bool                     // Whether the first conflicting import disagrees on the producer.
+    hostReturns:   Array!{GraphResource}    // Imports that must go back to their producer's queue.
+    hostReturnPass: GraphPass               // The graphics pass that releases the returned imports.
     profiler:      maybe *FrameProfiler     // Measures the executions, when set.
     queryPool:     QueryPoolHandle          // Pool of the timestamps of the execution, invalid when untimed.
 
@@ -592,7 +595,9 @@ impl RenderGraph
         .waits.clear()
         .badRead       = 0
         .badImport     = 0
-        .badProducer   = false
+        .badProducer    = false
+        .hostReturnPass = {}
+        .hostReturns.clear()
         .history.frame += 1
     }
 
@@ -613,7 +618,8 @@ impl RenderGraph
                     let current  = original.producerTicket
                     let incoming = resource.producerTicket
                     let sameTicket = current == incoming
-                    if original.importState != resource.importState or original.imported != resource.imported or not sameTicket
+                    if original.importState != resource.importState or original.imported != resource.imported or
+                       original.returnToProducer != resource.returnToProducer or not sameTicket
                     {
                         .badImport   = known.value
                         .badProducer = not sameTicket
@@ -648,12 +654,20 @@ impl RenderGraph
     }
 
     // Declares the caller's `buffer`, which enters and leaves the frame in `state`.
-    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead, ready: SubmitTicket = {})->GraphResource
+    mtd importBuffer(name: string, buffer: BufferHandle, state: ResourceState = .AnyRead, ready: SubmitTicket = {}, returnToProducer = false)->GraphResource
         where ends .resources
         where ends .imports
+        where ends .hostReturns
     {
-        return .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
-                                          importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}})
+        let previous = .resources.count
+        let result   = .importResource(buffer.id, {name: name, kind: .Buffer, buffer: buffer, imported: true, written: true,
+                                                  importState: state, producerTicket: ready.isValid() ? ready : SubmitTicket{}, returnToProducer})
+        if returnToProducer and result.id > previous
+        {
+            .hostReturns.add(result)
+        }
+
+        return result
     }
 
     // Declares the caller's `texture`, whose content outlives the frame, and which enters and leaves
@@ -1020,7 +1034,8 @@ impl RenderGraph
     // Fails as [[RenderGraph.execute]] does.
     mtd beginExecution(device: IDevice, recorders: [..] const IRenderPass)->u64 fail
     {
-        Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
+        let declared = .hostReturnPass.id ? .hostReturnPass.id - 1 : .passes.count
+        Swag.assert(recorders.count == declared, "give one recorder per declared pass")
         .tickets.clear()
         if .badImport
         {
@@ -1034,6 +1049,7 @@ impl RenderGraph
         }
 
         let compiling = .beginJob("compile graph")
+        try .planHostReturns()
         .selectQueues(device.features())
         try .cullPasses()
         try .compile(device)
@@ -1059,7 +1075,7 @@ impl RenderGraph
     mtd recordPiece(index: u64, recorders: [..] const IRenderPass)
     {
         let part = ref .recordParts[.recordOrder[index] & 0xF_FFFF]
-        .recordPart(part.pass, part.part, recorders[part.pass], .recordingJob)
+        .recordPart(part.pass, part.part, recorders, .recordingJob)
     }
 
     // Submits the execution whose pieces are recorded, after recording the passes of a frame of one
@@ -1072,7 +1088,7 @@ impl RenderGraph
         {
             for passEntry, index in .passes where passEntry.live
             {
-                .recordPart(index, 0, recorders[index], .recordingJob)
+                .recordPart(index, 0, recorders, .recordingJob)
             }
         }
 
@@ -1115,6 +1131,31 @@ impl RenderGraph
 
 private impl RenderGraph
 {
+    // Brings returned imports to graphics in their incoming state. Even a pruned consumer
+    // needs this pass because the producer has already released ownership to the graph.
+    mtd planHostReturns() fail
+    {
+        if .hostReturns.isEmpty() or .hostReturnPass.id
+        {
+            return
+        }
+
+        for returned in .hostReturns
+        {
+            let resource = ref .resources[returned.id - 1]
+            if not resource.producerTicket.isValid() or resource.importState == .Undefined
+            {
+                fail Errors.BadParameterError{Errors.mkString(Format.toString("returning '%' needs a producer ticket and a defined state", resource.name))}
+            }
+        }
+
+        .hostReturnPass = .addPass("return host buffers", .Barriers)
+        for returned in .hostReturns
+        {
+            .use(.hostReturnPass, returned, .ImportState)
+        }
+    }
+
     // Work for unavailable queues shares graphics barriers and submissions with graphics passes.
     mtd selectQueues(features: DeviceFeatures)
     {
@@ -1275,7 +1316,13 @@ private impl RenderGraph
         // Restore each imported image or buffer on the queue that used it last.
         for ref resource in .resources where resource.imported
         {
-            if resource.mainPass and resource.state.main != resource.importState
+            if resource.returnToProducer and resource.producerTicket.queue != .Graphics
+            {
+                var release = .barrierOf(resource, .Color, resource.importState, resource.importState)
+                release.toQueue = resource.producerTicket.queue
+                .addPostBarrier(.hostReturnPass.id - 1, release)
+            }
+            else if resource.mainPass and resource.state.main != resource.importState
             {
                 var barrier = .barrierOf(resource, .Color, resource.state.main, resource.importState)
                 barrier.beforeStages = resource.state.stages
@@ -1693,7 +1740,7 @@ private impl RenderGraph
     // Records part `part` of pass `index` into its list: the first part starts with the
     // timestamp and the barriers before the pass, the last part ends with the barriers after it
     // and the closing timestamp. Marks the recording as a job of `parent`.
-    mtd recordPart(index: u64, part: u32, recorder: IRenderPass, parent: ProfileJob)
+    mtd recordPart(index: u64, part: u32, recorders: [..] const IRenderPass, parent: ProfileJob)
     {
         let entry = .passes[index]
         let list  = ref .lists[entry.firstList + part]
@@ -1736,9 +1783,12 @@ private impl RenderGraph
             list.barriers(barriers[entry.acquireCount until barriers.count], separate: entry.acquireCount != 0)
         }
 
-        let begin = .bounds[entry.firstBound + part]
-        let end   = .bounds[entry.firstBound + part + 1]
-        recorder.record(me, list, {begin, end - begin})
+        if index < recorders.count
+        {
+            let begin = .bounds[entry.firstBound + part]
+            let end   = .bounds[entry.firstBound + part + 1]
+            recorders[index].record(me, list, {begin, end - begin})
+        }
 
         if last
         {
@@ -1746,7 +1796,15 @@ private impl RenderGraph
             while next
             {
                 let post = ref .post[next - 1]
-                list.barrier(post.barrier)
+                if index + 1 == .hostReturnPass.id and next == entry.firstPost
+                {
+                    list.barriers([post.barrier], separate: true)
+                }
+                else
+                {
+                    list.barrier(post.barrier)
+                }
+
                 next = post.next
             }
 

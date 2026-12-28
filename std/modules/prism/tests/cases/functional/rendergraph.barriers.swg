@@ -706,6 +706,156 @@ impl IRenderPass for TextureDrawPass
     Swag.require(device.batches.count == beforeInvalid)
 }
 
+// An explicitly returned buffer makes the round trip even if the only consumer was
+// pruned. A live compute reader gives the buffer back to graphics before the host release.
+#test
+{
+    for reads in [false, true]
+    {
+        var device: RecordingDevice
+        device.holdQueues = true
+        let gpu: IDevice = ref device
+        let buffer = expect gpu.createBuffer({size: 16, usage: .Storage | .CopyDest}, [])
+        let output = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+        defer gpu.destroyBuffer(output)
+        defer gpu.destroyBuffer(buffer)
+
+        var producer: CommandList
+        var upload = Barrier.ofBuffer(buffer, .AnyRead, .CopyDest)
+        upload.fromQueue = .Transfer
+        upload.toQueue   = .Transfer
+        producer.barrier(upload)
+        var incoming = Barrier.ofBuffer(buffer, .CopyDest, .CopyDest)
+        incoming.fromQueue = .Transfer
+        producer.barriers([incoming], separate: true)
+        let ready = expect gpu.submit({queue: .Transfer, lists: [ref producer]})
+
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        graph.begin()
+        var overlayRecorders: Array!{OverlayRecorder}
+        var outputDraws, screenDraws: OverlayLatePasses
+        var overlay = OverlayGraph{graph: ref graph, recorders: ref overlayRecorders, output: ref outputDraws, screen: ref screenDraws}
+        let input = overlay.importBufferAfter("return upload", buffer, ready, .CopyDest, returnToProducer: true).id
+        let again = overlay.importBufferAfter("same upload", buffer, ready, .CopyDest, returnToProducer: true).id
+        Swag.require(input.id == again.id)
+        let result = graph.importBuffer("result", output)
+        let initial = graph.addPass("first reader", .Compute)
+        graph.read(initial, input)
+        if reads
+        {
+            graph.write(initial, result)
+        }
+
+        let next = graph.addPass("compute reader", .Compute, .Compute)
+        graph.read(next, input)
+        if reads
+        {
+            graph.write(next, result)
+        }
+
+        var recorder: BarrierPass
+        let recorders: [2] IRenderPass = [ref recorder, ref recorder]
+        expect graph.execute(gpu, recorders)
+        Swag.require(graph.isLive(initial) == reads and graph.isLive(next) == reads)
+        Swag.require(device.waited == 0)
+        let release = device.batches.back().ticket
+        Swag.require(release.queue == .Graphics)
+        let wait = device.batches.back().waits.back()
+        Swag.require(wait.queue == (reads ? QueueKind.Compute : QueueKind.Transfer))
+        let commands = device.submissions.back()
+        let returned = commands.barriers.back().barrier
+        Swag.require(returned.buffer.id == buffer.id and returned.fromQueue == .Graphics and returned.toQueue == .Transfer)
+        Swag.require(returned.before == .CopyDest and returned.after == .CopyDest)
+        let recorded = ref graph.lists[graph.passes.back().firstList].commands
+        Swag.require(recorded.count >= 2 and recorded.back().kind == .Barrier and recorded.back().count == 1)
+
+        var acquire: CommandList
+        acquire.barrier(returned)
+        let reused = expect gpu.submit({queue: .Transfer, lists: [ref acquire], waits: [release]})
+        Swag.require(reused.value == ready.value + 1 and device.waited == 0)
+    }
+}
+
+// A requested return without an issued producer cannot leave graphics with an unmatched release.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+    var overlayRecorders: Array!{OverlayRecorder}
+    var outputDraws, screenDraws: OverlayLatePasses
+    var overlay = OverlayGraph{graph: ref graph, recorders: ref overlayRecorders, output: ref outputDraws, screen: ref screenDraws}
+    discard overlay.importBufferAfter("missing producer", buffer, {}, returnToProducer: true)
+    requireError(try graph.execute(gpu, []), message: "returning 'missing producer' needs a producer ticket and a defined state")
+    Swag.require(device.batches.isEmpty())
+}
+
+struct ReturnBufferOverlay
+{
+    buffer: BufferHandle
+    ready:  SubmitTicket
+}
+
+impl IRenderOverlay for ReturnBufferOverlay
+{
+    mtd impl declare(_: IDevice, _: *const OverlayContext, graph: *OverlayGraph) fail
+    {
+        let input = graph.importBufferAfter("return from the view", .buffer, .ready, returnToProducer: true)
+        let pass = graph.addScreenDraw("read host buffer", me)
+        graph.use(pass, input, .StorageRead)
+    }
+
+    mtd impl release(_: IDevice) {}
+}
+
+impl IOverlayRecorder for ReturnBufferOverlay
+{
+    mtd impl record(_: *CommandList) {}
+}
+
+// A host can use the graphics ticket reported by the normal view submission for its acquire.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    var outgoing = Barrier.ofBuffer(buffer, .AnyRead, .AnyRead)
+    outgoing.fromQueue = .Transfer
+    var upload: CommandList
+    upload.barrier(outgoing)
+    let ready = expect gpu.submit({queue: .Transfer, lists: [ref upload]})
+
+    var overlay = ReturnBufferOverlay{buffer, ready}
+    let overlays: [1] IRenderOverlay = [ref overlay]
+    let settings = RenderSettings{neutralLighting: true, samples: 1}
+    let views: [1] RenderView = [{view: renderer.createView(), camera, target, settings, overlays}]
+    var reports: [1] ViewSubmission
+    expect renderer.renderViews(ref world, views, reports)
+    let returned = reports[0].tickets[cast(u32, QueueKind.Graphics)]
+    Swag.require(reports[0].status == .Submitted and returned.isValid() and returned == device.batches.back().ticket)
+    let transfer = device.submissions.back().barriers.back().barrier
+    Swag.require(transfer.buffer.id == buffer.id and transfer.fromQueue == .Graphics and transfer.toQueue == .Transfer)
+    var acquire: CommandList
+    acquire.barrier(transfer)
+    discard expect gpu.submit({queue: .Transfer, lists: [ref acquire], waits: [returned]})
+}
+
 struct TextureReadOverlay
 {
 }

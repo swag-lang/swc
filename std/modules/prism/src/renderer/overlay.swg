@@ -156,11 +156,20 @@ impl OverlayGraph
     // A zero ticket adds no dependency. A backend without
     // [[Gpu.ISubmissionTicketValidation]] accepts tickets it already reports complete.
     // Keep the buffer alive until the frame's last use on graphics.
-    mtd importBufferAfter(name: string, buffer: BufferHandle, ready: SubmitTicket, state: ResourceState = .AnyRead)->OverlayBuffer
+    //
+    // With `returnToProducer`, give a nonzero producer ticket and a defined state. After
+    // all live uses, graphics releases the whole buffer to `ready.queue` in `state`.
+    // This also completes the round trip when the graph needs no contents from the buffer.
+    // In a successful [[Prism.ViewSubmission]], the graphics ticket covers the release.
+    // On another producer queue, submit the matching acquire from graphics, with `state`
+    // on both sides, and wait on that ticket in the submission. Repeated imports must agree
+    // on the return.
+    mtd importBufferAfter(name: string, buffer: BufferHandle, ready: SubmitTicket, state: ResourceState = .AnyRead, returnToProducer = false)->OverlayBuffer
         where ends any RenderGraph.resources
         where ends any RenderGraph.imports
+        where ends any RenderGraph.hostReturns
     {
-        return {.graph.importBuffer(name, buffer, state, ready)}
+        return {.graph.importBuffer(name, buffer, state, ready, returnToProducer)}
     }
 
     // Declares the caller's sampled color `texture`. Every mip and layer enters and leaves

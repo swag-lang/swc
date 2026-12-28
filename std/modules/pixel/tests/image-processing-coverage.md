@@ -25,12 +25,15 @@ resize, cover and the image batch. At `0291eff17c96db080ca6e49dd0576e6d6705a55e`
 passed 27 Gpu hardware-tag tests and both offscreen shader tests. Pixel stopped on both adapters
 at the BC6H image metadata assertion, before executing the remaining cases. The fix at
 `ab49b7ef5af072773ab3427759b8f0f560c50d09` preserves the KTX2 transfer encoding along the extracted
-compressed-image path. Tests of that fix on software Vulkan are supplemental. Repeat the
-physical run on both adapters from a single pinned build, beginning with BC6H.
+compressed-image path. Both adapters passed BC6H at `fd62b7e8a06da78b271a8d77410953144b5d5b37`,
+which also passed 31 Gpu hardware-tag tests and both offscreen shader tests. Pixel passed 36
+cases per adapter before stopping on the paired batch Auto fallback fixture. The Vulkan
+storage descriptor now enforces the reported range limit, which allows that fixture to
+exercise the expected fallback. Repeat it and then the full Pixel suite on both adapters.
 
 ```text
 python tools/tool.py swc
-python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware --test-file bc6.blocks.placement.gpu
+python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware --test-file imagebatch.pair.gpu
 python tools/tool.py std test pixel -bc release --test-tag integration.image.compute.hardware
 python tools/tool.py std test gpu -bc release --test-tag integration.compute.parallel.hardware
 ```

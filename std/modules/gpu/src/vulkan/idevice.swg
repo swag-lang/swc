@@ -650,7 +650,8 @@ impl IDevice for VulkanDevice
     mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
     {
         let owned = try .buffer(buffer)
-        let range = try storageDescriptorRange(owned.size, offset, size, .limits.maxStorageBufferRange)
+        let limit = Math.min(.caps.maxStorageBufferBytes, cast(u64, .limits.maxStorageBufferRange))
+        let range = try storageDescriptorRange(owned.size, offset, size, limit)
 
         if offset % Math.max(.limits.minStorageBufferOffsetAlignment, 1)
         {

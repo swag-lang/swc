@@ -204,8 +204,24 @@ completed tree before publication, and a superseded snapshot is discarded.
 The rebuilt tree was published 2–4 frames after retirement. Its upload took
 0.12–0.48 ms. Peak sampled device bytes in use rose from 58.7 to 85.6 MiB, with
 193 MiB reserved in both cases. The arrival p95 remains above the 18 ms budget.
-The replay measures CPU job times. A physical GPU replay is needed to measure the
-cost of scanning the slots during the handoff.
+A physical GPU replay is needed to measure the cost of scanning the slots during
+the handoff.
+
+Four paired Release runs then isolated the growth of the Vulkan draw buffers.
+A growing buffer copies the unchanged prefix on the GPU and stages the changed
+suffix. The replay sampled 40 arrivals per variant, including 12 draw-table
+growths. The CPU job that writes the draw records on those growth frames took a
+median 25.62 ms before and 0.20 ms after the change.
+
+| Arrival (llvmpipe) | Full host copy p50 / p95 | GPU prefix copy p50 / p95 |
+| --- | ---: | ---: |
+| Draw-table upload | 14.73 / 102.48 ms | 9.07 / 42.57 ms |
+| Write draw records | 0.92 / 82.98 ms | 0.26 / 2.63 ms |
+| Frame interval | 54.71 / 278.92 ms | 47.58 / 124.95 ms |
+
+Peak sampled device memory in use was 85.6 MiB before and 81.6 MiB after, with
+193 MiB reserved in both cases. The remaining peaks include rebuilding the CPU
+mirrors and rewriting the culling table when the world change log grows.
 
 ## Cumulative check, 15 December 2026
 
@@ -1293,6 +1309,24 @@ stream rows and two error tables. The combined lower bound is 684,728 bytes with
 peak of resident geometry. The sealed route rejects extra mounts, cancels a returning root's
 request before reusing its range, and checks the source, elevation and shared material of each
 drawn root. The counts exclude files held by cancelled loader requests until retirement.
+
+The three-lap control uses two-quad tiles in five-tile regions and streams one root at a time.
+It compares append-only mounts and a sealed two-slot catalogue over 128 and 1,000 unique packs.
+The counts stayed the same across all three laps.
+
+| Packs visited | Catalogue policy | Primitive and stream row pairs | Row and error bytes | Retained file descriptors |
+| --- | --- | ---: | ---: | ---: |
+| 128 | Append | 640 | 673,280 | 640 |
+| 128 | Sealed | 10 | 10,520 | 10 |
+| 1,000 | Append | 5,000 | 5,260,000 | 5,000 |
+| 1,000 | Sealed | 10 | 10,520 | 10 |
+
+The byte counts cover occupied primitive, stream and error records. Every region's IDs were
+contiguous and needed zero mapping bytes. Resident geometry was 1,632 bytes at the end of
+each lap and zero after clearing. At the lap boundaries every retained descriptor had one
+owner and no decode request still owned a file. The control held a reader of the first pack
+through publication of its replacement and checked the material and uploaded vertex height
+on every visit. The 32-region control also checks cancellation while a frame holds the old slot.
 
 ## Paint at forced terrain levels
 

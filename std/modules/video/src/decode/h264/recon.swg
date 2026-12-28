@@ -182,7 +182,7 @@ impl Slice
     }
 
     // `T` is the type of the samples and `C` that of the coefficients.
-    private func reconstructResidual!{Bypass: bool, T, C}(me, mb: *Mb) fail
+    private mtd reconstructResidual!{Bypass: bool, T, C}(mb: *Mb) fail
     {
         let dec     = unwrap .dec
         let pps     = unwrap .pps
@@ -345,7 +345,7 @@ impl Slice
 
     // Runs the intra prediction of one colour plane, interleaved with the residual for the
     // 4x4 and 8x8 classes whose later blocks predict from earlier reconstructed ones.
-    func predictIntraPlane!{Bypass: bool, T, C}(me, mb: *Mb, frame: *Frame, plane: u32, edges: IntraEdges)
+    mtd predictIntraPlane!{Bypass: bool, T, C}(mb: *Mb, frame: *Frame, plane: u32, edges: IntraEdges)
     {
         let stride = frame.planeStride(plane)
 
@@ -493,7 +493,7 @@ impl Slice
         }
     }
 
-    private func addBypassPlaneResidual!{T, C}(me, mb: *Mb, frame: *Frame, plane: u32)
+    private mtd addBypassPlaneResidual!{T, C}(mb: *Mb, frame: *Frame, plane: u32)
     {
         let destination = frame.planeAt!{T}(plane, mb.mbX * 16, mb.mbY * 16)
         let stride      = frame.planeStride(plane)
@@ -529,7 +529,7 @@ impl Slice
         }
     }
 
-    private func addBypassChromaResidual!{T, C}(me, mb: *Mb, frame: *Frame, plane: u32)
+    private mtd addBypassChromaResidual!{T, C}(mb: *Mb, frame: *Frame, plane: u32)
     {
         var mode = IntraDc
         if mb.class != MbClassInter
@@ -566,7 +566,7 @@ impl Slice
     }
 
     // Adds the residual of one colour plane of a macroblock whose prediction is already in place.
-    func addPlaneResidual!{T, C}(me, mb: *Mb, frame: *Frame, plane: u32, qp: s32)
+    mtd addPlaneResidual!{T, C}(mb: *Mb, frame: *Frame, plane: u32, qp: s32)
     {
         let pps     = unwrap .pps
         let stride  = frame.planeStride(plane)
@@ -674,7 +674,7 @@ impl Slice
     }
 
     // Adds one chroma plane's residual: transformed DC plus per-block AC.
-    func addChromaResidual!{T, C}(me, mb: *Mb, frame: *Frame, plane: u32, qpc: s32)
+    mtd addChromaResidual!{T, C}(mb: *Mb, frame: *Frame, plane: u32, qpc: s32)
     {
         let pps    = unwrap .pps
         let stride = frame.strideChroma
@@ -744,7 +744,7 @@ impl Slice
     }
 
     // Adds one 4:2:2 colour plane's DC and AC residuals, section 8.5.10.
-    func addChromaResidual422!{T, C}(me, mb: *Mb, frame: *Frame, plane: u32, qpc: s32)
+    mtd addChromaResidual422!{T, C}(mb: *Mb, frame: *Frame, plane: u32, qpc: s32)
     {
         let residual = cast(*MbResidual422!{C}, unwrap mb.extraResidual)
         let dcLevels = residual.dc.buffer + cast(u64, plane) * 8
@@ -803,7 +803,7 @@ impl Slice
     }
 
     // Runs every motion-compensation job of an inter macroblock.
-    func compensate!{T}(me, mb: *Mb, frame: *Frame) fail
+    mtd compensate!{T}(mb: *Mb, frame: *Frame) fail
         where mb.extraJobs keeps me
     {
         let dec = unwrap .dec
@@ -934,7 +934,7 @@ impl Slice
     }
 
     // Compensates the two colour planes of one subsampled prediction region.
-    func compensateChroma!{ShiftY: s32, T}(me, mb: *Mb, job: *McJob, frame: *Frame, ref0, ref1: maybe *Frame)
+    mtd compensateChroma!{ShiftY: s32, T}(mb: *Mb, job: *McJob, frame: *Frame, ref0, ref1: maybe *Frame)
     {
         // Subsampled chroma. An eighth of a sample in 4:2:0 is a quarter in 4:2:2 on Y.
         let chromaWidth  = job.width / 2
@@ -988,7 +988,7 @@ impl Slice
     // plane, rotating with the macroblock column. A prefetch never faults, so the rows need no
     // clamp: past the padding they only miss.
     #[Swag.Inline]
-    func prefetchMotion!{T}(me, mb: *Mb, list: u32)
+    mtd prefetchMotion!{T}(mb: *Mb, list: u32)
     {
         let job    = ref mb.firstJob
         let refIdx = job.refIdx[list]
@@ -1066,7 +1066,7 @@ impl Slice
     }
 
     // Interpolates one full-resolution plane of one job for one list.
-    func mcPlaneList!{T}(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] T, dstStride: u64)
+    mtd mcPlaneList!{T}(mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] T, dstStride: u64)
     {
         let mvX = cast(s32, job.mv[list, 0])
         let mvY = cast(s32, job.mv[list, 1])
@@ -1080,7 +1080,7 @@ impl Slice
     }
 
     // Interpolates one chroma plane of one job for one list.
-    func mcChromaList!{ShiftY: s32, T}(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] T, dstStride: u64)
+    mtd mcChromaList!{ShiftY: s32, T}(mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] T, dstStride: u64)
     {
         let mvX = cast(s32, job.mv[list, 0])
         let mvY = cast(s32, job.mv[list, 1]) + .refs[list, cast(u64, job.refIdx[list])].chromaShiftMv
@@ -1090,7 +1090,7 @@ impl Slice
     }
 
     // Combines the two list predictions of one bidirectional job.
-    func combineBi!{T}(me, _: *Mb, job: *McJob, src0, src1: [*] T, dst: [*] T, dstStride: u64, width, height: s32, luma: bool, plane: u32)
+    mtd combineBi!{T}(_: *Mb, job: *McJob, src0, src1: [*] T, dst: [*] T, dstStride: u64, width, height: s32, luma: bool, plane: u32)
     {
         if .useWeights
         {

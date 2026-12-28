@@ -33,7 +33,7 @@ impl DynArray
         .capacity = 0
     }
 
-    func push(me, value: T)
+    mtd push(value: T)
     {
         if me.count == me.capacity
         {
@@ -54,14 +54,14 @@ impl DynArray
         return .data![.count]
     }
 
-    func get(me, index: u64)->T
+    mtd get(index: u64)->T
     {
         Swag.assert(index < me.count)
         let data = unwrap me.data
         return data[index]
     }
 
-    func set(me, index: u64, value: T)
+    mtd set(index: u64, value: T)
     {
         Swag.assert(index < me.count)
         let data = unwrap me.data
@@ -79,7 +79,7 @@ impl DynArray
         return .data![.count - 1]
     }
 
-    func contains(me, value: T)->bool
+    mtd contains(value: T)->bool
     {
         let data = unwrap me.data
         for i in me.count
@@ -93,7 +93,7 @@ impl DynArray
         return false
     }
 
-    func removeAt(me, index: u64)
+    mtd removeAt(index: u64)
     {
         Swag.assert(index < me.count)
         let data = unwrap me.data
@@ -107,7 +107,7 @@ impl DynArray
         me.count -= 1
     }
 
-    func insertAt(me, index: u64, value: T)
+    mtd insertAt(index: u64, value: T)
     {
         Swag.assert(index <= me.count)
         if me.count == me.capacity

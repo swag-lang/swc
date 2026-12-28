@@ -19,7 +19,7 @@ impl SummaryRegion
     #[Swag.Inline]
     mtd const place()->BorrowPlace => {.parent, .stride, .offset, .first, .last}
 
-    func opEquals(me, other: SummaryRegion)->bool
+    mtd opEquals(other: SummaryRegion)->bool
     {
         return .place() == other.place() and .index == other.index and .isOwned == other.isOwned
     }
@@ -56,7 +56,7 @@ impl SummaryEntry
     #[Swag.Inline]
     mtd const place()->BorrowPlace => {.region, .stride, .offset, .first, .last}
 
-    func opEquals(me, other: SummaryEntry)->bool
+    mtd opEquals(other: SummaryEntry)->bool
     {
         return .place() == other.place() and
                .size == other.size and
@@ -90,7 +90,7 @@ struct CallSummary
 
 impl CallSummary
 {
-    func opEquals(me, other: CallSummary)->bool
+    mtd opEquals(other: CallSummary)->bool
     {
         return .isKnown == other.isKnown and
                .isFixed == other.isFixed and

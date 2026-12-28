@@ -127,7 +127,7 @@ impl BorrowPlace
 
     #[Swag.Inline]
     {
-        func opEquals(me, other: BorrowPlace)->bool
+        mtd opEquals(other: BorrowPlace)->bool
         {
             return .region == other.region and
                    .stride == other.stride and

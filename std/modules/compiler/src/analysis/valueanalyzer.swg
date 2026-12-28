@@ -24,7 +24,7 @@ impl ValueFact
 {
     #[Swag.Inline]
     {
-        func opEquals(me, other: ValueFact)->bool
+        mtd opEquals(other: ValueFact)->bool
         {
             return .kind == other.kind and
                    .isOld == other.isOld and

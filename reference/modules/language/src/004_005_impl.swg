@@ -25,10 +25,10 @@ This helps group functionality logically with the type it belongs to.
 impl RGB
 {
     // Check if the current color is Red
-    func isRed(me) => me == R
+    mtd isRed() => me == R
 
     // Check if the current color is Red or Blue
-    func isRedOrBlue(me) => me == R or me == B
+    mtd isRedOrBlue() => me == R or me == B
 }
 
 #test

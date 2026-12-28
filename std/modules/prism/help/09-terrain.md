@@ -158,6 +158,13 @@ relief is generated or a height mip arrives. When a patch disappears, the placem
 its cooked height. [[Prism.TerrainStreaming.hasCoverage]] still controls acceptable error in a
 coarser streamed tile.
 
+Enable [[Prism.TerrainStreamingOptions.coarseScatterAnchors]] to follow the visible terrain
+triangles at coarser levels, including after a coarse tile receives a refined patch. The
+placement origin must be on the cooked terrain. The streamer keeps a CPU height lattice for
+each resident terrain tile, with one float per base vertex outside the skirts. Placements
+follow the published geomorph. For a dithered transition, they interpolate between the two
+surfaces using the same transition progress.
+
 ## Rasterize fine terrain triangles
 
 On a device with compute and 64-bit buffer atomics, set

@@ -31,7 +31,7 @@ impl Rack
     }
 
     #[Swag.Macro]
-    func opVisit!{ptr: bool}(const me, stmt: #code(item, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
         if not .count
         {

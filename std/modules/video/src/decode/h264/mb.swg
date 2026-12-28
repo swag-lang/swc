@@ -1095,7 +1095,7 @@ impl Slice
         try .decodeSliceData!{false, true}(0)
     }
 
-    private func decodeSliceData!{PublishRows: bool, Interlaced: bool}(me, endMb: u32) fail
+    private mtd decodeSliceData!{PublishRows: bool, Interlaced: bool}(endMb: u32) fail
     {
         let dec            = unwrap .dec
         let sps            = unwrap dec.sps
@@ -2003,7 +2003,7 @@ impl Slice
         mb.qp = dec.sps.qpOffset()
     }
 
-    private func readPcmSamples!{T}(me, mb: *Mb, frame: *Frame)
+    private mtd readPcmSamples!{T}(mb: *Mb, frame: *Frame)
     {
         let sps = unwrap .dec!.sps
         for row in 16_s32
@@ -2029,7 +2029,7 @@ impl Slice
 
     // Reads one row of raw samples, which the caller found to be there.
     #[Swag.Inline]
-    private func readPcmRow!{T}(me, destination: [*] T, width: u64, bitDepth: u32)
+    private mtd readPcmRow!{T}(destination: [*] T, width: u64, bitDepth: u32)
     {
         #static if T == u8
         {
@@ -2798,7 +2798,7 @@ impl Slice
     }
 
     // Parses every residual block of the macroblock with CAVLC coding, section 7.3.5.3.
-    func parseResidualCavlc!{C}(me, mb: *Mb) fail
+    mtd parseResidualCavlc!{C}(mb: *Mb) fail
     {
         // A 4:4:4 macroblock codes its colour planes exactly as luma, one whole plane after
         // another and all three under the same coded block pattern.
@@ -2825,7 +2825,7 @@ impl Slice
         }
     }
 
-    func parseChromaResidualCavlc!{Blocks: u32, C}(me, mb: *Mb, dc, ac: [*] C) fail
+    mtd parseChromaResidualCavlc!{Blocks: u32, C}(mb: *Mb, dc, ac: [*] C) fail
     {
         // Chroma DC, both planes.
         for plane in 2_u64
@@ -2868,7 +2868,7 @@ impl Slice
     // Only luma feeds the deblocking strength: the boundary filter reads the luma transform
     // coefficients whatever the chroma format, so a colour plane writes its nonzero counts for
     // the entropy contexts and nothing else.
-    func parsePlaneResidualCavlc!{C}(me, mb: *Mb, plane: u32) fail
+    mtd parsePlaneResidualCavlc!{C}(mb: *Mb, plane: u32) fail
     {
         let storage   = .planeResidual!{C}(mb, plane)
         let isIntra16 = mb.class == MbClassIntra16x16

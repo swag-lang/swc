@@ -91,8 +91,9 @@ available for GI. Each log reports active groups and completed splits and merges
 Set `SWAG_PRISM_TERRAIN_GEOMORPH=0` to reproduce the earlier immediate cut.
 
 Scatter cells prefetch detail meshes and streamable, directional impostors from four local packs.
-Both representations share the same cell-local placements. A coarse terrain cut can show the
-impostors within its vertical error budget. Detail meshes wait for a closer cut. The shared
+Both representations share the same cell-local placements and sample the terrain triangles drawn
+at their anchor, including during geomorphs. A coarse terrain cut can show the impostors within
+its vertical error budget. Detail meshes wait for a closer cut. The shared
 `WorldStreaming.advanceDetail` keeps the previous representation until its replacement is ready.
 At a view change, the proxy requests the new direction before releasing the old one.
 

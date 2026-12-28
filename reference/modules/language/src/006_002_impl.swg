@@ -35,15 +35,15 @@ To access the constant or the function, use the 'MyStruct' namespace.
 # Multiple 'impl' Blocks
 
 Swag allows multiple 'impl' blocks for the same struct. Inside a method, `me` refers to the
-current instance. A regular function in an `impl` can take an explicit receiver and be called
-with UFCS, but it remains a function rather than a method.
+current instance. An ordinary function in an `impl` can still take a named parameter of the
+instance type and use UFCS.
 */
 
 impl MyStruct
 {
     // 'me' is the receiver's address: an implicit non-null '*MyStruct'
-    func returnX(me) => me.x
-    func returnY(me) => me.y
+    mtd returnX() => me.x
+    mtd returnY() => me.y
 
     // Explicit receiver name and type
     func returnZ(self: MyStruct) => self.z
@@ -53,7 +53,7 @@ impl MyStruct
 # Method Declarations
 
 Declare instance methods with `mtd`; the compiler supplies the `me` receiver. Use `mtd const` for
-a read-only receiver. A `func` that takes `me` remains an ordinary UFCS function.
+a read-only receiver.
 */
 
 impl MyStruct

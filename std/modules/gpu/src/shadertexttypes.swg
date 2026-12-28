@@ -27,7 +27,7 @@ enum ShaderTextStage: u32
 impl ShaderTextStage
 {
     // Returns the stable lower-case name of the stage, used in cache keys.
-    func name(me)->string
+    mtd name()->string
     {
         switch me
         {

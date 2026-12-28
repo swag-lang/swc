@@ -6,7 +6,7 @@ impl A
 {
     mtd toto(_: s32) {}
     mtd const titi(_: s32) {}
-    func tata(me, _: s32) {}
+    mtd tata(_: s32) {}
 
     mtd titi()
     {
@@ -34,7 +34,7 @@ enum Direction
 
 impl Direction
 {
-    func opposite(me)->Direction
+    mtd opposite()->Direction
     {
         using Direction
         switch #complete me

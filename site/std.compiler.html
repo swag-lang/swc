@@ -373,7 +373,6 @@
 <li><a href="#Compiler_NodeFlag_LoopByAddress">NodeFlag.LoopByAddress</a></li>
 <li><a href="#Compiler_NodeFlag_LoopIndexOnly">NodeFlag.LoopIndexOnly</a></li>
 <li><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></li>
-<li><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></li>
 <li><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></li>
 <li><a href="#Compiler_NodeFlag_MemberCallee">NodeFlag.MemberCallee</a></li>
 <li><a href="#Compiler_NodeFlag_MemberOptional">NodeFlag.MemberOptional</a></li>
@@ -1177,8 +1176,6 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopIndexOnly">NodeFlag.LoopIndexOnly</a></td><td><p>ForeachStmt: <span class="code-inline">for _, index</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></td><td><p>ForStmt: made by a <span class="code-inline">parallel for</span></p>
-</td></tr>
-<tr><td class="code-type"><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></td><td><p>FunctionParamMe: <span class="code-inline">const me</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></td><td><p>AutoMemberAccessExpr: inside a call argument</p>
 </td></tr>
@@ -2248,8 +2245,6 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopIndexOnly">NodeFlag.LoopIndexOnly</a></td><td><p>ForeachStmt: <span class="code-inline">for _, index</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_LoopPartition">NodeFlag.LoopPartition</a></td><td><p>ForStmt: made by a <span class="code-inline">parallel for</span></p>
-</td></tr>
-<tr><td class="code-type"><a href="#Compiler_NodeFlag_MeConst">NodeFlag.MeConst</a></td><td><p>FunctionParamMe: <span class="code-inline">const me</span></p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NodeFlag_MemberArgument">NodeFlag.MemberArgument</a></td><td><p>AutoMemberAccessExpr: inside a call argument</p>
 </td></tr>
@@ -5386,8 +5381,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_AstKind_FunctionParamList" class="code-type">FunctionParamList</td><td><p><span class="code-inline">(params)</span></p>
 </td></tr>
-<tr><td id="Compiler_AstKind_FunctionParamMe" class="code-type">FunctionParamMe</td><td><p>The <span class="code-inline">me</span> parameter</p>
-</td></tr>
 <tr><td id="Compiler_AstKind_GenericArgListExpr" class="code-type">GenericArgListExpr</td><td><p><span class="code-inline">what!{arguments}</span></p>
 </td></tr>
 <tr><td id="Compiler_AstKind_GenericParamType" class="code-type">GenericParamType</td><td><p>A type parameter</p>
@@ -5615,6 +5608,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTokenFam" class="code-type">ParserErrExpectedTokenFam</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTokenFamBefore" class="code-type">ParserErrExpectedTokenFamBefore</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrExpectedTypeOrSymbol" class="code-type">ParserErrExpectedTypeOrSymbol</td><td></td></tr>
+<tr><td id="Compiler_DiagnosticId_ParserErrExplicitReceiver" class="code-type">ParserErrExplicitReceiver</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrForeignFunctionKeyword" class="code-type">ParserErrForeignFunctionKeyword</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrForRangeMissingLowerBound" class="code-type">ParserErrForRangeMissingLowerBound</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_ParserErrFwdOutside" class="code-type">ParserErrFwdOutside</td><td></td></tr>
@@ -6024,7 +6018,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 <tr><td id="Compiler_DiagnosticId_SemaErrTakeAddressNotLvalue" class="code-type">SemaErrTakeAddressNotLvalue</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTlsGlobalWithDrop" class="code-type">SemaErrTlsGlobalWithDrop</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTlsNotGlobal" class="code-type">SemaErrTlsNotGlobal</td><td></td></tr>
-<tr><td id="Compiler_DiagnosticId_SemaErrTokOutsideImpl" class="code-type">SemaErrTokOutsideImpl</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooFewArguments" class="code-type">SemaErrTooFewArguments</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooManyAliases" class="code-type">SemaErrTooManyAliases</td><td></td></tr>
 <tr><td id="Compiler_DiagnosticId_SemaErrTooManyArguments" class="code-type">SemaErrTooManyArguments</td><td></td></tr>
@@ -10053,11 +10046,6 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoopPartition</span>        = <span class="SNum">0x08_</span><span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_NodeFlag_MeConst" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">NodeFlag.MeConst</span> <a class="api-item-permalink" href="#Compiler_NodeFlag_MeConst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L41">src</a></div>
-<p>FunctionParamMe: <span class="code-inline">const me</span></p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MeConst</span>              = <span class="SNum">0x01_</span><span class="STpe">u8</span></span></div>
-</section>
-<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Compiler_NodeFlag_MemberArgument" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">NodeFlag.MemberArgument</span> <a class="api-item-permalink" href="#Compiler_NodeFlag_MemberArgument" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L54">src</a></div>
 <p>AutoMemberAccessExpr: inside a call argument</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MemberArgument</span>       = <span class="SNum">0x02_</span><span class="STpe">u8</span></span></div>
@@ -12395,6 +12383,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.ParserErrExpectedTokenFam|Compiler_DiagnosticId_ParserErrExpectedTokenFam|",
 "k|Compiler.DiagnosticId.ParserErrExpectedTokenFamBefore|Compiler_DiagnosticId_ParserErrExpectedTokenFamBefore|",
 "k|Compiler.DiagnosticId.ParserErrExpectedTypeOrSymbol|Compiler_DiagnosticId_ParserErrExpectedTypeOrSymbol|",
+"k|Compiler.DiagnosticId.ParserErrExplicitReceiver|Compiler_DiagnosticId_ParserErrExplicitReceiver|",
 "k|Compiler.DiagnosticId.ParserErrForeignFunctionKeyword|Compiler_DiagnosticId_ParserErrForeignFunctionKeyword|",
 "k|Compiler.DiagnosticId.ParserErrForRangeMissingLowerBound|Compiler_DiagnosticId_ParserErrForRangeMissingLowerBound|",
 "k|Compiler.DiagnosticId.ParserErrFwdOutside|Compiler_DiagnosticId_ParserErrFwdOutside|",
@@ -12804,7 +12793,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.DiagnosticId.SemaErrTakeAddressNotLvalue|Compiler_DiagnosticId_SemaErrTakeAddressNotLvalue|",
 "k|Compiler.DiagnosticId.SemaErrTlsGlobalWithDrop|Compiler_DiagnosticId_SemaErrTlsGlobalWithDrop|",
 "k|Compiler.DiagnosticId.SemaErrTlsNotGlobal|Compiler_DiagnosticId_SemaErrTlsNotGlobal|",
-"k|Compiler.DiagnosticId.SemaErrTokOutsideImpl|Compiler_DiagnosticId_SemaErrTokOutsideImpl|",
 "k|Compiler.DiagnosticId.SemaErrTooFewArguments|Compiler_DiagnosticId_SemaErrTooFewArguments|",
 "k|Compiler.DiagnosticId.SemaErrTooManyAliases|Compiler_DiagnosticId_SemaErrTooManyAliases|",
 "k|Compiler.DiagnosticId.SemaErrTooManyArguments|Compiler_DiagnosticId_SemaErrTooManyArguments|",
@@ -13406,7 +13394,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "k|Compiler.AstKind.FunctionDecl|Compiler_AstKind_FunctionDecl|func name(...)->T { ... }",
 "k|Compiler.AstKind.FunctionExpr|Compiler_AstKind_FunctionExpr|A function value",
 "k|Compiler.AstKind.FunctionParamList|Compiler_AstKind_FunctionParamList|(params)",
-"k|Compiler.AstKind.FunctionParamMe|Compiler_AstKind_FunctionParamMe|The me parameter",
 "k|Compiler.AstKind.GenericArgListExpr|Compiler_AstKind_GenericArgListExpr|what!{arguments}",
 "k|Compiler.AstKind.GenericParamType|Compiler_AstKind_GenericParamType|A type parameter",
 "k|Compiler.AstKind.GenericParamValue|Compiler_AstKind_GenericParamValue|A compile-time value parameter",
@@ -14262,7 +14249,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst">Directory</
 "c|Compiler.NodeFlag.LoopByAddress|Compiler_NodeFlag_LoopByAddress|ForeachStmt: for ref name",
 "c|Compiler.NodeFlag.LoopIndexOnly|Compiler_NodeFlag_LoopIndexOnly|ForeachStmt: for _, index",
 "c|Compiler.NodeFlag.LoopPartition|Compiler_NodeFlag_LoopPartition|ForStmt: made by a parallel for",
-"c|Compiler.NodeFlag.MeConst|Compiler_NodeFlag_MeConst|FunctionParamMe: const me",
 "c|Compiler.NodeFlag.MemberArgument|Compiler_NodeFlag_MemberArgument|AutoMemberAccessExpr: inside a call argument",
 "c|Compiler.NodeFlag.MemberCallee|Compiler_NodeFlag_MemberCallee|MemberAccessExpr, AutoMemberAccessExpr: called by its parent",
 "c|Compiler.NodeFlag.MemberOptional|Compiler_NodeFlag_MemberOptional|MemberAccessExpr: ?.",

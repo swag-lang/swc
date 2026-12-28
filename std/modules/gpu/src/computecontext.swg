@@ -208,29 +208,19 @@ impl ComputeContext
         where .pipelines keeps shader
         where waits
     {
-        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
-        defer if let trace = .trace { .finishTrace(trace, start) }
-        #assert(#sizeof(T) > 0)
-        if bytes.count % #sizeof(T) != 0
-        {
-            fail Errors.BadParameterError{"The byte count is not a whole number of compute buffer elements"}
-        }
+        try .runBufferBytes(shader, bytes, bind, width, height, depth, preserve: true)
+    }
 
-        if bytes.count == 0 or width == 0 or height == 0 or depth == 0
-        {
-            .traceStage(.Empty)
-            return
-        }
-
-        let device   = try .openedDevice()
-        let features = device.features()
-        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
-        discard try computeStorageSize(features, bytes.count, 1)
-        .tracePipeline(groups)
-        let pipeline = try .pipelineOf(shader)
-        .traceStage(.Allocation)
-
-        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve: true)
+    // Binds packed bytes as a typed output and waits for readback. The original host bytes
+    // are not uploaded. Device output starts at zero. The byte count must contain complete
+    // elements. Failure leaves the original bytes intact.
+    mtd dispatchWriteBytes!{T, P}(shader: *const Swag.Shader.Code, bytes: [..] u8,
+                                  bind: func||(Canvas.Elements!{T})->P,
+                                  width: u32, height: u32 = 1, depth: u32 = 1) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        try .runBufferBytes(shader, bytes, bind, width, height, depth, preserve: false)
     }
 
     // Runs a named compute function once per element of its output slice.
@@ -274,6 +264,37 @@ impl ComputeContext
 
 private impl ComputeContext
 {
+    mtd runBufferBytes!{T, P}(shader: *const Swag.Shader.Code, bytes: [..] u8,
+                              bind: func||(Canvas.Elements!{T})->P,
+                              width, height, depth: u32, preserve: bool) fail
+        where .pipelines keeps shader
+        where waits
+    {
+        let start = .trace ? .beginTrace(shader.name, [width, height, depth]) : ComputeTraceStart{}
+        defer if let trace = .trace { .finishTrace(trace, start) }
+        #assert(#sizeof(T) > 0)
+        if bytes.count % #sizeof(T) != 0
+        {
+            fail Errors.BadParameterError{"The byte count is not a whole number of compute buffer elements"}
+        }
+
+        if bytes.count == 0 or width == 0 or height == 0 or depth == 0
+        {
+            .traceStage(.Empty)
+            return
+        }
+
+        let device   = try .openedDevice()
+        let features = device.features()
+        let groups   = try checkComputeDispatch(features, shader, #sizeof(P), [width, height, depth])
+        discard try computeStorageSize(features, bytes.count, 1)
+        .tracePipeline(groups)
+        let pipeline = try .pipelineOf(shader)
+        .traceStage(.Allocation)
+
+        try .dispatchOutput(device, pipeline, bytes, bind, groups, preserve)
+    }
+
     mtd runTransform!{S, T, P, Source, Output}(shader: *const Swag.Shader.Code, source: [..] const Source, result: [..] Output,
                                               bind: func||(Canvas.ConstElements!{S}, Canvas.Elements!{T})->P,
                                               width, height, depth: u32) fail

@@ -269,6 +269,13 @@ impl VulkanDevice
         {
             let batch: *VulkanStreamBatch = .streamDraft
             .streamDraft = null
+            if batch.copies.isEmpty()
+            {
+                .retireStreamBatch(batch)
+                .advanceEmptyStreamSequences()
+                return
+            }
+
             .streamBatches.add(batch)
             if not .streamExecutor.isStarted()
             {
@@ -531,6 +538,27 @@ impl VulkanDevice
             }
         }
 
+        .retireCompletedTransfers(complete)
+
+        var kept = 0_u64
+        for batch in .streamReleased where batch
+        {
+            if batch.work.isPending()
+            {
+                .streamReleased[kept] = batch
+                kept += 1
+            }
+            else
+            {
+                Memory.delete(batch)
+            }
+        }
+
+        .streamReleased.resize(kept)
+    }
+
+    private mtd retireCompletedTransfers(complete: u64, draining = false)
+    {
         while not .streamBatches.isEmpty()
         {
             let batch = unwrap .streamBatches[0]
@@ -548,31 +576,49 @@ impl VulkanDevice
             .streamRetired = batch.sequence
             .streamBatches.removeAtOrdered(0)
 
-            // A retirement callback can take a lock. Keep it off the recording and submission worker.
-            if not .streamRetireExecutor.isStarted()
+            if draining
             {
-                .streamRetireExecutor.start("Prism Stream Retirement", .Background)
-            }
-
-            batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamRetireExecutor)
-            .streamReleased.add(batch)
-        }
-
-        var kept = 0_u64
-        for batch in .streamReleased where batch
-        {
-            if batch.work.isPending()
-            {
-                .streamReleased[kept] = batch
-                kept += 1
+                batch.release()
+                Memory.delete(batch)
             }
             else
             {
-                Memory.delete(batch)
+                .retireStreamBatch(batch)
             }
         }
 
-        .streamReleased.resize(kept)
+        .advanceEmptyStreamSequences()
+    }
+
+    private mtd retireStreamBatch(batch: *VulkanStreamBatch)
+    {
+        // A retirement callback can take a lock. Keep it off the recording and submission worker.
+        if not .streamRetireExecutor.isStarted()
+        {
+            .streamRetireExecutor.start("Prism Stream Retirement", .Background)
+        }
+
+        batch.work.submit(func|batch|() { batch.release() }, executor: ref .streamRetireExecutor)
+        .streamReleased.add(batch)
+    }
+
+    // Empty drafts leave gaps in the queue. Skipping a gap can reclaim staging,
+    // but can only publish a sequence if every earlier batch also succeeded.
+    private mtd advanceEmptyStreamSequences()
+    {
+        let pending = .streamBatches.isEmpty() ? .streamDraft : .streamBatches[0]
+        let retired = pending ? pending.sequence - 1 : .streamSequence
+        if retired <= .streamRetired
+        {
+            return
+        }
+
+        if .streamCompleted == .streamRetired
+        {
+            Swag.atomicStore(ref .streamCompleted, retired)
+        }
+
+        .streamRetired = retired
     }
 
     // Scene replacement and device shutdown are the only paths that join streaming work.
@@ -592,7 +638,7 @@ impl VulkanDevice
             .observeStatus(status, "vkWaitSemaphores (stream)", 0, .streamSubmitted)
             if status == .VK_SUCCESS
             {
-                Swag.atomicStore(ref .streamCompleted, .streamSubmitted)
+                .retireCompletedTransfers(.streamSubmitted, draining: true)
             }
         }
 

@@ -77,7 +77,10 @@ func refuseFirstRecording(device: VkDevice, info: maybe *const VkCommandPoolCrea
     let native = expect cast(*const ResultError, unwrap error.value())
     Swag.require(native.result == .VK_ERROR_OUT_OF_HOST_MEMORY)
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "vkCreateCommandPool returned"))
+    let empty = expect device.prepareTransferBatch()
+    device.sealStreamBatch()
     Swag.require(device.streamDone(completed) and not device.streamDone(failed) and not device.streamDone(skipped))
+    Swag.require(not device.streamDone(empty), "retiring an empty draft made a failed copy publishable")
     Threading.waitUntil("both unsubmitted transfers release their leases", func|ref renderer, ref released, device|()->bool
     {
         discard catch renderer.serviceStreaming()

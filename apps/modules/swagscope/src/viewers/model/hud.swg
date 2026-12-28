@@ -85,7 +85,8 @@ impl ModelView
 
         for option in [ViewSwitch.Wireframe, .Normals, .Bounds, .Grid] where .settings.isOn(option)
         {
-            .addBadge(switchRestoreKey(option), hudSwitchLabel(option))
+            let alone = option == .Wireframe and .showMode() == .WireframeOnly
+            .addBadge(switchRestoreKey(option), alone ? HudTexts.ui_WireframeOnly : hudSwitchLabel(option))
         }
 
         let mode = .lightingMode()

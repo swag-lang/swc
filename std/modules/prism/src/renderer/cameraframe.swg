@@ -250,12 +250,19 @@ impl ViewCulling
     // The jobs read the slot count of `world` when they run, so a job before them in the graph
     // may change the instances; its count at scheduling only chooses how the jobs are spread.
     // With an active `filter`, one job culls only the draws the GPU does not ([[CpuCullSlots]]).
+    // A `filter` that hides the instances leaves `items` empty.
     mtd schedule(graph: *TaskGraph, world: *const RenderWorld, planes: *const CullPlanes, items: *Array!{DrawItem}, profiler: *FrameProfiler, viewCount: u64, filter: CullFilter = {})->TaskNode
         where result from graph
         where ends graph
     {
         let cull = me
         .filter = filter
+        if filter.hidden
+        {
+            let body = func|items|(_: TaskJob) fail { items.clear() }
+            return viewCount > 1 ? graph.add(body) : graph.addCaller(body)
+        }
+
         if filter.active
         {
             let body = func|cull, world, planes, items, profiler|(_: TaskJob) fail

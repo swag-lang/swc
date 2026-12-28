@@ -5,7 +5,7 @@ using Core
 private const ByteBinCount     = 256_u32
 private const ByteShadowBin    = 5 * ByteBinCount
 private const ByteHighBin      = ByteShadowBin + 1
-private const ByteCounterCount = ByteHighBin + 1
+internal const ByteHistogramCounterCount = ByteHighBin + 1
 private const LumaTieWords     = ByteBinCount * ByteBinCount / 32
 
 private struct HistogramImagePush
@@ -162,27 +162,10 @@ impl Image
         let tieBinding = try device.createBufferDescriptor(tieBuffer, 0, tieBytes.count)
         defer device.destroyDescriptor(tieBinding)
 
-        let width  = cast(u32, area.width)
-        let height = cast(u32, area.height)
-        var push = HistogramImagePush{image: imageBinding.index, ties: tieBinding.index, sourceWidth: cast(u32, .width),
-                                      left: cast(u32, area.x), bottom: cast(u32, .height - area.y - area.height),
-                                      width: width, height: height, blueFirst: .pixelFormat == .BGRA8 ? 1_u32 : 0_u32,
-                                      firstHighlight: ByteBinCount}
-        for sample in ByteBinCount
-        {
-            let value = cast(f32, sample) / 255.0
-            if options.thresholds.isShadow(value)
-            {
-                push.shadowCount = sample + 1
-            }
-            if options.thresholds.isHighlight(value)
-            {
-                push.firstHighlight = Math.min(push.firstHighlight, sample)
-            }
-        }
+        let push = byteHistogramPush(imageBinding, tieBinding, .width, .height, .pixelFormat, area, options.thresholds)
 
         // At most 128 MiB of four-byte pixels contributes to a dispatch, so a counter fits u32.
-        var counters: [ByteCounterCount] u32
+        var counters: [ByteHistogramCounterCount] u32
         var compute: Gpu.ComputeContext
         try compute.open(device)
         defer compute.close()
@@ -193,20 +176,61 @@ impl Image
             return args
         }
 
-        try compute.dispatchToBuffer(byteHistogramShader, counters, bind, width, height)
+        try compute.dispatchToBuffer(byteHistogramShader, counters, bind, push.width, push.height)
         if Swag.isCancelled()
         {
             fail ImageProcessingError{"Image histogram was cancelled"}
         }
 
-        result.setByteCounts(ref counters, cast(u64, width) * height)
+        result.setByteCounts(ref counters, cast(u64, push.width) * push.height)
         return #move result
     }
 }
 
+private func byteHistogramPush(image, ties: Gpu.Descriptor, sourceWidth, sourceHeight: s32, format: PixelFormat,
+                               area: {x, y, width, height: s32}, thresholds: ClippingThresholds)->HistogramImagePush
+{
+    let width  = cast(u32, area.width)
+    let height = cast(u32, area.height)
+    var push = HistogramImagePush{image: image.index, ties: ties.index, sourceWidth: cast(u32, sourceWidth),
+                                  left: cast(u32, area.x), bottom: cast(u32, sourceHeight - area.y - area.height),
+                                  width: width, height: height, blueFirst: format == .BGRA8 ? 1_u32 : 0_u32,
+                                  firstHighlight: ByteBinCount}
+    for sample in ByteBinCount
+    {
+        let value = cast(f32, sample) / 255.0
+        if thresholds.isShadow(value)
+        {
+            push.shadowCount = sample + 1
+        }
+        if thresholds.isHighlight(value)
+        {
+            push.firstHighlight = Math.min(push.firstHighlight, sample)
+        }
+    }
+    return push
+}
+
+internal func recordByteHistogramGpu(commands: *Gpu.CommandList, compute: *Gpu.ComputeContext,
+                                     image, ties, counters: Gpu.Descriptor, shape: *const Image,
+                                     options: ImageHistogramOptions)->u64 fail
+    where ends commands.commands
+{
+    let area = countedRegion(shape, options.region)
+    if area.width == 0 or area.height == 0
+    {
+        return 0
+    }
+
+    var push = byteHistogramPush(image, ties, shape.width, shape.height, shape.pixelFormat, area, options.thresholds)
+    push.counters = try Gpu.Canvas.Elements!{u32}.fromDescriptor(counters)
+    try compute.dispatch(commands, byteHistogramShader, push, push.width, push.height)
+    return cast(u64, push.width) * push.height
+}
+
 internal impl ImageHistogram
 {
-    mtd setByteCounts(counters: *const ([ByteCounterCount] u32), pixelCount: u64)
+    mtd setByteCounts(counters: *const ([ByteHistogramCounterCount] u32), pixelCount: u64)
     {
         .pixelCount      = pixelCount
         .shadowPixels    = (deref counters)[ByteShadowBin]

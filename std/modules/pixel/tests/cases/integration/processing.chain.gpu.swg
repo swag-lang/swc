@@ -13,7 +13,8 @@ using Core
     let crop  = expect input.cropPixelMap(2, 1, 12, 7)
     let grid  = expect nearestPixelMapOf(crop.width, crop.height, input.bytesPerPixel, 19, 11)
     let table = imageGammaColorTable(2.2)
-    let actual = expect input.rearrangedBatchGpu([crop, grid], device, ref table)
+    let options = ByteHistogramTestOptions[1]
+    let actual = expect input.rearrangedBatchGpu([crop, grid], device, ref table, ref options)
 
     var reference = input.cropped(2, 1, 12, 7)
     reference.resize(19, 11, .Nearest)
@@ -22,5 +23,8 @@ using Core
     Swag.require(Slice.equals(actual.image.pixels.toSlice(), reference.pixels.toSlice()))
     Swag.require(actual.imageUploads == 1 and actual.uploadedImageBytes == input.byteCount)
     Swag.require(actual.uploadedTableBytes == 256 and actual.downloadedBytes == reference.byteCount)
+    let histogram = reference.histogram(options)
+    assertHistogramsMatch(ref actual.histogram, ref histogram)
+    Swag.require(actual.uploadedHistogramStateBytes == 8192 + 5128 and actual.downloadedHistogramBytes == 5128)
     Swag.require(device.stats().stateMismatches == 0 and device.stats().validationMessages == 0)
 }

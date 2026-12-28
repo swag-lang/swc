@@ -38,6 +38,15 @@ not supply physical GPU evidence.
 | `CompressedTextureSource` and block codecs | `src/image/compressedtexture.swg`, `src/image/encode/textureblocks.*.swg`, `cases/functional/image/blocks`. Cover block shape, format, subresource orientation, dimensions crossing block edges, and exact or lossy fixture limits. | Compute API coverage open. Existing `RenderGpu` block unpacking is a candidate for reuse. |
 | `ImageReader`, `ImageFileDecoder`, `ImageFileEncoder`, `IImageDecoder`, `IImageEncoder`, `IImageSetDecoder`, `ImageCodecs` | `src/image/imagereader.swg`, `filecodecs.swg`, codec fixtures. Compare whole image, preview, region, animated disposal, planar output and compression stages. Bounds and preflight apply to malformed data before GPU work. | Open by pixel stage. Format selection, stream mapping, parsing, metadata and lifecycle are host. |
 
+## Resident processing
+
+The internal crop, nearest resize, gamma and histogram chain keeps intermediate pixels in
+device storage. The SoftGpu regression checks one source image upload, four dispatches,
+one submission and two final copies for the image and the 5,128-byte counters. Both copies
+land in one readback buffer which the host maps once. The gamma table and integer histogram state are
+separate small uploads. An empty clipped histogram region needs no counters or histogram
+copy. The hardware integration case checks the same outputs and the Vulkan validation layer.
+
 ## Check for newly exposed Image methods
 
 Generate the Pixel API into a scratch directory and run the inventory check against that page.

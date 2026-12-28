@@ -143,11 +143,14 @@ private func recordImageMap(commands: *Gpu.CommandList, compute: *Gpu.ComputeCon
 
 internal struct ImageBatchReadback
 {
-    image:               Image
-    imageUploads:        u32
-    uploadedImageBytes:  u64
-    uploadedTableBytes:  u64
-    downloadedBytes:    u64
+    image:                       Image
+    histogram:                   ImageHistogram
+    imageUploads:                u32
+    uploadedImageBytes:          u64
+    uploadedTableBytes:          u64
+    uploadedHistogramStateBytes: u64
+    downloadedBytes:             u64
+    downloadedHistogramBytes:    u64
 }
 
 impl Image
@@ -166,12 +169,18 @@ impl Image
         return #move result.image
     }
 
-    internal mtd const rearrangedBatchGpu(maps: [..] const ImagePixelMap, device: Gpu.IDevice, colorTable: maybe *const ([256] u8) = null)->ImageBatchReadback fail
+    internal mtd const rearrangedBatchGpu(maps: [..] const ImagePixelMap, device: Gpu.IDevice,
+                                          colorTable: maybe *const ([256] u8) = null,
+                                          histogramOptions: maybe *const ImageHistogramOptions = null)->ImageBatchReadback fail
     {
         try .checkPixelMapCompute()
-        if colorTable
+        if colorTable or histogramOptions
         {
             try .checkStraightColorCompute()
+        }
+        if histogramOptions and Swag.isCancelled()
+        {
+            fail ImageProcessingError{"Image histogram was cancelled"}
         }
 
         var boundBuffers: Array!{PixelBatchBuffer}
@@ -230,18 +239,66 @@ impl Image
             try recordColorTableGpu(ref commands, ref compute, latest.descriptor, binding.descriptor, cast(u32, width), cast(u32, height))
         }
 
+        var histogram: ImageHistogram
+        var histogramBuffer: Gpu.BufferHandle
+        var histogramStateBytes, histogramBytes, histogramPixels: u64
+        if let options = histogramOptions
+        {
+            histogram = ImageHistogram.create(.pixelFormat, options.thresholds)
+            let shape = Image.describe(width, height, .pixelFormat, .alphaMode)
+            let area = countedRegion(ref shape, options.region)
+            if area.width > 0 and area.height > 0
+            {
+                let ties = byteLumaTies()
+                let tieData = Slice.asBytes(ties)
+                let tieBinding = try createPixelBatchBuffer(device, tieData.count, tieData)
+                boundBuffers.add(tieBinding)
+                var counters: [ByteHistogramCounterCount] u32
+                let counterData = Slice.asBytes(counters)
+                let stats = try createPixelBatchBuffer(device, counterData.count, counterData)
+                boundBuffers.add(stats)
+                histogramBuffer = stats.handle
+                histogramBytes = counterData.count
+                histogramStateBytes = counterData.count + tieData.count
+                tracker.transition(ref commands, [Gpu.ComputeAccess.read(latest.handle), Gpu.ComputeAccess.read(tieBinding.handle),
+                                                  Gpu.ComputeAccess.write(stats.handle)])
+                histogramPixels = try recordByteHistogramGpu(ref commands, ref compute, latest.descriptor, tieBinding.descriptor,
+                                                              stats.descriptor, ref shape, deref options)
+            }
+        }
+
         tracker.restore(ref commands)
         let storageBytes = (outputBytes + 3) & ~3_u64
-        let readback = try device.createBuffer({size: storageBytes, usage: .CopyDest, memory: .Readback}, [])
+        let readbackBytes = storageBytes + histogramBytes
+        let readback = try device.createBuffer({size: readbackBytes, usage: .CopyDest, memory: .Readback}, [])
         defer device.destroyBuffer(readback)
         commands.barrier(Gpu.Barrier.ofBuffer(latest.handle, .AnyRead, .CopySource))
         commands.copyBuffer(latest.handle, 0, readback, 0, storageBytes)
+        if histogramBuffer.id
+        {
+            commands.barrier(Gpu.Barrier.ofBuffer(histogramBuffer, .AnyRead, .CopySource))
+            commands.copyBuffer(histogramBuffer, 0, readback, storageBytes, histogramBytes)
+        }
+
         try device.wait(try device.submit({lists: [ref commands]}))
-        try device.invalidateBuffer(readback, 0, storageBytes)
+        if histogramOptions and Swag.isCancelled()
+        {
+            fail ImageProcessingError{"Image histogram was cancelled"}
+        }
+        try device.invalidateBuffer(readback, 0, readbackBytes)
         let mapped = try device.mapBuffer(readback)
 
         var image = .createSimilar(width, height)
         Slice.copy(image.pixels.toSlice(), mapped[until outputBytes])
-        return {image: #move image, imageUploads: uploadCount, uploadedImageBytes: inputBytes, uploadedTableBytes: tableBytes, downloadedBytes: storageBytes}
+        if histogramBuffer.id
+        {
+            var counters: [ByteHistogramCounterCount] u32
+            Slice.copy(Slice.asMutableBytes(counters), mapped[storageBytes until readbackBytes])
+            histogram.setByteCounts(ref counters, histogramPixels)
+        }
+
+        return {image: #move image, histogram: #move histogram, imageUploads: uploadCount, uploadedImageBytes: inputBytes,
+                uploadedTableBytes: tableBytes, uploadedHistogramStateBytes: histogramStateBytes,
+                downloadedBytes: storageBytes, downloadedHistogramBytes: histogramBytes}
     }
 }

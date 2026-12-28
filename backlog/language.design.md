@@ -722,7 +722,7 @@ propose language declarations where they can express facts that the compiler can
   `break` are accepted too.
 - Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
 - Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
-- Related: std.compiler.105, language.design.094.
+- Related: language.design.094.
 
 ### language.design.102 — Test a value against a set
 

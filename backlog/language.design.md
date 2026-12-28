@@ -87,20 +87,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
 
-### language.design.045 — A scalar `is/as` binding reads like a value but binds a pointer
-
-- Tags: #design #language
-- Evidence: the language reference writes `if value is s32 as number where deref number > 0 do`
-  ([005_001_if.swg](../reference/modules/language/src/005_001_if.swg)). The name `number`
-  suggests an `s32`, yet the binding has pointer type and needs `[]` even for a comparison.
-- Elsewhere: Rust identifier patterns copy or move a matched value by default; `ref` requests a
-  borrow explicitly ([Rust patterns](https://doc.rust-lang.org/reference/patterns.html#identifier-patterns)).
-- Next: decide whether scalar `is/as` bindings should copy the value while aggregate bindings
-  keep borrowing, and how a caller requests a mutable view. Check `where` guards, `const any`
-  sources, and pointer-valued payloads before choosing syntax.
-- Done when: the binding type and mutation rules are explicit in the reference and JIT/native tests,
-  and the example can compare a scalar without an unexplained dereference.
-
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
 - Tags: #feature #design #safety #language #compiler #tooling
@@ -671,28 +657,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.092 — Let `{` after a condition or a return type always open the body
+### language.design.092 — Let `{` after a control header always open the body
 
 - Tags: #design #language
-- Evidence: `func f()->P{ return {1} }` and `if x{` read `{` as an initializer because it touches the name,
-  then report `keyword 'return' does not belong here` or a missing block. With a blank, both are valid.
-  `atGluedInitializer` is in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
-- Proposed contract: in a return type and in the header of `if`, `while`, `for` and `switch`, `{` opens the
-  body. An initializer there takes parentheses.
-- Next: apply the rule in the two places and build the workspaces.
-- Done when: the two spellings give the same tree.
-
-### language.design.094 — Spell the negated type test `is not`
-
-- Tags: #design #language
-- Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
-- Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
-  or bit operators that read as something else, instead of giving them a new meaning
-  ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
-- Next: parse `is not T` as `not (a is T)`, and reject `as` after it. Then decide whether `not a == b`
-  and `a orelse b > 5` stay rejected or take the proposed meaning, and whether shifts beside `&`, `^`
-  or `|` need parentheses too.
-- Done when: `is not` exists, or is refused as a decision, and both questions are answered.
+- Evidence: `if x{` reads `{` as an initializer because it touches the name, then reports a missing block.
+  A space makes the same statement valid. The expression path is `parsePostfix` in
+  [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
+- Proposed contract: in the header of `if`, `while`, `for` and `switch`, `{` at the header's delimiter depth
+  opens the body. A typed initializer at that depth takes parentheses.
+- Next: use the parser's header depth, and migrate unparenthesized initializers in conditions and ranges.
+  Include the GUI, Pixel, applications and Prism shaders, and preserve the initializer accepted by `with`.
+- Done when: both brace spacings produce the same tree and the migrated workspaces build.
 
 ### language.design.095 — Separate the items of every list by the same rule
 

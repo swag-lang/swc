@@ -244,18 +244,19 @@ private func decompressOodle(library: *const NativeLibrary, input: [..] const u8
     }
 }
 
-func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes)->Array!{u8} fail
+func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = MaximumPayloadBytes, elementSize = 1_u64)->Array!{u8} fail
 {
     let flags = try reader.number!{u32}()
     let wide  = (flags & (1 << 13)) != 0
-    let size  = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
+    let count = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     let disk  = wide ? try reader.number!{u64}() : cast(u64, try reader.number!{u32}())
     var start = try reader.number!{u64}()
-    if flags & (1 << 8) or not size or size > maximumSize
+    if flags & (1 << 8) or not count or count > maximumSize / elementSize
     {
         fail UnsupportedFormatError{"Unsupported legacy Unreal bulk payload."}
     }
 
+    let size = count * elementSize
     if flags & (1 << 15)
     {
         try reader.skip(2)
@@ -309,15 +310,15 @@ func readLegacyPayload(package: *const Package, reader: *Archive, maximumSize = 
         fail InvalidFormatError{"Invalid legacy Unreal compression size."}
     }
 
-    let count = (size + chunk - 1) / chunk
-    if count > 32768
+    let chunks = (size + chunk - 1) / chunk
+    if chunks > 32768
     {
         fail InvalidFormatError{"Too many legacy Unreal compression chunks."}
     }
 
-    var table = Archive{bytes: try stream.read(count * 16)}
+    var table = Archive{bytes: try stream.read(chunks * 16)}
     var zlib: Compress.ZLib
-    for count
+    for chunks
     {
         let stored = try table.number!{u64}()
         let raw    = try table.number!{u64}()

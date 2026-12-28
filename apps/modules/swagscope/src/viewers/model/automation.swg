@@ -67,6 +67,28 @@ impl ModelView
                                      invoke: func|view = me|(_, _, _) fail { view.resetOptions() }}
         try catalog.join(.commandTarget, label, [reset, .selectCameraBinding(), .readCamerasBinding(), .replayAnimationBinding(), .profileReportBinding(), .openProfileTimelineBinding(), .profileTimelineBinding(), skyCommand(me, ModelCommands.LoadSky),
                                                  skyCommand(me, ModelCommands.ResetSky), skyCommand(me, ModelCommands.ForgetSkies)])
+        if not .unrealReport.file.isEmpty()
+        {
+            try catalog.join(.commandTarget, label, [.unrealReportBinding()])
+        }
+    }
+
+    private mtd unrealReportBinding()->Commands.Binding
+    {
+        return {spec: {name: ModelCommands.UnrealReport, title: texts().cmd_UnrealReport,
+                       description: "List unavailable Unreal assets, replaced geometry, and approximated materials for the open preview."},
+                invoke: func|view = me|(_, arguments, receive) fail
+                {
+                    if arguments.count
+                    {
+                        fail BadParameterError{"Reading the Unreal import report takes no arguments."}
+                    }
+
+                    if receive
+                    {
+                        try receive(view.unrealReport)
+                    }
+                }}
     }
 
     private mtd readCamerasBinding()->Commands.Binding

@@ -7,106 +7,189 @@ struct LandscapeTile
 {
     quads, subsectionQuads, subsections: u32
     heightmap: s32
+    collision: s32
     bias:      Vector2
+    sectionX, sectionY: s32
+    weightScale, weightBias: Vector2
+    weightOffset: f32
+    weightMaps: Array!{s32}
+    weightLayers: Array!{LandscapeWeightmap}
 }
 
 struct LandscapeReader
 {
-    images: HashTable!{s32, Pixel.Image}
-    bytes:  u64
+    images:      HashTable!{s32, Pixel.Image}
+    unsupported: HashTable!{s32, String}
+    bytes:       u64
 }
 
 impl LandscapeReader
 {
-    mtd readMesh(package: *const Package, object: ObjectExport, root: string, material: u32)->Prism.Mesh fail
+    mtd readMesh(package: *const Package, object: ObjectExport, mounts: *ProjectMounts, material: u32, paintMaterial: s32, library: *MaterialLibrary, scene: *Prism.Scene)->{mesh: Prism.Mesh, collisionReason: String, paintReason: String} fail
     {
-        let tile   = try readLandscapeTile(package, object)
-        let image  = try .heightmap(package, root, tile.heightmap)
-        let stride = tile.subsectionQuads + 1
-        let side   = tile.quads + 1
-        let stored = cast(u64, tile.subsections) * stride
-        let u      = tile.bias.x * cast(f32, image.width)
-        let v      = tile.bias.y * cast(f32, image.height)
-        if not Math.isFinite(u) or
-           not Math.isFinite(v) or
-           u < 0 or
-           v < 0 or
-           u > cast(f32, image.width) or
-           v > cast(f32, image.height)
-        {
-            fail InvalidFormatError{"Invalid Unreal landscape heightmap offset."}
-        }
-
-        let left = cast(u64, Math.round(u))
-        let top  = cast(u64, Math.round(v))
-        if left + stored > cast(u64, image.width) or top + stored > cast(u64, image.height)
-        {
-            fail InvalidFormatError{"Unreal landscape component extends beyond its heightmap."}
-        }
-
+        let tile = try readLandscapeTile(package, object)
         var part: Prism.Primitive
-        part.material = material
-        part.texCoordSets.resize(1)
-        for y in side
+        var collisionReason, paintReason: String
+        var collision: LandscapeCollision
+        var quads = tile.quads
+        catch
         {
-            let sy = cast(u64, y) + Math.min(cast(u64, y) / tile.subsectionQuads, tile.subsections - 1)
-            for x in side
+            let image = try .image(package, mounts, tile.heightmap)
+            part = try landscapeTextureGrid(ref tile, image)
+        } as error
+        {
+            if not (error is UnsupportedFormatError) or tile.collision <= 0
             {
-                let sx     = cast(u64, x) + Math.min(cast(u64, x) / tile.subsectionQuads, tile.subsections - 1)
-                let at     = ((cast(u64, image.height) - 1 - top - sy) * cast(u64, image.width) + left + sx) * 4
-                let height = (cast(f32, cast(u32, image.pixels[at]) * 256 + image.pixels[at + 1]) - 32768) / 12800
-                let nx     = cast(f32, image.pixels[at + 2]) / 127.5 - 1
-                let nz     = cast(f32, image.pixels[at + 3]) / 127.5 - 1
-                part.positions.add({cast(f32, x) * 0.01, height, cast(f32, y) * 0.01})
-                part.normals.add(Vector3{nx, Math.sqrt(Math.max(0, 1 - nx * nx - nz * nz)), nz}.normalized())
-                part.texCoordSets[0].add({cast(f32, x) / cast(f32, tile.quads), 1 - cast(f32, y) / cast(f32, tile.quads)})
+                fail error
+            }
+
+            try checkCancellation()
+            catch
+            {
+                collision = try readLandscapeCollision(package, object, ref tile)
+                part = try landscapeCollisionGrid(ref collision, ref tile)
+                quads = collision.quads
+                collisionReason = String.from(Errors.message(error))
+            }
+            {
+                try checkCancellation()
+                fail error
             }
         }
 
-        try part.appendTerrainGridIndices(tile.quads)
+        part.material = material
+        if paintMaterial and (tile.weightMaps.count or collision.layers.count)
+        {
+            var paint: LandscapePaint
+            var dominant = false
+            catch
+            {
+                paint = try .weightPaint(package, mounts, ref tile, quads)
+            } as error
+            {
+                try checkCancellation()
+                paintReason = String.from(Errors.message(error))
+                if not collision.quads
+                {
+                    collision = catch readLandscapeCollision(package, object, ref tile) orelse LandscapeCollision{}
+                }
+
+                catch
+                {
+                    paint = try landscapeDominantPaint(ref collision, quads)
+                    dominant = not paint.colors.isEmpty()
+                }
+                {
+                    try checkCancellation()
+                }
+            }
+
+            if not paint.colors.isEmpty()
+            {
+                catch
+                {
+                    part.material = try library.landscapeMaterial(scene, mounts, package, paintMaterial, paint.layers)
+                    if part.material == Prism.NoMaterial
+                    {
+                        part.material = material
+                        fail UnsupportedFormatError{"The Unreal landscape paint layers could not be matched to the material graph."}
+                    }
+
+                    for ref uv in part.texCoordSets[0]
+                    {
+                        uv.x = cast(f32, tile.sectionX) + uv.x * tile.quads
+                        uv.y = uv.y * tile.quads - cast(f32, tile.sectionY) - cast(f32, tile.quads)
+                    }
+
+                    if paint.layers[1]
+                    {
+                        part.colors = #move paint.colors
+                    }
+
+                    if dominant
+                    {
+                        paintReason = Format.toString("Used authored dominant collision layers. %", paintReason)
+                    }
+                } as error
+                {
+                    try checkCancellation()
+                    paintReason = String.from(Errors.message(error))
+                }
+            }
+        }
         var mesh: Prism.Mesh
         mesh.name = String.from(package.name(object.nameIndex))
         mesh.primitives.add(#move part)
-        return #move mesh
+        return {mesh: #move mesh, collisionReason: #move collisionReason, paintReason: #move paintReason}
     }
 
-    private mtd heightmap(package: *const Package, root: string, reference: s32)->*const Pixel.Image fail
+    private mtd weightPaint(package: *const Package, mounts: *ProjectMounts, tile: *const LandscapeTile, quads: u32)->LandscapePaint fail
+    {
+        var result: LandscapePaint
+        if tile.weightLayers.isEmpty() or tile.weightLayers.count > result.layers.count or not tile.weightScale.x or not tile.weightScale.y
+        {
+            fail UnsupportedFormatError{"Unsupported Unreal landscape weightmap layout."}
+        }
+
+        let side = cast(u64, quads) + 1
+        result.colors.resize(side * side)
+        let basis = [Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW]
+        for entry, index in tile.weightLayers
+        {
+            if entry.texture >= tile.weightMaps.count or entry.channel >= 4
+            {
+                fail InvalidFormatError{"Invalid Unreal landscape weightmap channel."}
+            }
+
+            result.layers[index] = entry.layer
+            let source = try .image(package, mounts, tile.weightMaps[entry.texture])
+            // Weightmaps keep duplicated vertices at subsection boundaries, unlike geometry.
+            for y in side
+            {
+                try checkCancellation()
+                let sy = (y * tile.quads + quads / 2) / quads
+                for x in side
+                {
+                    let sx = (x * tile.quads + quads / 2) / quads
+                    let weight = try landscapeWeightTexel(tile, source, sx, sy, entry.channel)
+                    result.colors[y * side + x] += basis[index] * weight
+                }
+            }
+        }
+
+        return #move result
+    }
+
+    private mtd image(package: *const Package, mounts: *ProjectMounts, reference: s32)->*const Pixel.Image fail
     {
         if let found = .images.tryFind(reference)
         {
             return ref found.value
         }
 
-        var imported: SourceTexture
-        if reference > 0 and cast(u64, reference) <= package.exports.count
+        if let prior = .unsupported.tryFind(reference)
         {
-            let object = package.exports[cast(u64, reference - 1)]
-            if package.className(object) != "Texture2D"
+            fail UnsupportedFormatError{Errors.mkString(prior.value)}
+        }
+
+        var imported: SourceTexture
+        catch
+        {
+            imported = try readLandscapeSource(package, mounts, reference)
+        } as error
+        {
+            if error is UnsupportedFormatError
             {
-                fail InvalidFormatError{"Unreal landscape heightmap is not a texture."}
+                .unsupported[reference] = String.from(Errors.message(error))
             }
 
-            imported = try readTexture(package, object)
-        }
-        else if reference < 0
-        {
-            let source = try Package.load(try projectAsset(root, package.importPath(reference)))
-            for object in source.exports where source.className(object) == "Texture2D"
-            {
-                imported = try readTexture(ref source, object)
-                break
-            }
+            fail error
         }
 
         let image = ref imported.image
-        if not image.isValid() or (image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
-        {
-            fail UnsupportedFormatError{"Unreal landscape needs an RGBA8 height and normal map."}
-        }
-
         if image.pixels.count > 256 * 1024 * 1024_u64 - .bytes
         {
-            fail OverflowError{"Unreal landscape heightmaps exceed the preview memory limit."}
+            fail OverflowError{"Unreal landscape images exceed the preview memory limit."}
         }
 
         .bytes += image.pixels.count
@@ -118,6 +201,90 @@ impl LandscapeReader
         let stored = .images.add(reference, #move imported.image)
         return ref stored.value
     }
+}
+
+private func readLandscapeSource(package: *const Package, mounts: *ProjectMounts, reference: s32)->SourceTexture fail
+{
+    var result: SourceTexture
+    if reference > 0 and cast(u64, reference) <= package.exports.count
+    {
+        let object = package.exports[cast(u64, reference - 1)]
+        if package.className(object) != "Texture2D"
+        {
+            fail InvalidFormatError{"Unreal landscape image is not a texture."}
+        }
+
+        result = try readTexture(package, object)
+    }
+    else if reference < 0
+    {
+        let path = try projectAsset(mounts, package.importPath(reference))
+        if not File.exists(path)
+        {
+            fail UnsupportedFormatError{"The external Unreal landscape image package is missing."}
+        }
+
+        let source = try Package.load(path)
+        for object in source.exports where source.className(object) == "Texture2D"
+        {
+            result = try readTexture(ref source, object)
+            break
+        }
+    }
+
+    let image = ref result.image
+    if not image.isValid() or (image.pixelFormat != .RGBA8 and image.pixelFormat != .BGRA8)
+    {
+        fail UnsupportedFormatError{"Unreal landscape needs an RGBA8 image."}
+    }
+
+    return #move result
+}
+
+private func landscapeTextureGrid(tile: *const LandscapeTile, image: *const Pixel.Image)->Prism.Primitive fail
+{
+    let stride = tile.subsectionQuads + 1
+    let side   = tile.quads + 1
+    let stored = cast(u64, tile.subsections) * stride
+    let u      = tile.bias.x * cast(f32, image.width)
+    let v      = tile.bias.y * cast(f32, image.height)
+    if not Math.isFinite(u) or
+       not Math.isFinite(v) or
+       u < 0 or
+       v < 0 or
+       u > cast(f32, image.width) or
+       v > cast(f32, image.height)
+    {
+        fail InvalidFormatError{"Invalid Unreal landscape image offset."}
+    }
+
+    let left = cast(u64, Math.round(u))
+    let top  = cast(u64, Math.round(v))
+    if left + stored > cast(u64, image.width) or top + stored > cast(u64, image.height)
+    {
+        fail InvalidFormatError{"Unreal landscape component extends beyond its heightmap."}
+    }
+
+    var part: Prism.Primitive
+    part.texCoordSets.resize(1)
+    for y in side
+    {
+        let sy = cast(u64, y) + Math.min(cast(u64, y) / tile.subsectionQuads, tile.subsections - 1)
+        for x in side
+        {
+            let sx     = cast(u64, x) + Math.min(cast(u64, x) / tile.subsectionQuads, tile.subsections - 1)
+            let at     = ((cast(u64, image.height) - 1 - top - sy) * cast(u64, image.width) + left + sx) * 4
+            let height = (cast(f32, cast(u32, image.pixels[at]) * 256 + image.pixels[at + 1]) - 32768) / 12800
+            let nx     = cast(f32, image.pixels[at + 2]) / 127.5 - 1
+            let nz     = cast(f32, image.pixels[at + 3]) / 127.5 - 1
+            part.positions.add({cast(f32, x) * 0.01, height, cast(f32, y) * 0.01})
+            part.normals.add(Vector3{nx, Math.sqrt(Math.max(0, 1 - nx * nx - nz * nz)), nz}.normalized())
+            part.texCoordSets[0].add({cast(f32, x) / cast(f32, tile.quads), 1 - cast(f32, y) / cast(f32, tile.quads)})
+        }
+    }
+
+    try part.appendTerrainGridIndices(tile.quads)
+    return #move part
 }
 
 func landscapeMaterialReference(package: *const Package, object: ObjectExport)->s32 fail
@@ -153,6 +320,31 @@ private func readLandscapeTile(package: *const Package, object: ObjectExport)->L
 
         case "HeightmapTexture":
             result.heightmap = try field.number!{s32}()
+
+        case "CollisionComponentRef":
+            result.collision = try field.number!{s32}()
+
+        case "SectionBaseX":
+            result.sectionX = try field.number!{s32}()
+
+        case "SectionBaseY":
+            result.sectionY = try field.number!{s32}()
+
+        case "WeightmapTextures":
+            result.weightMaps = catch readLandscapeReferences(ref field) orelse Array!{s32}{}
+
+        case "WeightmapLayerAllocations":
+            result.weightLayers = catch readLandscapeWeightmaps(package, ref field) orelse Array!{LandscapeWeightmap}{}
+
+        case "WeightmapSubsectionOffset":
+            result.weightOffset = try field.float32()
+
+        case "WeightmapScaleBias":
+            let wide = field.bytes.count == 32
+            result.weightScale.x = wide ? cast(f32, try field.float64()) : try field.float32()
+            result.weightScale.y = wide ? cast(f32, try field.float64()) : try field.float32()
+            result.weightBias.x  = wide ? cast(f32, try field.float64()) : try field.float32()
+            result.weightBias.y  = wide ? cast(f32, try field.float64()) : try field.float32()
 
         case "HeightmapScaleBias":
             let wide = field.bytes.count == 32

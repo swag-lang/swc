@@ -12,11 +12,19 @@ func toto() {}
 # Returning Values from Functions
 
 If a function returns a value, use '->' followed by the return type.
-The body must contain a 'return' statement.
+The body must contain a 'return' statement. The opening brace of a block body
+may immediately follow the return type.
 */
 func toto1()->s32
 {
     return 0
+}
+
+#test
+{
+    struct Reading { value: s32 }
+    func read()->Reading{ return {42} }
+    Swag.require(read().value == 42)
 }
 
 /**

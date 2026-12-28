@@ -58,7 +58,7 @@ private enum Context: u8
     CallArgument  = 0x02     // Inside the arguments of a call
     Attribute     = 0x04     // Inside an attribute
     Capture       = 0x08     // Inside a capture list
-    VarType       = 0x10     // Inside the written type of a variable
+    WrittenType   = 0x10     // Inside the written type of a declaration
     UsingMember   = 0x20     // Inside a `using` field
     FunctionParam = 0x40     // Inside a function parameter
     Namespace     = 0x80     // Inside a namespace
@@ -1034,10 +1034,10 @@ private impl SyntaxParser
     {
         let start    = .index
         let fallback = .parseExpression()
-        switch .tree.kindOf(fallback)
+        let kind = .tree.kindOf(fallback)
+        if .isComparisonNode(fallback) or kind == .LogicalExpr or kind == .ConditionalExpr
         {
-        case .RelationalExpr, .IsTypeExpr, .LogicalExpr, .ConditionalExpr: .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
-        default: break
+            .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
         }
 
         return fallback
@@ -1111,6 +1111,7 @@ private impl SyntaxParser
             if isTest
             {
                 .addLink()
+                let negation = .acceptToken(.KwdNot)
 
                 // A leading dot names a case of a tagged union.
                 var target: NodeId
@@ -1128,6 +1129,12 @@ private impl SyntaxParser
                 }
 
                 left = .add(.IsTypeExpr, token, left, target)
+                if negation != NoToken
+                {
+                    .addLink()
+                    left = .add(.UnaryExpr, negation, left)
+                }
+
                 continue
             }
 
@@ -1214,7 +1221,8 @@ private impl SyntaxParser
     mtd const isComparisonNode(node: NodeId)->bool
     {
         let kind = .tree.kindOf(node)
-        return kind == .RelationalExpr or kind == .IsTypeExpr
+        return kind == .RelationalExpr or kind == .IsTypeExpr or
+               (kind == .UnaryExpr and .tree.kindOf(.tree.slot(node, 0)) == .IsTypeExpr)
     }
 
     mtd const isArithmeticNode(node: NodeId)->bool => .tree.kindOf(node) == .BinaryExpr and binaryPrecedence(.kindAt(.tree.nodes[node].token)) >= ArithmeticPrecedence
@@ -1222,7 +1230,7 @@ private impl SyntaxParser
     // Refuses `not` as the left operand of `operator`: `not a == b` compares `not a`.
     mtd checkNotOperand(operand: NodeId, start, operator: TokenId)
     {
-        if .tree.kindOf(operand) == .UnaryExpr and .kindAt(.tree.nodes[operand].token) == .KwdNot
+        if .tree.kindOf(operand) == .UnaryExpr and .kindAt(.tree.nodes[operand].token) == .KwdNot and not .isComparisonNode(operand)
         {
             .errorOperand(.ParserErrNotBeforeOperator, start, operator - 1, operator)
         }
@@ -2346,7 +2354,7 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -2374,6 +2382,15 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Types
 
+    // A type in a declaration cannot take an initializer glued after it.
+    mtd parseWrittenType()->NodeId
+    {
+        let saved = .context
+        .context |= .WrittenType
+        defer .context = saved
+        return .parseType()
+    }
+
     mtd parseType()->NodeId
     {
         switch .kind
@@ -2400,7 +2417,7 @@ private impl SyntaxParser
     // Returns whether a `{` glued to a type initializes a value of that type.
     mtd const atGluedInitializer()->bool
     {
-        return .kind == .SymLeftCurly and (.context & .VarType) == .Zero and not .blankBefore()
+        return .kind == .SymLeftCurly and (.context & .WrittenType) == .Zero and not .blankBefore()
     }
 
     mtd acceptConst()->TokenId
@@ -2687,7 +2704,7 @@ private impl SyntaxParser
         }
 
         let params     = .parseList(.LambdaTypeParams, .SymLeftParen)
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -3278,7 +3295,7 @@ private impl SyntaxParser
             .forwardTrigger = true
         }
 
-        let returnType = .accept(.SymMinusGreater) ? .parseType() : 0_u32
+        let returnType = .accept(.SymMinusGreater) ? .parseWrittenType() : 0_u32
         if .accept(.KwdFail)
         {
             flags |= NodeFlag.FuncFallible
@@ -4009,11 +4026,8 @@ private impl SyntaxParser
             var copies = 0_u8
             if .accept(.SymColon)
             {
-                let context = .context
-                let seen    = .forwardSeen
-                .context |= .VarType
-                type     = .parseType()
-                .context = context
+                let seen = .forwardSeen
+                type = .parseWrittenType()
                 if .forwardSeen and not seen and not .forwardMove
                 {
                     copies = NodeFlag.VarForwardCopy

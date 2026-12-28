@@ -134,6 +134,20 @@ private func errors(text: string)->String
 
 #test
 {
+    Swag.require(expression("a is not T") == "(UnaryExpr (IsTypeExpr a T))")
+    Swag.require(errors("const x = a is not T == b") == "parser_err_chained_comparison")
+    Swag.require(errors("const x = a orelse b is not T") == "parser_err_orelse_before_operator")
+    Swag.require(errors("func f() { if a is not T as b {} }") == "parser_err_type_pattern_binding_position")
+}
+
+#test
+{
+    Swag.require(shape("func f()->T{ return {1} }") == shape("func f()->T { return {1} }"))
+    Swag.require(expression("func()->T{ return {1} }") == expression("func()->T { return {1} }"))
+}
+
+#test
+{
     // The value of `if value is T as name` becomes a declaration.
     let text = "func f() { if a is T as b { } }"
     Swag.require(shape(text) == "(FunctionDecl (FunctionParamList) (EmbeddedBlock (IfVarDecl (SingleVarDecl (IsTypeExpr a T)) (EmbeddedBlock))))")

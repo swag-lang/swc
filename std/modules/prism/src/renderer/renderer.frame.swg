@@ -660,7 +660,15 @@ private impl Renderer
         slot.bounds           = {}
         slot.completed        = completed
         slot.dropShadows      = .dropRetainedShadows
-        slot.early            = overlapped and previous.pending and .preparesEarly(ref slot.request.settings)
+        // While a frame owns the streamer, use only its observation at a safe boundary.
+        // A scene job may change the catalog before that frame makes a new observation.
+        slot.streamingIdle.reset()
+        let streamingIdle = not prepareScene and (inFlight ? previous.streamingIdle.isRaised() : .streamingAllowsOverlap())
+        if streamingIdle
+        {
+            discard slot.streamingIdle.raise()
+        }
+        slot.early            = overlapped and previous.pending and streamingIdle and .preparesEarly(ref slot.request.settings)
         slot.table            = slot.early ? 1 - previous.table : previous.table
         .dropRetainedShadows  = false
         slot.declared.reset()
@@ -747,7 +755,7 @@ private impl Renderer
             renderer.takeFrameSlot(slot)
         })
 
-        let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking, serviceAfterHandover, viewDemandOnly|(_) fail
+        let prepare = jobs.device(func|renderer, world, input, frame, slot, profiler, picking, serviceAfterHandover, viewDemandOnly|(_) fail
         {
             if serviceAfterHandover and (renderer.hasStreamingDemand() or renderer.streamingNeedsService())
             {
@@ -759,6 +767,11 @@ private impl Renderer
                 let requesting = profiler.beginJob("Request visible assets")
                 defer profiler.endJob(requesting)
                 renderer.requestVisibleAssets(world, Swag.makeSlice(input, 1), Swag.makeSlice(frame, 1), profiler)
+            }
+
+            if not slot.streamingIdle.isRaised() and renderer.streamingAllowsOverlap()
+            {
+                discard slot.streamingIdle.raise()
             }
 
             if picking
@@ -877,6 +890,10 @@ private impl Renderer
         try .joinFrame(slot)
     }
 
+    // Checks the streaming controllers only at a frame boundary.
+    mtd streamingAllowsOverlap()->bool
+        => (not .meshStreaming and not .imageStreaming) or (not .hasStreamingDemand() and not .streamingNeedsService())
+
     // Reports whether the preparation of a frame with `settings` may run beside the recording of
     // the frame before: when that frame's settings, environment, probe volume and screen-space
     // view, which the preparation reads, are those this frame would have; when nothing streams,
@@ -885,9 +902,7 @@ private impl Renderer
     // would resize the transmission targets the frame before draws.
     mtd const preparesEarly(settings: *const RenderSettings)->bool
     {
-        return not .imageStreaming and
-               not .meshStreaming and
-               not .thinShadows and
+        return not .thinShadows and
                Memory.compare(cast([*] const void, settings), cast([*] const void, ref .settings), #sizeof(RenderSettings)) == 0
     }
 

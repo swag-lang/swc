@@ -9,7 +9,6 @@ the version of `swc` that gave it. Replace a result when you measure again: Git 
 | [codegen-benchmark/](codegen-benchmark/README.md) | Generated code and compile times against reference compilers | [reports/](codegen-benchmark/reports/) |
 | [compression-benchmark/](compression-benchmark/README.md) | Codecs: Deflate, LZ4, Snappy, Zstandard | [reports/](compression-benchmark/reports/) |
 | [edit-build-benchmark/](edit-build-benchmark/README.md) | Clean, unchanged and one-edit build times | [reports/](edit-build-benchmark/reports/) |
-| [image-compute-benchmark/](image-compute-benchmark/README.md) | End-to-end Pixel image operations and actual compute placement | Printed by the probe |
 | [parallel-compute-benchmark/](parallel-compute-benchmark/README.md) | Affine fill on serial CPU, native pool, strict GPU and scoped Auto | Printed by the probe |
 | [pdf-benchmark/](pdf-benchmark/README.md) | PDF rasterization and saving on the CPU | [reports/](pdf-benchmark/reports/) |
 | [prism-cook-benchmark/](prism-cook-benchmark/) | Cooking of large Prism meshes and textures | `run.py` writes them where asked |

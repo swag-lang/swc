@@ -32,22 +32,30 @@ public impl Image
             return
         }
 
-        let tables = fadeColorTables(color, factor, .pixelFormat == .BGR8 or .pixelFormat == .BGRA8)
-        .applyColorLuts(ref tables[0], ref tables[1], ref tables[2])
-    }
-}
+        // Tables follow storage order: the first channel can be blue or red.
+        var channel0Lut: [256] u8
+        var channel1Lut: [256] u8
+        var channel2Lut: [256] u8
 
-internal func fadeColorTables(color: Color, factor: f32, blueFirst: bool)->[3] [256] u8
-{
-    let targets = blueFirst ? [color.b, color.g, color.r] : [color.r, color.g, color.b]
-    var tables: #returntype
-    for channel in 3
-    {
-        let component = cast(f32, targets[channel])
-        for i in tables[channel].count
+        if .pixelFormat == .BGR8 or .pixelFormat == .BGRA8
         {
-            tables[channel][i] = cast(u8, Math.lerp(cast(f32, i), component, factor))
+            for i in 256
+            {
+                channel0Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.b), factor))
+                channel1Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.g), factor))
+                channel2Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.r), factor))
+            }
         }
+        else if .pixelFormat == .RGB8 or .pixelFormat == .RGBA8
+        {
+            for i in 256
+            {
+                channel0Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.r), factor))
+                channel1Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.g), factor))
+                channel2Lut[i] = cast(u8, Math.lerp(cast(f32, i), cast(f32, color.b), factor))
+            }
+        }
+
+        .applyColorLuts(ref channel0Lut, ref channel1Lut, ref channel2Lut)
     }
-    return tables
 }

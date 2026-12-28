@@ -73,7 +73,7 @@ public impl Decoder
             return false
         }
 
-        deref img  = try .reader.readFrame!{false}(.nextIndex, composeAnimation: true)
+        deref img  = try .reader.read(.nextIndex)
         .nextIndex += 1
         return true
     }

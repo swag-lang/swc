@@ -368,9 +368,20 @@ impl Encoder
 
 impl Encoder
 {
-    mtd prepareScanlines(image: Image) fail
+    #[Swag.Inline]
+    mtd encodeScanlines(image: Image, x: s32 = 0, y: s32 = 0) fail
+        where ends .bufferToCompress.buffer
+        where ends .lines
     {
         try .calculateSubImages()
+
+        var filteredBytes = 0_u64
+        for pass in .subimage
+        {
+            filteredBytes += cast(u64, pass.scanlineWidth) * pass.height
+        }
+
+        .bufferToCompress.reserve(filteredBytes)
 
         .bytesPerPixel            = Math.max(.numChannels() * (.ihdr.bitDepth / 8), 1)
         .pixelSize                = image.bytesPerPixel
@@ -382,27 +393,6 @@ impl Encoder
         {
             .encodeFlags.filterChoice = .All
         }
-    }
-
-    #[Swag.Inline]
-    mtd encodeScanlines(image: Image, x: s32 = 0, y: s32 = 0) fail
-        where ends .bufferToCompress.buffer
-        where ends .lines
-    {
-        if .userOptions.filterPlacement == .Gpu
-        {
-            fail UnsupportedFormatError{"Use Png.encodeWithPlacement for GPU scanline filtering"}
-        }
-
-        try .prepareScanlines(image)
-
-        var filteredBytes = 0_u64
-        for pass in .subimage
-        {
-            filteredBytes += cast(u64, pass.scanlineWidth) * pass.height
-        }
-
-        .bufferToCompress.reserve(filteredBytes)
 
         let pixels       = image.pixels.toSlice()
         let stride       = cast(u64, image.width) * image.bytesPerPixel
@@ -491,7 +481,6 @@ public struct EncodeOptions
     {
         compressionLevel = Compress.Deflate.CompressionLevel.Default     // Deflate compression level.
         filtering        = true        // Select adaptive PNG scanline filters.
-        filterPlacement  = Swag.ComputePlacement.Auto // Execution of noninterlaced direct scanline filters via Png.encodeWithPlacement.
         interlace        = false       // Encode seven-pass Adam7 interlacing.
         palette          = PaletteMode.None     // Use of a color palette.
         paletteColors    = 256_u32     // Largest number of palette colors, from 2 to 256.
@@ -564,9 +553,13 @@ impl Encoder
 
 impl Encoder
 {
-    mtd prepareImage(image: Image)->bool fail
+    // Writes a whole file with the options of 'userOptions'.
+    mtd encodeImage(result: *ConcatBuffer, image: Image) fail
+        where ends result.firstBucket
+        where ends .bufferToCompress.buffer
         where ends .indexed
         where ends .indexImage
+        where ends .lines
     {
         let supported = image.pixelFormat == .Gray8 or
                         image.pixelFormat == .GrayAlpha8 or
@@ -617,12 +610,6 @@ impl Encoder
             .indexImage.pixels = #move .indexed.indexes
         }
 
-        return paletted
-    }
-
-    mtd prepareOutput(result: *ConcatBuffer, image: Image)->bool fail
-        where ends result.firstBucket
-    {
         let deferHeader = image.metadata.isEmpty() and not result.count()
         if not deferHeader
         {
@@ -630,24 +617,6 @@ impl Encoder
             try writeMetadata(result, image)
         }
 
-        return deferHeader
-    }
-
-    // Writes a whole file with the options of 'userOptions'.
-    mtd encodeImage(result: *ConcatBuffer, image: Image) fail
-        where ends result.firstBucket
-        where ends .bufferToCompress.buffer
-        where ends .indexed
-        where ends .indexImage
-        where ends .lines
-    {
-        if .userOptions.filterPlacement == .Gpu
-        {
-            fail UnsupportedFormatError{"Use Png.encodeWithPlacement for GPU scanline filtering"}
-        }
-
-        let paletted    = try .prepareImage(image)
-        let deferHeader = try .prepareOutput(result, image)
         if paletted
         {
             try .encodeScanlines(.indexImage)

@@ -26,11 +26,11 @@ const WEBP_YUV_FIX = 6
 
 func vp8MultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 8
 
-func vp8YuvToR(y, v: s32)->s32 => vp8Clip((vp8MultiplyHigh(y, 19077) + vp8MultiplyHigh(v, 26149) - 14234) >> WEBP_YUV_FIX, 0, 255)
+func vp8YuvToR(y, v: s32)->u8 => vp8Clip8((vp8MultiplyHigh(y, 19077) + vp8MultiplyHigh(v, 26149) - 14234) >> WEBP_YUV_FIX)
 
-func vp8YuvToG(y, u, v: s32)->s32 => vp8Clip((vp8MultiplyHigh(y, 19077) - vp8MultiplyHigh(u, 6419) - vp8MultiplyHigh(v, 13320) + 8708) >> WEBP_YUV_FIX, 0, 255)
+func vp8YuvToG(y, u, v: s32)->u8 => vp8Clip8((vp8MultiplyHigh(y, 19077) - vp8MultiplyHigh(u, 6419) - vp8MultiplyHigh(v, 13320) + 8708) >> WEBP_YUV_FIX)
 
-func vp8YuvToB(y, u: s32)->s32 => vp8Clip((vp8MultiplyHigh(y, 19077) + vp8MultiplyHigh(u, 33050) - 17685) >> WEBP_YUV_FIX, 0, 255)
+func vp8YuvToB(y, u: s32)->u8 => vp8Clip8((vp8MultiplyHigh(y, 19077) + vp8MultiplyHigh(u, 33050) - 17685) >> WEBP_YUV_FIX)
 
 struct Chunk
 {
@@ -503,9 +503,9 @@ func vp8DecodeAlpha(source: [..] const u8, width, height: s32, alpha: *Array!{u8
 #[Swag.Inline]
 private func vp8WritePixel(target: [..] u8, y, cb, cr, alpha: u8)
 {
-    target[0] = cast(u8, vp8YuvToR(y, cr))
-    target[1] = cast(u8, vp8YuvToG(y, cb, cr))
-    target[2] = cast(u8, vp8YuvToB(y, cb))
+    target[0] = vp8YuvToR(y, cr)
+    target[1] = vp8YuvToG(y, cb, cr)
+    target[2] = vp8YuvToB(y, cb)
     target[3] = alpha
 }
 
@@ -688,12 +688,6 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
     if container.alpha.kind
     {
         alpha = try vp8DecodeAlpha(container.alpha.data, decoder.header.width, decoder.header.height, ref alphaPixels)
-    }
-
-    if options.yuvPlacement == .Gpu and factor == 1
-    {
-        try decodeVp8ColorsOnHardware(ref decoder, alpha, ref result)
-        return #move result
     }
 
     result.allocPixels()

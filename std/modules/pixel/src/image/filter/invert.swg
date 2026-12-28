@@ -2,8 +2,6 @@
 
 using Core
 
-internal const InvertColorMask = 0x00FFFFFF_u32
-
 public impl Image
 {
     // Inverts the color channels, leaving alpha unchanged.
@@ -32,7 +30,7 @@ public impl Image
         {
             .visitVectorBytes() #code(block, _)
             {
-                let invertMask = cast #bit(Math.Simd.U8x16, Math.Simd.splat(InvertColorMask))
+                let invertMask = cast(Math.Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
                 Slice.storeAt(block, 0, Slice.loadAt!{Math.Simd.U8x16}(block, 0) ^ invertMask)
             }
         }

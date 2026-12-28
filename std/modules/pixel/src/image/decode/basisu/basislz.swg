@@ -33,17 +33,6 @@ struct BasisLz
     hasAlpha: bool
 }
 
-private struct Etc1sSlices
-{
-    color, alpha: Array!{Etc1sBlock}
-}
-
-struct Etc1sImage
-{
-    image: Image
-    prepared: Etc1sPixels
-}
-
 impl BasisLz
 {
     // Parses the KTX2 supercompression global data. `imageCount` counts the images of every level.
@@ -112,66 +101,20 @@ impl BasisLz
         return result
     }
 
-    private mtd decodeImageBlocks(level: [..] const u8, descIndex: u64, blocksX, blocksY: u32)->Etc1sSlices fail
-    {
-        let desc = .images[descIndex]
-        var result: #returntype
-        result.color = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
-        if .hasAlpha
-        {
-            result.alpha = try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
-        }
-
-        return result
-    }
-
     // Decodes image `descIndex`, stored in `level`, into an allocated RGBA8 image.
     mtd decodeImage(image: *Image, level: [..] const u8, descIndex: u64, sourceTopDown: bool) fail
     {
-        let blocksX = (cast(u32, image.width) + 3) / 4
-        let blocksY = (cast(u32, image.height) + 3) / 4
-        let blocks = try .decodeImageBlocks(level, descIndex, blocksX, blocksY)
-        .codebook.writeColor(image, blocks.color.toSlice(), blocksX, sourceTopDown)
+        let blocksX = cast(u32, (image.width + 3) / 4)
+        let blocksY = cast(u32, (image.height + 3) / 4)
+        let desc    = .images[descIndex]
+
+        let rgb = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
+        .codebook.writeColor(image, rgb.toSlice(), blocksX, sourceTopDown)
         if .hasAlpha
         {
-            .codebook.writeAlpha(image, blocks.alpha.toSlice(), blocksX, sourceTopDown)
+            let alpha = try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
+            .codebook.writeAlpha(image, alpha.toSlice(), blocksX, sourceTopDown)
         }
-    }
-
-    // Reuses the native palettes and selectors. Keeping separate alpha indices
-    // preserves all levels of the alpha slice, including levels EAC would approximate.
-    mtd prepareImage(level: [..] const u8, descIndex: u64, width, height: u32, topDown: bool)->Etc1sPixels fail
-    {
-        let blocksX = (width + 3) / 4
-        let blocksY = (height + 3) / 4
-        let paletteWords = .codebook.palettes.count * 4
-        let colors = paletteWords + .codebook.selectors.count
-        let blocks = cast(u64, blocksX) * blocksY
-        let alpha = .hasAlpha ? colors + blocks : 0_u64
-        let total = colors + blocks * (.hasAlpha ? 2_u64 : 1_u64)
-        if cast(u64, width) * height * 4 > ImageMapStorageBytes or total > ImageMapStorageBytes / #sizeof(u32)
-        {
-            fail ImageProcessingError{"ETC1S pixel synthesis exceeds the GPU storage limit"}
-        }
-
-        let decoded = try .decodeImageBlocks(level, descIndex, blocksX, blocksY)
-        var result = Etc1sPixels{selectorAt: cast(u32, paletteWords), colorAt: cast(u32, colors),
-                                 alphaAt: cast(u32, alpha), topDown: topDown}
-        result.words.resize(total)
-        let words = result.words.toSlice()
-        Slice.copy(Slice.asMutableBytes(words[until paletteWords]), Slice.asBytes(.codebook.palettes.toSlice()))
-        Slice.copy(words[paletteWords until colors], .codebook.selectors.toSlice())
-        for block, index in decoded.color
-        {
-            words[colors + index] = cast(u32, block.endpoint) | (cast(u32, block.selector) << 16)
-        }
-
-        for block, index in decoded.alpha
-        {
-            words[alpha + index] = cast(u32, block.endpoint) | (cast(u32, block.selector) << 16)
-        }
-
-        return result
     }
 }
 
@@ -182,14 +125,20 @@ impl BasisLz
     {
         let blocksX = (width + 3) / 4
         let blocksY = (height + 3) / 4
-        let slices = try .decodeImageBlocks(level, descIndex, blocksX, blocksY)
-        let color = slices.color.toSlice()
-        let alpha = slices.alpha.toSlice()
+        let desc    = .images[descIndex]
+
+        let color = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
+        var alpha: Array!{Etc1sBlock}
+        if .hasAlpha
+        {
+            alpha = #move try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
+        }
+
         switch target
         {
-        case .BC7:     return .codebook.transcodeBc7(color, alpha)
-        case .ASTC4x4: return .codebook.transcodeAstc(color, alpha)
-        case .ETC2:    return .codebook.transcodeEtc2(color, alpha)
+        case .BC7:     return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+        case .ASTC4x4: return .codebook.transcodeAstc(color.toSlice(), alpha.toSlice())
+        case .ETC2:    return .codebook.transcodeEtc2(color.toSlice(), alpha.toSlice())
         }
     }
 }
@@ -234,7 +183,7 @@ func decodeKtx2(file: [..] const u8,
                 sourceTopDown: bool,
                 compressedTarget: maybe *CompressedTextureSource = null,
                 compressedFrame: maybe *const ImageFrameInfo = null,
-                levelData: [..] const u8 = "")->Etc1sImage fail
+                levelData: [..] const u8 = "")->Image fail
     where ends compressedTarget.blocks
 {
     let vkFormat   = Math.readLittleEndian!{u32}(file, 12)
@@ -267,7 +216,7 @@ func decodeKtx2(file: [..] const u8,
     try options.checkImage(cast(s32, width), cast(s32, height), .RGBA8)
 
     var result: #returntype
-    result.image.init(cast(s32, width), cast(s32, height), .RGBA8, .Straight)
+    result.init(cast(s32, width), cast(s32, height), .RGBA8, .Straight)
     if not options.decodePixels and not compressedTarget
     {
         return result
@@ -299,14 +248,7 @@ func decodeKtx2(file: [..] const u8,
         return result
     }
 
-    if options.blockPlacement == .Gpu
-    {
-        result.prepared = try basis.prepareImage(level, descIndex, width, height, sourceTopDown)
-    }
-    else
-    {
-        result.image.allocPixels()
-        try basis.decodeImage(ref result.image, level, descIndex, sourceTopDown)
-    }
+    result.allocPixels()
+    try basis.decodeImage(ref result, level, descIndex, sourceTopDown)
     return result
 }

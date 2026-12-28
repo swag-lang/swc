@@ -2,20 +2,8 @@
 
 using Core
 
-internal func clampedImageCrop(sourceWidth, sourceHeight, x, y, w, h: s32)->struct { x, y, width, height: s32 }
-{
-    let cx = Math.clamp(x, 0, sourceWidth - 1)
-    let cy = Math.clamp(y, 0, sourceHeight - 1)
-    return {cx, cy, Math.min(w, sourceWidth - cx), Math.min(h, sourceHeight - cy)}
-}
-
 impl Image
 {
-    internal mtd const cropBounds(x, y, w, h: s32)->struct { x, y, width, height: s32 }
-    {
-        return clampedImageCrop(.width, .height, x, y, w, h)
-    }
-
     private mtd const doCrop(destination: *Image, x, y: s32)
     {
         if not .isValid() or not destination.isValid()
@@ -45,11 +33,14 @@ impl Image
         where ends .pixels
         where ends .workingBuffer
     {
-        let bounds = .cropBounds(x, y, w, h)
-        Swag.assert(bounds.width > 0 and bounds.height > 0)
+        let cx = Math.clamp(x, 0, .width - 1)
+        let cy = Math.clamp(y, 0, .height - 1)
+        let cw = Math.min(w, .width - cx)
+        let ch = Math.min(h, .height - cy)
+        Swag.assert(cw > 0 and ch > 0)
 
-        var result = .takeWorkingImage(bounds.width, bounds.height, .pixelFormat)
-        .doCrop(ref result, bounds.x, bounds.y)
+        var result = .takeWorkingImage(cw, ch, .pixelFormat)
+        .doCrop(ref result, cx, cy)
         .applyWorkingImage(ref result)
     }
 
@@ -66,11 +57,14 @@ impl Image
     // Coordinates are clamped as by [[Pixel.Image.crop]].
     public mtd const cropped(x, y, w, h: s32)->Image
     {
-        let bounds = .cropBounds(x, y, w, h)
-        Swag.assert(bounds.width > 0 and bounds.height > 0)
+        let cx = Math.clamp(x, 0, .width - 1)
+        let cy = Math.clamp(y, 0, .height - 1)
+        let cw = Math.min(w, .width - cx)
+        let ch = Math.min(h, .height - cy)
+        Swag.assert(cw > 0 and ch > 0)
 
-        var result: #returntype = .createSimilar(bounds.width, bounds.height)
-        .doCrop(ref result, bounds.x, bounds.y)
+        var result: #returntype = .createSimilar(cw, ch)
+        .doCrop(ref result, cx, cy)
         result.metadata = .metadata
         return result
     }

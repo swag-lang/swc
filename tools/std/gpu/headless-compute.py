@@ -198,9 +198,6 @@ def main():
     compiler = args.compiler.resolve() if args.compiler is not None else None
     results = [run_example('parallel-compute', output, compiler, args.timeout, bwrap),
                run_example('parallel-compute-gpu', output, compiler, args.timeout, bwrap, unavailable_exit=0),
-               run_example('pixel-compute', output, compiler, args.timeout, bwrap),
-               run_example('pixel-compute-batch', output, compiler, args.timeout, bwrap,
-                           expected_line='placement=ComputePlacement.Cpu pixels=209'),
                run_example('gpu-compute', output, compiler, args.timeout, bwrap, unavailable_exit=NATIVE_RUNTIME_ERROR)]
     if software_icd is not None:
         print(f'Software Vulkan ICD {software_icd}', flush=True)

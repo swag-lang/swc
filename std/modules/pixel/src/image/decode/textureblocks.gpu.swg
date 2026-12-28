@@ -3,7 +3,7 @@
 
 using Core, Core.Errors, Core.Math, Core.Math.Simd
 
-private struct BcDecodePush
+struct RgbaBlockPush
 {
     source: Gpu.Canvas.ConstElements!{u32}
     target: Gpu.Canvas.Elements!{u32}
@@ -80,7 +80,7 @@ private func bcAlphaValue(words: U32x2, pixel: u32)->u32
 }
 
 #[Swag.Shader.Compute(8, 8)]
-private func decodeBcBlocks(push: BcDecodePush)
+private func decodeBcBlocks(push: RgbaBlockPush)
 {
     let tid = Swag.Shader.globalInvocationId()
     if tid[0] >= push.columns or tid[1] >= push.rows
@@ -136,13 +136,16 @@ private func decodeBcBlocks(push: BcDecodePush)
     }
 }
 
+private func isEtc2Color(format: Format)->bool =>
+    format == .ETC2RGB or format == .ETC2PunchThrough or format == .ETC2RGBA
+
 internal func checkBlockDecodeGpu(image: *const Image, sourceSize: u64, format: Format, footprint: Footprint = {})->u64 fail
 {
     if footprint.width != 4 or footprint.height != 4 or
        (format != .BC1 and format != .BC2 and format != .BC3 and format != .BC4 and format != .BC5 and
-        not isSampleFormat(format))
+        not isSampleFormat(format) and not isEtc2Color(format))
     {
-        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5 and EAC R11/RG11"}
+        fail ImageProcessingError{"GPU block decoding supports BC1 through BC5, ETC2 and EAC R11/RG11"}
     }
     if image.pixelFormat != decodedFormat(format) or image.width <= 0 or image.height <= 0 or image.byteCount > ImageMapStorageBytes
     {
@@ -184,10 +187,12 @@ internal func decodeBlocksGpu(image: *Image, source: [..] const u8, format: Form
         return
     }
 
-    try compute.dispatchTransformBytes(Swag.Shader.of!{BcDecodePush}(decodeBcBlocks),
+    let shader = isEtc2Color(format) ? Swag.Shader.of!{RgbaBlockPush}(decodeEtcBlocks) :
+                                       Swag.Shader.of!{RgbaBlockPush}(decodeBcBlocks)
+    try compute.dispatchTransformBytes(shader,
                                        source[until size], image.pixels.toSlice(),
                                        func |format, width, height, columns, rows, words, topDown|
-                                            (src: Gpu.Canvas.ConstElements!{u32}, dst: Gpu.Canvas.Elements!{u32})->BcDecodePush
+                                            (src: Gpu.Canvas.ConstElements!{u32}, dst: Gpu.Canvas.Elements!{u32})->RgbaBlockPush
                                        {
                                            return {src, dst, format, width, height, columns, rows, words, topDown}
                                        },

@@ -449,9 +449,12 @@ ships; history lives in Git, not here.
   The same kernel also expands signed and unsigned EAC R11/RG11 in KTX/KTX2 and unsigned EAC in
   PVR. It shares the CPU modifier tables and integer UNORM conversion. SoftGpu and Vulkan software
   check all modifier tables, multiplier values, column-major selectors, and odd word tails.
-- Next: extend exact shader expansion to ETC2 RGB, punch-through, and RGBA with EAC alpha. Inventory
-  the remaining block formats, predictors, planar reconstruction, subsampling, transfer, color
-  conversion and compositing. Record physical-device evidence for each implemented stage.
+  ETC2 RGB, punch-through and RGBA share the native color decoder and expansion rules. The
+  shader clips partial blocks and uses the same EAC alpha quantization as CPU decoding.
+  KTX, KTX2, PVR and owned ETC2 RGB/RGBA have physical integration fixtures.
+- Next: extend exact GPU expansion to BC7 and validate all eight modes against the native decoder.
+  Inventory the remaining block formats, predictors, planar reconstruction, subsampling, transfer,
+  color conversion and compositing. Record physical-device evidence for each implemented stage.
 - Thread the caller’s Auto, Cpu or Gpu policy through internal image operations. Keep file access,
   container parsing, metadata and validation on the host. Distinguish those stages from actual pixel
   processing in traces. Validate dimensions, pitches, offsets, allocation limits and truncated input

@@ -185,11 +185,12 @@ Set `DecodeOptions.blockPlacement` to expand unsigned BC1 through BC5 DDS, KTX, 
 PVR textures to RGBA8 on a hardware GPU. `Image.decode`, `ImageReader` and
 `Ktx2Levels.decodeLevel` accept it and preserve the CPU decoder's bytes, including clipped
 edge blocks, row orientation and alpha association. Use
-`CompressedTextureSource.decode(.Gpu)` for the same operation on owned unsigned blocks.
+`CompressedTextureSource.decode(.Gpu)` for owned unsigned BC1 through BC5 or ETC2 RGB/RGBA blocks.
 Signed BC4 and BC5 in DDS, KTX and KTX2 expand to GrayF16 and RGBF16 respectively.
 Unsigned EAC R11 and RG11 in KTX, KTX2 and PVR expand to Gray16 and RGB16. Signed
-EAC in KTX and KTX2 expands to GrayF16 and RGBF16. These conversions preserve the
-native decoder's exact sample bits.
+EAC in KTX and KTX2 expands to GrayF16 and RGBF16. ETC1-compatible RGB, ETC2 RGB,
+ETC2 punch-through and ETC2 RGBA in the containers that store them expand to RGBA8.
+These conversions preserve the native decoder's exact sample bits.
 `.Auto` and `.Cpu` use the native decoder and work without a graphics driver.
 Metadata reads, compressed payload reads and KTX2 supercompression run on the CPU.
 Forcing block expansion on other compressed formats in these APIs returns a typed error.

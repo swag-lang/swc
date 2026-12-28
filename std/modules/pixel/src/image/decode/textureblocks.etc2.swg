@@ -193,9 +193,12 @@ private func decodeEtc2Planar(b: [8] u32, pixels: *[16] u32)
 #[Swag.NoInline]
 func decodeEtc2Block!{PunchThrough: bool = false}(source: [..] const u8, pixels: *[16] u32)
 {
-    let b         = etcBytes(source)
-    let selectors = Math.readBigEndian!{u32}(source, 4)
-    let marked    = (b[3] & 2) != 0
+    decodeEtc2ColorBlock!{PunchThrough}(etcBytes(source), Math.readBigEndian!{u32}(source, 4), pixels)
+}
+
+func decodeEtc2ColorBlock!{PunchThrough: bool}(b: [8] u32, selectors: u32, pixels: *[16] u32)
+{
+    let marked = (b[3] & 2) != 0
     if not PunchThrough and not marked
     {
         // Individual mode: two 4-bit base colors.
@@ -249,6 +252,13 @@ func decodeEtc2Block!{PunchThrough: bool = false}(source: [..] const u8, pixels:
     }
 }
 
+#[Swag.Inline]
+func replaceEacAlpha(pixel: u32, base, multiplier: s32, table, selector: u32)->u32
+{
+    let alpha = cast(u32, Math.clamp(base + EacModifiers[table, selector] * multiplier, 0, 255))
+    return (pixel & 0x00FFFFFF) | (alpha << 24)
+}
+
 // Replaces the alpha byte of sixteen RGBA8 texels with the samples of an 8-bit EAC block.
 //
 // The 48 selector bits are big-endian, three per texel, with texels running down each column
@@ -258,7 +268,7 @@ func decodeEacAlpha(source: [..] const u8, pixels: *[16] u32)
 {
     let base       = cast(s32, source[0])
     let multiplier = cast(s32, source[1] >> 4)
-    let table      = source[1] & 15
+    let table      = cast(u32, source[1] & 15)
     var selectors  = 0_u64
     for index in 2 until 8
     {
@@ -269,10 +279,9 @@ func decodeEacAlpha(source: [..] const u8, pixels: *[16] u32)
     {
         for y in 4_u32
         {
-            let selector = (selectors >> (45 - 3 * (x * 4 + y))) & 7
-            let alpha    = cast(u32, Math.clamp(base + EacModifiers[table, selector] * multiplier, 0, 255))
+            let selector = cast(u32, ((selectors >> (45 - 3 * (x * 4 + y))) & 7))
             let texel    = y * 4 + x
-            (deref pixels)[texel] = ((deref pixels)[texel] & 0x00FFFFFF) | (alpha << 24)
+            (deref pixels)[texel] = replaceEacAlpha((deref pixels)[texel], base, multiplier, table, selector)
         }
     }
 }

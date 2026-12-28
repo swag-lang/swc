@@ -56,6 +56,16 @@ private func signedBcSample(words: U32x2, pixel: u32)->u32
     return normalizedSampleHalfBits(first * (steps - weight) + second * weight, cast(u32, 127 * steps))
 }
 
+func eacSelectorWords(words: U32x2)->U32x2 =>
+    cast(U32x2, [Swag.byteSwap(words[1]), Swag.byteSwap(words[0])])
+
+// EAC selectors are big-endian and run down each column.
+func eacSelector(selectors: U32x2, pixel: u32)->u32
+{
+    let columnOrder = (pixel % 4) * 4 + pixel / 4
+    return bcBlockBits(selectors, 45 - 3 * columnOrder, 7)
+}
+
 private func blockSample(words: U32x2, pixel: u32, format: Format)->u32
 {
     if format == .BC4Signed or format == .BC5Signed
@@ -63,10 +73,7 @@ private func blockSample(words: U32x2, pixel: u32, format: Format)->u32
         return signedBcSample(words, pixel)
     }
 
-    // EAC selectors are big-endian and run down each column.
-    let selectors = cast(U32x2, [Swag.byteSwap(words[1]), Swag.byteSwap(words[0])])
-    let columnOrder = (pixel % 4) * 4 + pixel / 4
-    let index = bcBlockBits(selectors, 45 - 3 * columnOrder, 7)
+    let index = eacSelector(eacSelectorWords(words), pixel)
     let info = (words[0] >> 8) & 255
     let signed = format == .EacR11Signed or format == .EacRg11Signed
     let base = eacSampleBase(words[0] & 255, signed)

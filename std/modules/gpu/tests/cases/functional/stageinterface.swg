@@ -81,3 +81,42 @@ func wrongLocation(#[Swag.Shader.StageInput] input: WrongLocation)->F32x4
     let unreflected = PipelineDesc{shaders: {vertex: vs, fragment: ref dynamic}}
     discard expect unreflected.resolved()
 }
+
+struct NoPush {}
+
+func recordedPipeline(list: *const CommandList)->PipelineHandle
+{
+    for command in list.commands where command.kind == .SetPipeline
+    {
+        return command.pipeline
+    }
+
+    return {}
+}
+
+// A reflected mismatch during reload preserves the pipeline already in use.
+#test
+{
+    let device = expect CpuDevice.open({checkShaders: true})
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    var canvas: Canvas.Context
+    expect canvas.open(gpu)
+    defer canvas.close()
+    let target = expect gpu.createTarget({width: 2, height: 2, format: .Rgba8})
+    defer gpu.destroyTarget(target)
+    let source = Swag.Shader.of(fragment)
+    let draw   = Canvas.Draw{fragment: source, vertex: Swag.Shader.of(vertex)}
+    expect canvas.begin(target, {})
+    expect canvas.drawCode(draw, NoPush{})
+    let original = recordedPipeline(canvas.finish())
+    Swag.require(original.isValid())
+
+    requireError(try canvas.replaceShaders([{source: source, code: Swag.Shader.of(wrongShape)}]), Errors.BadParameterError)
+
+    expect canvas.begin(target, {})
+    expect canvas.drawCode(draw, NoPush{})
+    let list = canvas.finish()
+    Swag.require(recordedPipeline(list) == original)
+    expect gpu.wait(expect gpu.submit({lists: [list]}))
+}

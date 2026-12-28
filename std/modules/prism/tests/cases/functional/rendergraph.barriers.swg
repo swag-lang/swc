@@ -495,3 +495,134 @@ impl IRenderPass for TextureDrawPass
     requireError(try graph.execute(gpu, recorders), Errors.BadParameterError, message: "the render graph imports 'positions' with conflicting states or lifetimes")
     Swag.require(device.batches.isEmpty())
 }
+
+// A color-only consumer on compute must leave the depth image on graphics.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 4, height: 4, sampled: true, sampledDepth: true})
+    defer gpu.destroyTarget(target)
+    let desc = BufferDesc{size: 16, usage: .Storage}
+    let colorResult = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(colorResult)
+    let depthResult = expect gpu.createBuffer(desc, [])
+    defer gpu.destroyBuffer(depthResult)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let surface = graph.importTarget("surface", target)
+    let draw = graph.addPass("draw surface")
+    graph.write(draw, surface)
+    let color = graph.addPass("read color", .Compute, .Compute)
+    graph.read(color, surface)
+    graph.write(color, graph.importBuffer("color result", colorResult))
+    let depth = graph.addPass("read depth", .Compute)
+    graph.use(depth, surface, .DepthRead)
+    graph.write(depth, graph.importBuffer("depth result", depthResult))
+
+    var recorder: BarrierPass
+    let recorders: [3] IRenderPass = [ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    Swag.require(device.batches.count == 3)
+    let drawing = ref device.batches[0]
+    let colors = ref device.batches[1]
+    let depths = ref device.batches[2]
+    Swag.require(drawing.queue == .Graphics and colors.queue == .Compute and depths.queue == .Graphics)
+    Swag.require(colors.waits.count == 1 and colors.waits[0].value == drawing.ticket.value)
+    Swag.require(depths.waits.isEmpty(), "reading depth waited for a color-only pass on compute")
+    let depthBarrier = graph.barriersBefore(depth)[0]
+    requireTargetBarrier(depthBarrier, target, .Depth, .DepthWrite, .DepthRead)
+    Swag.require(not depthBarrier.isQueueTransfer())
+
+    let colorBarriers = ref device.submissions[1].barriers
+    let depthBarriers = ref device.submissions[2].barriers
+    Swag.require(colorBarriers.count == 4 and depthBarriers.count == 4)
+    let restoredColor = colorBarriers[2].barrier
+    requireTargetBarrier(restoredColor, target, .Color, .ShaderRead, .ColorTarget)
+    Swag.require(restoredColor.fromQueue == .Compute and restoredColor.toQueue == .Compute)
+    let restoredDepth = depthBarriers[2].barrier
+    requireTargetBarrier(restoredDepth, target, .Depth, .DepthRead, .DepthWrite)
+    Swag.require(restoredDepth.fromQueue == .Graphics and restoredDepth.toQueue == .Graphics)
+}
+
+// A pooled target stays unavailable while one of its images is still read by another queue.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let colorResult = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(colorResult)
+    let depthResult = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(depthResult)
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.aliasing = false
+    graph.begin()
+
+    let desc = TargetDesc{width: 4, height: 4, sampled: true, sampledDepth: true}
+    let first = graph.createTarget("first surface", desc)
+    let second = graph.createTarget("second surface", desc)
+    let draw = graph.addPass("draw first surface")
+    graph.write(draw, first)
+    let color = graph.addPass("read color", .Compute, .Compute)
+    graph.read(color, first)
+    graph.write(color, graph.importBuffer("color result", colorResult))
+    let depth = graph.addPass("read depth", .Compute)
+    graph.use(depth, first, .DepthRead)
+    graph.write(depth, graph.importBuffer("depth result", depthResult))
+    let redraw = graph.addPass("draw second surface")
+    graph.write(redraw, second)
+    let show = graph.addPass("show second surface")
+    graph.read(show, second)
+    graph.write(show, graph.importTarget("display", display))
+
+    var recorder: BarrierPass
+    let recorders: [5] IRenderPass = [ref recorder, ref recorder, ref recorder, ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    Swag.require(graph.target(first).id != graph.target(second).id, "a pooled target still read on compute was reused on graphics")
+    Swag.require(device.batches.back().waits.isEmpty())
+}
+
+// Moving both images to one compute pass needs two releases and just one submission wait.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let target = expect gpu.createTarget({width: 4, height: 4, sampled: true, sampledDepth: true})
+    defer gpu.destroyTarget(target)
+    let buffer = expect gpu.createBuffer({size: 16, usage: .Storage}, [])
+    defer gpu.destroyBuffer(buffer)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    graph.begin()
+
+    let surface = graph.importTarget("surface", target)
+    let draw = graph.addPass("draw surface")
+    graph.write(draw, surface)
+    let read = graph.addPass("read both images", .Compute, .Compute)
+    graph.read(read, surface)
+    graph.use(read, surface, .DepthRead)
+    graph.write(read, graph.importBuffer("result", buffer))
+
+    var recorder: BarrierPass
+    let recorders: [2] IRenderPass = [ref recorder, ref recorder]
+    expect graph.execute(gpu, recorders)
+    let releases = ref device.submissions[0].barriers
+    let acquires = graph.barriersBefore(read)
+    Swag.require(releases.count == 4 and acquires.count == 3)
+    let color = releases[2].barrier
+    let depth = releases[3].barrier
+    requireTargetBarrier(color, target, .Color, .ColorTarget, .ShaderRead)
+    requireTargetBarrier(depth, target, .Depth, .DepthWrite, .DepthRead)
+    Swag.require(color.fromQueue == .Graphics and color.toQueue == .Compute)
+    Swag.require(depth.fromQueue == .Graphics and depth.toQueue == .Compute)
+    requireTargetBarrier(acquires[0], target, .Color, .ColorTarget, .ShaderRead)
+    requireTargetBarrier(acquires[1], target, .Depth, .DepthWrite, .DepthRead)
+    Swag.require(acquires[0].isQueueTransfer() and acquires[1].isQueueTransfer())
+    Swag.require(device.batches.count == 2 and device.batches[1].waits.count == 1)
+    Swag.require(device.batches[1].waits[0].value == device.batches[0].ticket.value)
+}

@@ -116,6 +116,7 @@ private const TableNames = [
     {"textureCube", .Texture, .Cube},
     {"sampler", .Sampler},
     {"image2D", .Image},
+    {"image2DArray", .Image, .Planes},
     {"image3D", .Image, .Volume}]
 
 // Reads the declarations of `Swag.Shader`, unless they are already known.

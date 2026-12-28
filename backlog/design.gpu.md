@@ -107,10 +107,13 @@ The shared GPU architecture and its validation are documented in the [GPU design
   `bindLayer` exposes one layer as `Swag.Shader.image2D` with local coordinates. The tracker
   orders hazards at layer scope and restores pending writes before promoting to mip or whole
   texture scope. A three-pass fixture uses three scoped transitions where whole-resource
-  ordering uses four. `Gpu.createStorageTextureLayers` also supports multi-layer views for
-  array-image SPIR-V through the optional `IStorageTextureLayers` interface.
-- Next: add a typed Swag storage-array image binding to use multi-layer views in named shaders.
-  Verify the layer fixtures on both physical adapters before extending queue ownership tracking.
+  ordering uses four. `Swag.Shader.image2DArray` supports local layer coordinates and view
+  extents in named shaders. `Gpu.createStorageTextureLayers` exposes restricted views through
+  the optional `IStorageTextureLayers` interface. `ResidentCompute.bindLayerRange` tracks
+  identical and disjoint intervals precisely. Partially overlapping ranges promote the
+  dependency to the entire mip before recording the pass.
+- Next: verify the layer fixtures on both physical adapters before extending queue ownership
+  tracking. Reflect shader image dimensions to diagnose a mismatched declared view early.
 - Track last writer, outstanding readers, state, queue and subresource or byte range. Order RAW, WAR and
   WAW hazards, state changes and ownership transfers with release, wait and acquire. Merge compatible
   reads. Use conservative scope for unknown bindless indices. A mutable argument may also read, as in

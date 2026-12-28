@@ -6,6 +6,7 @@ func verifyVulkanResidentLayers(hardware: bool) fail
     let device = try VulkanDevice.open({requireHardwareCompute: hardware, validation: true})
     defer VulkanDevice.close(device)
     try verifyResidentLayerDevice(device)
+    try verifyResidentLayerRangeDevice(device)
     Swag.require(device.stats().validationMessages == 0 and device.stats().stateMismatches == 0)
 }
 

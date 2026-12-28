@@ -143,6 +143,21 @@ generated vertices. Each patch keeps that sampled field through its morph. The b
 [[Prism.TerrainTessellationOptions.relief]] still applies. The stored field counts against the
 geometry budget.
 
+## Anchor ground cover to relief
+
+Cook cell-local placements with [[Prism.TerrainRegion.scatterSurface]]. Set
+[[Prism.TerrainTessellationOptions.scatterAnchors]] when the ground cover should follow
+near-field relief, then call [[Prism.TerrainStreaming.alignScatterCell]] after each cut
+update and before visibility or rendering changes. Align both the detailed and impostor
+cells during a handoff. Smaller scatter cells can share the finest terrain grid when
+their size divides the terrain tile width.
+
+Each placement keeps its authored height and receives the published relief interpolated at its
+horizontal anchor. Blends reuse the last sampled height grid, with a new readback when the
+relief is generated or a height mip arrives. When a patch disappears, the placement returns to
+its cooked height. [[Prism.TerrainStreaming.hasCoverage]] still controls acceptable error in a
+coarser streamed tile.
+
 ## Rasterize fine terrain triangles
 
 On a device with compute and 64-bit buffer atomics, set

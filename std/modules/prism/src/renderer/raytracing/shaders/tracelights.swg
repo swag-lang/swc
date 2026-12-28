@@ -59,7 +59,7 @@ struct SurfaceLobes
 impl TraceSurface
 {
     // Returns the reflectance at normal incidence.
-    mtd const f0()->F32x3 => mix(splat3(.iorF0 * .specular), .baseColor, .metallic)
+    mtd const f0()->F32x3 => mix(.dielectricF0 * .specular, .baseColor, .metallic)
 
     mtd const lobes(view, light: F32x3)->SurfaceLobes
     {
@@ -74,9 +74,9 @@ impl TraceSurface
         let half       = normalize(view + light)
         let alpha      = traceAlpha(.roughness)
         let grazing    = grazingOf(Swag.vecDot(view, half))
-        let dielectric = .specular * mix(.iorF0, 1.0_f32, grazing)
+        let dielectric = .specular * mix(.dielectricF0, splat3(1), grazing)
         let metal      = mix(.baseColor, splat3(1), grazing)
-        let fresnel    = mix(splat3(dielectric), metal, .metallic)
+        let fresnel    = mix(dielectric, metal, .metallic)
         let height     = distributionGgx(alpha, Swag.max(Swag.vecDot(.normal, half), 0)) * visibilitySmith(alpha, nl, nv) * nl
         return {nl, .baseColor * ((1 - dielectric) * (1 - .metallic)), fresnel * height}
     }

@@ -93,3 +93,90 @@ func fogFrame(gpu: IDevice, scene: *const Scene, localLights: u32)->Pixel.Image 
     let muted = expect fogFrame(gpu, ref four, 0)
     Swag.require(differ(ref expected, ref muted), "the fourth admitted directional does not reach fog")
 }
+
+// Splitting a small volume into equal overlapping shapes takes the binned path. Its pixels
+// match a single exhaustive shape. Check the packed layout with and without particle bins.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 8, brdfTableSamples: 4})
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+    var settings = lightingSettings()
+    settings.samples = 1
+    settings.shadows.enabled = false
+    settings.screenSpace.enabled = true
+    settings.screenSpace.occlusion.enabled = false
+    settings.screenSpace.reflections.enabled = false
+    settings.screenSpace.diffuse.enabled = false
+    settings.screenSpace.antiAliasing.enabled = false
+    settings.screenSpace.temporal.jitter = true
+    settings.volumetricFog = {enabled: true, density: 0.02, heightFalloff: 0, noiseStrength: 0, maxDistance: 12, horizon: 0,
+                              slices: 48, tileSize: 4, temporalBlend: 1, inscattering: {enabled: true, color: {0.4, 0.3, 0.2}}}
+    let particles: [1] ParticleVolume = [{position: {-0.5, 0, 0.9}, radius: 0.25, density: 0.3}]
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        let withParticles = kind == .Perspective
+        let authored = Camera{kind: kind, aspect: 1.4, nearPlane: 0.125, farPlane: 20,
+                              xMagnify: 2, yMagnify: 1.6, xShift: 0.2, yShift: -0.15}
+        let camera = RenderCamera{view: Matrix4x4.createLookAt({0, 0, 4}, {}, Vector3.UnitY),
+                                  projection: authored.projectionMatrix(1.4)}
+        var place = Matrix4x4.createScale({0.25, 0.26, 0.3})
+        place.m[1, 0] = 0.07
+        place.m[3, 2] = 1
+        var clear, expected: Pixel.Image
+        for copies in [0_u32, 1, 8]
+        {
+            var world: RenderWorld
+            world.extract(ref scene)
+            for _ in copies
+            {
+                discard world.addFogVolume({shape: kind == .Perspective ? FogVolumeShape.Box : .Sphere,
+                                             density: 2.0_f32 / copies}, place)
+            }
+
+            let handle = renderer.createView()
+            defer renderer.destroyView(handle)
+            let requests: [1] RenderView = [{view: handle, explicitCamera: ref camera, target: target,
+                                            settings: settings, particleVolumes: particles[until (withParticles ? 1 : 0)],
+                                            background: {0.3, 0.3, 0.3, 1}}]
+            expect renderer.renderViews(ref world, requests)
+            let state = unwrap renderer.stateOf(handle)
+            let flags = state.screenSpace.fogFrame.inject.flags
+            Swag.require(((flags & Shading.FogParticleBins) != 0) == withParticles)
+            Swag.require((flags & Shading.FogAuthoredInscattering) != 0)
+            Swag.require(((state.screenSpace.fogFrame.inject.slices >> 16) & 255) == copies)
+            Swag.require(((flags & Shading.FogSceneBins) != 0) == (copies == 8), "only the eight-volume view should use scene bins")
+            let image = expect Prism.readTarget(gpu, target)
+            if copies == 0
+            {
+                clear = image
+            }
+            else if copies == 1
+            {
+                Swag.require(differ(ref clear, ref image), "the exhaustive volume does not reach the image")
+                expected = image
+            }
+            else
+            {
+                for sample, index in image.pixels
+                {
+                    Swag.require(Math.abs(cast(s32, sample) - cast(s32, expected.pixels[index])) <= 1)
+                }
+            }
+        }
+    }
+
+    Swag.require(device.stats().stateMismatches == 0)
+}

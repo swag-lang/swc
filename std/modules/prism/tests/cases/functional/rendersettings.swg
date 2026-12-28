@@ -353,7 +353,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     }
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(renderer.screenSpace.fogVolumeTexels.count == MaxFogVolumes * FogVolumeTexels)
+    Swag.require(((renderer.screenSpace.fogFrame.inject.slices >> 16) & 255) == MaxFogVolumes)
     for i in MaxFogVolumes
     {
         Swag.require(renderer.screenSpace.fogVolumeTexels[i * FogVolumeTexels + 3].x == cast(f32, i + 1))
@@ -440,7 +440,7 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
         removed = cast(u32, expected[0] & Swag.U32.Max)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let actual = renderer.screenSpace.fogVolumeTexels.toSlice()
-        Swag.require(actual.count == MaxFogVolumes * FogVolumeTexels)
+        Swag.require(((renderer.screenSpace.fogFrame.inject.slices >> 16) & 255) == MaxFogVolumes)
         for index in MaxFogVolumes
         {
             let slot = cast(u32, expected[index] & Swag.U32.Max)

@@ -14,3 +14,15 @@ func dottedRange()
 {
     for i in 0..10 {}                      // swc-expected-error {{parser_err_range_spelling}}
 }
+
+func foreignPunctuation()
+{
+    discard Enum::Value                    // swc-expected-error {{parser_err_scope_spelling}}
+    f(Enum::Value)                         // swc-expected-error {{parser_err_scope_spelling}}
+    discard values[1:2]                     // swc-expected-error {{parser_err_slice_spelling}}
+    discard values[:2]                      // swc-expected-error {{parser_err_slice_spelling}}
+    discard values[1:]                      // swc-expected-error {{parser_err_slice_spelling}}
+    n := 3                                 // swc-expected-error {{parser_err_short_declaration}}
+}
+
+alias ForeignType = Outer::Inner            // swc-expected-error {{parser_err_scope_spelling}}

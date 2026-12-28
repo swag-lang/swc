@@ -121,14 +121,18 @@ The same arithmetic checks as for numeric ranges apply.
     input[14] = 257
     catch parallel for #gpu |const input, ref output, mask| at in shape
     {
-        output[at.index] = (input[at.index] & mask) ^ at.x ^ at.y
+        let base = input[at.index]
+        let mapped = base & mask
+        output[at.index] = mapped ^ at.x ^ at.y
     }
     as error
     {
         Swag.require(error is Swag.ParallelComputeUnavailable)
         parallel for #cpu |const input, ref output, mask| at in shape
         {
-            output[at.index] = (input[at.index] & mask) ^ at.x ^ at.y
+            let base = input[at.index]
+            let mapped = base & mask
+            output[at.index] = mapped ^ at.x ^ at.y
         }
     }
 
@@ -189,6 +193,14 @@ shift needs a literal count below 32. Write a constant as a single literal.
 The body may read a second fixed array of 'u32' captured with 'const'.
 Use the loop index for every read. A call, a read from another element or
 a second writable capture gets a compile error.
+
+Before the assignment, you can name intermediate 'u32' results with
+'let'. Each initializer runs once per active iteration and can use
+earlier bindings. The compiler tracks the range of each result, so
+'let byte = input[i] & 255' makes 'byte * byte' safe. Use 'let bias: u32 = 3'
+or 'let bias = 3_u32' for a literal. Mutable locals, branches and
+additional stores are outside this subset. A reduction still needs
+its single update.
 
 For addition, subtraction and multiplication the compiler checks the range
 over the whole array. If it cannot prove the result fits in 'u32', it

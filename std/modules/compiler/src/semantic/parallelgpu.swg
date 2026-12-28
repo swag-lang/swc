@@ -103,16 +103,16 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    let block  = tree.child(lambda, Slot.ClosureExpr.Body)
-    let loop   = tree.childList(block, Slot.EmbeddedBlock.Children)[0]
-    let names  = tree.childList(loop, Slot.ForStmt.Names)
-    let inner  = tree.child(loop, Slot.ForStmt.Body)
-    let stores = tree.childList(inner, Slot.EmbeddedBlock.Children)
+    let block      = tree.child(lambda, Slot.ClosureExpr.Body)
+    let loop       = tree.childList(block, Slot.EmbeddedBlock.Children)[0]
+    let names      = tree.childList(loop, Slot.ForStmt.Names)
+    let inner      = tree.child(loop, Slot.ForStmt.Body)
+    let statements = tree.childList(inner, Slot.EmbeddedBlock.Children)
     if sum
     {
         if names.count != 1 or
-           stores.count != 1 or
-           not joinsElement(body, stores[0], target.name, source.name, program.nameOf(body.unit, names[0]))
+           statements.count != 1 or
+           not joinsElement(body, statements[0], target.name, source.name, program.nameOf(body.unit, names[0]))
         {
             discard body.reject(.SemaErrParallelGpu, inner, {"what", "one checked 'sum += input[i]' using the loop index"})
             return
@@ -123,8 +123,8 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     }
 
     if names.count != 1 or
-       stores.count != 1 or
-       not writesElement(body, stores[0], target.name, program.nameOf(body.unit, names[0]), grid)
+       statements.count == 0 or
+       not writesElement(body, statements[statements.count - 1], target.name, program.nameOf(body.unit, names[0]), grid)
     {
         discard body.reject(.SemaErrParallelGpu, inner, {"what", grid ? "one assignment to the captured array at cell.index" : "one assignment to the captured array at the loop index"})
         return
@@ -133,8 +133,11 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
     // The shared affine shader can check its result against the actual end at run time.
     var base, factor: Operand
     let iteration = program.nameOf(body.unit, names[0])
-    let affine    = not grid and source.name == 0 and matchFill(body, stores[0], iteration, ref base, ref factor)
-    let values    = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
+    let affine    = statements.count == 1 and
+                    not grid and
+                    source.name == 0 and
+                    matchFill(body, statements[0], iteration, ref base, ref factor)
+    let values = convert(body, target.value, program.types.sliceOf(Native.U32), target.node)
     if values.isError()
     {
         return
@@ -161,8 +164,9 @@ func lowerDeviceRange(body: *Body, node, lambda: NodeId, low, high: Operand, cap
         return
     }
 
-    let expression = tree.child(stores[0], Slot.AssignStmt.Right)
-    let shader     = rangeKernel(body, expression, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume)
+    let expression = tree.child(statements[statements.count - 1], Slot.AssignStmt.Right)
+    let bindings   = statements[until statements.count - 1]
+    let shader     = rangeKernel(body, expression, bindings, target.name, iteration, body.typeOf(target.value.type).count, source.name, scalar.name, grid, volume)
     if shader.isError()
     {
         return
@@ -377,7 +381,7 @@ private func coefficient(body: *Body, node: NodeId, value: *Operand)->bool
 
 // Generate a real shader entry point over the runtime's sliced output view. The extra lanes
 // of the final workgroup never compute an address or run the user's arithmetic.
-private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, source, scalar: NameId, grid, volume: bool)->Operand
+private func rangeKernel(body: *Body, node: NodeId, bindings: [..] const NodeId, target, index: NameId, count: u64, source, scalar: NameId, grid, volume: bool)->Operand
 {
     var module = IrModule{arch: .SpirV}
     let device = ref module.device
@@ -481,6 +485,14 @@ private func rangeKernel(body: *Body, node: NodeId, index: NameId, count: u64, s
         inputs.parameter = builder.load(.I32, push, 16)
     }
 
+    for binding in bindings
+    {
+        if not kernelBinding(body, ref builder, binding, ref inputs, target)
+        {
+            return Operand.error()
+        }
+    }
+
     let computed = kernelValue(body, ref builder, node, ref inputs, 0)
     if computed.value == NoValue
     {
@@ -523,6 +535,7 @@ private struct KernelInputs
     x:         IrValue = NoValue
     y:         IrValue = NoValue
     z:         IrValue = NoValue
+    locals:    HashTable!{NameId, KernelValue}
 }
 
 // A typed u32 computation, with a conservative upper bound for every legal iteration.
@@ -532,6 +545,57 @@ private struct KernelValue
     value:   IrValue = NoValue
     limit:   u64
     literal: bool
+}
+
+// Lower each initializer once, in source order, preserving its proven range alongside
+// its SSA value. A local may only reference earlier bindings from the same straight-line body.
+private func kernelBinding(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, target: NameId)->bool
+{
+    let tree = body.tree()
+    if tree.kindOf(node) != .SingleVarDecl or
+       tree.node(node).flags != NodeFlag.VarLet or
+       tree.node(node).modifiers != 0
+    {
+        discard refuseKernel(body, node, "only simple 'let' bindings before the final assignment")
+        return false
+    }
+
+    let type = tree.child(node, Slot.SingleVarDecl.Type)
+    let init = tree.child(node, Slot.SingleVarDecl.Init)
+    if init == 0 or (type != 0 and (tree.kindOf(type) != .BuiltinType or body.operatorOf(type) != .TypeU32))
+    {
+        discard refuseKernel(body, node, "an initialized 'let' binding of type u32")
+        return false
+    }
+
+    let name = body.program.nameOf(body.unit, tree.child(node, Slot.SingleVarDecl.Name))
+    if name == target or
+       name == inputs.index or
+       name == inputs.scalar or
+       name == inputs.source or
+       inputs.locals.contains(name)
+    {
+        discard refuseKernel(body, node, "a local name distinct from the captures, the loop index and earlier bindings")
+        return false
+    }
+
+    let value = kernelValue(body, builder, init, inputs, 0)
+    if value.value == NoValue
+    {
+        return false
+    }
+
+    // An unsuffixed integer on its own would infer a signed host type. Every other
+    // accepted expression is u32 or references a local whose type was checked here.
+    let kind = tree.kindOf(insideParens(tree, init))
+    if type == 0 and value.literal and kind != .SuffixLiteral and kind != .Identifier
+    {
+        discard refuseKernel(body, init, "a '_u32' suffix or a 'u32' annotation for a literal binding")
+        return false
+    }
+
+    inputs.locals.add(name, value)
+    return true
 }
 
 private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, inputs: *KernelInputs, depth: u32)->KernelValue
@@ -580,6 +644,14 @@ private func kernelValue(body: *Body, builder: *FunctionBuilder, node: NodeId, i
         if inputs.z != NoValue and gridField(body, node, inputs.index, "z")
         {
             return {inputs.z, inputs.last}
+        }
+    }
+
+    if tree.kindOf(node) == .Identifier
+    {
+        if let local = inputs.locals.tryFind(body.nameOf(node))
+        {
+            return local.value
         }
     }
 

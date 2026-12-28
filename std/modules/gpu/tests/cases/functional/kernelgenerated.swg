@@ -210,3 +210,38 @@ private func runVolume(shader: *const Swag.ShaderCode, values: [..] u32, width, 
 
     Swag.require(actual[14] == 218 and actual[15] == 1015 and actual[104] == 6308)
 }
+
+// A shared intermediate must retain its u32 bound when reused by another binding.
+#test
+{
+    Swag.registerParallelGridTransformProvider(ref runGridTransform)
+    defer Swag.registerParallelGridTransformProvider(ref parallelGridTransformHardware)
+    var input, expected, actual: [80] u32
+    for i in input.count
+    {
+        input[i] = cast(u32, i) * 12169
+    }
+
+    let shape = Swag.grid2(9, 7)
+    let mask  = 0x9E3779B9_u32
+    parallel for #cpu |ref expected, const input, mask| at in shape
+    {
+        let base      = input[at.index]
+        let mapped    = (base ^ mask) & 255
+        let bias: u32 = 7
+        expected[at.index] = mapped * mapped + bias + at.x + at.y
+    }
+
+    expect parallel for #gpu |ref actual, const input, mask| at in shape
+    {
+        let base      = input[at.index]
+        let mapped    = (base ^ mask) & 255
+        let bias: u32 = 7
+        actual[at.index] = mapped * mapped + bias + at.x + at.y
+    }
+
+    for value, i in actual
+    {
+        Swag.require(value == expected[i])
+    }
+}

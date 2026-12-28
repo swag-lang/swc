@@ -298,3 +298,58 @@
             """
     expectMessages(source, expected)
 }
+
+#test
+{
+    let source =
+        #raw """
+            func observe(shader: *const Swag.ShaderCode, values: [..] u32, first: u32) fail
+            {
+                Swag.print(shader.constantSize, " ", first, " ", values.count, "\n")
+            }
+            #main
+            {
+                Swag.registerParallelKernelProvider(ref observe)
+                var a: [80] u32
+                expect parallel for #gpu |ref a| i in 1 until 75
+                {
+                    let x = cast(u32, i)
+                    let bias: u32 = 3
+                    let factor = 7_u32
+                    let mapped = x * factor + bias
+                    a[i] = mapped * mapped
+                }
+            }
+            """
+    expectOutput(source, "12 1 74\n")
+}
+
+#test
+{
+    let source =
+        #raw """
+            func host()->u32 => 5
+            #main
+            {
+                var a, input: [50] u32
+                expect parallel for #gpu |ref a| i in 50 { var x = cast(u32, i); a[i] = x }
+                expect parallel for #gpu |ref a| i in 50 { let x = host(); a[i] = x }
+                expect parallel for #gpu |ref a| i in 50 { if i > 1 { continue }; a[i] = 2 }
+                expect parallel for #gpu |ref a| i in 50 { let x: u64 = i; a[i] = cast(u32, x) }
+                expect parallel for #gpu |ref a, const input| i in 50 { let x = input[i]; a[i] = x + 1 }
+                expect parallel for #gpu |ref a| i in 50 { a[i] = 0; a[i] = 1 }
+                expect parallel for #gpu |ref a| i in 50 { let x = 1; a[i] = cast(u32, x) }
+            }
+            """
+    let expected =
+        """
+            5:52 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the final assignment
+            6:56 sema_err_parallel_gpu: 'parallel for #gpu' needs a u32 literal, the loop index cast to u32 or a supported arithmetic expression
+            7:48 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the final assignment
+            8:52 sema_err_parallel_gpu: 'parallel for #gpu' needs an initialized 'let' binding of type u32
+            9:86 sema_err_parallel_gpu: 'parallel for #gpu' needs arithmetic that fits in u32 over the array, or an explicit '#wrap' on this operator
+            10:48 sema_err_parallel_gpu: 'parallel for #gpu' needs only simple 'let' bindings before the final assignment
+            11:56 sema_err_parallel_gpu: 'parallel for #gpu' needs a '_u32' suffix or a 'u32' annotation for a literal binding
+            """
+    expectMessages(source, expected)
+}

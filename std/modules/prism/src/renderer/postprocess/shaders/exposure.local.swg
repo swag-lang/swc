@@ -6,7 +6,7 @@ struct LocalExposurePush
 {
     tables:     U32x4     // Local exposure buffer and source texture.
     sizes:      S32x4     // Source size, then local map size.
-    parameters: F32x4     // Local map spacing in source pixels, then bilateral range strength.
+    parameters: F32x4     // Local map spacing in source pixels, then range falloff per squared stop.
 }
 
 private const Radius    = 4_s32
@@ -58,8 +58,9 @@ private func filterExposure!{Tiled: bool}(push: *const LocalExposurePush, center
                 sampleLog = logLuminance(push, clamp(center + offset * stepSize, cast(S32x2, [0, 0]), last))
             }
 
-            let spatial = SpatialWeight[Swag.abs(x)] * SpatialWeight[Swag.abs(y)]
-            let weight  = spatial * Swag.exp2(-Swag.abs(sampleLog - centerLog) * push.parameters.y)
+            let spatial    = SpatialWeight[Swag.abs(x)] * SpatialWeight[Swag.abs(y)]
+            let difference = sampleLog - centerLog
+            let weight     = spatial * Swag.exp2(-difference * difference * push.parameters.y)
             sum   += sampleLog * weight
             total += weight
         }

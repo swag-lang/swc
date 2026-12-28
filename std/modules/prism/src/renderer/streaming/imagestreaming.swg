@@ -378,7 +378,12 @@ internal impl ImageStreaming
         {
             planner.demand.clear()
             planner.sample.clear()
+            planner.demanded.clear()
             planner.edits.clear()
+            planner.demandFrame = 0
+            planner.sampleFrame = 0
+            planner.sampleCount = 0
+            planner.priorityChanged = false
             planner.stats = {}
         }
 
@@ -939,6 +944,11 @@ internal impl ImageStreaming
         }
 
         let image = ref .images[index]
+        if let planner = .planner where image.stage != .Dormant and image.priority != priority
+        {
+            planner.priorityChanged = true
+        }
+
         image.priority = priority
         if image.recovering
         {

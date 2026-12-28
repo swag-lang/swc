@@ -61,7 +61,8 @@ impl Renderer
             {
                 plan.work.wait()
 
-                if plan.edits.count or (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
+                if plan.edits.count or (not images.active.items.isEmpty() and plan.hasPendingInput()) or
+                   (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
                 {
                     return false
                 }
@@ -585,6 +586,7 @@ internal impl Renderer
             }
 
             if let plan = images.planner where plan.edits.count or plan.work.isPending() or
+                                               (not images.active.items.isEmpty() and plan.hasPendingInput()) or
                                                (plan.ready and (plan.uploads.count or plan.mapped.count or plan.drops.count))
             {
                 return true

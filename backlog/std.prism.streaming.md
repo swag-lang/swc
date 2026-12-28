@@ -1217,21 +1217,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail finishes, and the renderer publishes only complete levels.
 - Related: std.prism.streaming.003, std.prism.streaming.050
 
-### std.prism.streaming.055 — Service unsampled texture demand and priority edits
-
-- Tags: #bug #3d #streaming
-- Evidence: a frame can publish new demand after streaming
-  finishes the previous sample. Raising the priority of a
-  partially resident image only changes priorities of existing
-  requests. The service predicate can see neither new input
-  when there is no loader work or prepared upload yet.
-- Next: drive service without another draw after a new camera
-  sample, then after a priority increase with unchanged camera.
-  Track each input until a residency plan processes it.
-- Done when: both changes can request and publish the appropriate
-  detail, and service returns to idle once it settles.
-- Related: std.prism.streaming.003, std.prism.streaming.086
-
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
 - Tags: #bug #optim #gpu #3d #streaming
@@ -1513,7 +1498,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: textures and cluster pages from the last view
   advance without another draw and service reaches idle after
   consuming its final feedback.
-- Related: std.prism.streaming.055
+- Related: std.prism.streaming.017
 
 ### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
 

@@ -147,3 +147,80 @@ func blockKtx2(redOnly, topDown: bool)->Array!{u8}
     stream.readHeader(mapped)
     Swag.require(mapped.stage == .Failed and mapped.requests.isEmpty() and not mapped.head.isValid())
 }
+
+// A whole-image decode and a KTX2 range share the process budget even on different loaders.
+// Busy requests keep their reads, and releasing one parked request takes it out of the wait list.
+#test
+{
+    const Budget = 12 * 1024_u64
+    const Color: [4] u8 = [15, 92, 175, 255]
+    var sourceImage = Pixel.Image.create(16, 16, .RGBA8)
+    for texel in 16 * 16
+    {
+        Memory.copy(ref sourceImage.pixels[texel * 4], Color.buffer, Color.count)
+    }
+
+    let png = (expect sourceImage.encode("flat.png")).toArray()
+    let ktx = blockKtx2(redOnly: false, topDown: true)
+    let levels = expect Pixel.Ktx2Levels.parse(ktx.toSlice())
+    let tail   = levels.range(MipCount - 1).offset
+    var source: Streaming.MemorySource
+    source.add("flat", cast(string, png.toSlice()))
+    source.add("header", cast(string, ktx.toSlice()[0 until levels.metadataSize]))
+    source.add("levels", cast(string, ktx.toSlice()[tail to]))
+
+    for manual in [true, false]
+    {
+        var wholeLoader = Streaming.Loader.create({manual: manual})
+        var levelLoader = Streaming.Loader.create({manual: manual})
+        var claim = Cook.reserveProcessCookMemory(Budget - 1, Budget)
+        Swag.require(claim.hasValue())
+
+        let whole = Streaming.RequestDesc{source: ref source, resource: "flat", size: png.count}
+        var decoded = whole
+        decoded.decode = func(context: *Streaming.DecodeContext) fail
+        {
+            try decodeWhole(context, TextureCook{}, Budget)
+        }
+
+        let image = wholeLoader.request(decoded)
+        let dropped = wholeLoader.request(decoded)
+        let header = levelLoader.request({source: ref source, resource: "header", size: levels.metadataSize})
+        let mips = levelLoader.request({source: ref source, resource: "levels", size: ktx.count - tail, after: [header],
+                                       decode: func(context: *Streaming.DecodeContext) fail
+                                       {
+                                           try decodeLevels(context, {0, MipCount, .Rgba8, .Bc7, decodeBudget: Budget})
+                                       }})
+        var delivered: Array!{Streaming.Request}
+        Threading.waitUntil("uncached image decodes park for CPU workspace", func|ref wholeLoader, ref levelLoader, ref delivered, image, dropped, mips|()->bool
+        {
+            wholeLoader.pump(ref delivered)
+            levelLoader.pump(ref delivered)
+            let first = wholeLoader.state(image)
+            let second = levelLoader.state(mips)
+            let cancelled = wholeLoader.state(dropped)
+            Swag.require(first != .Ready and first != .Failed and second != .Ready and second != .Failed)
+            Swag.require(cancelled != .Ready and cancelled != .Failed)
+            return wholeLoader.memoryWaitCount.load() == 2 and levelLoader.memoryWaitCount.load() == 1
+        })
+
+        let readBytes = wholeLoader.stats().bytesRead + levelLoader.stats().bytesRead
+        wholeLoader.release(dropped)
+        Swag.require(wholeLoader.state(dropped) == .Released)
+        claim = {}
+        wholeLoader.waitFor(image)
+        levelLoader.waitFor(mips)
+        Swag.require(wholeLoader.state(image) == .Ready and levelLoader.state(mips) == .Ready)
+        let pixel = wholeLoader.data(image)[#sizeof(StreamedLevels) to]
+        Swag.require(pixel == sourceImage.pixels.toSlice())
+        Swag.require(levelLoader.data(mips).count > #sizeof(StreamedLevels) and levelLoader.state(header) == .Ready)
+        Swag.require(wholeLoader.stats().bytesRead + levelLoader.stats().bytesRead == readBytes)
+        Swag.require(wholeLoader.memoryWaitCount.load() == 0 and levelLoader.memoryWaitCount.load() == 0)
+        claim = Cook.reserveProcessCookMemory(Budget, Budget)
+        Swag.require(claim.hasValue())
+
+        wholeLoader.release(image)
+        levelLoader.release(mips)
+        levelLoader.release(header)
+    }
+}

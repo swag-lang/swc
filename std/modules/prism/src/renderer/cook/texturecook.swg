@@ -874,18 +874,10 @@ private func rebuildTextureMip0(context: *Streaming.DecodeContext, cook: Texture
     }
 }
 
-// A header read precedes the full pixel decode. The bound covers conversion,
-// mip filtering and copies held by publication. This worker never blocks on a cook.
-private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook) fail
+// Reads the representative extent and its canvas without allocating decoded pixels.
+internal func textureSourceExtent(input: [..] const u8)->(s32, s32) fail
 {
-    let limit = cache.cookMemoryLimit()
-    if not limit or context.input.count > limit / 2
-    {
-        cache.noteLimitedTextureCook(cacheSpace: false)
-        fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
-    }
-
-    let header = try Pixel.ImageReader.decode("", context.input, {decodePixels: false, decodeMetadata: false})
+    let header = try Pixel.ImageReader.decode("", input, {decodePixels: false, decodeMetadata: false})
     if header.info.representativeIndex >= header.info.frames.count
     {
         fail Errors.InvalidFormatError{"the texture has no representative image"}
@@ -899,6 +891,21 @@ private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.
         fail Errors.InvalidFormatError{"the texture has an invalid image extent"}
     }
 
+    return (width, height)
+}
+
+// A header read precedes the full pixel decode. The bound covers conversion,
+// mip filtering and copies held by publication. This worker never blocks on a cook.
+private func reserveTextureCook(context: *Streaming.DecodeContext, cache: *Cook.Cache, cook: *const TextureCook) fail
+{
+    let limit = cache.cookMemoryLimit()
+    if not limit or context.input.count > limit / 2
+    {
+        cache.noteLimitedTextureCook(cacheSpace: false)
+        fail Errors.BadParameterError{"texture input exceeds the CPU cook memory budget"}
+    }
+
+    let (width, height) = try textureSourceExtent(context.input)
     try cook.checkOutput(width, height)
     let pixels = cast(u64, width) * cast(u64, height)
     let input  = context.input.count * 2

@@ -82,7 +82,8 @@ internal struct LevelDecode
     count:       u32                    // Levels of the range, down to the smallest.
     format:      TextureFormat          // Representation selected for the whole chain.
     compression: TextureCompression    // Block format universal textures are transcoded to.
-    options:     Pixel.DecodeOptions     // Limits inherited from the import.
+    options:      Pixel.DecodeOptions     // Limits inherited from the import.
+    decodeBudget: u64 = Cook.DefaultMemoryBudget
 }
 
 // Head of the data a decode delivers, followed by the levels, largest first, as the device
@@ -244,6 +245,7 @@ internal struct ImageStreaming
     compression:  TextureCompression
     changes:      u64
     cache:        maybe *Cook.Cache     // Where images without levels are cooked; null for none. Borrowed from the renderer.
+    decodeBudget: u64
     onDemand:     bool     // Whether an image missing from the cache is cooked, or read whole without cooking.
     vulkanBc7:    maybe *VulkanBc7Encoder
     evicted:      u64
@@ -294,12 +296,13 @@ internal impl ImageStreaming
     const ReadRetries     = 3_u32
     const ReadRetryFrames = 32_u64
 
-    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null)->*ImageStreaming
+    func create(features: DeviceFeatures, cache: maybe *Cook.Cache, onDemand: bool, vulkanBc7 = false, device: maybe *VulkanDevice = null, scheduler: maybe *StreamingScheduler = null, decodeBudget = Cook.DefaultMemoryBudget)->*ImageStreaming
         where result from nothing
     {
         let result = Memory.new!{ImageStreaming}()
-        result.cache    = cache
-        result.onDemand = onDemand
+        result.cache        = cache
+        result.decodeBudget = decodeBudget
+        result.onDemand     = onDemand
         if not scheduler
         {
             result.localFiles = Streaming.FileSource.create()
@@ -580,9 +583,10 @@ internal impl ImageStreaming
         var desc = .fileRead(image)
         desc.priority = .headPriority(image)
         desc.parameters = image.cook.decodeParameters()
-        desc.decode   = func(context: *Streaming.DecodeContext) fail
+        let budget = .decodeBudget
+        desc.decode = func|budget|(context: *Streaming.DecodeContext) fail
         {
-            try decodeWhole(context, TextureCook.fromDecode(context))
+            try decodeWhole(context, TextureCook.fromDecode(context), budget)
         }
 
         if image.cook.enabled
@@ -875,7 +879,7 @@ internal impl ImageStreaming
 
         let low    = image.levels.range(first + count - 1).offset
         let high   = image.levels.range(first).offset + image.levels.range(first).size
-        let job    = LevelDecode{first, count, image.levels.format, .compression, image.cook.decodeOptions()}
+        let job    = LevelDecode{first, count, image.levels.format, .compression, image.cook.decodeOptions(), .decodeBudget}
         let decode = func(context: *Streaming.DecodeContext) fail
         {
             var parameters: LevelDecode
@@ -1072,13 +1076,50 @@ internal impl ImageStreaming
     }
 }
 
+// Reserves the raw input, output construction and pixel conversion or transcode workspace.
+// The completed data belongs to the loader's staging budget as soon as the worker delivers it.
+private func reserveImageDecode(context: *Streaming.DecodeContext, bytes, budget: u64)->Shared!{Cook.MemoryCharge} fail
+{
+    if bytes > Cook.cookHeadroom(budget)
+    {
+        fail Errors.BadParameterError{"the image exceeds the CPU decode memory budget"}
+    }
+
+    let revision = Cook.processCookMemoryVersion()
+    let workspace = Cook.reserveProcessCookMemory(bytes, budget)
+    if not workspace.hasValue()
+    {
+        context.retryAfterCookMemory(revision)
+    }
+
+    return workspace
+}
+
 // Decodes a range of KTX2 levels, largest first, as GPU blocks the device samples when it can,
 // as RGBA8 texels otherwise.
 internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) fail
 {
     let metadata = context.dependency(0)
     let levels   = try Pixel.Ktx2Levels.parse(metadata)
-    let base     = levels.range(job.first + job.count - 1).offset
+    if not job.count or job.first >= levels.levelCount or job.count > levels.levelCount - job.first
+    {
+        fail Errors.InvalidFormatError{"the requested KTX2 levels lie outside the image"}
+    }
+
+    var bytes = Cook.addWorkingBytes(#sizeof(StreamedLevels), context.input.count, 2)
+    for level in job.first until job.first + job.count
+    {
+        let pixels = cast(u64, levels.levelWidth(level)) * levels.levelHeight(level)
+        bytes = Cook.addWorkingBytes(bytes, pixels, 32)
+    }
+
+    let workspace = try reserveImageDecode(context, bytes, job.decodeBudget)
+    if not workspace.hasValue() or context.isCancelled()
+    {
+        return
+    }
+
+    let base = levels.range(job.first + job.count - 1).offset
     let head     = StreamedLevels{format: job.format, width: levels.levelWidth(job.first), height: levels.levelHeight(job.first), levels: job.count}
     context.output.resize(#sizeof(StreamedLevels))
     for i in job.count
@@ -1117,8 +1158,23 @@ internal func decodeLevels(context: *Streaming.DecodeContext, job: LevelDecode) 
 
 // Decodes a whole image file into RGBA8 texels, as [[Prism.Renderer.upload]] uploads a decoded
 // image: the device builds its levels.
-internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook) fail
+internal func decodeWhole(context: *Streaming.DecodeContext, cook: TextureCook, budget: u64) fail
 {
+    let input = Cook.addWorkingBytes(#sizeof(StreamedLevels), context.input.count, 2)
+    if input > Cook.cookHeadroom(budget)
+    {
+        fail Errors.BadParameterError{"the image input exceeds the CPU decode memory budget"}
+    }
+
+    let (width, height) = try textureSourceExtent(context.input)
+    try cook.checkOutput(width, height)
+    let bytes = Cook.addWorkingBytes(input, cast(u64, width) * cast(u64, height), 32)
+    let workspace = try reserveImageDecode(context, bytes, budget)
+    if not workspace.hasValue() or context.isCancelled()
+    {
+        return
+    }
+
     let image = try Pixel.Image.decode(context.input, cook.decodeOptions())
     try cook.checkOutput(image.width, image.height)
     var pixels = image.convertedSamplesTo(.RGBA8)
@@ -1324,7 +1380,7 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler(), .assetDecodeBudget)
                 .imageStreaming.activity = .activity
                 .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }

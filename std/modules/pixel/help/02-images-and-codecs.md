@@ -194,6 +194,10 @@ RGBF16 and RGBAF16 between linear light and sRGB. GPU transfer preserves the nat
 every binary16 encoding, including exceptional values and alpha. Auto and changes to the encoding
 label alone use the CPU.
 
+`HdrColor.convert` can convert integer grayscale PQ and HLG to exact linear binary16 with a GPU
+lookup. PQ RGB and BGR use the same native transfer values and color matrix with strict
+float32 controls. The source metadata is retained. Auto and Cpu run the full native conversion.
+
 An explicit processor choice on `Image.convertIccToSrgb` and `Image.convertToDisplayColors`
 can apply a grayscale ICC profile to straight Gray8, GrayAlpha8, Gray16 and GrayAlpha16.
 The CPU prepares the native transfer table. The GPU applies the table to the grayscale samples

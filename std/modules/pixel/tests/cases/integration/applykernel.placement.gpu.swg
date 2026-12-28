@@ -28,7 +28,7 @@ func verifyVulkanConvolution(hardware: bool) fail
             }
             else
             {
-                let result = try source.withByteKernelAppliedGpu(kernel, device)
+                let result = try source.withPackedKernelAppliedGpu(kernel, device)
                 assertByteKernelParity(ref result, ref reference, ref input, kernel)
             }
             Swag.require(Slice.equals(source.pixels.toSlice(), input.pixels.toSlice()))

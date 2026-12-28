@@ -123,6 +123,10 @@ the native resize modes and format support. [[Pixel.Image.fitInside]] and
 [[Pixel.Image.covered]] support GPU nearest sampling with the resized intermediate on the device
 and weighted modes that compute only the final box.
 
+[[Pixel.Image.applyKernel]] supports predefined kernels on straight Gray8, Gray16, GrayAlpha8
+and GrayAlpha16 with strict float32 controls. The device uses native rounding, retains the
+center alpha and preserves the allocation for in-place calls.
+
 [[Pixel.Image.expand]] and [[Pixel.Image.expanded]] can change any packed image's margins
 on the GPU. They use the eager fill color encoding and preserve every retained sample
 exactly. Negative margins trim the corresponding edges. If the margins remove every
